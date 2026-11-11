@@ -69,6 +69,28 @@ services:
     volumes:
       - minio-data:/data
 
+  spleeter-service:
+    build:
+      context: .
+      dockerfile: ./spleeter_service/Dockerfile
+    environment:
+      - REDPANDA_BROKERS=${REDPANDA_BROKERS}
+      - MINIO_ENDPOINT=${MINIO_ENDPOINT}
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
+    depends_on:
+      - redpanda
+      - minio
+    ports:
+      - "5002:5000"  # host:container healthcheck
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
 volumes:
   # RAM-backed and ephemeral: topics are transient, and Redpanda v26 asserts on
   # filesystems with 128K records (ZFS default), where it needs 4K DMA alignment.
