@@ -1,0 +1,5 @@
+shared
+shared/
+__pycache__/
+*.pyc
+.venv/

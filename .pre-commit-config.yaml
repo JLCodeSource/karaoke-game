@@ -18,3 +18,8 @@ repos:
       entry: bash -c 'source karaoke_app/.venv/bin/activate && cd karaoke_app && PYTHONPATH=. uv run mypy --strict --explicit-package-bases .'
       language: system
       files: ^karaoke_app/
+    - id: mypy-spleeter-service
+      name: mypy (spleeter_service)
+      entry: bash -c 'source spleeter_service/.venv/bin/activate && cd spleeter_service && PYTHONPATH=. uv run mypy --strict --explicit-package-bases .'
+      language: system
+      files: ^spleeter_service/
