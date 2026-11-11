@@ -16,6 +16,7 @@ from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessing
 from shared.utils.logger import logger
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import RedpandaClient
+from spleeter_separator import SpleeterSeparator
 
 
 @pytest.fixture
@@ -164,6 +165,35 @@ def command_topic() -> str:
 def source_bucket() -> str:
     """Create a unique audio bucket name for testing."""
     return f"test-audio-{uuid.uuid4().hex[:12]}"
+
+
+@pytest_asyncio.fixture
+async def spleeter_separator(minio_client: MinioClient) -> AsyncGenerator[SpleeterSeparator, None]:
+    """Create a SpleeterSeparator instance with unique buckets and proper cleanup."""
+    vocal_bucket_name = f"test-vocals-{uuid.uuid4().hex[:12]}"
+    accompaniment_bucket_name = f"test-accompaniment-{uuid.uuid4().hex[:12]}"
+
+    try:
+        # Create unique buckets
+        await minio_client.create_bucket(vocal_bucket_name)
+        await minio_client.create_bucket(accompaniment_bucket_name)
+
+        # Create separator with unique buckets
+        separator = SpleeterSeparator(
+            vocal_bucket=vocal_bucket_name, accompaniment_bucket=accompaniment_bucket_name, model_name="spleeter:2stems"
+        )
+
+        yield separator
+
+    finally:
+        # Clean up buckets and their contents
+        for bucket in [vocal_bucket_name, accompaniment_bucket_name]:
+            # Clean up all objects in the bucket first
+            objects = await minio_client.list_objects(bucket)
+            for obj in objects:
+                if obj:
+                    await minio_client.delete_object(bucket, obj)
+            await minio_client.delete_bucket(bucket)
 
 
 @pytest.fixture(autouse=True)
