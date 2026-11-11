@@ -16,6 +16,7 @@ from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessing
 from shared.utils.logger import logger
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import RedpandaClient
+from spleeter_command_consumer import SpleeterCommandConsumer
 from spleeter_separator import SpleeterSeparator
 
 
@@ -165,6 +166,14 @@ def command_topic() -> str:
 def source_bucket() -> str:
     """Create a unique audio bucket name for testing."""
     return f"test-audio-{uuid.uuid4().hex[:12]}"
+
+
+@pytest_asyncio.fixture
+async def command_consumer(redpanda_client: RedpandaClient, test_topic: str) -> SpleeterCommandConsumer:
+    """Create a SpleeterCommandConsumer instance with proper cleanup."""
+    return SpleeterCommandConsumer(
+        client=redpanda_client, topic=test_topic, group_id=f"test-consumer-group-{uuid.uuid4().hex[:12]}"
+    )
 
 
 @pytest_asyncio.fixture
