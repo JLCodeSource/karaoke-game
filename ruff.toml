@@ -1,6 +1,8 @@
 src = [ 
     ".",
     "shared",
+    "karaoke_app",
+    "karaoke_app/shared",
 ]
 
 line-length = 127
@@ -99,4 +101,6 @@ ignore = [
 # For example, to ensure it handles your first-party imports correctly:
 known-first-party = [
     "shared",
+    "karaoke_app",
+    "karaoke_app/shared",
     ]
