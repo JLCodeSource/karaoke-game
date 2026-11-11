@@ -16,6 +16,7 @@ import pytest
 import pytest_asyncio
 
 from basicpitch_command_consumer import BasicPitchCommandConsumer
+from basicpitch_command_handler import BasicPitchCommandHandler
 from basicpitch_event_producer import BasicPitchEventProducer
 from basicpitch_melody_extractor import BasicPitchMelodyExtractor
 from shared.utils.logger import logger
@@ -173,6 +174,27 @@ async def event_producer(redpanda_client: RedpandaClient, event_topic: str) -> B
     return BasicPitchEventProducer(
         client=redpanda_client,
         topic=event_topic,
+    )
+
+
+@pytest_asyncio.fixture
+async def command_handler(
+    command_consumer: BasicPitchCommandConsumer,
+    event_producer: BasicPitchEventProducer,
+    melody_bucket: str,
+    vocal_bucket: str,
+    event_topic: str,
+    command_topic: str,
+) -> BasicPitchCommandHandler:
+    """Real BasicPitchCommandHandler for testing."""
+    return BasicPitchCommandHandler(
+        producer=event_producer,
+        consumer=command_consumer,
+        melody_bucket=melody_bucket,
+        vocal_bucket=vocal_bucket,
+        event_topic=event_topic,
+        command_topic=command_topic,
+        max_concurrent=2,
     )
 
 
