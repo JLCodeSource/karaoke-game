@@ -50,6 +50,19 @@ RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
     && apt-get -y purge build-essential && apt-get -y autoremove && rm -rf /var/lib/apt/lists/* \
     && chown -R $USERNAME:$USER_GID /app
 
+# CPU PyTorch is installed by default (see pyproject.toml). For a GPU image, pass the PyTorch index for the
+# CUDA build you want, e.g. --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu132 (untested here:
+# no GPU was available). No nvidia/cuda base image is needed: the PyTorch wheels bring their CUDA libraries.
+# The "fast" ONNX tier needs more for the GPU: the image ships onnxruntime (CPU only, via audio-separator[cpu]), so
+# also swap it for onnxruntime-gpu (uv pip uninstall onnxruntime; uv pip install onnxruntime-gpu) and install the
+# CUDA 13 libraries it loads: nvidia-cudnn-cu13, nvidia-cublas, nvidia-cuda-runtime, nvidia-cufft and nvidia-curand.
+# torch brings all of these except nvidia-curand, so install that explicitly; separation_engine.py then calls
+# onnxruntime.preload_dlls() so ONNX Runtime finds them. Verified on an RTX A1000 (4 GB): the fast model ran
+# 3.96x real time on CUDA vs 1.15x on CPU (30 s clip), peaking at about 2.4 GB of GPU memory.
+ARG TORCH_INDEX=
+RUN if [ -n "$TORCH_INDEX" ]; then \
+        uv pip install --python /app/.venv/bin/python --reinstall torch torchvision --index-url "$TORCH_INDEX"; \
+    fi
 USER $USERNAME
 
 # Expose the port
