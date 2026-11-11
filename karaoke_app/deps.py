@@ -1,0 +1,30 @@
+"""FastAPI dependencies: the store and the publisher. Tests override these with in-memory fakes."""
+
+import contextlib
+from functools import lru_cache
+from typing import Annotated
+
+from fastapi import Depends
+
+from publisher import Publisher, RedpandaPublisher
+from settings import Settings, get_settings
+from shared.utils.minio import MinioClient
+from store import SongStore
+
+
+@lru_cache(maxsize=1)
+def _publisher() -> RedpandaPublisher:
+    return RedpandaPublisher()
+
+
+async def shutdown_publisher() -> None:
+    with contextlib.suppress(Exception):
+        await _publisher().close()
+
+
+def get_publisher() -> Publisher:
+    return _publisher()
+
+
+def get_store(settings: Annotated[Settings, Depends(get_settings)]) -> SongStore:
+    return SongStore(MinioClient(), settings)

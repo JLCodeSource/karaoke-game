@@ -24,7 +24,7 @@ $(addprefix test-,$(SERVICES)): test-%:  ## Run one service's tests, e.g. make t
 	cd $* && uv run pytest
 
 e2e:  ## Whole pipeline on the compose stack, CPU only (see tests/e2e/README.md)
-	$(COMPOSE_E2E) up -d --build redpanda minio spleeter-service basicpitch-service
+	$(COMPOSE_E2E) up -d --build redpanda minio spleeter-service basicpitch-service karaoke-app
 	uv run --no-project --with pytest --with kafka-python --with minio --with numpy pytest -m e2e tests/e2e
 	$(COMPOSE_E2E) down -v
 

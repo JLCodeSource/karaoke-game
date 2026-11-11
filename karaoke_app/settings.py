@@ -1,0 +1,39 @@
+"""Runtime configuration for karaoke_app, read from the environment on each call so tests can change it."""
+
+import os
+from dataclasses import dataclass
+
+from shared import config
+
+DEFAULT_MAX_UPLOAD_MB = 100
+
+
+@dataclass(frozen=True)
+class Settings:
+    source_bucket: str
+    lyrics_bucket: str
+    vocals_bucket: str
+    accompaniment_bucket: str
+    melody_bucket: str
+    audio_commands_topic: str
+    lyrics_events_topic: str
+    api_key: str | None
+    max_upload_bytes: int
+    cors_origins: list[str]
+
+
+def get_settings() -> Settings:
+    return Settings(
+        source_bucket=os.getenv("MINIO_SOURCE_BUCKET", config.SOURCE_BUCKET),
+        lyrics_bucket=os.getenv("MINIO_LYRICS_BUCKET", config.LYRICS_BUCKET),
+        vocals_bucket=os.getenv("MINIO_VOCALS_BUCKET", config.VOCALS_BUCKET),
+        accompaniment_bucket=os.getenv("MINIO_ACCOMPANIMENT_BUCKET", config.ACCOMPANIMENT_BUCKET),
+        melody_bucket=os.getenv("MINIO_MELODY_BUCKET", config.MELODY_BUCKET),
+        audio_commands_topic=os.getenv("AUDIO_COMMAND_TOPIC", config.AUDIO_COMMANDS_TOPIC),
+        lyrics_events_topic=os.getenv("LYRICS_EVENT_TOPIC", config.LYRICS_EVENTS_TOPIC),
+        api_key=os.getenv("KARAOKE_API_KEY") or None,
+        max_upload_bytes=int(float(os.getenv("MAX_UPLOAD_MB", str(DEFAULT_MAX_UPLOAD_MB))) * 1024 * 1024),
+        cors_origins=[
+            o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000").split(",") if o.strip()
+        ],
+    )

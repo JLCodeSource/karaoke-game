@@ -1,0 +1,161 @@
+"""POST /api/v1/songs: authentication, validation, what gets stored and which command is queued."""
+
+import io
+import json
+import re
+from typing import Any
+
+import pytest
+from fakes import FakePublisher, FakeStorage
+from fastapi.testclient import TestClient
+
+from shared.config import (
+    ACCOMPANIMENT_BUCKET,
+    AUDIO_COMMANDS_TOPIC,
+    LYRICS_BUCKET,
+    LYRICS_EVENTS_TOPIC,
+    SOURCE_BUCKET,
+    VOCALS_BUCKET,
+)
+from shared.schemas.song_package import SONG_ID_PATTERN
+
+URL = "/api/v1/songs"
+AUDIO = b"RIFF....WAVEfmt fake audio bytes"
+
+
+def files(
+    manifest: dict[str, Any] | bytes | None = None,
+    audio: tuple[str, bytes] | None = ("tune.wav", AUDIO),
+    **extra: tuple[str, bytes],
+) -> dict[str, Any]:
+    body = (
+        manifest
+        if isinstance(manifest, bytes)
+        else json.dumps(manifest if manifest is not None else {"title": "Test Tune"}).encode()
+    )
+    out: dict[str, Any] = {"manifest": ("manifest.json", io.BytesIO(body), "application/json")}
+    if audio:
+        out["audio"] = (audio[0], io.BytesIO(audio[1]))
+    for name, (filename, data) in extra.items():
+        out[name] = (filename, io.BytesIO(data))
+    return out
+
+
+def test_ingest_requires_the_api_key(client: TestClient, publisher: FakePublisher) -> None:
+    assert client.post(URL, files=files()).status_code == 401
+    assert client.post(URL, files=files(), headers={"X-API-Key": "wrong"}).status_code == 401
+    assert publisher.sent == []
+
+
+def test_ingest_is_disabled_without_a_configured_key(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("KARAOKE_API_KEY")
+    response = client.post(URL, files=files(), headers={"X-API-Key": "anything"})
+    assert response.status_code == 503
+    assert "KARAOKE_API_KEY" in response.json()["detail"]
+
+
+def test_ingest_stores_the_package_and_queues_a_split(
+    client: TestClient, auth: dict[str, str], storage: FakeStorage, publisher: FakePublisher
+) -> None:
+    response = client.post(URL, files=files({"title": "Test Tune", "artist": "Nobody", "quality": "fast"}), headers=auth)
+    assert response.status_code == 201
+    body = response.json()
+    song_id = body["song_id"]
+    assert SONG_ID_PATTERN.match(song_id)
+    assert body["command"] == "split"
+    assert body["status_url"] == f"/songs/{song_id}/status"
+
+    assert storage.objects[(SOURCE_BUCKET, f"{song_id}.wav")] == AUDIO
+    manifest = json.loads(storage.objects[(SOURCE_BUCKET, f"{song_id}.manifest.json")])
+    assert manifest["manifest"]["title"] == "Test Tune"
+    assert manifest["audio_key"] == f"{song_id}.wav"
+
+    ((topic, command, key),) = publisher.sent
+    assert (topic, key) == (AUDIO_COMMANDS_TOPIC, song_id)
+    assert command["command"] == "split"
+    assert command["params"] == {"source_key": f"{song_id}.wav", "quality": "fast"}
+
+
+def test_ingest_with_lyrics_stores_them_as_a_list_and_announces_them(
+    client: TestClient, auth: dict[str, str], storage: FakeStorage, publisher: FakePublisher, lyrics_json: bytes
+) -> None:
+    response = client.post(URL, files=files(lyrics=("lyrics.json", lyrics_json)), headers=auth)
+    assert response.status_code == 201
+    song_id = response.json()["song_id"]
+    stored = json.loads(storage.objects[(LYRICS_BUCKET, f"{song_id}.json")])
+    assert isinstance(stored, list)
+    assert stored[0] == {"text": "la la la", "start": 0.0, "duration": 1.0}
+    assert [topic for topic, _, _ in publisher.sent] == [AUDIO_COMMANDS_TOPIC, LYRICS_EVENTS_TOPIC]
+
+
+def test_ingest_wrapped_lyrics_are_normalised_to_a_list(
+    client: TestClient, auth: dict[str, str], storage: FakeStorage
+) -> None:
+    wrapped = json.dumps({"lyrics": [{"text": "la", "start": 0, "duration": 1}], "metadata": {}}).encode()
+    song_id = client.post(URL, files=files(lyrics=("l.json", wrapped)), headers=auth).json()["song_id"]
+    assert json.loads(storage.objects[(LYRICS_BUCKET, f"{song_id}.json")]) == [{"text": "la", "start": 0.0, "duration": 1.0}]
+
+
+def test_ingest_with_stems_skips_separation(
+    client: TestClient, auth: dict[str, str], storage: FakeStorage, publisher: FakePublisher
+) -> None:
+    response = client.post(URL, files=files(vocals=("v.mp3", b"vocals"), accompaniment=("a.mp3", b"backing")), headers=auth)
+    assert response.status_code == 201
+    song_id = response.json()["song_id"]
+    assert response.json()["command"] == "extract_melody"
+    assert storage.objects[(VOCALS_BUCKET, f"{song_id}_vocals.mp3")] == b"vocals"
+    assert storage.objects[(ACCOMPANIMENT_BUCKET, f"{song_id}_accompaniment.mp3")] == b"backing"
+    assert publisher.sent[0][1]["command"] == "extract_melody"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "status"),
+    [
+        ({"manifest": b"not json"}, 422),
+        ({"manifest": {"title": ""}}, 422),
+        ({"manifest": {"title": "t", "link": "https://example.com"}}, 422),  # unknown field
+        ({"audio": ("tune.exe", AUDIO)}, 415),
+        ({"audio": ("tune.wav", b"")}, 422),
+        ({"vocals": ("v.mp3", b"x")}, 422),  # one stem without the other
+        ({"vocals": ("v.wav", b"x"), "accompaniment": ("a.wav", b"x")}, 415),
+        ({"lyrics": ("l.json", b"{broken")}, 422),
+        ({"lyrics": ("l.json", b'"just a string"')}, 422),
+    ],
+)
+def test_ingest_rejects_bad_packages(
+    client: TestClient,
+    auth: dict[str, str],
+    publisher: FakePublisher,
+    storage: FakeStorage,
+    kwargs: dict[str, Any],
+    status: int,
+) -> None:
+    response = client.post(URL, files=files(**kwargs), headers=auth)
+    assert response.status_code == status, response.text
+    assert publisher.sent == []
+    assert storage.objects == {}, "nothing may be stored for a rejected package"
+
+
+def test_ingest_requires_audio_and_manifest(client: TestClient, auth: dict[str, str]) -> None:
+    assert client.post(URL, files=files(audio=None), headers=auth).status_code == 422
+    assert client.post(URL, files={"audio": ("a.wav", io.BytesIO(AUDIO))}, headers=auth).status_code == 422
+
+
+def test_ingest_enforces_the_size_limit(client: TestClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MAX_UPLOAD_MB", "0.001")  # about 1 KB
+    assert client.post(URL, files=files(audio=("tune.wav", b"x" * 5000)), headers=auth).status_code == 413
+
+
+def test_ingest_cleans_up_when_the_broker_is_down(
+    client: TestClient, auth: dict[str, str], storage: FakeStorage, publisher: FakePublisher, lyrics_json: bytes
+) -> None:
+    publisher.fail = True
+    response = client.post(URL, files=files(lyrics=("l.json", lyrics_json)), headers=auth)
+    assert response.status_code == 503
+    assert storage.objects == {}
+
+
+def test_each_ingest_gets_its_own_uuid(client: TestClient, auth: dict[str, str]) -> None:
+    ids = {client.post(URL, files=files(), headers=auth).json()["song_id"] for _ in range(3)}
+    assert len(ids) == 3
+    assert all(re.fullmatch(r"[0-9a-f-]{36}", i) for i in ids)
