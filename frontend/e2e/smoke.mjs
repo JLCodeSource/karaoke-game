@@ -1,0 +1,24 @@
+import { chromium } from "playwright";
+import http from "node:http"; import fs from "node:fs"; import path from "node:path";
+const root = new URL("..", import.meta.url).pathname;
+const types = { ".js": "text/javascript", ".html": "text/html", ".css": "text/css" };
+const srv = http.createServer((q, r) => { const f = path.join(root, q.url.split("?")[0]); fs.readFile(f, (e, d) => { if (e) { r.writeHead(404); r.end(); } else { r.writeHead(200, { "content-type": types[path.extname(f)] ?? "application/octet-stream" }); r.end(d); } }); }).listen(8099);
+const b = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
+const p = await b.newPage({ viewport: { width: 1000, height: 760 } });
+const errs = []; p.on("pageerror", (e) => errs.push(e.message)); p.on("console", (m) => m.type() === "error" && errs.push(m.text()));
+
+// Player in mock mode: playback and lyrics
+await p.goto("http://localhost:8099/player.html?mock=1");
+await p.waitForSelector("#player:not([hidden])");
+console.log("status:", await p.textContent("#status"));
+await p.click("#play");
+await p.waitForTimeout(3500);
+const t = parseFloat(await p.getAttribute("#roll", "data-time"));
+console.log("time after play:", t);
+console.log("active line:", await p.textContent(".lyric-line.active"));
+await p.screenshot({ path: process.env.SHOT || "/tmp/shot.png" });
+if (!(t > 1)) throw new Error("playhead did not advance");
+if (!(await p.$(".lyric-line.active"))) throw new Error("no active lyric");
+
+if (errs.length) throw new Error("errors: " + errs.join("|"));
+console.log("E2E OK"); await b.close(); srv.close();
