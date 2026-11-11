@@ -14,11 +14,13 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
+from fastapi import FastAPI
 
 from basicpitch_command_consumer import BasicPitchCommandConsumer
 from basicpitch_command_handler import BasicPitchCommandHandler
 from basicpitch_event_producer import BasicPitchEventProducer
 from basicpitch_melody_extractor import BasicPitchMelodyExtractor
+from main import BasicPitchEndpoints, app, lifespan
 from shared.utils.logger import logger
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import RedpandaClient, create_redpanda_client
@@ -314,6 +316,22 @@ async def cleanup_after_test() -> AsyncGenerator[None, None]:
 
 
 # Main app fixtures for integration testing
+@pytest.fixture
+def basicpitch_app() -> FastAPI:
+    """Real BasicPitch FastAPI app for testing."""
+    return app
+
+
+@pytest.fixture
+def basicpitch_endpoints() -> BasicPitchEndpoints:
+    """BasicPitch endpoints instance for testing."""
+    return BasicPitchEndpoints(service_name="test-service")
+
+
+@pytest_asyncio.fixture
+async def test_app_with_lifespan() -> FastAPI:
+    """Test app with lifespan management."""
+    return FastAPI(lifespan=lifespan)
 
 
 @pytest.fixture
