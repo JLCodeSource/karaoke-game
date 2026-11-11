@@ -23,3 +23,8 @@ repos:
       entry: bash -c 'source spleeter_service/.venv/bin/activate && cd spleeter_service && PYTHONPATH=. uv run mypy --strict --explicit-package-bases .'
       language: system
       files: ^spleeter_service/
+    - id: mypy-basicpitch-service
+      name: mypy (basicpitch_service)
+      entry: bash -c 'source basicpitch_service/.venv/bin/activate && cd basicpitch_service && PYTHONPATH=. uv run mypy --strict --explicit-package-bases .'
+      language: system
+      files: ^basicpitch_service/

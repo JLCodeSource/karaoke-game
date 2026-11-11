@@ -1,4 +1,4 @@
-SERVICES := karaoke_app spleeter_service
+SERVICES := karaoke_app spleeter_service basicpitch_service
 RUFF := uvx ruff@0.12.9
 
 .PHONY: help install lint format test build up down $(addprefix test-,$(SERVICES))
