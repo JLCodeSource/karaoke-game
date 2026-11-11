@@ -1,0 +1,60 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { pitchRange, visibleNotes, noteRect, pitchName, drawRoll } from "../js/roll.js";
+
+const notes = [{ pitch: 60, start: 0, duration: 1 }, { pitch: 72, start: 10, duration: 1 }, { pitch: 64, start: 100, duration: 1 }];
+
+test("pitchRange pads and has a minimum span", () => {
+  assert.deepEqual(pitchRange(notes, 2), { lo: 58, hi: 74 });
+  assert.deepEqual(pitchRange([{ pitch: 60, start: 0, duration: 1 }], 0), { lo: 60, hi: 72 });
+  assert.deepEqual(pitchRange([]), { lo: 48, hi: 72 });
+});
+test("visibleNotes window around playhead", () => {
+  const v = visibleNotes(notes, 10, 1000, { pxPerSec: 100, playheadFrac: 0.25 });
+  assert.deepEqual(v.map((n) => n.pitch), [72]);
+});
+test("noteRect: note at t sits on the playhead; higher pitch is higher", () => {
+  const g = { width: 1000, height: 250, lo: 60, hi: 84, pxPerSec: 100, playheadFrac: 0.25 };
+  const a = noteRect({ pitch: 60, start: 5, duration: 1 }, 5, g);
+  const b = noteRect({ pitch: 72, start: 5, duration: 1 }, 5, g);
+  assert.equal(a.x, 250);
+  assert.equal(a.w, 100);
+  assert.ok(b.y < a.y);
+  assert.ok(noteRect({ pitch: 60, start: 6, duration: 1 }, 5, g).x > a.x);
+});
+test("pitchName", () => {
+  assert.equal(pitchName(60), "C4");
+  assert.equal(pitchName(69), "A4");
+});
+test("drawRoll paints the active note differently and the playhead", () => {
+  const calls = [];
+  const ctx = { set fillStyle(v) { calls.push(["style", v]); }, fillRect: (...a) => calls.push(["rect", ...a]), fillText() {}, font: "" };
+  drawRoll(ctx, [{ pitch: 60, start: 0, duration: 2 }], 1, { width: 400, height: 100, colors: { active: "ACTIVE", note: "NOTE" } });
+  assert.ok(calls.some((c) => c[0] === "style" && c[1] === "ACTIVE"));
+  assert.ok(!calls.some((c) => c[0] === "style" && c[1] === "NOTE"));
+});
+
+/** A 2D context stand-in that records fillStyle assignments and method calls. */
+function recordingContext() {
+  const log = { fills: [], calls: [] };
+  const ctx = {
+    set fillStyle(v) { log.fills.push(v); },
+    get fillStyle() { return log.fills.at(-1); },
+  };
+  for (const m of ["fillRect", "fillText", "beginPath", "arc", "fill", "setTransform"]) ctx[m] = (...a) => log.calls.push([m, ...a]);
+  return { ctx, log };
+}
+
+test("drawRoll colours graded notes and draws the singer marker", () => {
+  const { ctx, log } = recordingContext();
+  drawRoll(ctx, [{ pitch: 60, start: 0, duration: 1 }], 0.5, { width: 400, height: 100, grades: ["perfect"], singer: { midi: 60.4 } });
+  assert.ok(log.fills.includes("#34d399"), "perfect note is green");
+  assert.ok(log.calls.some((c) => c[0] === "arc"), "singer dot drawn");
+});
+
+test("drawRoll draws no singer marker without a pitch", () => {
+  const { ctx, log } = recordingContext();
+  drawRoll(ctx, [{ pitch: 60, start: 0, duration: 1 }], 0.5, { width: 400, height: 100, singer: { midi: null } });
+  assert.equal(log.calls.some((c) => c[0] === "arc"), false);
+  assert.ok(log.calls.some((c) => c[0] === "fillRect"));
+});
