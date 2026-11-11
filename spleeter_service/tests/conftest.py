@@ -17,6 +17,7 @@ from shared.utils.logger import logger
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import RedpandaClient
 from spleeter_command_consumer import SpleeterCommandConsumer
+from spleeter_command_handler import SpleeterCommandHandler
 from spleeter_event_producer import SpleeterEventProducer
 from spleeter_separator import SpleeterSeparator
 
@@ -181,6 +182,28 @@ async def command_consumer(redpanda_client: RedpandaClient, test_topic: str) -> 
 async def event_producer(redpanda_client: RedpandaClient, test_topic: str) -> SpleeterEventProducer:
     """Create a SpleeterEventProducer instance with proper cleanup."""
     return SpleeterEventProducer(client=redpanda_client, topic=test_topic)
+
+
+@pytest_asyncio.fixture
+async def command_handler(
+    event_producer: SpleeterEventProducer,
+    command_consumer: SpleeterCommandConsumer,
+    vocal_bucket: str,
+    accompaniment_bucket: str,
+    audio_bucket: str,
+    test_topic: str,
+) -> SpleeterCommandHandler:
+    """Create a SpleeterCommandHandler instance with proper cleanup."""
+    return SpleeterCommandHandler(
+        producer=event_producer,
+        consumer=command_consumer,
+        vocal_bucket=vocal_bucket,
+        accompaniment_bucket=accompaniment_bucket,
+        source_bucket=audio_bucket,
+        event_topic=test_topic,
+        command_topic=test_topic,
+        max_concurrent=3,
+    )
 
 
 @pytest_asyncio.fixture
