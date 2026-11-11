@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 from auth import require_api_key
 from deps import get_publisher, get_store
-from models import IngestResponse
+from models import IngestResponse, MelodyNote, SongData, SongStatus, SongSummary
 from publisher import Publisher
 from settings import Settings, get_settings
 from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessingCommandType
@@ -30,6 +30,7 @@ from shared.schemas.song_package import (
     audio_extension,
     parse_lyrics,
 )
+from status import compute_status
 from store import SongStore
 
 router = APIRouter()
@@ -117,3 +118,48 @@ async def ingest_song(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"Could not queue processing: {err}") from err
 
     return IngestResponse(song_id=song_id, status="queued", command=command_type.value, status_url=f"/songs/{song_id}/status")  # type: ignore[arg-type]
+
+
+@router.get("/api/v1/songs")
+async def list_songs(store: Store) -> list[SongSummary]:
+    summaries = []
+    for song in await store.list_songs():
+        current = await compute_status(store, song.song_id)
+        summaries.append(
+            SongSummary(
+                song_id=song.song_id,
+                title=song.manifest.title,
+                artist=song.manifest.artist,
+                created_at=song.created_at,
+                status=current.status if current else "queued",
+            )
+        )
+    return summaries
+
+
+@router.get("/songs/{song_id}/status")
+async def get_song_status(song_id: str, store: Store) -> SongStatus:
+    current = await compute_status(store, _song_id(song_id))
+    if current is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
+    return current
+
+
+@router.get("/songs/{song_id}")
+async def get_song(song_id: str, store: Store) -> SongData:
+    """Everything the player needs. 409 while the song is still being processed, 404 if it does not exist."""
+    song = await store.get_song(_song_id(song_id))
+    if song is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
+    notes = await store.get_melody(song_id)
+    if notes is None or not await store.has_accompaniment(song_id):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Song data not ready")
+    return SongData(
+        song_id=song_id,
+        title=song.manifest.title,
+        artist=song.manifest.artist,
+        lyrics=await store.get_lyrics(song_id),
+        melody_notes=[MelodyNote(**note) for note in notes],
+        audio_url=f"/data/accompaniment/{song_id}",
+        vocal_audio_url=f"/data/vocals/{song_id}" if await store.has_vocals(song_id) else None,
+    )
