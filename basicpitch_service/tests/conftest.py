@@ -16,6 +16,7 @@ import pytest
 import pytest_asyncio
 
 from basicpitch_command_consumer import BasicPitchCommandConsumer
+from basicpitch_event_producer import BasicPitchEventProducer
 from basicpitch_melody_extractor import BasicPitchMelodyExtractor
 from shared.utils.logger import logger
 from shared.utils.minio import MinioClient
@@ -163,6 +164,15 @@ async def command_consumer(redpanda_client: RedpandaClient, command_topic: str) 
         client=redpanda_client,
         topic=command_topic,
         group_id="test-group",
+    )
+
+
+@pytest_asyncio.fixture
+async def event_producer(redpanda_client: RedpandaClient, event_topic: str) -> BasicPitchEventProducer:
+    """Real BasicPitchEventProducer for testing."""
+    return BasicPitchEventProducer(
+        client=redpanda_client,
+        topic=event_topic,
     )
 
 
