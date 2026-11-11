@@ -4,7 +4,8 @@ import { drawRoll, pitchRange } from "./roll.js";
 import { createLyricsView } from "./lyrics-view.js";
 import { createTransport } from "./transport.js";
 import { createScorer, midiName } from "./score.js";
-import { startMic } from "./mic.js";
+import { startMic, playClicks } from "./mic.js";
+import { detectOnsets, estimateLatency, loadLatency, saveLatency } from "./calibration.js";
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -28,7 +29,7 @@ function setup(song) {
   const ctx = canvas.getContext("2d");
   const range = pitchRange(song.notes);
   const view = createLyricsView($("lyrics"), song.lines, { timed: song.lyricsTimed });
-  const scorer = createScorer(song.notes);
+  const scorer = createScorer(song.notes, { latency: loadLatency() });
   let micLatency = 0; // the capture window's own delay, known once the microphone is open
   let mic = null;
   let singerMidi = null;
@@ -59,12 +60,16 @@ function setup(song) {
   window.addEventListener("resize", () => { dims = size(); render(audio.currentTime); });
   const transport = createTransport(audio, render);
 
+  let levelSink = null; // set while calibrating: receives every frame's level
   const onFrame = (frame) => {
     const { midi } = frame;
+    levelSink?.(frame);
     singerMidi = midi;
     $("pitch").textContent = midi === null ? "-" : midiName(midi);
     if (!audio.paused) scorer.addSample(audio.currentTime - micLatency, midi);
   };
+  const applyLatency = (seconds) => { scorer.options.latency = seconds; $("latency").textContent = `${Math.round(seconds * 1000)} ms`; };
+  applyLatency(scorer.options.latency);
 
   async function enableMic() {
     $("mic").disabled = true;
@@ -76,6 +81,7 @@ function setup(song) {
         micLatency = mic.windowDelay;
       }
       $("mic").textContent = "Microphone on";
+      $("calibrate").disabled = fakeMic;
       $("score-box").hidden = false;
       render(audio.currentTime);
     } catch (e) {
@@ -84,6 +90,27 @@ function setup(song) {
     }
   }
   $("mic").onclick = enableMic;
+
+  $("calibrate").onclick = async () => {
+    if (!mic || fakeMic) return;
+    $("calibrate").disabled = true;
+    $("status").textContent = 'Tap, clap or say "ta" on each click...';
+    const frames = [];
+    levelSink = ({ rms }) => frames.push({ t: performance.now() / 1000, rms });
+    const clicks = await playClicks();
+    await new Promise((resolve) => setTimeout(resolve, (clicks.at(-1) - performance.now() / 1000 + 1) * 1000));
+    levelSink = null;
+    const latency = estimateLatency(clicks, detectOnsets(frames));
+    if (latency === null) {
+      $("status").textContent = "Could not hear enough taps - try again a little louder.";
+    } else {
+      const seconds = Math.max(0, latency);
+      applyLatency(seconds);
+      saveLatency(seconds);
+      $("status").textContent = `Latency set to ${Math.round(seconds * 1000)} ms.`;
+    }
+    $("calibrate").disabled = false;
+  };
 
   const showResults = () => {
     if (!mic) return;
