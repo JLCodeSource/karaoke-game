@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 import pytest_asyncio
 
+from basicpitch_command_consumer import BasicPitchCommandConsumer
 from basicpitch_melody_extractor import BasicPitchMelodyExtractor
 from shared.utils.logger import logger
 from shared.utils.minio import MinioClient
@@ -152,6 +153,16 @@ async def basicpitch_extractor(minio_client: MinioClient, melody_bucket: str) ->
     return BasicPitchMelodyExtractor(
         melody_bucket=melody_bucket,
         minio_client=minio_client,
+    )
+
+
+@pytest_asyncio.fixture
+async def command_consumer(redpanda_client: RedpandaClient, command_topic: str) -> BasicPitchCommandConsumer:
+    """Real BasicPitchCommandConsumer for testing."""
+    return BasicPitchCommandConsumer(
+        client=redpanda_client,
+        topic=command_topic,
+        group_id="test-group",
     )
 
 
