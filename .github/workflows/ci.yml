@@ -39,6 +39,7 @@ jobs:
       - name: Validate compose file
         run: |
           docker compose config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.e2e.yml config --quiet
         env:
           MINIO_ACCESS_KEY: ci
           MINIO_SECRET_KEY: ci
@@ -196,3 +197,63 @@ jobs:
         run: |
           docker logs minio || true
           docker logs redpanda || true
+
+  # Whole pipeline on the real compose stack: a clip goes into MinIO, spleeter_service
+  # separates it (quality "fast", the small model: CI has no GPU), basicpitch_service extracts
+  # the melody, and tests/e2e asserts the events and objects. One job, no matrix; it
+  # skips itself (in seconds) when a pull request touches nothing it covers, to save runner minutes.
+  e2e:
+    name: E2E pipeline
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Inside the compose network (the workflow-level values are for tests running on the host)
+      MINIO_ENDPOINT: minio:9000
+      REDPANDA_BROKERS: redpanda:9092
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check whether the pipeline is affected
+        id: gate
+        run: |
+          run=true
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            if git diff --name-only "origin/${{ github.base_ref }}...HEAD" \
+                | grep -qE '^(spleeter_service/|basicpitch_service/|shared/|tests/e2e/|docker-compose(\.e2e)?\.yml$|\.github/workflows/ci\.yml$)'; then
+              run=true
+            else
+              run=false
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "Run e2e: $run"
+
+      - name: Free disk space
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/powershell
+          df -h /
+
+      - uses: astral-sh/setup-uv@v5
+        if: steps.gate.outputs.run == 'true'
+
+      - name: Start the stack
+        if: steps.gate.outputs.run == 'true'
+        run: >-
+          docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build
+          redpanda minio spleeter-service basicpitch-service
+
+      - name: Run end-to-end tests
+        if: steps.gate.outputs.run == 'true'
+        run: >-
+          timeout --signal=ABRT --kill-after=30 1200
+          uv run --no-project --with pytest --with kafka-python --with minio --with numpy
+          pytest -m e2e tests/e2e -ra -p no:cacheprovider
+
+      - name: Stack logs on failure
+        if: failure() && steps.gate.outputs.run == 'true'
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.e2e.yml ps -a || true
+          docker compose -f docker-compose.yml -f docker-compose.e2e.yml logs --no-color --timestamps || true
