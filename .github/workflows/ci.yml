@@ -10,6 +10,16 @@ on:
 permissions:
   contents: read
 
+env:
+  MINIO_ROOT_USER: ci-minio-user
+  MINIO_ROOT_PASSWORD: ci-minio-password
+  MINIO_ENDPOINT: localhost:9000
+  MINIO_ACCESS_KEY: ci-minio-user
+  MINIO_SECRET_KEY: ci-minio-password
+  MINIO_BUCKET: ci-bucket
+  REDPANDA_BROKERS: localhost:19092
+  FORCE_CPU_MODE: "1"
+
 jobs:
   lint:
     name: Lint (ruff)
@@ -20,3 +30,94 @@ jobs:
       # Same version as .pre-commit-config.yaml
       - run: uvx ruff@0.12.9 check .
       - run: uvx ruff@0.12.9 format --check .
+
+  compose:
+    name: Validate docker-compose.yml
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose file
+        run: |
+          docker compose config --quiet
+        env:
+          MINIO_ACCESS_KEY: ci
+          MINIO_SECRET_KEY: ci
+          MINIO_ENDPOINT: minio:9000
+          REDPANDA_BROKERS: redpanda:9092
+          KARAOKE_API_KEY: ci
+
+  test:
+    name: Test ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [karaoke_app]
+    defaults:
+      run:
+        working-directory: ${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Install system packages
+        working-directory: .
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      # Some tests use the docker-compose hostnames directly
+      - name: Map compose hostnames to localhost
+        working-directory: .
+        run: echo "127.0.0.1 minio redpanda" | sudo tee -a /etc/hosts
+
+      # Real MinIO and Redpanda, configured as in docker-compose.yml, so the
+      # services are tested together with the infrastructure they depend on.
+      # MinIO no longer publishes images (community edition is source-only and
+      # archived); this is the Pigsty "Silo" fork, pinned by digest
+      # (tag RELEASE.2026-10-26T00-00-00Z).
+      - name: Start MinIO
+        working-directory: .
+        run: |
+          docker run -d --name minio -p 9000:9000 \
+            -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
+            pgsty/silo@sha256:7bb2aff6b89efe1cb1303c10fc21d579447434ed06649ac9ec05a5e2dbf30ad7 server /data
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:9000/minio/health/live && exit 0
+            sleep 2
+          done
+          docker logs minio
+          exit 1
+
+      - name: Start Redpanda
+        working-directory: .
+        run: |
+          docker run -d --name redpanda -p 19092:19092 \
+            docker.redpanda.com/redpandadata/redpanda:latest \
+            redpanda start \
+            --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092 \
+            --advertise-kafka-addr internal://redpanda:9092,external://localhost:19092 \
+            --mode dev-container --smp 1 --default-log-level=info
+          for i in $(seq 1 30); do
+            docker exec redpanda rpk cluster health 2>/dev/null | grep -q 'Healthy:.*true' && exit 0
+            sleep 3
+          done
+          docker logs redpanda
+          exit 1
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Run tests
+        # timeout sends SIGABRT after 15 minutes: pytest's faulthandler then prints every
+        # thread's stack, so a hang at interpreter exit is diagnosable instead of silent.
+        run: >-
+          timeout --signal=ABRT --kill-after=30 900
+          uv run pytest --disable-warnings -m "not api and not slow" -ra
+
+      - name: Service logs on failure
+        if: failure()
+        working-directory: .
+        run: |
+          docker logs minio || true
+          docker logs redpanda || true
