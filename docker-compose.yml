@@ -106,6 +106,22 @@ services:
     ports:
       - "5003:5000"  # host:container healthcheck
 
+  karaoke-app:
+    build:
+      context: .
+      dockerfile: ./karaoke_app/Dockerfile
+    environment:
+      - REDPANDA_BROKERS=${REDPANDA_BROKERS}
+      - MINIO_ENDPOINT=${MINIO_ENDPOINT}
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
+      - KARAOKE_API_KEY=${KARAOKE_API_KEY}
+    depends_on:
+      - redpanda
+      - minio
+    ports:
+      - "8000:5000"  # the API and the player: http://localhost:8000
+
 volumes:
   # RAM-backed and ephemeral: topics are transient, and Redpanda v26 asserts on
   # filesystems with 128K records (ZFS default), where it needs 4K DMA alignment.
