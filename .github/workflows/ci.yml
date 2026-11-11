@@ -53,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [karaoke_app]
+        service: [karaoke_app, spleeter_service]
     defaults:
       run:
         working-directory: ${{ matrix.service }}
@@ -118,6 +118,81 @@ jobs:
       - name: Service logs on failure
         if: failure()
         working-directory: .
+        run: |
+          docker logs minio || true
+          docker logs redpanda || true
+
+  docker:
+    name: Build ${{ matrix.service }} image
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [spleeter_service]
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/powershell
+          sudo docker image prune --all --force || true
+          df -h /
+
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+        with:
+          # Host networking lets the build's pytest reach MinIO/Redpanda on the runner.
+          driver-opts: network=host
+          buildkitd-flags: --allow-insecure-entitlement network.host
+
+      - name: Start MinIO
+        run: |
+          docker run -d --name minio -p 9000:9000 \
+            -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
+            pgsty/silo@sha256:7bb2aff6b89efe1cb1303c10fc21d579447434ed06649ac9ec05a5e2dbf30ad7 server /data
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:9000/minio/health/live && exit 0
+            sleep 2
+          done
+          docker logs minio
+          exit 1
+
+      - name: Start Redpanda
+        run: |
+          docker run -d --name redpanda -p 19092:19092 \
+            docker.redpanda.com/redpandadata/redpanda:latest \
+            redpanda start \
+            --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092 \
+            --advertise-kafka-addr internal://redpanda:9092,external://localhost:19092 \
+            --mode dev-container --smp 1 --default-log-level=info
+          for i in $(seq 1 30); do
+            docker exec redpanda rpk cluster health 2>/dev/null | grep -q 'Healthy:.*true' && exit 0
+            sleep 3
+          done
+          docker logs redpanda
+          exit 1
+
+      # The images run their own test suite while building (RUN_TESTS=1) against those services.
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./${{ matrix.service }}/Dockerfile
+          network: host
+          add-hosts: minio:127.0.0.1,redpanda:127.0.0.1
+          build-args: |
+            RUN_TESTS=1
+            MINIO_ENDPOINT=localhost:9000
+            MINIO_ACCESS_KEY=${{ env.MINIO_ACCESS_KEY }}
+            MINIO_SECRET_KEY=${{ env.MINIO_SECRET_KEY }}
+            MINIO_BUCKET=${{ env.MINIO_BUCKET }}
+            REDPANDA_BROKERS=localhost:19092
+          push: false
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+      - name: Service logs on failure
+        if: failure()
         run: |
           docker logs minio || true
           docker logs redpanda || true
