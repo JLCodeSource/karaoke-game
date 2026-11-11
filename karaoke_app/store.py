@@ -1,0 +1,152 @@
+"""MinIO-backed song store: where the API puts and finds everything that belongs to a song.
+
+Objects (``{id}`` is the song's UUID):
+
+======================  ====================================================
+karaoke-source          ``{id}.{ext}`` the uploaded audio, ``{id}.manifest.json``, ``{id}.status.json``
+karaoke-lyrics          ``{id}.json`` a list of ``{text, start, duration}``
+karaoke-vocals          ``{id}_vocals.mp3`` (written by the separator, or uploaded as a stem)
+karaoke-accompaniment   ``{id}_accompaniment.mp3``
+karaoke-melody          ``{id}.json`` notes and ``{id}.mid``
+======================  ====================================================
+"""
+
+import json
+import time
+from typing import Any, Protocol
+
+from settings import Settings
+from shared.config import ACCOMPANIMENT_SUFFIX, VOCALS_SUFFIX
+from shared.schemas.song_package import LyricItem, SongManifest, StoredSong, normalize_lyrics
+
+
+class ObjectStorage(Protocol):
+    """The part of shared.utils.minio.MinioClient the store uses (tests substitute an in-memory fake)."""
+
+    async def put_bytes(self, bucket_name: str, object_key: str, data: bytes, content_type: str = ...) -> None: ...
+    async def get_object(self, bucket_name: str, object_key: str) -> bytes: ...
+    async def object_exists(self, bucket_name: str, object_key: str) -> bool: ...
+    async def delete_object(self, bucket_name: str, object_key: str) -> None: ...
+    async def list_objects(self, bucket_name: str) -> list[str | None]: ...
+
+
+class SongStore:
+    def __init__(self, storage: ObjectStorage, settings: Settings) -> None:
+        self.storage = storage
+        self.settings = settings
+
+    # keys -----------------------------------------------------------------------------------------------------
+    def manifest_key(self, song_id: str) -> str:
+        return f"{song_id}.manifest.json"
+
+    def status_key(self, song_id: str) -> str:
+        return f"{song_id}.status.json"
+
+    def vocals_key(self, song_id: str) -> str:
+        return f"{song_id}{VOCALS_SUFFIX}"
+
+    def accompaniment_key(self, song_id: str) -> str:
+        return f"{song_id}{ACCOMPANIMENT_SUFFIX}"
+
+    # writes ---------------------------------------------------------------------------------------------------
+    async def put_song(
+        self,
+        song_id: str,
+        manifest: SongManifest,
+        audio: bytes,
+        audio_ext: str,
+        lyrics: list[LyricItem] | None = None,
+        stems: tuple[bytes, bytes] | None = None,
+    ) -> StoredSong:
+        """Store the audio, lyrics, optional stems and finally the manifest (its presence means the song exists)."""
+        s = self.settings
+        audio_key = f"{song_id}{audio_ext}"
+        await self.storage.put_bytes(s.source_bucket, audio_key, audio, content_type="application/octet-stream")
+        if lyrics is not None:
+            payload = json.dumps([item.model_dump() for item in lyrics]).encode()
+            await self.storage.put_bytes(s.lyrics_bucket, f"{song_id}.json", payload, content_type="application/json")
+        if stems is not None:
+            vocals, accompaniment = stems
+            await self.storage.put_bytes(s.vocals_bucket, self.vocals_key(song_id), vocals, content_type="audio/mpeg")
+            await self.storage.put_bytes(
+                s.accompaniment_bucket, self.accompaniment_key(song_id), accompaniment, content_type="audio/mpeg"
+            )
+        stored = StoredSong(
+            song_id=song_id,
+            audio_key=audio_key,
+            has_lyrics=lyrics is not None,
+            has_stems=stems is not None,
+            created_at=time.time(),
+            manifest=manifest,
+        )
+        await self.storage.put_bytes(
+            s.source_bucket, self.manifest_key(song_id), stored.model_dump_json().encode(), content_type="application/json"
+        )
+        return stored
+
+    async def delete_song(self, song_id: str) -> None:
+        """Best-effort removal of everything stored for a song (used when ingest fails half way)."""
+        s = self.settings
+        stored = await self.get_song(song_id)
+        targets = [
+            (s.source_bucket, self.manifest_key(song_id)),
+            (s.source_bucket, self.status_key(song_id)),
+            (s.lyrics_bucket, f"{song_id}.json"),
+            (s.vocals_bucket, self.vocals_key(song_id)),
+            (s.accompaniment_bucket, self.accompaniment_key(song_id)),
+        ]
+        if stored:
+            targets.append((s.source_bucket, stored.audio_key))
+        for bucket, key in targets:
+            try:
+                if await self.storage.object_exists(bucket, key):
+                    await self.storage.delete_object(bucket, key)
+            except Exception:  # noqa: S112
+                continue
+
+    # reads ----------------------------------------------------------------------------------------------------
+    async def get_song(self, song_id: str) -> StoredSong | None:
+        key = self.manifest_key(song_id)
+        if not await self.storage.object_exists(self.settings.source_bucket, key):
+            return None
+        return StoredSong.model_validate_json(await self.storage.get_object(self.settings.source_bucket, key))
+
+    async def list_songs(self) -> list[StoredSong]:
+        names = await self.storage.list_objects(self.settings.source_bucket)
+        songs = []
+        for name in names:
+            if name and name.endswith(".manifest.json"):
+                song = await self.get_song(name.removesuffix(".manifest.json"))
+                if song:
+                    songs.append(song)
+        return sorted(songs, key=lambda song: song.created_at, reverse=True)
+
+    async def get_lyrics(self, song_id: str) -> list[LyricItem]:
+        """The song's lyrics as a list, whichever shape the stored document has; empty when there are none."""
+        if not await self.storage.object_exists(self.settings.lyrics_bucket, f"{song_id}.json"):
+            return []
+        return normalize_lyrics(json.loads(await self.storage.get_object(self.settings.lyrics_bucket, f"{song_id}.json")))
+
+    async def get_melody(self, song_id: str) -> list[dict[str, Any]] | None:
+        key = f"{song_id}.json"
+        if not await self.storage.object_exists(self.settings.melody_bucket, key):
+            return None
+        return json.loads(await self.storage.get_object(self.settings.melody_bucket, key))
+
+    async def has_vocals(self, song_id: str) -> bool:
+        return await self.storage.object_exists(self.settings.vocals_bucket, self.vocals_key(song_id))
+
+    async def has_accompaniment(self, song_id: str) -> bool:
+        return await self.storage.object_exists(self.settings.accompaniment_bucket, self.accompaniment_key(song_id))
+
+    async def get_vocals(self, song_id: str) -> bytes:
+        return await self.storage.get_object(self.settings.vocals_bucket, self.vocals_key(song_id))
+
+    async def get_accompaniment(self, song_id: str) -> bytes:
+        return await self.storage.get_object(self.settings.accompaniment_bucket, self.accompaniment_key(song_id))
+
+    async def get_lyrics_bytes(self, song_id: str) -> bytes:
+        return json.dumps([item.model_dump() for item in await self.get_lyrics(song_id)]).encode()
+
+    async def get_melody_bytes(self, song_id: str) -> bytes:
+        return await self.storage.get_object(self.settings.melody_bucket, f"{song_id}.json")
