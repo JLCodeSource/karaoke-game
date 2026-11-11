@@ -9,15 +9,17 @@
 
 import json
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
 from pydantic import ValidationError
 
 from auth import require_api_key
 from deps import get_publisher, get_store
 from models import IngestResponse, MelodyNote, SongData, SongStatus, SongSummary
 from publisher import Publisher
+from ranged import ranged_response
 from settings import Settings, get_settings
 from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessingCommandType
 from shared.schemas.lyrics_event import LyricsEvent, LyricsEventStatus
@@ -163,3 +165,32 @@ async def get_song(song_id: str, store: Store) -> SongData:
         audio_url=f"/data/accompaniment/{song_id}",
         vocal_audio_url=f"/data/vocals/{song_id}" if await store.has_vocals(song_id) else None,
     )
+
+
+async def _fetch(song_id: str, read: Callable[[str], Awaitable[bytes]], what: str) -> bytes:
+    try:
+        return await read(_song_id(song_id))
+    except HTTPException:
+        raise
+    except Exception as err:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{what} not found") from err
+
+
+@router.get("/data/lyrics/{song_id}")
+async def get_lyrics_file(song_id: str, store: Store) -> Response:
+    return Response(content=await _fetch(song_id, store.get_lyrics_bytes, "Lyrics"), media_type="application/json")
+
+
+@router.get("/data/melody/{song_id}")
+async def get_melody_file(song_id: str, store: Store) -> Response:
+    return Response(content=await _fetch(song_id, store.get_melody_bytes, "Melody"), media_type="application/json")
+
+
+@router.get("/data/accompaniment/{song_id}")
+async def get_accompaniment_file(song_id: str, request: Request, store: Store) -> Response:
+    return ranged_response(request, await _fetch(song_id, store.get_accompaniment, "Accompaniment"), "audio/mpeg")
+
+
+@router.get("/data/vocals/{song_id}")
+async def get_vocals_file(song_id: str, request: Request, store: Store) -> Response:
+    return ranged_response(request, await _fetch(song_id, store.get_vocals, "Vocals"), "audio/mpeg")
