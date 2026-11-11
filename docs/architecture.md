@@ -1,0 +1,81 @@
+# Architecture
+
+The game is a small set of services joined by Redpanda (Kafka API) for commands and events and by MinIO (S3 API)
+for files. Nothing talks to another service directly except through those two.
+
+```mermaid
+sequenceDiagram
+    participant C as Client (entry page or script)
+    participant A as karaoke_app
+    participant M as MinIO
+    participant R as Redpanda
+    participant S as spleeter_service
+    participant N as basicpitch_service
+    C->>A: POST /api/v1/songs (manifest, audio, lyrics?, stems?)
+    A->>M: audio, manifest, lyrics (karaoke-source, karaoke-lyrics)
+    A->>R: split on audio-commands
+    A-->>C: 201 {song_id, status_url}
+    R->>S: split
+    S->>M: read audio, write vocals and accompaniment stems
+    S->>R: separated-events (pending, processing, complete)
+    S->>R: extract_melody on audio-commands
+    R->>N: extract_melody
+    N->>M: read vocals, write notes (.json) and MIDI
+    N->>R: melody-events (pending, processing, complete)
+    R->>A: events (status tracker records stage state in MinIO)
+    C->>A: GET /songs/{id}/status ... then GET /songs/{id}
+```
+
+If the package already contains both stems, `karaoke_app` skips separation and publishes `extract_melody` itself.
+
+## Services
+
+| Service | Stack | Consumes | Produces | GPU |
+|---|---|---|---|---|
+| `karaoke_app` | FastAPI, kafka-python, minio | `separated-events`, `melody-events` | `audio-commands`, `lyrics-events` | no |
+| `spleeter_service` | audio-separator (ONNX / PyTorch), Flask health endpoint | `audio-commands` (`split`) | `separated-events`, `audio-commands` (`extract_melody`) | yes (`FORCE_CPU_MODE=true` to disable) |
+| `basicpitch_service` | SwiftF0 (ONNX), numpy, mido | `audio-commands` (`extract_melody`) | `melody-events` | no |
+
+Both audio services keep the names of the engines they started with; see their READMEs.
+
+Messages are wrapped as `{"content": "<json>", "timestamp": ..., "client_id": ...}` by `shared/utils/redpanda.py`.
+Commands and events are Pydantic models in `shared/schemas/`; names of topics and buckets live in `shared/config.py`.
+
+## Topics
+
+| Topic | Message |
+|---|---|
+| `audio-commands` | `AudioProcessingCommand`: `split` (params `source_key`, `quality`) or `extract_melody` |
+| `separated-events` | `SeparatedEvent`: `pending`, `processing`, `complete`, `error` |
+| `melody-events` | `MelodyEvent`: same states, plus the MIDI and JSON keys when complete |
+| `lyrics-events` | `LyricsEvent`: emitted when a package with lyrics is accepted |
+
+## GPU budget
+
+The reference machine has a 4 GB RTX A1000. Only the separator reserves it (`docker-compose.yml`); on that card the
+fast model peaks around 2.4 GB. SwiftF0 is a 132 KiB model and is faster than real time on the CPU
+(`docs/pitch-pipelines.md`), so the notes service has no GPU reservation and a plain Python base image. The browser
+scorer runs YIN on the main thread, which also needs no GPU.
+
+## The player
+
+`frontend/` is plain ES modules served by `karaoke_app` (no build step). The audio element is the clock.
+
+* `sync.js`, `roll.js`, `lyrics-view.js`, `transport.js`: lyrics timing, piano roll geometry and drawing.
+* `mic.js` and `services/frame-capture.js`: microphone, AudioWorklet frames (echo cancellation and noise
+  suppression are off because they distort pitch).
+* `pitch.js`: YIN pitch detection. `score.js`: the scorer. `calibration.js`: latency estimate from taps.
+* `ingest.js`, `entry.js`: the entry page (upload with progress, status polling).
+
+Scoring: each pitch sample counts for the time since the previous one (at most 0.1 s). It is a hit when it is
+within one semitone of the note being sung; octaves are forgiven by default, because singers pick the octave that
+suits their voice. A note's coverage is its hit time over its duration (perfect from 85%, good 60%, ok 35%); the
+score is hit time over the time elapsed so far, from 0 to 100. Calibration shifts samples by the measured delay.
+
+## Testing layers
+
+1. Unit tests per service with in-memory fakes where possible; the MinIO and Redpanda client tests use the real
+   services (CI starts them; locally `docker compose up -d redpanda minio`).
+2. Frontend unit tests (`node --test`) for every pure module, plus a Playwright smoke test of the player in mock mode
+   with a pretend singer.
+3. `tests/e2e`: the real stack on a synthesised clip, CPU only.
