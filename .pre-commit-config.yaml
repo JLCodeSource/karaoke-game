@@ -9,3 +9,12 @@ repos:
     # Run the formatter.
     - id: ruff-format
       args: [ --config, ruff.toml ]
+
+
+- repo: local
+  hooks:
+    - id: mypy-karaoke-app
+      name: mypy (karaoke_app)
+      entry: bash -c 'source karaoke_app/.venv/bin/activate && cd karaoke_app && PYTHONPATH=. uv run mypy --strict --explicit-package-bases .'
+      language: system
+      files: ^karaoke_app/
