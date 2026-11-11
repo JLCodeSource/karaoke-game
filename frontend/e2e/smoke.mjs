@@ -23,5 +23,9 @@ if (!(t > 1)) throw new Error("playhead did not advance");
 if (!(await p.$(".lyric-line.active"))) throw new Error("no active lyric");
 if (!(score > 30)) throw new Error("fake singer should score well, got " + score);
 
+// Song entry page renders its form
+await p.goto("http://localhost:8099/index.html");
+await p.waitForSelector("#song-form #audio");
+
 if (errs.length) throw new Error("errors: " + errs.join("|"));
 console.log("E2E OK"); await b.close(); srv.close();

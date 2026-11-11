@@ -33,8 +33,12 @@
   <form id="song-form" class="controls">
     <input id="song-id" placeholder="Song id" aria-label="Song id">
     <button type="submit">Load</button>
-    <a href="?mock=1">Try mock data</a>
+    <a href="?mock=1">Try mock data</a> · <a href="index.html">Add a song</a>
   </form>
+  <section id="song-list-box" hidden>
+    <h2>Your songs</h2>
+    <ul id="song-list"></ul>
+  </section>
   <div id="status" role="status"></div>
   <section id="player" hidden>
     <canvas id="roll" aria-label="Piano roll"></canvas>

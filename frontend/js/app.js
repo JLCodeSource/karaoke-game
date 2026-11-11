@@ -1,4 +1,5 @@
 import { fetchSong, normalizeSong } from "./api.js";
+import { listSongs } from "./ingest.js";
 import { mockRaw, synthWavBlobUrl, createFakeSinger } from "./mock.js";
 import { drawRoll, pitchRange } from "./roll.js";
 import { createLyricsView } from "./lyrics-view.js";
@@ -131,6 +132,25 @@ function setup(song) {
   if (fakeMic) enableMic();
 }
 
+async function showSongList() {
+  try {
+    const songs = (await listSongs()).filter((s) => s.status === "completed");
+    const ul = $("song-list");
+    ul.textContent = "";
+    for (const s of songs) {
+      const li = document.createElement("li");
+      const a = document.createElement("a");
+      a.href = `?id=${encodeURIComponent(s.song_id)}`;
+      a.textContent = s.artist ? `${s.title} - ${s.artist}` : s.title;
+      li.append(a);
+      ul.append(li);
+    }
+    $("song-list-box").hidden = songs.length === 0;
+  } catch {
+    /* no backend or no songs yet: the id box still works */
+  }
+}
+
 async function init() {
   $("status").textContent = useMock ? "Mock data mode (no backend)" : "";
   $("song-form").hidden = useMock;
@@ -147,5 +167,6 @@ async function init() {
   };
   $("song-form").onsubmit = (e) => { e.preventDefault(); go(); };
   if (useMock || params.get("id")) go();
+  else showSongList();
 }
 init();
