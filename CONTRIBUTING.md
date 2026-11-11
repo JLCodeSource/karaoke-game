@@ -1,0 +1,24 @@
+# Contributing
+
+* Work is tracked in beads (`.beads/issues.jsonl`; `bd ready` lists what is open). One branch per issue.
+* Run `make lint` and the tests of every part you touched (`make test-<service>`, `make test-frontend`) before a
+  pull request. Add or update tests for behaviour you change; frontend logic that does not need a browser belongs in
+  a pure module under `frontend/js/` with a test in `frontend/tests/`.
+* Merge with a regular merge commit. Do not squash, do not rebase a branch someone else has pulled.
+* Keep models small and fast: the reference machine has a 4 GB GPU shared by the separator. A new heavy dependency
+  needs an issue and a decision first.
+* Fixtures use invented titles, lyrics and song ids, and audio from `shared/utils/synth_clip.py`. Never commit a
+  recording or real lyrics, and keep the game working on audio you supply.
+* Secrets stay in `.env` (ignored). `.env.example` holds placeholders only.
+
+## Layout
+
+| Path | Purpose |
+|---|---|
+| `karaoke_app/` | HTTP API (FastAPI) and static hosting of `frontend/` |
+| `spleeter_service/` | Vocal separation consumer (`split` commands) |
+| `basicpitch_service/` | Note extraction consumer (`extract_melody` commands) |
+| `shared/` | Schemas, clients, constants, synthetic test audio |
+| `frontend/` | Player and entry page (plain ES modules, tests with `node --test`) |
+| `tests/e2e/` | Whole-stack tests on the compose stack |
+| `docs/` | Architecture, API, data model, pitch benchmarks |
