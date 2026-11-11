@@ -7,18 +7,21 @@ const b = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-requ
 const p = await b.newPage({ viewport: { width: 1000, height: 760 } });
 const errs = []; p.on("pageerror", (e) => errs.push(e.message)); p.on("console", (m) => m.type() === "error" && errs.push(m.text()));
 
-// Player in mock mode: playback and lyrics
-await p.goto("http://localhost:8099/player.html?mock=1");
+// Player in mock mode with a pretend singer: playback, lyrics and live scoring
+await p.goto("http://localhost:8099/player.html?mock=1&fakemic=1");
 await p.waitForSelector("#player:not([hidden])");
 console.log("status:", await p.textContent("#status"));
 await p.click("#play");
-await p.waitForTimeout(3500);
+await p.waitForTimeout(4500);
 const t = parseFloat(await p.getAttribute("#roll", "data-time"));
 console.log("time after play:", t);
 console.log("active line:", await p.textContent(".lyric-line.active"));
+const score = parseInt(await p.textContent("#score"), 10);
+console.log("live score:", score);
 await p.screenshot({ path: process.env.SHOT || "/tmp/shot.png" });
 if (!(t > 1)) throw new Error("playhead did not advance");
 if (!(await p.$(".lyric-line.active"))) throw new Error("no active lyric");
+if (!(score > 30)) throw new Error("fake singer should score well, got " + score);
 
 if (errs.length) throw new Error("errors: " + errs.join("|"));
 console.log("E2E OK"); await b.close(); srv.close();

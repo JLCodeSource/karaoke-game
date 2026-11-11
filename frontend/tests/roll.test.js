@@ -44,3 +44,17 @@ function recordingContext() {
   for (const m of ["fillRect", "fillText", "beginPath", "arc", "fill", "setTransform"]) ctx[m] = (...a) => log.calls.push([m, ...a]);
   return { ctx, log };
 }
+
+test("drawRoll colours graded notes and draws the singer marker", () => {
+  const { ctx, log } = recordingContext();
+  drawRoll(ctx, [{ pitch: 60, start: 0, duration: 1 }], 0.5, { width: 400, height: 100, grades: ["perfect"], singer: { midi: 60.4 } });
+  assert.ok(log.fills.includes("#34d399"), "perfect note is green");
+  assert.ok(log.calls.some((c) => c[0] === "arc"), "singer dot drawn");
+});
+
+test("drawRoll draws no singer marker without a pitch", () => {
+  const { ctx, log } = recordingContext();
+  drawRoll(ctx, [{ pitch: 60, start: 0, duration: 1 }], 0.5, { width: 400, height: 100, singer: { midi: null } });
+  assert.equal(log.calls.some((c) => c[0] === "arc"), false);
+  assert.ok(log.calls.some((c) => c[0] === "fillRect"));
+});

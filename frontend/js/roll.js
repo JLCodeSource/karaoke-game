@@ -40,9 +40,15 @@ export function noteRect(note, t, { width, height, lo, hi, pxPerSec = DEFAULTS.p
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 export const pitchName = (p) => `${NAMES[((p % 12) + 12) % 12]}${Math.floor(p / 12) - 1}`;
 
-/** Draw the roll to a 2D context. `colors` are CSS strings. */
-export function drawRoll(ctx, notes, t, { width, height, colors = {}, range, ...opts }) {
-  const c = { bg: "#111827", grid: "#1f2937", note: "#818cf8", active: "#f472b6", playhead: "#fbbf24", text: "#6b7280", ...colors };
+/** Colour of a note once it has been graded (see score.js); "pending" notes use the normal colours. */
+export const GRADE_COLORS = { perfect: "#34d399", good: "#a3e635", ok: "#facc15", miss: "#6b7280" };
+
+/**
+ * Draw the roll to a 2D context. `colors` are CSS strings. Optional scoring overlays: `grades` (one grade per
+ * note, as scorer.grades(t) returns) recolours notes, and `singer` ({ midi }) draws the sung pitch at the playhead.
+ */
+export function drawRoll(ctx, notes, t, { width, height, colors = {}, range, grades, singer, ...opts }) {
+  const c = { bg: "#111827", grid: "#1f2937", note: "#818cf8", active: "#f472b6", playhead: "#fbbf24", text: "#6b7280", singer: "#f9fafb", ...colors };
   const { lo, hi } = range ?? pitchRange(notes);
   const geom = { width, height, lo, hi, ...opts };
   ctx.fillStyle = c.bg;
@@ -60,10 +66,19 @@ export function drawRoll(ctx, notes, t, { width, height, colors = {}, range, ...
   }
   for (const n of visibleNotes(notes, t, width, opts)) {
     const r = noteRect(n, t, geom);
-    ctx.fillStyle = n.start <= t && t < n.start + n.duration ? c.active : c.note;
+    const grade = grades?.[notes.indexOf(n)];
+    ctx.fillStyle = grade && grade !== "pending" ? GRADE_COLORS[grade] : n.start <= t && t < n.start + n.duration ? c.active : c.note;
     ctx.fillRect(r.x, r.y, r.w, r.h);
   }
   const px = width * (opts.playheadFrac ?? DEFAULTS.playheadFrac);
   ctx.fillStyle = c.playhead;
   ctx.fillRect(px - 1, 0, 2, height);
+  if (singer && Number.isFinite(singer.midi)) {
+    const rowH = height / (hi - lo + 1);
+    const y = height - (singer.midi - lo + 0.5) * rowH; // fractional pitch: the dot slides between rows
+    ctx.fillStyle = c.singer;
+    ctx.beginPath();
+    ctx.arc(px, Math.max(4, Math.min(height - 4, y)), 5, 0, 2 * Math.PI);
+    ctx.fill();
+  }
 }

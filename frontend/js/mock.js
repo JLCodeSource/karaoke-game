@@ -37,3 +37,17 @@ export function synthWavBlobUrl(notes, { rate = 8000, tail = 2 } = {}) {
   new Int16Array(buf, 44).set(pcm);
   return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
 }
+
+/**
+ * A pretend singer for ?mock=1&fakemic=1 and the browser smoke test: reports the melody's pitch, slightly sharp
+ * and wobbling, with a rest every fifth note, so the scorer has something to chew on without a microphone.
+ */
+export function createFakeSinger(notes, getTime, onFrame, { intervalMs = 25 } = {}) {
+  const id = setInterval(() => {
+    const t = getTime();
+    const i = notes.findIndex((n) => n.start <= t && t < n.start + n.duration);
+    const sings = i >= 0 && i % 5 !== 4;
+    onFrame({ midi: sings ? notes[i].pitch + 0.2 + 0.15 * Math.sin(t * 30) : null, rms: sings ? 0.2 : 0 });
+  }, intervalMs);
+  return { stop: () => clearInterval(id) };
+}

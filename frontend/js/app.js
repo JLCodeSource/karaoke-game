@@ -1,12 +1,15 @@
 import { fetchSong, normalizeSong } from "./api.js";
-import { mockRaw, synthWavBlobUrl } from "./mock.js";
+import { mockRaw, synthWavBlobUrl, createFakeSinger } from "./mock.js";
 import { drawRoll, pitchRange } from "./roll.js";
 import { createLyricsView } from "./lyrics-view.js";
 import { createTransport } from "./transport.js";
+import { createScorer, midiName } from "./score.js";
+import { startMic } from "./mic.js";
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const useMock = params.has("mock");
+const fakeMic = params.has("fakemic");
 
 async function load() {
   if (useMock) {
@@ -25,6 +28,10 @@ function setup(song) {
   const ctx = canvas.getContext("2d");
   const range = pitchRange(song.notes);
   const view = createLyricsView($("lyrics"), song.lines, { timed: song.lyricsTimed });
+  const scorer = createScorer(song.notes);
+  let micLatency = 0; // the capture window's own delay, known once the microphone is open
+  let mic = null;
+  let singerMidi = null;
   $("lyrics-note").hidden = song.lyricsTimed;
   $("title").textContent = song.artist ? `${song.title} - ${song.artist}` : song.title;
   audio.src = song.audioUrl;
@@ -40,19 +47,61 @@ function setup(song) {
   };
   let dims = size();
   const render = (t) => {
-    drawRoll(ctx, song.notes, t, { ...dims, range });
+    drawRoll(ctx, song.notes, t, { ...dims, range, grades: mic ? scorer.grades(t) : undefined, singer: mic ? { midi: singerMidi } : undefined });
     view.update(t);
     $("time").textContent = `${t.toFixed(1)}s`;
     canvas.dataset.time = t.toFixed(2);
+    if (mic) {
+      $("score").textContent = String(scorer.summary(t).score);
+      $("score").dataset.value = $("score").textContent;
+    }
   };
   window.addEventListener("resize", () => { dims = size(); render(audio.currentTime); });
   const transport = createTransport(audio, render);
 
+  const onFrame = (frame) => {
+    const { midi } = frame;
+    singerMidi = midi;
+    $("pitch").textContent = midi === null ? "-" : midiName(midi);
+    if (!audio.paused) scorer.addSample(audio.currentTime - micLatency, midi);
+  };
+
+  async function enableMic() {
+    $("mic").disabled = true;
+    try {
+      if (fakeMic) {
+        mic = createFakeSinger(song.notes, () => audio.currentTime, onFrame);
+      } else {
+        mic = await startMic(onFrame);
+        micLatency = mic.windowDelay;
+      }
+      $("mic").textContent = "Microphone on";
+      $("score-box").hidden = false;
+      render(audio.currentTime);
+    } catch (e) {
+      $("status").textContent = `Microphone unavailable: ${e.message}`;
+      $("mic").disabled = false;
+    }
+  }
+  $("mic").onclick = enableMic;
+
+  const showResults = () => {
+    if (!mic) return;
+    const r = scorer.summary();
+    $("final-score").textContent = String(r.score);
+    $("result-detail").textContent = `${r.counts.perfect} perfect, ${r.counts.good} good, ${r.counts.ok} ok, ${r.counts.miss} missed - longest streak ${r.bestStreak}`;
+    $("results").hidden = false;
+  };
+  const restart = () => { scorer.reset(); $("results").hidden = true; transport.seek(0); };
+
   $("play").onclick = () => (audio.paused ? audio.play() : audio.pause());
   audio.addEventListener("play", () => ($("play").textContent = "Pause"));
   audio.addEventListener("pause", () => ($("play").textContent = "Play"));
-  $("restart").onclick = () => transport.seek(0);
+  audio.addEventListener("ended", showResults);
+  $("restart").onclick = restart;
+  $("again").onclick = () => { restart(); audio.play(); };
   render(0);
+  if (fakeMic) enableMic();
 }
 
 async function init() {
