@@ -1,7 +1,7 @@
 SERVICES := karaoke_app
 RUFF := uvx ruff@0.12.9
 
-.PHONY: help install lint format test $(addprefix test-,$(SERVICES))
+.PHONY: help install lint format test build up down $(addprefix test-,$(SERVICES))
 
 help:  ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "%-16s %s\n", $$1, $$2}'
@@ -21,3 +21,12 @@ test: $(addprefix test-,$(SERVICES))  ## Run every service's tests
 
 $(addprefix test-,$(SERVICES)): test-%:  ## Run one service's tests, e.g. make test-spleeter_service
 	cd $* && uv run pytest
+
+build:  ## Build all images
+	docker compose build
+
+up:  ## Start the stack
+	docker compose up -d
+
+down:  ## Stop the stack
+	docker compose down
