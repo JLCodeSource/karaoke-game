@@ -3,6 +3,8 @@ src = [
     "shared",
     "karaoke_app",
     "karaoke_app/shared",
+    "basicpitch_service",
+    "basicpitch_service/shared",
     "spleeter_service",
     "spleeter_service/shared",
 ]
@@ -105,6 +107,8 @@ known-first-party = [
     "shared",
     "karaoke_app",
     "karaoke_app/shared",
+    "basicpitch_service",
+    "basicpitch_service/shared",
     "spleeter_service",
     "spleeter_service/shared",
     ]
