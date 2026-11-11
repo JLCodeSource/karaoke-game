@@ -1,0 +1,46 @@
+# Notes service: SwiftF0 is a 132 KiB ONNX model that runs on the CPU, so there is no CUDA base image and no
+# GPU reservation (the 4 GB card is left to the separator).
+
+# Stage 1: Build and test
+FROM python:3.11-slim-bookworm AS builder
+ENV UV_PYTHON_PREFERENCE=only-system
+ENV PYTHONPATH=/app
+
+WORKDIR /app
+RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
+    && apt-get -y install --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+RUN pip3 install uv
+COPY basicpitch_service /app
+COPY shared /app/shared
+RUN uv sync
+# The tests need MinIO and Redpanda: CI starts them and builds with host networking.
+# Build with --build-arg RUN_TESTS=0 where those services are not available.
+ARG RUN_TESTS=1
+# Service endpoints and extra pytest arguments come from the build (CI builds with host networking).
+ARG MINIO_ENDPOINT
+ARG MINIO_ACCESS_KEY
+ARG MINIO_SECRET_KEY
+ARG MINIO_BUCKET
+ARG REDPANDA_BROKERS
+ARG PYTEST_ARGS=""
+RUN if [ "$RUN_TESTS" = "1" ]; then uv run pytest --maxfail=1 --disable-warnings -m "not api and not slow" $PYTEST_ARGS; fi
+
+# Stage 2: Final runtime image
+FROM python:3.11-slim-bookworm
+ENV UV_PYTHON_PREFERENCE=only-system
+RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
+    && apt-get -y install --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+RUN pip3 install uv
+ARG USERNAME=app
+ARG USER_UID=1001
+ARG USER_GID=1001
+RUN groupadd --gid $USER_GID $USERNAME && useradd --uid $USER_UID --gid $USER_GID -m $USERNAME
+WORKDIR /app
+COPY basicpitch_service /app
+COPY shared /app/shared
+RUN uv sync --no-dev && chown -R $USERNAME:$USER_GID /app
+USER $USERNAME
+EXPOSE 5000
+CMD ["uv", "run", "main.py"]
