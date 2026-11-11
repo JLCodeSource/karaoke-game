@@ -1,0 +1,38 @@
+# Stage 1: Build and test
+FROM python:3.13-slim-bookworm AS builder
+ENV UV_PYTHON_PREFERENCE=only-system
+ENV PYTHONPATH=/app
+
+WORKDIR /app
+RUN pip3 install uv
+COPY karaoke_app /app
+COPY shared /app/shared
+RUN uv sync
+# The tests need MinIO and Redpanda: CI starts them and builds with host networking.
+# Build with --build-arg RUN_TESTS=0 where those services are not available.
+ARG RUN_TESTS=1
+# Service endpoints and extra pytest arguments come from the build (CI builds with host networking).
+ARG MINIO_ENDPOINT
+ARG MINIO_ACCESS_KEY
+ARG MINIO_SECRET_KEY
+ARG MINIO_BUCKET
+ARG REDPANDA_BROKERS
+ARG PYTEST_ARGS=""
+RUN if [ "$RUN_TESTS" = "1" ]; then uv run pytest --maxfail=1 --disable-warnings -m "not api and not slow" $PYTEST_ARGS; fi
+
+# Stage 2: Final runtime image (serves the API and the static player)
+FROM python:3.13-slim-bookworm
+ENV UV_PYTHON_PREFERENCE=only-system
+RUN pip3 install uv
+ARG USERNAME=app
+ARG USER_UID=1000
+ARG USER_GID=1000
+RUN groupadd --gid $USER_GID $USERNAME && useradd --uid $USER_UID --gid $USER_GID -m $USERNAME
+WORKDIR /app
+COPY karaoke_app /app
+COPY shared /app/shared
+COPY frontend /app/frontend
+RUN uv sync --no-dev && chown -R $USERNAME:$USER_GID /app
+USER $USERNAME
+EXPOSE 5000
+CMD ["uv", "run", "main.py"]
