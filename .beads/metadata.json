@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "karaoke",
+  "project_id": "f09e64dd-d446-44a6-825e-e3bd414cb0e9"
+}

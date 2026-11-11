@@ -1,0 +1,20 @@
+[project]
+name = "karaoke"
+version = "0.1.0"
+description = "Game to play karaoke"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "kafka-python>=3.0.13",
+    "mypy>=1.17.1",
+    "pre-commit>=4.3.0",
+    "pydantic>=2.11.7",
+    "questionary>=2.1.1",
+]
+
+[dependency-groups]
+dev = [
+    "pyrefly>=0.30.0",
+    "ruff>=0.12.10",
+]
+
