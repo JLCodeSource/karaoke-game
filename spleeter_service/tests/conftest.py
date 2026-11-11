@@ -17,6 +17,7 @@ from shared.utils.logger import logger
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import RedpandaClient
 from spleeter_command_consumer import SpleeterCommandConsumer
+from spleeter_event_producer import SpleeterEventProducer
 from spleeter_separator import SpleeterSeparator
 
 
@@ -174,6 +175,12 @@ async def command_consumer(redpanda_client: RedpandaClient, test_topic: str) -> 
     return SpleeterCommandConsumer(
         client=redpanda_client, topic=test_topic, group_id=f"test-consumer-group-{uuid.uuid4().hex[:12]}"
     )
+
+
+@pytest_asyncio.fixture
+async def event_producer(redpanda_client: RedpandaClient, test_topic: str) -> SpleeterEventProducer:
+    """Create a SpleeterEventProducer instance with proper cleanup."""
+    return SpleeterEventProducer(client=redpanda_client, topic=test_topic)
 
 
 @pytest_asyncio.fixture
