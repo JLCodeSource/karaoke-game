@@ -245,6 +245,18 @@ jobs:
           docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build
           redpanda minio spleeter-service basicpitch-service karaoke-app
 
+      # `up -d` returns once the containers have started, not once the API listens: the first test request
+      # can arrive while the port is mapped but the app is not up yet, and gets a connection reset.
+      - name: Wait for the API
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:8000/health && exit 0
+            sleep 2
+          done
+          docker compose -f docker-compose.yml -f docker-compose.e2e.yml logs --no-color karaoke-app || true
+          exit 1
+
       - name: Run end-to-end tests
         if: steps.gate.outputs.run == 'true'
         run: >-
