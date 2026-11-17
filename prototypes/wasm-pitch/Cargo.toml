@@ -1,0 +1,16 @@
+[package]
+name = "pitch-wasm"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Spike: real-time pitch detection (YIN and McLeod) as plain WebAssembly, no wasm-bindgen."
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
