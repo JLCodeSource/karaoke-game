@@ -70,6 +70,23 @@ MPM on breathy or noisy singing. WebGPU was not tried: the model is too small to
 * Committing a 21 KB binary is cheaper than a Rust toolchain for frontend contributors; if this ships, commit it with
   its checksum and have CI rebuild and compare.
 
+### Is a low detection rate safe? (stress test)
+
+`stress.mjs` degrades the 48 kHz signal the way a real microphone path might, then decimates it as the worklet does
+and scores both detectors at 48, 24, 16, 12 and 8 kHz (window 42.7 ms at every rate). Still synthetic, but harsher than the clean melody.
+
+- **Rate does not matter for accuracy.** In every condition (clean, high voice 440-784 Hz, low voice 82-165 Hz, low voice
+  high-passed at 300 Hz so the fundamental is weak, hard clipping, quiet input) 16 and 12 kHz are within about 0.5 points of 48 kHz.
+- **Noise favours downsampling.** With white noise at 3 dB SNR, JS YIN at 48 kHz finds 0.4% of the notes, at 12 kHz 86%; MPM goes
+  from 83% to 95%. The decimation low-pass throws away most of the noise bandwidth. (White noise only; real noise is coloured.)
+- **Resolution cost is real but small.** Steady tones: median error at 500-880 Hz grows from 0.03 cents (48 kHz, MPM) to 0.6
+  (16 kHz) and 1.5 (12 kHz); worst case 2.5 and 4.6 cents against a 50 cent pass mark. At 8 kHz MPM lost one 880 Hz tone entirely.
+  Floor of 12 kHz; 16 kHz is the conservative choice.
+- **False positives rise as the rate falls** (MPM on unvoiced frames: 36% at 48 kHz, 42% at 12 kHz, 44% at 8 kHz), so a voicing
+  gate is needed either way, as noted above.
+- **Not a rate problem, but found here:** 50/150 Hz mains hum at 0.15 amplitude drops JS YIN to 35% at every rate (MPM 78%).
+  A high-pass at about 70 Hz before detection would likely fix it; not tried yet.
+
 ## Recommendation
 
 1. Do the plain-JS version first: detection inside the AudioWorklet, a ring buffer, decimation to 12 kHz, and a 1536
@@ -87,6 +104,7 @@ MPM on breathy or noisy singing. WebGPU was not tried: the model is too small to
 ./build.sh                     # dist/pitch_scalar.wasm, dist/pitch_simd.wasm
 ./bench.sh bench.mjs           # JS against wasm, capture path
 ./bench.sh experiments.mjs     # window, downsampling, thresholds, smoothing
+./bench.sh stress.mjs          # noise, hum, clipping, weak fundamental, range, against detection rate
 ./bench.sh test.mjs            # the tests
 ./swiftf0.sh path/to/model.onnx   # SwiftF0 lookahead; the model is in the swift-f0 wheel (MIT), not committed
 ```
