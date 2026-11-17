@@ -2,7 +2,7 @@
 # GPU reservation (the 4 GB card is left to the separator).
 
 # Stage 1: Build and test
-FROM python:3.11-slim-bookworm AS builder
+FROM python:3.15-slim-bookworm AS builder
 ENV UV_PYTHON_PREFERENCE=only-system
 ENV PYTHONPATH=/app
 
@@ -27,7 +27,7 @@ ARG PYTEST_ARGS=""
 RUN if [ "$RUN_TESTS" = "1" ]; then uv run pytest --maxfail=1 --disable-warnings -m "not api and not slow" $PYTEST_ARGS; fi
 
 # Stage 2: Final runtime image
-FROM python:3.11-slim-bookworm
+FROM python:3.15-slim-bookworm
 ENV UV_PYTHON_PREFERENCE=only-system
 RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
     && apt-get -y install --no-install-recommends ffmpeg \
