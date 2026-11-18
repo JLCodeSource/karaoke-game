@@ -8,13 +8,13 @@ dependencies = [
     "kafka-python>=3.0.13",
     "mypy>=1.17.1",
     "pre-commit>=4.3.0",
-    "pydantic>=2.11.7",
+    "pydantic>=2.14.3",
     "questionary>=2.1.1",
 ]
 
 [dependency-groups]
 dev = [
-    "pyrefly>=0.30.0",
-    "ruff>=0.12.10",
+    "pyrefly>=1.4.1",
+    "ruff>=0.17.5",
 ]
 
