@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [karaoke_app, spleeter_service, basicpitch_service]
+        service: [karaoke_app, separation_service, notes_service]
     defaults:
       run:
         working-directory: ${{ matrix.service }}
@@ -130,7 +130,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [karaoke_app, spleeter_service, basicpitch_service]
+        service: [karaoke_app, separation_service, notes_service]
     steps:
       - name: Free disk space
         run: |
@@ -198,8 +198,8 @@ jobs:
           docker logs minio || true
           docker logs redpanda || true
 
-  # Whole pipeline on the real compose stack: a song package goes into the API, spleeter_service
-  # separates it (quality "fast", the small model: CI has no GPU), basicpitch_service extracts
+  # Whole pipeline on the real compose stack: a song package goes into the API, separation_service
+  # separates it (quality "fast", the small model: CI has no GPU), notes_service extracts
   # the melody, and tests/e2e asserts the events, objects and the player's data. One job, no matrix; it
   # skips itself (in seconds) when a pull request touches nothing it covers, to save runner minutes.
   e2e:
@@ -221,7 +221,7 @@ jobs:
           run=true
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             if git diff --name-only "origin/${{ github.base_ref }}...HEAD" \
-                | grep -qE '^(karaoke_app/|spleeter_service/|basicpitch_service/|shared/|tests/e2e/|docker-compose(\.e2e)?\.yml$|\.github/workflows/ci\.yml$)'; then
+                | grep -qE '^(karaoke_app/|separation_service/|notes_service/|shared/|tests/e2e/|docker-compose(\.e2e)?\.yml$|\.github/workflows/ci\.yml$)'; then
               run=true
             else
               run=false
@@ -243,7 +243,7 @@ jobs:
         if: steps.gate.outputs.run == 'true'
         run: >-
           docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build
-          redpanda minio spleeter-service basicpitch-service karaoke-app
+          redpanda minio separation-service notes-service karaoke-app
 
       # `up -d` returns once the containers have started, not once the API listens: the first test request
       # can arrive while the port is mapped but the app is not up yet, and gets a connection reset.

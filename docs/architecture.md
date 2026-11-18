@@ -9,8 +9,8 @@ sequenceDiagram
     participant A as karaoke_app
     participant M as MinIO
     participant R as Redpanda
-    participant S as spleeter_service
-    participant N as basicpitch_service
+    participant S as separation_service
+    participant N as notes_service
     C->>A: POST /api/v1/songs (manifest, audio, lyrics?, stems?)
     A->>M: audio, manifest, lyrics (karaoke-source, karaoke-lyrics)
     A->>R: split on audio-commands
@@ -33,8 +33,8 @@ If the package already contains both stems, `karaoke_app` skips separation and p
 | Service | Stack | Consumes | Produces | GPU |
 |---|---|---|---|---|
 | `karaoke_app` | FastAPI, kafka-python, minio | `separated-events`, `melody-events` | `audio-commands`, `lyrics-events` | no |
-| `spleeter_service` | audio-separator (ONNX / PyTorch), Flask health endpoint | `audio-commands` (`split`) | `separated-events`, `audio-commands` (`extract_melody`) | yes (`FORCE_CPU_MODE=true` to disable) |
-| `basicpitch_service` | SwiftF0 (ONNX), numpy, mido | `audio-commands` (`extract_melody`) | `melody-events` | no |
+| `separation_service` | audio-separator (ONNX / PyTorch), Flask health endpoint | `audio-commands` (`split`) | `separated-events`, `audio-commands` (`extract_melody`) | yes (`FORCE_CPU_MODE=true` to disable) |
+| `notes_service` | SwiftF0 (ONNX), numpy, mido | `audio-commands` (`extract_melody`) | `melody-events` | no |
 
 Both audio services keep the names of the engines they started with; see their READMEs.
 
