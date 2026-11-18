@@ -9,7 +9,7 @@ your pitch through the microphone.
 ## How it works
 
 ```
- song package ──> karaoke_app ──> Redpanda ──> spleeter_service ──> basicpitch_service ──> karaoke_app ──> player
+ song package ──> karaoke_app ──> Redpanda ──> separation_service ──> notes_service ──> karaoke_app ──> player
  (audio, lyrics)  POST /api/v1/songs   split      vocals + backing        notes (SwiftF0)      /songs/{id}    piano roll,
                   stores in MinIO                  (audio-separator)                                          lyrics, scoring
 ```
@@ -17,8 +17,8 @@ your pitch through the microphone.
 | Part | What it does |
 |---|---|
 | `karaoke_app` | FastAPI: ingests song packages, tracks progress, serves the data and the static player |
-| `spleeter_service` | Separates vocals and accompaniment with [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) (the only GPU user) |
-| `basicpitch_service` | Turns the vocal stem into notes with SwiftF0 and a note segmenter (CPU) |
+| `separation_service` | Separates vocals and accompaniment with [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) (the only GPU user) |
+| `notes_service` | Turns the vocal stem into notes with SwiftF0 and a note segmenter (CPU) |
 | `frontend/` | Player (piano roll, lyrics, microphone scoring, latency calibration) and the song entry page |
 | `shared/` | Schemas, Redpanda and MinIO clients, topic and bucket names, the test-clip synthesiser |
 
@@ -42,7 +42,7 @@ No GPU: use the CPU override and the `fast` separation quality (a small model, a
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.e2e.yml --env-file .env up -d --build \
-    redpanda minio spleeter-service basicpitch-service karaoke-app
+    redpanda minio separation-service notes-service karaoke-app
 ```
 
 ### Bring your own audio
@@ -67,7 +67,7 @@ Python 3.13 (3.11 for the two audio services), [uv](https://docs.astral.sh/uv/),
 ```bash
 make help            # all targets
 make lint            # ruff, same version as CI
-make test-karaoke_app test-spleeter_service test-basicpitch_service
+make test-karaoke_app test-separation_service test-notes_service
 make test-frontend   # Node 22+; or in a container, below
 ```
 

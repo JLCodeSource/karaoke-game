@@ -3,10 +3,10 @@ src = [
     "shared",
     "karaoke_app",
     "karaoke_app/shared",
-    "basicpitch_service",
-    "basicpitch_service/shared",
-    "spleeter_service",
-    "spleeter_service/shared",
+    "notes_service",
+    "notes_service/shared",
+    "separation_service",
+    "separation_service/shared",
 ]
 
 line-length = 127
@@ -107,8 +107,8 @@ known-first-party = [
     "shared",
     "karaoke_app",
     "karaoke_app/shared",
-    "basicpitch_service",
-    "basicpitch_service/shared",
-    "spleeter_service",
-    "spleeter_service/shared",
+    "notes_service",
+    "notes_service/shared",
+    "separation_service",
+    "separation_service/shared",
     ]

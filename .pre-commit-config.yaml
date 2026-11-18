@@ -18,13 +18,13 @@ repos:
       entry: bash -c 'source karaoke_app/.venv/bin/activate && cd karaoke_app && PYTHONPATH=. uv run mypy --strict --explicit-package-bases .'
       language: system
       files: ^karaoke_app/
-    - id: mypy-spleeter-service
-      name: mypy (spleeter_service)
-      entry: bash -c 'source spleeter_service/.venv/bin/activate && cd spleeter_service && PYTHONPATH=. uv run mypy --strict --explicit-package-bases .'
+    - id: mypy-separation-service
+      name: mypy (separation_service)
+      entry: bash -c 'source separation_service/.venv/bin/activate && cd separation_service && PYTHONPATH=. uv run mypy --strict --explicit-package-bases .'
       language: system
-      files: ^spleeter_service/
-    - id: mypy-basicpitch-service
-      name: mypy (basicpitch_service)
-      entry: bash -c 'source basicpitch_service/.venv/bin/activate && cd basicpitch_service && PYTHONPATH=. uv run mypy --strict --explicit-package-bases .'
+      files: ^separation_service/
+    - id: mypy-notes-service
+      name: mypy (notes_service)
+      entry: bash -c 'source notes_service/.venv/bin/activate && cd notes_service && PYTHONPATH=. uv run mypy --strict --explicit-package-bases .'
       language: system
-      files: ^basicpitch_service/
+      files: ^notes_service/
