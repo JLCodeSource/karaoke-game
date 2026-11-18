@@ -16,8 +16,8 @@
 | Path | Purpose |
 |---|---|
 | `karaoke_app/` | HTTP API (FastAPI) and static hosting of `frontend/` |
-| `spleeter_service/` | Vocal separation consumer (`split` commands) |
-| `basicpitch_service/` | Note extraction consumer (`extract_melody` commands) |
+| `separation_service/` | Vocal separation consumer (`split` commands) |
+| `notes_service/` | Note extraction consumer (`extract_melody` commands) |
 | `shared/` | Schemas, clients, constants, synthetic test audio |
 | `frontend/` | Player and entry page (plain ES modules, tests with `node --test`) |
 | `tests/e2e/` | Whole-stack tests on the compose stack |
