@@ -69,10 +69,10 @@ services:
     volumes:
       - minio-data:/data
 
-  spleeter-service:
+  separation-service:
     build:
       context: .
-      dockerfile: ./spleeter_service/Dockerfile
+      dockerfile: ./separation_service/Dockerfile
     environment:
       - REDPANDA_BROKERS=${REDPANDA_BROKERS}
       - MINIO_ENDPOINT=${MINIO_ENDPOINT}
@@ -91,10 +91,10 @@ services:
               count: 1
               capabilities: [gpu]
 
-  basicpitch-service:
+  notes-service:
     build:
       context: .
-      dockerfile: ./basicpitch_service/Dockerfile
+      dockerfile: ./notes_service/Dockerfile
     environment:
       - REDPANDA_BROKERS=${REDPANDA_BROKERS}
       - MINIO_ENDPOINT=${MINIO_ENDPOINT}

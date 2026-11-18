@@ -1,0 +1,13 @@
+# separation_service (vocal separation)
+
+Splits a song into vocals and accompaniment. The directory keeps the name of the project's first separator;
+the engine is now [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) running ONNX / PyTorch
+models: `quality="high"` (default, a BS-RoFormer model, cleaner but slow) or `"fast"` (a small MDX-Net model).
+
+It consumes `split` commands from the `audio-commands` topic, reads the song from the `karaoke-source` bucket
+(`params.source_key`, default `{song_id}.mp3`), writes `{song_id}_vocals.mp3` and `{song_id}_accompaniment.mp3`
+to the `karaoke-vocals` and `karaoke-accompaniment` buckets, emits `separated-events`, and then publishes an
+`extract_melody` command for the notes service.
+
+This is the only service that reserves the GPU in `docker-compose.yml` (a 4 GB card is enough for the default
+settings; see the Dockerfile notes for the CUDA build). Set `FORCE_CPU_MODE=true` to run without one.

@@ -1,0 +1,207 @@
+"""
+Stem separator for the Karaoke System.
+
+Provides functionality to separate audio into vocal and accompaniment parts (default model: spleeter:2stems).
+"""
+
+import asyncio
+import os
+import tempfile
+
+from separation_engine import SeparationEngine, SeparationError
+from shared.utils.logger import logger
+from shared.utils.minio import MinioClient
+
+
+class StemSeparator:
+    """
+    Audio separator with MinIO integration.
+
+    Separates audio into vocal and accompaniment parts,
+    then uploads both parts to MinIO buckets.
+    """
+
+    def __init__(
+        self,
+        vocal_bucket: str | None = None,
+        accompaniment_bucket: str | None = None,
+        model_name: str = "spleeter:2stems",  # Use full quality 44kHz model for best audio quality
+        use_gpu: bool = True,  # noqa: FBT001, FBT002
+        force_cpu: bool = False,  # Force CPU usage if GPU memory is insufficient  # noqa: FBT001, FBT002
+    ) -> None:
+        """
+        Initialize the stem separator.
+
+        Args:
+            vocal_bucket: MinIO bucket name for vocal parts (defaults to 'karaoke-vocals')
+            accompaniment_bucket: MinIO bucket name for accompaniment parts (defaults to 'karaoke-accompaniment')
+            model_name: Spleeter model to use (defaults to 'spleeter:2stems')
+        """
+        self.vocal_bucket = vocal_bucket or "karaoke-vocals"
+        self.accompaniment_bucket = accompaniment_bucket or "karaoke-accompaniment"
+        self.model_name = model_name
+        self.use_gpu = use_gpu and not force_cpu
+        self.force_cpu = force_cpu
+        self.minio_client = MinioClient()
+        self.separator: SeparationEngine | None = None
+        self._bucket_created = False
+
+        # Force CPU mode if requested (must happen before the first model load)
+        if self.force_cpu or os.getenv("FORCE_CPU_MODE", "false").lower() == "true":
+            os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
+            logger.info("Forcing CPU-only mode for audio processing")
+            self.use_gpu = False
+
+        # Create buckets synchronously on instantiation
+        self._ensure_buckets_exist()
+
+    def _ensure_buckets_exist(self) -> None:
+        """Ensure the MinIO buckets exist, creating them if necessary."""
+        if not self._bucket_created:
+            try:
+                # Create vocal bucket
+                self.minio_client.create_bucket_sync(self.vocal_bucket)
+                # Create accompaniment bucket
+                self.minio_client.create_bucket_sync(self.accompaniment_bucket)
+                self._bucket_created = True
+                logger.info(f"Created MinIO buckets: {self.vocal_bucket}, {self.accompaniment_bucket}")
+            except Exception as e:
+                logger.warning(f"Failed to create MinIO buckets: {e}")
+                # Don't set _bucket_created = True so it can be retried later
+
+    async def separate_audio(self, song_id: str, audio_path: str, quality: str = "high") -> dict[str, str]:
+        """
+        Separate audio into vocal and accompaniment parts.
+
+        Args:
+            song_id: Song ID for the audio file
+            audio_path: Path to the input audio file (can be local or MinIO path)
+            quality: "high" (default, cleaner split) or "fast" (small, quicker model)
+
+        Returns:
+            Dictionary with paths to separated vocal and accompaniment files
+
+        Raises:
+            StemSeparationError: For separation-specific errors
+        """
+        try:
+            logger.info(f"Starting audio separation for song_id: {song_id}")
+
+            # Fetch the audio from MinIO if it is a MinIO path
+            local_audio_path = await self._get_local_audio_path(audio_path)
+
+            # Create temporary directory for output
+            with tempfile.TemporaryDirectory() as temp_dir:
+                # Perform separation
+                vocal_path, accompaniment_path = await self._perform_separation(song_id, local_audio_path, temp_dir, quality)
+
+                # Upload separated parts to MinIO
+                vocal_minio_path = await self._upload_separated_part(song_id, vocal_path, self.vocal_bucket, "vocals")
+                accompaniment_minio_path = await self._upload_separated_part(
+                    song_id, accompaniment_path, self.accompaniment_bucket, "accompaniment"
+                )
+
+            # Clean up temporary files
+            await self._cleanup_temp_files([local_audio_path, vocal_path, accompaniment_path])
+
+            result = {
+                "vocals": vocal_minio_path,
+                "accompaniment": accompaniment_minio_path,
+            }
+
+            logger.info(f"Successfully separated audio for {song_id}: {result}")
+            return result
+
+        except Exception as err:
+            logger.error(f"Error separating audio for {song_id}: {err}")
+            msg = f"Failed to separate audio for song {song_id}: {err}"
+            raise StemSeparationError(msg) from err
+
+    async def _get_local_audio_path(self, audio_path: str) -> str:
+        """Get local path to audio file, fetching from MinIO if necessary."""
+        if audio_path.startswith("minio://"):
+            # Extract bucket and key from MinIO path
+            parts = audio_path.replace("minio://", "").split("/")
+            if len(parts) >= 2:
+                bucket = parts[0]
+                key = "/".join(parts[1:])
+
+                # Copy to a temporary file
+                with tempfile.NamedTemporaryFile(suffix=os.path.splitext(key)[1] or ".mp3", delete=False) as temp_file:
+                    temp_path = temp_file.name
+
+                await self.minio_client.download_file(bucket, key, temp_path)
+                logger.info(f"Fetched audio from MinIO: {audio_path} to {temp_path}")
+                return temp_path
+            msg = f"Invalid MinIO path format: {audio_path}"
+            raise ValueError(msg)
+        # Assume it's already a local path
+        if not os.path.exists(audio_path):
+            msg = f"Audio file not found: {audio_path}"
+            raise FileNotFoundError(msg)
+        return audio_path
+
+    async def _perform_separation(
+        self, song_id: str, audio_path: str, temp_dir: str, quality: str = "fast"
+    ) -> tuple[str, str]:
+        """Perform the actual audio separation."""
+        logger.info(f"Performing separation on {audio_path} for song_id: {song_id}")
+
+        if self.separator is None:
+            self.separator = SeparationEngine()
+
+        vocal_file, accompaniment_file = await asyncio.to_thread(self.separator.separate, audio_path, temp_dir, quality)
+
+        # Move the results to permanent temporary locations (outside temp_dir)
+        with tempfile.NamedTemporaryFile(suffix="_vocals.mp3", delete=False) as vocal_temp:
+            vocal_temp_path = vocal_temp.name
+        os.replace(vocal_file, vocal_temp_path)
+
+        with tempfile.NamedTemporaryFile(suffix="_accompaniment.mp3", delete=False) as accompaniment_temp:
+            accompaniment_temp_path = accompaniment_temp.name
+        os.replace(accompaniment_file, accompaniment_temp_path)
+
+        logger.info(f"Separation complete. Vocal: {vocal_temp_path}, Accompaniment: {accompaniment_temp_path}")
+        return vocal_temp_path, accompaniment_temp_path
+
+    async def _upload_separated_part(self, song_id: str, file_path: str, bucket: str, part_type: str) -> str:
+        """Upload a separated audio part to MinIO."""
+        try:
+            # Create object key
+            ext = os.path.splitext(file_path)[1]
+            object_key = f"{song_id}_{part_type}{ext}"
+
+            # Upload to MinIO
+            await self.minio_client.upload_file(
+                bucket_name=bucket,
+                object_key=object_key,
+                file_path=file_path,
+                metadata={
+                    "song_id": song_id,
+                    "part_type": part_type,
+                    "content_type": "audio/mp3",
+                    "original_filename": os.path.basename(file_path),
+                },
+            )
+
+            minio_path = f"minio://{bucket}/{object_key}"
+            logger.info(f"Uploaded {part_type} for {song_id} to {minio_path}")
+            return minio_path
+
+        except Exception as err:
+            logger.error(f"Failed to upload {part_type} for {song_id}: {err}")
+            raise
+
+    async def _cleanup_temp_files(self, file_paths: list[str]) -> None:
+        """Clean up temporary files."""
+        for path in file_paths:
+            try:
+                if os.path.exists(path):
+                    os.unlink(path)
+                    logger.debug(f"Cleaned up temporary file: {path}")
+            except Exception as e:
+                logger.warning(f"Failed to clean up {path}: {e}")
+
+
+class StemSeparationError(SeparationError):
+    """Raised for audio separation errors."""

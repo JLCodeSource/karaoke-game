@@ -29,7 +29,7 @@ MINIO_KEY = os.getenv("MINIO_ACCESS_KEY", "")
 MINIO_SECRET = os.getenv("MINIO_SECRET_KEY", "")
 TIMEOUT = float(os.getenv("E2E_TIMEOUT", "900"))
 
-# Names the services use by default (see spleeter_service.py, basicpitch_service.py)
+# Names the services use by default (see separation_service.py, notes_service.py)
 COMMAND_TOPIC = "audio-commands"
 SEPARATED_TOPIC = "separated-events"
 MELODY_TOPIC = "melody-events"
@@ -92,7 +92,7 @@ def _statuses(events: list[dict]) -> list[str]:
     return [event["status"] for event in events]
 
 
-@pytest.mark.parametrize(("name", "port"), [("spleeter-service", 5002), ("basicpitch-service", 5003), ("karaoke-app", 8000)])
+@pytest.mark.parametrize(("name", "port"), [("separation-service", 5002), ("notes-service", 5003), ("karaoke-app", 8000)])
 def test_service_images_run_and_report_healthy(name: str, port: int) -> None:
     """Smoke test of the final (runtime-stage) images: they start under compose and answer /health."""
     deadline = time.time() + 120

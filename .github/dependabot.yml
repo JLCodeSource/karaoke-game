@@ -13,9 +13,9 @@ updates:
  - package-ecosystem: "uv"
    directories:
      - "/"
-     - "/basicpitch_service"
+     - "/notes_service"
      - "/karaoke_app"
-     - "/spleeter_service"
+     - "/separation_service"
    schedule:
      interval: weekly
    groups:
@@ -25,8 +25,8 @@ updates:
  # bump cannot build. Bump them by hand (with .python-version) once the wheels exist.
  - package-ecosystem: "docker"
    directories:
-     - "/basicpitch_service"
-     - "/spleeter_service"
+     - "/notes_service"
+     - "/separation_service"
    schedule:
      interval: weekly
    ignore:
