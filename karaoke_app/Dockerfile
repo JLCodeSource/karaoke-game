@@ -1,5 +1,5 @@
 # Stage 1: Build and test
-FROM python:3.13-slim-bookworm AS builder
+FROM python:3.15-slim-bookworm AS builder
 ENV UV_PYTHON_PREFERENCE=only-system
 ENV PYTHONPATH=/app
 
@@ -21,7 +21,7 @@ ARG PYTEST_ARGS=""
 RUN if [ "$RUN_TESTS" = "1" ]; then uv run pytest --maxfail=1 --disable-warnings -m "not api and not slow" $PYTEST_ARGS; fi
 
 # Stage 2: Final runtime image (serves the API and the static player)
-FROM python:3.13-slim-bookworm
+FROM python:3.15-slim-bookworm
 ENV UV_PYTHON_PREFERENCE=only-system
 RUN pip3 install uv
 ARG USERNAME=app
