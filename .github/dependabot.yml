@@ -21,11 +21,19 @@ updates:
    groups:
      uv:
        patterns: ["*"]
+ # The two ML services stay on the Python they pin: onnxruntime ships no wheels for 3.15 yet, so a base-image
+ # bump cannot build. Bump them by hand (with .python-version) once the wheels exist.
  - package-ecosystem: "docker"
    directories:
      - "/basicpitch_service"
-     - "/karaoke_app"
      - "/spleeter_service"
+   schedule:
+     interval: weekly
+   ignore:
+     - dependency-name: "python"
+       update-types: ["version-update:semver-major", "version-update:semver-minor"]
+ - package-ecosystem: "docker"
+   directory: "/karaoke_app"
    schedule:
      interval: weekly
  - package-ecosystem: "docker-compose"
