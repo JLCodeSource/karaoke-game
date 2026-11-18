@@ -25,7 +25,6 @@ services:
       - --smp 1
       - --default-log-level=info
     image: docker.redpanda.com/redpandadata/redpanda:latest
-    container_name: redpanda
     volumes:
       - redpanda-data:/var/lib/redpanda/data
     ports:
@@ -35,7 +34,6 @@ services:
       - 19644:9644
 
   console:
-    container_name: redpanda-console
     image: docker.redpanda.com/redpandadata/console:latest
     entrypoint: /bin/sh
     command: -c 'echo "$$CONSOLE_CONFIG_FILE" > /tmp/config.yml; /app/console'
