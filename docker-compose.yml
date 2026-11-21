@@ -84,6 +84,24 @@ services:
       timeout: 5s
       retries: 20
 
+  postgres-backup:
+    # Nightly pg_dump of the catalog into BACKUP_DATA_DIR (ops/pg-backup.sh; restoring: docs/storage.md).
+    image: postgres:18-alpine
+    entrypoint: ["/bin/sh", "/ops/pg-backup.sh"]
+    environment:
+      - PGHOST=postgres
+      - PGUSER=${POSTGRES_USER:-karaoke}
+      - PGPASSWORD=${POSTGRES_PASSWORD}
+      - PGDATABASE=${POSTGRES_DB:-karaoke}
+      - BACKUP_HOUR=${BACKUP_HOUR:-3}
+      - BACKUP_KEEP_DAYS=${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./ops/pg-backup.sh:/ops/pg-backup.sh:ro
+      - ${BACKUP_DATA_DIR:-${KARAOKE_DATA_DIR:-./data}/backups}:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   separation-service:
     build:
       context: .
