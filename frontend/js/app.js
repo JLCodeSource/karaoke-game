@@ -1,6 +1,9 @@
 import { fetchSong, normalizeSong } from "./api.js";
 import { listSongs } from "./ingest.js";
 import { SORTS, applyLibrary, debounce, describeSong, libraryParams } from "./library.js";
+import { QueueUnavailable, createQueueClient, describeTurn, nextWaiting, parseSingers, turnUrl } from "./queue.js";
+
+const queue = createQueueClient();
 import { mockRaw, synthWavBlobUrl, createFakeSinger } from "./mock.js";
 import { DEFAULTS as ROLL, drawRoll, pitchRange } from "./roll.js";
 import { createTrail, trailPath } from "./trail.js";
@@ -63,7 +66,9 @@ function setup(song) {
   let mic = null;
   let singerMidi = null;
   $("lyrics-note").hidden = song.lyricsTimed;
-  $("title").textContent = song.artist ? `${song.title} - ${song.artist}` : song.title;
+  const singer = params.get("singer");
+  const songTitle = song.artist ? `${song.title} - ${song.artist}` : song.title;
+  $("title").textContent = singer ? `${singer} singing ${songTitle}` : songTitle;
   audio.src = song.audioUrl;
   const guideAudio = song.vocalUrl ? $("guide-audio") : null;
   if (guideAudio) guideAudio.src = song.vocalUrl;
@@ -368,6 +373,14 @@ function setup(song) {
     transport.seek(playFrom(loop)); // the loop ran to the end of the song: go round again
     return audio.play();
   });
+  audio.addEventListener("ended", async () => {
+    if (useMock || practice.loop()) return; // a practice loop goes round again instead
+    const turn = await queue.list().then(({ turns }) => nextWaiting(turns), () => null);
+    if (!turn) return;
+    $("next-up-text").textContent = describeTurn(turn);
+    $("next-up-go").onclick = startNextTurn;
+    $("next-up").hidden = false;
+  });
   $("restart").onclick = restart;
   const shiftLyrics = (delta) => {
     nudge = clampOffset(nudge + delta);
@@ -382,6 +395,64 @@ function setup(song) {
   if (fakeMic) enableMic();
 }
 
+/** Finish the current turn on the server, start the next and open it. */
+async function startNextTurn() {
+  try {
+    const turn = await queue.next();
+    if (turn) location.href = turnUrl(turn);
+    else $("status").textContent = "Nobody is waiting in the queue.";
+  } catch (err) {
+    $("status").textContent = err.message;
+  }
+}
+
+let queueBusy = null; // the last refresh, so bursts of events do not overlap
+async function renderQueue() {
+  const box = $("queue-box");
+  let turns;
+  try {
+    ({ turns } = await queue.list());
+  } catch (err) {
+    box.hidden = false;
+    $("queue-list").textContent = "";
+    $("queue-error").textContent = err instanceof QueueUnavailable ? "The shared queue needs the catalog database." : err.message;
+    $("queue-error").hidden = false;
+    $("queue-start").disabled = true;
+    return;
+  }
+  $("queue-error").hidden = true;
+  const list = $("queue-list");
+  list.textContent = "";
+  for (const turn of turns) {
+    const li = document.createElement("li");
+    li.textContent = describeTurn(turn);
+    if (turn.status === "singing") {
+      li.className = "singing";
+      li.prepend("Now: ");
+    } else {
+      const controls = [
+        ["\u2191", "Earlier", () => queue.move(turn.entry_id, -1)],
+        ["\u2193", "Later", () => queue.move(turn.entry_id, 1)],
+        ["\u2715", "Remove", () => queue.remove(turn.entry_id)],
+      ];
+      for (const [text, label, change] of controls) {
+        const button = document.createElement("button");
+        button.textContent = text;
+        button.setAttribute("aria-label", `${label}: ${describeTurn(turn)}`);
+        button.onclick = () => change().catch((err) => ($("status").textContent = err.message)); // the event redraws
+        li.append(button);
+      }
+    }
+    list.append(li);
+  }
+  const waiting = nextWaiting(turns);
+  $("queue-start").disabled = !waiting;
+  $("queue-start").textContent = turns.some((t) => t.status === "singing") ? "Next turn" : "Start the first turn";
+  $("queue-start").onclick = startNextTurn;
+  box.hidden = false;
+}
+const refreshQueue = () => (queueBusy = (queueBusy ?? Promise.resolve()).then(renderQueue, renderQueue));
+
 function renderSongList(songs) {
   const ul = $("song-list");
   ul.textContent = "";
@@ -392,7 +463,14 @@ function renderSongList(songs) {
       const a = document.createElement("a");
       a.href = `?id=${encodeURIComponent(song.song_id)}`;
       a.textContent = label;
-      li.append(a);
+      const add = document.createElement("button");
+      add.textContent = "Queue";
+      add.title = "Add a turn for the singers named above (nobody named: open to anyone)";
+      add.onclick = () =>
+        queue
+          .add(song.song_id, parseSingers($("queue-singer").value), { fair: $("queue-fair").checked })
+          .catch((err) => ($("status").textContent = err.message)); // the queue event redraws the list
+      li.append(a, add);
     } else {
       li.className = "unplayable";
       li.textContent = label;
@@ -410,6 +488,8 @@ function renderSongList(songs) {
 }
 
 async function showSongList() {
+  refreshQueue();
+  queue.subscribe(refreshQueue); // every screen sees every change
   const sort = $("song-sort");
   if (!sort.options.length) {
     for (const [value, text] of Object.entries(SORTS)) sort.append(new Option(text, value));

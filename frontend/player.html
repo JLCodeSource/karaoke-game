@@ -41,6 +41,11 @@
     #song-list li { padding: 4px 0; }
     #song-list .badge { font-size: .75rem; margin-left: 8px; padding: 1px 6px; border-radius: 8px; background: #2d3748; color: #a0aec0; }
     #song-list .unplayable { color: #718096; }
+    #queue-list li { padding: 3px 0; }
+    #queue-list li.singing { color: #f472b6; font-weight: 700; }
+    #queue-list button, #song-list button { padding: 1px 8px; margin-left: 6px; font-size: .8rem; }
+    #next-up { margin: 10px 0; padding: 8px 12px; border-radius: 8px; background: #2d3748; }
+    .hint { font-size: .8rem; color: #a0aec0; }
     #pitch-debug { font: .8rem ui-monospace, monospace; color: #94a3b8; }
     .controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
     #score-box { display: flex; gap: 24px; align-items: baseline; margin: 8px 0; color: #a0aec0; }
@@ -62,6 +67,17 @@
     <button type="submit">Load</button>
     <a href="?mock=1">Try mock data</a> · <a href="index.html">Add a song</a>
   </form>
+  <section id="queue-box" hidden>
+    <h2>Tonight's queue</h2>
+    <div class="controls">
+      <input id="queue-singer" maxlength="100" placeholder="Who sings? Ann, Bob - blank for anyone" aria-label="Singers to add">
+      <label title="Put a singer's turn where nobody gets a second turn before everyone has had one"><input id="queue-fair" type="checkbox" checked> Fair rotation</label>
+      <span class="hint">then press Queue next to a song</span>
+    </div>
+    <p id="queue-error" class="hint" hidden></p>
+    <ol id="queue-list"></ol>
+    <button id="queue-start" disabled>Start the first turn</button>
+  </section>
   <section id="song-list-box" hidden>
     <h2>Your songs <small id="song-count"></small></h2>
     <div class="controls">
@@ -122,6 +138,10 @@
     <div id="pitch-debug" hidden aria-live="off"></div>
     <div id="lyrics-note" hidden>Lyrics have no timestamps - timing shown is approximate (evenly spread).</div>
     <div id="lyrics" aria-label="Lyrics"></div>
+    <div id="next-up" hidden>
+      <span>Next up: <strong id="next-up-text"></strong></span>
+      <button id="next-up-go">Start</button>
+    </div>
     <div id="results" hidden>
       <div>Final score</div>
       <div id="final-score">0</div>
