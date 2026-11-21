@@ -22,7 +22,7 @@ your pitch through the microphone.
 | `frontend/` | Player (piano roll, lyrics, microphone scoring, latency calibration) and the song entry page |
 | `shared/` | Schemas, Redpanda and MinIO clients, topic and bucket names, the test-clip synthesiser |
 
-Details: [architecture](docs/architecture.md), [API](docs/api.md), [data model](docs/data-model.md),
+Details: [architecture](docs/architecture.md), [API](docs/api.md), [data model](docs/data-model.md), [storage](docs/storage.md),
 [note pipeline benchmarks](docs/pitch-pipelines.md).
 
 ## Quick start

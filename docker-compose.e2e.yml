@@ -5,6 +5,11 @@
 # own unit tests (the docker CI job does that), and the GPU reservation is dropped so the stack runs on
 # CPU-only hosts such as CI runners.
 services:
+  # Throwaway storage for test runs, never the real data folder.
+  minio:
+    volumes: !override
+      - minio-e2e:/data
+
   separation-service:
     build:
       args:
@@ -28,3 +33,6 @@ services:
     environment:
       - REDPANDA_BROKERS=redpanda:9092
       - KARAOKE_API_KEY=${KARAOKE_API_KEY:-e2e-api-key}
+
+volumes:
+  minio-e2e:

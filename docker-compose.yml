@@ -65,7 +65,9 @@ services:
       - MINIO_ROOT_USER=${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env (3+ characters)}
       - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env (8+ characters; MinIO refuses to start with less)}
     volumes:
-      - minio-data:/data
+      # Host folder, not a named volume, so `docker compose down -v` or a prune can never delete the songs.
+      # Set KARAOKE_DATA_DIR (or MINIO_DATA_DIR) in .env; see docs/storage.md.
+      - ${MINIO_DATA_DIR:-${KARAOKE_DATA_DIR:-./data}/minio}:/data
 
   separation-service:
     build:
@@ -129,4 +131,3 @@ volumes:
       type: tmpfs
       device: tmpfs
       o: size=512m,uid=101,gid=101
-  minio-data:
