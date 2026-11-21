@@ -1,6 +1,6 @@
 // The player's mixer: the backing track, the guide vocals and the singer's own microphone (the monitor), each with
-// its own level, remembered in this browser. With Web Audio each channel is a gain node, the base later stages
-// (speed, key) plug into; without it the media elements' own volume is used and there is no monitor.
+// its own level, remembered in this browser. With Web Audio each channel is a gain node feeding one bus, where the
+// key change's pitch shifter can be put in; without it the media elements' own volume is used and there is no monitor.
 
 const KEY = "mixLevels";
 const OLD_GUIDE_KEY = "guideVolume"; // the guide slider's level before the mixer
@@ -42,11 +42,14 @@ export function saveLevels(levels, storage = globalThis.localStorage) {
 export function createMixer(context, elements, initial = LEVELS) {
   const levels = { ...LEVELS, ...initial };
   const gains = {};
+  const bus = context.createGain(); // music + guide, before the optional pitch shifter
+  bus.connect(context.destination);
+  let shifter = null;
   for (const name of ["music", "guide"]) {
     if (!elements[name]) continue;
     const gain = context.createGain();
     gain.gain.value = clamp(levels[name]);
-    context.createMediaElementSource(elements[name]).connect(gain).connect(context.destination);
+    context.createMediaElementSource(elements[name]).connect(gain).connect(bus);
     gains[name] = gain;
   }
   const monitor = context.createGain();
@@ -61,6 +64,16 @@ export function createMixer(context, elements, initial = LEVELS) {
 
   return {
     canMonitor: true,
+    canShift: true,
+    context,
+    /** Put a node (the key change's pitch shifter) between the song and the speakers, or take it out with null. */
+    setShifter(node) {
+      bus.disconnect();
+      if (shifter && shifter !== node) shifter.disconnect();
+      shifter = node;
+      if (node) bus.connect(node).connect(context.destination);
+      else bus.connect(context.destination);
+    },
     levels: () => ({ ...levels }),
     setLevel(name, value) {
       levels[name] = clamp(value);
@@ -94,6 +107,8 @@ export function createElementMixer(elements, initial = LEVELS) {
   apply("guide");
   return {
     canMonitor: false,
+    canShift: false,
+    setShifter() {},
     levels: () => ({ ...levels }),
     setLevel(name, value) {
       levels[name] = clamp(value);

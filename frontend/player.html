@@ -99,6 +99,11 @@
       <label id="monitor-box" hidden title="Hear your own microphone through the speakers">
         Your mic <input id="monitor-level" type="range" min="0" max="1" step="0.05" aria-label="Your microphone volume">
       </label>
+      <span id="key-box" title="Move the song up or down to suit your voice; the notes to sing move with it">
+        Key <button id="key-down" aria-label="Key down a semitone">&minus;</button>
+        <span id="key-value">Original key</span>
+        <button id="key-up" aria-label="Key up a semitone">+</button>
+      </span>
       <span id="headphones" class="hint" hidden>Use headphones: speakers will feed back into the microphone.</span>
     </div>
     <div id="practice" class="controls">

@@ -13,6 +13,7 @@ import { startMic, playClicks } from "./mic.js";
 import { detectOnsets, estimateLatency, loadLatency, saveLatency } from "./calibration.js";
 import { followClock } from "./guide.js";
 import { createElementMixer, createMixer, loadLevels, saveLevels } from "./mix.js";
+import { applyShift, clampShift, describeShift, loadKey, saveKey } from "./key.js";
 import { SHOW, loadSingerName, recordScore, saveSingerName } from "./scores.js";
 import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
@@ -37,7 +38,11 @@ function setup(song) {
   const audio = $("audio");
   const canvas = $("roll");
   const ctx = canvas.getContext("2d");
-  const range = pitchRange(song.notes);
+  // Key change: the note targets move at once; the audio goes through a pitch shifter, loaded the first time.
+  let shift = loadKey(song.id);
+  const originalPitches = applyShift(song.notes, shift); // the pitches as stored, before any shift
+  let shiftDelay = 0; // seconds the shifter holds the sound back; the song clock is moved back by as much
+  let range = pitchRange(song.notes);
   const view = createLyricsView($("lyrics"), song.lines, { timed: song.lyricsTimed });
   const scorer = createScorer(song.notes, { latency: loadLatency() });
   const judge = createLineJudge(song.lines, song.notes, scorer);
@@ -91,6 +96,44 @@ function setup(song) {
   bindLevel("monitor-level", "monitor", (v) => ($("headphones").hidden = v === 0 || $("monitor-box").hidden));
   $("guide-box").hidden = !guideAudio;
 
+  let stretchReady = null; // one shifter per page, loaded the first time it is needed
+  let keyJob = 0; // only the latest key change may touch the audio: clicks can overtake a slow load
+  async function applyKeyAudio() {
+    if (!mixer?.canShift) return;
+    const job = ++keyJob;
+    if (shift === 0) {
+      mixer.setShifter(null);
+      shiftDelay = 0;
+      return;
+    }
+    stretchReady ??= import("../vendor/signalsmith-stretch/SignalsmithStretch.mjs").then(async ({ default: SignalsmithStretch }) => {
+      const node = await SignalsmithStretch(mixer.context);
+      node.start();
+      return node;
+    });
+    const stretch = await stretchReady;
+    if (job !== keyJob) return;
+    stretch.schedule({ semitones: shift });
+    mixer.setShifter(stretch);
+    const delay = await stretch.latency();
+    if (job === keyJob) shiftDelay = delay;
+  }
+  const setKey = (next) => {
+    shift = clampShift(next);
+    applyShift(song.notes, shift, originalPitches);
+    range = pitchRange(song.notes);
+    saveKey(song.id, shift);
+    $("key-value").textContent = describeShift(shift);
+    if (mixer && !mixer.canShift) $("status").textContent = "This browser cannot change the key of the music (no Web Audio).";
+    applyKeyAudio()
+      .catch((err) => ($("status").textContent = `Key change unavailable: ${err.message}`))
+      .finally(() => render(songTime()));
+  };
+  const songTime = () => audio.currentTime - shiftDelay;
+  $("key-value").textContent = describeShift(shift);
+  $("key-down").onclick = () => setKey(shift - 1);
+  $("key-up").onclick = () => setKey(shift + 1);
+
   const size = () => {
     const dpr = window.devicePixelRatio || 1;
     const w = canvas.clientWidth;
@@ -135,8 +178,8 @@ function setup(song) {
       $("score").dataset.value = $("score").textContent;
     }
   };
-  window.addEventListener("resize", () => { dims = size(); render(audio.currentTime); });
-  const transport = createTransport(audio, render);
+  window.addEventListener("resize", () => { dims = size(); render(songTime()); });
+  const transport = createTransport(audio, (t) => render(t - shiftDelay));
 
   let levelSink = null; // set while calibrating: receives every frame's level
   const onFrame = (frame) => {
@@ -150,7 +193,7 @@ function setup(song) {
     }
     $("pitch").textContent = midi === null ? "-" : midiName(midi);
     if (audio.paused) return;
-    const at = audio.currentTime - micLatency;
+    const at = songTime() - micLatency;
     trail.add(at - scorer.options.latency, midi, scorer.addSample(at, midi));
   };
   const applyLatency = (seconds) => { scorer.options.latency = seconds; $("latency").textContent = `${Math.round(seconds * 1000)} ms`; };
@@ -160,7 +203,7 @@ function setup(song) {
     $("mic").disabled = true;
     try {
       if (fakeMic) {
-        mic = createFakeSinger(song.notes, () => audio.currentTime, onFrame);
+        mic = createFakeSinger(song.notes, songTime, onFrame);
       } else {
         mic = await startMic(onFrame);
         micLatency = mic.windowDelay;
@@ -273,6 +316,7 @@ function setup(song) {
   $("play").onclick = async () => {
     if (!audio.paused) return audio.pause();
     await getMixer().resume();
+    await applyKeyAudio().catch((err) => ($("status").textContent = `Key change unavailable: ${err.message}`));
     return audio.play();
   };
   audio.addEventListener("play", () => ($("play").textContent = "Pause"));
