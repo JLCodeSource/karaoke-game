@@ -1,0 +1,167 @@
+"""
+Players: a name, a password (Argon2id), and sign-in sessions.
+
+A session is a random token in an HttpOnly cookie; only its SHA-256 is stored, so a copy of the database cannot be
+used to sign in. Checking a password costs the same whether or not the name exists, so timing does not reveal which
+names are taken. Hashes made with older Argon2 settings are upgraded on the next successful sign-in.
+"""
+
+import hashlib
+import secrets
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, delete, func, select
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import Mapped, mapped_column
+
+from catalog import Base
+
+MAX_NAME = 24
+MIN_PASSWORD = 10
+MAX_PASSWORD = 1024
+SESSION_DAYS = 30
+
+_hasher = PasswordHasher()  # Argon2id with the library's current recommended cost
+_DUMMY_HASH = _hasher.hash("not a real password: equalises timing for unknown names")
+
+
+class Player(Base):
+    __tablename__ = "players"
+
+    player_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    name: Mapped[str] = mapped_column(String(MAX_NAME))
+    name_key: Mapped[str] = mapped_column(String(MAX_NAME), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Credential(Base):
+    __tablename__ = "credentials"
+    __table_args__ = (Index("ix_credentials_player_kind", "player_id", "kind"),)
+
+    credential_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    player_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("players.player_id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(16))
+    secret: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PlayerSession(Base):
+    __tablename__ = "player_sessions"
+    __table_args__ = (Index("ix_player_sessions_player_id", "player_id"),)
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    player_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("players.player_id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+@dataclass(frozen=True)
+class PlayerInfo:
+    player_id: str
+    name: str
+
+
+class NameTakenError(ValueError):
+    pass
+
+
+class BadInputError(ValueError):
+    pass
+
+
+def tidy_name(name: str) -> str:
+    return " ".join(str(name).split())[:MAX_NAME]
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _info(player: Player) -> PlayerInfo:
+    return PlayerInfo(str(player.player_id), player.name)
+
+
+class Accounts:
+    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+        self.sessions = sessions
+
+    async def register(self, name: str, password: str) -> PlayerInfo:
+        """A new player with a password. NameTakenError if the name (ignoring case) is in use."""
+        name = tidy_name(name)
+        if not name:
+            msg = "A name is needed"
+            raise BadInputError(msg)
+        if not MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
+            msg = f"The password needs at least {MIN_PASSWORD} characters"
+            raise BadInputError(msg)
+        player = Player(player_id=uuid.uuid4(), name=name, name_key=name.casefold())
+        secret = _hasher.hash(password)
+        try:
+            async with self.sessions() as session, session.begin():
+                session.add(player)
+                await session.flush()
+                session.add(Credential(credential_id=uuid.uuid4(), player_id=player.player_id, kind="password", secret=secret))
+        except IntegrityError as err:
+            raise NameTakenError(name) from err
+        return _info(player)
+
+    async def check_password(self, name: str, password: str) -> PlayerInfo | None:
+        """The player when the name and password match, else None (in about the same time either way)."""
+        key = tidy_name(name).casefold()
+        async with self.sessions() as session, session.begin():
+            row = (
+                await session.execute(
+                    select(Player, Credential)
+                    .join(Credential, Credential.player_id == Player.player_id)
+                    .where(Player.name_key == key, Credential.kind == "password")
+                )
+            ).first()
+            stored = row[1].secret if row else _DUMMY_HASH
+            try:
+                _hasher.verify(stored, password[:MAX_PASSWORD])
+            except (VerificationError, InvalidHashError):
+                return None
+            if row is None:
+                return None
+            if _hasher.check_needs_rehash(stored):
+                row[1].secret = _hasher.hash(password)
+            return _info(row[0])
+
+    async def start_session(self, player_id: str, *, days: int = SESSION_DAYS) -> str:
+        """A new sign-in for the player: returns the token for the cookie."""
+        token = secrets.token_urlsafe(32)
+        async with self.sessions() as session, session.begin():
+            session.add(
+                PlayerSession(
+                    token_hash=_token_hash(token),
+                    player_id=uuid.UUID(player_id),
+                    expires_at=datetime.now(UTC) + timedelta(days=days),
+                )
+            )
+        return token
+
+    async def player_for(self, token: str | None) -> PlayerInfo | None:
+        """Who a session token belongs to, while it has not expired."""
+        if not token:
+            return None
+        async with self.sessions() as session:
+            row = (
+                await session.execute(
+                    select(Player)
+                    .join(PlayerSession, PlayerSession.player_id == Player.player_id)
+                    .where(PlayerSession.token_hash == _token_hash(token), PlayerSession.expires_at > func.now())
+                )
+            ).scalar_one_or_none()
+            return _info(row) if row else None
+
+    async def end_session(self, token: str | None) -> None:
+        if not token:
+            return
+        async with self.sessions() as session, session.begin():
+            await session.execute(delete(PlayerSession).where(PlayerSession.token_hash == _token_hash(token)))

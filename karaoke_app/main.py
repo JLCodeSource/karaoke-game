@@ -13,6 +13,8 @@ from backfill import backfill
 from catalog import Catalog
 from db import make_engine, make_sessions, upgrade
 from deps import get_publisher, shutdown_publisher
+from players import Accounts
+from players_routes import router as players_router
 from processing import requeue_stuck
 from queue_routes import router as queue_router
 from settings import get_settings
@@ -39,12 +41,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = None
     app.state.catalog = None
     app.state.queue = None
+    app.state.accounts = None
     url = get_settings().database_url
     if url:
         await asyncio.to_thread(upgrade, url)  # Alembic runs its own event loop, so off this one
         engine = make_engine(url)
         app.state.catalog = Catalog(make_sessions(engine))
         app.state.queue = SingingQueue(make_sessions(engine))
+        app.state.accounts = Accounts(make_sessions(engine))
         logger.info("Song catalog ready")
         if os.getenv("KARAOKE_DISABLE_BACKFILL") != "1":
             try:  # songs stored before the catalog existed; quick when there is nothing to add
@@ -92,6 +96,7 @@ app.add_middleware(
 DefaultEndpoints(service_name="karaoke-app").register_endpoints(app)
 app.include_router(api_router)
 app.include_router(queue_router)
+app.include_router(players_router)
 
 _frontend = _frontend_dir()
 if _frontend is not None:
