@@ -1,44 +1,25 @@
 // Guide vocals: the separated vocal track played quietly under the backing track, to help learn a song.
 // The backing track's <audio> stays the clock; the guide follows it (play, pause, seek, rate) and is nudged back
-// whenever it drifts. The level is remembered in this browser.
+// whenever it drifts. Its level is the mixer's business (mix.js); here it is only switched on or off.
 
-const KEY = "guideVolume";
 export const DRIFT_SECONDS = 0.08; // more than this apart and the guide is moved back into step
-
-export function loadGuideVolume(storage = globalThis.localStorage) {
-  try {
-    const value = Number(storage?.getItem(KEY));
-    return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
-  } catch {
-    return 0;
-  }
-}
-
-export function saveGuideVolume(volume, storage = globalThis.localStorage) {
-  try {
-    storage?.setItem(KEY, String(Math.min(1, Math.max(0, volume))));
-  } catch {
-    // storage unavailable: the level lasts for this page
-  }
-}
 
 export function needsResync(clockTime, guideTime, tolerance = DRIFT_SECONDS) {
   return Math.abs(clockTime - guideTime) > tolerance;
 }
 
 /**
- * Make `guide` follow `clock` (two media elements). Returns { setVolume, detach }. With volume 0 the guide is
- * paused, so it costs nothing when unused.
+ * Make `guide` follow `clock` (two media elements). Returns { setActive, detach }. While inactive (its level is 0)
+ * the guide is paused, so it costs nothing when unused.
  */
-export function followClock(clock, guide, volume = 0) {
-  let level = volume;
+export function followClock(clock, guide, active = false) {
+  let on = active;
   const align = () => {
     if (needsResync(clock.currentTime, guide.currentTime)) guide.currentTime = clock.currentTime;
   };
   const sync = () => {
     guide.playbackRate = clock.playbackRate;
-    guide.volume = level;
-    if (clock.paused || level === 0) {
+    if (clock.paused || !on) {
       guide.pause();
       return;
     }
@@ -51,8 +32,8 @@ export function followClock(clock, guide, volume = 0) {
   clock.addEventListener("timeupdate", align);
   sync();
   return {
-    setVolume(value) {
-      level = Math.min(1, Math.max(0, value));
+    setActive(value) {
+      on = Boolean(value);
       sync();
     },
     detach() {

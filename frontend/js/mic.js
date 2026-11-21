@@ -36,6 +36,7 @@ export async function startMic(onFrame, { deviceId } = {}) {
   await ready;
   return {
     sampleRate: context.sampleRate,
+    stream, // for the mixer's monitor (hearing yourself through the speakers)
     get windowDelay() {
       return windowDelay;
     },
