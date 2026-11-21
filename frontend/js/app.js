@@ -7,7 +7,8 @@ import { createTransport } from "./transport.js";
 import { createScorer, midiName } from "./score.js";
 import { startMic, playClicks } from "./mic.js";
 import { detectOnsets, estimateLatency, loadLatency, saveLatency } from "./calibration.js";
-import { followClock, loadGuideVolume, saveGuideVolume } from "./guide.js";
+import { followClock } from "./guide.js";
+import { createElementMixer, createMixer, loadLevels, saveLevels } from "./mix.js";
 import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
 const $ = (id) => document.getElementById(id);
@@ -43,18 +44,37 @@ function setup(song) {
   $("lyrics-note").hidden = song.lyricsTimed;
   $("title").textContent = song.artist ? `${song.title} - ${song.artist}` : song.title;
   audio.src = song.audioUrl;
-  if (song.vocalUrl) {
-    const guideAudio = $("guide-audio");
-    guideAudio.src = song.vocalUrl;
-    const follower = followClock(audio, guideAudio, loadGuideVolume());
-    const slider = $("guide");
-    slider.value = String(loadGuideVolume());
+  const guideAudio = song.vocalUrl ? $("guide-audio") : null;
+  if (guideAudio) guideAudio.src = song.vocalUrl;
+  const levels = loadLevels();
+  const follower = guideAudio ? followClock(audio, guideAudio, levels.guide > 0) : null;
+  // The mixer is made on the first press of Play (browsers only start audio after a click), once per page.
+  let mixer = null;
+  const getMixer = () => {
+    if (mixer) return mixer;
+    const elements = { music: audio, guide: guideAudio };
+    try {
+      mixer = createMixer(new AudioContext({ latencyHint: "interactive" }), elements, levels);
+    } catch {
+      mixer = createElementMixer(elements, levels);
+    }
+    return mixer;
+  };
+  const bindLevel = (id, name, after) => {
+    const slider = $(id);
+    slider.value = String(levels[name]);
+    after?.(levels[name]);
     slider.oninput = () => {
-      follower.setVolume(Number(slider.value));
-      saveGuideVolume(Number(slider.value));
+      levels[name] = Number(slider.value);
+      mixer?.setLevel(name, levels[name]);
+      saveLevels(levels);
+      after?.(levels[name]);
     };
-    $("guide-box").hidden = false;
-  }
+  };
+  bindLevel("music-level", "music");
+  bindLevel("guide", "guide", (v) => follower?.setActive(v > 0));
+  bindLevel("monitor-level", "monitor", (v) => ($("headphones").hidden = v === 0 || $("monitor-box").hidden));
+  $("guide-box").hidden = !guideAudio;
 
   const size = () => {
     const dpr = window.devicePixelRatio || 1;
@@ -103,6 +123,12 @@ function setup(song) {
       } else {
         mic = await startMic(onFrame);
         micLatency = mic.windowDelay;
+        const mix = getMixer();
+        if (mix.canMonitor && mic.stream) {
+          mix.attachMic(mic.stream);
+          $("monitor-box").hidden = false;
+          $("headphones").hidden = levels.monitor === 0;
+        }
       }
       $("mic").textContent = "Microphone on";
       $("calibrate").disabled = fakeMic;
@@ -145,7 +171,11 @@ function setup(song) {
   };
   const restart = () => { scorer.reset(); $("results").hidden = true; transport.seek(0); };
 
-  $("play").onclick = () => (audio.paused ? audio.play() : audio.pause());
+  $("play").onclick = async () => {
+    if (!audio.paused) return audio.pause();
+    await getMixer().resume();
+    return audio.play();
+  };
   audio.addEventListener("play", () => ($("play").textContent = "Pause"));
   audio.addEventListener("pause", () => ($("play").textContent = "Play"));
   audio.addEventListener("ended", showResults);

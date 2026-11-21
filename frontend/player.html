@@ -24,6 +24,7 @@
     #final-score { font-size: 3rem; font-weight: 700; color: #34d399; }
     button, input { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #4a5568; background: #2d3748; color: inherit; }
     button:disabled { opacity: .5; }
+    .hint { font-size: .8rem; color: #fbbf24; }
     [hidden] { display: none !important; }
     a { color: #90cdf4; }
   </style>
@@ -49,14 +50,23 @@
       <span id="time">0.0s</span>
       <button id="mic">Enable microphone</button>
       <button id="calibrate" disabled title="Tap or clap along with four clicks to measure your delay">Calibrate</button>
-      <label id="guide-box" hidden title="Mix the original singer back in, to help learn the song">
-        Guide vocals <input id="guide" type="range" min="0" max="1" step="0.05" aria-label="Guide vocals volume">
-      </label>
       <span class="offset" title="Move the lyrics if they run ahead of or behind the singing">
         Lyrics <button id="lyrics-earlier" aria-label="Show lyrics earlier">&minus;</button>
         <span id="lyrics-offset">0 s</span>
         <button id="lyrics-later" aria-label="Show lyrics later">+</button>
       </span>
+    </div>
+    <div class="controls mix" aria-label="Mix">
+      <label title="The backing track">
+        Music <input id="music-level" type="range" min="0" max="1" step="0.05" aria-label="Music volume">
+      </label>
+      <label id="guide-box" hidden title="Mix the original singer back in, to help learn the song">
+        Guide vocals <input id="guide" type="range" min="0" max="1" step="0.05" aria-label="Guide vocals volume">
+      </label>
+      <label id="monitor-box" hidden title="Hear your own microphone through the speakers">
+        Your mic <input id="monitor-level" type="range" min="0" max="1" step="0.05" aria-label="Your microphone volume">
+      </label>
+      <span id="headphones" class="hint" hidden>Use headphones: speakers will feed back into the microphone.</span>
     </div>
     <div id="score-box" hidden>
       <span>Score <span id="score">0</span></span>
