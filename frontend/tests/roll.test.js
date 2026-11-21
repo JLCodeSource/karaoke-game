@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pitchRange, visibleNotes, noteRect, pitchName, drawRoll } from "../js/roll.js";
+import { TRAIL_COLORS, pitchRange, visibleNotes, noteRect, pitchName, drawRoll } from "../js/roll.js";
 
 const notes = [{ pitch: 60, start: 0, duration: 1 }, { pitch: 72, start: 10, duration: 1 }, { pitch: 64, start: 100, duration: 1 }];
 
@@ -57,4 +57,17 @@ test("drawRoll draws no singer marker without a pitch", () => {
   drawRoll(ctx, [{ pitch: 60, start: 0, duration: 1 }], 0.5, { width: 400, height: 100, singer: { midi: null } });
   assert.equal(log.calls.some((c) => c[0] === "arc"), false);
   assert.ok(log.calls.some((c) => c[0] === "fillRect"));
+});
+
+test("drawRoll draws the singer's trail as lines in their status colours", () => {
+  const strokes = [];
+  const ctx = {
+    fillRect() {}, fillText() {}, beginPath() {}, arc() {}, fill() {}, moveTo() {}, lineTo() {},
+    set strokeStyle(v) { this._s = v; }, get strokeStyle() { return this._s; },
+    stroke() { strokes.push(this._s); },
+  };
+  const trail = [{ status: "hit", points: [{ x: 1, y: 1 }, { x: 2, y: 2 }] }, { status: "off", points: [{ x: 3, y: 3 }] }];
+  drawRoll(ctx, notes, 0, { width: 100, height: 100, trail });
+  assert.deepEqual(strokes.slice(-2), [TRAIL_COLORS.hit, TRAIL_COLORS.off], "coloured lines over the outlines");
+  assert.equal(strokes.length, 4);
 });

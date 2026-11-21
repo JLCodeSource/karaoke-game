@@ -22,11 +22,23 @@ export function normalizeLyrics(raw, duration = 0) {
   return { words: texts.map((text, i) => ({ text, start: i * slot, duration: slot })), timed: false };
 }
 
-/** Group words into display lines, breaking on long gaps or max word count. */
+/**
+ * Group words into display lines, breaking on long gaps or max word count. An item that is already a whole line
+ * (it has spaces in it) becomes a line of its own.
+ */
 export function groupWordsIntoLines(words, { maxGap = 1.2, maxWords = 8 } = {}) {
   const lines = [];
   let cur = null;
   for (const w of words) {
+    if (/\s/.test(w.text)) {
+      // A whole timed line (as LRC lyrics come): a line of its own, its words spread evenly over its time.
+      const parts = w.text.split(/\s+/);
+      const step = w.duration / parts.length;
+      const spread = parts.map((text, i) => ({ text, start: w.start + i * step, duration: step }));
+      lines.push({ words: spread, start: w.start, end: w.start + w.duration, text: "" });
+      cur = null;
+      continue;
+    }
     const prevEnd = cur ? cur.words[cur.words.length - 1].start + cur.words[cur.words.length - 1].duration : 0;
     if (!cur || w.start - prevEnd > maxGap || cur.words.length >= maxWords) {
       cur = { words: [], start: w.start, end: w.start + w.duration, text: "" };

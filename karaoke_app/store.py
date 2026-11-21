@@ -85,18 +85,34 @@ class SongStore:
         return stored
 
     async def delete_song(self, song_id: str) -> None:
-        """Best-effort removal of everything stored for a song (used when ingest fails half way)."""
+        """Best-effort removal of everything stored for a song."""
         s = self.settings
         stored = await self.get_song(song_id)
         targets = [
             (s.source_bucket, self.manifest_key(song_id)),
-            (s.source_bucket, self.status_key(song_id)),
             (s.lyrics_bucket, f"{song_id}.json"),
-            (s.vocals_bucket, self.vocals_key(song_id)),
-            (s.accompaniment_bucket, self.accompaniment_key(song_id)),
+            *self._derived(song_id, keep_stems=False),
         ]
         if stored:
             targets.append((s.source_bucket, stored.audio_key))
+        await self._remove(targets)
+
+    async def delete_derived(self, song_id: str, *, keep_stems: bool = False) -> None:
+        """Remove what processing made (stems unless kept, notes, recorded stage state); the original stays."""
+        await self._remove(self._derived(song_id, keep_stems=keep_stems))
+
+    def _derived(self, song_id: str, *, keep_stems: bool) -> list[tuple[str, str]]:
+        s = self.settings
+        targets = [
+            (s.source_bucket, self.status_key(song_id)),
+            (s.melody_bucket, f"{song_id}.json"),
+            (s.melody_bucket, f"{song_id}.mid"),
+        ]
+        if not keep_stems:
+            targets += [(s.vocals_bucket, self.vocals_key(song_id)), (s.accompaniment_bucket, self.accompaniment_key(song_id))]
+        return targets
+
+    async def _remove(self, targets: list[tuple[str, str]]) -> None:
         for bucket, key in targets:
             try:
                 if await self.storage.object_exists(bucket, key):

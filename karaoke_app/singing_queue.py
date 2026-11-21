@@ -1,0 +1,151 @@
+"""
+The shared singing queue in Postgres: one row per turn, a song plus who sings it (nobody named = open to anyone).
+
+Turns are ``waiting`` in ``position`` order, one may be ``singing``, and finished ones are ``done``. Every change bumps
+an in-process version number and wakes anyone waiting for it, which is how the queue's event stream tells every open
+screen to refresh. (One API process; several would need Postgres LISTEN/NOTIFY instead.)
+"""
+
+import asyncio
+import contextlib
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy import DateTime, Float, ForeignKey, String, func, select, update
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import Mapped, mapped_column
+
+from catalog import Base, Song
+from queue_rules import clean_singers, fair_index
+
+
+class QueueEntry(Base):
+    __tablename__ = "queue_entries"
+
+    entry_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    song_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("songs.song_id", ondelete="CASCADE"), index=True)
+    singers: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    position: Mapped[float] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(8), default="waiting", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+@dataclass(frozen=True)
+class Turn:
+    entry_id: str
+    song_id: str
+    title: str
+    artist: str | None
+    singers: list[str]
+    status: str
+
+
+class UnknownSongError(LookupError):
+    pass
+
+
+class SongNotReadyError(ValueError):
+    pass
+
+
+def _turn(entry: QueueEntry, song: Song) -> Turn:
+    return Turn(str(entry.entry_id), str(entry.song_id), song.doc.title, song.doc.artist, list(entry.singers), entry.status)
+
+
+class SingingQueue:
+    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+        self.sessions = sessions
+        self.version = 0
+        self._changed = asyncio.Condition()
+
+    async def _bump(self) -> None:
+        async with self._changed:
+            self.version += 1
+            self._changed.notify_all()
+
+    async def wait_for_change(self, seen: int, within: float) -> int:
+        """The version once it differs from ``seen``, or after ``within`` seconds whatever it is then."""
+        async with self._changed:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._changed.wait_for(lambda: self.version != seen), within)
+            return self.version
+
+    async def _waiting(self, session: AsyncSession) -> list[QueueEntry]:
+        query = select(QueueEntry).where(QueueEntry.status == "waiting").order_by(QueueEntry.position)
+        return list((await session.execute(query)).scalars())
+
+    async def turns(self) -> list[Turn]:
+        """The turn being sung (if any), then the waiting turns in order."""
+        query = (
+            select(QueueEntry, Song)
+            .join(Song, Song.song_id == QueueEntry.song_id)
+            .where(QueueEntry.status.in_(("singing", "waiting")))
+            .order_by((QueueEntry.status == "waiting").asc(), QueueEntry.position)
+        )
+        async with self.sessions() as session:
+            return [_turn(entry, song) for entry, song in (await session.execute(query)).all()]
+
+    async def add(self, song_id: str, singers: list[str], *, fair: bool = False) -> Turn:
+        """Queue a turn at the end, or with ``fair`` where fair rotation puts it. Only finished songs can be queued."""
+        names = clean_singers(singers)
+        async with self.sessions() as session, session.begin():
+            song = await session.get(Song, uuid.UUID(str(song_id)))
+            if song is None:
+                raise UnknownSongError(song_id)
+            if song.status != "completed":
+                raise SongNotReadyError(song.status)
+            waiting = await self._waiting(session)
+            index = fair_index([w.singers for w in waiting], names) if fair else len(waiting)
+            before = waiting[index - 1].position if index > 0 else None
+            after = waiting[index].position if index < len(waiting) else None
+            if before is None and after is None:
+                position = 1.0
+            elif before is None:
+                position = after - 1.0  # type: ignore[operator]
+            elif after is None:
+                position = before + 1.0
+            else:
+                position = (before + after) / 2
+            entry = QueueEntry(entry_id=uuid.uuid4(), song_id=song.song_id, singers=names, position=position, status="waiting")
+            session.add(entry)
+            turn = _turn(entry, song)
+        await self._bump()
+        return turn
+
+    async def move(self, entry_id: str, by: int) -> bool:
+        """Swap a waiting turn with its neighbour (by=-1 earlier, by=1 later). False when there is no such turn."""
+        async with self.sessions() as session, session.begin():
+            waiting = await self._waiting(session)
+            ids = [str(w.entry_id) for w in waiting]
+            if entry_id not in ids:
+                return False
+            i = ids.index(entry_id)
+            j = i + (1 if by > 0 else -1)
+            if 0 <= j < len(waiting):
+                waiting[i].position, waiting[j].position = waiting[j].position, waiting[i].position
+        await self._bump()
+        return True
+
+    async def remove(self, entry_id: str) -> bool:
+        async with self.sessions() as session, session.begin():
+            entry = await session.get(QueueEntry, uuid.UUID(entry_id))
+            if entry is None or entry.status == "done":
+                return False
+            await session.delete(entry)
+        await self._bump()
+        return True
+
+    async def next(self) -> Turn | None:
+        """Finish the turn being sung and start the first waiting one; None when nobody is waiting."""
+        async with self.sessions() as session, session.begin():
+            await session.execute(update(QueueEntry).where(QueueEntry.status == "singing").values(status="done"))
+            waiting = await self._waiting(session)
+            turn = None
+            if waiting:
+                waiting[0].status = "singing"
+                song = await session.get(Song, waiting[0].song_id)
+                turn = _turn(waiting[0], song)  # type: ignore[arg-type]
+        await self._bump()
+        return turn
