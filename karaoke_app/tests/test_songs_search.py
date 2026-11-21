@@ -39,7 +39,7 @@ def client_with_songs(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Tes
         async with engine.begin() as conn:
             from sqlalchemy import text
 
-            await conn.execute(text("TRUNCATE songs"))
+            await conn.execute(text("TRUNCATE songs CASCADE"))
         await engine.dispose()
 
     asyncio.run(wipe())
