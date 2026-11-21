@@ -5,9 +5,6 @@ description = "Service to split songs into vocals and accompaniment"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "audio-separator[cpu]>=0.48",
-    "torch>=2.3",
-    "torchvision",  # required by audio-separator (onnx2torch); must come from the same index as torch
     "dotenv>=0.9.9",
     "ffmpeg-python>=0.2.0",
     "flask>=2.0.3",
@@ -22,7 +19,23 @@ dependencies = [
     "soundfile>=0.13.1",
 ]
 
+# The separation runtime comes in two builds; exactly one is installed.
+#   cpu (default): CPU PyTorch and ONNX Runtime. Small; what CI and the tests use.
+#   gpu: CUDA 13 PyTorch and ONNX Runtime with its CUDA/cuDNN libraries (~3 GB more). The Docker image is built
+#        with it when ACCEL=gpu (docker-compose.yml does that for the GPU it reserves). Locally:
+#        uv sync --no-group cpu --group gpu
 [dependency-groups]
+cpu = [
+    "audio-separator[cpu]>=0.48",
+    "torch>=2.3",
+    "torchvision",  # required by audio-separator (onnx2torch); must come from the same index as torch
+]
+gpu = [
+    "audio-separator[gpu]>=0.48",
+    "onnxruntime-gpu[cuda,cudnn]>=1.31",
+    "torch>=2.3",
+    "torchvision",
+]
 dev = [
     "mypy>=1.10.1",
     "pre-commit>=4.3.0",
@@ -33,12 +46,26 @@ dev = [
     "ruff>=0.12.10",
 ]
 
-# CPU-only PyTorch: the default PyPI wheel pulls in ~2 GB of CUDA libraries the service does not need.
+[tool.uv]
+default-groups = ["dev", "cpu"]
+conflicts = [[{ group = "cpu" }, { group = "gpu" }]]
+
 [tool.uv.sources]
-torch = { index = "pytorch-cpu" }
-torchvision = { index = "pytorch-cpu" }
+torch = [
+    { index = "pytorch-cpu", group = "cpu" },
+    { index = "pytorch-cu132", group = "gpu" },
+]
+torchvision = [
+    { index = "pytorch-cpu", group = "cpu" },
+    { index = "pytorch-cu132", group = "gpu" },
+]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
 explicit = true
