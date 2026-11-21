@@ -15,6 +15,9 @@
     .lyric-line { margin: 6px 0; font-size: 1.1rem; color: #718096; transition: color .15s, font-size .15s; }
     .lyric-line.active { color: #e2e8f0; font-size: 1.5rem; font-weight: 700; }
     .lyric-line.active .sung { color: #f472b6; }
+    #cue { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 12px; min-height: 2.6rem; color: #a0aec0; }
+    #cue-count { font-size: 2.2rem; font-weight: 800; color: #fbbf24; min-width: 1.5rem; text-align: center; }
+    #cue-count:empty { display: none; }
     #lyrics-note { font-size: .8rem; color: #fbbf24; }
     .controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
     #score-box { display: flex; gap: 24px; align-items: baseline; margin: 8px 0; color: #a0aec0; }
@@ -55,6 +58,7 @@
       <span>Latency <span id="latency">0 ms</span></span>
     </div>
     <div id="lyrics-note" hidden>Lyrics have no timestamps - timing shown is approximate (evenly spread).</div>
+    <div id="cue" aria-live="polite" hidden><span id="cue-count"></span><span id="cue-text"></span></div>
     <div id="lyrics" aria-label="Lyrics"></div>
     <div id="results" hidden>
       <div>Final score</div>
