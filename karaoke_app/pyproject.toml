@@ -5,13 +5,17 @@ description = "HTTP API of the karaoke game: song ingest, status and data for th
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "alembic>=1.16",
+    "asyncpg>=0.30",
     "fastapi>=0.115",
     "httpx>=0.28.1",
     "kafka-python>=3.0.13",
     "minio>=7.2.16",
+    "mutagen>=1.48.1",
     "pydantic>=2.11",
     "python-dotenv>=1.1.1",
     "python-multipart>=0.0.20",
+    "sqlalchemy[asyncio]>=2.0.40",
     "uvicorn>=0.35.0",
 ]
 
