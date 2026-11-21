@@ -8,6 +8,7 @@ Everything the game keeps lives in host folders, not Docker named volumes, so `d
 | `KARAOKE_DATA_DIR` | `./data` | parent of the folders below |
 | `MINIO_DATA_DIR` | `$KARAOKE_DATA_DIR/minio` | audio, stems, lyrics, melody (MinIO) |
 | `POSTGRES_DATA_DIR` | `$KARAOKE_DATA_DIR/postgres` | the song catalog (Postgres) |
+| `BACKUP_DATA_DIR` | `$KARAOKE_DATA_DIR/backups` | nightly dumps of the catalog |
 
 Empty values in `.env` mean "use the default". Redpanda's topics are deliberately kept in RAM: they only carry
 events, and the stored data is the source of truth.
@@ -52,3 +53,21 @@ To add a migration after changing the models (with a database to compare against
 ```bash
 cd karaoke_app && DATABASE_URL=postgresql+asyncpg://... uv run alembic revision --autogenerate -m "what changed"
 ```
+
+## Catalog backups
+
+The `postgres-backup` service writes `catalog-<time>.dump` (pg_dump custom format) to `BACKUP_DATA_DIR` every day
+at `BACKUP_HOUR` (UTC) and deletes dumps older than `BACKUP_KEEP_DAYS`. A dump survives Postgres upgrades where the
+raw data folder may not. Snapshots of the data folders and these dumps still live on the same disks: copy them
+somewhere else for a real backup.
+
+Take one now, or restore one into a fresh database:
+
+```bash
+docker compose run --rm postgres-backup now
+docker compose exec postgres createdb -U karaoke karaoke_restored
+docker compose exec -T postgres pg_restore -U karaoke -d karaoke_restored < data/backups/catalog-<time>.dump
+```
+
+To replace the live catalog with a dump instead, stop `karaoke-app`, `dropdb` and `createdb` `karaoke`, restore into
+it, and start `karaoke-app` again.
