@@ -14,6 +14,7 @@ import { detectOnsets, estimateLatency, loadLatency, saveLatency } from "./calib
 import { followClock } from "./guide.js";
 import { createElementMixer, createMixer, loadLevels, saveLevels } from "./mix.js";
 import { applyShift, clampShift, describeShift, loadKey, saveKey } from "./key.js";
+import { heldNote, loadRange, saveRange, suggestShift } from "./voice-range.js";
 import { SHOW, loadSingerName, recordScore, saveSingerName } from "./scores.js";
 import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
@@ -196,6 +197,46 @@ function setup(song) {
     const at = songTime() - micLatency;
     trail.add(at - scorer.options.latency, midi, scorer.addSample(at, midi));
   };
+  // Key suggestion: your range (held lowest and highest notes, remembered), then the key that fits it.
+  const holdNote = async (prompt) => {
+    $("status").textContent = prompt;
+    const frames = [];
+    levelSink = ({ midi }) => frames.push(midi);
+    await new Promise((resolve) => setTimeout(resolve, 3500));
+    levelSink = null;
+    return heldNote(frames);
+  };
+  const findRange = async () => {
+    if (!mic) {
+      $("status").textContent = "Turn the microphone on first, then sing your lowest and highest notes.";
+      return null;
+    }
+    audio.pause();
+    const low = await holdNote("Sing your lowest comfortable note and hold it...");
+    const high = await holdNote("Now your highest comfortable note, and hold it...");
+    if (low === null || high === null || high - low < 5) {
+      $("status").textContent = "Could not hear two steady notes - try again, a little louder.";
+      return null;
+    }
+    const range = { low, high };
+    saveRange(range);
+    $("status").textContent = `Your range: ${midiName(low)} to ${midiName(high)}.`;
+    return range;
+  };
+  const suggestKey = async (range) => {
+    if (!range) return;
+    const original = song.notes.map((n, i) => ({ ...n, pitch: originalPitches[i] }));
+    const found = suggestShift(original, range);
+    if (!found) return;
+    setKey(found.shift);
+    const voice = `${midiName(range.low)}-${midiName(range.high)}`;
+    const octave = found.octave < 0 ? ", singing an octave lower" : found.octave > 0 ? ", singing an octave higher" : "";
+    $("status").textContent = found.fits
+      ? `${describeShift(found.shift)} suits your range (${voice})${octave}.`
+      : `Nothing fits all of your range (${voice}); ${describeShift(found.shift)} is the closest${octave}.`;
+  };
+  $("key-suggest").onclick = async () => suggestKey(loadRange() ?? (await findRange()));
+  $("range-again").onclick = async () => suggestKey(await findRange());
   const applyLatency = (seconds) => { scorer.options.latency = seconds; $("latency").textContent = `${Math.round(seconds * 1000)} ms`; };
   applyLatency(scorer.options.latency);
 
