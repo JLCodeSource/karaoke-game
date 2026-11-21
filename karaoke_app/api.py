@@ -7,16 +7,20 @@
 * ``GET  /data/...``       the raw lyrics, melody and audio objects
 """
 
+import hashlib
 import json
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
 from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
 
 from auth import require_api_key
-from deps import get_publisher, get_store
+from catalog import Catalog, SongDoc, StoredFile
+from deps import get_catalog, get_publisher, get_store
 from models import IngestResponse, MelodyNote, SongData, SongStatus, SongSummary
 from publisher import Publisher
 from ranged import ranged_response
@@ -27,6 +31,7 @@ from shared.schemas.song_package import (
     AUDIO_EXTENSIONS,
     SONG_ID_PATTERN,
     STEM_EXTENSION,
+    LyricItem,
     LyricsError,
     SongManifest,
     audio_extension,
@@ -40,6 +45,8 @@ router = APIRouter()
 Store = Annotated[SongStore, Depends(get_store)]
 Pub = Annotated[Publisher, Depends(get_publisher)]
 Config = Annotated[Settings, Depends(get_settings)]
+Cat = Annotated[Catalog | None, Depends(get_catalog)]
+SOURCE_REF_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,199}$"
 
 
 async def _read_limited(upload: UploadFile, limit: int, name: str) -> bytes:
@@ -51,6 +58,20 @@ async def _read_limited(upload: UploadFile, limit: int, name: str) -> bytes:
     return data
 
 
+def _stored_file(key: str, data: bytes) -> StoredFile:
+    return StoredFile(key=key, sha256=hashlib.sha256(data).hexdigest(), size=len(data))
+
+
+def _existing(song_id: object, song_status: str) -> IngestResponse:
+    return IngestResponse(
+        song_id=str(song_id),
+        status=song_status,  # type: ignore[arg-type]
+        command=None,
+        status_url=f"/songs/{song_id}/status",
+        existing=True,
+    )
+
+
 def _song_id(song_id: str) -> str:
     """Song ids are UUIDs; anything else cannot name a song (and never reaches an object key)."""
     if not SONG_ID_PATTERN.match(song_id):
@@ -58,19 +79,24 @@ def _song_id(song_id: str) -> str:
     return song_id
 
 
-@router.post("/api/v1/songs", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_api_key)])
-async def ingest_song(
-    manifest: Annotated[UploadFile, File(description="manifest.json")],
-    audio: Annotated[UploadFile, File(description="the song audio (mp3, flac, wav, m4a or ogg)")],
-    store: Store,
-    publisher: Pub,
-    settings: Config,
-    lyrics: Annotated[UploadFile | None, File(description="lyrics.json: [{text, start, duration}]")] = None,
-    vocals: Annotated[UploadFile | None, File(description="optional pre-made vocal stem (mp3)")] = None,
-    accompaniment: Annotated[UploadFile | None, File(description="optional pre-made accompaniment stem (mp3)")] = None,
-) -> IngestResponse:
-    """Accept a song package: store it, then queue separation (or note extraction when stems are supplied)."""
-    limit = settings.max_upload_bytes
+@dataclass(frozen=True)
+class _Package:
+    manifest: SongManifest
+    ext: str
+    audio: bytes
+    lyrics: list[LyricItem] | None
+    stems: tuple[bytes, bytes] | None
+
+
+async def _read_package(
+    manifest: UploadFile,
+    audio: UploadFile,
+    lyrics: UploadFile | None,
+    vocals: UploadFile | None,
+    accompaniment: UploadFile | None,
+    limit: int,
+) -> _Package:
+    """Read and check every part of an upload; HTTP errors for anything wrong."""
     try:
         parsed_manifest = SongManifest.model_validate_json(await _read_limited(manifest, limit, "manifest"))
     except ValidationError as err:
@@ -98,9 +124,81 @@ async def ingest_song(
         ):
             raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "stems must be mp3 files")
         stems = (await _read_limited(vocals, limit, "vocals"), await _read_limited(accompaniment, limit, "accompaniment"))
+    return _Package(parsed_manifest, ext, audio_bytes, parsed_lyrics, stems)
+
+
+async def _record(
+    catalog: Catalog, store: SongStore, song_id: str, audio_key: str, package: _Package, source_ref: str | None
+) -> tuple[str, str] | None:
+    """
+    Add the stored song to the catalog with its files' hashes.
+
+    Returns None normally. If another upload with the same source_ref got there first, this song's objects are
+    removed and the other song's (id, status) is returned instead.
+    """
+    files = {"source": _stored_file(audio_key, package.audio)}
+    if package.stems is not None:
+        files["vocals"] = _stored_file(store.vocals_key(song_id), package.stems[0])
+        files["accompaniment"] = _stored_file(store.accompaniment_key(song_id), package.stems[1])
+    m = package.manifest
+    doc = SongDoc(
+        title=m.title,
+        artist=m.artist,
+        language=m.language,
+        duration=m.duration,
+        notes=m.notes,
+        has_lyrics=package.lyrics is not None,
+        files=files,
+    )
+    try:
+        await catalog.add(song_id, doc, source_ref=source_ref)
+    except IntegrityError:
+        await store.delete_song(song_id)
+        known = await catalog.get_by_source_ref(source_ref) if source_ref else None
+        if known is None:
+            raise
+        return str(known.song_id), known.status
+    return None
+
+
+@router.post("/api/v1/songs", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_api_key)])
+async def ingest_song(
+    manifest: Annotated[UploadFile, File(description="manifest.json")],
+    audio: Annotated[UploadFile, File(description="the song audio (mp3, flac, wav, m4a or ogg)")],
+    store: Store,
+    publisher: Pub,
+    settings: Config,
+    catalog: Cat,
+    response: Response,
+    lyrics: Annotated[UploadFile | None, File(description="lyrics.json: [{text, start, duration}]")] = None,
+    vocals: Annotated[UploadFile | None, File(description="optional pre-made vocal stem (mp3)")] = None,
+    accompaniment: Annotated[UploadFile | None, File(description="optional pre-made accompaniment stem (mp3)")] = None,
+    source_ref: Annotated[
+        str | None,
+        Form(pattern=SOURCE_REF_PATTERN, description="where the song came from; a second upload with it returns the first"),
+    ] = None,
+) -> IngestResponse:
+    """
+    Accept a song package: store it, then queue separation (or note extraction when stems are supplied).
+
+    With ``source_ref``, a song that is already in the catalog is not stored again: the answer is 200 with that
+    song's id and ``existing: true``.
+    """
+    if catalog is not None and source_ref:
+        known = await catalog.get_by_source_ref(source_ref)
+        if known is not None:
+            response.status_code = status.HTTP_200_OK
+            return _existing(known.song_id, known.status)
+    package = await _read_package(manifest, audio, lyrics, vocals, accompaniment, settings.max_upload_bytes)
+    parsed_manifest, parsed_lyrics, stems = package.manifest, package.lyrics, package.stems
 
     song_id = str(uuid.uuid4())
-    stored = await store.put_song(song_id, parsed_manifest, audio_bytes, ext, lyrics=parsed_lyrics, stems=stems)
+    stored = await store.put_song(song_id, parsed_manifest, package.audio, package.ext, lyrics=parsed_lyrics, stems=stems)
+    if catalog is not None:
+        known_id = await _record(catalog, store, song_id, stored.audio_key, package, source_ref)
+        if known_id is not None:  # the same source_ref arrived twice at once: the first one won
+            response.status_code = status.HTTP_200_OK
+            return _existing(*known_id)
 
     command_type = AudioProcessingCommandType.EXTRACT_MELODY if stems else AudioProcessingCommandType.SPLIT
     params: dict[str, str | float | int | bool] = {"source_key": stored.audio_key, "quality": parsed_manifest.quality}
@@ -117,6 +215,8 @@ async def ingest_song(
             await publisher.publish(settings.lyrics_events_topic, event, key=song_id)
     except Exception as err:
         await store.delete_song(song_id)
+        if catalog is not None:
+            await catalog.delete(song_id)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"Could not queue processing: {err}") from err
 
     return IngestResponse(song_id=song_id, status="queued", command=command_type.value, status_url=f"/songs/{song_id}/status")  # type: ignore[arg-type]

@@ -41,8 +41,13 @@ curl -X POST http://localhost:8000/api/v1/songs \
 Response `201`:
 
 ```json
-{"song_id": "3f6c1e0e-9a41-4b1c-8a60-2f4d8f0f3a11", "status": "queued", "command": "split", "status_url": "/songs/3f6c1e0e-.../status"}
+{"song_id": "3f6c1e0e-9a41-4b1c-8a60-2f4d8f0f3a11", "status": "queued", "command": "split", "status_url": "/songs/3f6c1e0e-.../status", "existing": false}
 ```
+
+Optional form field `source_ref` (letters, digits and `:._/-`, up to 200 characters) says where the song came from.
+When the catalog already has a song with that `source_ref`, nothing is stored or processed again: the answer is
+`200` with that song's id, its current `status`, `"command": null` and `"existing": true`. Without `source_ref`
+every upload is a new song.
 
 Errors: `401` bad key, `413` part larger than `MAX_UPLOAD_MB` (default 100), `415` unsupported audio or stem type,
 `422` invalid manifest, lyrics or part combination, `503` ingest disabled or the broker is unreachable (nothing is

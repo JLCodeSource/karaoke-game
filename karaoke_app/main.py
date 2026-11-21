@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from api import router as api_router
+from backfill import backfill
 from catalog import Catalog
 from db import make_engine, make_sessions, upgrade
 from deps import shutdown_publisher
@@ -40,6 +41,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         engine = make_engine(url)
         app.state.catalog = Catalog(make_sessions(engine))
         logger.info("Song catalog ready")
+        if os.getenv("KARAOKE_DISABLE_BACKFILL") != "1":
+            try:  # songs stored before the catalog existed; quick when there is nothing to add
+                await backfill(SongStore(MinioClient(), get_settings()), app.state.catalog)
+            except Exception as err:  # storage not reachable yet: the next start tries again
+                logger.warning("catalog backfill skipped: %s", err)
     else:
         logger.warning("DATABASE_URL is not set: running without the song catalog")
     tracker = None
