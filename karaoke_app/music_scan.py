@@ -1,0 +1,239 @@
+"""
+Your music folder: find the audio files in it and read what they already carry.
+
+For each file: title, artist and album from its tags (or "Artist - Title" from the filename), its length, whether it
+has lyrics (a ``.lrc`` file beside it first, then lyrics embedded in its tags; ``synced`` when they have timestamps),
+and whether it has cover art (embedded, or a cover/folder/front image in its folder). Files are read with mutagen and
+only re-read when their size or modification time changes. Nothing outside the folder is ever read: symlinks that
+lead out are skipped, and every path from a request is checked.
+"""
+
+import contextlib
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Literal
+
+import mutagen
+from mutagen.flac import FLAC
+from mutagen.id3 import ID3
+from mutagen.mp4 import MP4
+
+AUDIO_EXTENSIONS = frozenset({".mp3", ".flac", ".m4a", ".mp4", ".aac", ".ogg", ".oga", ".opus", ".wav", ".aiff", ".aif"})
+COVER_STEMS = ("cover", "folder", "front", "album")
+IMAGE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+MAX_FILES = 20000
+_TIMESTAMP = re.compile(r"\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]")
+
+Lyrics = Literal["synced", "plain"] | None
+
+
+class OutsideFolderError(ValueError):
+    """A path that would lead out of the music folder."""
+
+
+@dataclass(frozen=True)
+class MusicFile:
+    path: str  # relative to the music folder, with forward slashes
+    title: str
+    artist: str | None
+    album: str | None
+    duration: float | None
+    lyrics: Lyrics
+    lyrics_from: str | None  # "lrc file" or "embedded"
+    art_from: str | None  # "embedded" or "folder"
+    size: int
+
+
+def inside(root: Path, relative: str) -> Path:
+    """The real path of ``relative`` within ``root``; OutsideFolderError if it would leave it."""
+    base = root.resolve()
+    if not relative or Path(relative).is_absolute():
+        raise OutsideFolderError(relative)
+    target = (base / relative).resolve()
+    if not target.is_relative_to(base):
+        raise OutsideFolderError(relative)
+    return target
+
+
+def lyrics_kind(text: str | None) -> Lyrics:
+    if not text or not text.strip():
+        return None
+    return "synced" if _TIMESTAMP.search(text) else "plain"
+
+
+def names_from_filename(path: Path) -> tuple[str | None, str]:
+    stem = path.stem.replace("_", " ").strip()
+    if " - " in stem:
+        artist, title = stem.split(" - ", 1)
+        return artist.strip() or None, title.strip() or stem
+    return None, stem
+
+
+def _text(value: Any) -> str | None:
+    """The first piece of text in a tag value (ID3 frame, list or string)."""
+    if value is None:
+        return None
+    if hasattr(value, "text"):
+        value = value.text
+    if isinstance(value, list):
+        value = value[0] if value else None
+    text = str(value).strip() if value is not None else ""
+    return text or None
+
+
+def _read_tags(audio: Any) -> dict[str, Any]:
+    """title/artist/album, lyrics text or kind, and embedded art bytes, whatever the tag format."""
+    tags = audio.tags
+    out: dict[str, Any] = {"title": None, "artist": None, "album": None, "lyrics": None, "art": None}
+    if tags is None:
+        pictures = getattr(audio, "pictures", None)
+        if pictures:
+            out["art"] = (pictures[0].data, pictures[0].mime)
+        return out
+    if isinstance(tags, ID3):
+        out["title"], out["artist"], out["album"] = (_text(tags.get(k)) for k in ("TIT2", "TPE1", "TALB"))
+        if tags.getall("SYLT"):
+            out["lyrics"] = "synced"
+        else:
+            out["lyrics"] = lyrics_kind(" ".join(frame.text for frame in tags.getall("USLT")))
+        apic = tags.getall("APIC")
+        if apic:
+            out["art"] = (apic[0].data, apic[0].mime or "image/jpeg")
+    elif isinstance(audio, MP4):
+        out["title"], out["artist"], out["album"] = (_text(tags.get(k)) for k in ("\xa9nam", "\xa9ART", "\xa9alb"))
+        out["lyrics"] = lyrics_kind(_text(tags.get("\xa9lyr")))
+        covers = tags.get("covr")
+        if covers:
+            cover = covers[0]
+            out["art"] = (bytes(cover), "image/png" if cover.imageformat == cover.FORMAT_PNG else "image/jpeg")
+    else:  # Vorbis comments (FLAC, Ogg, Opus) and anything dict-like
+        get = lambda key: _text(tags.get(key))  # noqa: E731
+        out["title"], out["artist"], out["album"] = get("title"), get("artist"), get("album")
+        out["lyrics"] = lyrics_kind(get("lyrics") or get("unsyncedlyrics"))
+        if isinstance(audio, FLAC) and audio.pictures:
+            out["art"] = (audio.pictures[0].data, audio.pictures[0].mime or "image/jpeg")
+    return out
+
+
+def _folder_cover(folder: Path) -> Path | None:
+    try:
+        images = sorted(p for p in folder.iterdir() if p.suffix.lower() in IMAGE_TYPES and p.is_file())
+    except OSError:
+        return None
+    for stem in COVER_STEMS:
+        for image in images:
+            if image.stem.lower() == stem:
+                return image
+    return None
+
+
+class MusicScanner:
+    """Scans one music folder; keeps what it read until a file's size or modification time changes."""
+
+    def __init__(self, root: Path | str) -> None:
+        self.root = Path(root)
+        self._cache: dict[str, tuple[int, int, MusicFile]] = {}
+        self.reads = 0  # files actually opened, for tests
+
+    def _audio_paths(self) -> list[Path]:
+        base = self.root.resolve()
+        found: list[Path] = []
+        for folder, dirs, files in os.walk(base, followlinks=False):
+            dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+            for name in sorted(files):
+                path = Path(folder) / name
+                if name.startswith(".") or path.suffix.lower() not in AUDIO_EXTENSIONS:
+                    continue
+                if path.is_symlink() and not path.resolve().is_relative_to(base):
+                    continue
+                found.append(path)
+                if len(found) >= MAX_FILES:
+                    return found
+        return found
+
+    def _read(self, path: Path, relative: str, size: int) -> MusicFile | None:
+        self.reads += 1
+        try:
+            audio = mutagen.File(path)
+        except Exception:
+            return None
+        if audio is None:
+            return None
+        tags = _read_tags(audio)
+        guessed_artist, guessed_title = names_from_filename(path)
+        lyrics, lyrics_from = tags["lyrics"], "embedded" if tags["lyrics"] else None
+        sidecar = path.with_suffix(".lrc")
+        if sidecar.is_file():
+            with contextlib.suppress(OSError):
+                lyrics, lyrics_from = lyrics_kind(sidecar.read_text(errors="replace")) or lyrics, "lrc file"
+        art_from = "embedded" if tags["art"] else ("folder" if _folder_cover(path.parent) else None)
+        length = getattr(audio.info, "length", None)
+        return MusicFile(
+            path=relative,
+            title=tags["title"] or guessed_title,
+            artist=tags["artist"] or (guessed_artist if not tags["title"] else None),
+            album=tags["album"],
+            duration=round(length, 3) if length else None,
+            lyrics=lyrics,
+            lyrics_from=lyrics_from,
+            art_from=art_from,
+            size=size,
+        )
+
+    def scan(self) -> list[MusicFile]:
+        """Every readable audio file, sorted by artist, album and path."""
+        if not self.root.is_dir():
+            return []
+        base = self.root.resolve()
+        seen: dict[str, tuple[int, int, MusicFile]] = {}
+        for path in self._audio_paths():
+            relative = path.relative_to(base).as_posix()
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            cached = self._cache.get(relative)
+            if cached and cached[0] == stat.st_size and cached[1] == stat.st_mtime_ns:
+                seen[relative] = cached
+                continue
+            found = self._read(path, relative, stat.st_size)
+            if found is not None:
+                seen[relative] = (stat.st_size, stat.st_mtime_ns, found)
+        self._cache = seen
+        files = [entry[2] for entry in seen.values()]
+        return sorted(files, key=lambda f: ((f.artist or "").casefold(), (f.album or "").casefold(), f.path.casefold()))
+
+    def get(self, relative: str) -> MusicFile | None:
+        """One file, read now (or from the cache if it has not changed); None if it is not readable audio."""
+        path = inside(self.root, relative)
+        if not path.is_file() or path.suffix.lower() not in AUDIO_EXTENSIONS:
+            return None
+        relative = path.relative_to(self.root.resolve()).as_posix()
+        stat = path.stat()
+        cached = self._cache.get(relative)
+        if cached and cached[0] == stat.st_size and cached[1] == stat.st_mtime_ns:
+            return cached[2]
+        found = self._read(path, relative, stat.st_size)
+        if found is not None:
+            self._cache[relative] = (stat.st_size, stat.st_mtime_ns, found)
+        return found
+
+    def art(self, relative: str) -> tuple[bytes, str] | None:
+        """A file's cover art (embedded first, then the folder's image) as (bytes, media type), or None."""
+        path = inside(self.root, relative)
+        if not path.is_file() or path.suffix.lower() not in AUDIO_EXTENSIONS:
+            return None
+        try:
+            audio = mutagen.File(path)
+        except Exception:
+            audio = None
+        if audio is not None:
+            embedded = _read_tags(audio)["art"]
+            if embedded:
+                return embedded
+        cover = _folder_cover(path.parent)
+        if cover is None:
+            return None
+        return cover.read_bytes(), IMAGE_TYPES[cover.suffix.lower()]

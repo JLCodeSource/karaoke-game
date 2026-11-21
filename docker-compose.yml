@@ -156,6 +156,12 @@ services:
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
       - KARAOKE_API_KEY=${KARAOKE_API_KEY}
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-karaoke}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-karaoke}
+      - MUSIC_ROOT=/music
+      - ENRICH_ONLINE=${ENRICH_ONLINE:-1}  # 0: never look up lyrics or covers online
+      - ENRICH_USER_AGENT=${ENRICH_USER_AGENT:-}
+    volumes:
+      # Your music folder, read-only: the "Your music" page lists it. Set MUSIC_DIR in .env; see docs/storage.md.
+      - ${MUSIC_DIR:-${KARAOKE_DATA_DIR:-./data}/music}:/music:ro
     depends_on:
       redpanda:
         condition: service_started
@@ -165,6 +171,24 @@ services:
         condition: service_healthy
     ports:
       - "8000:5000"  # the API and the player: http://localhost:8000
+
+  caddy:
+    # Optional HTTPS for phones: `docker compose --profile https up -d`. See docs/https.md.
+    image: caddy:2.10.2-alpine
+    profiles: ["https"]
+    environment:
+      - KARAOKE_HOST=${KARAOKE_HOST:-localhost}
+      - CADDY_TLS=${CADDY_TLS:-internal}
+    volumes:
+      - ./ops/Caddyfile:/etc/caddy/Caddyfile:ro
+      # certificates, and the local certificate authority phones install (keep it: re-created means re-installed)
+      - ${CADDY_DATA_DIR:-${KARAOKE_DATA_DIR:-./data}/caddy}:/data
+    ports:
+      - "${HTTPS_PORT:-8443}:443"
+      - "${HTTP_PORT:-8088}:80"
+    depends_on:
+      karaoke-app:
+        condition: service_started
 
 volumes:
   # RAM-backed and ephemeral: topics are transient, and Redpanda v26 asserts on

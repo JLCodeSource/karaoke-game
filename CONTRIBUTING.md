@@ -10,6 +10,8 @@
 * Fixtures use invented titles, lyrics and song ids, and audio from `shared/utils/synth_clip.py`. Never commit a
   recording or real lyrics, and keep the game working on audio you supply.
 * Secrets stay in `.env` (ignored). `.env.example` holds placeholders only.
+* Testing on a phone? Browsers only allow the microphone on HTTPS or `localhost`: see `docs/https.md`
+  (`adb reverse` over USB is the quickest).
 
 ## Layout
 
@@ -21,4 +23,5 @@
 | `shared/` | Schemas, clients, constants, synthetic test audio |
 | `frontend/` | Player and entry page (plain ES modules, tests with `node --test`) |
 | `tests/e2e/` | Whole-stack tests on the compose stack |
-| `docs/` | Architecture, API, data model, pitch benchmarks |
+| `docs/` | Architecture, API, data model, pitch benchmarks, HTTPS for phones (`docs/https.md`) |
+| `ops/` | Helper configuration, e.g. the optional `Caddyfile` for HTTPS |
