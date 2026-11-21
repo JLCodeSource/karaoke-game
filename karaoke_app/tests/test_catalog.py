@@ -119,3 +119,12 @@ def test_app_migrates_and_opens_the_catalog_at_startup(database_url: str, monkey
     monkeypatch.delenv("DATABASE_URL")
     with TestClient(app):
         assert app.state.catalog is None
+
+
+@pytest.mark.asyncio
+async def test_all_songs_and_songs_with_status(catalog: Catalog) -> None:
+    now = datetime.now(UTC)
+    for age, status in enumerate(["completed", "queued", "processing"]):
+        await catalog.add(uuid.uuid4(), doc(f"Song {age}"), status=status, created_at=now - timedelta(minutes=age))  # type: ignore[arg-type]
+    assert [s.doc.title for s in await catalog.all_songs()] == ["Song 2", "Song 1", "Song 0"]  # oldest first
+    assert [s.status for s in await catalog.songs_with_status("queued", "processing")] == ["processing", "queued"]

@@ -12,12 +12,13 @@ import json
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import IntegrityError
 
+import processing
 from auth import require_api_key
 from catalog import MAX_PAGE_SIZE, Catalog, SongDoc, Sort, StoredFile
 from deps import get_catalog, get_publisher, get_store
@@ -25,7 +26,6 @@ from models import IngestResponse, MelodyNote, SongData, SongStatus, SongStatusN
 from publisher import Publisher
 from ranged import ranged_response
 from settings import Settings, get_settings
-from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessingCommandType
 from shared.schemas.lyrics_event import LyricsEvent, LyricsEventStatus
 from shared.schemas.song_package import (
     AUDIO_EXTENSIONS,
@@ -149,6 +149,7 @@ async def _record(
         notes=m.notes,
         has_lyrics=package.lyrics is not None,
         files=files,
+        processing=processing.versions(m.quality, stems_supplied=package.stems is not None),
     )
     try:
         await catalog.add(song_id, doc, source_ref=source_ref)
@@ -200,17 +201,21 @@ async def ingest_song(
             response.status_code = status.HTTP_200_OK
             return _existing(*known_id)
 
-    command_type = AudioProcessingCommandType.EXTRACT_MELODY if stems else AudioProcessingCommandType.SPLIT
-    params: dict[str, str | float | int | bool] = {"source_key": stored.audio_key, "quality": parsed_manifest.quality}
-    command = AudioProcessingCommand(song_id=song_id, command=command_type, params=params, request_id=f"req-{song_id}")
     try:
-        await publisher.publish(settings.audio_commands_topic, command, key=song_id)
+        command_type = await processing.queue(
+            publisher,
+            settings,
+            song_id,
+            stored.audio_key,
+            quality=parsed_manifest.quality,
+            stems_supplied=stems is not None,
+        )
         if parsed_lyrics is not None:
             event = LyricsEvent(
                 song_id=song_id,
                 status=LyricsEventStatus.COMPLETE,
                 language=parsed_manifest.language,
-                request_id=command.request_id,
+                request_id=f"req-{song_id}",
             )
             await publisher.publish(settings.lyrics_events_topic, event, key=song_id)
     except Exception as err:
@@ -334,3 +339,54 @@ async def get_accompaniment_file(song_id: str, request: Request, store: Store) -
 @router.get("/data/vocals/{song_id}")
 async def get_vocals_file(song_id: str, request: Request, store: Store) -> Response:
     return ranged_response(request, await _fetch(song_id, store.get_vocals, "Vocals"), "audio/mpeg")
+
+
+class ReprocessRequest(BaseModel):
+    quality: Literal["fast", "high"] | None = None  # default: the quality the song was uploaded with
+    melody_only: bool = False  # keep the stems, redo the notes
+
+
+@router.post(
+    "/api/v1/songs/{song_id}/reprocess", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_api_key)]
+)
+async def reprocess_song(
+    song_id: str, store: Store, publisher: Pub, settings: Config, catalog: Cat, body: ReprocessRequest | None = None
+) -> IngestResponse:
+    """Throw away a song's stems and notes and make them again from its original."""
+    song_id = _song_id(song_id)
+    request = body or ReprocessRequest()
+    try:
+        done = await processing.reprocess(
+            song_id, store, publisher, settings, catalog, quality=request.quality, melody_only=request.melody_only
+        )
+    except processing.NotFoundError as err:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found") from err
+    except Exception as err:  # the broker is away: nothing was queued
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"Could not queue processing: {err}") from err
+    return IngestResponse(
+        song_id=song_id,
+        status="queued",
+        command=done.command.value,
+        status_url=f"/songs/{song_id}/status",  # type: ignore[arg-type]
+    )
+
+
+@router.post("/api/v1/reprocess", dependencies=[Depends(require_api_key)])
+async def reprocess_outdated(store: Store, publisher: Pub, settings: Config, catalog: Cat) -> dict[str, list[str]]:
+    """Process again every song made by an older separation or melody version (needs the catalog)."""
+    if catalog is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "the song catalog is not configured")
+    done = await processing.reprocess_outdated(store, publisher, settings, catalog)
+    return {"queued": [item.song_id for item in done]}
+
+
+@router.delete("/api/v1/songs/{song_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_api_key)])
+async def delete_song(song_id: str, store: Store, catalog: Cat) -> Response:
+    """Delete a song: its original, lyrics, stems, notes and catalog entry."""
+    song_id = _song_id(song_id)
+    if await store.get_song(song_id) is None and (catalog is None or await catalog.get(song_id) is None):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
+    await store.delete_song(song_id)
+    if catalog is not None:
+        await catalog.delete(song_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
