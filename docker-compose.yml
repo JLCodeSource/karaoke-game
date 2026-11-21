@@ -156,6 +156,10 @@ services:
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
       - KARAOKE_API_KEY=${KARAOKE_API_KEY}
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-karaoke}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-karaoke}
+      - MUSIC_ROOT=/music
+    volumes:
+      # Your music folder, read-only: the "Your music" page lists it. Set MUSIC_DIR in .env; see docs/storage.md.
+      - ${MUSIC_DIR:-${KARAOKE_DATA_DIR:-./data}/music}:/music:ro
     depends_on:
       redpanda:
         condition: service_started
