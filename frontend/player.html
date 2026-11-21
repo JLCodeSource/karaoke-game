@@ -16,7 +16,12 @@
     #line-flash.show { opacity: 1; transform: none; }
     .rating-Perfect { color: #34d399; } .rating-Great { color: #a3e635; } .rating-OK { color: #facc15; } .rating-Missed { color: #9ca3af; }
     #line-breakdown { list-style: none; padding: 0; margin: 12px auto 0; max-width: 640px; text-align: left; }
-    #line-breakdown li { display: grid; grid-template-columns: 1fr 120px 3.5rem; gap: 10px; align-items: center; padding: 3px 6px; border-radius: 4px; }
+    .lyric-line { cursor: pointer; }
+    .lyric-line.looped { background: #2c3e50; border-left: 3px solid #fbbf24; border-radius: 4px; }
+    #loop-info { color: #a0aec0; font-size: .9rem; }
+    #loop-info strong { color: #fbbf24; }
+    #line-breakdown button { padding: 1px 8px; font-size: .8rem; }
+    #line-breakdown li { display: grid; grid-template-columns: 1fr 120px 3.5rem auto; gap: 10px; align-items: center; padding: 3px 6px; border-radius: 4px; }
     #line-breakdown li.weak { background: #3b2f1e; }
     #line-breakdown li.weak .text::after { content: "  work on this"; font-size: .75rem; color: #fbbf24; }
     #line-breakdown .bar { height: 8px; border-radius: 4px; background: #4a5568; overflow: hidden; }
@@ -95,6 +100,11 @@
         Your mic <input id="monitor-level" type="range" min="0" max="1" step="0.05" aria-label="Your microphone volume">
       </label>
       <span id="headphones" class="hint" hidden>Use headphones: speakers will feed back into the microphone.</span>
+    </div>
+    <div id="practice" class="controls">
+      <label title="Slow the song down to practise; the pitch stays the same">Speed <select id="speed" aria-label="Playback speed"></select></label>
+      <span id="loop-info">Click a lyric line to loop it; Shift+click another to loop several.</span>
+      <button id="loop-clear" hidden>Stop looping</button>
     </div>
     <div id="score-box" hidden>
       <label>Singer <input id="singer" maxlength="24" placeholder="Your name" aria-label="Singer name"></label>
