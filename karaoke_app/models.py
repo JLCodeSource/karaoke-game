@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from shared.schemas.song_package import LyricItem
 
@@ -15,6 +15,14 @@ class MelodyNote(BaseModel):
     duration: float
 
 
+class EditedNote(MelodyNote):
+    """A note in a correction: checked, unlike extracted notes, which are served as they are."""
+
+    pitch: int = Field(ge=0, le=127)
+    start: float = Field(ge=0)
+    duration: float = Field(gt=0, le=30)
+
+
 class SongData(BaseModel):
     song_id: str
     title: str
@@ -23,6 +31,16 @@ class SongData(BaseModel):
     melody_notes: list[MelodyNote]
     audio_url: str  # the accompaniment, playable by a browser
     vocal_audio_url: str | None = None  # the isolated vocals, if available
+    melody_edited: bool = False  # the notes are a corrected copy (see PUT /api/v1/songs/{id}/melody)
+
+
+class MelodyEdit(BaseModel):
+    notes: list[EditedNote] = Field(max_length=20000)
+
+
+class MelodyVersions(BaseModel):
+    original: list[MelodyNote]
+    edited: list[MelodyNote] | None
 
 
 class IngestResponse(BaseModel):

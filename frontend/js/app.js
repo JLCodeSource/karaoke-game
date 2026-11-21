@@ -37,6 +37,10 @@ function setup(song) {
   $("lyrics-note").hidden = song.lyricsTimed;
   $("title").textContent = song.artist ? `${song.title} - ${song.artist}` : song.title;
   audio.src = song.audioUrl;
+  if (!useMock) {
+    $("check-notes").href = `melody.html?id=${encodeURIComponent(song.id)}`;
+    $("check-notes").hidden = false;
+  }
 
   const size = () => {
     const dpr = window.devicePixelRatio || 1;
