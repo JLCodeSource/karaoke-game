@@ -25,3 +25,28 @@ export async function listMusic(q = "", { base = "", fetchImpl = (...a) => fetch
   if (!res.ok) throw new Error(`Could not read the music folder (${res.status})`);
   return res.json();
 }
+
+/** Whether the internet could add something: timed lyrics, or a cover. */
+export const needsLookup = (file) => file.lyrics !== "synced" || !file.art_from;
+
+/** What a lookup found for the lyrics column, in words; null when it found no lyrics. */
+export function foundLyricsLabel(result) {
+  const found = result?.lyrics;
+  if (!found) return null;
+  const kind = found.kind === "synced" ? "Timed lyrics found" : "Lyrics found, not timed";
+  const caution = found.fit === "approx" ? " - timing may be a little off" : "";
+  return `${kind} (${found.source}, ${found.lines} lines)${caution}`;
+}
+
+export async function enrichFile(path, { base = "", fetchImpl = (...a) => fetch(...a) } = {}) {
+  const res = await fetchImpl(`${base}/api/v1/music/enrich`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path }),
+  });
+  if (!res.ok) {
+    const detail = await res.json().then((j) => j.detail, () => null);
+    throw new Error(typeof detail === "string" ? detail : `Lookup failed (${res.status})`);
+  }
+  return res.json();
+}

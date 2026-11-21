@@ -157,6 +157,8 @@ services:
       - KARAOKE_API_KEY=${KARAOKE_API_KEY}
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-karaoke}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-karaoke}
       - MUSIC_ROOT=/music
+      - ENRICH_ONLINE=${ENRICH_ONLINE:-1}  # 0: never look up lyrics or covers online
+      - ENRICH_USER_AGENT=${ENRICH_USER_AGENT:-}
     volumes:
       # Your music folder, read-only: the "Your music" page lists it. Set MUSIC_DIR in .env; see docs/storage.md.
       - ${MUSIC_DIR:-${KARAOKE_DATA_DIR:-./data}/music}:/music:ro
