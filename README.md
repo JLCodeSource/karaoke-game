@@ -38,7 +38,8 @@ Open <http://localhost:8000/index.html>, enter the API key, choose an audio file
 it a title (and optionally a `lyrics.json`), and upload. The page shows each stage as it finishes; then open the
 player and sing. Without a backend, <http://localhost:8000/player.html?mock=1> plays a built-in demo tune.
 
-No GPU: use the CPU override and the `fast` separation quality (a small model, about real time on a laptop CPU):
+No GPU: set `SEPARATION_ACCEL=cpu` in `.env` (a much smaller image), or use the CPU override below, and prefer the
+`fast` separation quality (a small model, about real time on a laptop CPU):
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.e2e.yml --env-file .env up -d --build \

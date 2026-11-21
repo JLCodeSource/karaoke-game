@@ -9,6 +9,7 @@ services:
     build:
       args:
         RUN_TESTS: "0"
+        ACCEL: cpu
     environment:
       - REDPANDA_BROKERS=redpanda:9092
       - FORCE_CPU_MODE=true

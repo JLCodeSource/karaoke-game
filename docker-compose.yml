@@ -71,7 +71,13 @@ services:
     build:
       context: .
       dockerfile: ./separation_service/Dockerfile
+      args:
+        # gpu: CUDA build for the GPU reserved below (about 3 GB larger); cpu for machines without one
+        ACCEL: ${SEPARATION_ACCEL:-gpu}
     environment:
+      - FORCE_CPU_MODE=${SEPARATION_FORCE_CPU:-false}
+      - SEPARATION_OVERLAP=${SEPARATION_OVERLAP:-2}
+      - SEPARATION_HALF_PRECISION=${SEPARATION_HALF_PRECISION:-auto}
       - REDPANDA_BROKERS=${REDPANDA_BROKERS}
       - MINIO_ENDPOINT=${MINIO_ENDPOINT}
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}

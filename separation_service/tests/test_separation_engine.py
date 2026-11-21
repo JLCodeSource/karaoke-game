@@ -128,3 +128,39 @@ def test_preload_only_before_onnx_models(tmp_path: Path, audio: str) -> None:
         assert preload.call_count == 1
         engine.separate(audio, str(tmp_path / "o2"))  # the .ckpt RoFormer
         assert preload.call_count == 1
+
+
+def test_separator_options_default_to_two_passes_and_half_precision_on_a_gpu() -> None:
+    from separation_engine import DEFAULT_OVERLAP, separator_options
+
+    on_gpu = separator_options({}, cuda=True)
+    assert on_gpu["use_autocast"] is True
+    assert on_gpu["mdxc_params"]["overlap"] == DEFAULT_OVERLAP == 2  # type: ignore[index]
+    assert separator_options({}, cuda=False)["use_autocast"] is False
+
+
+@pytest.mark.parametrize(
+    ("env", "overlap", "autocast"),
+    [
+        ({"SEPARATION_OVERLAP": "8"}, 8, True),
+        ({"SEPARATION_OVERLAP": "0"}, 1, True),
+        ({"SEPARATION_OVERLAP": "lots"}, 2, True),
+        ({"SEPARATION_HALF_PRECISION": "false"}, 2, False),
+        ({"SEPARATION_HALF_PRECISION": "true"}, 2, True),
+    ],
+)
+def test_separator_options_from_the_environment(env: dict, overlap: int, autocast: bool) -> None:  # noqa: FBT001
+    from separation_engine import separator_options
+
+    options = separator_options(env, cuda=True)
+    assert (options["mdxc_params"]["overlap"], options["use_autocast"]) == (overlap, autocast)  # type: ignore[index]
+
+
+def test_the_separator_is_built_with_those_options(tmp_path: Path, audio: str) -> None:
+    with (
+        patch("separation_engine.Separator", side_effect=_fake_separator) as separator_cls,
+        patch("separation_engine.separator_options", return_value={"use_autocast": True, "mdxc_params": {"overlap": 3}}),
+    ):
+        SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"))
+    kwargs = separator_cls.call_args.kwargs
+    assert (kwargs["use_autocast"], kwargs["mdxc_params"]) == (True, {"overlap": 3})
