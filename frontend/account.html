@@ -26,6 +26,13 @@
   <section id="signed-in" hidden>
     <p>Signed in as <strong id="me"></strong>.</p>
     <button id="sign-out">Sign out</button> <a href="player.html">To the player</a>
+    <section id="passkeys-box" hidden>
+      <h2>Passkeys</h2>
+      <p class="hint">Sign in with this device's fingerprint, face or PIN instead of a password.</p>
+      <ul id="passkey-list"></ul>
+      <button id="passkey-add">Add a passkey on this device</button>
+      <p id="passkey-message" role="status"></p>
+    </section>
     <h2>Authenticator app</h2>
     <p class="hint">Sign in with a code from an app like Google Authenticator, Microsoft Authenticator or Aegis, as well
       as your password.</p>
@@ -58,12 +65,16 @@
     <p class="hint">A new account needs a password of at least 10 characters.</p>
     <p id="error" role="alert"></p>
     <button type="submit" id="sign-in">Sign in</button><button type="button" id="create">Create an account</button>
+    <button type="button" id="passkey-sign-in" hidden>Sign in with a passkey</button>
     <p><a href="player.html">Back to the player</a></p>
   </form>
   <p id="unavailable" hidden>Player accounts need the game's catalog database.</p>
 </main>
 <script type="module">
-  import { confirmTotp, createAccount, removeTotp, signIn, signOut, startTotp, totpState, whoAmI } from "./js/account.js";
+  import {
+    addPasskey, confirmTotp, createAccount, listPasskeys, passkeysAvailable, removePasskey, removeTotp, signIn,
+    signInWithPasskey, signOut, startTotp, totpState, whoAmI,
+  } from "./js/account.js";
   const $ = (id) => document.getElementById(id);
   async function show() {
     const me = await whoAmI();
@@ -72,8 +83,44 @@
     if (me) {
       $("me").textContent = me.name;
       await showTotp();
+      await showPasskeys();
     }
   }
+  async function showPasskeys(message = "", list = null) {
+    $("passkeys-box").hidden = !passkeysAvailable();
+    if (!passkeysAvailable()) return;
+    const passkeys = list ?? (await listPasskeys().catch(() => []));
+    $("passkey-list").replaceChildren(
+      ...passkeys.map((p) => {
+        const li = document.createElement("li");
+        li.textContent = `Added ${new Date(p.created_at).toLocaleDateString()} `;
+        const remove = document.createElement("button");
+        remove.textContent = "Remove";
+        remove.onclick = async () => showPasskeys("Removed.", await removePasskey(p.id));
+        li.append(remove);
+        return li;
+      }),
+    );
+    $("passkey-message").textContent = message;
+  }
+  $("passkey-add").onclick = async () => {
+    try {
+      const { passkeys } = await addPasskey();
+      await showPasskeys("Added: next time you can sign in with it.", passkeys);
+    } catch (err) {
+      $("passkey-message").textContent = err.name === "NotAllowedError" ? "Cancelled." : err.message;
+    }
+  };
+  $("passkey-sign-in").hidden = !passkeysAvailable();
+  $("passkey-sign-in").onclick = async () => {
+    $("error").textContent = "";
+    try {
+      await signInWithPasskey();
+      await show();
+    } catch (err) {
+      $("error").textContent = err.name === "NotAllowedError" ? "Cancelled." : err.message;
+    }
+  };
   async function showTotp(message = "") {
     const state = await totpState().catch(() => "off");
     $("totp-off").hidden = state === "on";
