@@ -10,6 +10,7 @@ import { createTrail, trailPath } from "./trail.js";
 import { breakdown, createLineJudge } from "./line-score.js";
 import { SPEEDS, createPractice, describeLoop, loopFor, playFrom } from "./practice.js";
 import { createLyricsView } from "./lyrics-view.js";
+import { cueAt } from "./countdown.js";
 import { createTransport } from "./transport.js";
 import { createScorer, midiName } from "./score.js";
 import { startMic, playClicks } from "./mic.js";
@@ -173,6 +174,7 @@ function setup(song) {
     }
     drawRoll(ctx, song.notes, t, { ...dims, range, ...overlay });
     view.update(lyricTime(t, song.lyricOffset + nudge));
+    showCue(song.lyricsTimed ? cueAt(song.lines, lyricTime(t, song.lyricOffset + nudge)) : null);
     $("time").textContent = `${t.toFixed(1)}s`;
     canvas.dataset.time = t.toFixed(2);
     if (mic && !audio.paused) {
@@ -528,6 +530,18 @@ async function init() {
   else showSongList();
 }
 init();
+
+let shownCue = "";
+/** The intro / instrumental-break cue above the lyrics: the next line, how long until it, then 3, 2, 1. */
+function showCue(cue) {
+  const key = cue ? `${cue.next}:${cue.seconds}:${cue.count}` : "";
+  if (key === shownCue) return; // only touch the page when something changes
+  shownCue = key;
+  $("cue").hidden = !cue;
+  if (!cue) return;
+  $("cue-count").textContent = cue.count ? String(cue.count) : "";
+  $("cue-text").textContent = cue.count ? `Get ready: ${cue.text}` : `Next line in ${cue.seconds} s: ${cue.text}`;
+}
 
 let practiseLine = () => {}; // set by the player: loop one line from the results screen
 
