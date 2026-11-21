@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from catalog import Catalog
+from difficulty import rate_song
 from models import StageState
 from shared.config import MELODY_EVENTS_TOPIC, SEPARATED_EVENTS_TOPIC
 from shared.utils.logger import logger
@@ -40,6 +41,8 @@ async def record_event(store: SongStore, topic: str, event: dict[str, Any], cata
         current = await compute_status(store, song_id)
         if current is not None:
             await catalog.set_status(song_id, current.status)
+        if stage == "melody" and state == "complete":
+            await rate_song(store, catalog, song_id)
     return True
 
 

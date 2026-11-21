@@ -1,0 +1,176 @@
+"""Online lookups for your music: LRCLIB lyrics, MusicBrainz recordings and Cover Art Archive covers (no network)."""
+
+import json
+from collections.abc import Callable
+
+import httpx
+import pytest
+
+from lookups import RateLimiter, find_cover, find_lyrics, lucene_phrase, user_agent
+
+PNG = b"\x89PNG\r\n\x1a\nfake"
+
+
+def transport(handler: Callable[[httpx.Request], httpx.Response]) -> tuple[httpx.AsyncClient, list[httpx.Request]]:
+    seen: list[httpx.Request] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return handler(request)
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(record), follow_redirects=True), seen
+
+
+def lrclib_record(duration: float, *, synced: bool = True, plain: bool = True, name: str = "Paper Lanterns") -> dict:
+    return {
+        "trackName": name,
+        "artistName": "The Invented Band",
+        "duration": duration,
+        "syncedLyrics": "[00:01.00]paper\n[00:02.00]lanterns" if synced else None,
+        "plainLyrics": "paper\nlanterns" if plain else None,
+    }
+
+
+@pytest.mark.asyncio
+async def test_lyrics_pick_the_closest_synced_record_and_judge_its_fit() -> None:
+    client, seen = transport(
+        lambda _: httpx.Response(200, json=[lrclib_record(230), lrclib_record(201.5), lrclib_record(185)])
+    )
+    found = await find_lyrics(client, "The Invented Band", "Paper Lanterns", 200.0)
+    assert found is not None
+    assert (found.kind, found.fit, found.duration) == ("synced", "synced", 201.5)
+    assert found.text.startswith("[00:01.00]")
+    params = dict(seen[0].url.params)
+    assert (params["track_name"], params["artist_name"]) == ("Paper Lanterns", "The Invented Band")
+    assert seen[0].headers["user-agent"] == user_agent()
+
+
+@pytest.mark.asyncio
+async def test_lyrics_a_few_seconds_further_off_are_approximate_and_far_off_is_nothing() -> None:
+    client, _ = transport(lambda _: httpx.Response(200, json=[lrclib_record(215)]))
+    found = await find_lyrics(client, "The Invented Band", "Paper Lanterns", 200.0)
+    assert found is not None
+    assert found.fit == "approx"
+    client, _ = transport(lambda _: httpx.Response(200, json=[lrclib_record(260)]))
+    assert await find_lyrics(client, "The Invented Band", "Paper Lanterns", 200.0) is None
+
+
+@pytest.mark.asyncio
+async def test_plain_lyrics_only_when_nothing_timed_fits() -> None:
+    client, _ = transport(lambda _: httpx.Response(200, json=[lrclib_record(200, synced=False)]))
+    found = await find_lyrics(client, "The Invented Band", "Paper Lanterns", 200.0)
+    assert found is not None
+    assert (found.kind, found.fit) == ("plain", "synced")
+
+
+@pytest.mark.asyncio
+async def test_lyrics_lookup_failures_are_just_nothing() -> None:
+    client, _ = transport(lambda _: httpx.Response(500))
+    assert await find_lyrics(client, "A", "B", 200.0) is None
+
+    def broken(_: httpx.Request) -> httpx.Response:
+        message = "no network"
+        raise httpx.ConnectError(message)
+
+    client, _ = transport(broken)
+    assert await find_lyrics(client, "A", "B", 200.0) is None
+
+
+def test_lucene_phrases_are_quoted_and_escaped() -> None:
+    assert lucene_phrase('Say "Hi" (Live)') == '"Say \\"Hi\\" \\(Live\\)"'
+
+
+def recording(score: int, length_ms: int | None, releases: list[tuple[str, str]]) -> dict:
+    return {
+        "score": score,
+        "length": length_ms,
+        "releases": [{"id": rid, "title": title} for rid, title in releases],
+    }
+
+
+def musicbrainz_and_covers(recordings: list[dict], covers: dict[str, bytes]) -> Callable[[httpx.Request], httpx.Response]:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "musicbrainz.org":
+            return httpx.Response(200, json={"recordings": recordings})
+        release = request.url.path.split("/")[2]
+        if release in covers:
+            return httpx.Response(200, content=covers[release], headers={"content-type": "image/png"})
+        return httpx.Response(404)
+
+    return handle
+
+
+@pytest.mark.asyncio
+async def test_cover_from_the_matching_release_with_the_album_preferred() -> None:
+    recordings = [
+        recording(100, 200_000, [("rel-single", "Paper Lanterns"), ("rel-album", "First Light")]),
+        recording(60, 200_000, [("rel-weak", "Something Else")]),
+    ]
+    client, seen = transport(musicbrainz_and_covers(recordings, {"rel-album": PNG, "rel-single": b"other"}))
+    found = await find_cover(client, RateLimiter(0), "The Invented Band", "Paper Lanterns", "First Light", 200.0)
+    assert found is not None
+    assert (found.data, found.mime, found.release_id) == (PNG, "image/png", "rel-album")
+    query = dict(seen[0].url.params)["query"]
+    assert query == 'recording:"Paper Lanterns" AND artist:"The Invented Band" AND release:"First Light"'
+    assert seen[0].headers["user-agent"] == user_agent()
+
+
+@pytest.mark.asyncio
+async def test_cover_tries_the_next_release_and_skips_weak_or_wrong_length_matches() -> None:
+    recordings = [
+        recording(70, 200_000, [("rel-weak", "x")]),  # score too low
+        recording(100, 400_000, [("rel-long", "x")]),  # a different recording length
+        recording(95, 199_000, [("rel-none", "x"), ("rel-good", "y")]),
+    ]
+    client, _ = transport(musicbrainz_and_covers(recordings, {"rel-good": PNG, "rel-weak": PNG, "rel-long": PNG}))
+    found = await find_cover(client, RateLimiter(0), "The Invented Band", "Paper Lanterns", None, 200.0)
+    assert found is not None
+    assert found.release_id == "rel-good"
+
+
+@pytest.mark.asyncio
+async def test_no_cover_without_an_artist_or_when_nothing_has_art() -> None:
+    client, seen = transport(musicbrainz_and_covers([recording(100, None, [("rel", "x")])], {}))
+    assert await find_cover(client, RateLimiter(0), None, "Paper Lanterns", None, 200.0) is None
+    assert seen == [], "no lookup without an artist: too many songs share a title"
+    assert await find_cover(client, RateLimiter(0), "The Invented Band", "Paper Lanterns", None, None) is None
+
+
+@pytest.mark.asyncio
+async def test_the_rate_limiter_spaces_calls() -> None:
+    import time
+
+    limiter = RateLimiter(0.05)
+    start = time.monotonic()
+    for _ in range(3):
+        await limiter.wait()
+    assert time.monotonic() - start >= 0.09
+
+
+def test_user_agent_names_the_project_and_can_be_changed(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert user_agent().startswith("karaoke-game/")
+    monkeypatch.setenv("ENRICH_USER_AGENT", "my-build/1.0 ( me@example.org )")
+    assert user_agent() == "my-build/1.0 ( me@example.org )"
+
+
+def test_json_fixture_shapes_round_trip() -> None:
+    assert json.loads(json.dumps(lrclib_record(1)))["duration"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_slow_down_answer_is_tried_once_more(monkeypatch: pytest.MonkeyPatch) -> None:
+    import lookups
+
+    waits: list[float] = []
+
+    async def no_sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr(lookups.asyncio, "sleep", no_sleep)
+    answers = [httpx.Response(503, headers={"retry-after": "1"}), httpx.Response(200, json=[lrclib_record(200)])]
+    client, seen = transport(lambda _: answers.pop(0))
+    assert await find_lyrics(client, "A", "Paper Lanterns", 200.0) is not None
+    assert (len(seen), waits) == (2, [1.0])
+    client, seen = transport(lambda _: httpx.Response(503, headers={"retry-after": "120"}))
+    assert await find_lyrics(client, "A", "B", 200.0) is None
+    assert (len(seen), waits[-1]) == (2, lookups.MAX_RETRY_WAIT), "tried twice at most, and long waits are capped"
