@@ -55,8 +55,22 @@ kept in that case).
 
 ## `GET /api/v1/songs`
 
-`[{"song_id", "title", "artist", "created_at", "status"}]`, newest first. `status` is `queued`, `processing`,
-`completed` or `failed`.
+`[{"song_id", "title", "artist", "created_at", "status", "source_ref", "has_lyrics"}]`, newest first. `status` is
+`queued`, `processing`, `completed` or `failed`.
+
+With the catalog (Postgres) these query parameters apply, and the `X-Total-Count` header gives the number of matches
+before paging:
+
+| Parameter | Meaning |
+|---|---|
+| `q` | text anywhere in the title or artist (case-insensitive) |
+| `artist`, `title` | text in that field |
+| `status` | one of the statuses above |
+| `source_ref` | exact match |
+| `sort` | `newest` (default), `oldest`, `title`, `artist` |
+| `limit`, `offset` | page size (1–200, default 200) and start |
+
+Without a database the list comes from storage, the parameters are ignored and `source_ref`/`has_lyrics` are null.
 
 ## `GET /songs/{id}/status`
 

@@ -50,7 +50,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.warning("DATABASE_URL is not set: running without the song catalog")
     tracker = None
     if os.getenv("KARAOKE_DISABLE_TRACKER") != "1":
-        tracker = StatusTracker(SongStore(MinioClient(), get_settings()), RedpandaClient(group_id="karaoke-app-status"))
+        tracker = StatusTracker(
+            SongStore(MinioClient(), get_settings()),
+            RedpandaClient(group_id="karaoke-app-status"),
+            catalog=app.state.catalog,
+        )
         tracker.start()
         logger.info("Status tracker started")
     try:
