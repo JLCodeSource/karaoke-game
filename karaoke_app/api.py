@@ -266,6 +266,7 @@ async def list_songs(
                 status=row.status,  # type: ignore[arg-type]
                 source_ref=row.source_ref,
                 has_lyrics=row.doc.has_lyrics,
+                difficulty=row.doc.difficulty,
             )
             for row in rows
         ]
