@@ -41,8 +41,13 @@ curl -X POST http://localhost:8000/api/v1/songs \
 Response `201`:
 
 ```json
-{"song_id": "3f6c1e0e-9a41-4b1c-8a60-2f4d8f0f3a11", "status": "queued", "command": "split", "status_url": "/songs/3f6c1e0e-.../status"}
+{"song_id": "3f6c1e0e-9a41-4b1c-8a60-2f4d8f0f3a11", "status": "queued", "command": "split", "status_url": "/songs/3f6c1e0e-.../status", "existing": false}
 ```
+
+Optional form field `source_ref` (letters, digits and `:._/-`, up to 200 characters) says where the song came from.
+When the catalog already has a song with that `source_ref`, nothing is stored or processed again: the answer is
+`200` with that song's id, its current `status`, `"command": null` and `"existing": true`. Without `source_ref`
+every upload is a new song.
 
 Errors: `401` bad key, `413` part larger than `MAX_UPLOAD_MB` (default 100), `415` unsupported audio or stem type,
 `422` invalid manifest, lyrics or part combination, `503` ingest disabled or the broker is unreachable (nothing is
@@ -50,8 +55,47 @@ kept in that case).
 
 ## `GET /api/v1/songs`
 
-`[{"song_id", "title", "artist", "created_at", "status"}]`, newest first. `status` is `queued`, `processing`,
-`completed` or `failed`.
+`[{"song_id", "title", "artist", "created_at", "status", "source_ref", "has_lyrics"}]`, newest first. `status` is
+`queued`, `processing`, `completed` or `failed`.
+
+With the catalog (Postgres) these query parameters apply, and the `X-Total-Count` header gives the number of matches
+before paging:
+
+| Parameter | Meaning |
+|---|---|
+| `q` | text anywhere in the title or artist (case-insensitive) |
+| `artist`, `title` | text in that field |
+| `status` | one of the statuses above |
+| `source_ref` | exact match |
+| `sort` | `newest` (default), `oldest`, `title`, `artist` |
+| `limit`, `offset` | page size (1–200, default 200) and start |
+
+Without a database the list comes from storage, the parameters are ignored and `source_ref`/`has_lyrics` are null.
+
+## `POST /api/v1/songs/{id}/reprocess` (API key)
+
+Deletes the song's stems and notes and queues it again from its stored original. Optional JSON body:
+`{"quality": "fast" | "high", "melody_only": false}`. `quality` defaults to the one the song was uploaded with;
+`melody_only` keeps the stems and redoes the notes (always the case when the stems were uploaded). `202` with the
+same body as an upload, `404` unknown song, `503` broker unreachable.
+
+## `POST /api/v1/reprocess` (API key)
+
+Queues again every song whose stems or notes were made by an older processing version (`SEPARATION_VERSION` and
+`MELODY_VERSION` in `shared/config.py`; bump one when its model changes). Answers `{"queued": [song ids]}`. Needs
+the catalog (`503` without it).
+
+Songs still queued or processing when the app starts are queued again automatically (Redpanda keeps no messages
+across restarts); stems that already exist are kept. `KARAOKE_DISABLE_REQUEUE=1` turns this off.
+
+## `DELETE /api/v1/songs/{id}` (API key)
+
+Deletes the song: original, lyrics, stems, notes and catalog entry. `204`, or `404` when there is no such song.
+
+## `PUT /api/v1/songs/{id}/lyric-offset` (API key)
+
+`{"seconds": -1.5}` shifts the song's lyrics (positive: later), between -30 and 30. `GET /songs/{id}` returns it as
+`lyric_offset`, and the player adds its own per-browser nudge (the Lyrics − / + buttons). Needs the catalog.
 
 ## `GET /songs/{id}/status`
 

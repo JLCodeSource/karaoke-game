@@ -9,5 +9,9 @@ It consumes `split` commands from the `audio-commands` topic, reads the song fro
 to the `karaoke-vocals` and `karaoke-accompaniment` buckets, emits `separated-events`, and then publishes an
 `extract_melody` command for the notes service.
 
-This is the only service that reserves the GPU in `docker-compose.yml` (a 4 GB card is enough for the default
-settings; see the Dockerfile notes for the CUDA build). Set `FORCE_CPU_MODE=true` to run without one.
+This is the only service that reserves the GPU in `docker-compose.yml` (a 4 GB card is enough). The image comes in
+two builds, chosen with the `ACCEL` build argument: `gpu` (CUDA 13 PyTorch and onnxruntime-gpu, about 7 GB; what
+Compose builds unless `SEPARATION_ACCEL=cpu`) and `cpu` (the default for a plain `docker build`, and what CI and the
+tests use). The two are dependency groups in `pyproject.toml`: `uv sync` installs the CPU one, and
+`uv sync --no-group cpu --group gpu` the GPU one. `FORCE_CPU_MODE=true` keeps a GPU build on the CPU. Timings and
+the high model's speed settings are in `docs/architecture.md` (GPU budget).
