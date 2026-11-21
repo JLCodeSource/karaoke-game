@@ -13,6 +13,7 @@ from backfill import backfill
 from catalog import Catalog
 from db import make_engine, make_sessions, upgrade
 from deps import get_publisher, shutdown_publisher
+from music_routes import router as music_router
 from processing import requeue_stuck
 from settings import get_settings
 from shared.utils.endpoints import DefaultEndpoints
@@ -87,6 +88,7 @@ app.add_middleware(
 
 DefaultEndpoints(service_name="karaoke-app").register_endpoints(app)
 app.include_router(api_router)
+app.include_router(music_router)
 
 _frontend = _frontend_dir()
 if _frontend is not None:

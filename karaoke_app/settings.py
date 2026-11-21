@@ -21,6 +21,7 @@ class Settings:
     max_upload_bytes: int
     cors_origins: list[str]
     database_url: str | None
+    music_root: str | None  # the music folder as the app sees it (docker-compose mounts MUSIC_DIR there)
 
 
 def get_settings() -> Settings:
@@ -35,6 +36,7 @@ def get_settings() -> Settings:
         api_key=os.getenv("KARAOKE_API_KEY") or None,
         max_upload_bytes=int(float(os.getenv("MAX_UPLOAD_MB", str(DEFAULT_MAX_UPLOAD_MB))) * 1024 * 1024),
         database_url=os.getenv("DATABASE_URL") or None,
+        music_root=os.getenv("MUSIC_ROOT") or None,
         cors_origins=[
             o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000").split(",") if o.strip()
         ],
