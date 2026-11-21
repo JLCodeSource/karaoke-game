@@ -2,7 +2,8 @@ import { fetchSong, normalizeSong } from "./api.js";
 import { listSongs } from "./ingest.js";
 import { SORTS, applyLibrary, debounce, describeSong, libraryParams } from "./library.js";
 import { mockRaw, synthWavBlobUrl, createFakeSinger } from "./mock.js";
-import { drawRoll, pitchRange } from "./roll.js";
+import { DEFAULTS as ROLL, drawRoll, pitchRange } from "./roll.js";
+import { createTrail, trailPath } from "./trail.js";
 import { createLyricsView } from "./lyrics-view.js";
 import { createTransport } from "./transport.js";
 import { createScorer, midiName } from "./score.js";
@@ -36,6 +37,7 @@ function setup(song) {
   const range = pitchRange(song.notes);
   const view = createLyricsView($("lyrics"), song.lines, { timed: song.lyricsTimed });
   const scorer = createScorer(song.notes, { latency: loadLatency() });
+  const trail = createTrail({ tolerance: scorer.options.tolerance, octaveForgiving: scorer.options.octaveForgiving });
   let nudge = loadNudge(song.id); // this browser's adjustment, on top of the song's own lyric offset
   const showOffset = () => ($("lyrics-offset").textContent = formatOffset(clampOffset(song.lyricOffset + nudge)));
   showOffset();
@@ -69,7 +71,18 @@ function setup(song) {
   };
   let dims = size();
   const render = (t) => {
-    drawRoll(ctx, song.notes, t, { ...dims, range, grades: mic ? scorer.grades(t) : undefined, singer: mic ? { midi: singerMidi } : undefined });
+    let overlay = {};
+    if (mic) {
+      const behind = (dims.width * ROLL.playheadFrac) / ROLL.pxPerSec; // seconds visible left of the playhead
+      const newest = trail.last();
+      overlay = {
+        grades: scorer.grades(t),
+        trail: trailPath(trail.runs(t - behind, t), t, { ...dims, ...range }),
+        // the dot shows the pitch in the same octave as the line, once there is a line
+        singer: { midi: newest && newest.midi !== null && singerMidi !== null ? newest.midi : singerMidi },
+      };
+    }
+    drawRoll(ctx, song.notes, t, { ...dims, range, ...overlay });
     view.update(lyricTime(t, song.lyricOffset + nudge));
     $("time").textContent = `${t.toFixed(1)}s`;
     canvas.dataset.time = t.toFixed(2);
@@ -92,7 +105,9 @@ function setup(song) {
       $("pitch-debug").textContent = `${hz === null ? "-" : hz.toFixed(1)} Hz  clarity ${clarity.toFixed(2)}  level ${rms.toFixed(3)}`;
     }
     $("pitch").textContent = midi === null ? "-" : midiName(midi);
-    if (!audio.paused) scorer.addSample(audio.currentTime - micLatency, midi);
+    if (audio.paused) return;
+    const at = audio.currentTime - micLatency;
+    trail.add(at - scorer.options.latency, midi, scorer.addSample(at, midi));
   };
   const applyLatency = (seconds) => { scorer.options.latency = seconds; $("latency").textContent = `${Math.round(seconds * 1000)} ms`; };
   applyLatency(scorer.options.latency);
@@ -162,7 +177,7 @@ function setup(song) {
     $("result-detail").textContent = `${r.counts.perfect} perfect, ${r.counts.good} good, ${r.counts.ok} ok, ${r.counts.miss} missed - longest streak ${r.bestStreak}`;
     $("results").hidden = false;
   };
-  const restart = () => { scorer.reset(); $("results").hidden = true; transport.seek(0); };
+  const restart = () => { scorer.reset(); trail.reset(); $("results").hidden = true; transport.seek(0); };
 
   $("play").onclick = () => (audio.paused ? audio.play() : audio.pause());
   audio.addEventListener("play", () => ($("play").textContent = "Pause"));

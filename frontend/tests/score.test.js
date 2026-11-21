@@ -140,6 +140,13 @@ test("streak resets on a miss", () => {
   assert.equal(s.summary().bestStreak, 1);
 });
 
+test("addSample reports the note's pitch as the target, sung or not", () => {
+  const s = createScorer([{ pitch: 64, start: 0, duration: 1 }]);
+  assert.equal(s.addSample(0.5, 52).target, 64);
+  assert.equal(s.addSample(0.6, null).target, 64);
+  assert.equal(s.addSample(5, 64), null);
+});
+
 test("asking for the summary during the song does not break the streak", () => {
   const notes = [0, 1, 2, 3, 4, 5, 6].map((i) => ({ pitch: 60, start: i * 0.5, duration: 0.4 }));
   const s = createScorer(notes);
