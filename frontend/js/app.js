@@ -1,4 +1,5 @@
 import { fetchSong, normalizeSong } from "./api.js";
+import { describeDifficulty, stars } from "./difficulty.js";
 import { listSongs } from "./ingest.js";
 import { SORTS, applyLibrary, debounce, describeSong, libraryParams } from "./library.js";
 import { QueueUnavailable, createQueueClient, describeTurn, nextWaiting, parseSingers, turnUrl } from "./queue.js";
@@ -497,6 +498,14 @@ function renderSongList(songs) {
     } else {
       li.className = "unplayable";
       li.textContent = label;
+    }
+    if (stars(song.difficulty)) {
+      const rating = document.createElement("span");
+      rating.className = "stars";
+      rating.textContent = stars(song.difficulty);
+      rating.title = describeDifficulty(song.difficulty);
+      rating.setAttribute("aria-label", rating.title);
+      li.append(" ", rating);
     }
     for (const text of badges) {
       const badge = document.createElement("span");
