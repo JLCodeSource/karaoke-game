@@ -17,6 +17,11 @@ VOCALS_BUCKET = "karaoke-vocals"
 ACCOMPANIMENT_BUCKET = "karaoke-accompaniment"
 MELODY_BUCKET = "karaoke-melody"
 
+# Versions of the processing that makes each song's derived files. Bump one when its model or method changes:
+# songs made by an older version can then be found and processed again from their stored original.
+SEPARATION_VERSION = "1"
+MELODY_VERSION = "1"
+
 # Object keys, as {song_id}{suffix}
 VOCALS_SUFFIX = "_vocals.mp3"
 ACCOMPANIMENT_SUFFIX = "_accompaniment.mp3"

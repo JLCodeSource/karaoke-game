@@ -13,7 +13,11 @@ from fastapi.testclient import TestClient
 from settings import get_settings
 from store import SongStore
 
+pytest_plugins = ("pg",)  # the throwaway Postgres fixtures
+
 os.environ["KARAOKE_DISABLE_TRACKER"] = "1"  # the status tracker needs Redpanda; its logic is tested directly
+os.environ["KARAOKE_DISABLE_BACKFILL"] = "1"  # the startup backfill needs MinIO; backfill() is tested directly
+os.environ["KARAOKE_DISABLE_REQUEUE"] = "1"  # likewise the startup requeue; requeue_stuck() is tested directly
 
 API_KEY = "test-key-not-a-secret"
 
