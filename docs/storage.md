@@ -71,3 +71,13 @@ docker compose exec -T postgres pg_restore -U karaoke -d karaoke_restored < data
 
 To replace the live catalog with a dump instead, stop `karaoke-app`, `dropdb` and `createdb` `karaoke`, restore into
 it, and start `karaoke-app` again.
+
+## Integrity
+
+Objects written with `put_bytes` carry their SHA-256 (`x-amz-checksum-sha256`): MinIO refuses an upload whose body
+does not match, and keeps the checksum with the object. The catalog records the SHA-256 and size of every original
+(and of uploaded stems) as well, independently of MinIO. To re-read every recorded file and compare:
+
+```bash
+docker compose exec karaoke-app uv run python verify.py   # exit status 1 if anything is missing or changed
+```
