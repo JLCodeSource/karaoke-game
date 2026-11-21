@@ -3,6 +3,7 @@ import { listSongs } from "./ingest.js";
 import { mockRaw, synthWavBlobUrl, createFakeSinger } from "./mock.js";
 import { DEFAULTS as ROLL, drawRoll, pitchRange } from "./roll.js";
 import { createTrail, trailPath } from "./trail.js";
+import { breakdown, createLineJudge } from "./line-score.js";
 import { createLyricsView } from "./lyrics-view.js";
 import { createTransport } from "./transport.js";
 import { createScorer, midiName } from "./score.js";
@@ -32,6 +33,15 @@ function setup(song) {
   const range = pitchRange(song.notes);
   const view = createLyricsView($("lyrics"), song.lines, { timed: song.lyricsTimed });
   const scorer = createScorer(song.notes, { latency: loadLatency() });
+  const judge = createLineJudge(song.lines, song.notes, scorer);
+  let flashTimer = null;
+  const flash = ({ rating }) => {
+    const el = $("line-flash");
+    el.textContent = rating;
+    el.className = `show rating-${rating}`;
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => el.classList.remove("show"), 1200);
+  };
   const trail = createTrail({ tolerance: scorer.options.tolerance, octaveForgiving: scorer.options.octaveForgiving });
   let micLatency = 0; // the capture window's own delay, known once the microphone is open
   let mic = null;
@@ -66,6 +76,10 @@ function setup(song) {
     view.update(t);
     $("time").textContent = `${t.toFixed(1)}s`;
     canvas.dataset.time = t.toFixed(2);
+    if (mic && !audio.paused) {
+      const finished = judge.update(t);
+      if (finished.length) flash(finished[finished.length - 1]);
+    }
     if (mic) {
       $("score").textContent = String(scorer.summary(t).score);
       $("score").dataset.value = $("score").textContent;
@@ -133,9 +147,10 @@ function setup(song) {
     const r = scorer.summary();
     $("final-score").textContent = String(r.score);
     $("result-detail").textContent = `${r.counts.perfect} perfect, ${r.counts.good} good, ${r.counts.ok} ok, ${r.counts.miss} missed - longest streak ${r.bestStreak}`;
+    renderBreakdown(breakdown(song.lines, song.notes, scorer));
     $("results").hidden = false;
   };
-  const restart = () => { scorer.reset(); trail.reset(); $("results").hidden = true; transport.seek(0); };
+  const restart = () => { scorer.reset(); trail.reset(); judge.reset(); $("results").hidden = true; transport.seek(0); };
 
   $("play").onclick = () => (audio.paused ? audio.play() : audio.pause());
   audio.addEventListener("play", () => ($("play").textContent = "Pause"));
@@ -185,3 +200,27 @@ async function init() {
   else showSongList();
 }
 init();
+
+/** The results screen's list of lines: words, a bar and the percentage; the weakest few are marked. */
+function renderBreakdown(rows) {
+  const list = $("line-breakdown");
+  list.replaceChildren(
+    ...rows.map((row) => {
+      const li = document.createElement("li");
+      li.className = `rating-${row.rating}${row.weak ? " weak" : ""}`;
+      const text = document.createElement("span");
+      text.className = "text";
+      text.textContent = row.text;
+      const bar = document.createElement("span");
+      bar.className = "bar";
+      const fill = document.createElement("span");
+      fill.style.width = `${row.percent}%`;
+      bar.append(fill);
+      const pct = document.createElement("span");
+      pct.className = "pct";
+      pct.textContent = `${row.percent}%`;
+      li.append(text, bar, pct);
+      return li;
+    }),
+  );
+}
