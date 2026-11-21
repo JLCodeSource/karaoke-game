@@ -9,6 +9,7 @@ import { createTransport } from "./transport.js";
 import { createScorer, midiName } from "./score.js";
 import { startMic, playClicks } from "./mic.js";
 import { detectOnsets, estimateLatency, loadLatency, saveLatency } from "./calibration.js";
+import { followClock, loadGuideVolume, saveGuideVolume } from "./guide.js";
 import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
 const $ = (id) => document.getElementById(id);
@@ -46,6 +47,18 @@ function setup(song) {
   const songTitle = song.artist ? `${song.title} - ${song.artist}` : song.title;
   $("title").textContent = singer ? `${singer} singing ${songTitle}` : songTitle;
   audio.src = song.audioUrl;
+  if (song.vocalUrl) {
+    const guideAudio = $("guide-audio");
+    guideAudio.src = song.vocalUrl;
+    const follower = followClock(audio, guideAudio, loadGuideVolume());
+    const slider = $("guide");
+    slider.value = String(loadGuideVolume());
+    slider.oninput = () => {
+      follower.setVolume(Number(slider.value));
+      saveGuideVolume(Number(slider.value));
+    };
+    $("guide-box").hidden = false;
+  }
 
   const size = () => {
     const dpr = window.devicePixelRatio || 1;
