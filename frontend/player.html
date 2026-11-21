@@ -58,6 +58,9 @@
       <span id="time">0.0s</span>
       <button id="mic">Enable microphone</button>
       <button id="calibrate" disabled title="Tap or clap along with four clicks to measure your delay">Calibrate</button>
+      <label id="guide-box" hidden title="Mix the original singer back in, to help learn the song">
+        Guide vocals <input id="guide" type="range" min="0" max="1" step="0.05" aria-label="Guide vocals volume">
+      </label>
       <span class="offset" title="Move the lyrics if they run ahead of or behind the singing">
         Lyrics <button id="lyrics-earlier" aria-label="Show lyrics earlier">&minus;</button>
         <span id="lyrics-offset">0 s</span>
@@ -79,6 +82,7 @@
       <p><button id="again">Sing again</button></p>
     </div>
     <audio id="audio" preload="auto"></audio>
+    <audio id="guide-audio" preload="auto"></audio>
   </section>
 </main>
 <script type="module" src="js/app.js"></script>
