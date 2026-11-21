@@ -19,6 +19,9 @@ env:
   MINIO_BUCKET: ci-bucket
   REDPANDA_BROKERS: localhost:19092
   FORCE_CPU_MODE: "1"
+  POSTGRES_PASSWORD: ci-postgres-password
+  # karaoke_app's catalog tests create (and drop) their own database on this server
+  TEST_DATABASE_URL: postgresql+asyncpg://karaoke:ci-postgres-password@localhost:5432/postgres
 
 jobs:
   lint:
@@ -104,6 +107,20 @@ jobs:
             sleep 3
           done
           docker logs redpanda
+          exit 1
+
+      - name: Start Postgres
+        if: matrix.service == 'karaoke_app'
+        working-directory: .
+        run: |
+          docker run -d --name postgres -p 5432:5432 \
+            -e POSTGRES_USER=karaoke -e POSTGRES_PASSWORD \
+            postgres:18-alpine
+          for i in $(seq 1 30); do
+            docker exec postgres pg_isready -U karaoke && exit 0
+            sleep 2
+          done
+          docker logs postgres
           exit 1
 
       - name: Install dependencies
