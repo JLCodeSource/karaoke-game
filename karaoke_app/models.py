@@ -1,6 +1,6 @@
 """Response models of the karaoke_app API. The song package itself is defined in shared/schemas/song_package.py."""
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -45,6 +45,7 @@ class SongSummary(BaseModel):
     status: SongStatusName
     source_ref: str | None = None  # only known with the catalog
     has_lyrics: bool | None = None  # only known with the catalog
+    difficulty: dict[str, Any] | None = None  # stars and the facts behind them; only known with the catalog
 
 
 class SongStatus(BaseModel):
