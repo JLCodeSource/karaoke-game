@@ -256,3 +256,58 @@ class Accounts:
                 if credential:
                     await session.delete(credential)
         return True
+
+    # --- passkeys (WebAuthn) ------------------------------------------------------------------------------------
+    # A credential of kind "passkey" keeps JSON {"id", "public_key", "sign_count"} (base64url). The browser and the
+    # device do the checking; the server verifies their signed answer with py_webauthn (see players_routes.py).
+
+    async def add_passkey(self, player_id: str, credential_id: str, public_key: str, sign_count: int) -> str:
+        row_id = uuid.uuid4()
+        data = {"id": credential_id, "public_key": public_key, "sign_count": sign_count}
+        async with self.sessions() as session, session.begin():
+            session.add(
+                Credential(credential_id=row_id, player_id=uuid.UUID(player_id), kind="passkey", secret=json.dumps(data))
+            )
+        return str(row_id)
+
+    async def passkeys(self, player_id: str) -> list[dict]:
+        """The player's passkeys: [{"id": row id, "credential_id", "created_at"}]."""
+        query = select(Credential).where(Credential.player_id == uuid.UUID(player_id), Credential.kind == "passkey")
+        async with self.sessions() as session:
+            rows = (await session.execute(query.order_by(Credential.created_at))).scalars()
+            return [
+                {
+                    "id": str(r.credential_id),
+                    "credential_id": json.loads(r.secret)["id"],
+                    "created_at": r.created_at.isoformat(),
+                }
+                for r in rows
+            ]
+
+    async def find_passkey(self, credential_id: str) -> tuple[PlayerInfo, dict] | None:
+        """The player a passkey belongs to and its stored data, by the id the device sends."""
+        query = (
+            select(Player, Credential)
+            .join(Credential, Credential.player_id == Player.player_id)
+            .where(Credential.kind == "passkey", Credential.secret.contains(json.dumps(credential_id), autoescape=True))
+        )
+        async with self.sessions() as session:
+            for player, credential in (await session.execute(query)).all():
+                data = json.loads(credential.secret)
+                if data["id"] == credential_id:
+                    return _info(player), {**data, "row": str(credential.credential_id)}
+        return None
+
+    async def update_sign_count(self, row_id: str, sign_count: int) -> None:
+        async with self.sessions() as session, session.begin():
+            credential = await session.get(Credential, uuid.UUID(row_id))
+            if credential is not None:
+                credential.secret = json.dumps({**json.loads(credential.secret), "sign_count": sign_count})
+
+    async def remove_passkey(self, player_id: str, row_id: str) -> bool:
+        async with self.sessions() as session, session.begin():
+            credential = await session.get(Credential, uuid.UUID(row_id))
+            if credential is None or credential.kind != "passkey" or str(credential.player_id) != player_id:
+                return False
+            await session.delete(credential)
+        return True
