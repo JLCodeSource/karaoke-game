@@ -16,13 +16,17 @@
     .lyric-line.active { color: #e2e8f0; font-size: 1.5rem; font-weight: 700; }
     .lyric-line.active .sung { color: #f472b6; }
     #lyrics-note { font-size: .8rem; color: #fbbf24; }
+    #song-list { list-style: none; padding: 0; }
+    #song-list li { padding: 4px 0; }
+    #song-list .badge { font-size: .75rem; margin-left: 8px; padding: 1px 6px; border-radius: 8px; background: #2d3748; color: #a0aec0; }
+    #song-list .unplayable { color: #718096; }
     #pitch-debug { font: .8rem ui-monospace, monospace; color: #94a3b8; }
     .controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
     #score-box { display: flex; gap: 24px; align-items: baseline; margin: 8px 0; color: #a0aec0; }
     #score { font-size: 2.2rem; font-weight: 700; color: #34d399; }
     #results { background: #2d3748; border-radius: 8px; padding: 16px; text-align: center; margin-top: 12px; }
     #final-score { font-size: 3rem; font-weight: 700; color: #34d399; }
-    button, input { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #4a5568; background: #2d3748; color: inherit; }
+    button, input, select { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #4a5568; background: #2d3748; color: inherit; }
     button:disabled { opacity: .5; }
     [hidden] { display: none !important; }
     a { color: #90cdf4; }
@@ -37,8 +41,13 @@
     <a href="?mock=1">Try mock data</a> · <a href="index.html">Add a song</a>
   </form>
   <section id="song-list-box" hidden>
-    <h2>Your songs</h2>
+    <h2>Your songs <small id="song-count"></small></h2>
+    <div class="controls">
+      <input id="song-search" type="search" placeholder="Search title or artist" aria-label="Search songs">
+      <select id="song-sort" aria-label="Sort songs"></select>
+    </div>
     <ul id="song-list"></ul>
+    <p id="song-empty" hidden>No songs match.</p>
   </section>
   <div id="status" role="status"></div>
   <section id="player" hidden>
