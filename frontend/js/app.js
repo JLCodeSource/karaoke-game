@@ -12,6 +12,7 @@ const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const useMock = params.has("mock");
 const fakeMic = params.has("fakemic");
+const debugPitch = params.has("debug"); // ?debug shows the raw pitch readings, for tuning the voicing gate
 
 async function load() {
   if (useMock) {
@@ -66,6 +67,11 @@ function setup(song) {
     const { midi } = frame;
     levelSink?.(frame);
     singerMidi = midi;
+    if (debugPitch) {
+      const { hz = null, clarity = 0, rms = 0 } = frame;
+      $("pitch-debug").hidden = false;
+      $("pitch-debug").textContent = `${hz === null ? "-" : hz.toFixed(1)} Hz  clarity ${clarity.toFixed(2)}  level ${rms.toFixed(3)}`;
+    }
     $("pitch").textContent = midi === null ? "-" : midiName(midi);
     if (!audio.paused) scorer.addSample(audio.currentTime - micLatency, midi);
   };

@@ -1,13 +1,13 @@
-// Microphone capture: getUserMedia -> AudioWorklet (services/frame-capture.js) -> YIN (pitch.js).
-// Browser-only; the maths lives in pitch.js and score.js, which are unit tested.
-import { detectPitch, createSmoother, rms } from "./pitch.js";
+// Microphone capture: getUserMedia -> AudioWorklet (services/pitch-worklet.js), which decimates, windows and runs
+// the McLeod pitch method itself, so nothing but small { hz, clarity, rms } messages reach the main thread.
+// Browser-only; the signal processing is unit tested through the worklet file's exports.
 
-const FRAME_SIZE = 2048;
-const HOP = 1024;
+const midiOf = (hz) => 69 + 12 * Math.log2(hz / 440);
 
 /**
- * Start listening. `onFrame({ midi, hz, clarity, rms, contextTime })` runs about 20-45 times a second;
- * midi is null when the singer is silent or no pitch is clear. Resolves to { stop, sampleRate }.
+ * Start listening. `onFrame({ midi, hz, clarity, rms, contextTime })` runs about 100 times a second; midi and hz
+ * are null when the singer is silent or no pitch is clear. Resolves to { stop, sampleRate, windowDelay }, where
+ * windowDelay is how long after a sound its report arrives (add it to the calibrated latency).
  * Echo cancellation, noise suppression and gain control are off: they distort the pitch.
  */
 export async function startMic(onFrame, { deviceId } = {}) {
@@ -16,24 +16,29 @@ export async function startMic(onFrame, { deviceId } = {}) {
   });
   const context = new AudioContext({ latencyHint: "interactive" });
   if (context.state === "suspended") await context.resume();
-  await context.audioWorklet.addModule(new URL("../services/frame-capture.js", import.meta.url));
+  await context.audioWorklet.addModule(new URL("../services/pitch-worklet.js", import.meta.url));
   const source = context.createMediaStreamSource(stream);
-  const node = new AudioWorkletNode(context, "frame-capture", {
-    numberOfOutputs: 0,
-    processorOptions: { frameSize: FRAME_SIZE, hop: HOP },
+  const node = new AudioWorkletNode(context, "pitch-worklet", { numberOfOutputs: 0 });
+  let windowDelay = 0.03; // replaced by the worklet's own figure as soon as it reports in
+  const ready = new Promise((resolve) => {
+    node.port.onmessage = ({ data }) => {
+      if (data.type === "ready") {
+        windowDelay = data.delaySeconds;
+        resolve();
+      } else if (data.type === "pitch") {
+        const { hz, clarity, rms, contextTime } = data;
+        onFrame({ midi: hz === null ? null : midiOf(hz), hz, clarity, rms, contextTime });
+      }
+    };
+    setTimeout(resolve, 2000); // never wait forever for the greeting
   });
-  const smooth = createSmoother(3);
-  node.port.onmessage = ({ data }) => {
-    const level = rms(data.frame);
-    const found = detectPitch(data.frame, context.sampleRate);
-    const midi = smooth(found ? found.midi : null);
-    onFrame({ midi, hz: found?.hz ?? null, clarity: found?.clarity ?? 0, rms: level, contextTime: data.contextTime });
-  };
   source.connect(node);
+  await ready;
   return {
     sampleRate: context.sampleRate,
-    // The window ends "now" but is centred half a frame earlier; add it to the calibrated latency.
-    windowDelay: FRAME_SIZE / 2 / context.sampleRate,
+    get windowDelay() {
+      return windowDelay;
+    },
     async stop() {
       node.port.onmessage = null;
       source.disconnect();
