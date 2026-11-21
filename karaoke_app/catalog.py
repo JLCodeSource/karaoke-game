@@ -137,6 +137,17 @@ class Catalog:
             if song is not None:
                 await session.delete(song)
 
+    async def all_songs(self) -> list[Song]:
+        """Every song, oldest first."""
+        async with self.sessions() as session:
+            return list((await session.execute(select(Song).order_by(Song.created_at))).scalars())
+
+    async def songs_with_status(self, *statuses: str) -> list[Song]:
+        """Songs in any of ``statuses``, oldest first."""
+        async with self.sessions() as session:
+            query = select(Song).where(Song.status.in_(statuses)).order_by(Song.created_at)
+            return list((await session.execute(query)).scalars())
+
     async def search(
         self,
         *,
