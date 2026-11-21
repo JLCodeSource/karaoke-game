@@ -5,11 +5,6 @@
 # own unit tests (the docker CI job does that), and the GPU reservation is dropped so the stack runs on
 # CPU-only hosts such as CI runners.
 services:
-  # Drop the fixed container name so a stack started for testing never collides with (or is
-  # confused for) a development stack's containers.
-  redpanda:
-    container_name: !reset null
-
   separation-service:
     build:
       args:
