@@ -74,3 +74,16 @@ class FakeCatalog:
             return False
         row.status = status
         return True
+
+    async def update_doc(self, song_id: Any, **fields: Any) -> Any:
+        row = self.songs.get(str(song_id))
+        if row is None:
+            return None
+        row.doc = row.doc.model_copy(update=fields)
+        return row.doc
+
+    async def all_songs(self) -> list[Any]:
+        return list(self.songs.values())
+
+    async def songs_with_status(self, *statuses: str) -> list[Any]:
+        return [s for s in self.songs.values() if s.status in statuses]

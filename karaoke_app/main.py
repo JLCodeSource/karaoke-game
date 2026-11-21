@@ -12,7 +12,8 @@ from api import router as api_router
 from backfill import backfill
 from catalog import Catalog
 from db import make_engine, make_sessions, upgrade
-from deps import shutdown_publisher
+from deps import get_publisher, shutdown_publisher
+from processing import requeue_stuck
 from settings import get_settings
 from shared.utils.endpoints import DefaultEndpoints
 from shared.utils.logger import logger
@@ -46,6 +47,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 await backfill(SongStore(MinioClient(), get_settings()), app.state.catalog)
             except Exception as err:  # storage not reachable yet: the next start tries again
                 logger.warning("catalog backfill skipped: %s", err)
+        if os.getenv("KARAOKE_DISABLE_REQUEUE") != "1":
+            try:  # Redpanda forgot their commands when it restarted
+                await requeue_stuck(
+                    SongStore(MinioClient(), get_settings()), get_publisher(), get_settings(), app.state.catalog
+                )
+            except Exception as err:
+                logger.warning("could not queue unfinished songs again: %s", err)
     else:
         logger.warning("DATABASE_URL is not set: running without the song catalog")
     tracker = None

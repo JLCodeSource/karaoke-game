@@ -72,6 +72,26 @@ before paging:
 
 Without a database the list comes from storage, the parameters are ignored and `source_ref`/`has_lyrics` are null.
 
+## `POST /api/v1/songs/{id}/reprocess` (API key)
+
+Deletes the song's stems and notes and queues it again from its stored original. Optional JSON body:
+`{"quality": "fast" | "high", "melody_only": false}`. `quality` defaults to the one the song was uploaded with;
+`melody_only` keeps the stems and redoes the notes (always the case when the stems were uploaded). `202` with the
+same body as an upload, `404` unknown song, `503` broker unreachable.
+
+## `POST /api/v1/reprocess` (API key)
+
+Queues again every song whose stems or notes were made by an older processing version (`SEPARATION_VERSION` and
+`MELODY_VERSION` in `shared/config.py`; bump one when its model changes). Answers `{"queued": [song ids]}`. Needs
+the catalog (`503` without it).
+
+Songs still queued or processing when the app starts are queued again automatically (Redpanda keeps no messages
+across restarts); stems that already exist are kept. `KARAOKE_DISABLE_REQUEUE=1` turns this off.
+
+## `DELETE /api/v1/songs/{id}` (API key)
+
+Deletes the song: original, lyrics, stems, notes and catalog entry. `204`, or `404` when there is no such song.
+
 ## `GET /songs/{id}/status`
 
 ```json
