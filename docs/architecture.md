@@ -33,7 +33,7 @@ If the package already contains both stems, `karaoke_app` skips separation and p
 | Service | Stack | Consumes | Produces | GPU |
 |---|---|---|---|---|
 | `karaoke_app` | FastAPI, kafka-python, minio | `separated-events`, `melody-events` | `audio-commands`, `lyrics-events` | no |
-| `separation_service` | audio-separator (ONNX / PyTorch), Flask health endpoint | `audio-commands` (`split`) | `separated-events`, `audio-commands` (`extract_melody`) | yes (`FORCE_CPU_MODE=true` to disable) |
+| `separation_service` | audio-separator (ONNX / PyTorch), FastAPI health endpoints | `audio-commands` (`split`) | `separated-events`, `audio-commands` (`extract_melody`) | yes (`FORCE_CPU_MODE=true` to disable) |
 | `notes_service` | SwiftF0 (ONNX), numpy, mido | `audio-commands` (`extract_melody`) | `melody-events` | no |
 
 Both audio services keep the names of the engines they started with; see their READMEs.
@@ -52,8 +52,22 @@ Commands and events are Pydantic models in `shared/schemas/`; names of topics an
 
 ## GPU budget
 
-The reference machine has a 4 GB RTX A1000. Only the separator reserves it (`docker-compose.yml`); on that card the
-fast model peaks around 2.4 GB. SwiftF0 is a 132 KiB model and is faster than real time on the CPU
+The reference machine has a 4 GB RTX A1000. Only the separator reserves it (`docker-compose.yml`), and Compose
+builds its image with the CUDA runtime (`SEPARATION_ACCEL=gpu`, the default; `cpu` builds the small CPU image that CI
+uses). Measured on that card with a 60 s excerpt of a real song (2026-11-21):
+
+| Model | Settings | Time | Speed | Peak GPU |
+|---|---|---|---|---|
+| fast (MDX-Net, ONNX) | | 28 s | 2.1x real time | 2.4 GB |
+| high (BS-RoFormer) | overlap 8, fp32 (audio-separator's default) | 756 s | 0.08x | 3.0 GB |
+| high | overlap 4, fp16 | 295 s | 0.20x | |
+| high | overlap 2, fp32 | 400 s | 0.15x | |
+| high | **overlap 2, fp16 (the default now)** | 163 s | 0.37x | |
+
+So a four-minute song takes about two minutes with `fast` and about eleven with `high`. `SEPARATION_OVERLAP` and
+`SEPARATION_HALF_PRECISION` (auto, true, false) change the high model's settings; more overlap is a little
+smoother and much slower. The blind listening test that chose the high model used the old overlap of 8; the
+quality at overlap 2 with fp16 has not been listened to yet. SwiftF0 is a 132 KiB model and is faster than real time on the CPU
 (`docs/pitch-pipelines.md`), so the notes service has no GPU reservation and a plain Python base image. The browser
 finds the singer's pitch in an AudioWorklet on the CPU, which also needs no GPU.
 
