@@ -294,3 +294,37 @@ def test_metadata_handling_stub() -> None:
 
 def test_versioning_stub() -> None:
     pass
+
+
+@pytest.mark.asyncio
+async def test_put_bytes_sends_and_keeps_a_sha256(minio_client: MinioClient) -> None:
+    import hashlib
+
+    bucket_name = f"test-bucket{gen_temp_suffix()}"
+    try:
+        await minio_client.put_bytes(bucket_name, "obj", OBJECT_CONTENT)
+        assert await minio_client.stored_sha256(bucket_name, "obj") == hashlib.sha256(OBJECT_CONTENT).hexdigest()
+        await minio_client.upload_file(bucket_name, "plain", __file__)  # written without a checksum
+        assert await minio_client.stored_sha256(bucket_name, "plain") is None
+    finally:
+        for key in ("obj", "plain"):
+            await minio_client.delete_object(bucket_name, key)
+        await minio_client.delete_bucket(bucket_name)
+
+
+def test_a_corrupted_upload_is_refused(minio_client: MinioClient) -> None:
+    """What the server checks: a body that does not match the declared SHA-256 is rejected."""
+    import base64
+    import hashlib
+    import io
+
+    bucket_name = f"test-bucket{gen_temp_suffix()}"
+    minio_client.create_bucket_sync(bucket_name)
+    wrong = base64.b64encode(hashlib.sha256(b"something else").digest()).decode()
+    try:
+        with pytest.raises(S3Error):
+            minio_client.client.put_object(
+                bucket_name, "x", io.BytesIO(OBJECT_CONTENT), len(OBJECT_CONTENT), metadata={"x-amz-checksum-sha256": wrong}
+            )
+    finally:
+        minio_client.client.remove_bucket(bucket_name)

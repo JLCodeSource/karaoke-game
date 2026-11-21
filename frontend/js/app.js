@@ -7,6 +7,7 @@ import { createTransport } from "./transport.js";
 import { createScorer, midiName } from "./score.js";
 import { startMic, playClicks } from "./mic.js";
 import { detectOnsets, estimateLatency, loadLatency, saveLatency } from "./calibration.js";
+import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -32,6 +33,9 @@ function setup(song) {
   const range = pitchRange(song.notes);
   const view = createLyricsView($("lyrics"), song.lines, { timed: song.lyricsTimed });
   const scorer = createScorer(song.notes, { latency: loadLatency() });
+  let nudge = loadNudge(song.id); // this browser's adjustment, on top of the song's own lyric offset
+  const showOffset = () => ($("lyrics-offset").textContent = formatOffset(clampOffset(song.lyricOffset + nudge)));
+  showOffset();
   let micLatency = 0; // the capture window's own delay, known once the microphone is open
   let mic = null;
   let singerMidi = null;
@@ -51,7 +55,7 @@ function setup(song) {
   let dims = size();
   const render = (t) => {
     drawRoll(ctx, song.notes, t, { ...dims, range, grades: mic ? scorer.grades(t) : undefined, singer: mic ? { midi: singerMidi } : undefined });
-    view.update(t);
+    view.update(lyricTime(t, song.lyricOffset + nudge));
     $("time").textContent = `${t.toFixed(1)}s`;
     canvas.dataset.time = t.toFixed(2);
     if (mic) {
@@ -133,6 +137,14 @@ function setup(song) {
   audio.addEventListener("pause", () => ($("play").textContent = "Play"));
   audio.addEventListener("ended", showResults);
   $("restart").onclick = restart;
+  const shiftLyrics = (delta) => {
+    nudge = clampOffset(nudge + delta);
+    saveNudge(song.id, nudge);
+    showOffset();
+    render(audio.currentTime);
+  };
+  $("lyrics-earlier").onclick = () => shiftLyrics(-STEP);
+  $("lyrics-later").onclick = () => shiftLyrics(STEP);
   $("again").onclick = () => { restart(); audio.play(); };
   render(0);
   if (fakeMic) enableMic();
