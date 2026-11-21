@@ -1,5 +1,6 @@
 import { fetchSong, normalizeSong } from "./api.js";
 import { listSongs } from "./ingest.js";
+import { SORTS, applyLibrary, debounce, describeSong, libraryParams } from "./library.js";
 import { mockRaw, synthWavBlobUrl, createFakeSinger } from "./mock.js";
 import { drawRoll, pitchRange } from "./roll.js";
 import { createLyricsView } from "./lyrics-view.js";
@@ -150,23 +151,51 @@ function setup(song) {
   if (fakeMic) enableMic();
 }
 
-async function showSongList() {
-  try {
-    const songs = (await listSongs()).filter((s) => s.status === "completed");
-    const ul = $("song-list");
-    ul.textContent = "";
-    for (const s of songs) {
-      const li = document.createElement("li");
+function renderSongList(songs) {
+  const ul = $("song-list");
+  ul.textContent = "";
+  for (const song of songs) {
+    const { label, playable, badges } = describeSong(song);
+    const li = document.createElement("li");
+    if (playable) {
       const a = document.createElement("a");
-      a.href = `?id=${encodeURIComponent(s.song_id)}`;
-      a.textContent = s.artist ? `${s.title} - ${s.artist}` : s.title;
+      a.href = `?id=${encodeURIComponent(song.song_id)}`;
+      a.textContent = label;
       li.append(a);
-      ul.append(li);
+    } else {
+      li.className = "unplayable";
+      li.textContent = label;
     }
-    $("song-list-box").hidden = songs.length === 0;
-  } catch {
-    /* no backend or no songs yet: the id box still works */
+    for (const text of badges) {
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = text;
+      li.append(badge);
+    }
+    ul.append(li);
   }
+  $("song-empty").hidden = songs.length > 0;
+  $("song-count").textContent = songs.length ? `(${songs.length})` : "";
+}
+
+async function showSongList() {
+  const sort = $("song-sort");
+  if (!sort.options.length) {
+    for (const [value, text] of Object.entries(SORTS)) sort.append(new Option(text, value));
+  }
+  const refresh = async () => {
+    const choice = { q: $("song-search").value, sort: sort.value };
+    try {
+      const songs = applyLibrary(await listSongs({ params: libraryParams(choice) }), choice);
+      renderSongList(songs);
+      $("song-list-box").hidden = false;
+    } catch {
+      /* no backend or no songs yet: the id box still works */
+    }
+  };
+  $("song-search").oninput = debounce(refresh, 250);
+  sort.onchange = refresh;
+  await refresh();
 }
 
 async function init() {
