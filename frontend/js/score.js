@@ -79,13 +79,14 @@ export function createScorer(notes, options = {}) {
       const i = noteAt(notes, time);
       if (i < 0) return null;
       settle(i);
-      if (midi === null || midi === undefined || Number.isNaN(midi)) return { note: i, hit: false };
+      const target = notes[i].pitch;
+      if (midi === null || midi === undefined || Number.isNaN(midi)) return { note: i, hit: false, target };
       const err = pitchError(midi, notes[i].pitch, opt.octaveForgiving);
       const hit = Math.abs(err) <= opt.tolerance;
       stats[i].voiced += step;
       stats[i].errSum += Math.abs(err) * step;
       if (hit) stats[i].hit += step;
-      return { note: i, hit, error: err };
+      return { note: i, hit, error: err, target };
     },
     reset() {
       for (const s of stats) Object.assign(s, { hit: 0, voiced: 0, errSum: 0 });
