@@ -1,3 +1,4 @@
+import asyncio
 import contextlib
 import os
 from collections.abc import AsyncIterator
@@ -8,12 +9,20 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from api import router as api_router
-from deps import shutdown_publisher
+from backfill import backfill
+from catalog import Catalog
+from db import make_engine, make_sessions, upgrade
+from deps import get_publisher, shutdown_publisher
+from difficulty import rate_unrated
+from music_routes import router as music_router
+from processing import requeue_stuck
+from queue_routes import router as queue_router
 from settings import get_settings
 from shared.utils.endpoints import DefaultEndpoints
 from shared.utils.logger import logger
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import RedpandaClient
+from singing_queue import SingingQueue
 from store import SongStore
 from tracker import StatusTracker
 
@@ -27,11 +36,49 @@ def _frontend_dir() -> Path | None:
     return None
 
 
+async def catch_up(catalog: Catalog) -> None:
+    """Startup chores on the catalog. Each is skipped with a warning if storage or Redpanda is not reachable yet."""
+    store = SongStore(MinioClient(), get_settings())
+    if os.getenv("KARAOKE_DISABLE_BACKFILL") != "1":
+        try:  # songs stored before the catalog existed; quick when there is nothing to add
+            await backfill(store, catalog)
+        except Exception as err:
+            logger.warning("catalog backfill skipped: %s", err)
+        try:  # songs finished before difficulty ratings existed
+            rated = await rate_unrated(store, catalog)
+            if rated:
+                logger.info("Rated the difficulty of %d songs", rated)
+        except Exception as err:
+            logger.warning("difficulty ratings skipped: %s", err)
+    if os.getenv("KARAOKE_DISABLE_REQUEUE") != "1":
+        try:  # Redpanda forgot their commands when it restarted
+            await requeue_stuck(store, get_publisher(), get_settings(), catalog)
+        except Exception as err:
+            logger.warning("could not queue unfinished songs again: %s", err)
+
+
 @contextlib.asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    engine = None
+    app.state.catalog = None
+    app.state.queue = None
+    url = get_settings().database_url
+    if url:
+        await asyncio.to_thread(upgrade, url)  # Alembic runs its own event loop, so off this one
+        engine = make_engine(url)
+        app.state.catalog = Catalog(make_sessions(engine))
+        app.state.queue = SingingQueue(make_sessions(engine))
+        logger.info("Song catalog ready")
+        await catch_up(app.state.catalog)
+    else:
+        logger.warning("DATABASE_URL is not set: running without the song catalog")
     tracker = None
     if os.getenv("KARAOKE_DISABLE_TRACKER") != "1":
-        tracker = StatusTracker(SongStore(MinioClient(), get_settings()), RedpandaClient(group_id="karaoke-app-status"))
+        tracker = StatusTracker(
+            SongStore(MinioClient(), get_settings()),
+            RedpandaClient(group_id="karaoke-app-status"),
+            catalog=app.state.catalog,
+        )
         tracker.start()
         logger.info("Status tracker started")
     try:
@@ -40,6 +87,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         if tracker:
             await tracker.stop()
         await shutdown_publisher()
+        if engine is not None:
+            await engine.dispose()
 
 
 app = FastAPI(title="Karaoke API", lifespan=lifespan)
@@ -54,6 +103,8 @@ app.add_middleware(
 
 DefaultEndpoints(service_name="karaoke-app").register_endpoints(app)
 app.include_router(api_router)
+app.include_router(music_router)
+app.include_router(queue_router)
 
 _frontend = _frontend_dir()
 if _frontend is not None:
