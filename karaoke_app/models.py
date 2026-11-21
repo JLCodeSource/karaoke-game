@@ -23,6 +23,7 @@ class SongData(BaseModel):
     melody_notes: list[MelodyNote]
     audio_url: str  # the accompaniment, playable by a browser
     vocal_audio_url: str | None = None  # the isolated vocals, if available
+    lyric_offset: float = 0.0  # seconds to add to every lyric time (lyrics timed to a slightly different recording)
 
 
 class IngestResponse(BaseModel):
