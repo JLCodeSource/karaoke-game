@@ -58,6 +58,8 @@
     button, input, select { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #4a5568; background: #2d3748; color: inherit; }
     button:disabled { opacity: .5; }
     .account { float: right; font-size: .9rem; }
+    #board { display: inline-block; text-align: left; margin: 4px 0; }
+    #board li.me { color: #f472b6; font-weight: 700; }
     .stars { color: #fbbf24; font-size: .85rem; letter-spacing: 1px; }
     .hint { font-size: .8rem; color: #fbbf24; }
     [hidden] { display: none !important; }
@@ -153,6 +155,8 @@
       <div>Final score</div>
       <div id="final-score">0</div>
       <div id="result-detail"></div>
+      <p id="saved"></p>
+      <div id="board-box" hidden><div>Best on this song</div><ol id="board"></ol></div>
       <ol id="line-breakdown" aria-label="Score for each line"></ol>
       <div id="result-badge"></div>
       <ol id="leaderboard" aria-label="Best scores for this song"></ol>
