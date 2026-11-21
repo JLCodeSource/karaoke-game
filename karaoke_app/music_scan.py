@@ -205,6 +205,21 @@ class MusicScanner:
         files = [entry[2] for entry in seen.values()]
         return sorted(files, key=lambda f: ((f.artist or "").casefold(), (f.album or "").casefold(), f.path.casefold()))
 
+    def get(self, relative: str) -> MusicFile | None:
+        """One file, read now (or from the cache if it has not changed); None if it is not readable audio."""
+        path = inside(self.root, relative)
+        if not path.is_file() or path.suffix.lower() not in AUDIO_EXTENSIONS:
+            return None
+        relative = path.relative_to(self.root.resolve()).as_posix()
+        stat = path.stat()
+        cached = self._cache.get(relative)
+        if cached and cached[0] == stat.st_size and cached[1] == stat.st_mtime_ns:
+            return cached[2]
+        found = self._read(path, relative, stat.st_size)
+        if found is not None:
+            self._cache[relative] = (stat.st_size, stat.st_mtime_ns, found)
+        return found
+
     def art(self, relative: str) -> tuple[bytes, str] | None:
         """A file's cover art (embedded first, then the folder's image) as (bytes, media type), or None."""
         path = inside(self.root, relative)
