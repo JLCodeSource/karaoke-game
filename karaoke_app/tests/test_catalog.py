@@ -96,6 +96,8 @@ async def test_migrations_match_the_models(database_url: str) -> None:
     from alembic.autogenerate import compare_metadata
     from alembic.runtime.migration import MigrationContext
 
+    import players  # noqa: F401 -- every module with tables, so the comparison does not depend on test order
+    import singing_queue  # noqa: F401
     from catalog import Base
     from db import make_engine
 

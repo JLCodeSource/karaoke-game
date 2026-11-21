@@ -1,9 +1,17 @@
 import { fetchSong, normalizeSong } from "./api.js";
+import { whoAmI } from "./account.js";
 import { listSongs } from "./ingest.js";
 import { SORTS, applyLibrary, debounce, describeSong, libraryParams } from "./library.js";
 import { QueueUnavailable, createQueueClient, describeTurn, nextWaiting, parseSingers, turnUrl } from "./queue.js";
 
 const queue = createQueueClient();
+
+// who is signed in, in the corner (accounts are optional: nothing changes when they are unavailable)
+whoAmI().then((me) => {
+  if (!me) return;
+  $("account-link").textContent = `${me.name}`;
+  $("account-link").title = "Signed in: sign out or switch";
+});
 import { mockRaw, synthWavBlobUrl, createFakeSinger } from "./mock.js";
 import { drawRoll, pitchRange } from "./roll.js";
 import { createLyricsView } from "./lyrics-view.js";

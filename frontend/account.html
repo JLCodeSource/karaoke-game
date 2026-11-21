@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign in</title>
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; background: #1a202c; color: #e2e8f0; }
+    main { max-width: 420px; margin: 0 auto; padding: 20px; }
+    h1 { font-size: 1.5rem; }
+    label { display: block; margin: 12px 0 4px; font-size: .9rem; color: #a0aec0; }
+    input, button { font: inherit; padding: 7px 10px; border-radius: 6px; border: 1px solid #4a5568; background: #2d3748; color: inherit; width: 100%; box-sizing: border-box; }
+    button { width: auto; margin: 16px 8px 0 0; cursor: pointer; }
+    #error { color: #fc8181; min-height: 1.4em; }
+    .hint { font-size: .85rem; color: #a0aec0; }
+    [hidden] { display: none !important; }
+    a { color: #90cdf4; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Sign in</h1>
+  <section id="signed-in" hidden>
+    <p>Signed in as <strong id="me"></strong>.</p>
+    <button id="sign-out">Sign out</button> <a href="player.html">To the player</a>
+  </section>
+  <form id="form" hidden>
+    <label for="name">Name</label>
+    <input id="name" autocomplete="username" maxlength="24" required>
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <p class="hint">A new account needs a password of at least 10 characters.</p>
+    <p id="error" role="alert"></p>
+    <button type="submit" id="sign-in">Sign in</button><button type="button" id="create">Create an account</button>
+    <p><a href="player.html">Back to the player</a></p>
+  </form>
+  <p id="unavailable" hidden>Player accounts need the game's catalog database.</p>
+</main>
+<script type="module">
+  import { createAccount, signIn, signOut, whoAmI } from "./js/account.js";
+  const $ = (id) => document.getElementById(id);
+  async function show() {
+    const me = await whoAmI();
+    $("signed-in").hidden = !me;
+    $("form").hidden = Boolean(me);
+    if (me) $("me").textContent = me.name;
+  }
+  const attempt = async (fn) => {
+    $("error").textContent = "";
+    try {
+      await fn($("name").value, $("password").value);
+      $("password").value = "";
+      const back = new URLSearchParams(location.search).get("back");
+      if (back && back.startsWith("/") && !back.startsWith("//")) location.href = back;
+      else await show();
+    } catch (err) {
+      $("error").textContent = err.status === 503 ? "Player accounts need the game's catalog database." : err.message;
+    }
+  };
+  $("form").onsubmit = (event) => { event.preventDefault(); attempt(signIn); };
+  $("create").onclick = () => attempt(createAccount);
+  $("sign-out").onclick = async () => { await signOut().catch(() => {}); await show(); };
+  show();
+</script>
+</body>
+</html>
