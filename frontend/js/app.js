@@ -6,12 +6,6 @@ import { QueueUnavailable, createQueueClient, describeTurn, nextWaiting, parseSi
 
 const queue = createQueueClient();
 
-// who is signed in, in the corner (accounts are optional: nothing changes when they are unavailable)
-whoAmI().then((me) => {
-  if (!me) return;
-  $("account-link").textContent = `${me.name}`;
-  $("account-link").title = "Signed in: sign out or switch";
-});
 import { mockRaw, synthWavBlobUrl, createFakeSinger } from "./mock.js";
 import { drawRoll, pitchRange } from "./roll.js";
 import { createLyricsView } from "./lyrics-view.js";
@@ -286,7 +280,20 @@ async function showSongList() {
   await refresh();
 }
 
+/** Who is signed in, in the corner. Accounts are optional: without a backend (mock mode) nothing is asked. */
+async function showAccount() {
+  if (useMock) {
+    $("account").hidden = true;
+    return;
+  }
+  const me = await whoAmI();
+  if (!me) return;
+  $("account-link").textContent = me.name;
+  $("account-link").title = "Signed in: sign out or switch";
+}
+
 async function init() {
+  showAccount();
   $("status").textContent = useMock ? "Mock data mode (no backend)" : "";
   $("song-form").hidden = useMock;
   const go = async () => {
