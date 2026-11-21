@@ -22,7 +22,7 @@ import processing
 from auth import require_api_key
 from catalog import MAX_PAGE_SIZE, Catalog, SongDoc, Sort, StoredFile
 from deps import get_catalog, get_publisher, get_store
-from models import IngestResponse, MelodyNote, SongData, SongStatus, SongStatusName, SongSummary
+from models import IngestResponse, MelodyEdit, MelodyNote, MelodyVersions, SongData, SongStatus, SongStatusName, SongSummary
 from publisher import Publisher
 from ranged import ranged_response
 from settings import Settings, get_settings
@@ -266,6 +266,7 @@ async def list_songs(
                 status=row.status,  # type: ignore[arg-type]
                 source_ref=row.source_ref,
                 has_lyrics=row.doc.has_lyrics,
+                difficulty=row.doc.difficulty,
             )
             for row in rows
         ]
@@ -298,7 +299,8 @@ async def get_song(song_id: str, store: Store, catalog: Cat) -> SongData:
     song = await store.get_song(_song_id(song_id))
     if song is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
-    notes = await store.get_melody(song_id)
+    edited = await store.get_edited_melody(song_id)
+    notes = edited if edited is not None else await store.get_melody(song_id)
     if notes is None or not await store.has_accompaniment(song_id):
         raise HTTPException(status.HTTP_409_CONFLICT, "Song data not ready")
     return SongData(
@@ -309,6 +311,7 @@ async def get_song(song_id: str, store: Store, catalog: Cat) -> SongData:
         melody_notes=[MelodyNote(**note) for note in notes],
         audio_url=f"/data/accompaniment/{song_id}",
         vocal_audio_url=f"/data/vocals/{song_id}" if await store.has_vocals(song_id) else None,
+        melody_edited=edited is not None,
         lyric_offset=await _lyric_offset(catalog, song_id),
     )
 
@@ -336,6 +339,44 @@ async def set_lyric_offset(song_id: str, body: LyricOffset, catalog: Cat) -> Lyr
     if await catalog.update_doc(song_id, lyric_offset=round(body.seconds, 3)) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
     return LyricOffset(seconds=round(body.seconds, 3))
+
+
+async def _known_song(song_id: str, store: SongStore) -> str:
+    if await store.get_song(_song_id(song_id)) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
+    return song_id
+
+
+@router.get("/api/v1/songs/{song_id}/melody")
+async def get_melody_versions(song_id: str, store: Store) -> MelodyVersions:
+    """The notes as extracted, and the corrected copy if there is one: what the melody check page edits."""
+    await _known_song(song_id, store)
+    original = await store.get_melody(song_id, edited=False)
+    if original is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Song data not ready")
+    edited = await store.get_edited_melody(song_id)
+    return MelodyVersions(
+        original=[MelodyNote(**n) for n in original], edited=None if edited is None else [MelodyNote(**n) for n in edited]
+    )
+
+
+@router.put("/api/v1/songs/{song_id}/melody", dependencies=[Depends(require_api_key)])
+async def put_melody(song_id: str, body: MelodyEdit, store: Store) -> dict[str, int]:
+    """Save corrected notes; the player uses them from now on. The extracted notes are kept."""
+    await _known_song(song_id, store)
+    notes = sorted((n.model_dump() for n in body.notes), key=lambda n: (n["start"], n["pitch"]))
+    await store.put_edited_melody(song_id, notes)
+    return {"notes": len(notes)}
+
+
+@router.delete(
+    "/api/v1/songs/{song_id}/melody", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_api_key)]
+)
+async def revert_melody(song_id: str, store: Store) -> Response:
+    """Drop the corrections: the player goes back to the extracted notes."""
+    await _known_song(song_id, store)
+    await store.delete_edited_melody(song_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 async def _fetch(song_id: str, read: Callable[[str], Awaitable[bytes]], what: str) -> bytes:
