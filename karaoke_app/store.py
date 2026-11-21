@@ -143,11 +143,35 @@ class SongStore:
             return []
         return normalize_lyrics(json.loads(await self.storage.get_object(self.settings.lyrics_bucket, f"{song_id}.json")))
 
-    async def get_melody(self, song_id: str) -> list[dict[str, Any]] | None:
+    @staticmethod
+    def edited_melody_key(song_id: str) -> str:
+        return f"{song_id}.edited.json"
+
+    async def get_melody(self, song_id: str, *, edited: bool = True) -> list[dict[str, Any]] | None:
+        """The song's notes: the corrected copy when there is one (unless ``edited`` is False), else as extracted."""
+        if edited and (corrected := await self.get_edited_melody(song_id)) is not None:
+            return corrected
         key = f"{song_id}.json"
         if not await self.storage.object_exists(self.settings.melody_bucket, key):
             return None
         return json.loads(await self.storage.get_object(self.settings.melody_bucket, key))
+
+    async def get_edited_melody(self, song_id: str) -> list[dict[str, Any]] | None:
+        key = self.edited_melody_key(song_id)
+        if not await self.storage.object_exists(self.settings.melody_bucket, key):
+            return None
+        return json.loads(await self.storage.get_object(self.settings.melody_bucket, key))
+
+    async def put_edited_melody(self, song_id: str, notes: list[dict[str, Any]]) -> None:
+        """Save corrected notes beside the extracted ones (which are kept, so the edit can be undone)."""
+        data = json.dumps(notes).encode()
+        await self.storage.put_bytes(
+            self.settings.melody_bucket, self.edited_melody_key(song_id), data, content_type="application/json"
+        )
+
+    async def delete_edited_melody(self, song_id: str) -> None:
+        if await self.storage.object_exists(self.settings.melody_bucket, self.edited_melody_key(song_id)):
+            await self.storage.delete_object(self.settings.melody_bucket, self.edited_melody_key(song_id))
 
     async def has_vocals(self, song_id: str) -> bool:
         return await self.storage.object_exists(self.settings.vocals_bucket, self.vocals_key(song_id))

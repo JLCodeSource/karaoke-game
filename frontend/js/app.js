@@ -81,6 +81,10 @@ function setup(song) {
   const songTitle = song.artist ? `${song.title} - ${song.artist}` : song.title;
   $("title").textContent = singer ? `${singer} singing ${songTitle}` : songTitle;
   audio.src = song.audioUrl;
+  if (!useMock) {
+    $("check-notes").href = `melody.html?id=${encodeURIComponent(song.id)}`;
+    $("check-notes").hidden = false;
+  }
   const guideAudio = song.vocalUrl ? $("guide-audio") : null;
   if (guideAudio) guideAudio.src = song.vocalUrl;
   const levels = loadLevels();
