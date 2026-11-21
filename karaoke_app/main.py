@@ -1,3 +1,4 @@
+import asyncio
 import contextlib
 import os
 from collections.abc import AsyncIterator
@@ -8,6 +9,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from api import router as api_router
+from catalog import Catalog
+from db import make_engine, make_sessions, upgrade
 from deps import shutdown_publisher
 from settings import get_settings
 from shared.utils.endpoints import DefaultEndpoints
@@ -28,7 +31,17 @@ def _frontend_dir() -> Path | None:
 
 
 @contextlib.asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    engine = None
+    app.state.catalog = None
+    url = get_settings().database_url
+    if url:
+        await asyncio.to_thread(upgrade, url)  # Alembic runs its own event loop, so off this one
+        engine = make_engine(url)
+        app.state.catalog = Catalog(make_sessions(engine))
+        logger.info("Song catalog ready")
+    else:
+        logger.warning("DATABASE_URL is not set: running without the song catalog")
     tracker = None
     if os.getenv("KARAOKE_DISABLE_TRACKER") != "1":
         tracker = StatusTracker(SongStore(MinioClient(), get_settings()), RedpandaClient(group_id="karaoke-app-status"))
@@ -40,6 +53,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         if tracker:
             await tracker.stop()
         await shutdown_publisher()
+        if engine is not None:
+            await engine.dispose()
 
 
 app = FastAPI(title="Karaoke API", lifespan=lifespan)

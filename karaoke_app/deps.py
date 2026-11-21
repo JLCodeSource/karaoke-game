@@ -4,8 +4,9 @@ import contextlib
 from functools import lru_cache
 from typing import Annotated
 
-from fastapi import Depends
+from fastapi import Depends, Request
 
+from catalog import Catalog
 from publisher import Publisher, RedpandaPublisher
 from settings import Settings, get_settings
 from shared.utils.minio import MinioClient
@@ -28,3 +29,8 @@ def get_publisher() -> Publisher:
 
 def get_store(settings: Annotated[Settings, Depends(get_settings)]) -> SongStore:
     return SongStore(MinioClient(), settings)
+
+
+def get_catalog(request: Request) -> Catalog | None:
+    """The song catalog, or None when the app runs without a database."""
+    return getattr(request.app.state, "catalog", None)

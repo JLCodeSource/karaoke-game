@@ -20,6 +20,7 @@ class Settings:
     api_key: str | None
     max_upload_bytes: int
     cors_origins: list[str]
+    database_url: str | None
 
 
 def get_settings() -> Settings:
@@ -33,6 +34,7 @@ def get_settings() -> Settings:
         lyrics_events_topic=os.getenv("LYRICS_EVENT_TOPIC", config.LYRICS_EVENTS_TOPIC),
         api_key=os.getenv("KARAOKE_API_KEY") or None,
         max_upload_bytes=int(float(os.getenv("MAX_UPLOAD_MB", str(DEFAULT_MAX_UPLOAD_MB))) * 1024 * 1024),
+        database_url=os.getenv("DATABASE_URL") or None,
         cors_origins=[
             o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000").split(",") if o.strip()
         ],
