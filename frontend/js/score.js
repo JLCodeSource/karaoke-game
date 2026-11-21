@@ -79,13 +79,14 @@ export function createScorer(notes, options = {}) {
       const i = noteAt(notes, time);
       if (i < 0) return null;
       settle(i);
-      if (midi === null || midi === undefined || Number.isNaN(midi)) return { note: i, hit: false };
+      const target = notes[i].pitch;
+      if (midi === null || midi === undefined || Number.isNaN(midi)) return { note: i, hit: false, target };
       const err = pitchError(midi, notes[i].pitch, opt.octaveForgiving);
       const hit = Math.abs(err) <= opt.tolerance;
       stats[i].voiced += step;
       stats[i].errSum += Math.abs(err) * step;
       if (hit) stats[i].hit += step;
-      return { note: i, hit, error: err };
+      return { note: i, hit, error: err, target };
     },
     reset() {
       for (const s of stats) Object.assign(s, { hit: 0, voiced: 0, errSum: 0 });
@@ -121,7 +122,10 @@ export function createScorer(notes, options = {}) {
           counts[gradeFor(coverage(i), opt.grades)] += 1;
         }
       });
-      settle(notes.length);
+      // only notes that have finished: settling later ones early would count them as misses and break the streak
+      let finished = 0;
+      while (finished < notes.length && time >= notes[finished].start + notes[finished].duration) finished += 1;
+      settle(finished);
       return {
         score: elapsed > 0 ? Math.round((100 * hit) / elapsed) : 0,
         notesDone,
