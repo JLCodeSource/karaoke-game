@@ -5,6 +5,9 @@
   attempts have failed recently)
 * ``DELETE /api/v1/sessions``  sign out
 * ``GET    /api/v1/me``        the signed-in player, or 401
+* ``GET    /api/v1/me/totp``   whether an authenticator app is on; ``POST`` starts setting one up (secret, link, QR
+  code), ``POST .../confirm`` ``{code}`` switches it on, ``POST .../remove`` ``{code}`` switches it off. Once it is on,
+  signing in also needs ``code``: after a right password without one the answer is 401 with ``code_required``.
 
 The session is an HttpOnly, SameSite=Lax cookie (Secure when the page came over HTTPS, including behind Caddy).
 Requests that change something are refused when their Origin is another site.
@@ -15,6 +18,7 @@ from collections import defaultdict, deque
 from typing import Annotated
 from urllib.parse import urlsplit
 
+import segno
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
@@ -60,6 +64,21 @@ limiter = LoginLimiter()
 class Credentials(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     password: str = Field(min_length=1, max_length=1024)
+    code: str | None = Field(default=None, max_length=12)  # from an authenticator app, when the player has one
+
+
+class Code(BaseModel):
+    code: str = Field(min_length=1, max_length=12)
+
+
+class TotpState(BaseModel):
+    state: str  # "on", "pending" or "off"
+
+
+class TotpSetup(BaseModel):
+    secret: str
+    uri: str
+    qr_svg: str
 
 
 class Me(BaseModel):
@@ -128,6 +147,15 @@ async def sign_in(body: Credentials, request: Request, response: Response, accou
     if player is None:
         limiter.failed(*keys)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong name or password")
+    if await accounts.totp_state(player.player_id) == "on":
+        if not body.code:
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED,
+                {"message": "Enter the code from your authenticator app", "code_required": True},
+            )
+        if not await accounts.check_totp(player.player_id, body.code):
+            limiter.failed(*keys)
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, {"message": "Wrong or used code", "code_required": True})
     limiter.succeeded(keys[0])
     _sign_in(response, request, await accounts.start_session(player.player_id))
     return _me(player)
@@ -147,3 +175,40 @@ async def who_am_i(request: Request, accounts: AccountsDep) -> Me:
     if player is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in")
     return _me(player)
+
+
+async def current_player(request: Request, accounts: AccountsDep) -> PlayerInfo:
+    player = await accounts.player_for(request.cookies.get(COOKIE))
+    if player is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in")
+    return player
+
+
+PlayerDep = Annotated[PlayerInfo, Depends(current_player)]
+
+
+@router.get("/api/v1/me/totp")
+async def totp_state(player: PlayerDep, accounts: AccountsDep) -> TotpState:
+    return TotpState(state=await accounts.totp_state(player.player_id))
+
+
+@router.post("/api/v1/me/totp", dependencies=[Depends(same_origin)])
+async def totp_start(player: PlayerDep, accounts: AccountsDep) -> TotpSetup:
+    secret, uri = await accounts.start_totp(player.player_id, player.name)
+    return TotpSetup(
+        secret=secret, uri=uri, qr_svg=segno.make(uri, error="m").svg_inline(scale=4, dark="#111827", light="#ffffff")
+    )
+
+
+@router.post("/api/v1/me/totp/confirm", dependencies=[Depends(same_origin)])
+async def totp_confirm(body: Code, player: PlayerDep, accounts: AccountsDep) -> TotpState:
+    if not await accounts.confirm_totp(player.player_id, body.code):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "That code is not right: check the app and try the next one")
+    return TotpState(state="on")
+
+
+@router.post("/api/v1/me/totp/remove", dependencies=[Depends(same_origin)])
+async def totp_remove(body: Code, player: PlayerDep, accounts: AccountsDep) -> TotpState:
+    if not await accounts.remove_totp(player.player_id, body.code):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "That code is not right")
+    return TotpState(state="off")
