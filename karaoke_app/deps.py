@@ -10,6 +10,7 @@ from catalog import Catalog
 from publisher import Publisher, RedpandaPublisher
 from settings import Settings, get_settings
 from shared.utils.minio import MinioClient
+from singing_queue import SingingQueue
 from store import SongStore
 
 
@@ -29,6 +30,11 @@ def get_publisher() -> Publisher:
 
 def get_store(settings: Annotated[Settings, Depends(get_settings)]) -> SongStore:
     return SongStore(MinioClient(), settings)
+
+
+def get_queue(request: Request) -> SingingQueue | None:
+    """The shared singing queue, or None when the app runs without a database."""
+    return getattr(request.app.state, "queue", None)
 
 
 def get_catalog(request: Request) -> Catalog | None:

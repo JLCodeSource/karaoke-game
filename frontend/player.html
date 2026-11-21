@@ -21,6 +21,7 @@
     #song-list .badge { font-size: .75rem; margin-left: 8px; padding: 1px 6px; border-radius: 8px; background: #2d3748; color: #a0aec0; }
     #song-list .unplayable { color: #718096; }
     #queue-list li { padding: 3px 0; }
+    #queue-list li.singing { color: #f472b6; font-weight: 700; }
     #queue-list button, #song-list button { padding: 1px 8px; margin-left: 6px; font-size: .8rem; }
     #next-up { margin: 10px 0; padding: 8px 12px; border-radius: 8px; background: #2d3748; }
     .hint { font-size: .8rem; color: #a0aec0; }
@@ -47,9 +48,11 @@
   <section id="queue-box" hidden>
     <h2>Tonight's queue</h2>
     <div class="controls">
-      <input id="queue-singer" maxlength="24" placeholder="Who is singing?" aria-label="Singer to add">
+      <input id="queue-singer" maxlength="100" placeholder="Who sings? Ann, Bob - blank for anyone" aria-label="Singers to add">
+      <label title="Put a singer's turn where nobody gets a second turn before everyone has had one"><input id="queue-fair" type="checkbox" checked> Fair rotation</label>
       <span class="hint">then press Queue next to a song</span>
     </div>
+    <p id="queue-error" class="hint" hidden></p>
     <ol id="queue-list"></ol>
     <button id="queue-start" disabled>Start the first turn</button>
   </section>

@@ -1,61 +1,90 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_ENTRIES, countBySinger, enqueue, loadQueue, move, removeAt, saveQueue, takeNext, turnUrl } from "../js/queue.js";
+import { MAX_SINGERS, QueueUnavailable, createQueueClient, describeSingers, describeTurn, nextWaiting, parseSingers, turnUrl } from "../js/queue.js";
 
-const lanterns = { songId: "s1", title: "Paper Lanterns" };
-const orbit = { songId: "s2", title: "Quiet Orbit" };
+test("singer names from what people type: commas, & or 'and'; blank means anyone", () => {
+  assert.deepEqual(parseSingers(" Ann ,bob & Cat and  Dee "), ["Ann", "bob", "Cat", "Dee"]);
+  assert.deepEqual(parseSingers("Ann, ann"), ["Ann"]);
+  assert.deepEqual(parseSingers(""), []);
+  assert.deepEqual(parseSingers("Sandy"), ["Sandy"], "'and' inside a name is not a separator");
+  assert.equal(parseSingers("a,b,c,d,e,f").length, MAX_SINGERS);
+});
 
-function memoryStorage() {
-  const data = new Map();
-  return { getItem: (k) => (data.has(k) ? data.get(k) : null), setItem: (k, v) => data.set(k, v), data };
+test("describing who sings", () => {
+  assert.equal(describeSingers([]), "Anyone");
+  assert.equal(describeSingers(["Ann"]), "Ann");
+  assert.equal(describeSingers(["Ann", "Bob"]), "Ann & Bob");
+  assert.equal(describeSingers(["Ann", "Bob", "Cat"]), "Ann, Bob & Cat");
+  assert.equal(describeTurn({ singers: [], title: "Paper Lanterns" }), "Anyone - Paper Lanterns");
+});
+
+test("the player URL carries the singers, and none for an open turn", () => {
+  assert.equal(turnUrl({ song_id: "s1", singers: ["Ann", "Bob"] }), "?id=s1&singer=Ann+%26+Bob&queue=1");
+  assert.equal(turnUrl({ song_id: "s1", singers: [] }), "?id=s1&queue=1");
+});
+
+test("the next waiting turn skips the one being sung", () => {
+  assert.equal(nextWaiting([{ status: "singing", title: "a" }, { status: "waiting", title: "b" }]).title, "b");
+  assert.equal(nextWaiting([{ status: "singing" }]), null);
+});
+
+function fakeFetch(responses) {
+  const calls = [];
+  const impl = async (url, init) => {
+    calls.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(init.body) : undefined });
+    const [status, json] = responses.shift() ?? [200, {}];
+    return { status, ok: status >= 200 && status < 300, json: async () => json };
+  };
+  return { impl, calls };
 }
 
-test("turns are added in order, with tidy names", () => {
-  let q = enqueue([], { singer: "  Ann ", ...lanterns });
-  q = enqueue(q, { singer: "", ...orbit });
-  assert.deepEqual(q.map((t) => t.singer), ["Ann", "Singer"]);
-  assert.deepEqual(q.map((t) => t.songId), ["s1", "s2"]);
+test("the client speaks the queue API", async () => {
+  const { impl, calls } = fakeFetch([
+    [200, { version: 1, turns: [] }],
+    [201, { entry_id: "e1" }],
+    [204, null],
+    [204, null],
+    [200, { turn: { entry_id: "e1" } }],
+  ]);
+  const q = createQueueClient({ fetchImpl: impl, EventSourceImpl: null });
+  assert.deepEqual(await q.list(), { version: 1, turns: [] });
+  assert.deepEqual(await q.add("s1", ["Ann"], { fair: true }), { entry_id: "e1" });
+  assert.equal(await q.move("e1", -1), null);
+  assert.equal(await q.remove("e1"), null);
+  assert.deepEqual(await q.next(), { entry_id: "e1" });
+  assert.deepEqual(
+    calls.map((c) => [c.method, c.url]),
+    [
+      ["GET", "/api/v1/queue"],
+      ["POST", "/api/v1/queue"],
+      ["POST", "/api/v1/queue/e1/move"],
+      ["DELETE", "/api/v1/queue/e1"],
+      ["POST", "/api/v1/queue/next"],
+    ],
+  );
+  assert.deepEqual(calls[1].body, { song_id: "s1", singers: ["Ann"], fair: true });
+  assert.deepEqual(calls[2].body, { by: -1 });
 });
 
-test("the queue has a limit", () => {
-  let q = [];
-  for (let i = 0; i < MAX_ENTRIES + 5; i++) q = enqueue(q, { singer: "A", ...lanterns });
-  assert.equal(q.length, MAX_ENTRIES);
+test("errors: no database, and the server's own message", async () => {
+  const q = createQueueClient({ fetchImpl: fakeFetch([[503, {}], [409, { detail: "Song is not ready to sing (processing)" }]]).impl });
+  await assert.rejects(q.list(), QueueUnavailable);
+  await assert.rejects(q.add("s1", []), /not ready to sing/);
 });
 
-test("move and remove", () => {
-  const q = ["A", "B", "C"].map((singer) => ({ singer, ...lanterns }));
-  assert.deepEqual(move(q, 2, -1).map((t) => t.singer), ["A", "C", "B"]);
-  assert.deepEqual(move(q, 0, -1), q);
-  assert.deepEqual(move(q, 2, 1), q);
-  assert.deepEqual(removeAt(q, 1).map((t) => t.singer), ["A", "C"]);
-  assert.equal(q.length, 3, "the original is not changed");
-});
-
-test("taking the next turn", () => {
-  const q = enqueue(enqueue([], { singer: "Ann", ...lanterns }), { singer: "Bob", ...orbit });
-  const [turn, rest] = takeNext(q);
-  assert.equal(turn.singer, "Ann");
-  assert.deepEqual(rest.map((t) => t.singer), ["Bob"]);
-  assert.deepEqual(takeNext([]), [null, []]);
-});
-
-test("the player URL carries the singer", () => {
-  assert.equal(turnUrl({ singer: "Ann Lee", songId: "s1", title: "x" }), "?id=s1&singer=Ann+Lee&queue=1");
-});
-
-test("turns per singer", () => {
-  const q = [{ singer: "A", ...lanterns }, { singer: "B", ...lanterns }, { singer: "A", ...orbit }];
-  assert.deepEqual([...countBySinger(q)], [["A", 2], ["B", 1]]);
-});
-
-test("stored and loaded; junk and broken storage are tolerated", () => {
-  const s = memoryStorage();
-  saveQueue(enqueue([], { singer: "Ann", ...lanterns }), s);
-  assert.equal(loadQueue(s)[0].singer, "Ann");
-  s.data.set("singerQueue", "nope");
-  assert.deepEqual(loadQueue(s), []);
-  s.data.set("singerQueue", JSON.stringify([{ singer: "x" }, { singer: "y", ...orbit }]));
-  assert.deepEqual(loadQueue(s).map((t) => t.singer), ["y"]);
-  assert.deepEqual(loadQueue({ getItem() { throw new Error("no"); } }), []);
+test("subscribing listens for queue events and can stop", () => {
+  const made = [];
+  class FakeSource {
+    constructor(url) { this.url = url; this.listeners = {}; this.closed = false; made.push(this); }
+    addEventListener(name, fn) { this.listeners[name] = fn; }
+    close() { this.closed = true; }
+  }
+  let changes = 0;
+  const stop = createQueueClient({ EventSourceImpl: FakeSource }).subscribe(() => changes++);
+  assert.equal(made[0].url, "/api/v1/queue/events");
+  made[0].listeners.queue();
+  assert.equal(changes, 1);
+  stop();
+  assert.equal(made[0].closed, true);
+  assert.doesNotThrow(() => createQueueClient({ EventSourceImpl: null }).subscribe(() => {})());
 });

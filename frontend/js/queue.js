@@ -1,60 +1,71 @@
-// The karaoke night queue: who sings what next, kept in this browser (one shared screen). Pure functions over a
-// plain array of { singer, songId, title }; app.js stores it and draws it.
+// The shared karaoke night queue, kept by the game server so every screen sees the same turns. A turn is a song plus
+// who sings it; nobody named means open to anyone. Pure helpers for names and links, and a small API client with a
+// live subscription (server-sent events).
 
-const KEY = "singerQueue";
-export const MAX_ENTRIES = 50;
+export const MAX_SINGERS = 4;
 
-export function loadQueue(storage = globalThis.localStorage) {
-  try {
-    const value = JSON.parse(storage?.getItem(KEY) ?? "[]");
-    return Array.isArray(value) ? value.filter((e) => e && e.songId && e.title) : [];
-  } catch {
-    return [];
+/** "Ann, Bob" / "Ann & Bob" / "Ann and Bob" -> ["Ann", "Bob"]; blank -> [] (anyone). */
+export function parseSingers(text) {
+  const seen = new Set();
+  const names = [];
+  for (const raw of String(text ?? "").split(/,|&|\band\b/i)) {
+    const name = raw.trim().replace(/\s+/g, " ").slice(0, 24);
+    if (name && !seen.has(name.toLowerCase())) {
+      seen.add(name.toLowerCase());
+      names.push(name);
+    }
   }
+  return names.slice(0, MAX_SINGERS);
 }
 
-export function saveQueue(queue, storage = globalThis.localStorage) {
-  try {
-    storage?.setItem(KEY, JSON.stringify(queue));
-  } catch {
-    // storage unavailable: the queue lasts for this page
-  }
+/** "Anyone", "Ann", "Ann & Bob", "Ann, Bob & Cat". */
+export function describeSingers(singers) {
+  if (!singers?.length) return "Anyone";
+  if (singers.length === 1) return singers[0];
+  return `${singers.slice(0, -1).join(", ")} & ${singers.at(-1)}`;
 }
 
-/** Add a turn at the end (singer name tidied; "Singer" when empty). */
-export function enqueue(queue, { singer, songId, title }) {
-  if (queue.length >= MAX_ENTRIES) return queue;
-  const name = String(singer ?? "").trim().replace(/\s+/g, " ").slice(0, 24) || "Singer";
-  return [...queue, { singer: name, songId: String(songId), title: String(title) }];
-}
+export const describeTurn = (turn) => `${describeSingers(turn.singers)} - ${turn.title}`;
 
-export function removeAt(queue, index) {
-  return queue.filter((_, i) => i !== index);
-}
-
-/** Move one turn up (delta -1) or down (+1); out-of-range moves change nothing. */
-export function move(queue, index, delta) {
-  const to = index + delta;
-  if (index < 0 || index >= queue.length || to < 0 || to >= queue.length) return queue;
-  const copy = [...queue];
-  [copy[index], copy[to]] = [copy[to], copy[index]];
-  return copy;
-}
-
-/** Take the first turn: [turn or null, the rest]. */
-export function takeNext(queue) {
-  return queue.length ? [queue[0], queue.slice(1)] : [null, queue];
-}
-
-/** The player URL for a turn (the singer travels along, so the player can show and score them). */
+/** The player URL for a turn; the singers travel along so the player can show them. */
 export function turnUrl(turn) {
-  const params = new URLSearchParams({ id: turn.songId, singer: turn.singer, queue: "1" });
+  const params = new URLSearchParams({ id: turn.song_id });
+  if (turn.singers?.length) params.set("singer", describeSingers(turn.singers));
+  params.set("queue", "1");
   return `?${params}`;
 }
 
-/** Turns per singer, to spot who has not sung yet. */
-export function countBySinger(queue) {
-  const counts = new Map();
-  for (const turn of queue) counts.set(turn.singer, (counts.get(turn.singer) ?? 0) + 1);
-  return counts;
+export const nextWaiting = (turns) => turns.find((t) => t.status === "waiting") ?? null;
+
+export class QueueUnavailable extends Error {}
+
+/** The queue API. `fetchImpl` and `EventSourceImpl` are injectable for tests. */
+export function createQueueClient({ base = "", fetchImpl = (...a) => fetch(...a), EventSourceImpl = globalThis.EventSource } = {}) {
+  async function call(path, { method = "GET", body } = {}) {
+    const res = await fetchImpl(`${base}/api/v1/queue${path}`, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.status === 503) throw new QueueUnavailable("The shared queue needs the catalog database");
+    if (!res.ok) {
+      const detail = await res.json().then((j) => j.detail, () => null);
+      throw new Error(typeof detail === "string" ? detail : `Queue request failed (${res.status})`);
+    }
+    return res.status === 204 ? null : res.json();
+  }
+  return {
+    list: () => call(""),
+    add: (songId, singers, { fair = false } = {}) => call("", { method: "POST", body: { song_id: songId, singers, fair } }),
+    move: (entryId, by) => call(`/${encodeURIComponent(entryId)}/move`, { method: "POST", body: { by } }),
+    remove: (entryId) => call(`/${encodeURIComponent(entryId)}`, { method: "DELETE" }),
+    next: async () => (await call("/next", { method: "POST" })).turn,
+    /** Call `onChange` whenever the queue changes anywhere; returns a function that stops listening. */
+    subscribe(onChange) {
+      if (!EventSourceImpl) return () => {};
+      const source = new EventSourceImpl(`${base}/api/v1/queue/events`);
+      source.addEventListener("queue", () => onChange());
+      return () => source.close();
+    },
+  };
 }

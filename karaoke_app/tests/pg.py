@@ -48,6 +48,6 @@ def database_url() -> Iterator[str]:
 async def catalog(database_url: str) -> AsyncIterator[Catalog]:
     engine = make_engine(database_url)
     async with engine.begin() as conn:
-        await conn.execute(text("TRUNCATE songs"))
+        await conn.execute(text("TRUNCATE songs CASCADE"))  # and the queue turns that refer to them
     yield Catalog(make_sessions(engine))
     await engine.dispose()
