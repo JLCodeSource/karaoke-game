@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Your music</title>
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; background: #1a202c; color: #e2e8f0; }
+    main { max-width: 1000px; margin: 0 auto; padding: 20px; }
+    h1 { font-size: 1.5rem; }
+    input { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid #4a5568; background: #2d3748; color: inherit; width: 100%; max-width: 420px; box-sizing: border-box; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #2d3748; vertical-align: middle; }
+    th { color: #a0aec0; font-weight: 500; font-size: .85rem; }
+    td.cover { width: 48px; }
+    td.cover img { width: 40px; height: 40px; object-fit: cover; border-radius: 4px; display: block; }
+    .hint { font-size: .8rem; color: #a0aec0; }
+    .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid #4a5568; background: #2d3748; color: inherit; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    td.found, .found { color: #90cdf4; }
+    td.cover.found img { outline: 2px solid #90cdf4; }
+    .good { color: #68d391; } .some { color: #f6e05e; } .none { color: #a0aec0; }
+    #status { min-height: 1.4em; color: #a0aec0; }
+    code { background: #2d3748; padding: 1px 5px; border-radius: 4px; }
+    [hidden] { display: none !important; }
+    a { color: #90cdf4; }
+    @media (max-width: 600px) { th:nth-child(3), td:nth-child(3) { display: none; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Your music</h1>
+  <p class="hint">The songs in your music folder and what they already have. Nothing here changes your files.
+    <a href="player.html">Back to the player</a></p>
+  <div id="not-set" hidden>
+    <p>No music folder is set. Put <code>MUSIC_DIR=/path/to/your/music</code> in <code>.env</code> and restart the
+      game; the folder is mounted read-only.</p>
+  </div>
+  <div class="bar">
+    <input id="filter" type="search" placeholder="Search title, artist, album or path" aria-label="Search your music">
+    <button id="find-all" hidden title="Look up timed lyrics and covers for every listed song that lacks them">Find all missing</button>
+  </div>
+  <p class="hint">Finding sends a song's artist, title, album and length to LRCLIB (lyrics) and MusicBrainz / Cover Art
+    Archive (covers). What is found is shown here; your files are not changed.</p>
+  <p id="status" aria-live="polite"></p>
+  <table id="music-table" hidden>
+    <thead><tr><th></th><th>Song</th><th>Length</th><th>Lyrics</th><th></th></tr></thead>
+    <tbody id="music-rows"></tbody>
+  </table>
+</main>
+<script type="module" src="js/music-page.js"></script>
+</body>
+</html>
