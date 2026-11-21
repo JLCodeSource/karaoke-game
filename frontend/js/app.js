@@ -1,7 +1,8 @@
 import { fetchSong, normalizeSong } from "./api.js";
 import { listSongs } from "./ingest.js";
 import { mockRaw, synthWavBlobUrl, createFakeSinger } from "./mock.js";
-import { drawRoll, pitchRange } from "./roll.js";
+import { DEFAULTS as ROLL, drawRoll, pitchRange } from "./roll.js";
+import { createTrail, trailPath } from "./trail.js";
 import { createLyricsView } from "./lyrics-view.js";
 import { createTransport } from "./transport.js";
 import { createScorer, midiName } from "./score.js";
@@ -31,6 +32,7 @@ function setup(song) {
   const range = pitchRange(song.notes);
   const view = createLyricsView($("lyrics"), song.lines, { timed: song.lyricsTimed });
   const scorer = createScorer(song.notes, { latency: loadLatency() });
+  const trail = createTrail({ tolerance: scorer.options.tolerance, octaveForgiving: scorer.options.octaveForgiving });
   let micLatency = 0; // the capture window's own delay, known once the microphone is open
   let mic = null;
   let singerMidi = null;
@@ -49,7 +51,18 @@ function setup(song) {
   };
   let dims = size();
   const render = (t) => {
-    drawRoll(ctx, song.notes, t, { ...dims, range, grades: mic ? scorer.grades(t) : undefined, singer: mic ? { midi: singerMidi } : undefined });
+    let overlay = {};
+    if (mic) {
+      const behind = (dims.width * ROLL.playheadFrac) / ROLL.pxPerSec; // seconds visible left of the playhead
+      const newest = trail.last();
+      overlay = {
+        grades: scorer.grades(t),
+        trail: trailPath(trail.runs(t - behind, t), t, { ...dims, ...range }),
+        // the dot shows the pitch in the same octave as the line, once there is a line
+        singer: { midi: newest && newest.midi !== null && singerMidi !== null ? newest.midi : singerMidi },
+      };
+    }
+    drawRoll(ctx, song.notes, t, { ...dims, range, ...overlay });
     view.update(t);
     $("time").textContent = `${t.toFixed(1)}s`;
     canvas.dataset.time = t.toFixed(2);
@@ -67,7 +80,9 @@ function setup(song) {
     levelSink?.(frame);
     singerMidi = midi;
     $("pitch").textContent = midi === null ? "-" : midiName(midi);
-    if (!audio.paused) scorer.addSample(audio.currentTime - micLatency, midi);
+    if (audio.paused) return;
+    const at = audio.currentTime - micLatency;
+    trail.add(at - scorer.options.latency, midi, scorer.addSample(at, midi));
   };
   const applyLatency = (seconds) => { scorer.options.latency = seconds; $("latency").textContent = `${Math.round(seconds * 1000)} ms`; };
   applyLatency(scorer.options.latency);
@@ -120,7 +135,7 @@ function setup(song) {
     $("result-detail").textContent = `${r.counts.perfect} perfect, ${r.counts.good} good, ${r.counts.ok} ok, ${r.counts.miss} missed - longest streak ${r.bestStreak}`;
     $("results").hidden = false;
   };
-  const restart = () => { scorer.reset(); $("results").hidden = true; transport.seek(0); };
+  const restart = () => { scorer.reset(); trail.reset(); $("results").hidden = true; transport.seek(0); };
 
   $("play").onclick = () => (audio.paused ? audio.play() : audio.pause());
   audio.addEventListener("play", () => ($("play").textContent = "Pause"));
