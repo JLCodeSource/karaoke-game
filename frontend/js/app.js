@@ -141,7 +141,7 @@ function setup(song) {
     $("calibrate").disabled = false;
   };
 
-  $("singer").value = loadSingerName();
+  $("singer").value = params.get("singer") ?? loadSingerName(); // a queue turn says who is singing
   $("singer").onchange = () => saveSingerName($("singer").value);
   const showBoard = (board, mine = null) => {
     const list = $("leaderboard");
