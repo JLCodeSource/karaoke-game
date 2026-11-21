@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import hashlib
 import io
 import os
 
@@ -69,11 +71,31 @@ class MinioClient:
         data: bytes,
         content_type: str = "application/octet-stream",
     ) -> None:
-        """Store in-memory ``data`` as an object (creates the bucket if needed)."""
+        """
+        Store in-memory ``data`` as an object (creates the bucket if needed).
+
+        The SHA-256 goes with it: the server refuses the object if what arrived differs, and keeps the checksum
+        so it can be read back later (``stored_sha256``).
+        """
         await self.create_bucket(bucket_name)
+        checksum = base64.b64encode(hashlib.sha256(data).digest()).decode()
         await asyncio.to_thread(
-            self.client.put_object, bucket_name, object_key, io.BytesIO(data), len(data), content_type=content_type
+            self.client.put_object,
+            bucket_name,
+            object_key,
+            io.BytesIO(data),
+            len(data),
+            content_type=content_type,
+            metadata={"x-amz-checksum-sha256": checksum},
         )
+
+    async def stored_sha256(self, bucket_name: str, object_key: str) -> str | None:
+        """The SHA-256 (hex) the server recorded for an object when it was written, or None if it has none."""
+        stat = await asyncio.to_thread(
+            self.client.stat_object, bucket_name, object_key, extra_headers={"x-amz-checksum-mode": "ENABLED"}
+        )
+        value = next((v for k, v in (stat.metadata or {}).items() if k.lower() == "x-amz-checksum-sha256"), None)
+        return base64.b64decode(value).hex() if value else None
 
     async def download_file(self, bucket_name: str, object_key: str, file_path: str) -> None:
         logger.debug(f"Downloading {bucket_name}/{object_key} to {file_path}")
