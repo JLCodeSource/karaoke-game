@@ -1,7 +1,11 @@
 import { fetchSong, normalizeSong } from "./api.js";
 import { listSongs } from "./ingest.js";
+import { SORTS, applyLibrary, debounce, describeSong, libraryParams } from "./library.js";
 import { mockRaw, synthWavBlobUrl, createFakeSinger } from "./mock.js";
-import { drawRoll, pitchRange } from "./roll.js";
+import { DEFAULTS as ROLL, drawRoll, pitchRange } from "./roll.js";
+import { createTrail, trailPath } from "./trail.js";
+import { breakdown, createLineJudge } from "./line-score.js";
+import { SPEEDS, createPractice, describeLoop, loopFor, playFrom } from "./practice.js";
 import { createLyricsView } from "./lyrics-view.js";
 import { createTransport } from "./transport.js";
 import { createScorer, midiName } from "./score.js";
@@ -10,6 +14,7 @@ import { detectOnsets, estimateLatency, loadLatency, saveLatency } from "./calib
 import { followClock } from "./guide.js";
 import { createElementMixer, createMixer, loadLevels, saveLevels } from "./mix.js";
 import { applyShift, clampShift, describeShift, loadKey, saveKey } from "./key.js";
+import { SHOW, loadSingerName, recordScore, saveSingerName } from "./scores.js";
 import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
 const $ = (id) => document.getElementById(id);
@@ -40,6 +45,16 @@ function setup(song) {
   let range = pitchRange(song.notes);
   const view = createLyricsView($("lyrics"), song.lines, { timed: song.lyricsTimed });
   const scorer = createScorer(song.notes, { latency: loadLatency() });
+  const judge = createLineJudge(song.lines, song.notes, scorer);
+  let flashTimer = null;
+  const flash = ({ rating }) => {
+    const el = $("line-flash");
+    el.textContent = rating;
+    el.className = `show rating-${rating}`;
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => el.classList.remove("show"), 1200);
+  };
+  const trail = createTrail({ tolerance: scorer.options.tolerance, octaveForgiving: scorer.options.octaveForgiving });
   let nudge = loadNudge(song.id); // this browser's adjustment, on top of the song's own lyric offset
   const showOffset = () => ($("lyrics-offset").textContent = formatOffset(clampOffset(song.lyricOffset + nudge)));
   showOffset();
@@ -129,11 +144,35 @@ function setup(song) {
     return { width: w, height: h };
   };
   let dims = size();
+  const practice = createPractice(scorer, song.notes, song.lines);
   const render = (t) => {
-    drawRoll(ctx, song.notes, t, { ...dims, range, grades: mic ? scorer.grades(t) : undefined, singer: mic ? { midi: singerMidi } : undefined });
+    if (!audio.paused) {
+      const lap = practice.tick(t);
+      if (lap) {
+        showLoop(lap);
+        transport.seek(lap.seekTo);
+        return;
+      }
+    }
+    let overlay = {};
+    if (mic) {
+      const behind = (dims.width * ROLL.playheadFrac) / ROLL.pxPerSec; // seconds visible left of the playhead
+      const newest = trail.last();
+      overlay = {
+        grades: scorer.grades(t),
+        trail: trailPath(trail.runs(t - behind, t), t, { ...dims, ...range }),
+        // the dot shows the pitch in the same octave as the line, once there is a line
+        singer: { midi: newest && newest.midi !== null && singerMidi !== null ? newest.midi : singerMidi },
+      };
+    }
+    drawRoll(ctx, song.notes, t, { ...dims, range, ...overlay });
     view.update(lyricTime(t, song.lyricOffset + nudge));
     $("time").textContent = `${t.toFixed(1)}s`;
     canvas.dataset.time = t.toFixed(2);
+    if (mic && !audio.paused) {
+      const finished = judge.update(t);
+      if (finished.length) flash(finished[finished.length - 1]);
+    }
     if (mic) {
       $("score").textContent = String(scorer.summary(t).score);
       $("score").dataset.value = $("score").textContent;
@@ -153,7 +192,9 @@ function setup(song) {
       $("pitch-debug").textContent = `${hz === null ? "-" : hz.toFixed(1)} Hz  clarity ${clarity.toFixed(2)}  level ${rms.toFixed(3)}`;
     }
     $("pitch").textContent = midi === null ? "-" : midiName(midi);
-    if (!audio.paused) scorer.addSample(songTime() - micLatency, midi);
+    if (audio.paused) return;
+    const at = songTime() - micLatency;
+    trail.add(at - scorer.options.latency, midi, scorer.addSample(at, midi));
   };
   const applyLatency = (seconds) => { scorer.options.latency = seconds; $("latency").textContent = `${Math.round(seconds * 1000)} ms`; };
   applyLatency(scorer.options.latency);
@@ -205,14 +246,72 @@ function setup(song) {
     $("calibrate").disabled = false;
   };
 
+  $("singer").value = loadSingerName();
+  $("singer").onchange = () => saveSingerName($("singer").value);
+  const showBoard = (board, mine = null) => {
+    const list = $("leaderboard");
+    list.textContent = "";
+    for (const entry of board.slice(0, SHOW)) {
+      const li = document.createElement("li");
+      li.textContent = `${entry.name}  ${entry.score}`;
+      if (entry === mine) li.className = "mine";
+      list.append(li);
+    }
+  };
   const showResults = () => {
     if (!mic) return;
     const r = scorer.summary();
+    const recorded = recordScore(song.id, { name: $("singer").value, score: r.score });
+    showBoard(recorded.board, recorded.rank ? recorded.board[recorded.rank - 1] : null);
+    $("result-badge").textContent = recorded.best && recorded.board.length > 1
+      ? "New best for this song!"
+      : recorded.personalBest ? "Your best yet!" : "";
     $("final-score").textContent = String(r.score);
     $("result-detail").textContent = `${r.counts.perfect} perfect, ${r.counts.good} good, ${r.counts.ok} ok, ${r.counts.miss} missed - longest streak ${r.bestStreak}`;
+    renderBreakdown(breakdown(song.lines, song.notes, scorer));
     $("results").hidden = false;
   };
-  const restart = () => { scorer.reset(); $("results").hidden = true; transport.seek(0); };
+  // Practice: loop lyric lines, slow down.
+  for (const speed of SPEEDS) $("speed").append(new Option(`${Math.round(speed * 100)}%`, String(speed)));
+  $("speed").onchange = () => {
+    audio.preservesPitch = true;
+    audio.playbackRate = Number($("speed").value);
+  };
+  const showLoop = (lap) => {
+    const loop = practice.loop();
+    view.lineEls.forEach((el, i) => el.classList.toggle("looped", Boolean(loop) && i >= loop.first && i <= loop.last));
+    $("loop-clear").hidden = !loop;
+    if (!loop) {
+      $("loop-info").textContent = "Click a lyric line to loop it; Shift+click another to loop several.";
+      return;
+    }
+    const info = $("loop-info");
+    info.replaceChildren(`Looping ${describeLoop(loop)}`);
+    if (lap) {
+      const strong = document.createElement("strong");
+      strong.textContent = ` - pass ${lap.pass}: ${lap.percent}% (best ${lap.best}%)`;
+      info.append(strong);
+    } else if (!mic) info.append(" - turn the microphone on to score each pass");
+  };
+  const loopLines = (index, { extend = false, play = false } = {}) => {
+    if (extend && practice.loop()) practice.extend(index);
+    else practice.set(loopFor(song.lines, song.notes, index));
+    $("results").hidden = true;
+    showLoop(null);
+    transport.seek(playFrom(practice.loop()));
+    if (play) audio.play();
+  };
+  $("lyrics").addEventListener("click", (event) => {
+    const line = event.target.closest(".lyric-line");
+    if (line) loopLines(Number(line.dataset.index), { extend: event.shiftKey });
+  });
+  $("loop-clear").onclick = () => {
+    practice.clear();
+    showLoop(null);
+  };
+  practiseLine = (index) => loopLines(index, { play: true });
+
+  const restart = () => { scorer.reset(); trail.reset(); judge.reset(); $("results").hidden = true; transport.seek(0); };
 
   $("play").onclick = async () => {
     if (!audio.paused) return audio.pause();
@@ -222,7 +321,12 @@ function setup(song) {
   };
   audio.addEventListener("play", () => ($("play").textContent = "Pause"));
   audio.addEventListener("pause", () => ($("play").textContent = "Play"));
-  audio.addEventListener("ended", showResults);
+  audio.addEventListener("ended", () => {
+    const loop = practice.loop();
+    if (!loop) return showResults();
+    transport.seek(playFrom(loop)); // the loop ran to the end of the song: go round again
+    return audio.play();
+  });
   $("restart").onclick = restart;
   const shiftLyrics = (delta) => {
     nudge = clampOffset(nudge + delta);
@@ -237,23 +341,51 @@ function setup(song) {
   if (fakeMic) enableMic();
 }
 
-async function showSongList() {
-  try {
-    const songs = (await listSongs()).filter((s) => s.status === "completed");
-    const ul = $("song-list");
-    ul.textContent = "";
-    for (const s of songs) {
-      const li = document.createElement("li");
+function renderSongList(songs) {
+  const ul = $("song-list");
+  ul.textContent = "";
+  for (const song of songs) {
+    const { label, playable, badges } = describeSong(song);
+    const li = document.createElement("li");
+    if (playable) {
       const a = document.createElement("a");
-      a.href = `?id=${encodeURIComponent(s.song_id)}`;
-      a.textContent = s.artist ? `${s.title} - ${s.artist}` : s.title;
+      a.href = `?id=${encodeURIComponent(song.song_id)}`;
+      a.textContent = label;
       li.append(a);
-      ul.append(li);
+    } else {
+      li.className = "unplayable";
+      li.textContent = label;
     }
-    $("song-list-box").hidden = songs.length === 0;
-  } catch {
-    /* no backend or no songs yet: the id box still works */
+    for (const text of badges) {
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = text;
+      li.append(badge);
+    }
+    ul.append(li);
   }
+  $("song-empty").hidden = songs.length > 0;
+  $("song-count").textContent = songs.length ? `(${songs.length})` : "";
+}
+
+async function showSongList() {
+  const sort = $("song-sort");
+  if (!sort.options.length) {
+    for (const [value, text] of Object.entries(SORTS)) sort.append(new Option(text, value));
+  }
+  const refresh = async () => {
+    const choice = { q: $("song-search").value, sort: sort.value };
+    try {
+      const songs = applyLibrary(await listSongs({ params: libraryParams(choice) }), choice);
+      renderSongList(songs);
+      $("song-list-box").hidden = false;
+    } catch {
+      /* no backend or no songs yet: the id box still works */
+    }
+  };
+  $("song-search").oninput = debounce(refresh, 250);
+  sort.onchange = refresh;
+  await refresh();
 }
 
 async function init() {
@@ -275,3 +407,33 @@ async function init() {
   else showSongList();
 }
 init();
+
+let practiseLine = () => {}; // set by the player: loop one line from the results screen
+
+/** The results screen's list of lines: words, a bar and the percentage; the weakest few are marked. */
+function renderBreakdown(rows) {
+  const list = $("line-breakdown");
+  list.replaceChildren(
+    ...rows.map((row) => {
+      const li = document.createElement("li");
+      li.className = `rating-${row.rating}${row.weak ? " weak" : ""}`;
+      const text = document.createElement("span");
+      text.className = "text";
+      text.textContent = row.text;
+      const bar = document.createElement("span");
+      bar.className = "bar";
+      const fill = document.createElement("span");
+      fill.style.width = `${row.percent}%`;
+      bar.append(fill);
+      const pct = document.createElement("span");
+      pct.className = "pct";
+      pct.textContent = `${row.percent}%`;
+      const again = document.createElement("button");
+      again.textContent = "Practise";
+      again.title = "Loop this line";
+      again.onclick = () => practiseLine(row.index);
+      li.append(text, bar, pct, again);
+      return li;
+    }),
+  );
+}

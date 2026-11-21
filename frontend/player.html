@@ -10,19 +10,44 @@
     h1 { font-size: 1.5rem; margin: 0 0 12px; }
     h1 small { font-size: 1rem; font-weight: 400; color: #a0aec0; }
     #status { color: #fbbf24; min-height: 1.4em; }
+    #stage { position: relative; }
+    #line-flash { position: absolute; top: 10px; right: 14px; font-size: 1.6rem; font-weight: 800; pointer-events: none;
+      opacity: 0; transform: translateY(6px); transition: opacity .25s, transform .25s; text-shadow: 0 2px 6px #000; }
+    #line-flash.show { opacity: 1; transform: none; }
+    .rating-Perfect { color: #34d399; } .rating-Great { color: #a3e635; } .rating-OK { color: #facc15; } .rating-Missed { color: #9ca3af; }
+    #line-breakdown { list-style: none; padding: 0; margin: 12px auto 0; max-width: 640px; text-align: left; }
+    .lyric-line { cursor: pointer; }
+    .lyric-line.looped { background: #2c3e50; border-left: 3px solid #fbbf24; border-radius: 4px; }
+    #loop-info { color: #a0aec0; font-size: .9rem; }
+    #loop-info strong { color: #fbbf24; }
+    #line-breakdown button { padding: 1px 8px; font-size: .8rem; }
+    #line-breakdown li { display: grid; grid-template-columns: 1fr 120px 3.5rem auto; gap: 10px; align-items: center; padding: 3px 6px; border-radius: 4px; }
+    #line-breakdown li.weak { background: #3b2f1e; }
+    #line-breakdown li.weak .text::after { content: "  work on this"; font-size: .75rem; color: #fbbf24; }
+    #line-breakdown .bar { height: 8px; border-radius: 4px; background: #4a5568; overflow: hidden; }
+    #line-breakdown .bar span { display: block; height: 100%; background: currentColor; }
+    #line-breakdown .pct { text-align: right; font-variant-numeric: tabular-nums; }
     #roll { width: 100%; height: 260px; border-radius: 8px; display: block; background: #111827; }
     #lyrics { height: 160px; overflow-y: auto; text-align: center; padding: 8px; margin-top: 12px; background: #2d3748; border-radius: 8px; }
     .lyric-line { margin: 6px 0; font-size: 1.1rem; color: #718096; transition: color .15s, font-size .15s; }
     .lyric-line.active { color: #e2e8f0; font-size: 1.5rem; font-weight: 700; }
     .lyric-line.active .sung { color: #f472b6; }
     #lyrics-note { font-size: .8rem; color: #fbbf24; }
+    #leaderboard { text-align: left; display: inline-block; margin: 8px auto; }
+    #leaderboard li.mine { color: #fbbf24; font-weight: bold; }
+    #result-badge { color: #68d391; min-height: 1.2em; }
+    #singer { width: 9rem; }
+    #song-list { list-style: none; padding: 0; }
+    #song-list li { padding: 4px 0; }
+    #song-list .badge { font-size: .75rem; margin-left: 8px; padding: 1px 6px; border-radius: 8px; background: #2d3748; color: #a0aec0; }
+    #song-list .unplayable { color: #718096; }
     #pitch-debug { font: .8rem ui-monospace, monospace; color: #94a3b8; }
     .controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
     #score-box { display: flex; gap: 24px; align-items: baseline; margin: 8px 0; color: #a0aec0; }
     #score { font-size: 2.2rem; font-weight: 700; color: #34d399; }
     #results { background: #2d3748; border-radius: 8px; padding: 16px; text-align: center; margin-top: 12px; }
     #final-score { font-size: 3rem; font-weight: 700; color: #34d399; }
-    button, input { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #4a5568; background: #2d3748; color: inherit; }
+    button, input, select { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #4a5568; background: #2d3748; color: inherit; }
     button:disabled { opacity: .5; }
     .hint { font-size: .8rem; color: #fbbf24; }
     [hidden] { display: none !important; }
@@ -38,12 +63,20 @@
     <a href="?mock=1">Try mock data</a> · <a href="index.html">Add a song</a>
   </form>
   <section id="song-list-box" hidden>
-    <h2>Your songs</h2>
+    <h2>Your songs <small id="song-count"></small></h2>
+    <div class="controls">
+      <input id="song-search" type="search" placeholder="Search title or artist" aria-label="Search songs">
+      <select id="song-sort" aria-label="Sort songs"></select>
+    </div>
     <ul id="song-list"></ul>
+    <p id="song-empty" hidden>No songs match.</p>
   </section>
   <div id="status" role="status"></div>
   <section id="player" hidden>
-    <canvas id="roll" aria-label="Piano roll"></canvas>
+    <div id="stage">
+      <canvas id="roll" aria-label="Piano roll"></canvas>
+      <div id="line-flash" aria-live="polite"></div>
+    </div>
     <div class="controls">
       <button id="play">Play</button>
       <button id="restart">Restart</button>
@@ -73,7 +106,13 @@
       </span>
       <span id="headphones" class="hint" hidden>Use headphones: speakers will feed back into the microphone.</span>
     </div>
+    <div id="practice" class="controls">
+      <label title="Slow the song down to practise; the pitch stays the same">Speed <select id="speed" aria-label="Playback speed"></select></label>
+      <span id="loop-info">Click a lyric line to loop it; Shift+click another to loop several.</span>
+      <button id="loop-clear" hidden>Stop looping</button>
+    </div>
     <div id="score-box" hidden>
+      <label>Singer <input id="singer" maxlength="24" placeholder="Your name" aria-label="Singer name"></label>
       <span>Score <span id="score">0</span></span>
       <span>Singing <span id="pitch">-</span></span>
       <span>Latency <span id="latency">0 ms</span></span>
@@ -85,6 +124,9 @@
       <div>Final score</div>
       <div id="final-score">0</div>
       <div id="result-detail"></div>
+      <ol id="line-breakdown" aria-label="Score for each line"></ol>
+      <div id="result-badge"></div>
+      <ol id="leaderboard" aria-label="Best scores for this song"></ol>
       <p><button id="again">Sing again</button></p>
     </div>
     <audio id="audio" preload="auto"></audio>
