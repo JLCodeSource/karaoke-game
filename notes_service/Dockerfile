@@ -40,7 +40,7 @@ RUN groupadd --gid $USER_GID $USERNAME && useradd --uid $USER_UID --gid $USER_GI
 WORKDIR /app
 COPY notes_service /app
 COPY shared /app/shared
-RUN uv sync --no-dev && chown -R $USERNAME:$USER_GID /app
+RUN uv sync --no-dev --no-cache && chown -R $USERNAME:$USER_GID /app
 USER $USERNAME
 EXPOSE 5000
 CMD ["uv", "run", "main.py"]
