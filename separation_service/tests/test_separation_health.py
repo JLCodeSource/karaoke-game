@@ -1,104 +1,94 @@
+"""The separation service's HTTP endpoints (the command loop is left off)."""
+
+from collections.abc import Iterator
+
 import pytest
-from flask import Flask
-from flask.testing import FlaskClient
+from fastapi.testclient import TestClient
 
 from main import create_app
 
 
 @pytest.fixture
-def app() -> Flask:
-    """Create a test application using the application factory."""
-    # Create app with test configuration and disable service startup
-    test_app = create_app(start_service=False)
-    test_app.config.update(
-        TESTING=True,
-        DEBUG=False,
-        ENVIRONMENT="test",
-    )
-    return test_app
+def client() -> Iterator[TestClient]:
+    with TestClient(create_app(start_service=False)) as test_client:
+        yield test_client
 
 
-@pytest.fixture
-def client(app: Flask) -> FlaskClient:
-    return app.test_client()
-
-
-def test_health_endpoint(client: FlaskClient) -> None:
+def test_health_endpoint(client: TestClient) -> None:
     response = client.get("/health")
     assert response.status_code == 200
-    data = response.get_json()
-    assert data["status"] == "ok"
-    assert data["service"] == "separation-service"
+    assert response.json() == {"status": "ok", "service": "separation-service"}
 
 
-def test_metrics_endpoint(client: FlaskClient) -> None:
+def test_metrics_endpoint(client: TestClient) -> None:
     response = client.get("/metrics")
     assert response.status_code == 200
-    assert "separation-service" in response.get_data(as_text=True)
-    assert "HELP separation-service_up" in response.get_data(as_text=True)
+    assert "HELP separation-service_up" in response.text
+    assert "separation-service_up 0" in response.text  # not running in tests
 
 
-def test_status_endpoint(client: FlaskClient) -> None:
-    response = client.get("/status")
-    assert response.status_code == 200
-    data = response.get_json()
-    # In tests, service is not running, so status should indicate that
-    assert data["status"] == "separation_service not running"
-    assert data["service"] == "separation-service"
+def test_status_endpoint(client: TestClient) -> None:
+    data = client.get("/status").json()
+    assert data == {"status": "separation_service not running", "service": "separation-service"}
 
 
-def test_ready_endpoint(client: FlaskClient) -> None:
-    response = client.get("/ready")
-    assert response.status_code == 200
-    data = response.get_json()
+def test_ready_endpoint(client: TestClient) -> None:
+    data = client.get("/ready").json()
     assert data["ready"] is True
     assert data["service"] == "separation-service"
 
 
-def test_status_endpoint_with_running_service(client: FlaskClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Test that /status returns 'ok' when the service is running (handler is not None)."""
-    # Mock the handler to simulate service running
-    mock_handler = object()  # Simple mock object
-    monkeypatch.setattr("endpoints.handler", mock_handler)
-
-    response = client.get("/status")
-    assert response.status_code == 200
-    data = response.get_json()
-    assert data["status"] == "ok"
-    assert data["service"] == "separation-service"
+def test_status_and_metrics_when_the_service_is_running(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("separation_service.handler", object())
+    assert client.get("/status").json() == {"status": "ok", "service": "separation-service"}
+    assert "separation-service_up 1" in client.get("/metrics").text
 
 
-def test_config_endpoint(client: FlaskClient) -> None:
-    """Test the /config endpoint returns configuration info."""
-    response = client.get("/config")
-    assert response.status_code == 200
-    data = response.get_json()
-    assert "environment" in data
-    assert "debug" in data
-    assert "host" in data
-    assert "port" in data
+def test_the_command_loop_starts_and_stops_with_the_app(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    events: list[str] = []
+
+    async def fake_start() -> None:
+        events.append("started")
+        await asyncio.Event().wait()  # runs until cancelled
+
+    async def fake_cleanup() -> None:
+        events.append("cleaned up")
+
+    monkeypatch.setattr("separation_service.start_separation_service", fake_start)
+    monkeypatch.setattr("separation_service.cleanup_separation_service", fake_cleanup)
+    with TestClient(create_app()) as client:
+        assert client.get("/health").status_code == 200
+    assert events == ["started", "cleaned up"]
 
 
-def test_application_factory() -> None:
-    """Test that the application factory creates a properly configured app."""
-    app = create_app()
+def test_a_failing_command_loop_is_retried_with_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+    import time
 
-    # Check that it's a Flask app
-    assert app is not None
-    assert hasattr(app, "config")
+    import main
 
-    # Check that endpoints are registered
-    with app.test_client() as client:
-        response = client.get("/health")
-        assert response.status_code == 200
+    attempts: list[int] = []
+    cleanups: list[int] = []
 
-        response = client.get("/status")
-        assert response.status_code == 200
+    async def flaky() -> None:
+        attempts.append(1)
+        if len(attempts) < 3:
+            msg = "broker unreachable"
+            raise RuntimeError(msg)
+        await asyncio.Event().wait()  # third time lucky: runs until shutdown
 
-        response = client.get("/config")
-        assert response.status_code == 200
+    async def cleanup() -> None:
+        cleanups.append(1)
 
-    # Wait for service thread to complete before test ends
-    from shutdown_utils import wait_for_service_shutdown
-
-    wait_for_service_shutdown()
+    monkeypatch.setattr("separation_service.start_separation_service", flaky)
+    monkeypatch.setattr("separation_service.cleanup_separation_service", cleanup)
+    monkeypatch.setattr(main, "RETRY_FIRST_SECONDS", 0.01)
+    with TestClient(create_app()) as client:
+        deadline = time.monotonic() + 5
+        while len(attempts) < 3 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert client.get("/health").status_code == 200  # up throughout
+    assert len(attempts) == 3
+    assert len(cleanups) == 3  # after each of the two failures, and at shutdown
