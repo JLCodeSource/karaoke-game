@@ -10,6 +10,10 @@ services:
     volumes: !override
       - minio-e2e:/data
 
+  postgres:
+    volumes: !override
+      - postgres-e2e:/var/lib/postgresql
+
   separation-service:
     build:
       args:
@@ -36,3 +40,4 @@ services:
 
 volumes:
   minio-e2e:
+  postgres-e2e:
