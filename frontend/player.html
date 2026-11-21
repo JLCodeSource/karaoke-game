@@ -10,6 +10,18 @@
     h1 { font-size: 1.5rem; margin: 0 0 12px; }
     h1 small { font-size: 1rem; font-weight: 400; color: #a0aec0; }
     #status { color: #fbbf24; min-height: 1.4em; }
+    #stage { position: relative; }
+    #line-flash { position: absolute; top: 10px; right: 14px; font-size: 1.6rem; font-weight: 800; pointer-events: none;
+      opacity: 0; transform: translateY(6px); transition: opacity .25s, transform .25s; text-shadow: 0 2px 6px #000; }
+    #line-flash.show { opacity: 1; transform: none; }
+    .rating-Perfect { color: #34d399; } .rating-Great { color: #a3e635; } .rating-OK { color: #facc15; } .rating-Missed { color: #9ca3af; }
+    #line-breakdown { list-style: none; padding: 0; margin: 12px auto 0; max-width: 640px; text-align: left; }
+    #line-breakdown li { display: grid; grid-template-columns: 1fr 120px 3.5rem; gap: 10px; align-items: center; padding: 3px 6px; border-radius: 4px; }
+    #line-breakdown li.weak { background: #3b2f1e; }
+    #line-breakdown li.weak .text::after { content: "  work on this"; font-size: .75rem; color: #fbbf24; }
+    #line-breakdown .bar { height: 8px; border-radius: 4px; background: #4a5568; overflow: hidden; }
+    #line-breakdown .bar span { display: block; height: 100%; background: currentColor; }
+    #line-breakdown .pct { text-align: right; font-variant-numeric: tabular-nums; }
     #roll { width: 100%; height: 260px; border-radius: 8px; display: block; background: #111827; }
     #lyrics { height: 160px; overflow-y: auto; text-align: center; padding: 8px; margin-top: 12px; background: #2d3748; border-radius: 8px; }
     .lyric-line { margin: 6px 0; font-size: 1.1rem; color: #718096; transition: color .15s, font-size .15s; }
@@ -55,7 +67,10 @@
   </section>
   <div id="status" role="status"></div>
   <section id="player" hidden>
-    <canvas id="roll" aria-label="Piano roll"></canvas>
+    <div id="stage">
+      <canvas id="roll" aria-label="Piano roll"></canvas>
+      <div id="line-flash" aria-live="polite"></div>
+    </div>
     <div class="controls">
       <button id="play">Play</button>
       <button id="restart">Restart</button>
@@ -84,6 +99,7 @@
       <div>Final score</div>
       <div id="final-score">0</div>
       <div id="result-detail"></div>
+      <ol id="line-breakdown" aria-label="Score for each line"></ol>
       <div id="result-badge"></div>
       <ol id="leaderboard" aria-label="Best scores for this song"></ol>
       <p><button id="again">Sing again</button></p>
