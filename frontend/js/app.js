@@ -5,12 +5,20 @@ import { QueueUnavailable, createQueueClient, describeTurn, nextWaiting, parseSi
 
 const queue = createQueueClient();
 import { mockRaw, synthWavBlobUrl, createFakeSinger } from "./mock.js";
-import { drawRoll, pitchRange } from "./roll.js";
+import { DEFAULTS as ROLL, drawRoll, pitchRange } from "./roll.js";
+import { createTrail, trailPath } from "./trail.js";
+import { breakdown, createLineJudge } from "./line-score.js";
+import { SPEEDS, createPractice, describeLoop, loopFor, playFrom } from "./practice.js";
 import { createLyricsView } from "./lyrics-view.js";
 import { createTransport } from "./transport.js";
 import { createScorer, midiName } from "./score.js";
 import { startMic, playClicks } from "./mic.js";
 import { detectOnsets, estimateLatency, loadLatency, saveLatency } from "./calibration.js";
+import { followClock } from "./guide.js";
+import { createElementMixer, createMixer, loadLevels, saveLevels } from "./mix.js";
+import { applyShift, clampShift, describeShift, loadKey, saveKey } from "./key.js";
+import { heldNote, loadRange, saveRange, suggestShift } from "./voice-range.js";
+import { SHOW, loadSingerName, recordScore, saveSingerName } from "./scores.js";
 import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
 const $ = (id) => document.getElementById(id);
@@ -34,9 +42,23 @@ function setup(song) {
   const audio = $("audio");
   const canvas = $("roll");
   const ctx = canvas.getContext("2d");
-  const range = pitchRange(song.notes);
+  // Key change: the note targets move at once; the audio goes through a pitch shifter, loaded the first time.
+  let shift = loadKey(song.id);
+  const originalPitches = applyShift(song.notes, shift); // the pitches as stored, before any shift
+  let shiftDelay = 0; // seconds the shifter holds the sound back; the song clock is moved back by as much
+  let range = pitchRange(song.notes);
   const view = createLyricsView($("lyrics"), song.lines, { timed: song.lyricsTimed });
   const scorer = createScorer(song.notes, { latency: loadLatency() });
+  const judge = createLineJudge(song.lines, song.notes, scorer);
+  let flashTimer = null;
+  const flash = ({ rating }) => {
+    const el = $("line-flash");
+    el.textContent = rating;
+    el.className = `show rating-${rating}`;
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => el.classList.remove("show"), 1200);
+  };
+  const trail = createTrail({ tolerance: scorer.options.tolerance, octaveForgiving: scorer.options.octaveForgiving });
   let nudge = loadNudge(song.id); // this browser's adjustment, on top of the song's own lyric offset
   const showOffset = () => ($("lyrics-offset").textContent = formatOffset(clampOffset(song.lyricOffset + nudge)));
   showOffset();
@@ -48,6 +70,75 @@ function setup(song) {
   const songTitle = song.artist ? `${song.title} - ${song.artist}` : song.title;
   $("title").textContent = singer ? `${singer} singing ${songTitle}` : songTitle;
   audio.src = song.audioUrl;
+  const guideAudio = song.vocalUrl ? $("guide-audio") : null;
+  if (guideAudio) guideAudio.src = song.vocalUrl;
+  const levels = loadLevels();
+  const follower = guideAudio ? followClock(audio, guideAudio, levels.guide > 0) : null;
+  // The mixer is made on the first press of Play (browsers only start audio after a click), once per page.
+  let mixer = null;
+  const getMixer = () => {
+    if (mixer) return mixer;
+    const elements = { music: audio, guide: guideAudio };
+    try {
+      mixer = createMixer(new AudioContext({ latencyHint: "interactive" }), elements, levels);
+    } catch {
+      mixer = createElementMixer(elements, levels);
+    }
+    return mixer;
+  };
+  const bindLevel = (id, name, after) => {
+    const slider = $(id);
+    slider.value = String(levels[name]);
+    after?.(levels[name]);
+    slider.oninput = () => {
+      levels[name] = Number(slider.value);
+      mixer?.setLevel(name, levels[name]);
+      saveLevels(levels);
+      after?.(levels[name]);
+    };
+  };
+  bindLevel("music-level", "music");
+  bindLevel("guide", "guide", (v) => follower?.setActive(v > 0));
+  bindLevel("monitor-level", "monitor", (v) => ($("headphones").hidden = v === 0 || $("monitor-box").hidden));
+  $("guide-box").hidden = !guideAudio;
+
+  let stretchReady = null; // one shifter per page, loaded the first time it is needed
+  let keyJob = 0; // only the latest key change may touch the audio: clicks can overtake a slow load
+  async function applyKeyAudio() {
+    if (!mixer?.canShift) return;
+    const job = ++keyJob;
+    if (shift === 0) {
+      mixer.setShifter(null);
+      shiftDelay = 0;
+      return;
+    }
+    stretchReady ??= import("../vendor/signalsmith-stretch/SignalsmithStretch.mjs").then(async ({ default: SignalsmithStretch }) => {
+      const node = await SignalsmithStretch(mixer.context);
+      node.start();
+      return node;
+    });
+    const stretch = await stretchReady;
+    if (job !== keyJob) return;
+    stretch.schedule({ semitones: shift });
+    mixer.setShifter(stretch);
+    const delay = await stretch.latency();
+    if (job === keyJob) shiftDelay = delay;
+  }
+  const setKey = (next) => {
+    shift = clampShift(next);
+    applyShift(song.notes, shift, originalPitches);
+    range = pitchRange(song.notes);
+    saveKey(song.id, shift);
+    $("key-value").textContent = describeShift(shift);
+    if (mixer && !mixer.canShift) $("status").textContent = "This browser cannot change the key of the music (no Web Audio).";
+    applyKeyAudio()
+      .catch((err) => ($("status").textContent = `Key change unavailable: ${err.message}`))
+      .finally(() => render(songTime()));
+  };
+  const songTime = () => audio.currentTime - shiftDelay;
+  $("key-value").textContent = describeShift(shift);
+  $("key-down").onclick = () => setKey(shift - 1);
+  $("key-up").onclick = () => setKey(shift + 1);
 
   const size = () => {
     const dpr = window.devicePixelRatio || 1;
@@ -59,18 +150,42 @@ function setup(song) {
     return { width: w, height: h };
   };
   let dims = size();
+  const practice = createPractice(scorer, song.notes, song.lines);
   const render = (t) => {
-    drawRoll(ctx, song.notes, t, { ...dims, range, grades: mic ? scorer.grades(t) : undefined, singer: mic ? { midi: singerMidi } : undefined });
+    if (!audio.paused) {
+      const lap = practice.tick(t);
+      if (lap) {
+        showLoop(lap);
+        transport.seek(lap.seekTo);
+        return;
+      }
+    }
+    let overlay = {};
+    if (mic) {
+      const behind = (dims.width * ROLL.playheadFrac) / ROLL.pxPerSec; // seconds visible left of the playhead
+      const newest = trail.last();
+      overlay = {
+        grades: scorer.grades(t),
+        trail: trailPath(trail.runs(t - behind, t), t, { ...dims, ...range }),
+        // the dot shows the pitch in the same octave as the line, once there is a line
+        singer: { midi: newest && newest.midi !== null && singerMidi !== null ? newest.midi : singerMidi },
+      };
+    }
+    drawRoll(ctx, song.notes, t, { ...dims, range, ...overlay });
     view.update(lyricTime(t, song.lyricOffset + nudge));
     $("time").textContent = `${t.toFixed(1)}s`;
     canvas.dataset.time = t.toFixed(2);
+    if (mic && !audio.paused) {
+      const finished = judge.update(t);
+      if (finished.length) flash(finished[finished.length - 1]);
+    }
     if (mic) {
       $("score").textContent = String(scorer.summary(t).score);
       $("score").dataset.value = $("score").textContent;
     }
   };
-  window.addEventListener("resize", () => { dims = size(); render(audio.currentTime); });
-  const transport = createTransport(audio, render);
+  window.addEventListener("resize", () => { dims = size(); render(songTime()); });
+  const transport = createTransport(audio, (t) => render(t - shiftDelay));
 
   let levelSink = null; // set while calibrating: receives every frame's level
   const onFrame = (frame) => {
@@ -83,8 +198,50 @@ function setup(song) {
       $("pitch-debug").textContent = `${hz === null ? "-" : hz.toFixed(1)} Hz  clarity ${clarity.toFixed(2)}  level ${rms.toFixed(3)}`;
     }
     $("pitch").textContent = midi === null ? "-" : midiName(midi);
-    if (!audio.paused) scorer.addSample(audio.currentTime - micLatency, midi);
+    if (audio.paused) return;
+    const at = songTime() - micLatency;
+    trail.add(at - scorer.options.latency, midi, scorer.addSample(at, midi));
   };
+  // Key suggestion: your range (held lowest and highest notes, remembered), then the key that fits it.
+  const holdNote = async (prompt) => {
+    $("status").textContent = prompt;
+    const frames = [];
+    levelSink = ({ midi }) => frames.push(midi);
+    await new Promise((resolve) => setTimeout(resolve, 3500));
+    levelSink = null;
+    return heldNote(frames);
+  };
+  const findRange = async () => {
+    if (!mic) {
+      $("status").textContent = "Turn the microphone on first, then sing your lowest and highest notes.";
+      return null;
+    }
+    audio.pause();
+    const low = await holdNote("Sing your lowest comfortable note and hold it...");
+    const high = await holdNote("Now your highest comfortable note, and hold it...");
+    if (low === null || high === null || high - low < 5) {
+      $("status").textContent = "Could not hear two steady notes - try again, a little louder.";
+      return null;
+    }
+    const range = { low, high };
+    saveRange(range);
+    $("status").textContent = `Your range: ${midiName(low)} to ${midiName(high)}.`;
+    return range;
+  };
+  const suggestKey = async (range) => {
+    if (!range) return;
+    const original = song.notes.map((n, i) => ({ ...n, pitch: originalPitches[i] }));
+    const found = suggestShift(original, range);
+    if (!found) return;
+    setKey(found.shift);
+    const voice = `${midiName(range.low)}-${midiName(range.high)}`;
+    const octave = found.octave < 0 ? ", singing an octave lower" : found.octave > 0 ? ", singing an octave higher" : "";
+    $("status").textContent = found.fits
+      ? `${describeShift(found.shift)} suits your range (${voice})${octave}.`
+      : `Nothing fits all of your range (${voice}); ${describeShift(found.shift)} is the closest${octave}.`;
+  };
+  $("key-suggest").onclick = async () => suggestKey(loadRange() ?? (await findRange()));
+  $("range-again").onclick = async () => suggestKey(await findRange());
   const applyLatency = (seconds) => { scorer.options.latency = seconds; $("latency").textContent = `${Math.round(seconds * 1000)} ms`; };
   applyLatency(scorer.options.latency);
 
@@ -92,10 +249,16 @@ function setup(song) {
     $("mic").disabled = true;
     try {
       if (fakeMic) {
-        mic = createFakeSinger(song.notes, () => audio.currentTime, onFrame);
+        mic = createFakeSinger(song.notes, songTime, onFrame);
       } else {
         mic = await startMic(onFrame);
         micLatency = mic.windowDelay;
+        const mix = getMixer();
+        if (mix.canMonitor && mic.stream) {
+          mix.attachMic(mic.stream);
+          $("monitor-box").hidden = false;
+          $("headphones").hidden = levels.monitor === 0;
+        }
       }
       $("mic").textContent = "Microphone on";
       $("calibrate").disabled = fakeMic;
@@ -129,21 +292,89 @@ function setup(song) {
     $("calibrate").disabled = false;
   };
 
+  $("singer").value = loadSingerName();
+  $("singer").onchange = () => saveSingerName($("singer").value);
+  const showBoard = (board, mine = null) => {
+    const list = $("leaderboard");
+    list.textContent = "";
+    for (const entry of board.slice(0, SHOW)) {
+      const li = document.createElement("li");
+      li.textContent = `${entry.name}  ${entry.score}`;
+      if (entry === mine) li.className = "mine";
+      list.append(li);
+    }
+  };
   const showResults = () => {
     if (!mic) return;
     const r = scorer.summary();
+    const recorded = recordScore(song.id, { name: $("singer").value, score: r.score });
+    showBoard(recorded.board, recorded.rank ? recorded.board[recorded.rank - 1] : null);
+    $("result-badge").textContent = recorded.best && recorded.board.length > 1
+      ? "New best for this song!"
+      : recorded.personalBest ? "Your best yet!" : "";
     $("final-score").textContent = String(r.score);
     $("result-detail").textContent = `${r.counts.perfect} perfect, ${r.counts.good} good, ${r.counts.ok} ok, ${r.counts.miss} missed - longest streak ${r.bestStreak}`;
+    renderBreakdown(breakdown(song.lines, song.notes, scorer));
     $("results").hidden = false;
   };
-  const restart = () => { scorer.reset(); $("results").hidden = true; transport.seek(0); };
+  // Practice: loop lyric lines, slow down.
+  for (const speed of SPEEDS) $("speed").append(new Option(`${Math.round(speed * 100)}%`, String(speed)));
+  $("speed").onchange = () => {
+    audio.preservesPitch = true;
+    audio.playbackRate = Number($("speed").value);
+  };
+  const showLoop = (lap) => {
+    const loop = practice.loop();
+    view.lineEls.forEach((el, i) => el.classList.toggle("looped", Boolean(loop) && i >= loop.first && i <= loop.last));
+    $("loop-clear").hidden = !loop;
+    if (!loop) {
+      $("loop-info").textContent = "Click a lyric line to loop it; Shift+click another to loop several.";
+      return;
+    }
+    const info = $("loop-info");
+    info.replaceChildren(`Looping ${describeLoop(loop)}`);
+    if (lap) {
+      const strong = document.createElement("strong");
+      strong.textContent = ` - pass ${lap.pass}: ${lap.percent}% (best ${lap.best}%)`;
+      info.append(strong);
+    } else if (!mic) info.append(" - turn the microphone on to score each pass");
+  };
+  const loopLines = (index, { extend = false, play = false } = {}) => {
+    if (extend && practice.loop()) practice.extend(index);
+    else practice.set(loopFor(song.lines, song.notes, index));
+    $("results").hidden = true;
+    showLoop(null);
+    transport.seek(playFrom(practice.loop()));
+    if (play) audio.play();
+  };
+  $("lyrics").addEventListener("click", (event) => {
+    const line = event.target.closest(".lyric-line");
+    if (line) loopLines(Number(line.dataset.index), { extend: event.shiftKey });
+  });
+  $("loop-clear").onclick = () => {
+    practice.clear();
+    showLoop(null);
+  };
+  practiseLine = (index) => loopLines(index, { play: true });
 
-  $("play").onclick = () => (audio.paused ? audio.play() : audio.pause());
+  const restart = () => { scorer.reset(); trail.reset(); judge.reset(); $("results").hidden = true; transport.seek(0); };
+
+  $("play").onclick = async () => {
+    if (!audio.paused) return audio.pause();
+    await getMixer().resume();
+    await applyKeyAudio().catch((err) => ($("status").textContent = `Key change unavailable: ${err.message}`));
+    return audio.play();
+  };
   audio.addEventListener("play", () => ($("play").textContent = "Pause"));
   audio.addEventListener("pause", () => ($("play").textContent = "Play"));
-  audio.addEventListener("ended", showResults);
+  audio.addEventListener("ended", () => {
+    const loop = practice.loop();
+    if (!loop) return showResults();
+    transport.seek(playFrom(loop)); // the loop ran to the end of the song: go round again
+    return audio.play();
+  });
   audio.addEventListener("ended", async () => {
-    if (useMock) return;
+    if (useMock || practice.loop()) return; // a practice loop goes round again instead
     const turn = await queue.list().then(({ turns }) => nextWaiting(turns), () => null);
     if (!turn) return;
     $("next-up-text").textContent = describeTurn(turn);
@@ -297,3 +528,33 @@ async function init() {
   else showSongList();
 }
 init();
+
+let practiseLine = () => {}; // set by the player: loop one line from the results screen
+
+/** The results screen's list of lines: words, a bar and the percentage; the weakest few are marked. */
+function renderBreakdown(rows) {
+  const list = $("line-breakdown");
+  list.replaceChildren(
+    ...rows.map((row) => {
+      const li = document.createElement("li");
+      li.className = `rating-${row.rating}${row.weak ? " weak" : ""}`;
+      const text = document.createElement("span");
+      text.className = "text";
+      text.textContent = row.text;
+      const bar = document.createElement("span");
+      bar.className = "bar";
+      const fill = document.createElement("span");
+      fill.style.width = `${row.percent}%`;
+      bar.append(fill);
+      const pct = document.createElement("span");
+      pct.className = "pct";
+      pct.textContent = `${row.percent}%`;
+      const again = document.createElement("button");
+      again.textContent = "Practise";
+      again.title = "Loop this line";
+      again.onclick = () => practiseLine(row.index);
+      li.append(text, bar, pct, again);
+      return li;
+    }),
+  );
+}
