@@ -3,6 +3,7 @@ import { listSongs } from "./ingest.js";
 import { mockRaw, synthWavBlobUrl, createFakeSinger } from "./mock.js";
 import { DEFAULTS as ROLL, drawRoll, pitchRange } from "./roll.js";
 import { createTrail, trailPath } from "./trail.js";
+import { createRecorder, ghostRuns, loadGhost, saveIfBest } from "./ghost.js";
 import { createLyricsView } from "./lyrics-view.js";
 import { createTransport } from "./transport.js";
 import { createScorer, midiName } from "./score.js";
@@ -32,6 +33,14 @@ function setup(song) {
   const range = pitchRange(song.notes);
   const view = createLyricsView($("lyrics"), song.lines, { timed: song.lyricsTimed });
   const scorer = createScorer(song.notes, { latency: loadLatency() });
+  const recorder = createRecorder(); // this attempt's whole line, kept if it beats your best
+  let ghost = loadGhost(song.id);
+  const showGhostToggle = () => {
+    $("ghost-box").hidden = !ghost;
+    if (ghost) $("ghost-best").textContent = String(ghost.score);
+  };
+  showGhostToggle();
+  $("ghost").onchange = () => render(audio.currentTime);
   const trail = createTrail({ tolerance: scorer.options.tolerance, octaveForgiving: scorer.options.octaveForgiving });
   let micLatency = 0; // the capture window's own delay, known once the microphone is open
   let mic = null;
@@ -58,6 +67,10 @@ function setup(song) {
       overlay = {
         grades: scorer.grades(t),
         trail: trailPath(trail.runs(t - behind, t), t, { ...dims, ...range }),
+        ghost:
+          ghost && $("ghost").checked
+            ? trailPath(ghostRuns(ghost.points, t - behind, t + (dims.width - dims.width * ROLL.playheadFrac) / ROLL.pxPerSec), t, { ...dims, ...range })
+            : undefined,
         // the dot shows the pitch in the same octave as the line, once there is a line
         singer: { midi: newest && newest.midi !== null && singerMidi !== null ? newest.midi : singerMidi },
       };
@@ -83,6 +96,8 @@ function setup(song) {
     if (audio.paused) return;
     const at = audio.currentTime - micLatency;
     trail.add(at - scorer.options.latency, midi, scorer.addSample(at, midi));
+    const sample = trail.last();
+    recorder.add(sample.t, sample.midi);
   };
   const applyLatency = (seconds) => { scorer.options.latency = seconds; $("latency").textContent = `${Math.round(seconds * 1000)} ms`; };
   applyLatency(scorer.options.latency);
@@ -133,9 +148,15 @@ function setup(song) {
     const r = scorer.summary();
     $("final-score").textContent = String(r.score);
     $("result-detail").textContent = `${r.counts.perfect} perfect, ${r.counts.good} good, ${r.counts.ok} ok, ${r.counts.miss} missed - longest streak ${r.bestStreak}`;
+    const kept = saveIfBest(song.id, recorder.points(), r.score);
+    if (kept.saved) {
+      ghost = loadGhost(song.id);
+      showGhostToggle();
+      $("result-detail").textContent += " - your best yet: its line is your ghost next time";
+    }
     $("results").hidden = false;
   };
-  const restart = () => { scorer.reset(); trail.reset(); $("results").hidden = true; transport.seek(0); };
+  const restart = () => { scorer.reset(); trail.reset(); recorder.reset(); $("results").hidden = true; transport.seek(0); };
 
   $("play").onclick = () => (audio.paused ? audio.play() : audio.pause());
   audio.addEventListener("play", () => ($("play").textContent = "Pause"));
