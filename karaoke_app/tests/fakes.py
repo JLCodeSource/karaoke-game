@@ -67,3 +67,10 @@ class FakeCatalog:
 
     async def delete(self, song_id: Any) -> None:
         self.songs.pop(str(song_id), None)
+
+    async def set_status(self, song_id: Any, status: str) -> bool:
+        row = self.songs.get(str(song_id))
+        if row is None:
+            return False
+        row.status = status
+        return True

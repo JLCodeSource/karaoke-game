@@ -33,12 +33,17 @@ class IngestResponse(BaseModel):
     existing: bool = False  # True when source_ref matched a song already in the catalog
 
 
+SongStatusName = Literal["queued", "processing", "completed", "failed"]
+
+
 class SongSummary(BaseModel):
     song_id: str
     title: str
     artist: str | None = None
     created_at: float
-    status: Literal["queued", "processing", "completed", "failed"]
+    status: SongStatusName
+    source_ref: str | None = None  # only known with the catalog
+    has_lyrics: bool | None = None  # only known with the catalog
 
 
 class SongStatus(BaseModel):

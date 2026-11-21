@@ -14,14 +14,14 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from auth import require_api_key
-from catalog import Catalog, SongDoc, StoredFile
+from catalog import MAX_PAGE_SIZE, Catalog, SongDoc, Sort, StoredFile
 from deps import get_catalog, get_publisher, get_store
-from models import IngestResponse, MelodyNote, SongData, SongStatus, SongSummary
+from models import IngestResponse, MelodyNote, SongData, SongStatus, SongStatusName, SongSummary
 from publisher import Publisher
 from ranged import ranged_response
 from settings import Settings, get_settings
@@ -223,7 +223,47 @@ async def ingest_song(
 
 
 @router.get("/api/v1/songs")
-async def list_songs(store: Store) -> list[SongSummary]:
+async def list_songs(
+    store: Store,
+    catalog: Cat,
+    response: Response,
+    q: Annotated[str | None, Query(max_length=200, description="text in the title or artist")] = None,
+    artist: Annotated[str | None, Query(max_length=200)] = None,
+    title: Annotated[str | None, Query(max_length=200)] = None,
+    song_status: Annotated[SongStatusName | None, Query(alias="status")] = None,
+    source_ref: Annotated[str | None, Query(pattern=SOURCE_REF_PATTERN)] = None,
+    sort: Annotated[Sort, Query()] = "newest",
+    limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = MAX_PAGE_SIZE,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[SongSummary]:
+    """
+    Songs, newest first. With the catalog, filters, sorting and paging apply and ``X-Total-Count`` says how many
+    match in all; without it (no database), every stored song is listed and the filters are ignored.
+    """
+    if catalog is not None:
+        rows, total = await catalog.search(
+            q=q,
+            artist=artist,
+            title=title,
+            status=song_status,
+            source_ref=source_ref,
+            sort=sort,
+            limit=limit,
+            offset=offset,
+        )
+        response.headers["X-Total-Count"] = str(total)
+        return [
+            SongSummary(
+                song_id=str(row.song_id),
+                title=row.doc.title,
+                artist=row.doc.artist,
+                created_at=row.created_at.timestamp(),
+                status=row.status,  # type: ignore[arg-type]
+                source_ref=row.source_ref,
+                has_lyrics=row.doc.has_lyrics,
+            )
+            for row in rows
+        ]
     summaries = []
     for song in await store.list_songs():
         current = await compute_status(store, song.song_id)
