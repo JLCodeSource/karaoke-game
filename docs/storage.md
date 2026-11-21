@@ -7,6 +7,7 @@ Everything the game keeps lives in host folders, not Docker named volumes, so `d
 |---|---|---|
 | `KARAOKE_DATA_DIR` | `./data` | parent of the folders below |
 | `MINIO_DATA_DIR` | `$KARAOKE_DATA_DIR/minio` | audio, stems, lyrics, melody (MinIO) |
+| `POSTGRES_DATA_DIR` | `$KARAOKE_DATA_DIR/postgres` | the song catalog (Postgres) |
 
 Empty values in `.env` mean "use the default". Redpanda's topics are deliberately kept in RAM: they only carry
 events, and the stored data is the source of truth.
@@ -36,4 +37,18 @@ docker run --rm -v karaoke-game_minio-data:/from:ro -v /srv/karaoke/minio:/to al
 docker compose --env-file .env up -d
 curl -s localhost:8000/api/v1/songs        # the songs should still be listed
 docker volume rm karaoke-game_minio-data   # only once you are happy
+```
+
+## Song catalog
+
+`karaoke_app` keeps one row per song in Postgres (`karaoke_app/catalog.py`): `song_id` (primary key), `source_ref`
+(optional, unique), `status`, timestamps, and `doc`, a JSONB document validated by a Pydantic model. Fields that are
+only displayed or stored go in `doc`, so adding one needs no migration; anything that must be filtered on or
+enforced becomes a column through an Alembic migration (`karaoke_app/migrations`). The app applies pending
+migrations when it starts. Without `DATABASE_URL` it runs without the catalog.
+
+To add a migration after changing the models (with a database to compare against):
+
+```bash
+cd karaoke_app && DATABASE_URL=postgresql+asyncpg://... uv run alembic revision --autogenerate -m "what changed"
 ```
