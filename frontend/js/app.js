@@ -1,6 +1,7 @@
 import { fetchSong, normalizeSong } from "./api.js";
 import { listSongs } from "./ingest.js";
 import { SORTS, applyLibrary, debounce, describeSong, libraryParams } from "./library.js";
+import { enqueue, loadQueue, move, removeAt, saveQueue, takeNext, turnUrl } from "./queue.js";
 import { mockRaw, synthWavBlobUrl, createFakeSinger } from "./mock.js";
 import { drawRoll, pitchRange } from "./roll.js";
 import { createLyricsView } from "./lyrics-view.js";
@@ -41,7 +42,9 @@ function setup(song) {
   let mic = null;
   let singerMidi = null;
   $("lyrics-note").hidden = song.lyricsTimed;
-  $("title").textContent = song.artist ? `${song.title} - ${song.artist}` : song.title;
+  const singer = params.get("singer");
+  const songTitle = song.artist ? `${song.title} - ${song.artist}` : song.title;
+  $("title").textContent = singer ? `${singer} singing ${songTitle}` : songTitle;
   audio.src = song.audioUrl;
 
   const size = () => {
@@ -137,6 +140,13 @@ function setup(song) {
   audio.addEventListener("play", () => ($("play").textContent = "Pause"));
   audio.addEventListener("pause", () => ($("play").textContent = "Play"));
   audio.addEventListener("ended", showResults);
+  audio.addEventListener("ended", () => {
+    const [turn] = takeNext(loadQueue());
+    if (!turn) return;
+    $("next-up-text").textContent = `${turn.singer} - ${turn.title}`;
+    $("next-up-go").onclick = startNextTurn;
+    $("next-up").hidden = false;
+  });
   $("restart").onclick = restart;
   const shiftLyrics = (delta) => {
     nudge = clampOffset(nudge + delta);
@@ -151,6 +161,42 @@ function setup(song) {
   if (fakeMic) enableMic();
 }
 
+function startNextTurn() {
+  const [turn, rest] = takeNext(loadQueue());
+  if (!turn) return;
+  saveQueue(rest);
+  location.href = turnUrl(turn);
+}
+
+function renderQueue() {
+  const queue = loadQueue();
+  const list = $("queue-list");
+  list.textContent = "";
+  queue.forEach((turn, index) => {
+    const li = document.createElement("li");
+    li.textContent = `${turn.singer} - ${turn.title}`;
+    const controls = [
+      ["\u2191", "Earlier", () => move(queue, index, -1)],
+      ["\u2193", "Later", () => move(queue, index, 1)],
+      ["\u2715", "Remove", () => removeAt(queue, index)],
+    ];
+    for (const [text, label, change] of controls) {
+      const button = document.createElement("button");
+      button.textContent = text;
+      button.setAttribute("aria-label", `${label}: ${turn.singer}`);
+      button.onclick = () => {
+        saveQueue(change());
+        renderQueue();
+      };
+      li.append(button);
+    }
+    list.append(li);
+  });
+  $("queue-start").disabled = queue.length === 0;
+  $("queue-start").onclick = startNextTurn;
+  $("queue-box").hidden = false;
+}
+
 function renderSongList(songs) {
   const ul = $("song-list");
   ul.textContent = "";
@@ -161,7 +207,14 @@ function renderSongList(songs) {
       const a = document.createElement("a");
       a.href = `?id=${encodeURIComponent(song.song_id)}`;
       a.textContent = label;
-      li.append(a);
+      const add = document.createElement("button");
+      add.textContent = "Queue";
+      add.title = "Add a turn for the singer named above";
+      add.onclick = () => {
+        saveQueue(enqueue(loadQueue(), { singer: $("queue-singer").value, songId: song.song_id, title: label }));
+        renderQueue();
+      };
+      li.append(a, add);
     } else {
       li.className = "unplayable";
       li.textContent = label;
@@ -179,6 +232,7 @@ function renderSongList(songs) {
 }
 
 async function showSongList() {
+  renderQueue();
   const sort = $("song-sort");
   if (!sort.options.length) {
     for (const [value, text] of Object.entries(SORTS)) sort.append(new Option(text, value));
