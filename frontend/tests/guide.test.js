@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { followClock, loadGuideVolume, needsResync, saveGuideVolume } from "../js/guide.js";
+import { followClock, needsResync } from "../js/guide.js";
 
 class FakeMedia {
   constructor() {
@@ -18,37 +18,21 @@ class FakeMedia {
   pause() { this.paused = true; }
 }
 
-function memoryStorage() {
-  const data = new Map();
-  return { getItem: (k) => (data.has(k) ? data.get(k) : null), setItem: (k, v) => data.set(k, v) };
-}
-
-test("volume is remembered and kept in range", () => {
-  const storage = memoryStorage();
-  assert.equal(loadGuideVolume(storage), 0);
-  saveGuideVolume(0.35, storage);
-  assert.equal(loadGuideVolume(storage), 0.35);
-  saveGuideVolume(4, storage);
-  assert.equal(loadGuideVolume(storage), 1);
-  assert.equal(loadGuideVolume({ getItem() { throw new Error("blocked"); } }), 0);
-});
-
 test("drift beyond the tolerance needs a resync", () => {
   assert.equal(needsResync(10, 10.05), false);
   assert.equal(needsResync(10, 10.2), true);
 });
 
-test("the guide follows play, pause, seek and rate, and stays silent at volume 0", () => {
+test("the guide follows play, pause, seek and rate, and stays paused while inactive", () => {
   const clock = new FakeMedia();
   const guide = new FakeMedia();
-  const follower = followClock(clock, guide, 0.5);
+  const follower = followClock(clock, guide, true);
 
   clock.paused = false;
   clock.currentTime = 3;
   clock.emit("play");
   assert.equal(guide.paused, false);
   assert.equal(guide.currentTime, 3);
-  assert.equal(guide.volume, 0.5);
 
   clock.currentTime = 42;
   clock.emit("seeked");
@@ -65,9 +49,9 @@ test("the guide follows play, pause, seek and rate, and stays silent at volume 0
   clock.emit("timeupdate");
   assert.equal(guide.currentTime, 42);
 
-  follower.setVolume(0);
+  follower.setActive(false);
   assert.equal(guide.paused, true);
-  follower.setVolume(0.2);
+  follower.setActive(true);
   assert.equal(guide.paused, false);
 
   clock.paused = true;
