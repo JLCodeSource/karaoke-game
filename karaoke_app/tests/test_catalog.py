@@ -63,9 +63,9 @@ async def test_status_and_document_updates(catalog: Catalog) -> None:
 async def test_search_filters_sorts_and_pages(catalog: Catalog) -> None:
     now = datetime.now(UTC)
     rows = [
-        ("Bohemian Rhapsody", "Queen", "completed"),
-        ("Radio Ga Ga", "Queen", "processing"),
-        ("Hello", "Adele", "completed"),
+        ("Paper Lanterns", "The Invented Band", "completed"),
+        ("Glass Harbour", "The Invented Band", "processing"),
+        ("Quiet Orbit", "Night Choir", "completed"),
     ]
     for age, (title, artist, status) in enumerate(rows):
         await catalog.add(uuid.uuid4(), doc(title, artist), status=status, created_at=now - timedelta(minutes=age))  # type: ignore[arg-type]
@@ -74,13 +74,13 @@ async def test_search_filters_sorts_and_pages(catalog: Catalog) -> None:
         songs, _ = await catalog.search(**kw)  # type: ignore[arg-type]
         return [s.doc.title for s in songs]
 
-    assert await titles() == ["Bohemian Rhapsody", "Radio Ga Ga", "Hello"]  # newest first
-    assert await titles(q="queen", sort="title") == ["Bohemian Rhapsody", "Radio Ga Ga"]
-    assert await titles(q="RHAP") == ["Bohemian Rhapsody"]
-    assert await titles(artist="adele") == ["Hello"]
-    assert await titles(status="completed", sort="oldest") == ["Hello", "Bohemian Rhapsody"]
+    assert await titles() == ["Paper Lanterns", "Glass Harbour", "Quiet Orbit"]  # newest first
+    assert await titles(q="invented", sort="title") == ["Glass Harbour", "Paper Lanterns"]
+    assert await titles(q="LANTERN") == ["Paper Lanterns"]
+    assert await titles(artist="night choir") == ["Quiet Orbit"]
+    assert await titles(status="completed", sort="oldest") == ["Quiet Orbit", "Paper Lanterns"]
     page, total = await catalog.search(sort="title", limit=1, offset=1)
-    assert ([s.doc.title for s in page], total) == (["Hello"], 3)
+    assert ([s.doc.title for s in page], total) == (["Paper Lanterns"], 3)
 
 
 @pytest.mark.asyncio
