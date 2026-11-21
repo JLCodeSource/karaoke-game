@@ -7,11 +7,14 @@ names are taken. Hashes made with older Argon2 settings are upgraded on the next
 """
 
 import hashlib
+import json
 import secrets
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+import pyotp
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from sqlalchemy import DateTime, ForeignKey, Index, String, Text, delete, func, select
@@ -26,6 +29,8 @@ MAX_NAME = 24
 MIN_PASSWORD = 10
 MAX_PASSWORD = 1024
 SESSION_DAYS = 30
+TOTP_ISSUER = "Karaoke"
+TOTP_STEP = 30  # seconds per code
 
 _hasher = PasswordHasher()  # Argon2id with the library's current recommended cost
 _DUMMY_HASH = _hasher.hash("not a real password: equalises timing for unknown names")
@@ -165,3 +170,89 @@ class Accounts:
             return
         async with self.sessions() as session, session.begin():
             await session.execute(delete(PlayerSession).where(PlayerSession.token_hash == _token_hash(token)))
+
+    # --- authenticator app (TOTP) -----------------------------------------------------------------------------
+    # The secret is kept as JSON {"secret", "last_step"} in a credential of kind "totp-pending" until the player
+    # proves their app works with one code, then "totp". last_step stops a code being used twice.
+
+    async def _totp(self, session: AsyncSession, player_id: str, kind: str) -> Credential | None:
+        query = select(Credential).where(Credential.player_id == uuid.UUID(player_id), Credential.kind == kind)
+        return (await session.execute(query)).scalar_one_or_none()
+
+    async def totp_state(self, player_id: str) -> str:
+        """ "on", "pending" (set up but not confirmed) or "off"."""
+        async with self.sessions() as session:
+            if await self._totp(session, player_id, "totp"):
+                return "on"
+            return "pending" if await self._totp(session, player_id, "totp-pending") else "off"
+
+    async def start_totp(self, player_id: str, name: str) -> tuple[str, str]:
+        """A new secret for the player's app (replacing any unconfirmed one): (secret, otpauth URI)."""
+        secret = pyotp.random_base32()
+        async with self.sessions() as session, session.begin():
+            old = await self._totp(session, player_id, "totp-pending")
+            if old:
+                await session.delete(old)
+            session.add(
+                Credential(
+                    credential_id=uuid.uuid4(),
+                    player_id=uuid.UUID(player_id),
+                    kind="totp-pending",
+                    secret=json.dumps({"secret": secret, "last_step": None}),
+                )
+            )
+        return secret, pyotp.TOTP(secret).provisioning_uri(name=name, issuer_name=TOTP_ISSUER)
+
+    @staticmethod
+    def _matching_step(data: dict, code: str, now: float) -> int | None:
+        """The time step the code belongs to (this one or a neighbour, for clock drift), unless already used."""
+        code = "".join(str(code).split())
+        if not code.isdigit():
+            return None
+        totp = pyotp.TOTP(data["secret"])
+        current = int(now // TOTP_STEP)
+        for step in (current, current - 1, current + 1):
+            if totp.at(step * TOTP_STEP) == code and (data.get("last_step") is None or step > data["last_step"]):
+                return step
+        return None
+
+    async def confirm_totp(self, player_id: str, code: str, now: float | None = None) -> bool:
+        """Switch the app on once it produced a right code."""
+        async with self.sessions() as session, session.begin():
+            pending = await self._totp(session, player_id, "totp-pending")
+            if pending is None:
+                return False
+            data = json.loads(pending.secret)
+            step = self._matching_step(data, code, time.time() if now is None else now)
+            if step is None:
+                return False
+            old = await self._totp(session, player_id, "totp")
+            if old:
+                await session.delete(old)
+            pending.kind = "totp"
+            pending.secret = json.dumps({**data, "last_step": step})
+        return True
+
+    async def check_totp(self, player_id: str, code: str | None, now: float | None = None) -> bool:
+        """True when the player's app is on and ``code`` is right and not used before."""
+        async with self.sessions() as session, session.begin():
+            credential = await self._totp(session, player_id, "totp")
+            if credential is None or not code:
+                return False
+            data = json.loads(credential.secret)
+            step = self._matching_step(data, code, time.time() if now is None else now)
+            if step is None:
+                return False
+            credential.secret = json.dumps({**data, "last_step": step})
+        return True
+
+    async def remove_totp(self, player_id: str, code: str, now: float | None = None) -> bool:
+        """Switch the app off; it takes a right code, so a borrowed signed-in screen cannot do it."""
+        if not await self.check_totp(player_id, code, now):
+            return False
+        async with self.sessions() as session, session.begin():
+            for kind in ("totp", "totp-pending"):
+                credential = await self._totp(session, player_id, kind)
+                if credential:
+                    await session.delete(credential)
+        return True

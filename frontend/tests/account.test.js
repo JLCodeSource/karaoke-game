@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createAccount, signIn, signOut, whoAmI } from "../js/account.js";
+import { confirmTotp, createAccount, removeTotp, signIn, signOut, startTotp, totpState, whoAmI } from "../js/account.js";
 
 function fake(responses) {
   const calls = [];
@@ -31,4 +31,21 @@ test("create, sign in and out send the right requests with the cookie", async ()
 test("the server's reason is passed on", async () => {
   await assert.rejects(signIn("Ann", "x", fake([[401, { detail: "Wrong name or password" }]])), /Wrong name or password/);
   await assert.rejects(createAccount("Ann", "x", fake([[409, { detail: "That name is taken" }]])), (err) => err.status === 409);
+});
+
+test("a sign-in that needs an app code says so", async () => {
+  const f = fake([[401, { detail: { message: "Enter the code from your authenticator app", code_required: true } }], [200, { name: "Ann" }]]);
+  await assert.rejects(signIn("Ann", "a long password", f), (err) => err.codeRequired && /authenticator/.test(err.message));
+  await signIn("Ann", "a long password", { ...f, code: "123456" });
+  assert.deepEqual(f.calls[1][2], { name: "Ann", password: "a long password", code: "123456" });
+});
+
+test("authenticator app settings", async () => {
+  const f = fake([[200, { state: "off" }], [200, { secret: "S", uri: "otpauth://x", qr_svg: "<svg/>" }], [200, { state: "on" }], [200, { state: "off" }]]);
+  assert.equal(await totpState(f), "off");
+  assert.equal((await startTotp(f)).secret, "S");
+  await confirmTotp("123456", f);
+  await removeTotp("654321", f);
+  assert.deepEqual(f.calls.map(([m, u]) => `${m} ${u}`), ["GET /api/v1/me/totp", "POST /api/v1/me/totp", "POST /api/v1/me/totp/confirm", "POST /api/v1/me/totp/remove"]);
+  assert.deepEqual(f.calls[2][2], { code: "123456" });
 });
