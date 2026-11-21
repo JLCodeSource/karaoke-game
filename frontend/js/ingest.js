@@ -88,8 +88,9 @@ export async function pollStatus(id, { base = "", fetchImpl = fetch, onUpdate = 
   throw new Error("Gave up waiting for the song to finish.");
 }
 
-export async function listSongs({ base = "", fetchImpl = fetch } = {}) {
-  const res = await fetchImpl(`${base}/api/v1/songs`);
+export async function listSongs({ base = "", fetchImpl = fetch, params = null } = {}) {
+  const query = params && String(params) ? `?${params}` : "";
+  const res = await fetchImpl(`${base}/api/v1/songs${query}`);
   if (!res.ok) throw new Error(`Could not list songs (${res.status}).`);
   return res.json();
 }
