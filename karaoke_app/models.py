@@ -27,9 +27,10 @@ class SongData(BaseModel):
 
 class IngestResponse(BaseModel):
     song_id: str
-    status: Literal["queued"]
-    command: Literal["split", "extract_melody"]
+    status: Literal["queued", "processing", "completed", "failed"]
+    command: Literal["split", "extract_melody"] | None  # None when the song already existed
     status_url: str
+    existing: bool = False  # True when source_ref matched a song already in the catalog
 
 
 class SongSummary(BaseModel):
