@@ -92,6 +92,11 @@ across restarts); stems that already exist are kept. `KARAOKE_DISABLE_REQUEUE=1`
 
 Deletes the song: original, lyrics, stems, notes and catalog entry. `204`, or `404` when there is no such song.
 
+## `PUT /api/v1/songs/{id}/lyric-offset` (API key)
+
+`{"seconds": -1.5}` shifts the song's lyrics (positive: later), between -30 and 30. `GET /songs/{id}` returns it as
+`lyric_offset`, and the player adds its own per-browser nudge (the Lyrics − / + buttons). Needs the catalog.
+
 ## `GET /songs/{id}/status`
 
 ```json

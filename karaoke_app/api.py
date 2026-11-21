@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import IntegrityError
 
 import processing
@@ -293,7 +293,7 @@ async def get_song_status(song_id: str, store: Store) -> SongStatus:
 
 
 @router.get("/songs/{song_id}")
-async def get_song(song_id: str, store: Store) -> SongData:
+async def get_song(song_id: str, store: Store, catalog: Cat) -> SongData:
     """Everything the player needs. 409 while the song is still being processed, 404 if it does not exist."""
     song = await store.get_song(_song_id(song_id))
     if song is None:
@@ -309,7 +309,33 @@ async def get_song(song_id: str, store: Store) -> SongData:
         melody_notes=[MelodyNote(**note) for note in notes],
         audio_url=f"/data/accompaniment/{song_id}",
         vocal_audio_url=f"/data/vocals/{song_id}" if await store.has_vocals(song_id) else None,
+        lyric_offset=await _lyric_offset(catalog, song_id),
     )
+
+
+async def _lyric_offset(catalog: Catalog | None, song_id: str) -> float:
+    if catalog is None:
+        return 0.0
+    known = await catalog.get(song_id)
+    return known.doc.lyric_offset if known is not None else 0.0
+
+
+MAX_LYRIC_OFFSET = 30.0
+
+
+class LyricOffset(BaseModel):
+    seconds: float = Field(ge=-MAX_LYRIC_OFFSET, le=MAX_LYRIC_OFFSET)
+
+
+@router.put("/api/v1/songs/{song_id}/lyric-offset", dependencies=[Depends(require_api_key)])
+async def set_lyric_offset(song_id: str, body: LyricOffset, catalog: Cat) -> LyricOffset:
+    """Store how many seconds to shift a song's lyrics by (positive: later). Needs the catalog."""
+    song_id = _song_id(song_id)
+    if catalog is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "the song catalog is not configured")
+    if await catalog.update_doc(song_id, lyric_offset=round(body.seconds, 3)) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
+    return LyricOffset(seconds=round(body.seconds, 3))
 
 
 async def _fetch(song_id: str, read: Callable[[str], Awaitable[bytes]], what: str) -> bytes:
