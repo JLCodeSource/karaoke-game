@@ -38,12 +38,14 @@ async def test_offset_is_set_and_sent_with_the_song(
     assert client.get(f"/songs/{song_id}").json()["lyric_offset"] == -1.235
 
 
+@pytest.mark.usefixtures("catalog")
 @pytest.mark.parametrize("seconds", [31, -31, "soon"])
-def test_out_of_range_offsets_are_422(client: TestClient, catalog: FakeCatalog, song_id: str, seconds: object) -> None:
+def test_out_of_range_offsets_are_422(client: TestClient, song_id: str, seconds: object) -> None:
     assert client.put(f"/api/v1/songs/{song_id}/lyric-offset", json={"seconds": seconds}, headers=HEADERS).status_code == 422
 
 
-def test_unknown_song_is_404(client: TestClient, catalog: FakeCatalog, song_id: str) -> None:
+@pytest.mark.usefixtures("catalog")
+def test_unknown_song_is_404(client: TestClient, song_id: str) -> None:
     assert client.put(f"/api/v1/songs/{song_id}/lyric-offset", json={"seconds": 1}, headers=HEADERS).status_code == 404
 
 
