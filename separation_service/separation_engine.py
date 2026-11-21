@@ -31,6 +31,12 @@ MIN_SECONDS = 1.0  # the RoFormer STFT fails on inputs shorter than its window, 
 DEFAULT_MODEL_DIR = "/tmp/audio-separator-models/"  # noqa: S108
 OUTPUT_FORMAT = "MP3"
 
+# How hard the "high" (RoFormer) model works. audio-separator's own default overlap is 8: every chunk is run 8 times
+# over, which on the RTX A1000 took 755 s per minute of audio (and about two hours for a song on the CPU). Overlap 2
+# with half precision took 163 s, 4.6x faster. Overlap is the number of passes per chunk (more is a little smoother);
+# half precision only applies on a GPU. SEPARATION_OVERLAP and SEPARATION_HALF_PRECISION (auto, true, false) change them.
+DEFAULT_OVERLAP = 2
+
 VOCALS_NAME = "vocals"
 ACCOMPANIMENT_NAME = "accompaniment"
 
@@ -57,6 +63,34 @@ def preload_onnx_cuda_libraries() -> bool:
         logger.warning(f"Could not preload ONNX Runtime CUDA libraries, the CPU may be used: {err}")
         return False
     return True
+
+
+def separator_options(env: dict[str, str] | None = None, *, cuda: bool | None = None) -> dict[str, object]:
+    """Keyword arguments for audio-separator's Separator: overlap and half precision for the RoFormer model."""
+    env = dict(os.environ) if env is None else env
+    try:
+        overlap = max(1, int(env.get("SEPARATION_OVERLAP", DEFAULT_OVERLAP)))
+    except ValueError:
+        overlap = DEFAULT_OVERLAP
+    half = env.get("SEPARATION_HALF_PRECISION", "auto").strip().lower()
+    if half == "auto":
+        if cuda is None:
+            import torch
+
+            cuda = bool(torch.cuda.is_available())
+        use_autocast = cuda
+    else:
+        use_autocast = half in {"1", "true", "yes", "on"}
+    return {
+        "use_autocast": use_autocast,
+        "mdxc_params": {
+            "segment_size": 256,
+            "override_model_segment_size": False,
+            "batch_size": 1,
+            "overlap": overlap,
+            "pitch_shift": 0,
+        },
+    }
 
 
 class SeparationEngine:
@@ -91,6 +125,7 @@ class SeparationEngine:
                 output_dir=output_dir,
                 output_format=OUTPUT_FORMAT,
                 model_file_dir=self.model_dir,
+                **separator_options(),
             )
             self._separator.load_model(model_filename=model_filename)
             self._loaded_filename = model_filename

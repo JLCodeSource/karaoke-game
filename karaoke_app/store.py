@@ -85,18 +85,34 @@ class SongStore:
         return stored
 
     async def delete_song(self, song_id: str) -> None:
-        """Best-effort removal of everything stored for a song (used when ingest fails half way)."""
+        """Best-effort removal of everything stored for a song."""
         s = self.settings
         stored = await self.get_song(song_id)
         targets = [
             (s.source_bucket, self.manifest_key(song_id)),
-            (s.source_bucket, self.status_key(song_id)),
             (s.lyrics_bucket, f"{song_id}.json"),
-            (s.vocals_bucket, self.vocals_key(song_id)),
-            (s.accompaniment_bucket, self.accompaniment_key(song_id)),
+            *self._derived(song_id, keep_stems=False),
         ]
         if stored:
             targets.append((s.source_bucket, stored.audio_key))
+        await self._remove(targets)
+
+    async def delete_derived(self, song_id: str, *, keep_stems: bool = False) -> None:
+        """Remove what processing made (stems unless kept, notes, recorded stage state); the original stays."""
+        await self._remove(self._derived(song_id, keep_stems=keep_stems))
+
+    def _derived(self, song_id: str, *, keep_stems: bool) -> list[tuple[str, str]]:
+        s = self.settings
+        targets = [
+            (s.source_bucket, self.status_key(song_id)),
+            (s.melody_bucket, f"{song_id}.json"),
+            (s.melody_bucket, f"{song_id}.mid"),
+        ]
+        if not keep_stems:
+            targets += [(s.vocals_bucket, self.vocals_key(song_id)), (s.accompaniment_bucket, self.accompaniment_key(song_id))]
+        return targets
+
+    async def _remove(self, targets: list[tuple[str, str]]) -> None:
         for bucket, key in targets:
             try:
                 if await self.storage.object_exists(bucket, key):
@@ -127,11 +143,35 @@ class SongStore:
             return []
         return normalize_lyrics(json.loads(await self.storage.get_object(self.settings.lyrics_bucket, f"{song_id}.json")))
 
-    async def get_melody(self, song_id: str) -> list[dict[str, Any]] | None:
+    @staticmethod
+    def edited_melody_key(song_id: str) -> str:
+        return f"{song_id}.edited.json"
+
+    async def get_melody(self, song_id: str, *, edited: bool = True) -> list[dict[str, Any]] | None:
+        """The song's notes: the corrected copy when there is one (unless ``edited`` is False), else as extracted."""
+        if edited and (corrected := await self.get_edited_melody(song_id)) is not None:
+            return corrected
         key = f"{song_id}.json"
         if not await self.storage.object_exists(self.settings.melody_bucket, key):
             return None
         return json.loads(await self.storage.get_object(self.settings.melody_bucket, key))
+
+    async def get_edited_melody(self, song_id: str) -> list[dict[str, Any]] | None:
+        key = self.edited_melody_key(song_id)
+        if not await self.storage.object_exists(self.settings.melody_bucket, key):
+            return None
+        return json.loads(await self.storage.get_object(self.settings.melody_bucket, key))
+
+    async def put_edited_melody(self, song_id: str, notes: list[dict[str, Any]]) -> None:
+        """Save corrected notes beside the extracted ones (which are kept, so the edit can be undone)."""
+        data = json.dumps(notes).encode()
+        await self.storage.put_bytes(
+            self.settings.melody_bucket, self.edited_melody_key(song_id), data, content_type="application/json"
+        )
+
+    async def delete_edited_melody(self, song_id: str) -> None:
+        if await self.storage.object_exists(self.settings.melody_bucket, self.edited_melody_key(song_id)):
+            await self.storage.delete_object(self.settings.melody_bucket, self.edited_melody_key(song_id))
 
     async def has_vocals(self, song_id: str) -> bool:
         return await self.storage.object_exists(self.settings.vocals_bucket, self.vocals_key(song_id))

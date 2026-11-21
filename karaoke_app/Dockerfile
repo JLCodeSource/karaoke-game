@@ -32,7 +32,7 @@ WORKDIR /app
 COPY karaoke_app /app
 COPY shared /app/shared
 COPY frontend /app/frontend
-RUN uv sync --no-dev && chown -R $USERNAME:$USER_GID /app
+RUN uv sync --no-dev --no-cache && chown -R $USERNAME:$USER_GID /app
 USER $USERNAME
 EXPOSE 5000
 CMD ["uv", "run", "main.py"]
