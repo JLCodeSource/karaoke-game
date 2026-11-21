@@ -33,7 +33,7 @@ If the package already contains both stems, `karaoke_app` skips separation and p
 | Service | Stack | Consumes | Produces | GPU |
 |---|---|---|---|---|
 | `karaoke_app` | FastAPI, kafka-python, minio | `separated-events`, `melody-events` | `audio-commands`, `lyrics-events` | no |
-| `separation_service` | audio-separator (ONNX / PyTorch), Flask health endpoint | `audio-commands` (`split`) | `separated-events`, `audio-commands` (`extract_melody`) | yes (`FORCE_CPU_MODE=true` to disable) |
+| `separation_service` | audio-separator (ONNX / PyTorch), FastAPI health endpoints | `audio-commands` (`split`) | `separated-events`, `audio-commands` (`extract_melody`) | yes (`FORCE_CPU_MODE=true` to disable) |
 | `notes_service` | SwiftF0 (ONNX), numpy, mido | `audio-commands` (`extract_melody`) | `melody-events` | no |
 
 Both audio services keep the names of the engines they started with; see their READMEs.

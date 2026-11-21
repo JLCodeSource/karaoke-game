@@ -62,21 +62,8 @@ USER $USERNAME
 # Expose the port
 EXPOSE 5000
 
-# Set environment variables for production
-ENV ENVIRONMENT=production
-ENV HOST=0.0.0.0
-ENV PORT=5000
-ENV FLASK_DEBUG=false
-
 # CPU-only unless the container is started with FORCE_CPU_MODE=false (docker-compose.yml does, for ACCEL=gpu).
 ENV FORCE_CPU_MODE=true
 
-# Start with Gunicorn
-CMD ["/app/.venv/bin/gunicorn", \
-     "--bind", "0.0.0.0:5000", \
-     "--workers", "1", \
-     "--threads", "2", \
-     "--timeout", "300", \
-     "--access-logfile", "-", \
-     "--error-logfile", "-", \
-     "main:app"]
+# The FastAPI app (health endpoints) with the command loop running alongside; see main.py
+CMD ["/app/.venv/bin/uvicorn", "main:app", "--host", "0.0.0.0", "--port", "5000"]
