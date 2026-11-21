@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { artUrl, describeFile, formatDuration, listMusic, lyricsLabel } from "../js/music.js";
+import { artUrl, describeFile, enrichFile, formatDuration, foundLyricsLabel, listMusic, lyricsLabel, needsLookup } from "../js/music.js";
 
 test("durations", () => {
   assert.equal(formatDuration(187.4), "3:07");
@@ -32,4 +32,28 @@ test("listing asks the API with the search words", async () => {
   await listMusic("", { fetchImpl });
   assert.deepEqual(urls, ["/api/v1/music?q=night+choir", "/api/v1/music"]);
   await assert.rejects(listMusic("", { fetchImpl: async () => ({ ok: false, status: 500 }) }), /500/);
+});
+
+test("what is worth looking up", () => {
+  assert.equal(needsLookup({ lyrics: "synced", art_from: "embedded" }), false);
+  assert.equal(needsLookup({ lyrics: "plain", art_from: "folder" }), true);
+  assert.equal(needsLookup({ lyrics: "synced", art_from: null }), true);
+});
+
+test("what a lookup found, in words", () => {
+  assert.equal(foundLyricsLabel({ lyrics: null }), null);
+  assert.equal(foundLyricsLabel({ lyrics: { kind: "synced", fit: "synced", source: "LRCLIB", lines: 31 } }), "Timed lyrics found (LRCLIB, 31 lines)");
+  assert.equal(
+    foundLyricsLabel({ lyrics: { kind: "synced", fit: "approx", source: "LRCLIB", lines: 2 } }),
+    "Timed lyrics found (LRCLIB, 2 lines) - timing may be a little off",
+  );
+});
+
+test("enrich posts the path and passes the server's refusal on", async () => {
+  const calls = [];
+  const ok = async (url, init) => (calls.push([url, init.method, JSON.parse(init.body)]), { ok: true, json: async () => ({ path: "a.wav" }) });
+  assert.deepEqual(await enrichFile("a.wav", { fetchImpl: ok }), { path: "a.wav" });
+  assert.deepEqual(calls, [["/api/v1/music/enrich", "POST", { path: "a.wav" }]]);
+  const off = async () => ({ ok: false, status: 503, json: async () => ({ detail: "Online lookups are switched off (ENRICH_ONLINE=0)" }) });
+  await assert.rejects(enrichFile("a.wav", { fetchImpl: off }), /switched off/);
 });
