@@ -7,6 +7,7 @@ const queue = createQueueClient();
 import { mockRaw, synthWavBlobUrl, createFakeSinger } from "./mock.js";
 import { DEFAULTS as ROLL, drawRoll, pitchRange } from "./roll.js";
 import { createTrail, trailPath } from "./trail.js";
+import { createRecorder, ghostRuns, loadGhost, saveIfBest } from "./ghost.js";
 import { breakdown, createLineJudge } from "./line-score.js";
 import { SPEEDS, createPractice, describeLoop, loopFor, playFrom } from "./practice.js";
 import { createLyricsView } from "./lyrics-view.js";
@@ -50,6 +51,14 @@ function setup(song) {
   let range = pitchRange(song.notes);
   const view = createLyricsView($("lyrics"), song.lines, { timed: song.lyricsTimed });
   const scorer = createScorer(song.notes, { latency: loadLatency() });
+  const recorder = createRecorder(); // this attempt's whole line, kept if it beats your best
+  let ghost = loadGhost(song.id);
+  const showGhostToggle = () => {
+    $("ghost-box").hidden = !ghost;
+    if (ghost) $("ghost-best").textContent = String(ghost.score);
+  };
+  showGhostToggle();
+  $("ghost").onchange = () => render(audio.currentTime);
   const judge = createLineJudge(song.lines, song.notes, scorer);
   let flashTimer = null;
   const flash = ({ rating }) => {
@@ -168,6 +177,10 @@ function setup(song) {
       overlay = {
         grades: scorer.grades(t),
         trail: trailPath(trail.runs(t - behind, t), t, { ...dims, ...range }),
+        ghost:
+          ghost && $("ghost").checked
+            ? trailPath(ghostRuns(ghost.points, t - behind, t + (dims.width - dims.width * ROLL.playheadFrac) / ROLL.pxPerSec), t, { ...dims, ...range })
+            : undefined,
         // the dot shows the pitch in the same octave as the line, once there is a line
         singer: { midi: newest && newest.midi !== null && singerMidi !== null ? newest.midi : singerMidi },
       };
@@ -203,6 +216,8 @@ function setup(song) {
     if (audio.paused) return;
     const at = songTime() - micLatency;
     trail.add(at - scorer.options.latency, midi, scorer.addSample(at, midi));
+    const sample = trail.last();
+    recorder.add(sample.t, sample.midi);
   };
   // Key suggestion: your range (held lowest and highest notes, remembered), then the key that fits it.
   const holdNote = async (prompt) => {
@@ -316,6 +331,12 @@ function setup(song) {
       : recorded.personalBest ? "Your best yet!" : "";
     $("final-score").textContent = String(r.score);
     $("result-detail").textContent = `${r.counts.perfect} perfect, ${r.counts.good} good, ${r.counts.ok} ok, ${r.counts.miss} missed - longest streak ${r.bestStreak}`;
+    const kept = saveIfBest(song.id, recorder.points(), r.score);
+    if (kept.saved) {
+      ghost = loadGhost(song.id);
+      showGhostToggle();
+      $("result-detail").textContent += " - your best yet: its line is your ghost next time";
+    }
     renderBreakdown(breakdown(song.lines, song.notes, scorer));
     $("results").hidden = false;
   };
@@ -359,7 +380,7 @@ function setup(song) {
   };
   practiseLine = (index) => loopLines(index, { play: true });
 
-  const restart = () => { scorer.reset(); trail.reset(); judge.reset(); $("results").hidden = true; transport.seek(0); };
+  const restart = () => { scorer.reset(); trail.reset(); judge.reset(); recorder.reset(); $("results").hidden = true; transport.seek(0); };
 
   $("play").onclick = async () => {
     if (!audio.paused) return audio.pause();
