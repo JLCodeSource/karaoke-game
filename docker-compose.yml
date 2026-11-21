@@ -69,6 +69,21 @@ services:
       # Set KARAOKE_DATA_DIR (or MINIO_DATA_DIR) in .env; see docs/storage.md.
       - ${MINIO_DATA_DIR:-${KARAOKE_DATA_DIR:-./data}/minio}:/data
 
+  postgres:
+    # The song catalog. Data lives in a host folder like MinIO's (docs/storage.md).
+    image: postgres:18-alpine
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-karaoke}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      - POSTGRES_DB=${POSTGRES_DB:-karaoke}
+    volumes:
+      - ${POSTGRES_DATA_DIR:-${KARAOKE_DATA_DIR:-./data}/postgres}:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   separation-service:
     build:
       context: .
@@ -116,9 +131,14 @@ services:
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
       - KARAOKE_API_KEY=${KARAOKE_API_KEY}
+      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-karaoke}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-karaoke}
     depends_on:
-      - redpanda
-      - minio
+      redpanda:
+        condition: service_started
+      minio:
+        condition: service_started
+      postgres:
+        condition: service_healthy
     ports:
       - "8000:5000"  # the API and the player: http://localhost:8000
 
