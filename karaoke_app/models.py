@@ -23,13 +23,18 @@ class SongData(BaseModel):
     melody_notes: list[MelodyNote]
     audio_url: str  # the accompaniment, playable by a browser
     vocal_audio_url: str | None = None  # the isolated vocals, if available
+    lyric_offset: float = 0.0  # seconds to add to every lyric time (lyrics timed to a slightly different recording)
 
 
 class IngestResponse(BaseModel):
     song_id: str
-    status: Literal["queued"]
-    command: Literal["split", "extract_melody"]
+    status: Literal["queued", "processing", "completed", "failed"]
+    command: Literal["split", "extract_melody"] | None  # None when the song already existed
     status_url: str
+    existing: bool = False  # True when source_ref matched a song already in the catalog
+
+
+SongStatusName = Literal["queued", "processing", "completed", "failed"]
 
 
 class SongSummary(BaseModel):
@@ -37,7 +42,9 @@ class SongSummary(BaseModel):
     title: str
     artist: str | None = None
     created_at: float
-    status: Literal["queued", "processing", "completed", "failed"]
+    status: SongStatusName
+    source_ref: str | None = None  # only known with the catalog
+    has_lyrics: bool | None = None  # only known with the catalog
 
 
 class SongStatus(BaseModel):

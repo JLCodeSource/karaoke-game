@@ -67,3 +67,18 @@ async def test_tracker_handles_messages_as_the_services_send_them(
     await tracker.handle({"topic": SEPARATED_EVENTS_TOPIC, "value": None})  # malformed: ignored, no exception
     recorded = json.loads(storage.objects[(SOURCE_BUCKET, f"{song_id}.status.json")])
     assert recorded["stages"] == {"separation": "complete"}
+
+
+@pytest.mark.asyncio
+async def test_events_keep_the_catalog_status_current(store: SongStore, song_id: str) -> None:
+    from fakes import FakeCatalog
+
+    from catalog import SongDoc
+
+    catalog = FakeCatalog()
+    await add(store, song_id)
+    await catalog.add(song_id, SongDoc(title="t"))
+    await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "status": "processing"}, catalog)  # type: ignore[arg-type]
+    assert catalog.songs[song_id].status == "processing"
+    await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "status": "error", "error": "x"}, catalog)  # type: ignore[arg-type]
+    assert catalog.songs[song_id].status == "failed"
