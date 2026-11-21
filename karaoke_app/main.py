@@ -14,12 +14,15 @@ from catalog import Catalog
 from db import make_engine, make_sessions, upgrade
 from deps import get_publisher, shutdown_publisher
 from difficulty import rate_unrated
+from music_routes import router as music_router
 from processing import requeue_stuck
+from queue_routes import router as queue_router
 from settings import get_settings
 from shared.utils.endpoints import DefaultEndpoints
 from shared.utils.logger import logger
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import RedpandaClient
+from singing_queue import SingingQueue
 from store import SongStore
 from tracker import StatusTracker
 
@@ -58,11 +61,13 @@ async def catch_up(catalog: Catalog) -> None:
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = None
     app.state.catalog = None
+    app.state.queue = None
     url = get_settings().database_url
     if url:
         await asyncio.to_thread(upgrade, url)  # Alembic runs its own event loop, so off this one
         engine = make_engine(url)
         app.state.catalog = Catalog(make_sessions(engine))
+        app.state.queue = SingingQueue(make_sessions(engine))
         logger.info("Song catalog ready")
         await catch_up(app.state.catalog)
     else:
@@ -98,6 +103,8 @@ app.add_middleware(
 
 DefaultEndpoints(service_name="karaoke-app").register_endpoints(app)
 app.include_router(api_router)
+app.include_router(music_router)
+app.include_router(queue_router)
 
 _frontend = _frontend_dir()
 if _frontend is not None:

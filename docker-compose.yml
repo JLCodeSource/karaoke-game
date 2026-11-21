@@ -106,7 +106,13 @@ services:
     build:
       context: .
       dockerfile: ./separation_service/Dockerfile
+      args:
+        # gpu: CUDA build for the GPU reserved below (about 3 GB larger); cpu for machines without one
+        ACCEL: ${SEPARATION_ACCEL:-gpu}
     environment:
+      - FORCE_CPU_MODE=${SEPARATION_FORCE_CPU:-false}
+      - SEPARATION_OVERLAP=${SEPARATION_OVERLAP:-2}
+      - SEPARATION_HALF_PRECISION=${SEPARATION_HALF_PRECISION:-auto}
       - REDPANDA_BROKERS=${REDPANDA_BROKERS}
       - MINIO_ENDPOINT=${MINIO_ENDPOINT}
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
@@ -150,6 +156,12 @@ services:
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
       - KARAOKE_API_KEY=${KARAOKE_API_KEY}
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-karaoke}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-karaoke}
+      - MUSIC_ROOT=/music
+      - ENRICH_ONLINE=${ENRICH_ONLINE:-1}  # 0: never look up lyrics or covers online
+      - ENRICH_USER_AGENT=${ENRICH_USER_AGENT:-}
+    volumes:
+      # Your music folder, read-only: the "Your music" page lists it. Set MUSIC_DIR in .env; see docs/storage.md.
+      - ${MUSIC_DIR:-${KARAOKE_DATA_DIR:-./data}/music}:/music:ro
     depends_on:
       redpanda:
         condition: service_started
