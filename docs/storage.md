@@ -9,6 +9,7 @@ Everything the game keeps lives in host folders, not Docker named volumes, so `d
 | `MINIO_DATA_DIR` | `$KARAOKE_DATA_DIR/minio` | audio, stems, lyrics, melody (MinIO) |
 | `POSTGRES_DATA_DIR` | `$KARAOKE_DATA_DIR/postgres` | the song catalog (Postgres) |
 | `BACKUP_DATA_DIR` | `$KARAOKE_DATA_DIR/backups` | nightly dumps of the catalog |
+| `MUSIC_DIR` | `$KARAOKE_DATA_DIR/music` | your own music, mounted **read-only** for the "Your music" page |
 
 Empty values in `.env` mean "use the default". Redpanda's topics are deliberately kept in RAM: they only carry
 events, and the stored data is the source of truth.
