@@ -57,6 +57,7 @@
     #final-score { font-size: 3rem; font-weight: 700; color: #34d399; }
     button, input, select { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #4a5568; background: #2d3748; color: inherit; }
     button:disabled { opacity: .5; }
+    .account { float: right; font-size: .9rem; }
     .stars { color: #fbbf24; font-size: .85rem; letter-spacing: 1px; }
     .hint { font-size: .8rem; color: #fbbf24; }
     [hidden] { display: none !important; }
@@ -65,7 +66,7 @@
 </head>
 <body>
 <main>
-  <h1>Karaoke Player <small id="title"></small> <a id="check-notes" class="small" hidden>Check the notes</a></h1>
+  <h1>Karaoke Player <small id="title"></small> <a id="check-notes" class="small" hidden>Check the notes</a> <small id="account" class="account"><a id="account-link" href="account.html">Sign in</a></small></h1>
   <form id="song-form" class="controls">
     <input id="song-id" placeholder="Song id" aria-label="Song id">
     <button type="submit">Load</button>

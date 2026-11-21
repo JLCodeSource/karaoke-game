@@ -1,10 +1,12 @@
 import { fetchSong, normalizeSong } from "./api.js";
+import { whoAmI } from "./account.js";
 import { describeDifficulty, stars } from "./difficulty.js";
 import { listSongs } from "./ingest.js";
 import { SORTS, applyLibrary, debounce, describeSong, libraryParams } from "./library.js";
 import { QueueUnavailable, createQueueClient, describeTurn, nextWaiting, parseSingers, turnUrl } from "./queue.js";
 
 const queue = createQueueClient();
+
 import { mockRaw, synthWavBlobUrl, createFakeSinger } from "./mock.js";
 import { DEFAULTS as ROLL, drawRoll, pitchRange } from "./roll.js";
 import { createTrail, trailPath } from "./trail.js";
@@ -545,7 +547,20 @@ async function showSongList() {
   await refresh();
 }
 
+/** Who is signed in, in the corner. Accounts are optional: without a backend (mock mode) nothing is asked. */
+async function showAccount() {
+  if (useMock) {
+    $("account").hidden = true;
+    return;
+  }
+  const me = await whoAmI();
+  if (!me) return;
+  $("account-link").textContent = me.name;
+  $("account-link").title = "Signed in: sign out or switch";
+}
+
 async function init() {
+  showAccount();
   $("status").textContent = useMock ? "Mock data mode (no backend)" : "";
   $("song-form").hidden = useMock;
   const go = async () => {
