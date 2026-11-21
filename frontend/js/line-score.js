@@ -20,7 +20,7 @@ export function linesOfNotes(notes, lines) {
   return out;
 }
 
-function percentOf(noteIdxs, notes, scorer) {
+export function percentOf(noteIdxs, notes, scorer) {
   let total = 0;
   let hit = 0;
   for (const i of noteIdxs) {
