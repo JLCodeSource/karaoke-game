@@ -58,7 +58,9 @@ test("music and guide each go through their own gain to the speakers", () => {
   const mixer = createMixer(ctx, { music, guide }, { music: 0.9, guide: 0.25, monitor: 0 });
   assert.equal(gainFor(ctx, music).gain.value, 0.9);
   assert.equal(gainFor(ctx, guide).gain.value, 0.25);
-  assert.equal(gainFor(ctx, music).outputs[0], ctx.destination);
+  const bus = gainFor(ctx, music).outputs[0];
+  assert.equal(gainFor(ctx, guide).outputs[0], bus, "one bus for the song");
+  assert.equal(bus.outputs[0], ctx.destination);
   mixer.setLevel("guide", 0.6);
   assert.equal(gainFor(ctx, guide).gain.value, 0.6);
   mixer.setLevel("music", 7);
@@ -108,4 +110,20 @@ test("without Web Audio the element volumes are used instead, and there is no mo
   assert.equal(mixer.canMonitor, false);
   mixer.attachMic({});
   mixer.setLevel("monitor", 1);
+});
+
+test("a pitch shifter goes between the song bus and the speakers, and comes out again", () => {
+  const ctx = new FakeContext();
+  const music = {};
+  const mixer = createMixer(ctx, { music });
+  const bus = gainFor(ctx, music).outputs[0];
+  const shifter = new FakeNode("shifter");
+  mixer.setShifter(shifter);
+  assert.deepEqual(bus.outputs, [shifter]);
+  assert.deepEqual(shifter.outputs, [ctx.destination]);
+  mixer.setShifter(null);
+  assert.deepEqual(bus.outputs, [ctx.destination]);
+  assert.deepEqual(shifter.outputs, [], "the shifter is disconnected");
+  assert.equal(mixer.context, ctx);
+  assert.equal(createElementMixer({ music: { volume: 1 } }).canShift, false);
 });
