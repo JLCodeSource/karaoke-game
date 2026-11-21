@@ -122,7 +122,10 @@ export function createScorer(notes, options = {}) {
           counts[gradeFor(coverage(i), opt.grades)] += 1;
         }
       });
-      settle(notes.length);
+      // only notes that have finished: settling later ones early would count them as misses and break the streak
+      let finished = 0;
+      while (finished < notes.length && time >= notes[finished].start + notes[finished].duration) finished += 1;
+      settle(finished);
       return {
         score: elapsed > 0 ? Math.round((100 * hit) / elapsed) : 0,
         notesDone,
