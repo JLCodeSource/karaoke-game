@@ -10,6 +10,7 @@ import { createScorer, midiName } from "./score.js";
 import { startMic, playClicks } from "./mic.js";
 import { detectOnsets, estimateLatency, loadLatency, saveLatency } from "./calibration.js";
 import { followClock, loadGuideVolume, saveGuideVolume } from "./guide.js";
+import { SHOW, loadSingerName, recordScore, saveSingerName } from "./scores.js";
 import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
 const $ = (id) => document.getElementById(id);
@@ -140,9 +141,26 @@ function setup(song) {
     $("calibrate").disabled = false;
   };
 
+  $("singer").value = loadSingerName();
+  $("singer").onchange = () => saveSingerName($("singer").value);
+  const showBoard = (board, mine = null) => {
+    const list = $("leaderboard");
+    list.textContent = "";
+    for (const entry of board.slice(0, SHOW)) {
+      const li = document.createElement("li");
+      li.textContent = `${entry.name}  ${entry.score}`;
+      if (entry === mine) li.className = "mine";
+      list.append(li);
+    }
+  };
   const showResults = () => {
     if (!mic) return;
     const r = scorer.summary();
+    const recorded = recordScore(song.id, { name: $("singer").value, score: r.score });
+    showBoard(recorded.board, recorded.rank ? recorded.board[recorded.rank - 1] : null);
+    $("result-badge").textContent = recorded.best && recorded.board.length > 1
+      ? "New best for this song!"
+      : recorded.personalBest ? "Your best yet!" : "";
     $("final-score").textContent = String(r.score);
     $("result-detail").textContent = `${r.counts.perfect} perfect, ${r.counts.good} good, ${r.counts.ok} ok, ${r.counts.miss} missed - longest streak ${r.bestStreak}`;
     $("results").hidden = false;

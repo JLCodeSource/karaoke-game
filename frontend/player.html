@@ -24,6 +24,10 @@
     #queue-list button, #song-list button { padding: 1px 8px; margin-left: 6px; font-size: .8rem; }
     #next-up { margin: 10px 0; padding: 8px 12px; border-radius: 8px; background: #2d3748; }
     .hint { font-size: .8rem; color: #a0aec0; }
+    #leaderboard { text-align: left; display: inline-block; margin: 8px auto; }
+    #leaderboard li.mine { color: #fbbf24; font-weight: bold; }
+    #result-badge { color: #68d391; min-height: 1.2em; }
+    #singer { width: 9rem; }
     #pitch-debug { font: .8rem ui-monospace, monospace; color: #94a3b8; }
     .controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
     #score-box { display: flex; gap: 24px; align-items: baseline; margin: 8px 0; color: #a0aec0; }
@@ -81,6 +85,7 @@
       </span>
     </div>
     <div id="score-box" hidden>
+      <label>Singer <input id="singer" maxlength="24" placeholder="Your name" aria-label="Singer name"></label>
       <span>Score <span id="score">0</span></span>
       <span>Singing <span id="pitch">-</span></span>
       <span>Latency <span id="latency">0 ms</span></span>
@@ -96,6 +101,8 @@
       <div>Final score</div>
       <div id="final-score">0</div>
       <div id="result-detail"></div>
+      <div id="result-badge"></div>
+      <ol id="leaderboard" aria-label="Best scores for this song"></ol>
       <p><button id="again">Sing again</button></p>
     </div>
     <audio id="audio" preload="auto"></audio>
