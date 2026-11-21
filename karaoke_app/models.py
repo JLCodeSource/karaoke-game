@@ -1,8 +1,8 @@
 """Response models of the karaoke_app API. The song package itself is defined in shared/schemas/song_package.py."""
 
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from shared.schemas.song_package import LyricItem
 
@@ -15,6 +15,14 @@ class MelodyNote(BaseModel):
     duration: float
 
 
+class EditedNote(MelodyNote):
+    """A note in a correction: checked, unlike extracted notes, which are served as they are."""
+
+    pitch: int = Field(ge=0, le=127)
+    start: float = Field(ge=0)
+    duration: float = Field(gt=0, le=30)
+
+
 class SongData(BaseModel):
     song_id: str
     title: str
@@ -24,6 +32,16 @@ class SongData(BaseModel):
     audio_url: str  # the accompaniment, playable by a browser
     vocal_audio_url: str | None = None  # the isolated vocals, if available
     lyric_offset: float = 0.0  # seconds to add to every lyric time (lyrics timed to a slightly different recording)
+    melody_edited: bool = False  # the notes are a corrected copy (see PUT /api/v1/songs/{id}/melody)
+
+
+class MelodyEdit(BaseModel):
+    notes: list[EditedNote] = Field(max_length=20000)
+
+
+class MelodyVersions(BaseModel):
+    original: list[MelodyNote]
+    edited: list[MelodyNote] | None
 
 
 class IngestResponse(BaseModel):
@@ -45,6 +63,7 @@ class SongSummary(BaseModel):
     status: SongStatusName
     source_ref: str | None = None  # only known with the catalog
     has_lyrics: bool | None = None  # only known with the catalog
+    difficulty: dict[str, Any] | None = None  # stars and the facts behind them; only known with the catalog
 
 
 class SongStatus(BaseModel):

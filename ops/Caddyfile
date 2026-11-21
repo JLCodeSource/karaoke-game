@@ -1,0 +1,19 @@
+# HTTPS in front of the game, so phones may use their microphone and camera (browsers only allow them on secure
+# pages). Started only with `docker compose --profile https up`; see docs/https.md.
+#
+#   KARAOKE_HOST  the name or LAN address phones use: 192.168.1.50, karaoke.example.org (default: localhost)
+#   CADDY_TLS     "internal" (default): Caddy's own certificate authority, installed once on each phone
+#                 an email address: a real Let's Encrypt certificate (the host must be a public name that
+#                 reaches this machine on port 80/443; see docs/https.md for LAN-only names)
+{
+	admin off
+}
+
+{$KARAOKE_HOST:localhost} {
+	tls {$CADDY_TLS:internal}
+	encode gzip
+	reverse_proxy {$KARAOKE_UPSTREAM:karaoke-app:5000} {
+		# the queue's live updates are a long-lived stream: pass it through as it comes
+		flush_interval -1
+	}
+}

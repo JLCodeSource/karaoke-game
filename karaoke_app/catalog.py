@@ -44,6 +44,7 @@ class SongDoc(BaseModel):
     files: dict[str, StoredFile] = Field(default_factory=dict)  # role ("source", "vocals", ...) -> object
     processing: dict[str, str] = Field(default_factory=dict)  # stage ("separation", "melody") -> version
     lyric_offset: float = 0.0  # seconds added to every lyric time when playing
+    difficulty: dict[str, Any] | None = None  # difficulty.Difficulty, set once the melody is known
 
 
 class PydanticJSONB(TypeDecorator[SongDoc]):

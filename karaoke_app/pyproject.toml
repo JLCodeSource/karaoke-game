@@ -12,6 +12,7 @@ dependencies = [
     "httpx>=0.28.1",
     "kafka-python>=3.0.13",
     "minio>=7.2.16",
+    "mutagen>=1.48.1",
     "pydantic>=2.11",
     "python-dotenv>=1.1.1",
     "python-multipart>=0.0.20",

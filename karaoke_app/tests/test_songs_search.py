@@ -27,7 +27,7 @@ def client_with_songs(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Tes
         for age, (title, artist, status, ref) in enumerate(SONGS):
             await catalog.add(
                 uuid.uuid4(),
-                SongDoc(title=title, artist=artist, has_lyrics=age == 0),
+                SongDoc(title=title, artist=artist, has_lyrics=age == 0, difficulty={"stars": 3} if age == 0 else None),
                 status=status,  # type: ignore[arg-type]
                 source_ref=ref,
                 created_at=now - timedelta(minutes=age),
@@ -60,6 +60,8 @@ def test_lists_newest_first_with_the_total(client_with_songs: TestClient) -> Non
     assert response.headers["X-Total-Count"] == "3"
     first = response.json()[0]
     assert (first["source_ref"], first["has_lyrics"], first["status"]) == ("ref:lanterns", True, "completed")
+    assert first["difficulty"] == {"stars": 3}
+    assert response.json()[1]["difficulty"] is None
 
 
 def test_filters_sort_and_page(client_with_songs: TestClient) -> None:
