@@ -1,4 +1,5 @@
 import { fetchSong, normalizeSong } from "./api.js";
+import { describeDifficulty, stars } from "./difficulty.js";
 import { listSongs } from "./ingest.js";
 import { mockRaw, synthWavBlobUrl, createFakeSinger } from "./mock.js";
 import { drawRoll, pitchRange } from "./roll.js";
@@ -155,6 +156,14 @@ async function showSongList() {
       a.href = `?id=${encodeURIComponent(s.song_id)}`;
       a.textContent = s.artist ? `${s.title} - ${s.artist}` : s.title;
       li.append(a);
+      if (stars(s.difficulty)) {
+        const rating = document.createElement("span");
+        rating.className = "stars";
+        rating.textContent = stars(s.difficulty);
+        rating.title = describeDifficulty(s.difficulty);
+        rating.setAttribute("aria-label", rating.title);
+        li.append(" ", rating);
+      }
       ul.append(li);
     }
     $("song-list-box").hidden = songs.length === 0;
