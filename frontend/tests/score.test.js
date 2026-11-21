@@ -146,3 +146,16 @@ test("addSample reports the note's pitch as the target, sung or not", () => {
   assert.equal(s.addSample(0.6, null).target, 64);
   assert.equal(s.addSample(5, 64), null);
 });
+
+test("asking for the summary during the song does not break the streak", () => {
+  const notes = [0, 1, 2, 3, 4, 5, 6].map((i) => ({ pitch: 60, start: i * 0.5, duration: 0.4 }));
+  const s = createScorer(notes);
+  for (let t = 0; t < 3.5; t += 0.025) {
+    const i = notes.findIndex((n) => n.start <= t && t < n.start + n.duration);
+    s.addSample(t, i >= 0 && i !== 4 ? 60.2 : null); // the fifth note is not sung
+    s.summary(t); // the player asks every frame
+  }
+  const r = s.summary();
+  assert.equal(r.counts.miss, 1);
+  assert.equal(r.bestStreak, 4);
+});

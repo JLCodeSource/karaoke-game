@@ -13,7 +13,9 @@ RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
 RUN pip3 install uv
 COPY separation_service /app
 COPY shared /app/shared
-RUN uv sync
+# ACCEL=cpu (default) or gpu: which separation runtime to install (dependency groups in pyproject.toml)
+ARG ACCEL=cpu
+RUN if [ "$ACCEL" = "gpu" ]; then uv sync --no-group cpu --group gpu; else uv sync; fi
 # The tests need MinIO and Redpanda: CI starts them and builds with host networking.
 # Build with --build-arg RUN_TESTS=0 where those services are not available.
 ARG RUN_TESTS=1
@@ -43,46 +45,25 @@ RUN groupadd --gid $USER_GID $USERNAME \
 WORKDIR /app
 COPY separation_service /app
 COPY shared /app/shared
+ARG ACCEL=cpu
 # Install as root so the compiler can be installed and removed again in the same layer
 RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
     && apt-get -y install --no-install-recommends build-essential \
-    && uv sync --no-dev \
+    && if [ "$ACCEL" = "gpu" ]; then uv sync --no-dev --no-cache --no-group cpu --group gpu; else uv sync --no-dev --no-cache; fi \
     && apt-get -y purge build-essential && apt-get -y autoremove && rm -rf /var/lib/apt/lists/* \
     && chown -R $USERNAME:$USER_GID /app
 
-# CPU PyTorch is installed by default (see pyproject.toml). For a GPU image, pass the PyTorch index for the
-# CUDA build you want, e.g. --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu132 (untested here:
-# no GPU was available). No nvidia/cuda base image is needed: the PyTorch wheels bring their CUDA libraries.
-# The "fast" ONNX tier needs more for the GPU: the image ships onnxruntime (CPU only, via audio-separator[cpu]), so
-# also swap it for onnxruntime-gpu (uv pip uninstall onnxruntime; uv pip install onnxruntime-gpu) and install the
-# CUDA 13 libraries it loads: nvidia-cudnn-cu13, nvidia-cublas, nvidia-cuda-runtime, nvidia-cufft and nvidia-curand.
-# torch brings all of these except nvidia-curand, so install that explicitly; separation_engine.py then calls
-# onnxruntime.preload_dlls() so ONNX Runtime finds them. Verified on an RTX A1000 (4 GB): the fast model ran
-# 3.96x real time on CUDA vs 1.15x on CPU (30 s clip), peaking at about 2.4 GB of GPU memory.
-ARG TORCH_INDEX=
-RUN if [ -n "$TORCH_INDEX" ]; then \
-        uv pip install --python /app/.venv/bin/python --reinstall torch torchvision --index-url "$TORCH_INDEX"; \
-    fi
+# ACCEL=gpu installs CUDA 13 PyTorch and onnxruntime-gpu with its CUDA/cuDNN wheels; no nvidia/cuda base image is
+# needed. separation_engine.py calls onnxruntime.preload_dlls() so ONNX Runtime finds those libraries. Measured
+# earlier on the RTX A1000 (4 GB): the fast model ran 3.96x real time on CUDA vs 1.15x on CPU, peaking at about
+# 2.4 GB of GPU memory.
 USER $USERNAME
 
 # Expose the port
 EXPOSE 5000
 
-# Set environment variables for production
-ENV ENVIRONMENT=production
-ENV HOST=0.0.0.0
-ENV PORT=5000
-ENV FLASK_DEBUG=false
-
-# Force CPU-only mode. Set to 'false' to let PyTorch use a GPU (requires a CUDA build, see TORCH_INDEX)
+# CPU-only unless the container is started with FORCE_CPU_MODE=false (docker-compose.yml does, for ACCEL=gpu).
 ENV FORCE_CPU_MODE=true
 
-# Start with Gunicorn
-CMD ["/app/.venv/bin/gunicorn", \
-     "--bind", "0.0.0.0:5000", \
-     "--workers", "1", \
-     "--threads", "2", \
-     "--timeout", "300", \
-     "--access-logfile", "-", \
-     "--error-logfile", "-", \
-     "main:app"]
+# The FastAPI app (health endpoints) with the command loop running alongside; see main.py
+CMD ["/app/.venv/bin/uvicorn", "main:app", "--host", "0.0.0.0", "--port", "5000"]
