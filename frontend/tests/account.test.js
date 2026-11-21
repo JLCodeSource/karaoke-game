@@ -49,3 +49,38 @@ test("authenticator app settings", async () => {
   assert.deepEqual(f.calls.map(([m, u]) => `${m} ${u}`), ["GET /api/v1/me/totp", "POST /api/v1/me/totp", "POST /api/v1/me/totp/confirm", "POST /api/v1/me/totp/remove"]);
   assert.deepEqual(f.calls[2][2], { code: "123456" });
 });
+
+test("base64url round trip, as WebAuthn uses it", async () => {
+  const { fromBase64url, toBase64url } = await import("../js/account.js");
+  const bytes = new Uint8Array([0, 251, 255, 62, 63, 1]);
+  const text = toBase64url(bytes.buffer);
+  assert.equal(text, "APv_Pj8B");
+  assert.deepEqual(new Uint8Array(fromBase64url(text)), bytes);
+});
+
+test("options become browser options, and the answer becomes JSON", async () => {
+  const { creationOptions, credentialJson, requestOptions, toBase64url } = await import("../js/account.js");
+  const created = creationOptions({ challenge: "AAEC", user: { id: "AwQ", name: "Ann" }, excludeCredentials: [{ id: "BQY", type: "public-key" }], rp: { id: "localhost" } });
+  assert.deepEqual([...new Uint8Array(created.challenge)], [0, 1, 2]);
+  assert.deepEqual([...new Uint8Array(created.user.id)], [3, 4]);
+  assert.deepEqual([...new Uint8Array(created.excludeCredentials[0].id)], [5, 6]);
+  assert.equal(requestOptions({ challenge: "AAEC" }).allowCredentials.length, 0);
+  const buf = (n) => new Uint8Array([n]).buffer;
+  const answer = credentialJson({ id: "x", rawId: buf(9), type: "public-key", response: { clientDataJSON: buf(1), authenticatorData: buf(2), signature: buf(3), userHandle: buf(4) } });
+  assert.deepEqual(answer.response, { clientDataJSON: toBase64url(buf(1)), authenticatorData: "Ag", signature: "Aw", userHandle: "BA" });
+  assert.equal(answer.rawId, "CQ");
+});
+
+test("adding and signing in with a passkey go through the device", async () => {
+  const { addPasskey, signInWithPasskey } = await import("../js/account.js");
+  const buf = (n) => new Uint8Array([n]).buffer;
+  const f = fake([[200, { challenge: "AAEC", user: { id: "AwQ", name: "Ann" } }], [200, { passkeys: [{ id: "p1" }] }], [200, { challenge: "AAEC" }], [200, { name: "Ann" }]]);
+  const device = {
+    create: async ({ publicKey }) => ({ id: "c", rawId: buf(7), type: "public-key", response: { clientDataJSON: buf(1), attestationObject: buf(2), getTransports: () => ["internal"] }, seen: publicKey }),
+    get: async () => ({ id: "c", rawId: buf(7), type: "public-key", response: { clientDataJSON: buf(1), authenticatorData: buf(2), signature: buf(3), userHandle: null } }),
+  };
+  await addPasskey({ ...f, credentials: device });
+  assert.equal((await signInWithPasskey({ ...f, credentials: device })).name, "Ann");
+  assert.deepEqual(f.calls.map(([m, u]) => `${m} ${u}`), ["POST /api/v1/me/passkeys/options", "POST /api/v1/me/passkeys", "POST /api/v1/passkeys/options", "POST /api/v1/passkeys/sign-in"]);
+  assert.equal(f.calls[1][2].credential.response.attestationObject, "Ag");
+});

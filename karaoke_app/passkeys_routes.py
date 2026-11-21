@@ -1,0 +1,181 @@
+"""Passkeys: add one while signed in, then sign in with the device alone (fingerprint, face or PIN).
+
+* ``POST /api/v1/me/passkeys/options``   options for navigator.credentials.create()
+* ``POST /api/v1/me/passkeys``           ``{credential}``: its answer; the passkey is added
+* ``GET  /api/v1/me/passkeys``           the player's passkeys; ``POST .../{id}/remove`` removes one
+* ``POST /api/v1/passkeys/options``      options for navigator.credentials.get() (no name needed)
+* ``POST /api/v1/passkeys/sign-in``      ``{credential}``: its answer; signs in
+
+Browsers only offer passkeys on a secure page whose address is a name: ``localhost``, or a domain over HTTPS (not a
+bare IP address). The relying party is the page's host name and the origin must match it, so another site's answer
+is refused. Each challenge is single-use and expires after five minutes.
+"""
+
+import json
+import secrets
+import time
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from pydantic import BaseModel
+from webauthn import (
+    generate_authentication_options,
+    generate_registration_options,
+    options_to_json,
+    verify_authentication_response,
+    verify_registration_response,
+)
+from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
+from webauthn.helpers.exceptions import InvalidAuthenticationResponse, InvalidRegistrationResponse
+from webauthn.helpers.structs import (
+    AuthenticatorSelectionCriteria,
+    PublicKeyCredentialDescriptor,
+    ResidentKeyRequirement,
+    UserVerificationRequirement,
+)
+
+from players_routes import AccountsDep, PlayerDep, _me, _secure, _sign_in, limiter, same_origin
+
+router = APIRouter()
+CHALLENGE_SECONDS = 300
+RP_NAME = "Karaoke"
+
+
+class Challenges:
+    """Challenges handed out and not yet answered; each can be used once, within CHALLENGE_SECONDS."""
+
+    def __init__(self) -> None:
+        self._issued: dict[str, tuple[float, str]] = {}  # challenge (base64url) -> (time, what it is for)
+
+    def issue(self, purpose: str) -> bytes:
+        now = time.monotonic()
+        self._issued = {c: v for c, v in self._issued.items() if now - v[0] < CHALLENGE_SECONDS}
+        challenge = secrets.token_bytes(32)
+        self._issued[bytes_to_base64url(challenge)] = (now, purpose)
+        return challenge
+
+    def take(self, challenge: str, purpose: str) -> bytes | None:
+        issued = self._issued.pop(challenge, None)
+        if issued is None or issued[1] != purpose or time.monotonic() - issued[0] >= CHALLENGE_SECONDS:
+            return None
+        return base64url_to_bytes(challenge)
+
+
+challenges = Challenges()
+
+
+class CredentialBody(BaseModel):
+    credential: dict[str, Any]
+
+
+def _relying_party(request: Request) -> tuple[str, str]:
+    """(rp_id, origin) for this page: its host name, and scheme://host as the browser sees it."""
+    host = request.headers.get("host", "localhost")
+    scheme = "https" if _secure(request) else request.url.scheme
+    return host.rsplit(":", 1)[0] if not host.startswith("[") else host, f"{scheme}://{host}"
+
+
+def _challenge_in(credential: dict[str, Any]) -> str:
+    try:
+        client_data = json.loads(base64url_to_bytes(credential["response"]["clientDataJSON"]))
+        return str(client_data["challenge"])
+    except (KeyError, ValueError, TypeError) as err:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Not a passkey answer") from err
+
+
+@router.post("/api/v1/me/passkeys/options", dependencies=[Depends(same_origin)])
+async def passkey_registration_options(request: Request, player: PlayerDep, accounts: AccountsDep) -> Response:
+    rp_id, _ = _relying_party(request)
+    existing = [
+        PublicKeyCredentialDescriptor(id=base64url_to_bytes(p["credential_id"]))
+        for p in await accounts.passkeys(player.player_id)
+    ]
+    options = generate_registration_options(
+        rp_id=rp_id,
+        rp_name=RP_NAME,
+        user_name=player.name,
+        user_id=bytes.fromhex(player.player_id.replace("-", "")),
+        challenge=challenges.issue(f"add:{player.player_id}"),
+        authenticator_selection=AuthenticatorSelectionCriteria(
+            resident_key=ResidentKeyRequirement.REQUIRED, user_verification=UserVerificationRequirement.PREFERRED
+        ),
+        exclude_credentials=existing,
+    )
+    return Response(options_to_json(options), media_type="application/json")
+
+
+@router.post("/api/v1/me/passkeys", dependencies=[Depends(same_origin)])
+async def add_passkey(body: CredentialBody, request: Request, player: PlayerDep, accounts: AccountsDep) -> dict:
+    rp_id, origin = _relying_party(request)
+    expected = challenges.take(_challenge_in(body.credential), f"add:{player.player_id}")
+    if expected is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "That request has expired: try adding the passkey again")
+    try:
+        verified = verify_registration_response(
+            credential=body.credential, expected_challenge=expected, expected_rp_id=rp_id, expected_origin=origin
+        )
+    except InvalidRegistrationResponse as err:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "The passkey could not be checked") from err
+    await accounts.add_passkey(
+        player.player_id,
+        bytes_to_base64url(verified.credential_id),
+        bytes_to_base64url(verified.credential_public_key),
+        verified.sign_count,
+    )
+    return {"passkeys": await accounts.passkeys(player.player_id)}
+
+
+@router.get("/api/v1/me/passkeys")
+async def list_passkeys(player: PlayerDep, accounts: AccountsDep) -> dict:
+    return {"passkeys": await accounts.passkeys(player.player_id)}
+
+
+@router.post("/api/v1/me/passkeys/{row_id}/remove", dependencies=[Depends(same_origin)])
+async def remove_passkey(row_id: str, player: PlayerDep, accounts: AccountsDep) -> dict:
+    try:
+        removed = await accounts.remove_passkey(player.player_id, row_id)
+    except ValueError:
+        removed = False
+    if not removed:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such passkey")
+    return {"passkeys": await accounts.passkeys(player.player_id)}
+
+
+@router.post("/api/v1/passkeys/options", dependencies=[Depends(same_origin)])
+async def passkey_sign_in_options(request: Request) -> Response:
+    rp_id, _ = _relying_party(request)
+    options = generate_authentication_options(
+        rp_id=rp_id, challenge=challenges.issue("sign-in"), user_verification=UserVerificationRequirement.PREFERRED
+    )
+    return Response(options_to_json(options), media_type="application/json")
+
+
+@router.post("/api/v1/passkeys/sign-in", dependencies=[Depends(same_origin)])
+async def passkey_sign_in(body: CredentialBody, request: Request, response: Response, accounts: AccountsDep) -> Any:
+    address = f"addr:{request.client.host if request.client else '?'}"
+    wait = limiter.retry_after(address)
+    if wait is not None:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many failed attempts", headers={"Retry-After": str(wait)})
+    refused = HTTPException(status.HTTP_401_UNAUTHORIZED, "That passkey was not accepted")
+    expected = challenges.take(_challenge_in(body.credential), "sign-in")
+    found = await accounts.find_passkey(str(body.credential.get("rawId") or body.credential.get("id") or ""))
+    if expected is None or found is None:
+        limiter.failed(address)
+        raise refused
+    player, stored = found
+    rp_id, origin = _relying_party(request)
+    try:
+        verified = verify_authentication_response(
+            credential=body.credential,
+            expected_challenge=expected,
+            expected_rp_id=rp_id,
+            expected_origin=origin,
+            credential_public_key=base64url_to_bytes(stored["public_key"]),
+            credential_current_sign_count=int(stored["sign_count"]),
+        )
+    except InvalidAuthenticationResponse as err:
+        limiter.failed(address)
+        raise refused from err
+    await accounts.update_sign_count(stored["row"], verified.new_sign_count)
+    _sign_in(response, request, await accounts.start_session(player.player_id))
+    return _me(player)

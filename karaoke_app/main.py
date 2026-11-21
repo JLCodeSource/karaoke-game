@@ -15,6 +15,7 @@ from db import make_engine, make_sessions, upgrade
 from deps import get_publisher, shutdown_publisher
 from difficulty import rate_unrated
 from music_routes import router as music_router
+from passkeys_routes import router as passkeys_router
 from players import Accounts
 from players_routes import router as players_router
 from processing import requeue_stuck
@@ -110,6 +111,7 @@ app.include_router(api_router)
 app.include_router(music_router)
 app.include_router(queue_router)
 app.include_router(players_router)
+app.include_router(passkeys_router)
 
 _frontend = _frontend_dir()
 if _frontend is not None:
