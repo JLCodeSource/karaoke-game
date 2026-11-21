@@ -52,3 +52,22 @@ test("normalizeLyrics treats anything else as no lyrics", () => {
   assert.deepEqual(normalizeLyrics({ lyrics: "nope" }).words, []);
   assert.deepEqual(normalizeLyrics(null).words, []);
 });
+
+test("lyrics given as whole timed lines stay one sung line each, with their words spread over the line", () => {
+  const items = [
+    { text: "paper lanterns drifting", start: 2, duration: 3 },
+    { text: "over quiet water", start: 5.2, duration: 3 },
+    { text: "home", start: 8.4, duration: 1 },
+  ];
+  const lines = groupWordsIntoLines(items);
+  assert.deepEqual(lines.map((l) => l.text), ["paper lanterns drifting", "over quiet water", "home"]);
+  assert.deepEqual(lines[0].words.map((w) => w.text), ["paper", "lanterns", "drifting"]);
+  assert.deepEqual(lines[0].words.map((w) => w.start), [2, 3, 4]);
+  assert.deepEqual([lines[0].start, lines[0].end], [2, 5]);
+  assert.equal(activeWordIndex(lines[0], 3.5), 1, "the second word is being sung");
+});
+
+test("single-word items are still grouped into lines as before", () => {
+  const words = ["a", "b", "c"].map((text, i) => ({ text, start: i * 0.5, duration: 0.4 }));
+  assert.deepEqual(groupWordsIntoLines(words).map((l) => l.text), ["a b c"]);
+});

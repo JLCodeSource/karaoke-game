@@ -82,3 +82,21 @@ async def test_events_keep_the_catalog_status_current(store: SongStore, song_id:
     assert catalog.songs[song_id].status == "processing"
     await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "status": "error", "error": "x"}, catalog)  # type: ignore[arg-type]
     assert catalog.songs[song_id].status == "failed"
+
+
+@pytest.mark.asyncio
+async def test_a_finished_melody_rates_the_song(store: SongStore, storage: FakeStorage, song_id: str) -> None:
+    from fakes import FakeCatalog
+    from helpers import finish
+
+    from catalog import SongDoc
+
+    catalog = FakeCatalog()
+    await add(store, song_id)
+    await catalog.add(song_id, SongDoc(title="t"))
+    await finish(storage, song_id, [{"pitch": 60 + i % 5, "start": i * 0.5, "duration": 0.4} for i in range(20)])
+    await record_event(store, MELODY_EVENTS_TOPIC, {"song_id": song_id, "status": "processing"}, catalog)  # type: ignore[arg-type]
+    assert catalog.songs[song_id].doc.difficulty is None
+    await record_event(store, MELODY_EVENTS_TOPIC, {"song_id": song_id, "status": "complete"}, catalog)  # type: ignore[arg-type]
+    assert catalog.songs[song_id].doc.difficulty["stars"] == 1
+    assert catalog.songs[song_id].doc.difficulty["highest"] == "E4"
