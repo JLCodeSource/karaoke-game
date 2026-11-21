@@ -1,4 +1,5 @@
 import { fetchSong, normalizeSong } from "./api.js";
+import { describeSaved, saveResult, songBoard } from "./performances.js";
 import { whoAmI } from "./account.js";
 import { listSongs } from "./ingest.js";
 import { SORTS, applyLibrary, debounce, describeSong, libraryParams } from "./library.js";
@@ -137,6 +138,7 @@ function setup(song) {
     $("final-score").textContent = String(r.score);
     $("result-detail").textContent = `${r.counts.perfect} perfect, ${r.counts.good} good, ${r.counts.ok} ok, ${r.counts.miss} missed - longest streak ${r.bestStreak}`;
     $("results").hidden = false;
+    if (signedIn && !useMock && r.notesDone > 0) saveAndShowBoard(song.id, r); // nothing sung: nothing to keep
   };
   const restart = () => { scorer.reset(); $("results").hidden = true; transport.seek(0); };
 
@@ -280,6 +282,8 @@ async function showSongList() {
   await refresh();
 }
 
+let signedIn = null; // the player, once known: their results are saved on the server
+
 /** Who is signed in, in the corner. Accounts are optional: without a backend (mock mode) nothing is asked. */
 async function showAccount() {
   if (useMock) {
@@ -287,6 +291,7 @@ async function showAccount() {
     return;
   }
   const me = await whoAmI();
+  signedIn = me;
   if (!me) return;
   $("account-link").textContent = me.name;
   $("account-link").title = "Signed in: sign out or switch";
@@ -312,3 +317,23 @@ async function init() {
   else showSongList();
 }
 init();
+
+/** Save a signed-in player's result and show the song's board, with them marked. */
+async function saveAndShowBoard(songId, summary) {
+  try {
+    const saved = await saveResult(songId, summary.score, { counts: summary.counts, best_streak: summary.bestStreak });
+    $("saved").textContent = describeSaved(saved);
+    const entries = await songBoard(songId);
+    $("board").replaceChildren(
+      ...entries.map((e) => {
+        const li = document.createElement("li");
+        li.textContent = `${e.name}  ${e.score}`;
+        if (e.player_id === signedIn.player_id) li.className = "me";
+        return li;
+      }),
+    );
+    $("board-box").hidden = entries.length === 0;
+  } catch (err) {
+    $("saved").textContent = err.message;
+  }
+}
