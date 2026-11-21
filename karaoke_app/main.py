@@ -16,6 +16,8 @@ from deps import get_publisher, shutdown_publisher
 from difficulty import rate_unrated
 from music_routes import router as music_router
 from passkeys_routes import router as passkeys_router
+from performances import Performances
+from performances_routes import router as performances_router
 from players import Accounts
 from players_routes import router as players_router
 from processing import requeue_stuck
@@ -66,6 +68,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.catalog = None
     app.state.queue = None
     app.state.accounts = None
+    app.state.performances = None
     url = get_settings().database_url
     if url:
         await asyncio.to_thread(upgrade, url)  # Alembic runs its own event loop, so off this one
@@ -73,6 +76,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.catalog = Catalog(make_sessions(engine))
         app.state.queue = SingingQueue(make_sessions(engine))
         app.state.accounts = Accounts(make_sessions(engine))
+        app.state.performances = Performances(make_sessions(engine))
         logger.info("Song catalog ready")
         await catch_up(app.state.catalog)
     else:
@@ -112,6 +116,7 @@ app.include_router(music_router)
 app.include_router(queue_router)
 app.include_router(players_router)
 app.include_router(passkeys_router)
+app.include_router(performances_router)
 
 _frontend = _frontend_dir()
 if _frontend is not None:
