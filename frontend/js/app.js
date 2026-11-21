@@ -5,6 +5,7 @@ import { mockRaw, synthWavBlobUrl, createFakeSinger } from "./mock.js";
 import { DEFAULTS as ROLL, drawRoll, pitchRange } from "./roll.js";
 import { createTrail, trailPath } from "./trail.js";
 import { breakdown, createLineJudge } from "./line-score.js";
+import { SPEEDS, createPractice, describeLoop, loopFor, playFrom } from "./practice.js";
 import { createLyricsView } from "./lyrics-view.js";
 import { createTransport } from "./transport.js";
 import { createScorer, midiName } from "./score.js";
@@ -100,7 +101,16 @@ function setup(song) {
     return { width: w, height: h };
   };
   let dims = size();
+  const practice = createPractice(scorer, song.notes, song.lines);
   const render = (t) => {
+    if (!audio.paused) {
+      const lap = practice.tick(t);
+      if (lap) {
+        showLoop(lap);
+        transport.seek(lap.seekTo);
+        return;
+      }
+    }
     let overlay = {};
     if (mic) {
       const behind = (dims.width * ROLL.playheadFrac) / ROLL.pxPerSec; // seconds visible left of the playhead
@@ -218,6 +228,46 @@ function setup(song) {
     renderBreakdown(breakdown(song.lines, song.notes, scorer));
     $("results").hidden = false;
   };
+  // Practice: loop lyric lines, slow down.
+  for (const speed of SPEEDS) $("speed").append(new Option(`${Math.round(speed * 100)}%`, String(speed)));
+  $("speed").onchange = () => {
+    audio.preservesPitch = true;
+    audio.playbackRate = Number($("speed").value);
+  };
+  const showLoop = (lap) => {
+    const loop = practice.loop();
+    view.lineEls.forEach((el, i) => el.classList.toggle("looped", Boolean(loop) && i >= loop.first && i <= loop.last));
+    $("loop-clear").hidden = !loop;
+    if (!loop) {
+      $("loop-info").textContent = "Click a lyric line to loop it; Shift+click another to loop several.";
+      return;
+    }
+    const info = $("loop-info");
+    info.replaceChildren(`Looping ${describeLoop(loop)}`);
+    if (lap) {
+      const strong = document.createElement("strong");
+      strong.textContent = ` - pass ${lap.pass}: ${lap.percent}% (best ${lap.best}%)`;
+      info.append(strong);
+    } else if (!mic) info.append(" - turn the microphone on to score each pass");
+  };
+  const loopLines = (index, { extend = false, play = false } = {}) => {
+    if (extend && practice.loop()) practice.extend(index);
+    else practice.set(loopFor(song.lines, song.notes, index));
+    $("results").hidden = true;
+    showLoop(null);
+    transport.seek(playFrom(practice.loop()));
+    if (play) audio.play();
+  };
+  $("lyrics").addEventListener("click", (event) => {
+    const line = event.target.closest(".lyric-line");
+    if (line) loopLines(Number(line.dataset.index), { extend: event.shiftKey });
+  });
+  $("loop-clear").onclick = () => {
+    practice.clear();
+    showLoop(null);
+  };
+  practiseLine = (index) => loopLines(index, { play: true });
+
   const restart = () => { scorer.reset(); trail.reset(); judge.reset(); $("results").hidden = true; transport.seek(0); };
 
   $("play").onclick = async () => {
@@ -227,7 +277,12 @@ function setup(song) {
   };
   audio.addEventListener("play", () => ($("play").textContent = "Pause"));
   audio.addEventListener("pause", () => ($("play").textContent = "Play"));
-  audio.addEventListener("ended", showResults);
+  audio.addEventListener("ended", () => {
+    const loop = practice.loop();
+    if (!loop) return showResults();
+    transport.seek(playFrom(loop)); // the loop ran to the end of the song: go round again
+    return audio.play();
+  });
   $("restart").onclick = restart;
   const shiftLyrics = (delta) => {
     nudge = clampOffset(nudge + delta);
@@ -309,6 +364,8 @@ async function init() {
 }
 init();
 
+let practiseLine = () => {}; // set by the player: loop one line from the results screen
+
 /** The results screen's list of lines: words, a bar and the percentage; the weakest few are marked. */
 function renderBreakdown(rows) {
   const list = $("line-breakdown");
@@ -327,7 +384,11 @@ function renderBreakdown(rows) {
       const pct = document.createElement("span");
       pct.className = "pct";
       pct.textContent = `${row.percent}%`;
-      li.append(text, bar, pct);
+      const again = document.createElement("button");
+      again.textContent = "Practise";
+      again.title = "Loop this line";
+      again.onclick = () => practiseLine(row.index);
+      li.append(text, bar, pct, again);
       return li;
     }),
   );
