@@ -1,0 +1,163 @@
+"""HTTP API of your music folder (read-only).
+
+* ``GET /api/v1/music?q=``        the audio files in the folder, with what their tags already carry
+* ``GET /api/v1/music/art?path=`` a file's cover art (embedded, or the folder's cover image)
+* ``POST /api/v1/music/enrich``     ``{path}``: look up what the file lacks (timed lyrics on LRCLIB, cover art on
+  MusicBrainz / Cover Art Archive). Sends the file's artist, title, album and length to those services; nothing
+  is written to the file. ENRICH_ONLINE=0 switches it off.
+* ``GET /api/v1/music/found-art?path=`` cover art found by enrich
+
+The folder is MUSIC_ROOT inside the app (docker-compose mounts the host's MUSIC_DIR there, read-only).
+"""
+
+import asyncio
+import re
+from pathlib import Path
+from typing import Annotated
+from urllib.parse import urlencode
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from pydantic import BaseModel, Field
+
+from enrich import Enricher
+from music_scan import MusicFile, MusicScanner, OutsideFolderError
+from settings import Settings, get_settings
+
+router = APIRouter()
+MAX_LISTED = 2000
+
+_scanners: dict[str, MusicScanner] = {}
+_enrichers: dict[str, Enricher] = {}
+_lock = asyncio.Lock()  # one scan at a time; the scanner's cache makes the next one quick
+
+
+class MusicItem(BaseModel):
+    path: str
+    title: str
+    artist: str | None
+    album: str | None
+    duration: float | None
+    lyrics: str | None
+    lyrics_from: str | None
+    art_from: str | None
+
+
+class MusicListing(BaseModel):
+    configured: bool
+    total: int
+    files: list[MusicItem]
+
+
+def scanner_for(settings: Annotated[Settings, Depends(get_settings)]) -> MusicScanner | None:
+    if not settings.music_root:
+        return None
+    return _scanners.setdefault(settings.music_root, MusicScanner(Path(settings.music_root)))
+
+
+Scanner = Annotated[MusicScanner | None, Depends(scanner_for)]
+
+
+def _matches(item: MusicFile, words: list[str]) -> bool:
+    text = " ".join(filter(None, (item.title, item.artist, item.album, item.path))).casefold()
+    return all(word in text for word in words)
+
+
+@router.get("/api/v1/music")
+async def list_music(scanner: Scanner, q: Annotated[str | None, Query(max_length=200)] = None) -> MusicListing:
+    if scanner is None:
+        return MusicListing(configured=False, total=0, files=[])
+    async with _lock:
+        files = await asyncio.to_thread(scanner.scan)
+    words = (q or "").casefold().split()
+    matching = [f for f in files if _matches(f, words)]
+    items = [MusicItem(**{k: v for k, v in f.__dict__.items() if k != "size"}) for f in matching[:MAX_LISTED]]
+    return MusicListing(configured=True, total=len(matching), files=items)
+
+
+@router.get("/api/v1/music/art")
+async def music_art(scanner: Scanner, path: Annotated[str, Query(min_length=1, max_length=1000)]) -> Response:
+    if scanner is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No music folder is set")
+    try:
+        found = await asyncio.to_thread(scanner.art, path)
+    except OutsideFolderError as err:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Not a path inside the music folder") from err
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No cover art")
+    data, media_type = found
+    return Response(data, media_type=media_type, headers={"Cache-Control": "private, max-age=300"})
+
+
+class EnrichRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=1000)
+
+
+class FoundLyrics(BaseModel):
+    kind: str  # "synced" or "plain"
+    fit: str  # "synced": the timing matches this recording; "approx": a few seconds off in length
+    source: str
+    matched: str
+    lines: int
+    preview: list[str]
+
+
+class FoundArt(BaseModel):
+    source: str
+    url: str
+
+
+class EnrichResult(BaseModel):
+    path: str
+    looked_for: list[str]
+    lyrics: FoundLyrics | None
+    art: FoundArt | None
+
+
+_STAMPS = re.compile(r"\[[^\]]*\]")
+
+
+def _enricher(scanner: MusicScanner) -> Enricher:
+    key = str(scanner.root)
+    if key not in _enrichers:
+        _enrichers[key] = Enricher(scanner, httpx.AsyncClient(follow_redirects=True))
+    return _enrichers[key]
+
+
+@router.post("/api/v1/music/enrich")
+async def enrich_file(
+    body: EnrichRequest, scanner: Scanner, settings: Annotated[Settings, Depends(get_settings)]
+) -> EnrichResult:
+    if scanner is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No music folder is set")
+    if not settings.enrich_online:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Online lookups are switched off (ENRICH_ONLINE=0)")
+    try:
+        found = await _enricher(scanner).enrich(body.path)
+    except OutsideFolderError as err:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Not a path inside the music folder") from err
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such audio file")
+    lyrics = None
+    if found.lyrics:
+        lines = [text for raw in found.lyrics.text.splitlines() if (text := _STAMPS.sub("", raw).strip())]
+        lyrics = FoundLyrics(
+            kind=found.lyrics.kind,
+            fit=found.lyrics.fit,
+            source="LRCLIB",
+            matched=" - ".join(filter(None, (found.lyrics.artist, found.lyrics.title))),
+            lines=len(lines),
+            preview=lines[:4],
+        )
+    art = None
+    if found.art:
+        art = FoundArt(source="Cover Art Archive", url=f"/api/v1/music/found-art?{urlencode({'path': found.file.path})}")
+    return EnrichResult(path=found.file.path, looked_for=found.looked_for, lyrics=lyrics, art=art)
+
+
+@router.get("/api/v1/music/found-art")
+async def found_art(scanner: Scanner, path: Annotated[str, Query(min_length=1, max_length=1000)]) -> Response:
+    art = _enricher(scanner).found_art(path) if scanner is not None else None
+    if art is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No cover art found for this file yet")
+    return Response(art.data, media_type=art.mime, headers={"Cache-Control": "private, max-age=300"})

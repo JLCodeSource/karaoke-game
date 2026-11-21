@@ -95,6 +95,10 @@ export function createScorer(notes, options = {}) {
       bestStreak = 0;
       scored = -1;
     },
+    /** Clear what was sung on some notes (a practice loop going round again); the streak is left alone. */
+    forget(indices) {
+      for (const i of indices) if (stats[i]) Object.assign(stats[i], { hit: 0, voiced: 0, errSum: 0 });
+    },
     noteResult(i) {
       const c = coverage(i);
       const s = stats[i];
@@ -122,7 +126,10 @@ export function createScorer(notes, options = {}) {
           counts[gradeFor(coverage(i), opt.grades)] += 1;
         }
       });
-      settle(notes.length);
+      // only notes that have finished: settling later ones early would count them as misses and break the streak
+      let finished = 0;
+      while (finished < notes.length && time >= notes[finished].start + notes[finished].duration) finished += 1;
+      settle(finished);
       return {
         score: elapsed > 0 ? Math.round((100 * hit) / elapsed) : 0,
         notesDone,
