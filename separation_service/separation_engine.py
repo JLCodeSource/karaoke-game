@@ -17,26 +17,19 @@ import onnxruntime
 import soundfile
 from audio_separator.separator import Separator
 
+from settings import (  # noqa: F401 - re-exported for callers and tests
+    DEFAULT_MODEL,
+    DEFAULT_MODEL_DIR,
+    DEFAULT_MODEL_HIGH,
+    DEFAULT_OVERLAP,
+    get_settings,
+)
 from shared.utils.logger import logger
 
-# Two quality tiers. "high" (the default) is a BS-RoFormer (610 MB): in a blind listening test its vocals were
-# clearly cleaner on 3 of 4 songs (the 4th tied), and the vocal stem is what the note mapping is built from.
-# On the 4 GB RTX A1000 it runs at about 0.5x real time. "fast" is a small 2-stem MDX-Net model (64 MB) for
-# CPU-only or low-memory hosts (a command with params {"quality": "fast"}). Override either with
-# SEPARATION_MODEL / SEPARATION_MODEL_HIGH (any filename listed by `audio-separator --list_models`).
 QUALITY_FAST = "fast"
 QUALITY_HIGH = "high"
-DEFAULT_MODEL = "UVR-MDX-NET-Inst_HQ_3.onnx"
-DEFAULT_MODEL_HIGH = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
 MIN_SECONDS = 1.0  # the RoFormer STFT fails on inputs shorter than its window, so shorter clips are padded with silence
-DEFAULT_MODEL_DIR = os.path.join(tempfile.gettempdir(), "audio-separator-models")
 OUTPUT_FORMAT = "MP3"
-
-# How hard the "high" (RoFormer) model works. audio-separator's own default overlap is 8: every chunk is run 8 times
-# over, which on the RTX A1000 took 755 s per minute of audio (and about two hours for a song on the CPU). Overlap 2
-# with half precision took 163 s, 4.6x faster. Overlap is the number of passes per chunk (more is a little smoother);
-# half precision only applies on a GPU. SEPARATION_OVERLAP and SEPARATION_HALF_PRECISION (auto, true, false) change them.
-DEFAULT_OVERLAP = 2
 
 VOCALS_NAME = "vocals"
 ACCOMPANIMENT_NAME = "accompaniment"
@@ -81,12 +74,9 @@ class SeparatorOptions(TypedDict):
 
 def separator_options(env: dict[str, str] | None = None, *, cuda: bool | None = None) -> SeparatorOptions:
     """Keyword arguments for audio-separator's Separator: overlap and half precision for the RoFormer model."""
-    env = dict(os.environ) if env is None else env
-    try:
-        overlap = max(1, int(env.get("SEPARATION_OVERLAP", DEFAULT_OVERLAP)))
-    except ValueError:
-        overlap = DEFAULT_OVERLAP
-    half = env.get("SEPARATION_HALF_PRECISION", "auto").strip().lower()
+    settings = get_settings(env)
+    overlap = settings.overlap
+    half = settings.half_precision
     if half == "auto":
         if cuda is None:
             import torch
@@ -113,10 +103,10 @@ class SeparationEngine:
     def __init__(
         self, model_filename: str | None = None, model_dir: str | None = None, high_model_filename: str | None = None
     ) -> None:
-        self.model_filename: str = model_filename or os.environ.get("SEPARATION_MODEL", DEFAULT_MODEL)
-        self.high_model_filename: str = high_model_filename or os.environ.get("SEPARATION_MODEL_HIGH", DEFAULT_MODEL_HIGH)
+        self.model_filename: str = model_filename or get_settings().model
+        self.high_model_filename: str = high_model_filename or get_settings().model_high
         self._loaded_filename: str | None = None
-        self.model_dir = model_dir or os.getenv("AUDIO_SEPARATOR_MODEL_DIR", DEFAULT_MODEL_DIR)
+        self.model_dir = model_dir or get_settings().model_dir
         self._separator: Separator | None = None
         # The loaded model and its output directory are shared state, so serialise separations.
         self._lock = threading.Lock()
