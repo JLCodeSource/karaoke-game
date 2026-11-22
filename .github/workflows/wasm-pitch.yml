@@ -1,16 +1,12 @@
 name: wasm-pitch spike
 
 # Builds the WebAssembly pitch detectors in a container and runs their tests against the JS YIN.
-# Only runs when the spike or the detector it mirrors changes.
+# Only runs when the spike or the detector it mirrors changes, on the dev -> main pull request once it is ready for review (see ci.yml).
 on:
   workflow_dispatch:
   pull_request:
-    paths:
-      - "prototypes/wasm-pitch/**"
-      - "frontend/js/pitch.js"
-      - ".github/workflows/wasm-pitch.yml"
-  push:
-    branches: [main]
+    branches: [main]  # the dev -> main pull request (ci.yml)
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "prototypes/wasm-pitch/**"
       - "frontend/js/pitch.js"
@@ -19,9 +15,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   wasm:
     name: Build and test wasm detectors
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

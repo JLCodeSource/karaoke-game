@@ -1,288 +1,166 @@
 name: CI
 
+# Two levels, to keep runner minutes down (GitHub bills each job rounded up to a whole minute). Feature work goes
+# into `dev`; `dev` goes into `main` (AGENTS.md):
+#
+#   fast  pull requests into dev, pushes to dev and main: one job. Lint, the compose files, and the game server's
+#         types and unit tests (in-memory fakes) when it changed; the player's unit tests. A minute or two.
+#   full  the pull request from dev into main once it is ready for review, and by hand: ONE job running
+#         scripts/test-changed.sh --images --e2e, the same script as the pre-push hook. One MinIO and one Redpanda
+#         for every suite, each changed service's types and tests, its image (or the whole pipeline on the compose
+#         stack, which builds the images, when the pipeline changed), and the player's browser smoke test in the
+#         runner's own Chrome. Runs once per batch of features.
+#
+# Beads, Markdown and docs alone run nothing. A newer push cancels the run it replaces.
+
 on:
-  push:
-    branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, dev]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: [".beads/**", "**/*.md", "docs/**", "LICENSE"]
+  push:
+    branches: [main, dev]
+    paths-ignore: [".beads/**", "**/*.md", "docs/**", "LICENSE"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-env:
-  MINIO_ROOT_USER: ci-minio-user
-  MINIO_ROOT_PASSWORD: ci-minio-password
-  MINIO_ENDPOINT: localhost:9000
-  MINIO_ACCESS_KEY: ci-minio-user
-  MINIO_SECRET_KEY: ci-minio-password
-  MINIO_BUCKET: ci-bucket
-  REDPANDA_BROKERS: localhost:19092
-  FORCE_CPU_MODE: "1"
-  POSTGRES_PASSWORD: ci-postgres-password
-  # karaoke_app's catalog tests create (and drop) their own database on this server
-  TEST_DATABASE_URL: postgresql+asyncpg://karaoke:ci-postgres-password@localhost:5432/postgres
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 
 jobs:
-  lint:
-    name: Lint (ruff)
+  fast:
+    name: Fast checks
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-      # Same version as .pre-commit-config.yaml
-      - run: uvx ruff@0.12.9 check .
-      - run: uvx ruff@0.12.9 format --check .
-
-  compose:
-    name: Validate docker-compose.yml
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Validate compose file
-        run: |
-          docker compose config --quiet
-          docker compose -f docker-compose.yml -f docker-compose.e2e.yml config --quiet
-        env:
-          MINIO_ACCESS_KEY: ci
-          MINIO_SECRET_KEY: ci
-          MINIO_ENDPOINT: minio:9000
-          REDPANDA_BROKERS: redpanda:9092
-          KARAOKE_API_KEY: ci
-
-  test:
-    name: Test ${{ matrix.service }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        service: [karaoke_app, separation_service, notes_service]
-    defaults:
-      run:
-        working-directory: ${{ matrix.service }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: astral-sh/setup-uv@v5
-
-      - name: Install system packages
-        working-directory: .
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-
-      # Some tests use the docker-compose hostnames directly
-      - name: Map compose hostnames to localhost
-        working-directory: .
-        run: echo "127.0.0.1 minio redpanda" | sudo tee -a /etc/hosts
-
-      # Real MinIO and Redpanda, configured as in docker-compose.yml, so the
-      # services are tested together with the infrastructure they depend on.
-      # MinIO no longer publishes images (community edition is source-only and
-      # archived); this is the Pigsty "Silo" fork, pinned by digest
-      # (tag RELEASE.2026-10-26T00-00-00Z).
-      - name: Start MinIO
-        working-directory: .
-        run: |
-          docker run -d --name minio -p 9000:9000 \
-            -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
-            pgsty/silo@sha256:7bb2aff6b89efe1cb1303c10fc21d579447434ed06649ac9ec05a5e2dbf30ad7 server /data
-          for i in $(seq 1 30); do
-            curl -sf http://localhost:9000/minio/health/live && exit 0
-            sleep 2
-          done
-          docker logs minio
-          exit 1
-
-      - name: Start Redpanda
-        working-directory: .
-        run: |
-          docker run -d --name redpanda -p 19092:19092 \
-            docker.redpanda.com/redpandadata/redpanda:latest \
-            redpanda start \
-            --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092 \
-            --advertise-kafka-addr internal://redpanda:9092,external://localhost:19092 \
-            --mode dev-container --smp 1 --default-log-level=info
-          for i in $(seq 1 30); do
-            docker exec redpanda rpk cluster health 2>/dev/null | grep -q 'Healthy:.*true' && exit 0
-            sleep 3
-          done
-          docker logs redpanda
-          exit 1
-
-      - name: Start Postgres
-        if: matrix.service == 'karaoke_app'
-        working-directory: .
-        run: |
-          docker run -d --name postgres -p 5432:5432 \
-            -e POSTGRES_USER=karaoke -e POSTGRES_PASSWORD \
-            postgres:18-alpine
-          for i in $(seq 1 30); do
-            docker exec postgres pg_isready -U karaoke && exit 0
-            sleep 2
-          done
-          docker logs postgres
-          exit 1
-
-      - name: Install dependencies
-        run: uv sync
-
-      - name: Run tests
-        # timeout sends SIGABRT after 15 minutes: pytest's faulthandler then prints every
-        # thread's stack, so a hang at interpreter exit is diagnosable instead of silent.
-        run: >-
-          timeout --signal=ABRT --kill-after=30 900
-          uv run pytest --disable-warnings -m "not api and not slow" -ra
-
-      - name: Service logs on failure
-        if: failure()
-        working-directory: .
-        run: |
-          docker logs minio || true
-          docker logs redpanda || true
-
-  docker:
-    name: Build ${{ matrix.service }} image
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        service: [karaoke_app, separation_service, notes_service]
-    steps:
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/powershell
-          sudo docker image prune --all --force || true
-          df -h /
-
-      - uses: actions/checkout@v4
-
-      - uses: docker/setup-buildx-action@v3
-        with:
-          # Host networking lets the build's pytest reach MinIO/Redpanda on the runner.
-          driver-opts: network=host
-          buildkitd-flags: --allow-insecure-entitlement network.host
-
-      - name: Start MinIO
-        run: |
-          docker run -d --name minio -p 9000:9000 \
-            -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
-            pgsty/silo@sha256:7bb2aff6b89efe1cb1303c10fc21d579447434ed06649ac9ec05a5e2dbf30ad7 server /data
-          for i in $(seq 1 30); do
-            curl -sf http://localhost:9000/minio/health/live && exit 0
-            sleep 2
-          done
-          docker logs minio
-          exit 1
-
-      - name: Start Redpanda
-        run: |
-          docker run -d --name redpanda -p 19092:19092 \
-            docker.redpanda.com/redpandadata/redpanda:latest \
-            redpanda start \
-            --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092 \
-            --advertise-kafka-addr internal://redpanda:9092,external://localhost:19092 \
-            --mode dev-container --smp 1 --default-log-level=info
-          for i in $(seq 1 30); do
-            docker exec redpanda rpk cluster health 2>/dev/null | grep -q 'Healthy:.*true' && exit 0
-            sleep 3
-          done
-          docker logs redpanda
-          exit 1
-
-      # The images run their own test suite while building (RUN_TESTS=1) against those services.
-      - name: Build image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: ./${{ matrix.service }}/Dockerfile
-          network: host
-          add-hosts: minio:127.0.0.1,redpanda:127.0.0.1
-          build-args: |
-            RUN_TESTS=1
-            MINIO_ENDPOINT=localhost:9000
-            MINIO_ACCESS_KEY=${{ env.MINIO_ACCESS_KEY }}
-            MINIO_SECRET_KEY=${{ env.MINIO_SECRET_KEY }}
-            MINIO_BUCKET=${{ env.MINIO_BUCKET }}
-            REDPANDA_BROKERS=localhost:19092
-          push: false
-          cache-from: type=gha,scope=${{ matrix.service }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
-
-      - name: Service logs on failure
-        if: failure()
-        run: |
-          docker logs minio || true
-          docker logs redpanda || true
-
-  # Whole pipeline on the real compose stack: a song package goes into the API, separation_service
-  # separates it (quality "fast", the small model: CI has no GPU), notes_service extracts
-  # the melody, and tests/e2e asserts the events, objects and the player's data. One job, no matrix; it
-  # skips itself (in seconds) when a pull request touches nothing it covers, to save runner minutes.
-  e2e:
-    name: E2E pipeline
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      # Inside the compose network (the workflow-level values are for tests running on the host)
-      MINIO_ENDPOINT: minio:9000
-      REDPANDA_BROKERS: redpanda:9092
+    timeout-minutes: 15
+    outputs:
+      services: ${{ steps.changes.outputs.services }}
+      frontend: ${{ steps.changes.outputs.frontend }}
+      full: ${{ steps.changes.outputs.full }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Check whether the pipeline is affected
-        id: gate
+      - name: What changed
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+          DRAFT: ${{ github.event.pull_request.draft }}
         run: |
-          run=true
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            if git diff --name-only "origin/${{ github.base_ref }}...HEAD" \
-                | grep -qE '^(karaoke_app/|separation_service/|notes_service/|shared/|tests/e2e/|docker-compose(\.e2e)?\.yml$|\.github/workflows/ci\.yml$)'; then
-              run=true
-            else
-              run=false
-            fi
+          everything=false
+          case "$EVENT" in
+            pull_request) files=$(git diff --name-only "origin/$BASE...HEAD") ;;
+            push) files=$(git diff --name-only "$BEFORE" HEAD 2>/dev/null) || everything=true ;;
+            *) everything=true ;;
+          esac
+          # The workflow itself, shared code and the compose files touch every service
+          if [ "$everything" = true ] || echo "$files" | grep -qE '^(shared/|\.github/workflows/ci\.yml$|docker-compose)'; then
+            everything=true
           fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-          echo "Run e2e: $run"
+          services=()
+          for s in karaoke_app separation_service notes_service; do
+            if [ "$everything" = true ] || echo "$files" | grep -q "^$s/"; then services+=("\"$s\""); fi
+          done
+          frontend=false
+          if [ "$everything" = true ] || echo "$files" | grep -q '^frontend/'; then frontend=true; fi
+          full=false
+          case "$EVENT" in
+            pull_request) [ "$BASE" = main ] && [ "$DRAFT" = false ] && full=true ;;  # dev -> main only
+            workflow_dispatch) full=true ;;
+          esac
+          {
+            echo "services=[$(IFS=,; echo "${services[*]}")]"
+            echo "frontend=$frontend"
+            echo "full=$full"
+          } | tee -a "$GITHUB_OUTPUT"
 
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "**/uv.lock"
+
+      # Same version as .pre-commit-config.yaml
+      - name: Lint
+        run: |
+          uvx ruff@0.12.9 check .
+          uvx ruff@0.12.9 format --check .
+
+      - name: Compose files
+        run: |
+          docker compose config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.e2e.yml config --quiet
+        env:  # placeholder values: the files only have to resolve
+          MINIO_ROOT_USER: ci-user
+          MINIO_ROOT_PASSWORD: ci-password
+          MINIO_ACCESS_KEY: ci-user
+          MINIO_SECRET_KEY: ci-password
+          MINIO_ENDPOINT: minio:9000
+          REDPANDA_BROKERS: redpanda:9092
+          KARAOKE_API_KEY: ci
+          POSTGRES_PASSWORD: ci-password
+
+      # The game server's unit tests run on in-memory fakes; the other services' tests all need real servers,
+      # so they run at the full level.
+      - name: karaoke_app types (mypy --strict) and unit tests
+        if: contains(steps.changes.outputs.services, 'karaoke_app')
+        working-directory: karaoke_app
+        run: |
+          uv run mypy .
+          uv run pytest -q -m "not integration and not e2e and not api and not slow"
+
+      - uses: actions/setup-node@v4
+        if: steps.changes.outputs.frontend == 'true'
+        with:
+          node-version: 24
+
+      - name: Player unit tests
+        if: steps.changes.outputs.frontend == 'true'
+        working-directory: frontend
+        run: npm test
+
+  full:
+    name: Full (real servers, images, e2e)
+    needs: fast
+    if: needs.fast.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
       - name: Free disk space
-        if: steps.gate.outputs.run == 'true'
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/powershell
           df -h /
 
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - uses: astral-sh/setup-uv@v5
-        if: steps.gate.outputs.run == 'true'
+        with:
+          enable-cache: true
+          cache-dependency-glob: "**/uv.lock"
 
-      - name: Start the stack
-        if: steps.gate.outputs.run == 'true'
-        run: >-
-          docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build
-          redpanda minio separation-service notes-service karaoke-app
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
 
-      # `up -d` returns once the containers have started, not once the API listens: the first test request
-      # can arrive while the port is mapped but the app is not up yet, and gets a connection reset.
-      - name: Wait for the API
-        if: steps.gate.outputs.run == 'true'
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      # The same script as the pre-push hook, plus the images and the pipeline. It prints each section's time.
+      - name: Everything the changes need
+        env:
+          BASE: origin/${{ github.base_ref || 'main' }}
+          TEST_EVERYTHING: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
+        run: scripts/test-changed.sh --images --e2e
+
+      - name: Logs on failure
+        if: failure()
         run: |
-          for i in $(seq 1 60); do
-            curl -sf http://localhost:8000/health && exit 0
-            sleep 2
-          done
-          docker compose -f docker-compose.yml -f docker-compose.e2e.yml logs --no-color karaoke-app || true
-          exit 1
-
-      - name: Run end-to-end tests
-        if: steps.gate.outputs.run == 'true'
-        run: >-
-          timeout --signal=ABRT --kill-after=30 1200
-          uv run --no-project --with pytest --with kafka-python --with minio --with numpy
-          pytest -m e2e tests/e2e -ra -p no:cacheprovider
-
-      - name: Stack logs on failure
-        if: failure() && steps.gate.outputs.run == 'true'
-        run: |
-          docker compose -f docker-compose.yml -f docker-compose.e2e.yml ps -a || true
-          docker compose -f docker-compose.yml -f docker-compose.e2e.yml logs --no-color --timestamps || true
+          docker ps -a || true
+          docker compose -p karaoke-ci -f docker-compose.yml -f docker-compose.e2e.yml logs --no-color --timestamps || true

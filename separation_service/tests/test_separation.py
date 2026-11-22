@@ -1,4 +1,4 @@
-import subprocess
+import asyncio
 import wave
 from pathlib import Path
 
@@ -118,16 +118,16 @@ async def test_separate_vocals_valid_mp3(tmp_path: Path) -> None:
         wf.writeframes(b"\x00" * 44100)  # 1 second silence
     # Convert WAV to MP3 using ffmpeg
     input_mp3 = tmp_path / "input.mp3"
-    subprocess.run(  # noqa: ASYNC221, S603
-        [
-            "/usr/bin/ffmpeg",
-            "-y",
-            "-i",
-            str(input_wav),
-            str(input_mp3),
-        ],
-        check=True,
+    ffmpeg = await asyncio.create_subprocess_exec(
+        "/usr/bin/ffmpeg",
+        "-y",
+        "-i",
+        str(input_wav),
+        str(input_mp3),
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
     )
+    assert await ffmpeg.wait() == 0, "ffmpeg could not make the test MP3"
     # Run the separator on the MP3 file
     await separate_vocals(str(input_mp3), str(vocals_output), str(accompaniment_output))
     assert vocals_output.exists()

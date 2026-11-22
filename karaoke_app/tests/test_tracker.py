@@ -1,24 +1,43 @@
 """Stage state recorded from separator and melody events, and the tracker that consumes them."""
 
 import json
+from typing import override
 
 import pytest
 from fakes import FakeStorage
 
 from shared.config import MELODY_EVENTS_TOPIC, SEPARATED_EVENTS_TOPIC, SOURCE_BUCKET
+from shared.json_types import JSONObject
 from shared.schemas.separated_event import SeparatedEvent, SeparatedEventStatus
 from shared.schemas.song_package import SongManifest
+from shared.utils.redpanda import Message, message_payload, message_with
 from status import compute_status
 from store import SongStore
-from tracker import StatusTracker, record_event, unwrap
+from tracker import EventSource, StatusTracker, record_event
 
 
 async def add(store: SongStore, song_id: str) -> None:
     await store.put_song(song_id, SongManifest(title="t"), b"a", ".mp3")
 
 
-def message(topic: str, event: dict) -> dict:
-    return {"topic": topic, "value": {"content": json.dumps(event), "timestamp": 1, "client_id": "x"}}
+class NoEvents(EventSource):
+    """An event source that never delivers anything (for tests that hand messages to the tracker directly)."""
+
+    @override
+    async def connect(self) -> None:
+        pass
+
+    @override
+    async def subscribe(self, topics: list[str], group_id: str | None = None) -> None:
+        pass
+
+    @override
+    async def poll_messages(self, timeout_ms: int = 1000) -> list[Message]:
+        return []
+
+
+def message(topic: str, event: JSONObject) -> Message:
+    return message_with({"content": json.dumps(event), "timestamp": 1, "client_id": "x"}, topic=topic)
 
 
 @pytest.mark.asyncio
@@ -49,11 +68,11 @@ async def test_events_for_other_songs_and_topics_are_ignored(store: SongStore, s
     assert (SOURCE_BUCKET, f"{song_id}.status.json") not in storage.objects
 
 
-def test_unwrap_reads_the_message_envelope() -> None:
-    assert unwrap(message("t", {"a": 1})) == {"a": 1}
-    assert unwrap({"value": {"content": {"a": 1}}}) == {"a": 1}
-    assert unwrap({"value": "plain"}) is None
-    assert unwrap({"value": {"content": "{broken"}}) is None
+def test_the_payload_is_read_from_the_message_envelope() -> None:
+    assert message_payload(message("t", {"a": 1})) == {"a": 1}
+    assert message_payload(message_with({"content": {"a": 1}})) == {"a": 1}
+    assert message_payload(message_with("plain")) is None
+    assert message_payload(message_with({"content": "{broken"})) is None
 
 
 @pytest.mark.asyncio
@@ -61,10 +80,10 @@ async def test_tracker_handles_messages_as_the_services_send_them(
     store: SongStore, storage: FakeStorage, song_id: str
 ) -> None:
     await add(store, song_id)
-    tracker = StatusTracker(store, client=None)
+    tracker = StatusTracker(store, client=NoEvents())
     event = SeparatedEvent(song_id=song_id, status=SeparatedEventStatus.COMPLETE)
     await tracker.handle(message(SEPARATED_EVENTS_TOPIC, json.loads(event.model_dump_json())))
-    await tracker.handle({"topic": SEPARATED_EVENTS_TOPIC, "value": None})  # malformed: ignored, no exception
+    await tracker.handle(message_with(None, topic=SEPARATED_EVENTS_TOPIC))  # malformed: ignored, no exception
     recorded = json.loads(storage.objects[(SOURCE_BUCKET, f"{song_id}.status.json")])
     assert recorded["stages"] == {"separation": "complete"}
 
@@ -78,9 +97,9 @@ async def test_events_keep_the_catalog_status_current(store: SongStore, song_id:
     catalog = FakeCatalog()
     await add(store, song_id)
     await catalog.add(song_id, SongDoc(title="t"))
-    await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "status": "processing"}, catalog)  # type: ignore[arg-type]
+    await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "status": "processing"}, catalog)
     assert catalog.songs[song_id].status == "processing"
-    await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "status": "error", "error": "x"}, catalog)  # type: ignore[arg-type]
+    await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "status": "error", "error": "x"}, catalog)
     assert catalog.songs[song_id].status == "failed"
 
 
@@ -95,8 +114,9 @@ async def test_a_finished_melody_rates_the_song(store: SongStore, storage: FakeS
     await add(store, song_id)
     await catalog.add(song_id, SongDoc(title="t"))
     await finish(storage, song_id, [{"pitch": 60 + i % 5, "start": i * 0.5, "duration": 0.4} for i in range(20)])
-    await record_event(store, MELODY_EVENTS_TOPIC, {"song_id": song_id, "status": "processing"}, catalog)  # type: ignore[arg-type]
+    await record_event(store, MELODY_EVENTS_TOPIC, {"song_id": song_id, "status": "processing"}, catalog)
     assert catalog.songs[song_id].doc.difficulty is None
-    await record_event(store, MELODY_EVENTS_TOPIC, {"song_id": song_id, "status": "complete"}, catalog)  # type: ignore[arg-type]
-    assert catalog.songs[song_id].doc.difficulty["stars"] == 1
-    assert catalog.songs[song_id].doc.difficulty["highest"] == "E4"
+    await record_event(store, MELODY_EVENTS_TOPIC, {"song_id": song_id, "status": "complete"}, catalog)
+    difficulty = catalog.songs[song_id].doc.difficulty
+    assert difficulty is not None
+    assert (difficulty["stars"], difficulty["highest"]) == (1, "E4")

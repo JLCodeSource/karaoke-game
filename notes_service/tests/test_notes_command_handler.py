@@ -13,12 +13,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 import pytest_asyncio
 
-from notes_command_consumer import NotesCommandConsumer
+from notes_command_consumer import NotesCommandConsumer, melody_command_from
 from notes_command_handler import NotesCommandHandler
 from notes_event_producer import NotesEventProducer
 from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessingCommandType
 from shared.utils.minio import MinioClient
-from shared.utils.redpanda import RedpandaClient
+from shared.utils.redpanda import RedpandaClient, message_with
 
 
 class TestNotesCommandHandler:
@@ -81,8 +81,6 @@ class TestNotesCommandHandler:
             assert handler.event_topic == event_topic
             assert handler.command_topic == command_topic
             assert handler.max_concurrent == 3
-            assert isinstance(handler._semaphore, asyncio.Semaphore)  # noqa: SLF001
-            assert handler._semaphore._value == 3  # noqa: SLF001
 
     @pytest.mark.asyncio
     async def test_semaphore_limits_concurrency(
@@ -108,18 +106,24 @@ class TestNotesCommandHandler:
                 max_concurrent=1,  # Only allow 1 concurrent operation
             )
 
-            assert handler._semaphore._value == 1  # noqa: SLF001
+            assert handler.max_concurrent == 1
 
     @pytest.mark.asyncio
-    async def test_handle_extract_melody_command_success(self, handler: NotesCommandHandler) -> None:
+    async def test_handle_extract_melody_command_success(
+        self, handler: NotesCommandHandler, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Test successful EXTRACT_MELODY command handling."""
         # Mock the extractor
-        handler.extractor.extract_melody = AsyncMock(  # type: ignore[method-assign]
-            return_value={
-                "midi_file": "test-song.mid",
-                "json_file": "test-song.json",
-                "note_count": 150,
-            }
+        monkeypatch.setattr(
+            handler.extractor,
+            "extract_melody",
+            AsyncMock(
+                return_value={
+                    "midi_file": "test-song.mid",
+                    "json_file": "test-song.json",
+                    "note_count": 150,
+                }
+            ),
         )
 
         command = AudioProcessingCommand(
@@ -133,10 +137,12 @@ class TestNotesCommandHandler:
         await handler.handle(command)
 
     @pytest.mark.asyncio
-    async def test_handle_extract_melody_command_error(self, handler: NotesCommandHandler) -> None:
+    async def test_handle_extract_melody_command_error(
+        self, handler: NotesCommandHandler, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Test EXTRACT_MELODY command handling with error."""
         # Mock the extractor to raise an exception
-        handler.extractor.extract_melody = AsyncMock(side_effect=Exception("Extraction failed"))  # type: ignore[method-assign]
+        monkeypatch.setattr(handler.extractor, "extract_melody", AsyncMock(side_effect=Exception("Extraction failed")))
 
         command = AudioProcessingCommand(
             song_id="test-song",
@@ -197,28 +203,17 @@ class TestNotesCommandHandler:
                 params={"audio_path": f"minio://{vocal_bucket}/guitar-open-strings.wav"},
                 request_id="integration-test-request",
             )
-            try:
-                # Should not raise an exception and should process the real audio
-                await handler.handle(command)
-            except Exception as e:
-                pytest.fail(f"Handler raised an exception during integration test: {e}")
+            # Should not raise an exception and should process the real audio
+            await handler.handle(command)
 
             # Verify that melody files were created
             # Check if MIDI file exists in minio
-            try:
-                await minio_client.get_object_metadata(bucket_name=melody_bucket, object_key="guitar-open-strings.mid")
-                midi_exists = True
-            except Exception:
-                midi_exists = False
+            midi_exists = await minio_client.object_exists(melody_bucket, "guitar-open-strings.mid")
 
             assert midi_exists, "MIDI file should be created in minio"
 
             # Check if JSON file exists
-            try:
-                await minio_client.get_object_metadata(bucket_name=melody_bucket, object_key="guitar-open-strings.json")
-                json_exists = True
-            except Exception:
-                json_exists = False
+            json_exists = await minio_client.object_exists(melody_bucket, "guitar-open-strings.json")
 
             assert json_exists, "JSON file should be created in minio"
         finally:
@@ -244,15 +239,21 @@ class TestNotesCommandHandler:
         await handler.handle(command)
 
     @pytest.mark.asyncio
-    async def test_handle_command_with_missing_params(self, handler: NotesCommandHandler) -> None:
+    async def test_handle_command_with_missing_params(
+        self, handler: NotesCommandHandler, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Test command handling with missing params - should construct audio path automatically."""
         # Mock the extractor
-        handler.extractor.extract_melody = AsyncMock(  # type: ignore[method-assign]
-            return_value={
-                "midi_file": "test-song.mid",
-                "json_file": "test-song.json",
-                "note_count": 100,
-            }
+        monkeypatch.setattr(
+            handler.extractor,
+            "extract_melody",
+            AsyncMock(
+                return_value={
+                    "midi_file": "test-song.mid",
+                    "json_file": "test-song.json",
+                    "note_count": 100,
+                }
+            ),
         )
 
         command = AudioProcessingCommand(
@@ -266,15 +267,21 @@ class TestNotesCommandHandler:
         await handler.handle(command)
 
     @pytest.mark.asyncio
-    async def test_handle_command_with_invalid_audio_path(self, handler: NotesCommandHandler) -> None:
+    async def test_handle_command_with_invalid_audio_path(
+        self, handler: NotesCommandHandler, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Test command handling with invalid audio path type - should construct automatically."""
         # Mock the extractor
-        handler.extractor.extract_melody = AsyncMock(  # type: ignore[method-assign]
-            return_value={
-                "midi_file": "test-song.mid",
-                "json_file": "test-song.json",
-                "note_count": 80,
-            }
+        monkeypatch.setattr(
+            handler.extractor,
+            "extract_melody",
+            AsyncMock(
+                return_value={
+                    "midi_file": "test-song.mid",
+                    "json_file": "test-song.json",
+                    "note_count": 80,
+                }
+            ),
         )
 
         command = AudioProcessingCommand(
@@ -288,10 +295,12 @@ class TestNotesCommandHandler:
         await handler.handle(command)
 
     @pytest.mark.asyncio
-    async def test_handle_command_skip_when_files_exist(self, handler: NotesCommandHandler) -> None:
+    async def test_handle_command_skip_when_files_exist(
+        self, handler: NotesCommandHandler, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Test command handling skips processing when melody files already exist."""
         # Mock file existence check to return True
-        handler.extractor.check_melody_files_exist = AsyncMock(return_value=True)  # type: ignore[method-assign]
+        monkeypatch.setattr(handler.extractor, "check_melody_files_exist", AsyncMock(return_value=True))
 
         command = AudioProcessingCommand(
             song_id="test-song-existing",
@@ -304,18 +313,24 @@ class TestNotesCommandHandler:
         await handler.handle(command)
 
     @pytest.mark.asyncio
-    async def test_handle_command_proceed_when_files_missing(self, handler: NotesCommandHandler) -> None:
+    async def test_handle_command_proceed_when_files_missing(
+        self, handler: NotesCommandHandler, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Test command handling proceeds when melody files don't exist."""
         # Mock file existence check to return False
-        handler.extractor.check_melody_files_exist = AsyncMock(return_value=False)  # type: ignore[method-assign]
+        monkeypatch.setattr(handler.extractor, "check_melody_files_exist", AsyncMock(return_value=False))
 
         # Mock successful extraction
-        handler.extractor.extract_melody = AsyncMock(  # type: ignore[method-assign]
-            return_value={
-                "midi_file": "test-song.mid",
-                "json_file": "test-song.json",
-                "note_count": 120,
-            }
+        monkeypatch.setattr(
+            handler.extractor,
+            "extract_melody",
+            AsyncMock(
+                return_value={
+                    "midi_file": "test-song.mid",
+                    "json_file": "test-song.json",
+                    "note_count": 120,
+                }
+            ),
         )
 
         command = AudioProcessingCommand(
@@ -338,10 +353,10 @@ class TestNotesCommandHandler:
         # Should not raise an exception
 
     @pytest.mark.asyncio
-    async def test_parse_command_from_message_valid_extract_melody(self, handler: NotesCommandHandler) -> None:
+    async def test_parse_command_from_message_valid_extract_melody(self) -> None:
         """Test parsing valid EXTRACT_MELODY command from message."""
-        message = {
-            "value": {
+        message = message_with(
+            {
                 "content": {
                     "song_id": "test-song",
                     "user_id": "test-user",
@@ -351,9 +366,9 @@ class TestNotesCommandHandler:
                     "version": "1.0",
                 }
             }
-        }
+        )
 
-        result = handler._parse_command_from_message(message)  # noqa: SLF001
+        result = melody_command_from(message)
 
         assert result is not None
         assert isinstance(result, AudioProcessingCommand)
@@ -362,36 +377,36 @@ class TestNotesCommandHandler:
         assert result.command == AudioProcessingCommandType.EXTRACT_MELODY
 
     @pytest.mark.asyncio
-    async def test_parse_command_from_message_different_command_type(self, handler: NotesCommandHandler) -> None:
+    async def test_parse_command_from_message_different_command_type(self) -> None:
         """Test parsing message with different command type returns None."""
-        message = {
-            "value": {
+        message = message_with(
+            {
                 "content": {
                     "song_id": "test-song",
                     "command": "split",  # Not EXTRACT_MELODY
                     "request_id": "test-request",
                 }
             }
-        }
+        )
 
-        result = handler._parse_command_from_message(message)  # noqa: SLF001
+        result = melody_command_from(message)
 
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_parse_command_from_message_missing_content(self, handler: NotesCommandHandler) -> None:
+    async def test_parse_command_from_message_missing_content(self) -> None:
         """Test parsing message with missing content."""
-        message: dict[str, dict[str, str]] = {"value": {}}  # No content key
+        message = message_with({})  # No content key
 
-        result = handler._parse_command_from_message(message)  # noqa: SLF001
+        result = melody_command_from(message)
 
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_parse_command_from_message_invalid_json(self, handler: NotesCommandHandler) -> None:
+    async def test_parse_command_from_message_invalid_json(self) -> None:
         """Test parsing message with invalid JSON structure."""
-        message = {"value": {"content": "invalid json"}}
+        message = message_with({"content": "invalid json"})
 
-        result = handler._parse_command_from_message(message)  # noqa: SLF001
+        result = melody_command_from(message)
 
         assert result is None

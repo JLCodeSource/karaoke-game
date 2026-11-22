@@ -1,12 +1,10 @@
 """Per-song lyric offset: stored in the catalog, sent with the song data, set with the API key."""
 
-import importlib
-
 import pytest
 from conftest import API_KEY
 from fakes import FakeCatalog, FakeStorage
 from fastapi.testclient import TestClient
-from helpers import add_song, finish
+from helpers import add_song, finish, use_catalog
 
 from catalog import SongDoc
 from store import SongStore
@@ -17,14 +15,18 @@ HEADERS = {"X-API-Key": API_KEY}
 @pytest.fixture
 def catalog(client: TestClient) -> FakeCatalog:
     fake = FakeCatalog()
-    deps = importlib.import_module("deps")
-    client.app.dependency_overrides[deps.get_catalog] = lambda: fake  # type: ignore[attr-defined]
+    use_catalog(client, fake)
     return fake
 
 
 @pytest.mark.asyncio
 async def test_offset_is_set_and_sent_with_the_song(
-    client: TestClient, catalog: FakeCatalog, store: SongStore, storage: FakeStorage, song_id: str, melody_notes: list
+    client: TestClient,
+    catalog: FakeCatalog,
+    store: SongStore,
+    storage: FakeStorage,
+    song_id: str,
+    melody_notes: list[dict[str, float]],
 ) -> None:
     await add_song(store, song_id)
     await finish(storage, song_id, melody_notes)
@@ -55,7 +57,7 @@ def test_needs_the_catalog(client: TestClient, song_id: str) -> None:
 
 @pytest.mark.asyncio
 async def test_without_the_catalog_the_offset_is_zero(
-    client: TestClient, store: SongStore, storage: FakeStorage, song_id: str, melody_notes: list
+    client: TestClient, store: SongStore, storage: FakeStorage, song_id: str, melody_notes: list[dict[str, float]]
 ) -> None:
     await add_song(store, song_id)
     await finish(storage, song_id, melody_notes)

@@ -9,7 +9,7 @@ songs still queued or processing when the app starts are queued again.
 
 from dataclasses import dataclass
 
-from catalog import Catalog
+from catalog import CatalogStore
 from publisher import Publisher
 from settings import Settings
 from shared.config import MELODY_VERSION, SEPARATION_VERSION
@@ -52,7 +52,7 @@ async def reprocess(
     store: SongStore,
     publisher: Publisher,
     settings: Settings,
-    catalog: Catalog | None,
+    catalog: CatalogStore | None,
     *,
     quality: str | None = None,
     melody_only: bool = False,
@@ -83,7 +83,7 @@ async def reprocess(
 
 
 async def reprocess_outdated(
-    store: SongStore, publisher: Publisher, settings: Settings, catalog: Catalog
+    store: SongStore, publisher: Publisher, settings: Settings, catalog: CatalogStore
 ) -> list[Reprocessed]:
     """Queue again every song whose separation or melody was made by an older version than the current one."""
     done = []
@@ -104,7 +104,7 @@ async def reprocess_outdated(
     return done
 
 
-async def requeue_stuck(store: SongStore, publisher: Publisher, settings: Settings, catalog: Catalog) -> list[str]:
+async def requeue_stuck(store: SongStore, publisher: Publisher, settings: Settings, catalog: CatalogStore) -> list[str]:
     """
     Queue again the songs that were waiting or being processed when the app last stopped.
 

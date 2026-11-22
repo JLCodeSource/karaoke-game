@@ -2,6 +2,7 @@
 Comprehensive tests for Separation service components.
 """
 
+import asyncio
 import wave
 from pathlib import Path
 
@@ -177,7 +178,6 @@ class TestSeparateVocalsFunction:
     @pytest.mark.asyncio
     async def test_separate_vocals_with_mp3_input(self, tmp_path: Path) -> None:
         """Test separation with MP3 input file."""
-        import subprocess
 
         # Create input WAV file
         wav_file = tmp_path / "input.wav"
@@ -193,19 +193,18 @@ class TestSeparateVocalsFunction:
             wf.writeframes(b"\x00" * 44100)
 
         # Convert WAV to MP3 using ffmpeg
-        subprocess.run(  # noqa: ASYNC221, S603
-            [
-                "/usr/bin/ffmpeg",
-                "-y",
-                "-i",
-                str(wav_file),
-                "-b:a",
-                "192k",
-                str(mp3_file),
-            ],
-            check=True,
-            capture_output=True,
+        ffmpeg = await asyncio.create_subprocess_exec(
+            "/usr/bin/ffmpeg",
+            "-y",
+            "-i",
+            str(wav_file),
+            "-b:a",
+            "192k",
+            str(mp3_file),
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
         )
+        assert await ffmpeg.wait() == 0, "ffmpeg could not make the test MP3"
 
         # Verify MP3 file was created
         assert mp3_file.exists()
@@ -255,7 +254,7 @@ class TestStartSeparationService:
 
         # Save original values and set new ones
         for key, value in env_vars.items():
-            original_env[key] = os.environ.get(key) if os.environ.get(key) is not None else ""  # type: ignore
+            original_env[key] = os.environ.get(key, "")
             os.environ[key] = value
 
         try:
@@ -351,11 +350,9 @@ class TestServiceUtilityFunctions:
 
     def test_get_separator_singleton(self) -> None:
         """Test that _get_separator returns a singleton instance."""
-        # Reset global separator
-        import separation_service
         from separation_service import _get_separator
 
-        separation_service._separator = None  # noqa: SLF001
+        _get_separator.cache_clear()
 
         separator1 = _get_separator()
         separator2 = _get_separator()
@@ -395,12 +392,12 @@ class TestServiceUtilityFunctions:
         assert mp3_file.stat().st_size > 0
 
     @pytest.mark.asyncio
-    async def test_convert_wav_to_mp3_input_not_found(self) -> None:
+    async def test_convert_wav_to_mp3_input_not_found(self, tmp_path: Path) -> None:
         """Test WAV to MP3 conversion with non-existent input file."""
         from separation_service import _convert_wav_to_mp3
 
         with pytest.raises(RuntimeError):
-            _convert_wav_to_mp3("/nonexistent/input.wav", "/tmp/output.mp3")  # noqa: S108
+            _convert_wav_to_mp3("/nonexistent/input.wav", str(tmp_path / "output.mp3"))
 
     @pytest.mark.asyncio
     async def test_convert_wav_to_mp3_ffmpeg_error(self, tmp_path: Path) -> None:

@@ -2,7 +2,7 @@ import asyncio
 import contextlib
 import json
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -11,9 +11,12 @@ from separation_command_handler import SeparationCommandHandler
 from shared.interfaces.base_consumer import BaseConsumer
 from shared.interfaces.base_producer import BaseProducer
 from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessingCommandType
-from shared.schemas.separated_event import SeparatedEventStatus
+from shared.schemas.separated_event import SeparatedEvent, SeparatedEventStatus
 from shared.utils.minio import MinioClient
-from shared.utils.redpanda import RedpandaClient
+from shared.utils.redpanda import RedpandaClient, command_from_message, message_payload, message_with
+
+if TYPE_CHECKING:
+    from shared.json_types import JSONObject
 
 
 class TestSeparationCommandHandler:
@@ -43,8 +46,6 @@ class TestSeparationCommandHandler:
         assert handler.event_topic == event_topic
         assert handler.command_topic == command_topic
         assert handler.max_concurrent == 2
-        assert isinstance(handler._semaphore, asyncio.Semaphore)  # noqa: SLF001
-        assert handler._semaphore._value == 2  # Check semaphore value  # noqa: SLF001
 
     @pytest.mark.asyncio
     async def test_semaphore_limits_concurrency(
@@ -66,7 +67,7 @@ class TestSeparationCommandHandler:
             max_concurrent=1,  # Only allow 1 concurrent operation
         )
 
-        assert handler._semaphore._value == 1  # noqa: SLF001
+        assert handler.max_concurrent == 1
 
     @pytest.mark.asyncio
     async def test_handle_command_success(self, vocal_bucket: str, accompaniment_bucket: str, source_bucket: str) -> None:
@@ -76,6 +77,7 @@ class TestSeparationCommandHandler:
 
         # Mock the separator before creating the handler
         mock_separator = MagicMock()
+        mock_separator.minio_client.object_exists = AsyncMock(return_value=False)  # no stems yet
         mock_separator.vocal_bucket = vocal_bucket
         mock_separator.accompaniment_bucket = accompaniment_bucket
         mock_separator.separate_audio = AsyncMock(
@@ -134,6 +136,7 @@ class TestSeparationCommandHandler:
 
         # Mock the separator before creating the handler
         mock_separator = MagicMock()
+        mock_separator.minio_client.object_exists = AsyncMock(return_value=False)  # no stems yet
         mock_separator.separate_audio = AsyncMock(side_effect=Exception("Separation failed"))
 
         with patch("separation_command_handler.StemSeparator", return_value=mock_separator):
@@ -172,6 +175,7 @@ class TestSeparationCommandHandler:
 
         # Mock the separator before creating the handler
         mock_separator = MagicMock()
+        mock_separator.minio_client.object_exists = AsyncMock(return_value=False)  # no stems yet
         mock_separator.vocal_bucket = vocal_bucket
         mock_separator.accompaniment_bucket = accompaniment_bucket
         mock_separator.separate_audio = AsyncMock(
@@ -234,6 +238,7 @@ class TestSeparationCommandHandler:
 
         # Mock the separator before creating the handler
         mock_separator = MagicMock()
+        mock_separator.minio_client.object_exists = AsyncMock(return_value=False)  # no stems yet
         mock_separator.vocal_bucket = vocal_bucket
         mock_separator.accompaniment_bucket = accompaniment_bucket
         mock_separator.separate_audio = AsyncMock(
@@ -346,7 +351,7 @@ class TestSeparationCommandHandler:
     async def test_process_irrelevant_commands_directly(
         self, vocal_bucket: str, accompaniment_bucket: str, source_bucket: str
     ) -> None:
-        """Test _process_command directly with irrelevant commands."""
+        """Test process_command directly with irrelevant commands."""
         mock_producer = AsyncMock(spec=BaseProducer)
         mock_consumer = AsyncMock(spec=BaseConsumer)
 
@@ -366,7 +371,7 @@ class TestSeparationCommandHandler:
             request_id="test-request-convert",
         )
 
-        await handler._process_command(convert_command)  # noqa: SLF001
+        await handler.process_command(convert_command)
 
         # Should emit PROCESSING and ERROR events for unknown commands
         assert mock_producer.send.call_count == 2
@@ -386,6 +391,7 @@ class TestSeparationCommandHandler:
 
         with patch("separation_command_handler.StemSeparator") as mock_separator_class:
             mock_separator = MagicMock()
+            mock_separator.minio_client.object_exists = AsyncMock(return_value=False)  # no stems yet
             mock_separator.vocal_bucket = vocal_bucket
             mock_separator.accompaniment_bucket = accompaniment_bucket
             mock_separator.minio_client = minio_client
@@ -397,7 +403,7 @@ class TestSeparationCommandHandler:
             )
             mock_separator_class.return_value = mock_separator
 
-            with patch.object(SeparationCommandHandler, "_check_separated_file_exists", new_callable=AsyncMock) as mock_check:
+            with patch.object(SeparationCommandHandler, "check_separated_file_exists", new_callable=AsyncMock) as mock_check:
                 mock_check.side_effect = [True, True]
 
                 handler = SeparationCommandHandler(
@@ -415,7 +421,7 @@ class TestSeparationCommandHandler:
                     request_id="test-request-high",
                 )
 
-                await handler._handle_split(command)  # noqa: SLF001
+                await handler.handle_split(command)
 
         mock_separator.separate_audio.assert_called_once_with(
             "test-song-high", f"minio://{source_bucket}/test-song-high.mp3", "high"
@@ -425,20 +431,21 @@ class TestSeparationCommandHandler:
     async def test_handle_split_skip_when_files_exist(
         self, minio_client: MinioClient, vocal_bucket: str, accompaniment_bucket: str, source_bucket: str
     ) -> None:
-        """Test _handle_split skips processing when separated files already exist."""
+        """Test handle_split skips processing when separated files already exist."""
         # Create mock producer
         mock_producer = AsyncMock(spec=BaseProducer)
 
         # Create handler with real separator that has access to real MinIO
         with patch("separation_command_handler.StemSeparator") as mock_separator_class:
             mock_separator = MagicMock()
+            mock_separator.minio_client.object_exists = AsyncMock(return_value=False)  # no stems yet
             mock_separator.vocal_bucket = vocal_bucket
             mock_separator.accompaniment_bucket = accompaniment_bucket
             mock_separator.minio_client = minio_client
             mock_separator_class.return_value = mock_separator
 
             # Mock the file existence check to return True
-            with patch.object(SeparationCommandHandler, "_check_separated_file_exists", new_callable=AsyncMock) as mock_check:
+            with patch.object(SeparationCommandHandler, "check_separated_file_exists", new_callable=AsyncMock) as mock_check:
                 mock_check.side_effect = [True, True]  # Both vocal and accompaniment exist
 
                 handler = SeparationCommandHandler(
@@ -456,7 +463,7 @@ class TestSeparationCommandHandler:
                     request_id="test-request-existing",
                 )
 
-                await handler._handle_split(command)  # noqa: SLF001
+                await handler.handle_split(command)
 
         # Verify separator.separate_audio was NOT called
         mock_separator.separate_audio.assert_not_called()
@@ -481,13 +488,14 @@ class TestSeparationCommandHandler:
     async def test_handle_split_proceed_when_files_missing(
         self, minio_client: MinioClient, vocal_bucket: str, accompaniment_bucket: str, source_bucket: str
     ) -> None:
-        """Test _handle_split proceeds with processing when separated files don't exist."""
+        """Test handle_split proceeds with processing when separated files don't exist."""
         # Create mock producer
         mock_producer = AsyncMock(spec=BaseProducer)
 
         # Create handler with real separator
         with patch("separation_command_handler.StemSeparator") as mock_separator_class:
             mock_separator = MagicMock()
+            mock_separator.minio_client.object_exists = AsyncMock(return_value=False)  # no stems yet
             mock_separator.vocal_bucket = vocal_bucket
             mock_separator.accompaniment_bucket = accompaniment_bucket
             mock_separator.minio_client = minio_client
@@ -500,7 +508,7 @@ class TestSeparationCommandHandler:
             mock_separator_class.return_value = mock_separator
 
             # Mock the file existence check to return False
-            with patch.object(SeparationCommandHandler, "_check_separated_file_exists", new_callable=AsyncMock) as mock_check:
+            with patch.object(SeparationCommandHandler, "check_separated_file_exists", new_callable=AsyncMock) as mock_check:
                 mock_check.side_effect = [False, False]  # Neither vocal nor accompaniment exist
 
                 handler = SeparationCommandHandler(
@@ -518,7 +526,7 @@ class TestSeparationCommandHandler:
                     request_id="test-request-missing",
                 )
 
-                await handler._handle_split(command)  # noqa: SLF001
+                await handler.handle_split(command)
 
         # Verify separator.separate_audio WAS called
         mock_separator.separate_audio.assert_called_once_with(
@@ -534,13 +542,14 @@ class TestSeparationCommandHandler:
     async def test_handle_split_partial_files_exist(
         self, minio_client: MinioClient, vocal_bucket: str, accompaniment_bucket: str, source_bucket: str
     ) -> None:
-        """Test _handle_split proceeds when only some files exist (should still process)."""
+        """Test handle_split proceeds when only some files exist (should still process)."""
         # Create mock producer
         mock_producer = AsyncMock(spec=BaseProducer)
 
         # Create handler with real separator
         with patch("separation_command_handler.StemSeparator") as mock_separator_class:
             mock_separator = MagicMock()
+            mock_separator.minio_client.object_exists = AsyncMock(return_value=False)  # no stems yet
             mock_separator.vocal_bucket = vocal_bucket
             mock_separator.accompaniment_bucket = accompaniment_bucket
             mock_separator.minio_client = minio_client
@@ -553,7 +562,7 @@ class TestSeparationCommandHandler:
             mock_separator_class.return_value = mock_separator
 
             # Mock the file existence check - vocal exists, accompaniment doesn't
-            with patch.object(SeparationCommandHandler, "_check_separated_file_exists", new_callable=AsyncMock) as mock_check:
+            with patch.object(SeparationCommandHandler, "check_separated_file_exists", new_callable=AsyncMock) as mock_check:
                 mock_check.side_effect = [True, False]  # Vocal exists, accompaniment doesn't
 
                 handler = SeparationCommandHandler(
@@ -571,7 +580,7 @@ class TestSeparationCommandHandler:
                     request_id="test-request-partial",
                 )
 
-                await handler._handle_split(command)  # noqa: SLF001
+                await handler.handle_split(command)
 
         # Verify separator.separate_audio WAS called (should process since not all files exist)
         mock_separator.separate_audio.assert_called_once_with(
@@ -586,9 +595,10 @@ class TestSeparationCommandHandler:
     async def test_check_separated_file_exists_with_real_minio(
         self, minio_client: MinioClient, vocal_bucket: str, accompaniment_bucket: str, temp_mp3_file: Path
     ) -> None:
-        """Test _check_separated_file_exists with real MinIO operations."""
+        """Test check_separated_file_exists with real MinIO operations."""
         # Create handler with mock separator
         mock_separator = MagicMock()
+        mock_separator.minio_client.object_exists = AsyncMock(return_value=False)  # no stems yet
         mock_separator.vocal_bucket = vocal_bucket
         mock_separator.accompaniment_bucket = accompaniment_bucket
         mock_separator.minio_client = minio_client
@@ -605,7 +615,7 @@ class TestSeparationCommandHandler:
         part_type = "vocals"
 
         # Test file doesn't exist initially
-        exists = await handler._check_separated_file_exists(song_id, part_type)  # noqa: SLF001
+        exists = await handler.check_separated_file_exists(song_id, part_type)
         assert not exists
 
         # Upload a test file
@@ -617,7 +627,7 @@ class TestSeparationCommandHandler:
         )
 
         # Test file exists now
-        exists = await handler._check_separated_file_exists(song_id, part_type)  # noqa: SLF001
+        exists = await handler.check_separated_file_exists(song_id, part_type)
         assert exists
 
         # Test accompaniment bucket
@@ -629,7 +639,7 @@ class TestSeparationCommandHandler:
             file_path=str(temp_mp3_file),
         )
 
-        exists = await handler._check_separated_file_exists(song_id, part_type)  # noqa: SLF001
+        exists = await handler.check_separated_file_exists(song_id, part_type)
         assert exists
 
         # Clean up test files explicitly
@@ -694,35 +704,21 @@ class TestSeparationCommandHandler:
             # Should have received 2 events: PENDING and ERROR
             assert len(messages) >= 2
 
-            # Parse the events
-            import json
-
-            event_contents = []
-            for message in messages:
-                if isinstance(message.get("value"), dict) and "content" in message["value"]:
-                    content = message["value"]["content"]
-                    event_data = json.loads(content) if isinstance(content, str) else content
-                    event_contents.append(event_data)
-
-            # Find PENDING and ERROR events
-            pending_events = [e for e in event_contents if e.get("status") == "pending"]
-            error_events = [e for e in event_contents if e.get("status") == "error"]
+            # Every message must be a valid Separated event
+            events = [SeparatedEvent.model_validate(message_payload(message)) for message in messages]
+            pending_events = [e for e in events if e.status == SeparatedEventStatus.PENDING]
+            error_events = [e for e in events if e.status == SeparatedEventStatus.ERROR]
 
             assert len(pending_events) >= 1, "Should have at least one PENDING event"
             assert len(error_events) >= 1, "Should have at least one ERROR event"
 
-            # Verify the PENDING event
-            pending_event = pending_events[0]
-            assert pending_event["song_id"] == "test-song-unknown"
-            assert pending_event["user_id"] == "test-user"
-            assert pending_event["request_id"] == "test-request-unknown"
-
-            # Verify the ERROR event
-            error_event = error_events[0]
-            assert error_event["song_id"] == "test-song-unknown"
-            assert error_event["user_id"] == "test-user"
-            assert error_event["request_id"] == "test-request-unknown"
-            assert "Unknown command" in error_event["error"]
+            for event in (pending_events[0], error_events[0]):
+                assert (event.song_id, event.user_id, event.request_id) == (
+                    "test-song-unknown",
+                    "test-user",
+                    "test-request-unknown",
+                )
+            assert "Unknown command" in (error_events[0].error or "")
 
         finally:
             # Clean up: disconnect consumer
@@ -776,7 +772,7 @@ class TestSeparationCommandHandler:
         mock_producer = AsyncMock(spec=BaseProducer)
         mock_consumer = AsyncMock(spec=BaseConsumer)
 
-        handler = SeparationCommandHandler(
+        SeparationCommandHandler(
             producer=mock_producer,
             consumer=mock_consumer,
             vocal_bucket=vocal_bucket,
@@ -793,9 +789,9 @@ class TestSeparationCommandHandler:
             "version": "1.0",
         }
 
-        message = {"value": {"content": json.dumps(command_data)}}
+        message = message_with({"content": json.dumps(command_data)})
 
-        result = handler._parse_command_from_message(message)  # noqa: SLF001
+        result = command_from_message(message)
 
         assert result is not None
         assert isinstance(result, AudioProcessingCommand)
@@ -811,7 +807,7 @@ class TestSeparationCommandHandler:
         mock_producer = AsyncMock(spec=BaseProducer)
         mock_consumer = AsyncMock(spec=BaseConsumer)
 
-        handler = SeparationCommandHandler(
+        SeparationCommandHandler(
             producer=mock_producer,
             consumer=mock_consumer,
             vocal_bucket=vocal_bucket,
@@ -819,9 +815,9 @@ class TestSeparationCommandHandler:
             source_bucket=source_bucket,
         )
 
-        message = {"value": {"content": "invalid json {"}}
+        message = message_with({"content": "invalid json {"})
 
-        result = handler._parse_command_from_message(message)  # noqa: SLF001
+        result = command_from_message(message)
 
         assert result is None
 
@@ -833,7 +829,7 @@ class TestSeparationCommandHandler:
         mock_producer = AsyncMock(spec=BaseProducer)
         mock_consumer = AsyncMock(spec=BaseConsumer)
 
-        handler = SeparationCommandHandler(
+        SeparationCommandHandler(
             producer=mock_producer,
             consumer=mock_consumer,
             vocal_bucket=vocal_bucket,
@@ -841,9 +837,9 @@ class TestSeparationCommandHandler:
             source_bucket=source_bucket,
         )
 
-        message: dict[str, dict[str, Any]] = {"value": {}}  # No content key
+        message = message_with({})  # No content key
 
-        result = handler._parse_command_from_message(message)  # noqa: SLF001
+        result = command_from_message(message)
 
         assert result is None
 
@@ -855,7 +851,7 @@ class TestSeparationCommandHandler:
         mock_producer = AsyncMock(spec=BaseProducer)
         mock_consumer = AsyncMock(spec=BaseConsumer)
 
-        handler = SeparationCommandHandler(
+        SeparationCommandHandler(
             producer=mock_producer,
             consumer=mock_consumer,
             vocal_bucket=vocal_bucket,
@@ -863,7 +859,7 @@ class TestSeparationCommandHandler:
             source_bucket=source_bucket,
         )
 
-        command_data = {
+        command_data: JSONObject = {
             "song_id": "test-song",
             "user_id": "test-user",
             "command": "split",
@@ -872,9 +868,9 @@ class TestSeparationCommandHandler:
             "version": "1.0",
         }
 
-        message = {"value": {"content": command_data}}  # Dict instead of JSON string
+        message = message_with({"content": command_data})  # Dict instead of JSON string
 
-        result = handler._parse_command_from_message(message)  # noqa: SLF001
+        result = command_from_message(message)
 
         assert result is not None
         assert isinstance(result, AudioProcessingCommand)
@@ -890,6 +886,7 @@ class TestSeparationCommandHandler:
 
         # Mock the separator before creating the handler
         mock_separator = MagicMock()
+        mock_separator.minio_client.object_exists = AsyncMock(return_value=False)  # no stems yet
         mock_separator.vocal_bucket = vocal_bucket
         mock_separator.accompaniment_bucket = accompaniment_bucket
         mock_separator.separate_audio = AsyncMock(
@@ -915,7 +912,7 @@ class TestSeparationCommandHandler:
                 request_id="test-request",
             )
 
-            await handler._process_command(command)  # noqa: SLF001
+            await handler.process_command(command)
 
         # Should send PROCESSING, COMPLETE, and EXTRACT_MELODY events
         assert mock_producer.send.call_count == 3
@@ -958,7 +955,7 @@ class TestSeparationCommandHandler:
         command.user_id = "test-user"
         command.version = "1.0"
 
-        await handler._process_command(command)  # noqa: SLF001
+        await handler.process_command(command)
 
         # Should send PROCESSING and ERROR events
         assert mock_producer.send.call_count == 2
@@ -972,12 +969,13 @@ class TestSeparationCommandHandler:
 
     @pytest.mark.asyncio
     async def test_handle_split_missing_params(self, vocal_bucket: str, accompaniment_bucket: str, source_bucket: str) -> None:
-        """Test _handle_split with missing params - should construct audio path automatically."""
+        """Test handle_split with missing params - should construct audio path automatically."""
         mock_producer = AsyncMock(spec=BaseProducer)
         mock_consumer = AsyncMock(spec=BaseConsumer)
 
         # Mock the separator before creating the handler
         mock_separator = MagicMock()
+        mock_separator.minio_client.object_exists = AsyncMock(return_value=False)  # no stems yet
         mock_separator.vocal_bucket = vocal_bucket
         mock_separator.accompaniment_bucket = accompaniment_bucket
         mock_separator.separate_audio = AsyncMock(
@@ -1003,7 +1001,7 @@ class TestSeparationCommandHandler:
                 request_id="test-request",
             )
 
-            await handler._handle_split(command)  # noqa: SLF001
+            await handler.handle_split(command)
 
         # Should send COMPLETE and EXTRACT_MELODY events
         assert mock_producer.send.call_count == 2
@@ -1026,12 +1024,13 @@ class TestSeparationCommandHandler:
     async def test_handle_split_invalid_audio_path_type(
         self, vocal_bucket: str, accompaniment_bucket: str, source_bucket: str
     ) -> None:
-        """Test _handle_split with invalid audio path type - should construct automatically."""
+        """Test handle_split with invalid audio path type - should construct automatically."""
         mock_producer = AsyncMock(spec=BaseProducer)
         mock_consumer = AsyncMock(spec=BaseConsumer)
 
         # Mock the separator before creating the handler
         mock_separator = MagicMock()
+        mock_separator.minio_client.object_exists = AsyncMock(return_value=False)  # no stems yet
         mock_separator.vocal_bucket = vocal_bucket
         mock_separator.accompaniment_bucket = accompaniment_bucket
         mock_separator.separate_audio = AsyncMock(
@@ -1057,7 +1056,7 @@ class TestSeparationCommandHandler:
                 request_id="test-request",
             )
 
-            await handler._handle_split(command)  # noqa: SLF001
+            await handler.handle_split(command)
 
         # Should send COMPLETE and EXTRACT_MELODY events
         assert mock_producer.send.call_count == 2

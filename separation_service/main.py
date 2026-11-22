@@ -50,8 +50,8 @@ async def _run_commands() -> None:
             delay = first_delay  # it ran and returned: start again straight away
         except asyncio.CancelledError:
             raise
-        except Exception as err:  # /health stays up; /status says not running until it recovers
-            logger.error(f"Separation service stopped ({err}); retrying in {delay:.0f}s")
+        except Exception:  # /health stays up; /status says not running until it recovers
+            logger.exception("Separation service stopped; retrying in %.0fs", delay)
             await separation_service.cleanup_separation_service()
             await asyncio.sleep(delay)
             delay = min(delay * 2, RETRY_MAX_SECONDS)
@@ -84,4 +84,4 @@ app = create_app()
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host=os.getenv("HOST", "0.0.0.0"), port=int(os.getenv("PORT", "5000")))  # noqa: S104
+    uvicorn.run(app, host=os.getenv("HOST", "127.0.0.1"), port=int(os.getenv("PORT", "5000")))  # the image runs uvicorn itself

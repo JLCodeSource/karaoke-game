@@ -34,7 +34,7 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
-from players_routes import AccountsDep, PlayerDep, _me, _secure, _sign_in, limiter, same_origin
+from players_routes import AccountsDep, Me, PlayerDep, _me, _secure, _sign_in, limiter, same_origin
 
 router = APIRouter()
 CHALLENGE_SECONDS = 300
@@ -105,7 +105,7 @@ async def passkey_registration_options(request: Request, player: PlayerDep, acco
 
 
 @router.post("/api/v1/me/passkeys", dependencies=[Depends(same_origin)])
-async def add_passkey(body: CredentialBody, request: Request, player: PlayerDep, accounts: AccountsDep) -> dict:
+async def add_passkey(body: CredentialBody, request: Request, player: PlayerDep, accounts: AccountsDep) -> dict[str, Any]:
     rp_id, origin = _relying_party(request)
     expected = challenges.take(_challenge_in(body.credential), f"add:{player.player_id}")
     if expected is None:
@@ -126,12 +126,12 @@ async def add_passkey(body: CredentialBody, request: Request, player: PlayerDep,
 
 
 @router.get("/api/v1/me/passkeys")
-async def list_passkeys(player: PlayerDep, accounts: AccountsDep) -> dict:
+async def list_passkeys(player: PlayerDep, accounts: AccountsDep) -> dict[str, Any]:
     return {"passkeys": await accounts.passkeys(player.player_id)}
 
 
 @router.post("/api/v1/me/passkeys/{row_id}/remove", dependencies=[Depends(same_origin)])
-async def remove_passkey(row_id: str, player: PlayerDep, accounts: AccountsDep) -> dict:
+async def remove_passkey(row_id: str, player: PlayerDep, accounts: AccountsDep) -> dict[str, Any]:
     try:
         removed = await accounts.remove_passkey(player.player_id, row_id)
     except ValueError:
@@ -151,7 +151,7 @@ async def passkey_sign_in_options(request: Request) -> Response:
 
 
 @router.post("/api/v1/passkeys/sign-in", dependencies=[Depends(same_origin)])
-async def passkey_sign_in(body: CredentialBody, request: Request, response: Response, accounts: AccountsDep) -> Any:
+async def passkey_sign_in(body: CredentialBody, request: Request, response: Response, accounts: AccountsDep) -> Me:
     address = f"addr:{request.client.host if request.client else '?'}"
     wait = limiter.retry_after(address)
     if wait is not None:

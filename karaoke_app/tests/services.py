@@ -1,0 +1,244 @@
+"""
+Real MinIO, Redpanda and Postgres for the integration tests: each started once per test run, removed at the end.
+
+A server is reused instead of started when its variable points at one that is already running (CI does this):
+
+=====================  ==========================================================================
+TEST_MINIO_ENDPOINT    host:port, with TEST_MINIO_ACCESS_KEY and TEST_MINIO_SECRET_KEY
+TEST_REDPANDA_BROKERS  host:port[,host:port]
+TEST_DATABASE_URL      postgresql+asyncpg://user:password@host:port/postgres (a server you can create databases on)
+=====================  ==========================================================================
+
+These are deliberately not MINIO_ENDPOINT and friends, which a developer's .env points at the running game.
+
+Each test gets its own buckets (``minio_storage``), topics (``new_topic``) and database rows, and they are removed when
+it ends, so tests cannot see each other's data. Tests that use any of these servers are marked ``integration``
+automatically: ``pytest -m "not integration"`` is the fast unit run on in-memory fakes. Without Docker (and without
+the variable) the tests that need a server are skipped. If a run is killed, its containers carry the label
+``karaoke-test`` (``make test-services-clean`` removes them).
+"""
+
+import asyncio
+import contextlib
+import os
+import shutil
+import socket
+import subprocess
+import time
+import urllib.request
+import uuid
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+
+import asyncpg
+import pytest
+from kafka import KafkaAdminClient
+from kafka.admin import NewTopic
+from kafka.errors import KafkaError
+from minio import Minio
+
+from shared.utils.minio import MinioClient
+
+MINIO_IMAGE = "pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329"  # as docker-compose.yml
+REDPANDA_IMAGE = "docker.redpanda.com/redpandadata/redpanda:v25.3.18"
+POSTGRES_IMAGE = "postgres:18-alpine"
+LABEL = "karaoke-test"
+STARTUP_SECONDS = 90
+SERVER_FIXTURES = {"minio", "redpanda", "postgres_admin_url"}
+BUCKET_SETTINGS = {
+    "MINIO_SOURCE_BUCKET": "source",
+    "MINIO_LYRICS_BUCKET": "lyrics",
+    "MINIO_VOCALS_BUCKET": "vocals",
+    "MINIO_ACCOMPANIMENT_BUCKET": "accompaniment",
+    "MINIO_MELODY_BUCKET": "melody",
+}
+
+
+@dataclass(frozen=True)
+class MinioServer:
+    endpoint: str
+    access_key: str
+    secret_key: str
+
+    def raw(self) -> Minio:
+        return Minio(self.endpoint, access_key=self.access_key, secret_key=self.secret_key, secure=False)
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    for item in items:
+        if SERVER_FIXTURES.intersection(getattr(item, "fixturenames", ())):
+            item.add_marker(pytest.mark.integration)
+
+
+# containers -----------------------------------------------------------------------------------------------------
+
+
+def _docker(*args: str, check: bool = False) -> subprocess.CompletedProcess[str]:
+    """Run the docker CLI (found on PATH) with fixed arguments of our own; output is captured as text."""
+    docker = shutil.which("docker")
+    if docker is None:
+        pytest.skip("Docker is not installed and no TEST_* variable points at a server")
+    return subprocess.run([docker, *args], capture_output=True, text=True, check=check)  # noqa: S603 - no shell, our own args
+
+
+def _docker_or_skip(what: str) -> None:
+    if _docker("info").returncode != 0:
+        pytest.skip(f"{what}: Docker is not running and no TEST_* variable points at a server")
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port: int = sock.getsockname()[1]
+        return port
+
+
+@contextlib.contextmanager
+def _container(what: str, args: list[str], ready: Callable[[], bool]) -> Iterator[None]:
+    """Run a container until the block ends; ``ready`` is polled until it returns True."""
+    _docker_or_skip(what)
+    name = f"{LABEL}-{what}-{uuid.uuid4().hex[:8]}"
+    _docker("run", "-d", "--rm", "--name", name, "--label", LABEL, *args, check=True)
+    try:
+        deadline = time.monotonic() + STARTUP_SECONDS
+        while not _quietly(ready):
+            if time.monotonic() > deadline:
+                logs = _docker("logs", name)
+                pytest.fail(f"{what} did not start in {STARTUP_SECONDS}s:\n{logs.stdout[-2000:]}{logs.stderr[-2000:]}")
+            time.sleep(0.5)
+        yield
+    finally:
+        _docker("rm", "-f", name)
+
+
+def _quietly(check: Callable[[], bool]) -> bool:
+    try:
+        return check()
+    except (OSError, KafkaError, asyncpg.PostgresError):  # not listening yet (refused, reset, starting up)
+        return False
+
+
+@pytest.fixture(scope="session")
+def minio() -> Iterator[MinioServer]:
+    if endpoint := os.getenv("TEST_MINIO_ENDPOINT"):
+        yield MinioServer(endpoint, os.environ["TEST_MINIO_ACCESS_KEY"], os.environ["TEST_MINIO_SECRET_KEY"])
+        return
+    port = _free_port()
+    server = MinioServer(f"127.0.0.1:{port}", "test-user", "test-password-not-a-secret")
+
+    def ready() -> bool:
+        with urllib.request.urlopen(f"http://{server.endpoint}/minio/health/live", timeout=2) as reply:
+            healthy: bool = reply.status == 200
+            return healthy
+
+    args = ["-p", f"127.0.0.1:{port}:9000", "-e", f"MINIO_ROOT_USER={server.access_key}"]
+    args += ["-e", f"MINIO_ROOT_PASSWORD={server.secret_key}", MINIO_IMAGE, "server", "/data"]
+    with _container("minio", args, ready):
+        yield server
+
+
+@pytest.fixture(scope="session")
+def redpanda() -> Iterator[str]:
+    """The brokers, comma separated."""
+    if brokers := os.getenv("TEST_REDPANDA_BROKERS"):
+        yield brokers
+        return
+    port = _free_port()
+    brokers = f"127.0.0.1:{port}"
+
+    def ready() -> bool:
+        admin = KafkaAdminClient(bootstrap_servers=[brokers], request_timeout_ms=3000)
+        try:
+            admin.list_topics()
+            return True
+        finally:
+            admin.close()
+
+    args = ["-p", f"127.0.0.1:{port}:{port}", REDPANDA_IMAGE, "redpanda", "start", "--mode", "dev-container", "--smp", "1"]
+    args += ["--kafka-addr", f"0.0.0.0:{port}", "--advertise-kafka-addr", brokers]
+    with _container("redpanda", args, ready):
+        yield brokers
+
+
+@pytest.fixture(scope="session")
+def postgres_admin_url() -> Iterator[str]:
+    if url := os.getenv("TEST_DATABASE_URL"):
+        yield url
+        return
+    port = _free_port()
+    url = f"postgresql+asyncpg://test:test@127.0.0.1:{port}/postgres"
+
+    def ready() -> bool:  # TCP only answers once the image's init step has finished and the real server is up
+        async def connect() -> None:
+            conn = await asyncpg.connect(f"postgresql://test:test@127.0.0.1:{port}/postgres", timeout=2)
+            await conn.close()
+
+        asyncio.run(connect())
+        return True
+
+    args = ["-p", f"127.0.0.1:{port}:5432", "-e", "POSTGRES_USER=test", "-e", "POSTGRES_PASSWORD=test", POSTGRES_IMAGE]
+    with _container("postgres", args, ready):
+        yield url
+
+
+# per-test resources -------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def minio_storage(minio: MinioServer, monkeypatch: pytest.MonkeyPatch) -> Iterator[MinioClient]:
+    """A MinioClient on the test server, with this test's own set of song buckets (removed afterwards)."""
+    monkeypatch.setenv("MINIO_ENDPOINT", minio.endpoint)
+    monkeypatch.setenv("MINIO_ACCESS_KEY", minio.access_key)
+    monkeypatch.setenv("MINIO_SECRET_KEY", minio.secret_key)
+    monkeypatch.delenv("MINIO_SECURE", raising=False)
+    prefix = f"t{uuid.uuid4().hex[:10]}"
+    buckets = []
+    for setting, role in BUCKET_SETTINGS.items():
+        buckets.append(f"{prefix}-{role}")
+        monkeypatch.setenv(setting, buckets[-1])
+    yield MinioClient()
+    raw = minio.raw()
+    for bucket in buckets:
+        if raw.bucket_exists(bucket):
+            for obj in raw.list_objects(bucket, recursive=True):
+                raw.remove_object(bucket, obj.object_name)
+            raw.remove_bucket(bucket)
+
+
+@pytest.fixture
+def new_topic(redpanda: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str], str]]:
+    """Makes topics for this test only: ``new_topic("audio-commands")`` returns the real name. Deleted afterwards."""
+    monkeypatch.setenv("REDPANDA_BROKERS", redpanda)
+    admin = KafkaAdminClient(bootstrap_servers=redpanda.split(","))
+    made: list[str] = []
+
+    def make(role: str) -> str:
+        name = f"t{uuid.uuid4().hex[:10]}-{role}"
+        admin.create_topics([NewTopic(name=name, num_partitions=1, replication_factor=1)])
+        made.append(name)
+        return name
+
+    yield make
+    with contextlib.suppress(Exception):
+        if made:
+            admin.delete_topics(made)
+    admin.close()
+
+
+@pytest.fixture(scope="module")
+def minio_env(minio: MinioServer) -> Iterator[MinioServer]:
+    """MINIO_* set to the test server for one module (for tests that build their own MinioClient)."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("MINIO_ENDPOINT", minio.endpoint)
+        patch.setenv("MINIO_ACCESS_KEY", minio.access_key)
+        patch.setenv("MINIO_SECRET_KEY", minio.secret_key)
+        patch.delenv("MINIO_SECURE", raising=False)
+        yield minio
+
+
+@pytest.fixture(scope="module")
+def redpanda_env(redpanda: str) -> Iterator[str]:
+    """REDPANDA_BROKERS set to the test server for one module (for tests that build their own RedpandaClient)."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("REDPANDA_BROKERS", redpanda)
+        yield redpanda

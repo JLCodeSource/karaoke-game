@@ -1,3 +1,4 @@
+import functools
 import os
 import subprocess
 import tempfile
@@ -23,7 +24,6 @@ handler: SeparationCommandHandler | None = None
 # Kept for existing callers and tests
 
 # Global separation engine instance
-_separator: SeparationEngine | None = None
 
 
 async def cleanup_separation_service() -> None:
@@ -39,21 +39,19 @@ async def cleanup_separation_service() -> None:
                 await handler.consumer.disconnect()
 
             logger.info("Separation service cleaned up successfully")
-        except Exception as e:
-            logger.warning(f"Error during service cleanup: {e}")
+        except Exception:  # stopping must finish even if a connection will not close cleanly
+            logger.exception("Error during service cleanup")
         finally:
             handler = None
 
 
+@functools.cache
 def _get_separator() -> SeparationEngine:
-    """Get or create the global separation engine."""
-    global _separator
-    if _separator is None:
-        if os.getenv("FORCE_CPU_MODE", "false").lower() == "true":
-            os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
-            logger.info("CPU-only mode enabled for the separation service")
-        _separator = SeparationEngine()
-    return _separator
+    """The separation engine, created on first use (one per process)."""
+    if os.getenv("FORCE_CPU_MODE", "false").lower() == "true":
+        os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
+        logger.info("CPU-only mode enabled for the separation service")
+    return SeparationEngine()
 
 
 def _convert_wav_to_mp3(wav_path: str, mp3_path: str) -> None:
@@ -69,7 +67,7 @@ def _convert_wav_to_mp3(wav_path: str, mp3_path: str) -> None:
     )
     try:
         # Use shell=False for security and specify the command explicitly
-        subprocess.run(  # noqa: S603
+        subprocess.run(  # noqa: S603 - ffmpeg with fixed arguments, no shell
             [
                 "/usr/bin/ffmpeg",  # Use full path for security
                 "-y",  # Overwrite output files
@@ -131,7 +129,7 @@ async def separate_vocals(input_audio: str, vocals_output: str, accompaniment_ou
             _convert_wav_to_mp3(accompaniment_file, accompaniment_output)
 
     except Exception as e:
-        logger.error(f"Error separating vocals from {input_audio}: {e}")
+        logger.exception("Error separating vocals from %s", input_audio)
         # Re-raise as SeparationError if it's not already a known exception
         if isinstance(e, FileNotFoundError | FileExistsError):
             raise

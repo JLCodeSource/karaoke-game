@@ -36,7 +36,8 @@ def render_note(pitch: int, seconds: float = NOTE_SECONDS, rate: int = SAMPLE_RA
 def render_clip(pitches: tuple[int, ...] = OPEN_STRINGS, rate: int = SAMPLE_RATE) -> np.ndarray:
     """The clip as float32 samples in [-1, 1]."""
     audio = np.concatenate([render_note(pitch, rate=rate) for pitch in pitches])
-    return (audio / np.max(np.abs(audio)) * 0.8).astype(np.float32)
+    clip: np.ndarray = (audio / np.max(np.abs(audio)) * 0.8).astype(np.float32)
+    return clip
 
 
 def write_wav(path: str | Path, audio: np.ndarray | None = None, rate: int = SAMPLE_RATE) -> Path:
@@ -53,7 +54,7 @@ def write_wav(path: str | Path, audio: np.ndarray | None = None, rate: int = SAM
 
 def write_reference_midi(path: str | Path, pitches: tuple[int, ...] = OPEN_STRINGS, ticks_per_beat: int = 480) -> Path:
     """MIDI file with the same notes: at the default 120 bpm, two beats last one second."""
-    from mido import Message, MidiFile, MidiTrack  # type: ignore[import-untyped]
+    from mido import Message, MidiFile, MidiTrack
 
     midi = MidiFile(ticks_per_beat=ticks_per_beat)
     track = MidiTrack()

@@ -1,3 +1,7 @@
+# `pre-commit install` sets up both hooks: the checks below on each commit, and scripts/test-changed.sh before each push.
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+
 repos:
 - repo: https://github.com/astral-sh/ruff-pre-commit
   # Ruff version.
@@ -15,16 +19,23 @@ repos:
   hooks:
     - id: mypy-karaoke-app
       name: mypy (karaoke_app)
-      entry: bash -c 'source karaoke_app/.venv/bin/activate && cd karaoke_app && PYTHONPATH=. uv run mypy --strict --explicit-package-bases .'
+      entry: bash -c 'cd karaoke_app && uv run mypy .'  # settings in karaoke_app/pyproject.toml
       language: system
-      files: ^karaoke_app/
+      files: ^(karaoke_app|shared)/
     - id: mypy-separation-service
       name: mypy (separation_service)
-      entry: bash -c 'source separation_service/.venv/bin/activate && cd separation_service && PYTHONPATH=. uv run mypy --strict --explicit-package-bases .'
+      entry: bash -c 'cd separation_service && uv run mypy .'  # settings in separation_service/pyproject.toml
       language: system
-      files: ^separation_service/
+      files: ^(separation_service|shared)/
     - id: mypy-notes-service
       name: mypy (notes_service)
-      entry: bash -c 'source notes_service/.venv/bin/activate && cd notes_service && PYTHONPATH=. uv run mypy --strict --explicit-package-bases .'
+      entry: bash -c 'cd notes_service && uv run mypy .'  # settings in notes_service/pyproject.toml
       language: system
-      files: ^notes_service/
+      files: ^(notes_service|shared)/
+    - id: test-changed
+      name: tests of what the branch changes (scripts/test-changed.sh)
+      entry: scripts/test-changed.sh
+      language: system
+      pass_filenames: false
+      always_run: true
+      stages: [pre-push]

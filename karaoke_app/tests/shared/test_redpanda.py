@@ -11,7 +11,7 @@ import os
 import time
 import uuid
 from collections.abc import Generator
-from typing import Any
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -20,28 +20,31 @@ from shared.utils.logger import logger
 from shared.utils.redpanda import (
     MessageSendError,
     RedpandaClient,
+    RedpandaClientError,
     RPConnectionError,
     TopicError,
     create_redpanda_client,
+    message_text,
 )
 
+if TYPE_CHECKING:
+    from shared.json_types import JSONObject
 
-@pytest.fixture(scope="session")
-def redpanda_client() -> Generator[RedpandaClient]:
+pytestmark = pytest.mark.usefixtures("redpanda_env")  # the test server (tests/services.py)
+
+
+@pytest.fixture(scope="module")
+def redpanda_client(redpanda_env: str) -> Generator[RedpandaClient]:
     """Create a Redpanda client for testing."""
-    # For testing, prefer localhost over container hostname
-    brokers: str = os.getenv("REDPANDA_BROKERS", "redpanda:9092")
-    # If using container hostname, try localhost as fallback for testing
-    if "redpanda:" in brokers:
-        brokers = "redpanda:9092"
+    brokers: str = redpanda_env
     client: RedpandaClient = create_redpanda_client(brokers=[brokers])
     yield client
     # Teardown: disconnect if still connected
     try:
         if getattr(client, "_connected", False):
             asyncio.run(client.disconnect())
-    except Exception as exc:
-        logger.exception(f"Exception occurred during Redpanda client teardown: {exc}")
+    except Exception:
+        logger.exception("Exception occurred during Redpanda client teardown")
 
 
 @pytest.fixture()
@@ -55,8 +58,8 @@ def test_topic() -> Generator[str]:
     try:
         asyncio.run(client.connect())
         asyncio.run(client.create_topic(topic, partitions=1))
-    except Exception as exc:
-        logger.exception(f"Exception occurred during topic cleanup for {topic}: {exc}")
+    except Exception:
+        logger.exception("Exception occurred during topic cleanup for %s", topic)
     finally:
         try:
             # Delete the topic if it exists
@@ -64,19 +67,17 @@ def test_topic() -> Generator[str]:
                 asyncio.run(client.delete_topic(topic))
             # Ensure client is always disconnected
             asyncio.run(client.disconnect())
-        except Exception as disconnect_exc:
-            logger.exception(f"Exception occurred during client disconnect for {topic}: {disconnect_exc}")
+        except Exception:
+            logger.exception("Exception occurred during client disconnect for %s", topic)
 
 
 @pytest.fixture()
-def test_consumer_group() -> Generator[str]:
-    """Generate unique consumer group for each test."""
-    group: str = f"test-group-{uuid.uuid4().hex[:8]}"
-    yield group  # noqa: PT022
-    # Teardown: no explicit cleanup needed for consumer group
+def test_consumer_group() -> str:
+    """A unique consumer group for each test (groups need no cleanup)."""
+    return f"test-group-{uuid.uuid4().hex[:8]}"
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def redpanda_availability(redpanda_client: RedpandaClient) -> None:
     """Check if Redpanda is available, skip tests if not."""
     try:
@@ -85,7 +86,7 @@ def redpanda_availability(redpanda_client: RedpandaClient) -> None:
 
         asyncio.run(redpanda_client.connect())
         asyncio.run(redpanda_client.disconnect())
-    except Exception:
+    except RedpandaClientError:
         pytest.fail("Redpanda cluster not available - skipping integration tests")
 
 
@@ -100,7 +101,7 @@ class TestRedpandaConnection:
         assert await redpanda_client.is_connected()
 
         # Verify cluster info
-        info: dict[str, Any] = await redpanda_client.get_cluster_info()
+        info = await redpanda_client.get_cluster_info()
         assert "brokers" in info
         assert len(info["brokers"]) > 0
 
@@ -141,7 +142,7 @@ class TestRedpandaTopics:
         assert test_topic in topics
 
         # Check topic info
-        info: dict[str, Any] = await redpanda_client.get_topic_info(test_topic)
+        info = await redpanda_client.get_topic_info(test_topic)
         assert info["partitions"] == 3
 
         await redpanda_client.disconnect()
@@ -216,10 +217,10 @@ class TestRedpandaProducer:
 
         # Verify messages were sent (consume and check)
         await redpanda_client.subscribe([test_topic], "verify-producer")
-        messages: list[dict[str, Any]] = await redpanda_client.poll_messages(timeout_ms=5000)
+        messages = await redpanda_client.poll_messages(timeout_ms=5000)
         assert len(messages) == len(test_messages)
 
-        received_texts = [msg["value"]["content"] for msg in messages]
+        received_texts = [message_text(msg) for msg in messages]
         for original_msg in test_messages:
             assert original_msg in received_texts
 
@@ -233,7 +234,7 @@ class TestRedpandaProducer:
         await redpanda_client.create_topic(test_topic)
 
         batch_size = 100
-        messages = [{"content": f"Batch message {i}", "id": i} for i in range(batch_size)]
+        messages: list[JSONObject] = [{"content": f"Batch message {i}", "id": i} for i in range(batch_size)]
 
         # Send batch
         success: bool = await redpanda_client.send_messages_batch(test_topic, messages)
@@ -243,7 +244,7 @@ class TestRedpandaProducer:
         await redpanda_client.subscribe([test_topic], "batch-test")
         consumed = 0
         while consumed < batch_size:
-            batch: list[dict[str, Any]] = await redpanda_client.poll_messages(timeout_ms=2000)
+            batch = await redpanda_client.poll_messages(timeout_ms=2000)
             consumed += len(batch)
             if not batch:  # No more messages
                 break
@@ -265,7 +266,7 @@ class TestRedpandaProducer:
 
         # Consume and verify
         await redpanda_client.subscribe([test_topic], "key-test")
-        messages: list[dict[str, Any]] = await redpanda_client.poll_messages(timeout_ms=3000)
+        messages = await redpanda_client.poll_messages(timeout_ms=3000)
         assert len(messages) == 3
 
         # Messages with same key should go to same partition
@@ -467,7 +468,7 @@ class TestRedpandaMockTests:
             client = RedpandaClient()
             await client.connect()
 
-            messages = [{"content": "Message 1", "id": 1}, {"content": "Message 2", "id": 2}]
+            messages: list[JSONObject] = [{"content": "Message 1", "id": 1}, {"content": "Message 2", "id": 2}]
 
             success: bool = await client.send_messages_batch("test-topic", messages)
             assert success
@@ -510,10 +511,10 @@ class TestRedpandaMockTests:
             await client.connect()
             await client.subscribe(["test-topic"])
 
-            messages: list[dict[str, Any]] = await client.poll_messages(timeout_ms=1000)
+            messages = await client.poll_messages(timeout_ms=1000)
             assert len(messages) == 1
             assert messages[0]["topic"] == "test-topic"
-            assert messages[0]["value"]["content"] == "test message"
+            assert message_text(messages[0]) == "test message"
 
             await client.disconnect()
 
@@ -535,18 +536,17 @@ class TestRedpandaConsumer:
 
         # Now consume
         await redpanda_client.subscribe([test_topic], "consume-test")
-        messages: list[dict[str, Any]] = []
+        received_values: list[str] = []
         start_time = time.time()
 
         # Poll until we get all messages or timeout
-        while len(messages) < len(test_messages) and (time.time() - start_time) < 10:
-            batch: list[dict[str, Any]] = await redpanda_client.poll_messages(timeout_ms=1000)
-            messages.extend(batch)
+        while len(received_values) < len(test_messages) and (time.time() - start_time) < 10:
+            batch = await redpanda_client.poll_messages(timeout_ms=1000)
+            received_values += [message_text(msg) or "" for msg in batch]
 
-        assert len(messages) == len(test_messages)
+        assert len(received_values) == len(test_messages)
 
         # Verify message content
-        received_values = [msg["value"]["content"] for msg in messages]
         for original in test_messages:
             assert original in received_values
 
@@ -568,17 +568,16 @@ class TestRedpandaConsumer:
         await redpanda_client.subscribe([test_topic])
 
         # Consume all messages
-        consumed_messages: list[dict[str, Any]] = []
+        received_values: list[str] = []
         start_time = time.time()
 
-        while len(consumed_messages) < len(messages) and (time.time() - start_time) < 10:
-            batch: list[dict[str, Any]] = await redpanda_client.poll_messages(timeout_ms=1000)
-            consumed_messages.extend(batch)
+        while len(received_values) < len(messages) and (time.time() - start_time) < 10:
+            batch = await redpanda_client.poll_messages(timeout_ms=1000)
+            received_values += [message_text(msg) or "" for msg in batch]
 
-        assert len(consumed_messages) == len(messages)
+        assert len(received_values) == len(messages)
 
         # Verify message content
-        received_values = [msg["value"]["content"] for msg in consumed_messages]
         for original in messages:
             assert original in received_values
         await redpanda_client.disconnect()
@@ -596,14 +595,14 @@ class TestRedpandaConsumer:
 
         # Consume and commit
         await redpanda_client.subscribe([test_topic], "offset-test")
-        messages: list[dict[str, Any]] = await redpanda_client.poll_messages(timeout_ms=2000)
+        messages = await redpanda_client.poll_messages(timeout_ms=2000)
         assert len(messages) == 5
 
         # Commit offsets
         await redpanda_client.commit_offsets()
 
         # Consume again - should get no new messages
-        messages2: list[dict[str, Any]] = await redpanda_client.poll_messages(timeout_ms=1000)
+        messages2 = await redpanda_client.poll_messages(timeout_ms=1000)
         assert len(messages2) == 0
 
         await redpanda_client.disconnect()
@@ -639,7 +638,7 @@ class TestRedpandaErrorHandling:
             await local_client.subscribe([topic_name], "test-group")
 
             # Should handle gracefully - no messages from non-existent topic
-            messages: list[dict[str, Any]] = await local_client.poll_messages(timeout_ms=2000)
+            messages = await local_client.poll_messages(timeout_ms=2000)
             assert len(messages) == 0
 
         finally:
@@ -654,18 +653,18 @@ class TestRedpandaErrorHandling:
                     exists = await asyncio.wait_for(cleanup_client.topic_exists(topic_name), timeout=2.0)
                     if exists:
                         await asyncio.wait_for(cleanup_client.delete_topic(topic_name), timeout=2.0)
-                        logger.info(f"Cleaned up auto-created topic: {topic_name}")
+                        logger.info("Cleaned up auto-created topic: %s", topic_name)
                 except TimeoutError:
-                    logger.warning(f"Topic cleanup timed out for {topic_name}")
-                except Exception as cleanup_exc:
-                    logger.exception(f"Exception during topic cleanup: {cleanup_exc}")
+                    logger.warning("Topic cleanup timed out for %s", topic_name)
+                except Exception:
+                    logger.exception("Exception during topic cleanup")
 
                 # Disconnect the cleanup client (this might hang but we don't care since test is ending)
                 with contextlib.suppress(BaseException):
                     await asyncio.wait_for(cleanup_client.disconnect(), timeout=1.0)
 
-            except Exception as e:
-                logger.exception(f"Exception during cleanup setup: {e}")
+            except Exception:
+                logger.exception("Exception during cleanup setup")
                 # Don't fail the test if cleanup fails
 
     @pytest.mark.asyncio
@@ -709,7 +708,9 @@ class TestRedpandaPerformance:
         start_time = time.time()
 
         for i in range(0, message_count, batch_size):
-            batch = [{"content": f"Perf test {j}", "id": j} for j in range(i, min(i + batch_size, message_count))]
+            batch: list[JSONObject] = [
+                {"content": f"Perf test {j}", "id": j} for j in range(i, min(i + batch_size, message_count))
+            ]
             await redpanda_client.send_messages_batch(test_topic, batch)
 
         produce_time = time.time() - start_time
@@ -720,7 +721,7 @@ class TestRedpandaPerformance:
         consume_start = time.time()
 
         while consumed < message_count:
-            messages: list[dict[str, Any]] = await redpanda_client.poll_messages(timeout_ms=5000)
+            messages = await redpanda_client.poll_messages(timeout_ms=5000)
             consumed += len(messages)
             if not messages:
                 break
@@ -765,13 +766,13 @@ class TestRedpandaPerformance:
         total_messages = 0
 
         while total_messages < 250:  # 5 tasks * 50 messages each
-            messages: list[dict[str, Any]] = await redpanda_client.poll_messages(timeout_ms=3000)
+            messages = await redpanda_client.poll_messages(timeout_ms=3000)
             total_messages += len(messages)
             if not messages:
                 break
             for msg in messages:
-                assert "Task" in msg["value"]["content"]
-                assert msg["key"].startswith("key-")
+                assert "Task" in (message_text(msg) or "")
+                assert (msg["key"] or "").startswith("key-")
 
         assert total_messages == 250
         print(f"Concurrent production completed in {duration:.2f}s")
@@ -788,7 +789,7 @@ class TestRedpandaClusterInfo:
         """Test cluster information retrieval."""
         await redpanda_client.connect()
 
-        info: dict[str, Any] = await redpanda_client.get_cluster_info()
+        info = await redpanda_client.get_cluster_info()
 
         assert "brokers" in info
         assert "controller" in info
@@ -806,7 +807,7 @@ class TestRedpandaClusterInfo:
         await redpanda_client.connect()
         await redpanda_client.create_topic(test_topic, partitions=2)
 
-        info: dict[str, Any] = await redpanda_client.get_topic_info(test_topic)
+        info = await redpanda_client.get_topic_info(test_topic)
 
         assert info["name"] == test_topic
         assert info["partitions"] == 2
@@ -829,18 +830,14 @@ class TestRedpandaClusterInfo:
             # Verify topic exists
             assert await redpanda_client.topic_exists(reconnect_test_topic)
 
-            # Simulate admin client being lost (e.g., due to network issues)
-            redpanda_client._admin_client = None  # noqa: SLF001
+            # Lose the connection (as a network problem would)
+            await redpanda_client.disconnect()
+            assert not await redpanda_client.is_connected()
 
-            # Admin client should be None
-            assert redpanda_client._admin_client is None  # noqa: SLF001
-
-            # Call delete_topic - should auto-reconnect the admin client and delete the topic
+            # delete_topic reconnects by itself, then deletes the topic
             success: bool = await redpanda_client.delete_topic(reconnect_test_topic)
             assert success
-
-            # Verify admin client is now reconnected
-            assert redpanda_client._admin_client is not None  # noqa: SLF001
+            assert await redpanda_client.is_connected()
 
             # Verify topic was actually deleted
             assert not await redpanda_client.topic_exists(reconnect_test_topic)
@@ -850,5 +847,5 @@ class TestRedpandaClusterInfo:
             try:
                 if await redpanda_client.topic_exists(reconnect_test_topic):
                     await redpanda_client.delete_topic(reconnect_test_topic)
-            except Exception as exc:
-                logger.exception(f"Exception during cleanup: {exc}")
+            except Exception:
+                logger.exception("Exception during cleanup")

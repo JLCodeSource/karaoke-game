@@ -43,23 +43,27 @@ def _frontend_dir() -> Path | None:
 
 async def catch_up(catalog: Catalog) -> None:
     """Startup chores on the catalog. Each is skipped with a warning if storage or Redpanda is not reachable yet."""
+    backfill_on = os.getenv("KARAOKE_DISABLE_BACKFILL") != "1"
+    requeue_on = os.getenv("KARAOKE_DISABLE_REQUEUE") != "1"
+    if not (backfill_on or requeue_on):
+        return  # nothing needs storage (and MinioClient exits when MINIO_* is not set)
     store = SongStore(MinioClient(), get_settings())
-    if os.getenv("KARAOKE_DISABLE_BACKFILL") != "1":
+    if backfill_on:
         try:  # songs stored before the catalog existed; quick when there is nothing to add
             await backfill(store, catalog)
-        except Exception as err:
-            logger.warning("catalog backfill skipped: %s", err)
+        except Exception:  # a startup chore must not stop the app starting
+            logger.exception("catalog backfill skipped")
         try:  # songs finished before difficulty ratings existed
             rated = await rate_unrated(store, catalog)
             if rated:
                 logger.info("Rated the difficulty of %d songs", rated)
-        except Exception as err:
-            logger.warning("difficulty ratings skipped: %s", err)
-    if os.getenv("KARAOKE_DISABLE_REQUEUE") != "1":
+        except Exception:
+            logger.exception("difficulty ratings skipped")
+    if requeue_on:
         try:  # Redpanda forgot their commands when it restarted
             await requeue_stuck(store, get_publisher(), get_settings(), catalog)
-        except Exception as err:
-            logger.warning("could not queue unfinished songs again: %s", err)
+        except Exception:
+            logger.exception("could not queue unfinished songs again")
 
 
 @contextlib.asynccontextmanager
@@ -126,4 +130,4 @@ if _frontend is not None:
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("main:app", host="0.0.0.0", port=5000)  # noqa: S104
+    uvicorn.run("main:app", host=os.getenv("HOST", "127.0.0.1"), port=int(os.getenv("PORT", "5000")))  # image: 0.0.0.0

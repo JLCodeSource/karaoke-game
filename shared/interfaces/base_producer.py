@@ -1,10 +1,16 @@
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import Generic, TypeVar
+
+from pydantic import BaseModel
+
+E = TypeVar("E", bound=BaseModel)
 
 
-class BaseProducer(ABC):
+class BaseProducer(ABC, Generic[E]):
+    """Sends one kind of event (E) to a topic."""
+
     @abstractmethod
-    async def send(self, topic: str | None = None, event: Any | None = None, key: str | None = None) -> bool:
+    async def send(self, topic: str | None = None, event: E | None = None, key: str | None = None) -> bool:
         """Send an event to the given topic asynchronously."""
         ...
 

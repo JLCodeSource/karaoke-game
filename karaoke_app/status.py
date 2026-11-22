@@ -7,7 +7,7 @@ say: that a stage is running, or that it failed and why.
 import json
 from typing import Any
 
-from models import SongStatus, StageState
+from models import SongStatus, SongStatusName, StageState
 from store import SongStore
 
 
@@ -15,7 +15,8 @@ async def read_recorded(store: SongStore, song_id: str) -> dict[str, Any]:
     bucket, key = store.settings.source_bucket, store.status_key(song_id)
     if not await store.storage.object_exists(bucket, key):
         return {"stages": {}, "error": None}
-    return json.loads(await store.storage.get_object(bucket, key))
+    recorded: dict[str, Any] = json.loads(await store.storage.get_object(bucket, key))
+    return recorded
 
 
 async def compute_status(store: SongStore, song_id: str) -> SongStatus | None:
@@ -35,6 +36,7 @@ async def compute_status(store: SongStore, song_id: str) -> SongStatus | None:
 
     error = recorded.get("error")
     required = ("separation", "melody")
+    overall: SongStatusName
     if any(stages[name] == "error" for name in required):
         overall = "failed"
     elif all(stages[name] == "complete" for name in required):

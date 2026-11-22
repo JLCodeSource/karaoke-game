@@ -2,8 +2,10 @@
 
 import asyncio
 import importlib
+import secrets
 from collections.abc import Iterator
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from soft_authenticator import SoftAuthenticator
@@ -12,7 +14,7 @@ from sqlalchemy import text
 from db import make_engine
 from players_routes import COOKIE, LoginLimiter
 
-PASSWORD = "correct horse battery"  # noqa: S105 -- a test password
+PASSWORD = secrets.token_urlsafe(16)  # a fresh one each run: nothing secret in the source
 ORIGIN = "http://localhost"
 
 
@@ -42,7 +44,7 @@ def add_passkey(api: TestClient) -> SoftAuthenticator:
     return device
 
 
-def sign_in_with(api: TestClient, device: SoftAuthenticator, **kw: str):
+def sign_in_with(api: TestClient, device: SoftAuthenticator, **kw: str) -> httpx2.Response:
     options = api.post("/api/v1/passkeys/options").json()
     return api.post("/api/v1/passkeys/sign-in", json={"credential": device.sign_in(options, **kw)})
 

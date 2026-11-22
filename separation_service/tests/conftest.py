@@ -16,9 +16,8 @@ from separation_command_consumer import SeparationCommandConsumer
 from separation_command_handler import SeparationCommandHandler
 from separation_event_producer import SeparationEventProducer
 from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessingCommandType
-from shared.utils.logger import logger
 from shared.utils.minio import MinioClient
-from shared.utils.redpanda import RedpandaClient
+from shared.utils.redpanda import RedpandaClient, RedpandaClientError
 from stem_separator import StemSeparator
 
 
@@ -258,10 +257,7 @@ def cleanup_asyncio_tasks() -> Generator[None, None, None]:
                     if not task.done():
                         task.cancel()
                 # Give a brief moment for cancellation to take effect
-                try:
-                    loop.run_until_complete(asyncio.sleep(0.1))
-                except Exception:
-                    logger.debug("Error during final sleep after forced cancellation")
+                loop.run_until_complete(asyncio.sleep(0.1))
     except RuntimeError:
         # No running event loop, skip cleanup
         pass
@@ -290,12 +286,12 @@ async def cleanup_test_topics() -> AsyncGenerator[None, None]:
                 try:
                     await cleanup_client.delete_topic(topic)
                     print(f"✅ Deleted leftover topic: {topic}")
-                except Exception as e:
+                except RedpandaClientError as e:
                     print(f"⚠️  Failed to delete topic {topic}: {e}")
         else:
             print("\n✅ No leftover test topics found")
 
-    except Exception as e:
+    except RedpandaClientError as e:
         print(f"\n⚠️  Failed to perform final topic cleanup: {e}")
     finally:
         if cleanup_client and await cleanup_client.is_connected():

@@ -13,6 +13,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pyotp
 from argon2 import PasswordHasher
@@ -204,7 +205,7 @@ class Accounts:
         return secret, pyotp.TOTP(secret).provisioning_uri(name=name, issuer_name=TOTP_ISSUER)
 
     @staticmethod
-    def _matching_step(data: dict, code: str, now: float) -> int | None:
+    def _matching_step(data: dict[str, Any], code: str, now: float) -> int | None:
         """The time step the code belongs to (this one or a neighbour, for clock drift), unless already used."""
         code = "".join(str(code).split())
         if not code.isdigit():
@@ -270,7 +271,7 @@ class Accounts:
             )
         return str(row_id)
 
-    async def passkeys(self, player_id: str) -> list[dict]:
+    async def passkeys(self, player_id: str) -> list[dict[str, Any]]:
         """The player's passkeys: [{"id": row id, "credential_id", "created_at"}]."""
         query = select(Credential).where(Credential.player_id == uuid.UUID(player_id), Credential.kind == "passkey")
         async with self.sessions() as session:
@@ -284,7 +285,7 @@ class Accounts:
                 for r in rows
             ]
 
-    async def find_passkey(self, credential_id: str) -> tuple[PlayerInfo, dict] | None:
+    async def find_passkey(self, credential_id: str) -> tuple[PlayerInfo, dict[str, Any]] | None:
         """The player a passkey belongs to and its stored data, by the id the device sends."""
         query = (
             select(Player, Credential)
