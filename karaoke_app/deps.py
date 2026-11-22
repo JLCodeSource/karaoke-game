@@ -8,6 +8,7 @@ from fastapi import Depends, Request
 
 from catalog import Catalog
 from publisher import Publisher, RedpandaPublisher
+from recordings import RecordingStore
 from settings import Settings, get_settings
 from shared.utils.minio import MinioClient
 from singing_queue import SingingQueue
@@ -40,3 +41,7 @@ def get_queue(request: Request) -> SingingQueue | None:
 def get_catalog(request: Request) -> Catalog | None:
     """The song catalog, or None when the app runs without a database."""
     return getattr(request.app.state, "catalog", None)
+
+
+def get_recordings(settings: Annotated[Settings, Depends(get_settings)]) -> RecordingStore:
+    return RecordingStore(MinioClient(), settings.recordings_bucket, settings.max_upload_bytes)

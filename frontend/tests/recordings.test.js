@@ -1,0 +1,89 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createRecorder, deleteRecording, myRecordings, pickMimeType, playTogether, recordingUrl, uploadRecording } from "../js/recordings.js";
+
+class FakeRecorder {
+  static isTypeSupported = (t) => t === "audio/webm" || t === "video/mp4";
+  constructor(stream, options) { this.stream = stream; this.options = options; this.mimeType = options?.mimeType ?? ""; }
+  start() { this.started = true; this.ondataavailable({ data: new Blob(["ab"]) }); this.ondataavailable({ data: new Blob(["cd"]) }); }
+  stop() { this.onstop(); }
+}
+
+test("picks the first type the browser can record", () => {
+  assert.equal(pickMimeType(false, FakeRecorder.isTypeSupported), "audio/webm");
+  assert.equal(pickMimeType(true, FakeRecorder.isTypeSupported), "video/mp4");
+  assert.equal(pickMimeType(true, () => false), "");
+});
+
+test("a take is the chunks together, with its start offset from the backing", async () => {
+  let t = 1500;
+  const rec = createRecorder({ id: "synthetic stream" }, { backingStartedAt: 1000, RecorderImpl: FakeRecorder, now: () => t });
+  rec.start();
+  const { blob, offsetMs } = await rec.stop();
+  assert.equal(offsetMs, 500);
+  assert.equal(await blob.text(), "abcd");
+  assert.equal(blob.type, "audio/webm");
+});
+
+test("upload, list and delete use the signed-in cookie", async () => {
+  const calls = [];
+  const ok = async (url, init) => (calls.push([url, init]), { ok: true, json: async () => ({ recordings: [{ recording_id: "r1" }] }) });
+  const blob = new Blob(["x"], { type: "video/webm" });
+  await uploadRecording("s1", blob, { video: true, offsetMs: 40, fetchImpl: ok });
+  assert.equal(calls[0][0], "/api/v1/recordings?song_id=s1&kind=video&offset_ms=40");
+  assert.equal(calls[0][1].headers["Content-Type"], "video/webm");
+  assert.deepEqual(await myRecordings("s1", { fetchImpl: ok }), [{ recording_id: "r1" }]);
+  assert.equal(calls[1][0], "/api/v1/me/recordings?song_id=s1");
+  await deleteRecording("r1", { fetchImpl: ok });
+  assert.equal(calls[2][1].method, "DELETE");
+  assert.equal(recordingUrl("r1"), "/api/v1/recordings/r1");
+  await assert.rejects(uploadRecording("s1", blob, { fetchImpl: async () => ({ ok: false, status: 401 }) }), /401/);
+  assert.deepEqual(await myRecordings(null, { fetchImpl: async () => ({ ok: false }) }), []);
+});
+
+const media = () => ({ currentTime: 0, plays: 0, paused: 0, async play() { this.plays++; }, pause() { this.paused++; } });
+
+test("the take starts after its offset, and at once when the backing is already past it", async () => {
+  const take = media(), backing = media();
+  const timers = [];
+  const player = playTogether(take, backing, 2000, { setTimer: (fn, ms) => (timers.push([fn, ms]), 1), clearTimer() {} });
+  await player.play();
+  assert.equal(backing.plays, 1);
+  assert.equal(take.plays, 0);
+  assert.equal(timers[0][1], 2000);
+  timers[0][0]();
+  assert.equal(take.plays, 1);
+
+  const take2 = media(), backing2 = media();
+  const p2 = playTogether(take2, backing2, 2000);
+  p2.seek(5);
+  assert.equal(take2.currentTime, 3);
+  await p2.play();
+  assert.equal(take2.plays, 1);
+  p2.pause();
+  assert.deepEqual([take2.paused, backing2.paused], [1, 1]);
+});
+
+import { createTakeKeeper } from "../js/recordings.js";
+
+test("a take is kept from the top of a run and saved at the end, only for a signed-in player", async () => {
+  const stream = { getVideoTracks: () => [1] };
+  const uploads = [];
+  const upload = async (id, blob, opts) => (uploads.push([id, opts]), { recording_id: "r" });
+  let user = null;
+  const keeper = createTakeKeeper("s1", () => user, { RecorderImpl: FakeRecorder, upload, now: () => 5000 });
+  keeper.setStream(stream);
+  keeper.begin(0);
+  assert.equal(await keeper.finish(), null, "nobody signed in: nothing recorded");
+  user = { player_id: "p" };
+  keeper.begin(30); // resumed mid-song: not a run from the top
+  assert.equal(await keeper.finish(), null);
+  keeper.begin(0.2);
+  assert.deepEqual(await keeper.finish(), { recording_id: "r" });
+  assert.equal(uploads[0][1].video, true);
+  assert.equal(uploads[0][0], "s1");
+  keeper.begin(0);
+  keeper.discard();
+  assert.equal(await keeper.finish(), null);
+  assert.equal(uploads.length, 1);
+});

@@ -1,0 +1,13 @@
+node_modules/
+# tsc writes each .ts module's .js next to it (the pages load js/*.js as ES modules). List a module here when it is
+# converted, and remove its committed .js in the same change.
+js/difficulty.js
+js/transport.js
+js/countdown.js
+js/key.js
+js/guide.js
+js/offset.js
+js/types.js
+js/sync.js
+js/pitch.js
+js/voice-range.js
