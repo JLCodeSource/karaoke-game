@@ -9,7 +9,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "prototypes/wasm-pitch/**"
-      - "frontend/js/pitch.js"
+      - "frontend/js/pitch.ts"
       - ".github/workflows/wasm-pitch.yml"
 
 permissions:
@@ -29,5 +29,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build (scalar and SIMD128)
         run: prototypes/wasm-pitch/build.sh
+      # The player is TypeScript: tsc writes frontend/js/pitch.js, which the tests import
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Compile the player
+        working-directory: frontend
+        run: npm ci && npm run build
       - name: Test against the JS detector
         run: prototypes/wasm-pitch/bench.sh test.mjs
