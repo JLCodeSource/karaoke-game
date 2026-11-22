@@ -1,6 +1,4 @@
 import asyncio
-import json
-from typing import Any
 
 from shared.config import AUDIO_COMMANDS_TOPIC, SEPARATED_EVENTS_TOPIC, SOURCE_BUCKET
 from shared.interfaces.base_consumer import BaseConsumer
@@ -8,13 +6,14 @@ from shared.interfaces.base_producer import BaseProducer
 from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessingCommandType
 from shared.schemas.separated_event import SeparatedEvent, SeparatedEventStatus
 from shared.utils.logger import logger
+from shared.utils.redpanda import Message, command_from_message
 from stem_separator import StemSeparator
 
 
 class SeparationCommandHandler:
     def __init__(
         self,
-        producer: BaseProducer,
+        producer: BaseProducer[SeparatedEvent | AudioProcessingCommand],
         consumer: BaseConsumer,
         vocal_bucket: str,
         accompaniment_bucket: str,
@@ -34,8 +33,11 @@ class SeparationCommandHandler:
             accompaniment_bucket=accompaniment_bucket,
         )
         logger.info(
-            f"Initialized SeparationCommandHandler with event_topic={event_topic}, command_topic={command_topic}, "
-            f"audio_bucket={self.source_bucket}, max_concurrent={max_concurrent}"
+            "Initialized SeparationCommandHandler with event_topic=%s, command_topic=%s, audio_bucket=%s, max_concurrent=%s",
+            event_topic,
+            command_topic,
+            self.source_bucket,
+            max_concurrent,
         )
         self._semaphore = asyncio.Semaphore(self.max_concurrent)
 
@@ -61,7 +63,7 @@ class SeparationCommandHandler:
     async def _emit_message(self, topic: str, message: SeparatedEvent | AudioProcessingCommand) -> None:
         """Emit a message to a topic if producer is available."""
         if self.producer:
-            logger.debug(f"Emitting {type(message).__name__} to {topic}: {message}")
+            logger.debug("Emitting %s to %s: %s", type(message).__name__, topic, message)
             await self.producer.send(topic, message)
 
     def _create_extract_melody_command(
@@ -83,14 +85,17 @@ class SeparationCommandHandler:
 
     async def handle(self, command: AudioProcessingCommand) -> None:
         logger.info(
-            f"Handling command: {command.command} for song_id={command.song_id}, "
-            f"user_id={command.user_id}, request_id={command.request_id}"
+            "Handling command: %s for song_id=%s, user_id=%s, request_id=%s",
+            command.command,
+            command.song_id,
+            command.user_id,
+            command.request_id,
         )
 
         # Handle irrelevant commands (known but not for this service)
         if command.command in (AudioProcessingCommandType.CONVERT, AudioProcessingCommandType.EXTRACT_MELODY):
             logger.info(
-                f"Received irrelevant command {command.command} for request_id={command.request_id} - skipping processing"
+                "Received irrelevant command %s for request_id=%s - skipping processing", command.command, command.request_id
             )
             return
 
@@ -105,8 +110,8 @@ class SeparationCommandHandler:
         await self._emit_message(self.event_topic, pending_event)
 
         async with self._semaphore:
-            logger.debug(f"Acquired semaphore for command: {command.request_id}")
-            await self._process_command(command)
+            logger.debug("Acquired semaphore for command: %s", command.request_id)
+            await self.process_command(command)
 
     async def consume_and_process_commands(self) -> None:
         """Consume commands from the command topic and process them."""
@@ -114,7 +119,7 @@ class SeparationCommandHandler:
             logger.warning("No consumer configured, cannot consume commands")
             return
 
-        logger.info(f"Starting to consume commands from topic: {self.command_topic}")
+        logger.info("Starting to consume commands from topic: %s", self.command_topic)
 
         # Subscribe to the command topic
         await self.consumer.subscribe([self.command_topic])
@@ -134,7 +139,7 @@ class SeparationCommandHandler:
         """Consume and process a single batch of messages."""
         try:
             # Poll for messages
-            messages: list[dict[str, Any]] = await self.consumer.poll_messages()
+            messages = await self.consumer.poll_messages()
 
             # Parse and process commands
             for message in messages:
@@ -146,34 +151,37 @@ class SeparationCommandHandler:
             # Small delay to prevent busy waiting
             await asyncio.sleep(0.1)
 
-        except Exception as e:
-            logger.error(f"Error consuming commands: {e}")
+        except Exception:
+            logger.exception("Error consuming commands")
             await asyncio.sleep(1)  # Wait before retrying
 
-    async def _process_single_message(self, message: dict[str, Any], background_tasks: set[asyncio.Task[None]]) -> None:
+    async def _process_single_message(self, message: Message, background_tasks: set[asyncio.Task[None]]) -> None:
         """Process a single message and create background task if valid."""
         try:
-            command = self._parse_command_from_message(message)
+            command = command_from_message(message)
             if command:
                 logger.info(
-                    f"Received command: {command.command} for song_id={command.song_id}, "
-                    f"user_id={command.user_id}, request_id={command.request_id}"
+                    "Received command: %s for song_id=%s, user_id=%s, request_id=%s",
+                    command.command,
+                    command.song_id,
+                    command.user_id,
+                    command.request_id,
                 )
                 # Process command asynchronously and store reference
                 task: asyncio.Task[None] = asyncio.create_task(self.handle(command))
                 background_tasks.add(task)
                 task.add_done_callback(background_tasks.discard)
             else:
-                logger.warning(f"Could not parse command from message: {message}")
-        except Exception as e:
-            logger.error(f"Failed to process message: {e}")
+                logger.warning("Could not parse command from message: %s", message)
+        except Exception:
+            logger.exception("Failed to process message")
 
     async def _cleanup_background_tasks(self, background_tasks: set[asyncio.Task[None]]) -> None:
         """Clean up all background tasks with proper timeout handling."""
         if not background_tasks:
             return
 
-        logger.info(f"Cancelling {len(background_tasks)} background tasks")
+        logger.info("Cancelling %s background tasks", len(background_tasks))
 
         # Cancel all pending tasks
         for task in background_tasks:
@@ -187,51 +195,20 @@ class SeparationCommandHandler:
             except (TimeoutError, asyncio.CancelledError):
                 logger.warning("Timeout waiting for background tasks to cancel")
 
-    def _parse_command_from_message(self, message: dict[str, Any]) -> AudioProcessingCommand | None:
-        """Parse a AudioProcessingCommand from a message."""
-        try:
-            # Parse the message content
-            if isinstance(message.get("value"), dict) and "content" in message["value"]:
-                content = message["value"]["content"]
-                command_data = json.loads(content) if isinstance(content, str) else content
-
-                # Create AudioProcessingCommand from the data
-                command = AudioProcessingCommand(**command_data)
-                logger.debug(f"Parsed command: {command.command} for song_id={command.song_id}")
-                return command
-
-        except Exception as e:
-            logger.error(f"Failed to parse command message: {e}")
-
-        return None
-
-    async def _check_separated_file_exists(self, song_id: str, part_type: str) -> bool:
+    async def check_separated_file_exists(self, song_id: str, part_type: str) -> bool:
         """Check if a separated audio file exists in MinIO."""
-        try:
-            # Determine the bucket based on part type
-            if part_type == "vocals":
-                bucket = self.separator.vocal_bucket
-            elif part_type == "accompaniment":
-                bucket = self.separator.accompaniment_bucket
-            else:
-                logger.warning(f"Unknown part_type: {part_type}")
-                return False
-
-            # Construct object key (same format as used in StemSeparator._upload_separated_part)
-            object_key = f"{song_id}_{part_type}.mp3"
-
-            # Check if file exists by trying to get its metadata
-            await self.separator.minio_client.get_object_metadata(bucket, object_key)
-            logger.debug(f"File exists: minio://{bucket}/{object_key}")
-            return True
-
-        except Exception as e:
-            # If metadata retrieval fails, assume file doesn't exist
-            logger.debug(f"File does not exist or cannot be accessed: {song_id}_{part_type}.mp3 - {e}")
+        if part_type == "vocals":
+            bucket = self.separator.vocal_bucket
+        elif part_type == "accompaniment":
+            bucket = self.separator.accompaniment_bucket
+        else:
+            logger.warning("Unknown part_type: %s", part_type)
             return False
+        # Same key format as StemSeparator.upload_separated_part
+        return await self.separator.minio_client.object_exists(bucket, f"{song_id}_{part_type}.mp3")
 
-    async def _process_command(self, command: AudioProcessingCommand) -> None:
-        logger.info(f"Processing command: {command.command} for request_id={command.request_id}")
+    async def process_command(self, command: AudioProcessingCommand) -> None:
+        logger.info("Processing command: %s for request_id=%s", command.command, command.request_id)
 
         processing_event = self._create_event(
             song_id=command.song_id,
@@ -244,27 +221,27 @@ class SeparationCommandHandler:
 
         try:
             if command.command == AudioProcessingCommandType.SPLIT:
-                logger.info(f"Dispatching to _handle_split for request_id={command.request_id}")
-                await self._handle_split(command)
+                logger.info("Dispatching to handle_split for request_id=%s", command.request_id)
+                await self.handle_split(command)
             else:
-                logger.warning(f"Unknown command type: {command.command} for request_id={command.request_id}")
+                logger.warning("Unknown command type: %s for request_id=%s", command.command, command.request_id)
                 await self._handle_unknown_command(command)
-        except Exception as err:
-            logger.error(f"Error processing command {command.request_id}: {err}")
+        except Exception:
+            logger.exception("Error processing command %s", command.request_id)
 
-    async def _handle_split(self, command: AudioProcessingCommand) -> None:
-        logger.info(f"Handling SPLIT for song_id={command.song_id}, request_id={command.request_id}")
+    async def handle_split(self, command: AudioProcessingCommand) -> None:
+        logger.info("Handling SPLIT for song_id=%s, request_id=%s", command.song_id, command.request_id)
         try:
             # "high" is the default; params {"quality": "fast"} asks for the small, quicker model
             requested_quality = (command.params or {}).get("quality")
             quality = str(requested_quality or "high")
 
             # Check if separated files already exist (an explicit quality="high" request redoes them)
-            vocal_exists = await self._check_separated_file_exists(command.song_id, "vocals")
-            accompaniment_exists = await self._check_separated_file_exists(command.song_id, "accompaniment")
+            vocal_exists = await self.check_separated_file_exists(command.song_id, "vocals")
+            accompaniment_exists = await self.check_separated_file_exists(command.song_id, "accompaniment")
 
             if vocal_exists and accompaniment_exists and requested_quality != "high":
-                logger.info(f"Separated files already exist for song_id={command.song_id}, skipping processing")
+                logger.info("Separated files already exist for song_id=%s, skipping processing", command.song_id)
                 # Emit complete event without processing
                 complete_event = self._create_event(
                     song_id=command.song_id,
@@ -291,7 +268,7 @@ class SeparationCommandHandler:
             # without it the song is expected at <source_bucket>/<song_id>.mp3
             source_key = str((command.params or {}).get("source_key") or f"{command.song_id}.mp3")
             audio_path = f"minio://{self.source_bucket}/{source_key}"
-            logger.debug(f"Constructed audio path: {audio_path}")
+            logger.debug("Constructed audio path: %s", audio_path)
 
             # Perform audio separation
             separated_parts = await self.separator.separate_audio(command.song_id, audio_path, quality)
@@ -315,10 +292,10 @@ class SeparationCommandHandler:
             )
             await self._emit_message(self.command_topic, melody_command)
 
-            logger.info(f"Successfully completed split for {command.song_id}: {separated_parts}")
+            logger.info("Successfully completed split for %s: %s", command.song_id, separated_parts)
 
         except Exception as e:
-            logger.error(f"Error in _handle_split for request_id={command.request_id}: {e}")
+            logger.exception("Error in handle_split for request_id=%s", command.request_id)
             error_event = self._create_event(
                 song_id=command.song_id,
                 user_id=command.user_id,
@@ -331,7 +308,10 @@ class SeparationCommandHandler:
 
     async def _handle_unknown_command(self, command: AudioProcessingCommand) -> None:
         logger.warning(
-            f"Handling unknown command type: {command.command} for song_id={command.song_id}, request_id={command.request_id}"
+            "Handling unknown command type: %s for song_id=%s, request_id=%s",
+            command.command,
+            command.song_id,
+            command.request_id,
         )
         error_event = self._create_event(
             song_id=command.song_id,

@@ -316,7 +316,7 @@ jobs:
       - name: Run end-to-end tests
         run: >-
           timeout --signal=ABRT --kill-after=30 1200
-          uv run --no-project --with pytest --with kafka-python --with minio --with numpy
+          uv run --no-project --with pytest --with httpx --with kafka-python --with minio --with numpy
           pytest -m e2e tests/e2e -ra -p no:cacheprovider
 
       - name: Stack logs on failure

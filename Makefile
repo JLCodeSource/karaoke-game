@@ -51,7 +51,7 @@ smoke:  ## The player's browser smoke test, in the Playwright container
 
 e2e:  ## Whole pipeline on the compose stack, CPU only (see tests/e2e/README.md)
 	$(COMPOSE_E2E) up -d --build redpanda minio separation-service notes-service karaoke-app
-	uv run --no-project --with pytest --with kafka-python --with minio --with numpy pytest -m e2e tests/e2e
+	uv run --no-project --with pytest --with httpx --with kafka-python --with minio --with numpy pytest -m e2e tests/e2e
 	$(COMPOSE_E2E) down -v
 
 clip:  ## Write the synthesised test clip and its reference MIDI to /tmp

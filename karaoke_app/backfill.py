@@ -55,8 +55,8 @@ async def backfill(store: SongStore, catalog: CatalogStore) -> BackfillResult:
             added += 1
         except IntegrityError:  # added meanwhile by a concurrent run
             skipped += 1
-        except Exception as err:  # one unreadable song must not stop the rest
-            logger.warning("backfill: could not add %s: %s", song.song_id, err)
+        except Exception:  # one unreadable song must not stop the rest
+            logger.exception("backfill: could not add %s", song.song_id)
             failed += 1
     if added or failed:
         logger.info("backfill: %d added, %d already present, %d failed", added, skipped, failed)

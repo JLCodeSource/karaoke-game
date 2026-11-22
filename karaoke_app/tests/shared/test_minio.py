@@ -1,7 +1,9 @@
 import os
+import secrets
 import tempfile
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from minio.error import S3Error
@@ -46,7 +48,8 @@ pytestmark = pytest.mark.usefixtures("minio_env")  # the test server (tests/serv
 
 
 @pytest.fixture(scope="module")
-def minio_client(minio_env: object) -> MinioClient:  # noqa: ARG001 - MinioClient reads the environment it sets
+def minio_client(request: pytest.FixtureRequest) -> MinioClient:
+    request.getfixturevalue("minio_env")  # MinioClient reads the environment it sets
     return MinioClient()
 
 
@@ -87,8 +90,7 @@ async def test_download_object(minio_client: MinioClient, temp_file: str) -> Non
         await minio_client.create_bucket(bucket_name)
         await minio_client.upload_file(bucket_name, object_key, temp_file)
         await minio_client.download_file(bucket_name, object_key, download_path)
-        with open(download_path, "rb") as f:  # noqa: ASYNC230
-            content = f.read()
+        content = Path(download_path).read_bytes()
         assert content == OBJECT_CONTENT
     finally:
         if os.path.exists(download_path):
@@ -153,10 +155,8 @@ async def test_large_file_upload_download(minio_client: MinioClient, large_file:
         await minio_client.create_bucket(bucket_name)
         await minio_client.upload_file(bucket_name, object_key, large_file)
         await minio_client.download_file(bucket_name, object_key, download_path)
-        with open(download_path, "rb") as f:  # noqa: ASYNC230
-            content = f.read()
-        with open(large_file, "rb") as orig:  # noqa: ASYNC230
-            orig_content = orig.read()
+        content = Path(download_path).read_bytes()
+        orig_content = Path(large_file).read_bytes()
         assert content == orig_content
     finally:
         if os.path.exists(download_path):
@@ -175,8 +175,7 @@ async def test_upload_and_download_integrity(minio_client: MinioClient, temp_fil
         await minio_client.create_bucket(bucket_name)
         await minio_client.upload_file(bucket_name, object_key, temp_file)
         await minio_client.download_file(bucket_name, object_key, download_path)
-        with open(download_path, "rb") as f:  # noqa: ASYNC230
-            content = f.read()
+        content = Path(download_path).read_bytes()
         assert content == OBJECT_CONTENT
     finally:
         if os.path.exists(download_path):
@@ -277,7 +276,9 @@ async def test_upload_empty_file_edge_case(minio_client: MinioClient, empty_file
 @pytest.mark.asyncio
 async def test_wrong_credentials() -> None:
     # Use random credentials that should fail
-    client = MinioClient(endpoint=os.environ["MINIO_ENDPOINT"], access_key="wronguser", secret_key="wrongpass", secure=False)  # noqa: S106
+    client = MinioClient(
+        endpoint=os.environ["MINIO_ENDPOINT"], access_key="wrong-user", secret_key=secrets.token_urlsafe(16), secure=False
+    )
     # MinIO should reject any operation with invalid credentials, including listing buckets.
     with pytest.raises(S3Error):
         await client.list_buckets()

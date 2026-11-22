@@ -34,6 +34,7 @@ import asyncpg
 import pytest
 from kafka import KafkaAdminClient
 from kafka.admin import NewTopic
+from kafka.errors import KafkaError
 from minio import Minio
 
 from shared.utils.minio import MinioClient
@@ -72,10 +73,16 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 # containers -----------------------------------------------------------------------------------------------------
 
 
+def _docker(*args: str, check: bool = False) -> subprocess.CompletedProcess[str]:
+    """Run the docker CLI (found on PATH) with fixed arguments of our own; output is captured as text."""
+    docker = shutil.which("docker")
+    if docker is None:
+        pytest.skip("Docker is not installed and no TEST_* variable points at a server")
+    return subprocess.run([docker, *args], capture_output=True, text=True, check=check)  # noqa: S603 - no shell, our own args
+
+
 def _docker_or_skip(what: str) -> None:
-    if shutil.which("docker") is None:
-        pytest.skip(f"{what}: Docker is not installed and no TEST_* variable points at a server")
-    if subprocess.run(["docker", "info"], capture_output=True, check=False).returncode != 0:  # noqa: S607
+    if _docker("info").returncode != 0:
         pytest.skip(f"{what}: Docker is not running and no TEST_* variable points at a server")
 
 
@@ -91,27 +98,23 @@ def _container(what: str, args: list[str], ready: Callable[[], bool]) -> Iterato
     """Run a container until the block ends; ``ready`` is polled until it returns True."""
     _docker_or_skip(what)
     name = f"{LABEL}-{what}-{uuid.uuid4().hex[:8]}"
-    subprocess.run(  # noqa: S603
-        ["docker", "run", "-d", "--rm", "--name", name, "--label", LABEL, *args],  # noqa: S607
-        check=True,
-        capture_output=True,
-    )
+    _docker("run", "-d", "--rm", "--name", name, "--label", LABEL, *args, check=True)
     try:
         deadline = time.monotonic() + STARTUP_SECONDS
         while not _quietly(ready):
             if time.monotonic() > deadline:
-                logs = subprocess.run(["docker", "logs", name], capture_output=True, text=True, check=False)  # noqa: S603, S607
+                logs = _docker("logs", name)
                 pytest.fail(f"{what} did not start in {STARTUP_SECONDS}s:\n{logs.stdout[-2000:]}{logs.stderr[-2000:]}")
             time.sleep(0.5)
         yield
     finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)  # noqa: S603, S607
+        _docker("rm", "-f", name)
 
 
 def _quietly(check: Callable[[], bool]) -> bool:
     try:
         return check()
-    except Exception:
+    except (OSError, KafkaError, asyncpg.PostgresError):  # not listening yet (refused, reset, starting up)
         return False
 
 
