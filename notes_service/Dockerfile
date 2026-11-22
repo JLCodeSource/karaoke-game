@@ -11,9 +11,11 @@ RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
     && apt-get -y install --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 RUN pip3 install uv
+# Dependencies first, from the lockfile alone, so code changes reuse the cached dependency layer
+COPY notes_service/pyproject.toml notes_service/uv.lock /app/
+RUN uv sync
 COPY notes_service /app
 COPY shared /app/shared
-RUN uv sync
 # The tests need MinIO and Redpanda: CI starts them and builds with host networking.
 # Build with --build-arg RUN_TESTS=0 where those services are not available.
 ARG RUN_TESTS=1
@@ -38,9 +40,10 @@ ARG USER_UID=1001
 ARG USER_GID=1001
 RUN groupadd --gid $USER_GID $USERNAME && useradd --uid $USER_UID --gid $USER_GID -m $USERNAME
 WORKDIR /app
-COPY notes_service /app
-COPY shared /app/shared
+COPY notes_service/pyproject.toml notes_service/uv.lock /app/
 RUN uv sync --no-dev --no-cache && chown -R $USERNAME:$USER_GID /app
+COPY --chown=$USERNAME:$USER_GID notes_service /app
+COPY --chown=$USERNAME:$USER_GID shared /app/shared
 USER $USERNAME
 EXPOSE 5000
 # Listen on every interface inside the container (main.py defaults to 127.0.0.1 for local runs)

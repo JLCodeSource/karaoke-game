@@ -6,9 +6,11 @@ RUN apt-get update && apt-get -y install --no-install-recommends ffmpeg && rm -r
 
 WORKDIR /app
 RUN pip3 install uv
+# Dependencies first, from the lockfile alone, so code changes reuse the cached dependency layer
+COPY karaoke_app/pyproject.toml karaoke_app/uv.lock /app/
+RUN uv sync
 COPY karaoke_app /app
 COPY shared /app/shared
-RUN uv sync
 # The tests need MinIO and Redpanda: CI starts them and builds with host networking.
 # Build with --build-arg RUN_TESTS=0 where those services are not available.
 ARG RUN_TESTS=1
@@ -39,10 +41,11 @@ ARG USER_UID=1000
 ARG USER_GID=1000
 RUN groupadd --gid $USER_GID $USERNAME && useradd --uid $USER_UID --gid $USER_GID -m $USERNAME
 WORKDIR /app
-COPY karaoke_app /app
-COPY shared /app/shared
-COPY --from=player /app /app/frontend
+COPY karaoke_app/pyproject.toml karaoke_app/uv.lock /app/
 RUN uv sync --no-dev --no-cache && chown -R $USERNAME:$USER_GID /app
+COPY --chown=$USERNAME:$USER_GID karaoke_app /app
+COPY --chown=$USERNAME:$USER_GID shared /app/shared
+COPY --chown=$USERNAME:$USER_GID --from=player /app /app/frontend
 USER $USERNAME
 EXPOSE 5000
 # Listen on every interface inside the container (main.py defaults to 127.0.0.1 for local runs)
