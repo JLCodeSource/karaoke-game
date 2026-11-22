@@ -10,12 +10,16 @@ const midiOf = (hz) => 69 + 12 * Math.log2(hz / 440);
  * windowDelay is how long after a sound its report arrives (add it to the calibrated latency).
  * Echo cancellation, noise suppression and gain control are off: they distort the pitch.
  */
-export async function startMic(onFrame, { deviceId } = {}) {
-  const stream = await navigator.mediaDevices.getUserMedia({
+export async function startMic(onFrame, { deviceId, stream: given } = {}) {
+  // `stream`: a MediaStream from elsewhere (a phone over WebRTC) instead of this device's microphone
+  const stream = given ?? await navigator.mediaDevices.getUserMedia({
     audio: { deviceId: deviceId ? { exact: deviceId } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
   });
   const context = new AudioContext({ latencyHint: "interactive" });
   if (context.state === "suspended") await context.resume();
+  // Chrome only delivers a remote stream's audio to Web Audio once it is also attached to a (silent) media element
+  const keepAlive = given ? Object.assign(new Audio(), { srcObject: stream, muted: true }) : null;
+  keepAlive?.play().catch(() => {});
   await context.audioWorklet.addModule(new URL("../services/pitch-worklet.js", import.meta.url));
   const source = context.createMediaStreamSource(stream);
   const node = new AudioWorkletNode(context, "pitch-worklet", { numberOfOutputs: 0 });
@@ -43,6 +47,7 @@ export async function startMic(onFrame, { deviceId } = {}) {
     async stop() {
       node.port.onmessage = null;
       source.disconnect();
+      if (keepAlive) keepAlive.srcObject = null;
       stream.getTracks().forEach((track) => track.stop());
       await context.close();
     },

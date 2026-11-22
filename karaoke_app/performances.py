@@ -5,18 +5,20 @@ Performances: a signed-in player's score for a song, kept on the server so it fo
 percentages) without needing a migration when that grows. A song's board shows each player's best.
 """
 
+import hashlib
+import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, func, select
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, func, select, update
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapped, mapped_column
 
 from catalog import Base, Song
-from players import Player
+from players import MAX_NAME, Player, tidy_name
 
 
 class Performance(Base):
@@ -27,7 +29,12 @@ class Performance(Base):
     )
 
     performance_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
-    player_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("players.player_id", ondelete="CASCADE"))
+    # NULL while a guest's score waits to be claimed: then guest_name and claim_hash (SHA-256 of the guest's token) are set
+    player_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("players.player_id", ondelete="CASCADE"), nullable=True
+    )
+    guest_name: Mapped[str | None] = mapped_column(String(MAX_NAME), nullable=True)
+    claim_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     song_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("songs.song_id", ondelete="CASCADE"))
     score: Mapped[int] = mapped_column(Integer)
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
@@ -39,6 +46,13 @@ class Recorded:
     performance_id: str
     rank: int  # this score's place among the players' bests on the song (1 = top)
     personal_best: bool
+
+
+MIN_CLAIM_TOKEN = 20
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 class UnknownSongError(LookupError):
@@ -71,6 +85,43 @@ class Performances:
         board = await self.board(song_id, limit=10_000)
         rank = 1 + sum(1 for entry in board if entry["score"] > score)
         return Recorded(str(row.performance_id), rank, best_before is None or score > best_before)
+
+    async def record_guest(
+        self, name: str, song_id: str, score: int, details: dict[str, Any], claim_token: str | None = None
+    ) -> tuple[str, str]:
+        """A score for a guest, kept until a player claims it with the token: returns (performance id, token).
+
+        A token the guest already holds is reused so all their scores can be claimed together; only its hash is stored.
+        """
+        name = tidy_name(name)
+        if not name:
+            msg = "A name is needed"
+            raise ValueError(msg)
+        token = claim_token if claim_token and len(claim_token) >= MIN_CLAIM_TOKEN else secrets.token_urlsafe(32)
+        async with self.sessions() as session, session.begin():
+            if await session.get(Song, uuid.UUID(song_id)) is None:
+                raise UnknownSongError(song_id)
+            row = Performance(
+                performance_id=uuid.uuid4(),
+                player_id=None,
+                guest_name=name,
+                claim_hash=_hash(token),
+                song_id=uuid.UUID(song_id),
+                score=score,
+                details=details,
+            )
+            session.add(row)
+        return str(row.performance_id), token
+
+    async def claim(self, player_id: str, claim_token: str) -> int:
+        """Move the guest's scores under the token to the player; how many moved (0 for an unknown or used token)."""
+        async with self.sessions() as session, session.begin():
+            result = await session.execute(
+                update(Performance)
+                .where(Performance.claim_hash == _hash(claim_token), Performance.player_id.is_(None))
+                .values(player_id=uuid.UUID(player_id), guest_name=None, claim_hash=None)
+            )
+            return int(getattr(result, "rowcount", 0))
 
     async def board(self, song_id: str, limit: int = 10) -> list[dict[str, Any]]:
         """Each player's best score on the song, highest first (earliest first among equals)."""
