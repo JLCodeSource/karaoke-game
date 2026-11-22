@@ -1,0 +1,219 @@
+// A phone as the microphone and camera. The player opens a room on the server (QR code with the join link), the phone
+// page opens the same room, and the phone's tracks reach the player over WebRTC (LAN, no STUN/TURN). The server only
+// relays the signalling (see karaoke_app/phone_routes.py). The player gets a plain MediaStream, the same kind a local
+// getUserMedia gives, so `startMic(onFrame, { stream })` and the recorder (`createRecorder(stream)`) work on it as is.
+
+/** What the two pages say to each other through the server's relay. */
+export type SignalMessage =
+  | { type: "offer" | "answer"; description: RTCSessionDescriptionInit }
+  | { type: "candidate"; candidate: RTCIceCandidateInit };
+
+export type PeerState = "joined" | "left";
+export type LinkState = "waiting" | "connected" | "left";
+export type PhoneState = LinkState | "closed" | "refused";
+
+export interface PhoneLink {
+  joinUrl: string;
+  qrSvg: string;
+  networkDelay(): Promise<number>;
+  stop(): void;
+}
+
+export interface PhoneSession {
+  stream: MediaStream;
+  stop(): void;
+}
+
+/** The browser classes a link uses, replaceable in tests. */
+interface Impls {
+  RTCPeerConnectionImpl?: typeof RTCPeerConnection;
+  WebSocketImpl?: typeof WebSocket | undefined;
+}
+
+interface SocketHandlers {
+  onPeer: (state: PeerState) => void;
+  onMessage: (message: SignalMessage) => void | Promise<void>;
+  onClose?: (code: number) => void;
+  WebSocketImpl?: typeof WebSocket | undefined;
+}
+
+/** One entry of RTCPeerConnection.getStats() that delayFromStats reads. */
+export interface StatsReport {
+  type: string;
+  kind?: string;
+  nominated?: boolean;
+  currentRoundTripTime?: number;
+  jitterBufferEmittedCount?: number;
+  jitterBufferDelay?: number;
+}
+
+export const ROOMS_URL = "/api/v1/phone/rooms";
+export const RTC_CONFIG = { iceServers: [] }; // host candidates only: same network
+
+/** `ws(s)://host/api/v1/phone/rooms/<room>/ws?role=...&token=...` for a page at `origin`. */
+export function roomSocketUrl(origin: string, room: string, role: string, token: string): string {
+  const url = new URL(`${ROOMS_URL}/${encodeURIComponent(room)}/ws`, origin);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  url.search = new URLSearchParams({ role, token }).toString();
+  return url.toString();
+}
+
+/** `{ room, token }` from the phone page's `#room=..&token=..`, or null when either is missing. */
+export function parseJoinHash(hash: string): { room: string; token: string } | null {
+  const params = new URLSearchParams(hash.replace(/^#/, ""));
+  const room = params.get("room");
+  const token = params.get("token");
+  return room && token ? { room, token } : null;
+}
+
+/** One-way network delay (seconds) from getStats() reports: half the round trip plus the receiver's jitter buffer. */
+export function delayFromStats(reports: Iterable<StatsReport>): number {
+  let rtt = 0;
+  let jitterBuffer = 0;
+  for (const r of reports) {
+    if (r.type === "candidate-pair" && r.nominated && typeof r.currentRoundTripTime === "number") rtt = r.currentRoundTripTime;
+    if (r.type === "inbound-rtp" && r.kind === "audio" && (r.jitterBufferEmittedCount ?? 0) > 0) {
+      jitterBuffer = (r.jitterBufferDelay ?? 0) / (r.jitterBufferEmittedCount ?? 1);
+    }
+  }
+  return rtt / 2 + jitterBuffer;
+}
+
+/** A socket that tells `onPeer("joined"|"left")` and `onMessage(object)`; `send(object)`; `close()`. */
+function openSocket(url: string, { onPeer, onMessage, onClose, WebSocketImpl = WebSocket }: SocketHandlers): { send(object: unknown): void; close(): void } {
+  const socket = new WebSocketImpl(url);
+  socket.onmessage = ({ data }) => {
+    if (typeof data !== "string") return;
+    const message = JSON.parse(data) as SignalMessage | { type: "peer"; state: PeerState };
+    if (message.type === "peer") onPeer(message.state);
+    else void onMessage(message);
+  };
+  socket.onclose = (event) => onClose?.(event.code);
+  return { send: (object: unknown) => socket.send(JSON.stringify(object)), close: () => socket.close() };
+}
+
+/**
+ * Player side. Opens a room and resolves to `{ joinUrl, qrSvg, stop, networkDelay }` at once; `onStream(stream)` runs
+ * when a phone's media arrives (again after a reconnect), `onState("waiting"|"connected"|"left")` as it changes.
+ */
+export async function openPhoneLink({
+  onStream,
+  onState,
+  fetchImpl = fetch,
+  origin = location.origin,
+  ...impls
+}: { onStream: (stream: MediaStream) => void; onState: (state: LinkState) => void; fetchImpl?: typeof fetch; origin?: string } & Impls): Promise<PhoneLink> {
+  const response = await fetchImpl(ROOMS_URL, { method: "POST" });
+  if (!response.ok) throw new Error(`Could not open a phone link (${response.status})`);
+  const { room, player_token: token, join_url: joinUrl, qr_svg: qrSvg } = (await response.json()) as {
+    room: string;
+    player_token: string;
+    join_url: string;
+    qr_svg: string;
+  };
+  const RTC = impls.RTCPeerConnectionImpl ?? RTCPeerConnection;
+  let pc: RTCPeerConnection | null = null;
+  const closePc = () => {
+    pc?.close();
+    pc = null;
+  };
+  const socket = openSocket(roomSocketUrl(origin, room, "player", token), {
+    WebSocketImpl: impls.WebSocketImpl,
+    onPeer: (state) => {
+      if (state === "left") {
+        closePc();
+        onState("left");
+      } else onState("waiting");
+    },
+    onMessage: async (message) => {
+      if (message.type === "offer") {
+        closePc();
+        const peer = new RTC(RTC_CONFIG);
+        pc = peer;
+        peer.ontrack = ({ streams }) => {
+          const stream = streams[0];
+          if (stream) onStream(stream);
+        };
+        peer.onicecandidate = ({ candidate }) => candidate && socket.send({ type: "candidate", candidate });
+        peer.onconnectionstatechange = () => peer.connectionState === "connected" && onState("connected");
+        await peer.setRemoteDescription(message.description);
+        await peer.setLocalDescription(await peer.createAnswer());
+        socket.send({ type: "answer", description: peer.localDescription });
+      } else if (message.type === "candidate" && pc) {
+        await pc.addIceCandidate(message.candidate);
+      }
+    },
+  });
+  onState("waiting");
+  return {
+    joinUrl,
+    qrSvg,
+    async networkDelay() {
+      return pc ? delayFromStats([...(await pc.getStats()).values()] as StatsReport[]) : 0;
+    },
+    stop() {
+      closePc();
+      socket.close();
+    },
+  };
+}
+
+/**
+ * Phone side (call from a tap, for the permission prompts). Sends the microphone, and the camera when `video`, to the
+ * player. Resolves to `{ stream, stop }`; `onState("waiting"|"connected"|"left"|"closed")` as it changes. It offers
+ * anew whenever the player (re)joins, so either side can reload.
+ */
+export async function joinAsPhone({
+  room,
+  token,
+  video,
+  onState,
+  origin = location.origin,
+  mediaDevices = navigator.mediaDevices,
+  ...impls
+}: {
+  room: string;
+  token: string;
+  video: boolean;
+  onState: (state: PhoneState) => void;
+  origin?: string;
+  mediaDevices?: MediaDevices;
+} & Impls): Promise<PhoneSession> {
+  const stream = await mediaDevices.getUserMedia({
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    video: video ? { facingMode: "user", width: { ideal: 640 } } : false,
+  });
+  const RTC = impls.RTCPeerConnectionImpl ?? RTCPeerConnection;
+  let pc: RTCPeerConnection | null = null;
+  const offer = async (): Promise<void> => {
+    pc?.close();
+    const peer = new RTC(RTC_CONFIG);
+    pc = peer;
+    stream.getTracks().forEach((track) => peer.addTrack(track, stream));
+    peer.onicecandidate = ({ candidate }) => candidate && socket.send({ type: "candidate", candidate });
+    peer.onconnectionstatechange = () => peer.connectionState === "connected" && onState("connected");
+    await peer.setLocalDescription(await peer.createOffer());
+    socket.send({ type: "offer", description: peer.localDescription });
+  };
+  const socket = openSocket(roomSocketUrl(origin, room, "phone", token), {
+    WebSocketImpl: impls.WebSocketImpl,
+    onPeer: (state) => {
+      if (state === "joined") void offer();
+      else onState("left");
+    },
+    onMessage: async (message) => {
+      if (message.type === "answer" && pc) await pc.setRemoteDescription(message.description);
+      else if (message.type === "candidate" && pc) await pc.addIceCandidate(message.candidate);
+    },
+    onClose: (code) => onState(code === 4401 || code === 4404 ? "refused" : "closed"),
+  });
+  onState("waiting");
+  return {
+    stream,
+    stop() {
+      pc?.close();
+      socket.close();
+      stream.getTracks().forEach((track) => track.stop());
+    },
+  };
+}
