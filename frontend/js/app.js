@@ -1,5 +1,5 @@
 import { fetchSong, normalizeSong } from "./api.js";
-import { describeSaved, saveResult, songBoard } from "./performances.js";
+import { describeSaved, saveGuestResult, saveResult, songBoard } from "./performances.js";
 import { whoAmI } from "./account.js";
 import { describeDifficulty, stars } from "./difficulty.js";
 import { listSongs } from "./ingest.js";
@@ -347,7 +347,10 @@ function setup(song) {
     }
     renderBreakdown(breakdown(song.lines, song.notes, scorer));
     $("results").hidden = false;
-    if (signedIn && !useMock && r.notesDone > 0) saveAndShowBoard(song.id, r); // nothing sung: nothing to keep
+    if (!useMock && r.notesDone > 0) { // nothing sung: nothing to keep
+      if (signedIn) saveAndShowBoard(song.id, r);
+      else saveAsGuest(song.id, r);
+    }
   };
   // Practice: loop lyric lines, slow down.
   for (const speed of SPEEDS) $("speed").append(new Option(`${Math.round(speed * 100)}%`, String(speed)));
@@ -645,4 +648,17 @@ function renderBreakdown(rows) {
       return li;
     }),
   );
+}
+
+/** A guest's result is kept under a name until they sign in and claim it (see account.html). */
+async function saveAsGuest(songId, summary) {
+  const name = (prompt("Keep this score under a name (cancel to skip):", localStorage.getItem("karaoke.guest-name") ?? "") ?? "").trim();
+  if (!name) return;
+  try {
+    localStorage.setItem("karaoke.guest-name", name);
+    await saveGuestResult(name, songId, summary.score, { counts: summary.counts, best_streak: summary.bestStreak });
+    $("saved").textContent = `Saved as ${name}: sign in later to claim your scores.`;
+  } catch (err) {
+    $("saved").textContent = err.message;
+  }
 }
