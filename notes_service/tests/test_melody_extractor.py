@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
+import urllib3
+from minio.error import MinioException
 
 from melody_extractor import MelodyExtractor  # isort: skip
 from minio import S3Error  # isort: skip
@@ -96,8 +98,8 @@ class TestMelodyExtractor:
             # Cleanup uploaded file
             try:
                 await minio_client.delete_object(vocal_bucket, vocals_key)
-            except Exception as e:
-                logger.warning(f"Failed to delete test vocal file {vocals_key}: {e}")
+            except (MinioException, urllib3.exceptions.HTTPError) as e:
+                logger.warning("Failed to delete test vocal file %s: %s", vocals_key, e)
 
     @pytest.mark.asyncio
     async def test_extract_melody_invalid_minio_path(self, extractor: MelodyExtractor) -> None:
@@ -160,8 +162,8 @@ class TestMelodyExtractor:
             try:
                 await minio_client.delete_object(melody_bucket, f"{song_id}.mid")
                 await minio_client.delete_object(melody_bucket, f"{song_id}.json")
-            except Exception as e:
-                logger.warning(f"Failed to clean up test melody files for {song_id}: {e}")
+            except (MinioException, urllib3.exceptions.HTTPError) as e:
+                logger.warning("Failed to clean up test melody files for %s: %s", song_id, e)
 
     @pytest.mark.asyncio
     async def test_extract_melody_custom_bucket(self, minio_client: MinioClient) -> None:
@@ -189,5 +191,5 @@ class TestMelodyExtractor:
             # Cleanup custom bucket
             try:
                 await minio_client.delete_bucket(custom_bucket)
-            except Exception as e:
-                logger.warning(f"Failed to delete custom bucket {custom_bucket}: {e}")
+            except (MinioException, urllib3.exceptions.HTTPError) as e:
+                logger.warning("Failed to delete custom bucket %s: %s", custom_bucket, e)

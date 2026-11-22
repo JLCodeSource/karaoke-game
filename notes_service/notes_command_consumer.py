@@ -5,13 +5,20 @@ This module provides a consumer for EXTRACT_MELODY commands,
 listening to the command topic and parsing incoming commands.
 """
 
-import json
-from typing import Any
-
 from shared.interfaces.base_consumer import BaseConsumer
-from shared.schemas.audio_command import AudioProcessingCommand
+from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessingCommandType
 from shared.utils.logger import logger
-from shared.utils.redpanda import RedpandaClient
+from shared.utils.redpanda import Message, RedpandaClient, command_from_message
+
+
+def melody_command_from(message: Message) -> AudioProcessingCommand | None:
+    """The EXTRACT_MELODY command a message carries; None for any other command or for no valid command."""
+    command = command_from_message(message)
+    if command is None or command.command != AudioProcessingCommandType.EXTRACT_MELODY:
+        if command is not None:
+            logger.debug("Ignored non-EXTRACT_MELODY command: %s", command.command.value)
+        return None
+    return command
 
 
 class NotesCommandConsumer(BaseConsumer):
@@ -35,7 +42,7 @@ class NotesCommandConsumer(BaseConsumer):
         self.topic = topic
         self.group_id = group_id or f"notes-command-consumer-{topic}"
         self.consumer: BaseConsumer | None = None
-        logger.info(f"Initialized NotesCommandConsumer for topic={topic}, group_id={self.group_id}")
+        logger.info("Initialized NotesCommandConsumer for topic=%s, group_id=%s", topic, self.group_id)
 
     async def connect(self) -> None:
         """Connect to the message broker."""
@@ -55,9 +62,9 @@ class NotesCommandConsumer(BaseConsumer):
         actual_topics = topics if topics else [self.topic]
         actual_group_id = group_id or self.group_id
         await self.client.subscribe(actual_topics, actual_group_id)
-        logger.info(f"Subscribed to topics: {actual_topics} with group: {actual_group_id}")
+        logger.info("Subscribed to topics: %s with group: %s", actual_topics, actual_group_id)
 
-    async def poll_messages(self, timeout_ms: int = 1000) -> list[dict[str, Any]]:
+    async def poll_messages(self, timeout_ms: int = 1000) -> list[Message]:
         """Poll for new messages from subscribed topics."""
         return await self.client.poll_messages(timeout_ms=timeout_ms)
 
@@ -69,30 +76,9 @@ class NotesCommandConsumer(BaseConsumer):
         """
         messages = await self.client.poll_messages(timeout_ms=timeout_ms)
 
-        commands = []
-        for message in messages:
-            try:
-                # Parse the message content
-                if isinstance(message.get("value"), dict) and "content" in message["value"]:
-                    content = message["value"]["content"]
-                    command_data = json.loads(content) if isinstance(content, str) else content
-
-                    # Create AudioProcessingCommand from the data
-                    command = AudioProcessingCommand(**command_data)
-
-                    # Only process EXTRACT_MELODY commands
-                    if command.command.value == "extract_melody":
-                        commands.append(command)
-                        logger.debug(f"Parsed EXTRACT_MELODY command: song_id={command.song_id}")
-                    else:
-                        logger.debug(f"Ignored non-EXTRACT_MELODY command: {command.command.value}")
-
-            except Exception as e:
-                logger.error(f"Failed to parse command message: {e}")
-                continue
-
+        commands = [command for message in messages if (command := melody_command_from(message)) is not None]
         if commands:
-            logger.info(f"Polled {len(commands)} EXTRACT_MELODY commands from topic {self.topic}")
+            logger.info("Polled %s EXTRACT_MELODY commands from topic %s", len(commands), self.topic)
 
         return commands
 
@@ -100,29 +86,3 @@ class NotesCommandConsumer(BaseConsumer):
         """Commit current consumer offsets."""
         await self.client.commit_offsets()
         logger.debug("Notes command consumer offsets committed")
-
-    def _parse_command_from_message(self, message: dict[str, Any]) -> AudioProcessingCommand | None:
-        """
-        Parse an AudioProcessingCommand from a message.
-
-        Returns only EXTRACT_MELODY commands, None for other types.
-        """
-        try:
-            # Parse the message content
-            if isinstance(message.get("value"), dict) and "content" in message["value"]:
-                content = message["value"]["content"]
-                command_data = json.loads(content) if isinstance(content, str) else content
-
-                # Create AudioProcessingCommand from the data
-                command = AudioProcessingCommand(**command_data)
-
-                # Only return EXTRACT_MELODY commands
-                if command.command.value == "extract_melody":
-                    logger.debug(f"Parsed EXTRACT_MELODY command: song_id={command.song_id}")
-                    return command
-                logger.debug(f"Ignored non-EXTRACT_MELODY command: {command.command.value}")
-
-        except Exception as e:
-            logger.error(f"Failed to parse command message: {e}")
-
-        return None

@@ -35,4 +35,6 @@ COPY frontend /app/frontend
 RUN uv sync --no-dev --no-cache && chown -R $USERNAME:$USER_GID /app
 USER $USERNAME
 EXPOSE 5000
+# Listen on every interface inside the container (main.py defaults to 127.0.0.1 for local runs)
+ENV HOST=0.0.0.0
 CMD ["uv", "run", "main.py"]

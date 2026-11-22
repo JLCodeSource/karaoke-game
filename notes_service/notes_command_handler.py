@@ -6,10 +6,9 @@ processing vocal audio files and extracting melody notes.
 """
 
 import asyncio
-import json
-from typing import Any
 
 from melody_extractor import MelodyExtractor
+from notes_command_consumer import melody_command_from
 from shared.interfaces.base_consumer import BaseConsumer
 from shared.interfaces.base_producer import BaseProducer
 from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessingCommandType
@@ -28,7 +27,7 @@ class NotesCommandHandler:
 
     def __init__(
         self,
-        producer: BaseProducer,
+        producer: BaseProducer[MelodyEvent],
         consumer: BaseConsumer,
         melody_bucket: str,
         vocal_bucket: str = "karaoke-vocals",
@@ -65,9 +64,13 @@ class NotesCommandHandler:
         )
 
         logger.info(
-            f"Initialized NotesCommandHandler with event_topic={event_topic}, "
-            f"command_topic={command_topic}, melody_bucket={melody_bucket}, "
-            f"vocal_bucket={vocal_bucket}, max_concurrent={max_concurrent}"
+            "Initialized NotesCommandHandler with event_topic=%s, command_topic=%s, melody_bucket=%s, vocal_bucket=%s, "
+            "max_concurrent=%s",
+            event_topic,
+            command_topic,
+            melody_bucket,
+            vocal_bucket,
+            max_concurrent,
         )
         self._semaphore = asyncio.Semaphore(self.max_concurrent)
 
@@ -96,10 +99,10 @@ class NotesCommandHandler:
             melody=melody,
         )
 
-    async def _emit_message(self, topic: str, message: MelodyEvent | AudioProcessingCommand) -> None:
+    async def _emit_message(self, topic: str, message: MelodyEvent) -> None:
         """Emit a message to a topic if producer is available."""
         if self.producer:
-            logger.debug(f"Emitting {type(message).__name__} to {topic}: {message}")
+            logger.debug("Emitting %s to %s: %s", type(message).__name__, topic, message)
             await self.producer.send(topic, message)
 
     async def handle(self, command: AudioProcessingCommand) -> None:
@@ -110,15 +113,18 @@ class NotesCommandHandler:
             command: The EXTRACT_MELODY command to process
         """
         logger.info(
-            f"Handling EXTRACT_MELODY command: song_id={command.song_id}, "
-            f"user_id={command.user_id}, request_id={command.request_id}"
+            "Handling EXTRACT_MELODY command: song_id=%s, user_id=%s, request_id=%s",
+            command.song_id,
+            command.user_id,
+            command.request_id,
         )
 
         # Only handle EXTRACT_MELODY commands
         if command.command != AudioProcessingCommandType.EXTRACT_MELODY:
             logger.info(
-                f"Received non-EXTRACT_MELODY command {command.command} "
-                f"for request_id={command.request_id} - skipping processing"
+                "Received non-EXTRACT_MELODY command %s for request_id=%s - skipping processing",
+                command.command,
+                command.request_id,
             )
             return
 
@@ -133,7 +139,7 @@ class NotesCommandHandler:
         await self._emit_message(self.event_topic, pending_event)
 
         async with self._semaphore:
-            logger.debug(f"Acquired semaphore for command: {command.request_id}")
+            logger.debug("Acquired semaphore for command: %s", command.request_id)
             await self._process_command(command)
 
     async def consume_and_process_commands(self) -> None:
@@ -142,7 +148,7 @@ class NotesCommandHandler:
             logger.warning("No consumer configured, cannot consume commands")
             return
 
-        logger.info(f"Starting to consume EXTRACT_MELODY commands from topic: {self.command_topic}")
+        logger.info("Starting to consume EXTRACT_MELODY commands from topic: %s", self.command_topic)
 
         # Subscribe to the command topic
         await self.consumer.subscribe([self.command_topic])
@@ -156,16 +162,18 @@ class NotesCommandHandler:
 
                 # Parse and filter commands
                 for message in messages:
-                    command = self._parse_command_from_message(message)
-                    if command and command.command == AudioProcessingCommandType.EXTRACT_MELODY:
+                    command = melody_command_from(message)
+                    if command:
                         logger.info(
-                            f"Received EXTRACT_MELODY command: song_id={command.song_id}, "
-                            f"user_id={command.user_id}, request_id={command.request_id}"
+                            "Received EXTRACT_MELODY command: song_id=%s, user_id=%s, request_id=%s",
+                            command.song_id,
+                            command.user_id,
+                            command.request_id,
                         )
                         # Process command asynchronously and store reference
                         task = asyncio.create_task(self.handle(command))
                         background_tasks.add(task)
-                        logger.debug(f"Created background task for request_id={command.request_id}")
+                        logger.debug("Created background task for request_id=%s", command.request_id)
                         task.add_done_callback(background_tasks.discard)
 
                 # Commit offsets
@@ -174,30 +182,9 @@ class NotesCommandHandler:
                 # Small delay to prevent busy waiting
                 await asyncio.sleep(0.1)
 
-            except Exception as e:
-                logger.error(f"Error consuming EXTRACT_MELODY commands: {e}")
+            except Exception:
+                logger.exception("Error consuming EXTRACT_MELODY commands")
                 await asyncio.sleep(1)  # Wait before retrying
-
-    def _parse_command_from_message(self, message: dict[str, Any]) -> AudioProcessingCommand | None:
-        """Parse an AudioProcessingCommand from a message."""
-        try:
-            # Parse the message content
-            if isinstance(message.get("value"), dict) and "content" in message["value"]:
-                content = message["value"]["content"]
-                command_data = json.loads(content) if isinstance(content, str) else content
-
-                # Create AudioProcessingCommand from the data
-                command = AudioProcessingCommand(**command_data)
-
-                # Only return EXTRACT_MELODY commands
-                if command.command == AudioProcessingCommandType.EXTRACT_MELODY:
-                    logger.debug(f"Parsed EXTRACT_MELODY command: song_id={command.song_id}")
-                    return command
-
-        except Exception as e:
-            logger.error(f"Failed to parse command message: {e}")
-
-        return None
 
     async def _check_melody_files_exist(self, song_id: str) -> bool:
         """
@@ -218,7 +205,7 @@ class NotesCommandHandler:
         Args:
             command: The EXTRACT_MELODY command to process
         """
-        logger.info(f"Processing EXTRACT_MELODY command: request_id={command.request_id}")
+        logger.info("Processing EXTRACT_MELODY command: request_id=%s", command.request_id)
 
         # Emit PROCESSING event
         processing_event = self._create_event(
@@ -235,7 +222,7 @@ class NotesCommandHandler:
             files_exist = await self._check_melody_files_exist(command.song_id)
 
             if files_exist:
-                logger.info(f"Melody files already exist for song_id={command.song_id}, skipping processing")
+                logger.info("Melody files already exist for song_id=%s, skipping processing", command.song_id)
                 # Emit complete event without processing
                 complete_event = self._create_event(
                     song_id=command.song_id,
@@ -251,10 +238,10 @@ class NotesCommandHandler:
             audio_path_param = command.params.get("audio_path") if command.params else None
             if isinstance(audio_path_param, str):
                 vocals_path = audio_path_param
-                logger.debug(f"Using provided vocals path: {vocals_path}")
+                logger.debug("Using provided vocals path: %s", vocals_path)
             else:
                 vocals_path = f"minio://{self.vocal_bucket}/{command.song_id}_vocals.mp3"
-                logger.debug(f"Constructed vocals path: {vocals_path}")
+                logger.debug("Constructed vocals path: %s", vocals_path)
 
             # Extract melody
             result = await self.extractor.extract_melody(
@@ -278,10 +265,10 @@ class NotesCommandHandler:
             )
             await self._emit_message(self.event_topic, complete_event)
 
-            logger.info(f"Successfully completed melody extraction for {command.song_id}: {result}")
+            logger.info("Successfully completed melody extraction for %s: %s", command.song_id, result)
 
         except Exception as e:
-            logger.error(f"Error processing EXTRACT_MELODY command {command.request_id}: {e}")
+            logger.exception("Error processing EXTRACT_MELODY command %s", command.request_id)
             error_event = self._create_event(
                 song_id=command.song_id,
                 user_id=command.user_id,

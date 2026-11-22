@@ -10,12 +10,16 @@ src = [
 ]
 
 line-length = 127
+# Code that runs on the services' Python 3.11 (shared/ is linked into every service)
+per-file-target-version = { "shared/**" = "py311", "notes_service/**" = "py311", "separation_service/**" = "py311" }
 exclude = [
     ".venv",
     "__init__.py",
 ]
 
 [lint]
+# Our shared logger, so ruff knows `logger.warning(..., exc_info=True)` keeps the traceback of a broad except
+logger-objects = ["shared.utils.logger.logger"]
 select = [
 # pycodestyle
 "E", "W",
@@ -79,6 +83,30 @@ select = [
 "C",
 # isort
 "I",
+# flake8-annotations: every function says what it takes and returns
+"ANN",
+# flake8-blind-except: catch what you can handle, not everything
+"BLE",
+# tryceratops: exception style
+"TRY",
+# flake8-annotations: every function says what it takes and returns
+"ANN",
+# flake8-blind-except: catch what you can handle, not everything
+"BLE",
+# tryceratops: exception style
+"TRY",
+# flake8-annotations: every function says what it takes and returns
+"ANN",
+# flake8-blind-except: catch what you can handle, not everything
+"BLE",
+# tryceratops: exception style
+"TRY",
+# flake8-annotations: every function says what it takes and returns
+"ANN",
+# flake8-blind-except: catch what you can handle, not everything
+"BLE",
+# tryceratops: exception style
+"TRY",
 # Ruff-specific
 "RUF",
 ]

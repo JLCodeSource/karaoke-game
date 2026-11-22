@@ -3,13 +3,15 @@
 import asyncio
 import contextlib
 import json
-from typing import Any
+from typing import Protocol
 
 from catalog import CatalogStore
 from difficulty import rate_song
 from models import StageState
 from shared.config import MELODY_EVENTS_TOPIC, SEPARATED_EVENTS_TOPIC
+from shared.json_types import JSONObject
 from shared.utils.logger import logger
+from shared.utils.redpanda import Message, message_payload
 from status import compute_status, read_recorded
 from store import SongStore
 
@@ -25,7 +27,7 @@ EVENT_STATE: dict[str, StageState] = {
 async def record_event(
     store: SongStore,
     topic: str,
-    event: dict[str, Any],
+    event: JSONObject,
     catalog: CatalogStore | None = None,
     stages: dict[str, str] = TOPIC_STAGE,
 ) -> bool:
@@ -52,17 +54,12 @@ async def record_event(
     return True
 
 
-def unwrap(message: dict[str, Any]) -> dict[str, Any] | None:
-    """Messages travel as {"content": "<json>", ...} (shared/utils/redpanda.py)."""
-    value = message.get("value")
-    if not isinstance(value, dict) or "content" not in value:
-        return None
-    content = value["content"]
-    try:
-        data = json.loads(content) if isinstance(content, str) else content
-    except json.JSONDecodeError:
-        return None
-    return data if isinstance(data, dict) else None
+class EventSource(Protocol):
+    """Where the tracker reads events from (shared.utils.redpanda.RedpandaClient)."""
+
+    async def connect(self) -> None: ...
+    async def subscribe(self, topics: list[str], group_id: str | None = None) -> None: ...
+    async def poll_messages(self, timeout_ms: int = 1000) -> list[Message]: ...
 
 
 class StatusTracker:
@@ -71,7 +68,7 @@ class StatusTracker:
     def __init__(
         self,
         store: SongStore,
-        client: Any,
+        client: EventSource,
         group_id: str = "karaoke-app-status",
         catalog: CatalogStore | None = None,
         stages: dict[str, str] = TOPIC_STAGE,  # topic -> stage; tests use topics of their own
@@ -83,10 +80,10 @@ class StatusTracker:
         self.group_id = group_id
         self._task: asyncio.Task[None] | None = None
 
-    async def handle(self, message: dict[str, Any]) -> None:
-        event = unwrap(message)
+    async def handle(self, message: Message) -> None:
+        event = message_payload(message)
         if event is not None:
-            await record_event(self.store, str(message.get("topic")), event, self.catalog, self.stages)
+            await record_event(self.store, message["topic"], event, self.catalog, self.stages)
 
     async def run(self) -> None:
         delay = 1.0
@@ -101,8 +98,8 @@ class StatusTracker:
                     await asyncio.sleep(0.1)
             except asyncio.CancelledError:
                 raise
-            except Exception as err:  # keep the API up when the broker is away; retry with backoff
-                logger.warning(f"Status tracker lost its connection ({err}); retrying in {delay:.0f}s")
+            except Exception:  # keep the API up when the broker is away; retry with backoff
+                logger.exception("Status tracker lost its connection; retrying in %.0fs", delay)
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 30.0)
 

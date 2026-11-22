@@ -6,11 +6,10 @@ Needs the whole compose stack including karaoke-app (see README.md). The audio i
 import json
 import os
 import time
-import urllib.error
-import urllib.request
 import uuid
 from pathlib import Path
 
+import httpx
 import pytest
 
 from shared.utils.synth_clip import OPEN_STRINGS, write_wav
@@ -32,12 +31,9 @@ def _multipart(fields: dict[str, tuple[str, bytes, str]]) -> tuple[bytes, str]:
 
 
 def _request(path: str, data: bytes | None = None, headers: dict[str, str] | None = None) -> tuple[int, bytes]:
-    request = urllib.request.Request(f"{BASE}{path}", data=data, headers=headers or {})  # noqa: S310
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
-            return response.status, response.read()
-    except urllib.error.HTTPError as err:
-        return err.code, err.read()
+    method = "POST" if data is not None else "GET"
+    response = httpx.request(method, f"{BASE}{path}", content=data, headers=headers or {}, timeout=30)
+    return response.status_code, response.content
 
 
 def test_uploaded_song_is_processed_and_playable(tmp_path: Path) -> None:

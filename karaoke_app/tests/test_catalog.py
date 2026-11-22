@@ -1,5 +1,6 @@
 """The Postgres catalog against a real database (skipped without TEST_DATABASE_URL)."""
 
+import importlib
 import uuid
 from collections.abc import Awaitable
 from datetime import UTC, datetime, timedelta
@@ -99,12 +100,11 @@ async def test_migrations_match_the_models(database_url: str) -> None:
     from alembic.autogenerate import compare_metadata
     from alembic.runtime.migration import MigrationContext
 
-    import performances  # noqa: F401 -- every module with tables, so the comparison does not depend on test order
-    import players  # noqa: F401
-    import singing_queue  # noqa: F401
     from catalog import Base
     from db import make_engine
 
+    for module in ("performances", "players", "singing_queue"):  # every module with tables: not left to test order
+        importlib.import_module(module)
     engine = make_engine(database_url)
     async with engine.connect() as conn:
         diff = await conn.run_sync(lambda c: compare_metadata(MigrationContext.configure(c), Base.metadata))
@@ -113,13 +113,8 @@ async def test_migrations_match_the_models(database_url: str) -> None:
     assert diff == []
 
 
-def test_app_migrates_and_opens_the_catalog_at_startup(
-    database_url: str,
-    minio_storage: object,  # noqa: ARG001 - startup opens a store on it
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import importlib
-
+@pytest.mark.usefixtures("minio_storage")  # startup opens a store on it
+def test_app_migrates_and_opens_the_catalog_at_startup(database_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     from fastapi.testclient import TestClient
 
     monkeypatch.setenv("DATABASE_URL", database_url)

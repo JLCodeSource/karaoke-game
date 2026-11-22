@@ -25,9 +25,7 @@ async def test_extract_melody_success(tmp_path: Path) -> None:
         # Assertions
         assert result == [{"pitch": 60, "start": 0.0, "duration": 1.0}, {"pitch": 62, "start": 1.0, "duration": 1.0}]
 
-        with open(output_json_path, encoding="utf-8") as f:  # noqa: ASYNC230
-            json_data = json.load(f)
-            assert json_data == result
+        assert json.loads(Path(output_json_path).read_text(encoding="utf-8")) == result
 
 
 @pytest.mark.mock
@@ -37,9 +35,11 @@ async def test_extract_melody_error() -> None:
     vocals_audio_path = "test_audio.wav"
     output_json_path = "output.json"
 
-    with patch("melody.detect_notes", side_effect=Exception("Mocked error")):  # noqa: SIM117
-        with pytest.raises(Exception, match="Mocked error"):
-            await extract_melody(vocals_audio_path, output_json_path)
+    with (
+        patch("melody.detect_notes", side_effect=RuntimeError("Mocked error")),
+        pytest.raises(RuntimeError, match="Mocked error"),
+    ):
+        await extract_melody(vocals_audio_path, output_json_path)
 
 
 @pytest.mark.data
@@ -76,12 +76,11 @@ async def test_extract_melody_guitar_open_strings(tmp_path: Path, open_strings_w
     # Process the result and JSON data using the helper function
     processed_result = process_notes(result)
 
-    with open(output_json_path, encoding="utf-8") as f:  # noqa: ASYNC230
-        json_data = json.load(f)
+    json_data = json.loads(Path(output_json_path).read_text(encoding="utf-8"))
 
-        # Apply the same conversion logic to the saved JSON data
-        processed_json_data = process_notes(json_data)
+    # Apply the same conversion logic to the saved JSON data
+    processed_json_data = process_notes(json_data)
 
-        # Assertions
-        assert processed_result == expected_notes
-        assert processed_json_data == processed_result
+    # Assertions
+    assert processed_result == expected_notes
+    assert processed_json_data == processed_result

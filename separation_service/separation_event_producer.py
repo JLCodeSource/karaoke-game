@@ -1,10 +1,11 @@
 from shared.interfaces.base_producer import BaseProducer
+from shared.schemas.audio_command import AudioProcessingCommand
 from shared.schemas.separated_event import SeparatedEvent
 from shared.utils.logger import logger
-from shared.utils.redpanda import RedpandaClient
+from shared.utils.redpanda import RedpandaClient, RedpandaClientError
 
 
-class SeparationEventProducer(BaseProducer):
+class SeparationEventProducer(BaseProducer[SeparatedEvent | AudioProcessingCommand]):
     """
     Separation event producer that sends events to Redpanda/Kafka.
 
@@ -30,7 +31,9 @@ class SeparationEventProducer(BaseProducer):
         """Disconnect from Redpanda cluster."""
         await self.client.disconnect()
 
-    async def send(self, topic: str | None = None, event: SeparatedEvent | None = None, key: str | None = None) -> bool:
+    async def send(
+        self, topic: str | None = None, event: SeparatedEvent | AudioProcessingCommand | None = None, key: str | None = None
+    ) -> bool:
         """
         Send a Separated event to the specified topic.
 
@@ -53,16 +56,15 @@ class SeparationEventProducer(BaseProducer):
 
         try:
             # Convert event to JSON string for RedpandaClient
-            import json
 
-            message = json.dumps(event.dict())
+            message = event.model_dump_json()
             # Send the event using the Redpanda client
             await self.client.send_message(topic=target_topic, message=message, key=key if key is not None else event.song_id)
-            logger.info("Successfully sent Separated event to topic %s: %s", target_topic, message)
-            return True
-        except Exception as e:
-            logger.error("Failed to send Separated event to topic %s: %s", target_topic, e)
+        except RedpandaClientError:
+            logger.exception("Failed to send Separated event to topic %s", target_topic)
             return False
+        logger.info("Successfully sent Separated event to topic %s: %s", target_topic, message)
+        return True
 
     async def create_topic(self, topic: str, partitions: int = 1, replication_factor: int = 1) -> bool:
         """Create a new topic."""

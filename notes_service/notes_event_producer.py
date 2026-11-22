@@ -8,10 +8,10 @@ sending MelodyEvent objects to Redpanda/Kafka topics.
 from shared.interfaces.base_producer import BaseProducer
 from shared.schemas.melody_event import MelodyEvent
 from shared.utils.logger import logger
-from shared.utils.redpanda import RedpandaClient
+from shared.utils.redpanda import RedpandaClient, RedpandaClientError
 
 
-class NotesEventProducer(BaseProducer):
+class NotesEventProducer(BaseProducer[MelodyEvent]):
     """
     Notes event producer that sends melody events to Redpanda/Kafka.
 
@@ -64,17 +64,24 @@ class NotesEventProducer(BaseProducer):
             # Send the event using the Redpanda client
             await self.client.send_message(target_topic, message, key if key is not None else event.song_id)
             logger.info(
-                f"Successfully sent Melody event to topic {target_topic} - song_id: {event.song_id}, "
-                f"user_id: {event.user_id}, midi_minio_key: {event.midi_minio_key}, "
-                f"json_minio_key: {event.json_minio_key}, status: {event.status}, "
-                f"timestamp: {event.timestamp}, error: {event.error}, request_id: {event.request_id}, "
-                f"version: {event.version}"
+                "Successfully sent Melody event to topic %s - song_id: %s, user_id: %s, midi_minio_key: %s, "
+                "json_minio_key: %s, status: %s, timestamp: %s, error: %s, request_id: %s, version: %s",
+                target_topic,
+                event.song_id,
+                event.user_id,
+                event.midi_minio_key,
+                event.json_minio_key,
+                event.status,
+                event.timestamp,
+                event.error,
+                event.request_id,
+                event.version,
             )
-            logger.debug(f"Successfully sent Melody event to topic {target_topic}: {message}")
-            return True
-        except Exception as e:
-            logger.error(f"Failed to send Melody event to topic {target_topic}: {e}")
+        except RedpandaClientError:
+            logger.exception("Failed to send Melody event to topic %s", target_topic)
             return False
+        logger.debug("Successfully sent Melody event to topic %s: %s", target_topic, message)
+        return True
 
     async def create_topic(self, topic: str, partitions: int = 1, replication_factor: int = 1) -> bool:
         """Create a new topic."""

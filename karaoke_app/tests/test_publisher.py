@@ -16,14 +16,16 @@ class FakeClient:
     def __init__(self) -> None:
         self.connected = 0
         self.sent: list[tuple[str, str, str]] = []
+        self.partitions: list[int | None] = []
         self.disconnected = False
         FakeClient.instances.append(self)
 
     async def connect(self) -> None:
         self.connected += 1
 
-    async def send_message(self, topic: str, message: str, key: str, partition: int | None = None) -> bool:  # noqa: ARG002
+    async def send_message(self, topic: str, message: str, key: str, partition: int | None = None) -> bool:
         self.sent.append((topic, message, key))
+        self.partitions.append(partition)
         return True
 
     async def disconnect(self) -> None:

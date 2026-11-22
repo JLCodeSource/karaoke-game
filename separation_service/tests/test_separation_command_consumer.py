@@ -1,11 +1,15 @@
 import json
 import uuid
+from typing import TYPE_CHECKING
 
 import pytest
 
 from separation_command_consumer import SeparationCommandConsumer
 from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessingCommandType
-from shared.utils.redpanda import RedpandaClient
+from shared.utils.redpanda import RedpandaClient, command_from_message, message_with
+
+if TYPE_CHECKING:
+    from shared.json_types import JSONObject
 
 
 class TestSeparationCommandConsumer:
@@ -179,7 +183,7 @@ class TestSeparationCommandConsumer:
     @pytest.mark.asyncio
     async def test_parse_command_from_message_valid(self, redpanda_client: RedpandaClient) -> None:
         """Test parsing a valid command from message."""
-        consumer = SeparationCommandConsumer(client=redpanda_client, topic="test")
+        SeparationCommandConsumer(client=redpanda_client, topic="test")
 
         command_data = {
             "song_id": "song123",
@@ -190,9 +194,9 @@ class TestSeparationCommandConsumer:
             "params": {"audio_path": "minio://audio-bucket/song123.wav"},
         }
 
-        message = {"value": {"content": json.dumps(command_data)}}
+        message = message_with({"content": json.dumps(command_data)})
 
-        result = consumer._parse_command_from_message(message)  # noqa: SLF001
+        result = command_from_message(message)
 
         assert result is not None
         assert isinstance(result, AudioProcessingCommand)
@@ -207,9 +211,9 @@ class TestSeparationCommandConsumer:
     @pytest.mark.asyncio
     async def test_parse_command_from_message_dict_content(self, redpanda_client: RedpandaClient) -> None:
         """Test parsing command from message with dict content (not JSON string)."""
-        consumer = SeparationCommandConsumer(client=redpanda_client, topic="test")
+        SeparationCommandConsumer(client=redpanda_client, topic="test")
 
-        command_data = {
+        command_data: JSONObject = {
             "song_id": "song123",
             "user_id": "user456",
             "command": "split",
@@ -218,13 +222,13 @@ class TestSeparationCommandConsumer:
             "params": {"audio_path": "minio://audio-bucket/song123.wav"},
         }
 
-        message = {
-            "value": {
+        message = message_with(
+            {
                 "content": command_data  # Dict instead of JSON string
             }
-        }
+        )
 
-        result = consumer._parse_command_from_message(message)  # noqa: SLF001
+        result = command_from_message(message)
 
         assert result is not None
         assert isinstance(result, AudioProcessingCommand)
@@ -233,46 +237,44 @@ class TestSeparationCommandConsumer:
     @pytest.mark.asyncio
     async def test_parse_command_from_message_invalid_json(self, redpanda_client: RedpandaClient) -> None:
         """Test parsing command from message with invalid JSON."""
-        consumer = SeparationCommandConsumer(client=redpanda_client, topic="test")
+        SeparationCommandConsumer(client=redpanda_client, topic="test")
 
-        message = {"value": {"content": "invalid json {"}}
+        message = message_with({"content": "invalid json {"})
 
-        result = consumer._parse_command_from_message(message)  # noqa: SLF001
+        result = command_from_message(message)
 
         assert result is None
 
     @pytest.mark.asyncio
     async def test_parse_command_from_message_missing_value(self, redpanda_client: RedpandaClient) -> None:
         """Test parsing command from message with missing value."""
-        consumer = SeparationCommandConsumer(client=redpanda_client, topic="test")
+        SeparationCommandConsumer(client=redpanda_client, topic="test")
 
-        message: dict[str, object] = {}  # No value key
+        message = message_with(None)  # No value key
 
-        result = consumer._parse_command_from_message(message)  # noqa: SLF001
+        result = command_from_message(message)
 
         assert result is None
 
     @pytest.mark.asyncio
     async def test_parse_command_from_message_missing_content(self, redpanda_client: RedpandaClient) -> None:
         """Test parsing command from message with missing content."""
-        consumer = SeparationCommandConsumer(client=redpanda_client, topic="test")
+        SeparationCommandConsumer(client=redpanda_client, topic="test")
 
-        message: dict[str, object] = {
-            "value": {}  # No content key
-        }
+        message = message_with({})
 
-        result = consumer._parse_command_from_message(message)  # noqa: SLF001
+        result = command_from_message(message)
 
         assert result is None
 
     @pytest.mark.asyncio
     async def test_parse_command_from_message_invalid_command_data(self, redpanda_client: RedpandaClient) -> None:
         """Test parsing command from message with invalid command data."""
-        consumer = SeparationCommandConsumer(client=redpanda_client, topic="test")
+        SeparationCommandConsumer(client=redpanda_client, topic="test")
 
-        message = {"value": {"content": json.dumps({"invalid": "data"})}}
+        message = message_with({"content": json.dumps({"invalid": "data"})})
 
-        result = consumer._parse_command_from_message(message)  # noqa: SLF001
+        result = command_from_message(message)
 
         assert result is None
 

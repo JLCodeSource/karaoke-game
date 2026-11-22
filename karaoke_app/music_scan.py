@@ -71,7 +71,7 @@ def names_from_filename(path: Path) -> tuple[str | None, str]:
     return None, stem
 
 
-def _text(value: Any) -> str | None:
+def _text(value: object) -> str | None:
     """The first piece of text in a tag value (ID3 frame, list or string)."""
     if value is None:
         return None
@@ -83,7 +83,7 @@ def _text(value: Any) -> str | None:
     return text or None
 
 
-def _read_tags(audio: Any) -> dict[str, Any]:
+def _read_tags(audio: mutagen.FileType) -> dict[str, Any]:
     """title/artist/album, lyrics text or kind, and embedded art bytes, whatever the tag format."""
     tags = audio.tags
     out: dict[str, Any] = {"title": None, "artist": None, "album": None, "lyrics": None, "art": None}
@@ -160,7 +160,7 @@ class MusicScanner:
         self.reads += 1
         try:
             audio = mutagen.File(path)
-        except Exception:
+        except (mutagen.MutagenError, OSError):  # not audio mutagen can read
             return None
         if audio is None:
             return None
@@ -230,7 +230,7 @@ class MusicScanner:
             return None
         try:
             audio = mutagen.File(path)
-        except Exception:
+        except (mutagen.MutagenError, OSError):  # not audio mutagen can read
             audio = None
         if audio is not None:
             embedded: tuple[bytes, str] | None = _read_tags(audio)["art"]

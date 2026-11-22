@@ -24,9 +24,11 @@ except ImportError:
 
 import contextlib
 
+from pydantic import ValidationError
+
 from shared.schemas.audio_command import AudioListeningCommand, AudioProcessingCommand
 from shared.utils.logger import logger
-from shared.utils.redpanda import create_redpanda_client
+from shared.utils.redpanda import RedpandaClientError, create_redpanda_client
 
 
 class RedpandaMessageCLI:
@@ -83,7 +85,7 @@ class RedpandaMessageCLI:
         else:
             return input(f"{question} [{default}]: ").strip() or default
 
-    def _ask_yes_no(self, question: str, default: bool = True) -> bool:  # noqa: FBT001, FBT002
+    def _ask_yes_no(self, question: str, *, default: bool = True) -> bool:
         """Ask a yes/no question."""
         global HAS_QUESTIONARY
 
@@ -123,7 +125,7 @@ class RedpandaMessageCLI:
         schema_names = list(self.schemas.keys())
         return self._ask_question("Choose a message schema:", choices=schema_names)
 
-    def _get_field_value(self, field_name: str, field_type: type, default_value: Any = None) -> Any:
+    def _get_field_value(self, field_name: str, field_type: type, default_value: object = None) -> object:
         """Get a field value from user input."""
         type_name = getattr(field_type, "__name__", str(field_type))
 
@@ -229,7 +231,7 @@ class RedpandaMessageCLI:
         # Return empty list if all parsing fails
         return []
 
-    def _convert_value(self, value: str, type_name: str) -> Any:
+    def _convert_value(self, value: str, type_name: str) -> object:
         """Convert string input to appropriate type."""
         if not value:
             return None
@@ -248,9 +250,9 @@ class RedpandaMessageCLI:
                 return self._parse_dict_value(value)
             if "list" in type_lower:
                 return self._parse_list_value(value)
+        except ValueError:  # not a number after all (json.JSONDecodeError is a ValueError too): keep the text
             return value
-        except (ValueError, json.JSONDecodeError):
-            return value
+        return value
 
     def collect_message_data(self, schema_name: str) -> dict[str, Any]:
         """Collect message data from user input."""
@@ -293,21 +295,19 @@ class RedpandaMessageCLI:
                 topic, message=message_obj.model_dump_json(), key=str(message_data.get("song_id"))
             )
 
-            if success:
-                print(f"\n✅ Message sent successfully to topic '{topic}'")
-                print(f"📋 Schema: {schema_name}")
-                print(f"📦 Message: {message_obj.model_dump_json()}")
-            else:
-                print(f"\n❌ Failed to send message to topic '{topic}'")
-
-            return success
-
-        except Exception as e:
+        except (RedpandaClientError, ValidationError) as e:
             print(f"\n❌ Error sending message: {e}")
             return False
         finally:
-            with contextlib.suppress(Exception):
+            with contextlib.suppress(RedpandaClientError):
                 await self.client.disconnect()
+        if success:
+            print(f"\n✅ Message sent successfully to topic '{topic}'")
+            print(f"📋 Schema: {schema_name}")
+            print(f"📦 Message: {message_obj.model_dump_json()}")
+        else:
+            print(f"\n❌ Failed to send message to topic '{topic}'")
+        return success
 
     async def run(self) -> None:
         """Run the interactive CLI."""
