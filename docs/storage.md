@@ -7,6 +7,10 @@ Everything the game keeps lives in host folders, not Docker named volumes, so `d
 |---|---|---|
 | `KARAOKE_DATA_DIR` | `./data` | parent of the folders below |
 | `MINIO_DATA_DIR` | `$KARAOKE_DATA_DIR/minio` | audio, stems, lyrics, melody (MinIO) |
+
+Recordings (`karaoke-recordings` bucket, private, one object pair per take) live in the same MinIO. For a ZFS host give
+them their own dataset (`rpool/karaoke/recordings`) and point `MINIO_DATA_DIR` at a parent that holds it, or run a second
+MinIO there; deleting a take through the API removes its objects.
 | `POSTGRES_DATA_DIR` | `$KARAOKE_DATA_DIR/postgres` | the song catalog (Postgres) |
 | `BACKUP_DATA_DIR` | `$KARAOKE_DATA_DIR/backups` | nightly dumps of the catalog |
 | `MUSIC_DIR` | `$KARAOKE_DATA_DIR/music` | your own music, mounted **read-only** for the "Your music" page |

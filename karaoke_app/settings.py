@@ -15,6 +15,7 @@ class Settings:
     vocals_bucket: str
     accompaniment_bucket: str
     melody_bucket: str
+    recordings_bucket: str
     audio_commands_topic: str
     lyrics_events_topic: str
     api_key: str | None
@@ -32,6 +33,7 @@ def get_settings() -> Settings:
         vocals_bucket=os.getenv("MINIO_VOCALS_BUCKET", config.VOCALS_BUCKET),
         accompaniment_bucket=os.getenv("MINIO_ACCOMPANIMENT_BUCKET", config.ACCOMPANIMENT_BUCKET),
         melody_bucket=os.getenv("MINIO_MELODY_BUCKET", config.MELODY_BUCKET),
+        recordings_bucket=os.getenv("MINIO_RECORDINGS_BUCKET", config.RECORDINGS_BUCKET),
         audio_commands_topic=os.getenv("AUDIO_COMMAND_TOPIC", config.AUDIO_COMMANDS_TOPIC),
         lyrics_events_topic=os.getenv("LYRICS_EVENT_TOPIC", config.LYRICS_EVENTS_TOPIC),
         api_key=os.getenv("KARAOKE_API_KEY") or None,

@@ -12,7 +12,7 @@ import importlib
 import json
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 
 import pytest
 from fakes import FakeStorage
@@ -221,3 +221,26 @@ async def _get(url: str, song_id: str) -> Song | None:
         return await Catalog(make_sessions(engine)).get(uuid.UUID(song_id))
     finally:
         await engine.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_recordings_in_a_real_bucket(minio_storage: MinioClient) -> None:
+    from recordings import RecordingStore
+
+    class OneChunk:
+        content_type = "audio/webm"
+
+        async def chunks(self) -> AsyncIterator[bytes]:
+            yield b"first "
+            yield b"second"
+
+    store = RecordingStore(minio_storage, get_settings().recordings_bucket, max_bytes=1000)
+    assert await store.list_for("ann") == [], "no bucket yet is no takes"
+    info = await store.save("ann", str(uuid.uuid4()), "audio", OneChunk())
+    await store.save("bob", str(uuid.uuid4()), "video", OneChunk())
+    assert await store.get_media("ann", info.recording_id) == b"first second"
+    assert [i.recording_id for i in await store.list_for("ann")] == [info.recording_id]
+    assert await store.delete("ann", info.recording_id)
+    assert await store.list_for("ann") == []
+    assert len(await store.list_for("bob")) == 1
