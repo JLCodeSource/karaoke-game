@@ -17,13 +17,7 @@ import onnxruntime
 import soundfile
 from audio_separator.separator import Separator
 
-from settings import (  # noqa: F401 - re-exported for callers and tests
-    DEFAULT_MODEL,
-    DEFAULT_MODEL_DIR,
-    DEFAULT_MODEL_HIGH,
-    DEFAULT_OVERLAP,
-    get_settings,
-)
+from settings import get_settings
 from shared.utils.logger import logger
 
 QUALITY_FAST = "fast"
