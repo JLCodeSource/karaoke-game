@@ -78,22 +78,26 @@ servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so kar
   [ -z "${servers_ready:-}" ] || return 0
   servers_ready=1
   if [ -n "${TEST_MINIO_ENDPOINT:-}" ] && [ -n "${TEST_REDPANDA_BROKERS:-}" ]; then return 0; fi
-  local tag minio_port kafka_port
+  local tag minio_port kafka_port registry_port
   tag=$(date +%s)-$$
   minio_port=$(free_port)
   kafka_port=$(free_port)
+  registry_port=$(free_port)
   export TEST_MINIO_ACCESS_KEY=test-user TEST_MINIO_SECRET_KEY=test-password-$tag
   docker run -d --rm --label karaoke-test --name "karaoke-test-minio-$tag" -p "127.0.0.1:$minio_port:9000" \
     -e MINIO_ROOT_USER="$TEST_MINIO_ACCESS_KEY" -e MINIO_ROOT_PASSWORD="$TEST_MINIO_SECRET_KEY" \
     "$MINIO_IMAGE" server /data >/dev/null
   started+=("karaoke-test-minio-$tag")
   docker run -d --rm --label karaoke-test --name "karaoke-test-redpanda-$tag" -p "127.0.0.1:$kafka_port:$kafka_port" \
-    "$REDPANDA_IMAGE" redpanda start --mode dev-container --smp 1 \
-    --kafka-addr "0.0.0.0:$kafka_port" --advertise-kafka-addr "127.0.0.1:$kafka_port" >/dev/null
+    -p "127.0.0.1:$registry_port:$registry_port" "$REDPANDA_IMAGE" redpanda start --mode dev-container --smp 1 \
+    --kafka-addr "0.0.0.0:$kafka_port" --advertise-kafka-addr "127.0.0.1:$kafka_port" \
+    --schema-registry-addr "0.0.0.0:$registry_port" >/dev/null
   started+=("karaoke-test-redpanda-$tag")
   wait_for MinIO 90 curl -sf "http://127.0.0.1:$minio_port/minio/health/live"
   wait_for Redpanda 90 sh -c "docker exec karaoke-test-redpanda-$tag rpk cluster health | grep -q 'Healthy:.*true'"
+  wait_for "the schema registry" 90 curl -sf "http://127.0.0.1:$registry_port/subjects"
   export TEST_MINIO_ENDPOINT=127.0.0.1:$minio_port TEST_REDPANDA_BROKERS=127.0.0.1:$kafka_port
+  export TEST_SCHEMA_REGISTRY_URL=http://127.0.0.1:$registry_port
 }
 
 compose_name() { echo "${1//_/-}"; }  # karaoke_app -> karaoke-app (the compose service)
