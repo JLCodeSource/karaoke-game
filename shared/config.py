@@ -16,6 +16,7 @@ LYRICS_BUCKET = "karaoke-lyrics"
 VOCALS_BUCKET = "karaoke-vocals"
 ACCOMPANIMENT_BUCKET = "karaoke-accompaniment"
 MELODY_BUCKET = "karaoke-melody"
+RECORDINGS_BUCKET = "karaoke-recordings"  # singers' takes; private: only the API reads it, as the owner
 
 # Versions of the processing that makes each song's derived files. Bump one when its model or method changes:
 # songs made by an older version can then be found and processed again from their stored original.

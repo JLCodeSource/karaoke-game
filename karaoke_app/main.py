@@ -23,6 +23,7 @@ from players import Accounts
 from players_routes import router as players_router
 from processing import requeue_stuck
 from queue_routes import router as queue_router
+from recordings_routes import router as recordings_router
 from settings import get_settings
 from shared.utils.endpoints import DefaultEndpoints
 from shared.utils.logger import logger
@@ -122,6 +123,7 @@ app.include_router(queue_router)
 app.include_router(players_router)
 app.include_router(passkeys_router)
 app.include_router(performances_router)
+app.include_router(recordings_router)
 app.include_router(phone_router)
 
 _frontend = _frontend_dir()
