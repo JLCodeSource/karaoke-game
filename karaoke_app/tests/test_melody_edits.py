@@ -60,7 +60,7 @@ async def test_reverting_goes_back_to_the_original(client: TestClient, song: str
         [{"pitch": 60, "start": 1, "duration": 99}],
     ],
 )
-async def test_impossible_notes_are_422(client: TestClient, song: str, notes: list) -> None:
+async def test_impossible_notes_are_422(client: TestClient, song: str, notes: list[dict[str, float]]) -> None:
     assert client.put(f"/api/v1/songs/{song}/melody", json={"notes": notes}, headers=HEADERS).status_code == 422
 
 

@@ -3,7 +3,7 @@
 import io
 import json
 import re
-from typing import Any
+from collections.abc import Callable
 
 import pytest
 from fakes import FakePublisher, FakeStorage
@@ -23,17 +23,20 @@ URL = "/api/v1/songs"
 AUDIO = b"RIFF....WAVEfmt fake audio bytes"
 
 
+Upload = tuple[str, io.BytesIO] | tuple[str, io.BytesIO, str]  # (file name, content[, media type])
+
+
 def files(
-    manifest: dict[str, Any] | bytes | None = None,
+    manifest: dict[str, str] | bytes | None = None,
     audio: tuple[str, bytes] | None = ("tune.wav", AUDIO),
     **extra: tuple[str, bytes],
-) -> dict[str, Any]:
+) -> dict[str, Upload]:
     body = (
         manifest
         if isinstance(manifest, bytes)
         else json.dumps(manifest if manifest is not None else {"title": "Test Tune"}).encode()
     )
-    out: dict[str, Any] = {"manifest": ("manifest.json", io.BytesIO(body), "application/json")}
+    out: dict[str, Upload] = {"manifest": ("manifest.json", io.BytesIO(body), "application/json")}
     if audio:
         out["audio"] = (audio[0], io.BytesIO(audio[1]))
     for name, (filename, data) in extra.items():
@@ -70,10 +73,11 @@ def test_ingest_stores_the_package_and_queues_a_split(
     assert manifest["manifest"]["title"] == "Test Tune"
     assert manifest["audio_key"] == f"{song_id}.wav"
 
-    ((topic, command, key),) = publisher.sent
+    ((topic, _, key),) = publisher.sent
     assert (topic, key) == (AUDIO_COMMANDS_TOPIC, song_id)
-    assert command["command"] == "split"
-    assert command["params"] == {"source_key": f"{song_id}.wav", "quality": "fast"}
+    (command,) = publisher.commands()
+    assert command.command == "split"
+    assert command.params == {"source_key": f"{song_id}.wav", "quality": "fast"}
 
 
 def test_ingest_with_lyrics_stores_them_as_a_list_and_announces_them(
@@ -105,21 +109,21 @@ def test_ingest_with_stems_skips_separation(
     assert response.json()["command"] == "extract_melody"
     assert storage.objects[(VOCALS_BUCKET, f"{song_id}_vocals.mp3")] == b"vocals"
     assert storage.objects[(ACCOMPANIMENT_BUCKET, f"{song_id}_accompaniment.mp3")] == b"backing"
-    assert publisher.sent[0][1]["command"] == "extract_melody"
+    assert publisher.commands()[0].command == "extract_melody"
 
 
 @pytest.mark.parametrize(
-    ("kwargs", "status"),
+    ("package", "status"),
     [
-        ({"manifest": b"not json"}, 422),
-        ({"manifest": {"title": ""}}, 422),
-        ({"manifest": {"title": "t", "link": "https://example.com"}}, 422),  # unknown field
-        ({"audio": ("tune.exe", AUDIO)}, 415),
-        ({"audio": ("tune.wav", b"")}, 422),
-        ({"vocals": ("v.mp3", b"x")}, 422),  # one stem without the other
-        ({"vocals": ("v.wav", b"x"), "accompaniment": ("a.wav", b"x")}, 415),
-        ({"lyrics": ("l.json", b"{broken")}, 422),
-        ({"lyrics": ("l.json", b'"just a string"')}, 422),
+        (lambda: files(manifest=b"not json"), 422),
+        (lambda: files(manifest={"title": ""}), 422),
+        (lambda: files(manifest={"title": "t", "link": "https://example.com"}), 422),  # unknown field
+        (lambda: files(audio=("tune.exe", AUDIO)), 415),
+        (lambda: files(audio=("tune.wav", b"")), 422),
+        (lambda: files(vocals=("v.mp3", b"x")), 422),  # one stem without the other
+        (lambda: files(vocals=("v.wav", b"x"), accompaniment=("a.wav", b"x")), 415),
+        (lambda: files(lyrics=("l.json", b"{broken")), 422),
+        (lambda: files(lyrics=("l.json", b'"just a string"')), 422),
     ],
 )
 def test_ingest_rejects_bad_packages(
@@ -127,10 +131,10 @@ def test_ingest_rejects_bad_packages(
     auth: dict[str, str],
     publisher: FakePublisher,
     storage: FakeStorage,
-    kwargs: dict[str, Any],
+    package: Callable[[], dict[str, Upload]],
     status: int,
 ) -> None:
-    response = client.post(URL, files=files(**kwargs), headers=auth)
+    response = client.post(URL, files=package(), headers=auth)
     assert response.status_code == status, response.text
     assert publisher.sent == []
     assert storage.objects == {}, "nothing may be stored for a rejected package"

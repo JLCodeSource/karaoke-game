@@ -5,8 +5,8 @@ import io
 import os
 
 from dotenv import load_dotenv  # isort: skip
-from minio import Minio  # type: ignore # isort: skip
-from minio.error import S3Error  # type: ignore # isort: skip
+from minio import Minio  # isort: skip
+from minio.error import S3Error  # isort: skip
 
 from shared.utils.logger import logger  # isort: skip
 
@@ -59,10 +59,10 @@ class MinioClient:
         bucket_name: str,
         object_key: str,
         file_path: str,
-        metadata: dict[str, str | int] | None = None,
+        metadata: dict[str, str | list[str] | tuple[str]] | None = None,
     ) -> None:
         await self.create_bucket(bucket_name)
-        await asyncio.to_thread(self.client.fput_object, bucket_name, object_key, file_path, metadata=metadata)  # pyright: ignore[reportArgumentType]
+        await asyncio.to_thread(self.client.fput_object, bucket_name, object_key, file_path, metadata=metadata)
 
     async def put_bytes(
         self,
@@ -104,20 +104,7 @@ class MinioClient:
         logger.debug(f"Downloaded {bucket_name}/{object_key} to {file_path}")
 
     async def list_objects(self, bucket_name: str) -> list[str | None]:
-        # Check if bucket exists, raise S3Error if not
-        exists = await asyncio.to_thread(self.client.bucket_exists, bucket_name)
-        if not exists:
-            msg = "NoSuchBucket"
-            raise S3Error(
-                code=msg,
-                message="The specified bucket does not exist",
-                bucket_name=bucket_name,
-                object_name=None,
-                request_id=None,
-                host_id=None,
-                response=None,  # pyright: ignore[reportArgumentType]
-                resource=None,
-            )
+        """The object names in a bucket; S3Error with code NoSuchBucket when there is no such bucket."""
         return await asyncio.to_thread(lambda: [obj.object_name for obj in self.client.list_objects(bucket_name)])
 
     async def delete_object(self, bucket_name: str, object_key: str) -> None:

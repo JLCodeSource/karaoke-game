@@ -5,7 +5,7 @@ import contextlib
 import json
 from typing import Any
 
-from catalog import Catalog
+from catalog import CatalogStore
 from difficulty import rate_song
 from models import StageState
 from shared.config import MELODY_EVENTS_TOPIC, SEPARATED_EVENTS_TOPIC
@@ -26,7 +26,7 @@ async def record_event(
     store: SongStore,
     topic: str,
     event: dict[str, Any],
-    catalog: Catalog | None = None,
+    catalog: CatalogStore | None = None,
     stages: dict[str, str] = TOPIC_STAGE,
 ) -> bool:
     """Persist the stage state carried by a separator or melody event. Returns False for events we ignore."""
@@ -73,7 +73,7 @@ class StatusTracker:
         store: SongStore,
         client: Any,
         group_id: str = "karaoke-app-status",
-        catalog: Catalog | None = None,
+        catalog: CatalogStore | None = None,
         stages: dict[str, str] = TOPIC_STAGE,  # topic -> stage; tests use topics of their own
     ) -> None:
         self.store = store

@@ -17,7 +17,7 @@ async def add(store: SongStore, song_id: str) -> None:
     await store.put_song(song_id, SongManifest(title="t"), b"a", ".mp3")
 
 
-def message(topic: str, event: dict) -> dict:
+def message(topic: str, event: dict[str, object]) -> dict[str, object]:
     return {"topic": topic, "value": {"content": json.dumps(event), "timestamp": 1, "client_id": "x"}}
 
 
@@ -78,9 +78,9 @@ async def test_events_keep_the_catalog_status_current(store: SongStore, song_id:
     catalog = FakeCatalog()
     await add(store, song_id)
     await catalog.add(song_id, SongDoc(title="t"))
-    await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "status": "processing"}, catalog)  # type: ignore[arg-type]
+    await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "status": "processing"}, catalog)
     assert catalog.songs[song_id].status == "processing"
-    await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "status": "error", "error": "x"}, catalog)  # type: ignore[arg-type]
+    await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "status": "error", "error": "x"}, catalog)
     assert catalog.songs[song_id].status == "failed"
 
 
@@ -95,8 +95,9 @@ async def test_a_finished_melody_rates_the_song(store: SongStore, storage: FakeS
     await add(store, song_id)
     await catalog.add(song_id, SongDoc(title="t"))
     await finish(storage, song_id, [{"pitch": 60 + i % 5, "start": i * 0.5, "duration": 0.4} for i in range(20)])
-    await record_event(store, MELODY_EVENTS_TOPIC, {"song_id": song_id, "status": "processing"}, catalog)  # type: ignore[arg-type]
+    await record_event(store, MELODY_EVENTS_TOPIC, {"song_id": song_id, "status": "processing"}, catalog)
     assert catalog.songs[song_id].doc.difficulty is None
-    await record_event(store, MELODY_EVENTS_TOPIC, {"song_id": song_id, "status": "complete"}, catalog)  # type: ignore[arg-type]
-    assert catalog.songs[song_id].doc.difficulty["stars"] == 1
-    assert catalog.songs[song_id].doc.difficulty["highest"] == "E4"
+    await record_event(store, MELODY_EVENTS_TOPIC, {"song_id": song_id, "status": "complete"}, catalog)
+    difficulty = catalog.songs[song_id].doc.difficulty
+    assert difficulty is not None
+    assert (difficulty["stars"], difficulty["highest"]) == (1, "E4")

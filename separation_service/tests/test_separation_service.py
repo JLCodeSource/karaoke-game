@@ -255,7 +255,7 @@ class TestStartSeparationService:
 
         # Save original values and set new ones
         for key, value in env_vars.items():
-            original_env[key] = os.environ.get(key) if os.environ.get(key) is not None else ""  # type: ignore
+            original_env[key] = os.environ.get(key, "")
             os.environ[key] = value
 
         try:

@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Iterator
 
 import pytest
-from minio.error import S3Error  # type: ignore
+from minio.error import S3Error
 
 from shared.utils.minio import MinioClient
 

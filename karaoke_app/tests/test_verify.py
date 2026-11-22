@@ -33,7 +33,7 @@ async def test_intact_missing_and_changed_files(store: SongStore, storage: FakeS
     await catalog.add(gone, SongDoc(title="B", files={"source": recorded(f"{gone}.mp3", b"x")}))
     await catalog.add(edited, SongDoc(title="C", files={"source": recorded(f"{edited}.mp3", b"original audio")}))
 
-    report = await verify(store, catalog)  # type: ignore[arg-type]
+    report = await verify(store, catalog)
     assert report.checked == 4
     assert report.missing == [f"{gone} source {gone}.mp3"]
     assert report.changed == [f"{edited} source {edited}.mp3"]
@@ -42,5 +42,5 @@ async def test_intact_missing_and_changed_files(store: SongStore, storage: FakeS
 
 @pytest.mark.asyncio
 async def test_nothing_recorded_is_ok(store: SongStore) -> None:
-    report = await verify(store, FakeCatalog())  # type: ignore[arg-type]
+    report = await verify(store, FakeCatalog())
     assert (report.checked, report.ok) == (0, True)

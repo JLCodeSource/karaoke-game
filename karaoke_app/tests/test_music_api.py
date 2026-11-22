@@ -6,6 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 from music_files import PNG, make_flac, make_wav
 
+from enrich import Enricher
+from lookups import RateLimiter
+from music_scan import MusicScanner
+
 
 @pytest.fixture
 def music(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -75,12 +79,9 @@ def offline_internet(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         return httpx.Response(200, content=PNG, headers={"content-type": "image/png"})
 
     monkeypatch.setattr(music_routes, "_enrichers", {})
-    real = music_routes.Enricher
 
-    def fake(scanner, _client, _limiter=None):
-        from lookups import RateLimiter
-
-        return real(scanner, httpx.AsyncClient(transport=httpx.MockTransport(handle)), RateLimiter(0))
+    def fake(scanner: MusicScanner, _client: httpx.AsyncClient, _limiter: RateLimiter | None = None) -> Enricher:
+        return Enricher(scanner, httpx.AsyncClient(transport=httpx.MockTransport(handle)), RateLimiter(0))
 
     monkeypatch.setattr(music_routes, "Enricher", fake)
     return calls

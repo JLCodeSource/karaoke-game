@@ -26,6 +26,7 @@ from models import IngestResponse, MelodyEdit, MelodyNote, MelodyVersions, SongD
 from publisher import Publisher
 from ranged import ranged_response
 from settings import Settings, get_settings
+from shared.schemas.audio_command import AudioProcessingCommandType
 from shared.schemas.lyrics_event import LyricsEvent, LyricsEventStatus
 from shared.schemas.song_package import (
     AUDIO_EXTENSIONS,
@@ -62,10 +63,10 @@ def _stored_file(key: str, data: bytes) -> StoredFile:
     return StoredFile(key=key, sha256=hashlib.sha256(data).hexdigest(), size=len(data))
 
 
-def _existing(song_id: object, song_status: str) -> IngestResponse:
+def _existing(song_id: object, song_status: SongStatusName) -> IngestResponse:
     return IngestResponse(
         song_id=str(song_id),
-        status=song_status,  # type: ignore[arg-type]
+        status=song_status,
         command=None,
         status_url=f"/songs/{song_id}/status",
         existing=True,
@@ -129,7 +130,7 @@ async def _read_package(
 
 async def _record(
     catalog: Catalog, store: SongStore, song_id: str, audio_key: str, package: _Package, source_ref: str | None
-) -> tuple[str, str] | None:
+) -> tuple[str, SongStatusName] | None:
     """
     Add the stored song to the catalog with its files' hashes.
 
@@ -224,7 +225,10 @@ async def ingest_song(
             await catalog.delete(song_id)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"Could not queue processing: {err}") from err
 
-    return IngestResponse(song_id=song_id, status="queued", command=command_type.value, status_url=f"/songs/{song_id}/status")  # type: ignore[arg-type]
+    command: Literal["split", "extract_melody"] = (
+        "split" if command_type is AudioProcessingCommandType.SPLIT else "extract_melody"
+    )
+    return IngestResponse(song_id=song_id, status="queued", command=command, status_url=f"/songs/{song_id}/status")
 
 
 @router.get("/api/v1/songs")
@@ -263,7 +267,7 @@ async def list_songs(
                 title=row.doc.title,
                 artist=row.doc.artist,
                 created_at=row.created_at.timestamp(),
-                status=row.status,  # type: ignore[arg-type]
+                status=row.status,
                 source_ref=row.source_ref,
                 has_lyrics=row.doc.has_lyrics,
                 difficulty=row.doc.difficulty,
@@ -433,8 +437,8 @@ async def reprocess_song(
     return IngestResponse(
         song_id=song_id,
         status="queued",
-        command=done.command.value,
-        status_url=f"/songs/{song_id}/status",  # type: ignore[arg-type]
+        command="split" if done.command is AudioProcessingCommandType.SPLIT else "extract_melody",
+        status_url=f"/songs/{song_id}/status",
     )
 
 

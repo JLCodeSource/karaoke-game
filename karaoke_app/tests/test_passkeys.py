@@ -4,6 +4,7 @@ import asyncio
 import importlib
 from collections.abc import Iterator
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from soft_authenticator import SoftAuthenticator
@@ -42,7 +43,7 @@ def add_passkey(api: TestClient) -> SoftAuthenticator:
     return device
 
 
-def sign_in_with(api: TestClient, device: SoftAuthenticator, **kw: str):
+def sign_in_with(api: TestClient, device: SoftAuthenticator, **kw: str) -> httpx2.Response:
     options = api.post("/api/v1/passkeys/options").json()
     return api.post("/api/v1/passkeys/sign-in", json={"credential": device.sign_in(options, **kw)})
 

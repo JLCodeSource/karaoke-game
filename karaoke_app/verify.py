@@ -10,7 +10,7 @@ import hashlib
 import sys
 from dataclasses import dataclass, field
 
-from catalog import Catalog
+from catalog import Catalog, CatalogStore
 from store import SongStore
 
 
@@ -30,7 +30,7 @@ def _bucket(store: SongStore, role: str) -> str:
     return {"vocals": s.vocals_bucket, "accompaniment": s.accompaniment_bucket}.get(role, s.source_bucket)
 
 
-async def verify(store: SongStore, catalog: Catalog) -> VerifyReport:
+async def verify(store: SongStore, catalog: CatalogStore) -> VerifyReport:
     """Hash every recorded file and compare it with the catalog."""
     report = VerifyReport()
     for song in await catalog.all_songs():

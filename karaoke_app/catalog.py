@@ -8,7 +8,7 @@ no migration. Files themselves stay in object storage; the catalog records their
 
 import uuid
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import DateTime, Dialect, Index, String, Text, func, select, text
@@ -77,10 +77,29 @@ class Song(Base):
 
     song_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     source_ref: Mapped[str | None] = mapped_column(Text, unique=True)
-    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
+    status: Mapped[SongStatus] = mapped_column(String(16), default="queued", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     doc: Mapped[SongDoc] = mapped_column(PydanticJSONB)
+
+
+class CatalogStore(Protocol):
+    """What the processing, status and verify code needs from the catalog (Catalog; FakeCatalog in unit tests)."""
+
+    async def add(
+        self,
+        song_id: str | uuid.UUID,
+        doc: SongDoc,
+        *,
+        source_ref: str | None = None,
+        status: SongStatus = "queued",
+        created_at: datetime | None = None,
+    ) -> Song: ...
+    async def get(self, song_id: str | uuid.UUID) -> Song | None: ...
+    async def set_status(self, song_id: str | uuid.UUID, status: SongStatus) -> bool: ...
+    async def update_doc(self, song_id: str | uuid.UUID, **fields: Any) -> SongDoc | None: ...
+    async def all_songs(self) -> list[Song]: ...
+    async def songs_with_status(self, *statuses: str) -> list[Song]: ...
 
 
 class Catalog:

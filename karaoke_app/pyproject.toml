@@ -25,6 +25,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.16.2",
     "mido>=1.3.3",  # shared/utils/synth_clip.py tests
     "mypy>=1.17.1",
     "numpy>=1.26",  # shared/utils/synth_clip.py tests
@@ -34,3 +35,22 @@ dev = [
     "pytest-xdist>=3.8.0",
     "ruff>=0.12.10",
 ]
+
+[tool.mypy]
+strict = true
+explicit_package_bases = true
+untyped_calls_exclude = ["mutagen"]  # mutagen's tag classes are unannotated
+mypy_path = "$MYPY_CONFIG_FILE_DIR:$MYPY_CONFIG_FILE_DIR/tests"  # tests import their helpers (fakes, helpers) by name
+exclude = ["^\\.venv/"]
+
+[[tool.mypy.overrides]]
+module = ["asyncpg", "asyncpg.*", "kafka", "kafka.*", "mido"]  # no type stubs or py.typed published
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Tests say what they handle: no Any (use the real types, or object for data of unknown shape)
+module = [
+    "tests.*",
+    "conftest", "fakes", "helpers", "music_files", "pg", "services", "shared.test_audio_command", "shared.test_config", "shared.test_endpoints", "shared.test_lyrics_event", "shared.test_melody_event", "shared.test_minio", "shared.test_redpanda", "shared.test_separated_event", "shared.test_song_package", "shared.test_synth_clip", "soft_authenticator", "test_auth", "test_backfill", "test_catalog", "test_data_routes", "test_difficulty", "test_enrich", "test_ingest", "test_ingest_catalog", "test_karaoke_health", "test_lookups", "test_lyric_offset", "test_lyrics_shape", "test_melody_edits", "test_music_api", "test_music_scan", "test_passkeys", "test_performances", "test_players", "test_processing", "test_publisher", "test_queue_api", "test_queue_rules", "test_ranged", "test_real_services", "test_singing_queue", "test_songs_api", "test_songs_search", "test_status", "test_store", "test_totp", "test_tracker", "test_verify",
+]  # every test module (mypy matches only exact names or a trailing .*)
+disallow_any_explicit = true

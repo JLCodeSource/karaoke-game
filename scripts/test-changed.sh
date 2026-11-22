@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Before pushing: lint, then the whole suite (on real servers) of every service this branch changes, and the player's
+# Before pushing: lint, then the types (mypy --strict) and whole suite (on real servers) of every service this branch
+# changes, and the player's
 # unit and browser smoke tests when the player changed. The same choice of what to run as CI's full level
 # (.github/workflows/ci.yml). Run by the git pre-push hook and by `make test-changed`; needs no make.
 set -euo pipefail
@@ -27,7 +28,7 @@ uvx ruff@0.12.9 format --check .
 for service in karaoke_app separation_service notes_service; do
   if wants "$service"; then
     echo "== $service"
-    (cd "$service" && uv run pytest -q)
+    (cd "$service" && uv run mypy . && uv run pytest -q)
   fi
 done
 
