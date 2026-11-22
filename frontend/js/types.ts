@@ -14,6 +14,21 @@ export interface Line {
   end: number;
 }
 
+/** A song as the player uses it (the API client turns GET /songs/{id} into this). */
+export interface Song {
+  id: string;
+  title: string;
+  artist: string | null;
+  notes: Note[];
+  lyricsTimed: boolean;
+  lines: LyricLine[];
+  audioUrl: string;
+  vocalUrl: string | null;
+  lyricOffset: number;
+  /** The lyrics were timed against the vocals (lyrics_aligned). */
+  lyricsAligned: boolean;
+}
+
 /** A timed word of the lyrics. */
 export interface Word {
   text: string;
