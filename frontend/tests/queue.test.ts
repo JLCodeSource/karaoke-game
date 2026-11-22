@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_SINGERS, QueueUnavailable, createQueueClient, describeSingers, describeTurn, nextWaiting, parseSingers, turnUrl } from "../js/queue.js";
+import { reply } from "./helpers.ts";
+import { MAX_SINGERS, QueueUnavailable, createQueueClient, describeSingers, describeTurn, nextWaiting, parseSingers, turnUrl, type Turn } from "../js/queue.js";
 
 test("singer names from what people type: commas, & or 'and'; blank means anyone", () => {
   assert.deepEqual(parseSingers(" Ann ,bob & Cat and  Dee "), ["Ann", "bob", "Cat", "Dee"]);
@@ -24,16 +25,17 @@ test("the player URL carries the singers, and none for an open turn", () => {
 });
 
 test("the next waiting turn skips the one being sung", () => {
-  assert.equal(nextWaiting([{ status: "singing", title: "a" }, { status: "waiting", title: "b" }]).title, "b");
-  assert.equal(nextWaiting([{ status: "singing" }]), null);
+  const turn = (status: string, title: string): Turn => ({ entry_id: title, song_id: title, title, status });
+  assert.equal(nextWaiting([turn("singing", "a"), turn("waiting", "b")])?.title, "b");
+  assert.equal(nextWaiting([turn("singing", "a")]), null);
 });
 
-function fakeFetch(responses) {
-  const calls = [];
-  const impl = async (url, init) => {
-    calls.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(init.body) : undefined });
+function fakeFetch(responses: [number, unknown][]): { impl: typeof fetch; calls: { url: string; method: string; body: unknown }[] } {
+  const calls: { url: string; method: string; body: unknown }[] = [];
+  const impl: typeof fetch = async (url, init) => {
+    calls.push({ url: String(url), method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined });
     const [status, json] = responses.shift() ?? [200, {}];
-    return { status, ok: status >= 200 && status < 300, json: async () => json };
+    return reply(json, { status });
   };
   return { impl, calls };
 }
@@ -62,8 +64,8 @@ test("the client speaks the queue API", async () => {
       ["POST", "/api/v1/queue/next"],
     ],
   );
-  assert.deepEqual(calls[1].body, { song_id: "s1", singers: ["Ann"], fair: true });
-  assert.deepEqual(calls[2].body, { by: -1 });
+  assert.deepEqual(calls[1]?.body, { song_id: "s1", singers: ["Ann"], fair: true });
+  assert.deepEqual(calls[2]?.body, { by: -1 });
 });
 
 test("errors: no database, and the server's own message", async () => {
@@ -73,18 +75,28 @@ test("errors: no database, and the server's own message", async () => {
 });
 
 test("subscribing listens for queue events and can stop", () => {
-  const made = [];
+  const made: FakeSource[] = [];
   class FakeSource {
-    constructor(url) { this.url = url; this.listeners = {}; this.closed = false; made.push(this); }
-    addEventListener(name, fn) { this.listeners[name] = fn; }
-    close() { this.closed = true; }
+    url: string;
+    listeners: Record<string, () => void> = {};
+    closed = false;
+    constructor(url: string) {
+      this.url = url;
+      made.push(this);
+    }
+    addEventListener(name: string, fn: () => void): void {
+      this.listeners[name] = fn;
+    }
+    close(): void {
+      this.closed = true;
+    }
   }
   let changes = 0;
-  const stop = createQueueClient({ EventSourceImpl: FakeSource }).subscribe(() => changes++);
-  assert.equal(made[0].url, "/api/v1/queue/events");
-  made[0].listeners.queue();
+  const stop = createQueueClient({ EventSourceImpl: FakeSource as unknown as typeof EventSource }).subscribe(() => changes++);
+  assert.equal(made[0]?.url, "/api/v1/queue/events");
+  made[0]?.listeners["queue"]?.();
   assert.equal(changes, 1);
   stop();
-  assert.equal(made[0].closed, true);
+  assert.equal(made[0]?.closed, true);
   assert.doesNotThrow(() => createQueueClient({ EventSourceImpl: null }).subscribe(() => {})());
 });

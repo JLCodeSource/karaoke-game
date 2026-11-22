@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { fetchStub, reply } from "./helpers.ts";
 import { artUrl, describeFile, enrichFile, formatDuration, foundLyricsLabel, listMusic, lyricsLabel, needsLookup } from "../js/music.js";
 
 test("durations", () => {
@@ -26,12 +27,12 @@ test("describing a file", () => {
 });
 
 test("listing asks the API with the search words", async () => {
-  const urls = [];
-  const fetchImpl = async (url) => (urls.push(url), { ok: true, json: async () => ({ configured: true, total: 0, files: [] }) });
+  const urls: string[] = [];
+  const fetchImpl = fetchStub((url) => (urls.push(url), reply({ configured: true, total: 0, files: [] })));
   await listMusic("  night choir ", { fetchImpl });
   await listMusic("", { fetchImpl });
   assert.deepEqual(urls, ["/api/v1/music?q=night+choir", "/api/v1/music"]);
-  await assert.rejects(listMusic("", { fetchImpl: async () => ({ ok: false, status: 500 }) }), /500/);
+  await assert.rejects(listMusic("", { fetchImpl: fetchStub(() => reply({}, { status: 500 })) }), /500/);
 });
 
 test("what is worth looking up", () => {
@@ -41,19 +42,19 @@ test("what is worth looking up", () => {
 });
 
 test("what a lookup found, in words", () => {
-  assert.equal(foundLyricsLabel({ lyrics: null }), null);
-  assert.equal(foundLyricsLabel({ lyrics: { kind: "synced", fit: "synced", source: "LRCLIB", lines: 31 } }), "Timed lyrics found (LRCLIB, 31 lines)");
+  assert.equal(foundLyricsLabel({ lyrics: null, looked_for: [] }), null);
+  assert.equal(foundLyricsLabel({ lyrics: { kind: "synced", fit: "synced", source: "LRCLIB", lines: 31, preview: [] }, looked_for: [] }), "Timed lyrics found (LRCLIB, 31 lines)");
   assert.equal(
-    foundLyricsLabel({ lyrics: { kind: "synced", fit: "approx", source: "LRCLIB", lines: 2 } }),
+    foundLyricsLabel({ lyrics: { kind: "synced", fit: "approx", source: "LRCLIB", lines: 2, preview: [] }, looked_for: [] }),
     "Timed lyrics found (LRCLIB, 2 lines) - timing may be a little off",
   );
 });
 
 test("enrich posts the path and passes the server's refusal on", async () => {
-  const calls = [];
-  const ok = async (url, init) => (calls.push([url, init.method, JSON.parse(init.body)]), { ok: true, json: async () => ({ path: "a.wav" }) });
+  const calls: unknown[] = [];
+  const ok = fetchStub((url, init) => (calls.push([url, init?.method, JSON.parse(String(init?.body))]), reply({ path: "a.wav" })));
   assert.deepEqual(await enrichFile("a.wav", { fetchImpl: ok }), { path: "a.wav" });
   assert.deepEqual(calls, [["/api/v1/music/enrich", "POST", { path: "a.wav" }]]);
-  const off = async () => ({ ok: false, status: 503, json: async () => ({ detail: "Online lookups are switched off (ENRICH_ONLINE=0)" }) });
+  const off = fetchStub(() => reply({ detail: "Online lookups are switched off (ENRICH_ONLINE=0)" }, { status: 503 }));
   await assert.rejects(enrichFile("a.wav", { fetchImpl: off }), /switched off/);
 });

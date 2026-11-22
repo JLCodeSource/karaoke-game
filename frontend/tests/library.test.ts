@@ -1,14 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyLibrary, debounce, describeSong, libraryParams } from "../js/library.js";
+import { applyLibrary, debounce, describeSong, libraryParams, type SongSummary } from "../js/library.js";
 import { listSongs } from "../js/ingest.js";
+import { fetchStub, reply } from "./helpers.ts";
 
 const songs = [
   { song_id: "1", title: "Paper Lanterns", artist: "The Invented Band", created_at: 3, status: "completed", has_lyrics: true },
   { song_id: "2", title: "Glass Harbour", artist: "The Invented Band", created_at: 1, status: "processing" },
   { song_id: "3", title: "Quiet Orbit", artist: "Night Chöir", created_at: 2, status: "completed", has_lyrics: false },
 ];
-const ids = (list) => list.map((s) => s.song_id);
+const ids = (list: { song_id: string }[]): string[] => list.map((s) => s.song_id);
 
 test("query parameters", () => {
   assert.equal(String(libraryParams({ q: "  lanterns ", sort: "title" })), "q=lanterns&sort=title");
@@ -29,29 +30,29 @@ test("sorting", () => {
 });
 
 test("each row's label, badges and whether it can be played", () => {
-  assert.deepEqual(describeSong(songs[0]), { label: "Paper Lanterns - The Invented Band", playable: true, badges: ["lyrics"] });
-  assert.deepEqual(describeSong(songs[1]), { label: "Glass Harbour - The Invented Band", playable: false, badges: ["being prepared"] });
-  assert.deepEqual(describeSong({ title: "Solo", status: "completed" }).badges, []); // older server: no lyrics info
-  assert.equal(describeSong({ title: "X", status: "failed" }).badges[0], "failed");
+  assert.deepEqual(describeSong(songs[0] as SongSummary), { label: "Paper Lanterns - The Invented Band", playable: true, badges: ["lyrics"] });
+  assert.deepEqual(describeSong(songs[1] as SongSummary), { label: "Glass Harbour - The Invented Band", playable: false, badges: ["being prepared"] });
+  assert.deepEqual(describeSong({ song_id: "s", title: "Solo", status: "completed" }).badges, []); // older server: no lyrics info
+  assert.equal(describeSong({ song_id: "x", title: "X", status: "failed" }).badges[0], "failed");
 });
 
 test("debounce runs once after the last call", () => {
-  const timers = [];
-  const calls = [];
-  const run = debounce((v) => calls.push(v), 250, {
-    setTimer: (fn) => (timers.push(fn), timers.length),
-    clearTimer: (id) => (timers[id - 1] = null),
+  const timers: (null | (() => void))[] = [];
+  const calls: string[] = [];
+  const run = debounce((v: string) => void calls.push(v), 250, {
+    setTimer: ((fn: () => void) => (timers.push(fn), timers.length)) as unknown as typeof setTimeout,
+    clearTimer: ((id: number) => void (timers[id - 1] = null)) as unknown as typeof clearTimeout,
   });
   run("a");
   run("ab");
-  timers.filter(Boolean).forEach((fn) => fn());
+  timers.forEach((fn) => fn?.());
   assert.deepEqual(calls, ["ab"]);
 });
 
 test("listSongs passes the library parameters", async () => {
   let asked = "";
-  await listSongs({ params: libraryParams({ q: "x" }), fetchImpl: async (url) => ((asked = url), { ok: true, json: async () => [] }) });
+  await listSongs({ params: libraryParams({ q: "x" }), fetchImpl: fetchStub((url) => ((asked = url), reply([]))) });
   assert.equal(asked, "/api/v1/songs?q=x&sort=newest");
-  await listSongs({ fetchImpl: async (url) => ((asked = url), { ok: true, json: async () => [] }) });
+  await listSongs({ fetchImpl: fetchStub((url) => ((asked = url), reply([]))) });
   assert.equal(asked, "/api/v1/songs");
 });
