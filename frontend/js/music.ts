@@ -8,21 +8,32 @@ export interface MusicFile {
   lyrics?: string | null;
   lyrics_from?: string | null;
   art_from?: string | null;
+  album?: string | null;
+  duration?: number | null;
   [field: string]: unknown;
 }
 
 /** What a lookup (POST /api/v1/music/enrich) found. */
 export interface EnrichResult {
-  lyrics?: { kind: string; source: string; lines: number; fit?: string } | null;
+  lyrics?: { kind: string; source: string; lines: number; fit?: string; preview: string[] } | null;
+  art?: { url: string; source: string } | null;
+  looked_for: string[];
   [field: string]: unknown;
+}
+
+/** The music folder's listing. */
+export interface MusicListing {
+  configured: boolean;
+  total: number;
+  files: MusicFile[];
 }
 
 type FetchOptions = { base?: string; fetchImpl?: typeof fetch };
 const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
 /** 3:07 for 187.4 seconds; "" when unknown. */
-export function formatDuration(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+export function formatDuration(seconds: number | null | undefined): string {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) return "";
   const s = Math.round(seconds);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
@@ -39,11 +50,11 @@ export const artUrl = (file: Pick<MusicFile, "art_from" | "path">, base = ""): s
 /** One line for a file: "Artist - Title" or just the title. */
 export const describeFile = (file: Pick<MusicFile, "artist" | "title">): string => (file.artist ? `${file.artist} - ${file.title}` : file.title);
 
-export async function listMusic(q = "", { base = "", fetchImpl = defaultFetch }: FetchOptions = {}): Promise<MusicFile[]> {
+export async function listMusic(q = "", { base = "", fetchImpl = defaultFetch }: FetchOptions = {}): Promise<MusicListing> {
   const params = q.trim() ? `?${new URLSearchParams({ q: q.trim() })}` : "";
   const res = await fetchImpl(`${base}/api/v1/music${params}`);
   if (!res.ok) throw new Error(`Could not read the music folder (${res.status})`);
-  return (await res.json()) as MusicFile[];
+  return (await res.json()) as MusicListing;
 }
 
 /** Whether the internet could add something: timed lyrics, or a cover. */

@@ -1,9 +1,8 @@
 // The song entry page (index.html): upload a song package and follow its processing.
-import { buildForm, buildManifest, describeStages, pollStatus, uploadSong } from "./ingest.js";
+import { byId as $ } from "./dom.js";
+import { buildForm, buildManifest, describeStages, pollStatus, uploadSong, type SongStatus } from "./ingest.js";
 
-const $ = (id) => document.getElementById(id);
-
-function showStages(status) {
+function showStages(status: SongStatus): void {
   const ul = $("stages");
   ul.textContent = "";
   for (const stage of describeStages(status)) {
@@ -12,7 +11,7 @@ function showStages(status) {
     li.textContent = `${stage.label}: ${stage.mark}`;
     ul.append(li);
   }
-  if (status.error) {
+  if (typeof status.error === "string") {
     const li = document.createElement("li");
     li.className = "failed";
     li.textContent = status.error;
@@ -23,30 +22,32 @@ function showStages(status) {
 $("song-form").onsubmit = async (event) => {
   event.preventDefault();
   $("error").textContent = "";
-  $("submit").disabled = true;
+  const submit = $<HTMLButtonElement>("submit");
+  submit.disabled = true;
   try {
     const manifest = buildManifest({
-      title: $("title").value,
-      artist: $("artist").value,
-      quality: $("quality").value,
+      title: $<HTMLInputElement>("title").value,
+      artist: $<HTMLInputElement>("artist").value,
+      quality: $<HTMLSelectElement>("quality").value,
     });
-    const form = buildForm({ manifest, audio: $("audio").files[0], lyrics: $("lyrics").files[0] });
+    const form = buildForm({ manifest, audio: $<HTMLInputElement>("audio").files?.[0], lyrics: $<HTMLInputElement>("lyrics").files?.[0] });
     $("progress").hidden = false;
     $("done").hidden = true;
-    $("upload-bar").value = 0;
-    const queued = await uploadSong(form, { apiKey: $("api-key").value, onProgress: (f) => ($("upload-bar").value = f) });
+    const bar = $<HTMLProgressElement>("upload-bar");
+    bar.value = 0;
+    const queued = (await uploadSong(form, { apiKey: $<HTMLInputElement>("api-key").value, onProgress: (f) => (bar.value = f) })) as { song_id: string };
     $("upload-label").textContent = "Uploaded. Processing...";
     const final = await pollStatus(queued.song_id, { onUpdate: showStages });
     if (final.status === "completed") {
-      $("play-link").href = `player.html?id=${encodeURIComponent(queued.song_id)}`;
+      $<HTMLAnchorElement>("play-link").href = `player.html?id=${encodeURIComponent(queued.song_id)}`;
       $("done").hidden = false;
       $("upload-label").textContent = "Done.";
     } else {
       $("upload-label").textContent = "Processing failed.";
     }
   } catch (e) {
-    $("error").textContent = e.message;
+    $("error").textContent = e instanceof Error ? e.message : String(e);
   } finally {
-    $("submit").disabled = false;
+    submit.disabled = false;
   }
 };
