@@ -5,6 +5,8 @@ machine. The player works over plain HTTP on the computer running the game. A ph
 `http://192.168.1.50:8000` can load the page, but the browser will refuse the microphone. To sing from a phone you
 need one of the options below.
 
+The phone page opened from the player's QR code ("Use phone") is the usual reason to need this.
+
 ## Option 1: Caddy with its own certificate authority (built in)
 
 ```bash
