@@ -38,6 +38,7 @@ gpu = [
     "torchvision",
 ]
 dev = [
+    "httpx2>=2.16.2",
     "mypy>=1.10.1",
     "pre-commit>=4.3.0",
     "pytest>=8.4.1",
@@ -70,3 +71,21 @@ explicit = true
 name = "pytorch-cu132"
 url = "https://download.pytorch.org/whl/cu132"
 explicit = true
+
+[tool.mypy]
+strict = true
+explicit_package_bases = true
+mypy_path = "$MYPY_CONFIG_FILE_DIR:$MYPY_CONFIG_FILE_DIR/tests"
+exclude = ["^\\.venv/"]
+
+[[tool.mypy.overrides]]
+module = ["kafka", "kafka.*", "mido", "soundfile", "onnxruntime", "audio_separator", "audio_separator.*"]  # no type stubs or py.typed published
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Tests say what they handle: no Any (use the real types, or object for data of unknown shape)
+module = [
+    "tests.*",
+    "conftest", "test_separation", "test_separation_command_consumer", "test_separation_command_consumer_simple", "test_separation_command_handler", "test_separation_consumer", "test_separation_engine", "test_separation_event_producer", "test_separation_health", "test_separation_producer", "test_separation_service", "test_stem_separator",
+]  # every test module (mypy matches only exact names or a trailing .*)
+disallow_any_explicit = true

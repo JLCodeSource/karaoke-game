@@ -15,6 +15,7 @@ Requests that change something are refused when their Origin is another site.
 
 import time
 from collections import defaultdict, deque
+from collections.abc import Callable
 from typing import Annotated
 from urllib.parse import urlsplit
 
@@ -31,7 +32,7 @@ COOKIE = "karaoke_session"
 class LoginLimiter:
     """At most ``limit`` failed sign-ins per key (a name, an address) in ``window`` seconds."""
 
-    def __init__(self, limit: int = 10, window: float = 900.0, clock=time.monotonic) -> None:
+    def __init__(self, limit: int = 10, window: float = 900.0, clock: Callable[[], float] = time.monotonic) -> None:
         self.limit = limit
         self.window = window
         self.clock = clock
@@ -87,7 +88,7 @@ class Me(BaseModel):
 
 
 def get_accounts(request: Request) -> Accounts:
-    accounts = getattr(request.app.state, "accounts", None)
+    accounts: Accounts | None = getattr(request.app.state, "accounts", None)
     if accounts is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Player accounts need the catalog database")
     return accounts

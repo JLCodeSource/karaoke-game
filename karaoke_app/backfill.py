@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy.exc import IntegrityError
 
-from catalog import Catalog, SongDoc, StoredFile
+from catalog import Catalog, CatalogStore, SongDoc, StoredFile
 from shared.utils.logger import logger
 from status import compute_status
 from store import SongStore
@@ -26,7 +26,7 @@ class BackfillResult:
     failed: int
 
 
-async def backfill(store: SongStore, catalog: Catalog) -> BackfillResult:
+async def backfill(store: SongStore, catalog: CatalogStore) -> BackfillResult:
     """Copy every stored song that has no catalog row into the catalog, with its source file's SHA-256."""
     added = skipped = failed = 0
     for song in await store.list_songs():

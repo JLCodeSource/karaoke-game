@@ -13,7 +13,7 @@ import pytest
 import pytest_asyncio
 
 from melody_extractor import MelodyExtractor  # isort: skip
-from minio import S3Error  # type: ignore # isort: skip
+from minio import S3Error  # isort: skip
 from shared.utils.logger import logger
 from shared.utils.minio import MinioClient
 

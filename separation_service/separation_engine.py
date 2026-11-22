@@ -10,6 +10,7 @@ import os
 import tempfile
 import threading
 from pathlib import Path
+from typing import TypedDict
 
 import numpy as np
 import onnxruntime
@@ -65,7 +66,20 @@ def preload_onnx_cuda_libraries() -> bool:
     return True
 
 
-def separator_options(env: dict[str, str] | None = None, *, cuda: bool | None = None) -> dict[str, object]:
+class MdxcParams(TypedDict):
+    segment_size: int
+    override_model_segment_size: bool
+    batch_size: int
+    overlap: int
+    pitch_shift: int
+
+
+class SeparatorOptions(TypedDict):
+    use_autocast: bool
+    mdxc_params: MdxcParams
+
+
+def separator_options(env: dict[str, str] | None = None, *, cuda: bool | None = None) -> SeparatorOptions:
     """Keyword arguments for audio-separator's Separator: overlap and half precision for the RoFormer model."""
     env = dict(os.environ) if env is None else env
     try:
@@ -99,8 +113,8 @@ class SeparationEngine:
     def __init__(
         self, model_filename: str | None = None, model_dir: str | None = None, high_model_filename: str | None = None
     ) -> None:
-        self.model_filename = model_filename or os.getenv("SEPARATION_MODEL", DEFAULT_MODEL)
-        self.high_model_filename = high_model_filename or os.getenv("SEPARATION_MODEL_HIGH", DEFAULT_MODEL_HIGH)
+        self.model_filename: str = model_filename or os.environ.get("SEPARATION_MODEL", DEFAULT_MODEL)
+        self.high_model_filename: str = high_model_filename or os.environ.get("SEPARATION_MODEL_HIGH", DEFAULT_MODEL_HIGH)
         self._loaded_filename: str | None = None
         self.model_dir = model_dir or os.getenv("AUDIO_SEPARATOR_MODEL_DIR", DEFAULT_MODEL_DIR)
         self._separator: Separator | None = None

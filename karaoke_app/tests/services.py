@@ -82,7 +82,8 @@ def _docker_or_skip(what: str) -> None:
 def _free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+        port: int = sock.getsockname()[1]
+        return port
 
 
 @contextlib.contextmanager
@@ -124,7 +125,8 @@ def minio() -> Iterator[MinioServer]:
 
     def ready() -> bool:
         with urllib.request.urlopen(f"http://{server.endpoint}/minio/health/live", timeout=2) as reply:
-            return reply.status == 200
+            healthy: bool = reply.status == 200
+            return healthy
 
     args = ["-p", f"127.0.0.1:{port}:9000", "-e", f"MINIO_ROOT_USER={server.access_key}"]
     args += ["-e", f"MINIO_ROOT_PASSWORD={server.secret_key}", MINIO_IMAGE, "server", "/data"]

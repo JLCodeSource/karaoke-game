@@ -2,7 +2,6 @@ import asyncio
 import contextlib
 import json
 from pathlib import Path
-from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -841,7 +840,7 @@ class TestSeparationCommandHandler:
             source_bucket=source_bucket,
         )
 
-        message: dict[str, dict[str, Any]] = {"value": {}}  # No content key
+        message: dict[str, dict[str, object]] = {"value": {}}  # No content key
 
         result = handler._parse_command_from_message(message)  # noqa: SLF001
 

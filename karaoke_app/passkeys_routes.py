@@ -105,7 +105,7 @@ async def passkey_registration_options(request: Request, player: PlayerDep, acco
 
 
 @router.post("/api/v1/me/passkeys", dependencies=[Depends(same_origin)])
-async def add_passkey(body: CredentialBody, request: Request, player: PlayerDep, accounts: AccountsDep) -> dict:
+async def add_passkey(body: CredentialBody, request: Request, player: PlayerDep, accounts: AccountsDep) -> dict[str, Any]:
     rp_id, origin = _relying_party(request)
     expected = challenges.take(_challenge_in(body.credential), f"add:{player.player_id}")
     if expected is None:
@@ -126,12 +126,12 @@ async def add_passkey(body: CredentialBody, request: Request, player: PlayerDep,
 
 
 @router.get("/api/v1/me/passkeys")
-async def list_passkeys(player: PlayerDep, accounts: AccountsDep) -> dict:
+async def list_passkeys(player: PlayerDep, accounts: AccountsDep) -> dict[str, Any]:
     return {"passkeys": await accounts.passkeys(player.player_id)}
 
 
 @router.post("/api/v1/me/passkeys/{row_id}/remove", dependencies=[Depends(same_origin)])
-async def remove_passkey(row_id: str, player: PlayerDep, accounts: AccountsDep) -> dict:
+async def remove_passkey(row_id: str, player: PlayerDep, accounts: AccountsDep) -> dict[str, Any]:
     try:
         removed = await accounts.remove_passkey(player.player_id, row_id)
     except ValueError:

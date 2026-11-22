@@ -100,10 +100,8 @@ class SingingQueue:
             index = fair_index([w.singers for w in waiting], names) if fair else len(waiting)
             before = waiting[index - 1].position if index > 0 else None
             after = waiting[index].position if index < len(waiting) else None
-            if before is None and after is None:
-                position = 1.0
-            elif before is None:
-                position = after - 1.0  # type: ignore[operator]
+            if before is None:
+                position = 1.0 if after is None else after - 1.0
             elif after is None:
                 position = before + 1.0
             else:
@@ -146,6 +144,9 @@ class SingingQueue:
             if waiting:
                 waiting[0].status = "singing"
                 song = await session.get(Song, waiting[0].song_id)
-                turn = _turn(waiting[0], song)  # type: ignore[arg-type]
+                if song is None:  # cannot happen: deleting a song deletes its queue entries (ON DELETE CASCADE)
+                    msg = f"queue entry {waiting[0].entry_id} has no song"
+                    raise RuntimeError(msg)
+                turn = _turn(waiting[0], song)
         await self._bump()
         return turn

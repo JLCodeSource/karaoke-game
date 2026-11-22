@@ -13,14 +13,13 @@ import json
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from typing import Any
 
 import pytest
-from fakes import FakeStorage
+from fakes import FakeStorage, JSONObject
 from fastapi.testclient import TestClient
 from kafka import KafkaConsumer, KafkaProducer
 
-from catalog import Catalog
+from catalog import Catalog, Song
 from publisher import RedpandaPublisher
 from settings import get_settings
 from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessingCommandType
@@ -41,12 +40,12 @@ async def eventually(check: Callable[[], Awaitable[bool]], seconds: float = 30.0
         await asyncio.sleep(0.2)
 
 
-def consume(brokers: str, topic: str, count: int, seconds: float = 20.0) -> list[Any]:
+def consume(brokers: str, topic: str, count: int, seconds: float = 20.0) -> list[JSONObject]:
     consumer = KafkaConsumer(
         topic, bootstrap_servers=brokers.split(","), auto_offset_reset="earliest", group_id=f"t-{uuid.uuid4().hex[:8]}"
     )
     try:
-        got: list[Any] = []
+        got: list[JSONObject] = []
         deadline = time.monotonic() + seconds
         while len(got) < count and time.monotonic() < deadline:
             for records in consumer.poll(timeout_ms=500).values():
@@ -211,7 +210,7 @@ async def _truncate(url: str) -> None:
     await engine.dispose()
 
 
-async def _get(url: str, song_id: str) -> Any:
+async def _get(url: str, song_id: str) -> Song | None:
     from db import make_engine, make_sessions
 
     engine = make_engine(url)

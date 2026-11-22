@@ -1,5 +1,4 @@
 import json
-from typing import Any
 
 import pytest
 
@@ -121,7 +120,7 @@ class TestSeparationCommandConsumer:
         client = RedpandaClient(client_id="test-consumer-missing-value")
         consumer = SeparationCommandConsumer(client=client, topic="test")
 
-        message: dict[str, Any] = {}  # No value key
+        message: dict[str, object] = {}  # No value key
 
         result = consumer._parse_command_from_message(message)  # noqa: SLF001
 
@@ -133,7 +132,7 @@ class TestSeparationCommandConsumer:
         client = RedpandaClient(client_id="test-consumer-missing-content")
         consumer = SeparationCommandConsumer(client=client, topic="test")
 
-        message: dict[str, Any] = {
+        message: dict[str, object] = {
             "value": {}  # No content key
         }
 
