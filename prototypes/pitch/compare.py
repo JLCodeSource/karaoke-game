@@ -374,7 +374,8 @@ def _on_grid(track: dict[str, np.ndarray], n: int, threshold: float) -> tuple[np
 
 
 def _cents(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    return 1200.0 * np.log2(a / b)
+    cents: np.ndarray = 1200.0 * np.log2(a / b)
+    return cents
 
 
 def agreement(a: tuple[np.ndarray, np.ndarray], b: tuple[np.ndarray, np.ndarray], tol: float = 50.0) -> dict[str, float]:
@@ -464,11 +465,11 @@ def cmd_report(args: argparse.Namespace) -> None:
     for tr in present:
         cells = []
         for song in SONGS:
-            a, b = grids.get((tr, f"fast/{song}")), grids.get((tr, f"high/{song}"))
-            if a is None or b is None:
+            fast, high = grids.get((tr, f"fast/{song}")), grids.get((tr, f"high/{song}"))
+            if fast is None or high is None:
                 cells.append("n/a")
                 continue
-            r = agreement(a, b)
+            r = agreement(fast, high)
             cells.append(f"IoU {r['iou']:.2f} / pitch {r['pitch']:.2f}")
         lines.append(f"| {tr} | " + " | ".join(cells) + " |")
     lines.append("")

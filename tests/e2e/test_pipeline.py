@@ -74,13 +74,15 @@ def topics() -> None:
     admin.close()
 
 
-def _unwrap(value: dict) -> dict:
+def _unwrap(value: dict[str, object]) -> dict[str, object]:
     """Events and commands travel as {"content": "<json>", ...} (shared/utils/redpanda.py)."""
     content = value["content"]
-    return json.loads(content) if isinstance(content, str) else content
+    decoded: object = json.loads(content) if isinstance(content, str) else content
+    assert isinstance(decoded, dict), f"not a JSON object: {decoded!r}"
+    return decoded
 
 
-def _collect(consumer: KafkaConsumer, song_id: str, sinks: dict[str, list[dict]]) -> None:
+def _collect(consumer: KafkaConsumer, song_id: str, sinks: dict[str, list[dict[str, object]]]) -> None:
     for records in consumer.poll(timeout_ms=1000).values():
         for record in records:
             event = _unwrap(record.value)
@@ -88,8 +90,8 @@ def _collect(consumer: KafkaConsumer, song_id: str, sinks: dict[str, list[dict]]
                 sinks[record.topic].append(event)
 
 
-def _statuses(events: list[dict]) -> list[str]:
-    return [event["status"] for event in events]
+def _statuses(events: list[dict[str, object]]) -> list[str]:
+    return [str(event["status"]) for event in events]
 
 
 @pytest.mark.parametrize(("name", "port"), [("separation-service", 5002), ("notes-service", 5003), ("karaoke-app", 8000)])
@@ -148,8 +150,8 @@ def test_clip_is_separated_and_melody_extracted(minio_client: Minio, tmp_path: P
     ).get(timeout=30)
     producer.close()
 
-    separated: list[dict] = []
-    melody: list[dict] = []
+    separated: list[dict[str, object]] = []
+    melody: list[dict[str, object]] = []
     sinks = {SEPARATED_TOPIC: separated, MELODY_TOPIC: melody}
     deadline = time.time() + TIMEOUT
     try:
@@ -173,7 +175,9 @@ def test_clip_is_separated_and_melody_extracted(minio_client: Minio, tmp_path: P
 
     # Objects: both stems are non-empty audio, the MIDI file is a MIDI file, the JSON is a note list.
     for bucket, key in ((VOCAL_BUCKET, f"{song_id}_vocals.mp3"), (ACCOMPANIMENT_BUCKET, f"{song_id}_accompaniment.mp3")):
-        assert minio_client.stat_object(bucket, key).size > 1000, f"{bucket}/{key} is empty or tiny"
+        size = minio_client.stat_object(bucket, key).size
+        assert size is not None, f"{bucket}/{key} has no size"
+        assert size > 1000, f"{bucket}/{key} is empty or tiny"
 
     response = minio_client.get_object(MELODY_BUCKET, f"{song_id}.mid")
     try:

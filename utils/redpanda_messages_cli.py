@@ -16,7 +16,7 @@ from time import time
 from typing import Any
 
 try:
-    import questionary  # type: ignore
+    import questionary
 
     HAS_QUESTIONARY = True
 except ImportError:
@@ -24,7 +24,7 @@ except ImportError:
 
 import contextlib
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from shared.schemas.audio_command import AudioListeningCommand, AudioProcessingCommand
 from shared.utils.logger import logger
@@ -39,7 +39,7 @@ class RedpandaMessageCLI:
         self.schemas = self._get_available_command_schemas()
         self.topics = self._get_default_command_topics()
 
-    def _get_available_command_schemas(self) -> dict[str, type]:
+    def _get_available_command_schemas(self) -> dict[str, type[BaseModel]]:
         """Get all available message schemas."""
         return {
             "AudioProcessingCommand": AudioProcessingCommand,
@@ -125,7 +125,7 @@ class RedpandaMessageCLI:
         schema_names = list(self.schemas.keys())
         return self._ask_question("Choose a message schema:", choices=schema_names)
 
-    def _get_field_value(self, field_name: str, field_type: type, default_value: object = None) -> object:
+    def _get_field_value(self, field_name: str, field_type: object, default_value: object = None) -> object:
         """Get a field value from user input."""
         type_name = getattr(field_type, "__name__", str(field_type))
 
@@ -190,9 +190,12 @@ class RedpandaMessageCLI:
 
         # Try to parse as JSON first
         try:
-            return json.loads(value)
+            parsed: object = json.loads(value)
         except json.JSONDecodeError:
             pass
+        else:
+            if isinstance(parsed, dict):
+                return parsed
 
         # If JSON fails, try Python literal evaluation
         import ast
@@ -214,9 +217,12 @@ class RedpandaMessageCLI:
 
         # Try to parse as JSON first
         try:
-            return json.loads(value)
+            parsed: object = json.loads(value)
         except json.JSONDecodeError:
             pass
+        else:
+            if isinstance(parsed, list):
+                return parsed
 
         # If JSON fails, try Python literal evaluation
         import ast
@@ -263,10 +269,10 @@ class RedpandaMessageCLI:
         print("-" * 40)
 
         # Get the model fields
-        fields = schema_class.model_fields if hasattr(schema_class, "model_fields") else schema_class.__fields__
+        fields = schema_class.model_fields
 
         for field_name, field_info in fields.items():
-            field_type = field_info.annotation if hasattr(field_info, "annotation") else field_info.type_
+            field_type = field_info.annotation
             default_value = getattr(field_info, "default", None)
 
             # Skip fields with defaults that we don't want to ask for

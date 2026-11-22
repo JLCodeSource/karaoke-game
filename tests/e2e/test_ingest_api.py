@@ -59,7 +59,7 @@ def test_uploaded_song_is_processed_and_playable(tmp_path: Path) -> None:
     song_id = json.loads(raw)["song_id"]
 
     deadline = time.time() + TIMEOUT
-    status: dict = {}
+    status: dict[str, object] = {}
     while time.time() < deadline:
         code, raw = _request(f"/songs/{song_id}/status")
         assert code == 200
