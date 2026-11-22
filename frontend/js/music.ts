@@ -1,0 +1,72 @@
+// Your music folder (pure helpers and a fetch wrapper; music-page.js draws the page).
+
+/** One file of the music folder, as GET /api/v1/music lists it. */
+export interface MusicFile {
+  path: string;
+  title: string;
+  artist?: string | null;
+  lyrics?: string | null;
+  lyrics_from?: string | null;
+  art_from?: string | null;
+  [field: string]: unknown;
+}
+
+/** What a lookup (POST /api/v1/music/enrich) found. */
+export interface EnrichResult {
+  lyrics?: { kind: string; source: string; lines: number; fit?: string } | null;
+  [field: string]: unknown;
+}
+
+type FetchOptions = { base?: string; fetchImpl?: typeof fetch };
+const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
+
+/** 3:07 for 187.4 seconds; "" when unknown. */
+export function formatDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  const s = Math.round(seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** What a file already has for lyrics, in words. */
+export function lyricsLabel(file: Pick<MusicFile, "lyrics" | "lyrics_from">): string {
+  if (!file.lyrics) return "No lyrics";
+  const kind = file.lyrics === "synced" ? "Timed lyrics" : "Lyrics, not timed";
+  return file.lyrics_from ? `${kind} (${file.lyrics_from})` : kind;
+}
+
+export const artUrl = (file: Pick<MusicFile, "art_from" | "path">, base = ""): string | null => (file.art_from ? `${base}/api/v1/music/art?path=${encodeURIComponent(file.path)}` : null);
+
+/** One line for a file: "Artist - Title" or just the title. */
+export const describeFile = (file: Pick<MusicFile, "artist" | "title">): string => (file.artist ? `${file.artist} - ${file.title}` : file.title);
+
+export async function listMusic(q = "", { base = "", fetchImpl = defaultFetch }: FetchOptions = {}): Promise<MusicFile[]> {
+  const params = q.trim() ? `?${new URLSearchParams({ q: q.trim() })}` : "";
+  const res = await fetchImpl(`${base}/api/v1/music${params}`);
+  if (!res.ok) throw new Error(`Could not read the music folder (${res.status})`);
+  return (await res.json()) as MusicFile[];
+}
+
+/** Whether the internet could add something: timed lyrics, or a cover. */
+export const needsLookup = (file: Pick<MusicFile, "lyrics" | "art_from">): boolean => file.lyrics !== "synced" || !file.art_from;
+
+/** What a lookup found for the lyrics column, in words; null when it found no lyrics. */
+export function foundLyricsLabel(result: EnrichResult | null | undefined): string | null {
+  const found = result?.lyrics;
+  if (!found) return null;
+  const kind = found.kind === "synced" ? "Timed lyrics found" : "Lyrics found, not timed";
+  const caution = found.fit === "approx" ? " - timing may be a little off" : "";
+  return `${kind} (${found.source}, ${found.lines} lines)${caution}`;
+}
+
+export async function enrichFile(path: string, { base = "", fetchImpl = defaultFetch }: FetchOptions = {}): Promise<EnrichResult> {
+  const res = await fetchImpl(`${base}/api/v1/music/enrich`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path }),
+  });
+  if (!res.ok) {
+    const detail: unknown = await res.json().then((j: { detail?: unknown }) => j.detail, () => null);
+    throw new Error(typeof detail === "string" ? detail : `Lookup failed (${res.status})`);
+  }
+  return (await res.json()) as EnrichResult;
+}
