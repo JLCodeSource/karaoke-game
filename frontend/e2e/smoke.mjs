@@ -6,8 +6,9 @@ const srv = http.createServer((q, r) => { if (q.url === "/favicon.ico") { r.writ
 // PLAYWRIGHT_CHANNEL=chrome uses the installed Chrome instead of a downloaded browser (CI, scripts/test-changed.sh)
 const b = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: ["--autoplay-policy=no-user-gesture-required"] });
 const p = await b.newPage({ viewport: { width: 1000, height: 760 } });
-const errs = []; p.on("pageerror", (e) => errs.push(e.message)); p.on("console", (m) => m.type() === "error" && errs.push(m.text()));
-p.on("response", (r) => r.status() >= 400 && errs.push(`${r.status()} ${new URL(r.url()).pathname}`)); // say which file
+const errs = []; let at = "player"; // the page being visited, named in every error
+p.on("pageerror", (e) => errs.push(`${at}: ${e.message}`)); p.on("console", (m) => m.type() === "error" && errs.push(`${at}: ${m.text()}`));
+p.on("response", (r) => r.status() >= 400 && errs.push(`${at}: ${r.status()} ${new URL(r.url()).pathname}`)); // say which file
 
 // Player in mock mode with a pretend singer: playback, lyrics and live scoring
 await p.goto("http://localhost:8099/player.html?mock=1&fakemic=1");
@@ -25,9 +26,34 @@ if (!(t > 1)) throw new Error("playhead did not advance");
 if (!(await p.$(".lyric-line.active"))) throw new Error("no active lyric");
 if (!(score > 30)) throw new Error("fake singer should score well, got " + score);
 
-// Song entry page renders its form
+// Every other page loads its modules and renders, against mocked API answers (no backend runs here)
+const json = (body) => (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+await p.route("**/api/v1/music*", json({ configured: true, total: 1, files: [{ path: "night/tune.mp3", title: "Tune", artist: "Band", duration: 61, lyrics: null, art_from: null }] }));
+await p.route("**/api/v1/me", json({ player_id: "p1", name: "Tester" }));
+await p.route("**/api/v1/me/passkeys", json({ passkeys: [] }));
+await p.route("**/api/v1/me/totp", json({ state: "off" }));
+await p.route("**/songs/mock", json({ title: "Tune", artist: "Band", vocal_audio_url: null }));
+await p.route("**/api/v1/songs/mock/melody", json({ original: [{ pitch: 60, start: 1, duration: 1 }, { pitch: 64, start: 2, duration: 1 }], edited: null }));
+
+at = "index"; // song entry page renders its form
 await p.goto("http://localhost:8099/index.html");
 await p.waitForSelector("#song-form #audio");
+
+at = "music";
+await p.goto("http://localhost:8099/music.html");
+await p.waitForSelector("#music-rows tr");
+
+at = "melody";
+await p.goto("http://localhost:8099/melody.html?id=mock");
+await p.waitForFunction(() => document.querySelector("#title")?.textContent === "Tune - Band");
+
+at = "account";
+await p.goto("http://localhost:8099/account.html");
+await p.waitForFunction(() => document.body.textContent.includes("Tester"));
+
+at = "phone";
+await p.goto("http://localhost:8099/phone.html#room=r&token=t");
+await p.waitForSelector("#start-box:not([hidden])");
 
 if (errs.length) throw new Error("errors: " + errs.join("|"));
 console.log("E2E OK"); await b.close(); srv.close();
