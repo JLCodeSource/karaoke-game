@@ -12,7 +12,31 @@
 // This file has no imports (module imports inside worklets are unreliable in some browsers). The pure parts are
 // exported so the unit tests can load the same file in Node.
 
-export const SETTINGS = {
+export interface Settings {
+  targetRate: number;
+  windowSeconds: number;
+  hopSeconds: number;
+  minHz: number;
+  maxHz: number;
+  k: number;
+  minClarity: number;
+  minRms: number;
+}
+
+export interface MpmResult {
+  hz: number;
+  clarity: number;
+}
+
+/** What the tracker reports for each hop. */
+export interface PitchReport {
+  hz: number | null;
+  clarity: number;
+  rms: number;
+  centreFrame: number;
+}
+
+export const SETTINGS: Settings = {
   targetRate: 16000, // decimate to about this rate
   windowSeconds: 0.032, // 1536 samples at 48 kHz
   hopSeconds: 0.01,
@@ -25,7 +49,17 @@ export const SETTINGS = {
 
 /** Low-pass (windowed sinc, Hamming) and keep every `factor`-th sample; works on blocks of any length. */
 export class Decimator {
-  constructor(factor, tapsPerFactor = 16) {
+  readonly factor: number;
+  readonly h: Float32Array;
+  readonly delay: number; // input samples between an output's centre and the newest sample it used
+  readonly taps: number;
+  // circular history written twice, so the newest `taps` samples are always contiguous at buf[pos + 1 .. pos + taps]
+  readonly buf: Float32Array;
+  pos = 0;
+  filled = 0;
+  phase = 0; // input samples since the last output
+
+  constructor(factor: number, tapsPerFactor = 16) {
     this.factor = factor;
     const taps = tapsPerFactor * factor + 1;
     const mid = taps >> 1;
@@ -35,30 +69,27 @@ export class Decimator {
       const sinc = k === 0 ? 2 * cutoff : Math.sin(2 * Math.PI * cutoff * k) / (Math.PI * k);
       return sinc * (0.54 + 0.46 * Math.cos((Math.PI * k) / mid));
     });
-    this.delay = mid; // input samples between an output's centre and the newest sample it used
+    this.delay = mid;
     this.taps = taps;
-    // circular history written twice, so the newest `taps` samples are always contiguous at buf[pos + 1 .. pos + taps]
     this.buf = new Float32Array(2 * taps);
-    this.pos = 0;
-    this.filled = 0;
-    this.phase = 0; // input samples since the last output
   }
 
   /** Feed a block; returns the outputs it completed (possibly none). */
-  process(block) {
-    const out = [];
+  process(block: ArrayLike<number>): number[] {
+    const out: number[] = [];
     const { h, buf, taps, factor } = this;
     for (let i = 0; i < block.length; i++) {
       this.pos = this.pos + 1 === taps ? 0 : this.pos + 1;
-      buf[this.pos] = block[i];
-      buf[this.pos + taps] = block[i];
+      const sample = block[i] ?? 0;
+      buf[this.pos] = sample;
+      buf[this.pos + taps] = sample;
       if (this.filled < taps) this.filled++;
       if (++this.phase < factor) continue;
       this.phase = 0;
       if (this.filled < taps) continue;
       const start = this.pos + 1;
       let sum = 0;
-      for (let t = 0; t < taps; t++) sum += h[t] * buf[start + t];
+      for (let t = 0; t < taps; t++) sum += (h[t] ?? 0) * (buf[start + t] ?? 0);
       out.push(sum);
     }
     return out;
@@ -67,23 +98,25 @@ export class Decimator {
 
 /** Fixed-length window over a stream: push samples, and copy the latest `size` out in order. */
 export class RingWindow {
-  constructor(size) {
+  readonly data: Float32Array;
+  head = 0;
+  count = 0;
+
+  constructor(size: number) {
     this.data = new Float32Array(size);
-    this.head = 0;
-    this.count = 0;
   }
 
-  push(sample) {
+  push(sample: number): void {
     this.data[this.head] = sample;
     this.head = (this.head + 1) % this.data.length;
     if (this.count < this.data.length) this.count++;
   }
 
-  get full() {
+  get full(): boolean {
     return this.count === this.data.length;
   }
 
-  copyTo(frame) {
+  copyTo(frame: Float32Array): Float32Array {
     const { data, head } = this;
     frame.set(data.subarray(head), 0);
     frame.set(data.subarray(0, head), data.length - head);
@@ -91,9 +124,9 @@ export class RingWindow {
   }
 }
 
-export function rmsOf(frame) {
+export function rmsOf(frame: ArrayLike<number>): number {
   let sum = 0;
-  for (let i = 0; i < frame.length; i++) sum += frame[i] * frame[i];
+  for (let i = 0; i < frame.length; i++) sum += (frame[i] ?? 0) * (frame[i] ?? 0);
   return Math.sqrt(sum / frame.length);
 }
 
@@ -103,7 +136,7 @@ export function rmsOf(frame) {
  * interpolation refines it. Port of prototypes/wasm-pitch/src/lib.rs detect_mpm, except that a first peak above
  * maxHz gives null instead of falling through to its subharmonic.
  */
-export function detectMpm(frame, sampleRate, options = {}) {
+export function detectMpm(frame: Float32Array, sampleRate: number, options: Partial<Settings> = {}): MpmResult | null {
   const { minHz, maxHz, k, minClarity, minRms } = { ...SETTINGS, ...options };
   const n = frame.length;
   if (n < 8 || rmsOf(frame) < minRms) return null;
@@ -113,30 +146,31 @@ export function detectMpm(frame, sampleRate, options = {}) {
 
   const nsdf = new Float32Array(maxLag + 2);
   let m = 0;
-  for (let i = 0; i < n; i++) m += frame[i] * frame[i];
+  for (let i = 0; i < n; i++) m += (frame[i] ?? 0) * (frame[i] ?? 0);
   m *= 2;
   nsdf[0] = 1;
   for (let tau = 1; tau <= maxLag; tau++) {
-    const lead = frame[tau - 1];
-    const tail = frame[n - tau];
+    const lead = frame[tau - 1] ?? 0;
+    const tail = frame[n - tau] ?? 0;
     m -= lead * lead + tail * tail;
     let r = 0;
-    for (let i = 0; i < n - tau; i++) r += frame[i] * frame[i + tau];
+    for (let i = 0; i < n - tau; i++) r += (frame[i] ?? 0) * (frame[i + tau] ?? 0);
     nsdf[tau] = m > 1e-12 ? (2 * r) / m : 0;
   }
 
   // key maxima: the highest point of each positive region after the lobe around lag 0
-  const peaks = [];
+  const peaks: [number, number][] = [];
+  const at_ = (i: number): number => nsdf[i] ?? 0;
   let tau = 1;
-  while (tau <= maxLag && nsdf[tau] > 0) tau++;
+  while (tau <= maxLag && at_(tau) > 0) tau++;
   while (tau <= maxLag) {
-    while (tau <= maxLag && nsdf[tau] <= 0) tau++;
+    while (tau <= maxLag && at_(tau) <= 0) tau++;
     if (tau > maxLag) break;
     let at = tau;
-    let best = nsdf[tau];
-    while (tau <= maxLag && nsdf[tau] > 0) {
-      if (nsdf[tau] > best) {
-        best = nsdf[tau];
+    let best = at_(tau);
+    while (tau <= maxLag && at_(tau) > 0) {
+      if (at_(tau) > best) {
+        best = at_(tau);
         at = tau;
       }
       tau++;
@@ -153,9 +187,9 @@ export function detectMpm(frame, sampleRate, options = {}) {
   let lag = at;
   let peak = height;
   if (at > 1 && at < maxLag) {
-    const a = nsdf[at - 1];
-    const b = nsdf[at];
-    const c = nsdf[at + 1];
+    const a = at_(at - 1);
+    const b = at_(at);
+    const c = at_(at + 1);
     const denom = a - 2 * b + c;
     if (denom !== 0) {
       const shift = (0.5 * (a - c)) / denom;
@@ -173,7 +207,19 @@ export function detectMpm(frame, sampleRate, options = {}) {
  * get { hz, clarity, rms, centreFrame } for every hop. `centreFrame` counts input samples from the first push.
  */
 export class PitchTracker {
-  constructor(sampleRate, settings = {}) {
+  readonly settings: Settings;
+  readonly decimator: Decimator | null;
+  readonly factor: number;
+  readonly rate: number;
+  readonly window: RingWindow;
+  readonly frame: Float32Array;
+  readonly hop: number;
+  since = 0;
+  outputs = 0; // decimated samples produced so far
+  /** input samples between the window's centre and the newest input sample used */
+  readonly lag: number;
+
+  constructor(sampleRate: number, settings: Partial<Settings> = {}) {
     this.settings = { ...SETTINGS, ...settings };
     const factor = Math.max(1, Math.round(sampleRate / this.settings.targetRate));
     this.decimator = factor > 1 ? new Decimator(factor) : null;
@@ -183,22 +229,19 @@ export class PitchTracker {
     this.window = new RingWindow(size);
     this.frame = new Float32Array(size);
     this.hop = Math.max(1, Math.round(this.settings.hopSeconds * this.rate));
-    this.since = 0;
-    this.outputs = 0; // decimated samples produced so far
-    // input samples between the window's centre and the newest input sample used
     this.lag = (size / 2) * factor + (this.decimator ? this.decimator.delay : 0);
   }
 
   /** How long after a sound the report about it is made, in seconds (half the window plus the filter delay). */
-  get delaySeconds() {
+  get delaySeconds(): number {
     return this.lag / (this.rate * this.factor);
   }
 
-  push(block) {
+  push(block: ArrayLike<number>): PitchReport[] {
     const samples = this.decimator ? this.decimator.process(block) : block;
-    const reports = [];
+    const reports: PitchReport[] = [];
     for (let i = 0; i < samples.length; i++) {
-      this.window.push(samples[i]);
+      this.window.push(samples[i] ?? 0);
       this.outputs++;
       if (++this.since < this.hop || !this.window.full) continue;
       this.since = 0;
@@ -220,14 +263,16 @@ export class PitchTracker {
 
 if (typeof registerProcessor === "function") {
   class PitchWorklet extends AudioWorkletProcessor {
-    constructor(options) {
+    private readonly tracker: PitchTracker;
+    private started: number | null = null; // currentFrame of the first block, to turn tracker indices into context frames
+
+    constructor(options: { processorOptions?: Record<string, number> }) {
       super();
       this.tracker = new PitchTracker(sampleRate, options.processorOptions ?? {});
-      this.started = null; // currentFrame of the first block, to turn tracker indices into context frames
       this.port.postMessage({ type: "ready", delaySeconds: this.tracker.delaySeconds, rate: this.tracker.rate });
     }
 
-    process(inputs) {
+    process(inputs: Float32Array[][]): boolean {
       const channel = inputs[0]?.[0];
       if (!channel) return true;
       if (this.started === null) this.started = currentFrame;
