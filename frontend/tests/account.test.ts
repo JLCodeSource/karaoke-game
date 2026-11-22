@@ -1,13 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { confirmTotp, createAccount, removeTotp, signIn, signOut, startTotp, totpState, whoAmI } from "../js/account.js";
+import { AccountError, confirmTotp, createAccount, removeTotp, signIn, signOut, startTotp, totpState, whoAmI } from "../js/account.js";
+import { must, reply } from "./helpers.ts";
 
-function fake(responses) {
-  const calls = [];
-  const fetchImpl = async (url, init) => {
-    calls.push([init.method, url, init.body ? JSON.parse(init.body) : undefined, init.credentials]);
-    const [status, json] = responses.shift();
-    return { status, ok: status < 300, json: async () => json };
+type Call = [method: string | undefined, url: string, body: Record<string, unknown> | undefined, credentials: RequestCredentials | undefined];
+
+function fake(responses: [number, unknown][]): { calls: Call[]; fetchImpl: typeof fetch } {
+  const calls: Call[] = [];
+  const fetchImpl: typeof fetch = async (url, init) => {
+    calls.push([init?.method, String(url), init?.body ? JSON.parse(String(init.body)) : undefined, init?.credentials]);
+    const [status, json] = must(responses.shift());
+    return reply(json, { status });
   };
   return { calls, fetchImpl };
 }
@@ -24,30 +27,30 @@ test("create, sign in and out send the right requests with the cookie", async ()
   await signIn("Ann", "a long password", f);
   assert.equal(await signOut(f), null);
   assert.deepEqual(f.calls.map(([m, u]) => [m, u]), [["POST", "/api/v1/players"], ["POST", "/api/v1/sessions"], ["DELETE", "/api/v1/sessions"]]);
-  assert.deepEqual(f.calls[0][2], { name: "Ann", password: "a long password" });
+  assert.deepEqual(f.calls[0]?.[2], { name: "Ann", password: "a long password" });
   assert.ok(f.calls.every((c) => c[3] === "same-origin"));
 });
 
 test("the server's reason is passed on", async () => {
   await assert.rejects(signIn("Ann", "x", fake([[401, { detail: "Wrong name or password" }]])), /Wrong name or password/);
-  await assert.rejects(createAccount("Ann", "x", fake([[409, { detail: "That name is taken" }]])), (err) => err.status === 409);
+  await assert.rejects(createAccount("Ann", "x", fake([[409, { detail: "That name is taken" }]])), (err: AccountError) => err.status === 409);
 });
 
 test("a sign-in that needs an app code says so", async () => {
   const f = fake([[401, { detail: { message: "Enter the code from your authenticator app", code_required: true } }], [200, { name: "Ann" }]]);
-  await assert.rejects(signIn("Ann", "a long password", f), (err) => err.codeRequired && /authenticator/.test(err.message));
+  await assert.rejects(signIn("Ann", "a long password", f), (err: AccountError) => err.codeRequired && /authenticator/.test(err.message));
   await signIn("Ann", "a long password", { ...f, code: "123456" });
-  assert.deepEqual(f.calls[1][2], { name: "Ann", password: "a long password", code: "123456" });
+  assert.deepEqual(f.calls[1]?.[2], { name: "Ann", password: "a long password", code: "123456" });
 });
 
 test("authenticator app settings", async () => {
   const f = fake([[200, { state: "off" }], [200, { secret: "S", uri: "otpauth://x", qr_svg: "<svg/>" }], [200, { state: "on" }], [200, { state: "off" }]]);
   assert.equal(await totpState(f), "off");
-  assert.equal((await startTotp(f)).secret, "S");
+  assert.equal((await startTotp(f))["secret"], "S");
   await confirmTotp("123456", f);
   await removeTotp("654321", f);
   assert.deepEqual(f.calls.map(([m, u]) => `${m} ${u}`), ["GET /api/v1/me/totp", "POST /api/v1/me/totp", "POST /api/v1/me/totp/confirm", "POST /api/v1/me/totp/remove"]);
-  assert.deepEqual(f.calls[2][2], { code: "123456" });
+  assert.deepEqual(f.calls[2]?.[2], { code: "123456" });
 });
 
 test("base64url round trip, as WebAuthn uses it", async () => {
@@ -60,27 +63,27 @@ test("base64url round trip, as WebAuthn uses it", async () => {
 
 test("options become browser options, and the answer becomes JSON", async () => {
   const { creationOptions, credentialJson, requestOptions, toBase64url } = await import("../js/account.js");
-  const created = creationOptions({ challenge: "AAEC", user: { id: "AwQ", name: "Ann" }, excludeCredentials: [{ id: "BQY", type: "public-key" }], rp: { id: "localhost" } });
-  assert.deepEqual([...new Uint8Array(created.challenge)], [0, 1, 2]);
-  assert.deepEqual([...new Uint8Array(created.user.id)], [3, 4]);
-  assert.deepEqual([...new Uint8Array(created.excludeCredentials[0].id)], [5, 6]);
-  assert.equal(requestOptions({ challenge: "AAEC" }).allowCredentials.length, 0);
-  const buf = (n) => new Uint8Array([n]).buffer;
-  const answer = credentialJson({ id: "x", rawId: buf(9), type: "public-key", response: { clientDataJSON: buf(1), authenticatorData: buf(2), signature: buf(3), userHandle: buf(4) } });
+  const created = creationOptions({ challenge: "AAEC", user: { id: "AwQ", name: "Ann" }, excludeCredentials: [{ id: "BQY", type: "public-key" }], rp: { id: "localhost" } } as unknown as PublicKeyCredentialCreationOptionsJSON);
+  assert.deepEqual([...new Uint8Array(created.challenge as ArrayBuffer)], [0, 1, 2]);
+  assert.deepEqual([...new Uint8Array(created.user.id as ArrayBuffer)], [3, 4]);
+  assert.deepEqual([...new Uint8Array(must(created.excludeCredentials?.[0]).id as ArrayBuffer)], [5, 6]);
+  assert.equal(requestOptions({ challenge: "AAEC" } as PublicKeyCredentialRequestOptionsJSON).allowCredentials?.length, 0);
+  const buf = (n: number): ArrayBuffer => new Uint8Array([n]).buffer;
+  const answer = credentialJson({ id: "x", rawId: buf(9), type: "public-key", response: { clientDataJSON: buf(1), authenticatorData: buf(2), signature: buf(3), userHandle: buf(4) } } as unknown as PublicKeyCredential);
   assert.deepEqual(answer.response, { clientDataJSON: toBase64url(buf(1)), authenticatorData: "Ag", signature: "Aw", userHandle: "BA" });
   assert.equal(answer.rawId, "CQ");
 });
 
 test("adding and signing in with a passkey go through the device", async () => {
   const { addPasskey, signInWithPasskey } = await import("../js/account.js");
-  const buf = (n) => new Uint8Array([n]).buffer;
+  const buf = (n: number): ArrayBuffer => new Uint8Array([n]).buffer;
   const f = fake([[200, { challenge: "AAEC", user: { id: "AwQ", name: "Ann" } }], [200, { passkeys: [{ id: "p1" }] }], [200, { challenge: "AAEC" }], [200, { name: "Ann" }]]);
   const device = {
-    create: async ({ publicKey }) => ({ id: "c", rawId: buf(7), type: "public-key", response: { clientDataJSON: buf(1), attestationObject: buf(2), getTransports: () => ["internal"] }, seen: publicKey }),
+    create: async ({ publicKey }: { publicKey: unknown }) => ({ id: "c", rawId: buf(7), type: "public-key", response: { clientDataJSON: buf(1), attestationObject: buf(2), getTransports: () => ["internal"] }, seen: publicKey }),
     get: async () => ({ id: "c", rawId: buf(7), type: "public-key", response: { clientDataJSON: buf(1), authenticatorData: buf(2), signature: buf(3), userHandle: null } }),
-  };
+  } as unknown as CredentialsContainer;
   await addPasskey({ ...f, credentials: device });
-  assert.equal((await signInWithPasskey({ ...f, credentials: device })).name, "Ann");
+  assert.equal((await signInWithPasskey({ ...f, credentials: device }))?.name, "Ann");
   assert.deepEqual(f.calls.map(([m, u]) => `${m} ${u}`), ["POST /api/v1/me/passkeys/options", "POST /api/v1/me/passkeys", "POST /api/v1/passkeys/options", "POST /api/v1/passkeys/sign-in"]);
-  assert.equal(f.calls[1][2].credential.response.attestationObject, "Ag");
+  assert.equal(((f.calls[1]?.[2]?.["credential"] as { response: { attestationObject: string } }).response).attestationObject, "Ag");
 });

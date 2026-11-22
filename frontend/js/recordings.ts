@@ -21,7 +21,7 @@ export interface RecorderOptions {
 
 /** A saved take as the server lists it. */
 export interface Recording {
-  id: string;
+  recording_id: string;
   [field: string]: unknown;
 }
 

@@ -5,7 +5,7 @@
   "scripts": {
     "build": "tsc",
     "types": "tsc --noEmit && tsc -p tsconfig.tests.json",
-    "test": "tsc && tsc -p tsconfig.tests.json && node --test \"tests/*.test.js\" \"tests/*.test.ts\""
+    "test": "tsc && tsc -p tsconfig.tests.json && node --test \"tests/*.test.ts\""
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
