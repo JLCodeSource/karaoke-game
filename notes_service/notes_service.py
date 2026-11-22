@@ -35,11 +35,11 @@ async def initialize_notes_service() -> NotesCommandHandler:
     max_concurrent = int(os.getenv("MAX_CONCURRENT_MELODY_EXTRACTIONS", "3"))
 
     logger.info("Initializing Notes service with configuration:")
-    logger.info(f"  Melody bucket: {melody_bucket}")
-    logger.info(f"  Vocal bucket: {vocal_bucket}")
-    logger.info(f"  Event topic: {event_topic}")
-    logger.info(f"  Command topic: {command_topic}")
-    logger.info(f"  Max concurrent: {max_concurrent}")
+    logger.info("  Melody bucket: %s", melody_bucket)
+    logger.info("  Vocal bucket: %s", vocal_bucket)
+    logger.info("  Event topic: %s", event_topic)
+    logger.info("  Command topic: %s", command_topic)
+    logger.info("  Max concurrent: %s", max_concurrent)
 
     # Create Redpanda client
     redpanda_client = create_redpanda_client()
@@ -74,24 +74,19 @@ async def start_notes_service() -> None:
     """
     logger.info("Starting Notes service...")
 
+    if handler is None:
+        await initialize_notes_service()
+    if handler is None:
+        msg = "Notes handler initialization failed"
+        raise RuntimeError(msg)
+
     try:
-        # Initialize the service
-        if handler is None:
-            await initialize_notes_service()
-
-        # Start the command processing loop
-        if handler is not None:
-            logger.info("Notes service started. Listening for EXTRACT_MELODY commands...")
-            await handler.consume_and_process_commands()
-        else:
-            logger.error("Failed to initialize Notes handler")
-            msg = "Notes handler initialization failed"
-            raise RuntimeError(msg)
-
+        logger.info("Notes service started. Listening for EXTRACT_MELODY commands...")
+        await handler.consume_and_process_commands()
     except KeyboardInterrupt:
         logger.info("Notes service interrupted by user")
-    except Exception as e:
-        logger.error(f"Notes service error: {e}")
+    except Exception:
+        logger.exception("Notes service error")
         raise
     finally:
         logger.info("Notes service shutting down")
@@ -108,7 +103,7 @@ async def extract_melody_standalone(song_id: str, vocals_path: str) -> dict[str,
     Returns:
         Dictionary with paths to generated files
     """
-    logger.info(f"Starting standalone melody extraction for song_id: {song_id}")
+    logger.info("Starting standalone melody extraction for song_id: %s", song_id)
 
     # Initialize service components
     service_handler = await initialize_notes_service()
@@ -120,7 +115,7 @@ async def extract_melody_standalone(song_id: str, vocals_path: str) -> dict[str,
         output_bucket=service_handler.melody_bucket,
     )
 
-    logger.info(f"Standalone melody extraction completed: {result}")
+    logger.info("Standalone melody extraction completed: %s", result)
     return result
 
 

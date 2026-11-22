@@ -1,11 +1,10 @@
-import json
 from unittest.mock import patch
 
 import pytest
 
 from separation_event_producer import SeparationEventProducer
 from shared.schemas.separated_event import SeparatedEvent, SeparatedEventStatus
-from shared.utils.redpanda import RedpandaClient
+from shared.utils.redpanda import MessageSendError, RedpandaClient, message_payload
 
 
 class TestSeparationEventProducer:
@@ -142,7 +141,7 @@ class TestSeparationEventProducer:
         )
 
         # Mock the client's send_message method to raise an exception
-        with patch.object(redpanda_client, "send_message", side_effect=Exception("Connection failed")):
+        with patch.object(redpanda_client, "send_message", side_effect=MessageSendError("Connection failed")):
             result = await producer.send(test_topic, event)
 
         # Should return False due to connection error
@@ -241,7 +240,8 @@ class TestSeparationEventProducer:
         assert len(messages) >= 1
 
         # Parse the message to verify JSON structure
-        message_data = json.loads(messages[0]["value"]["content"])
+        message_data = message_payload(messages[0])
+        assert message_data is not None
         assert message_data["song_id"] == "test-song-json"
         assert message_data["user_id"] == "test-user-json"
         assert message_data["status"] == "complete"
@@ -270,7 +270,7 @@ class TestSeparationEventProducer:
         assert len(messages) >= 3
 
         # Check that we have all expected events
-        song_ids = [json.loads(msg["value"]["content"])["song_id"] for msg in messages]
+        song_ids = [SeparatedEvent.model_validate(message_payload(msg)).song_id for msg in messages]
         assert "song1" in song_ids
         assert "song2" in song_ids
         assert "song3" in song_ids

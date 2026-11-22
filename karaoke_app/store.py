@@ -15,11 +15,13 @@ import json
 import time
 from typing import Any, Protocol
 
-from minio.error import S3Error
+import urllib3
+from minio.error import MinioException, S3Error
 
 from settings import Settings
 from shared.config import ACCOMPANIMENT_SUFFIX, VOCALS_SUFFIX
 from shared.schemas.song_package import LyricItem, SongManifest, StoredSong, normalize_lyrics
+from shared.utils.logger import logger
 
 
 class ObjectStorage(Protocol):
@@ -119,8 +121,8 @@ class SongStore:
             try:
                 if await self.storage.object_exists(bucket, key):
                     await self.storage.delete_object(bucket, key)
-            except Exception:  # noqa: S112
-                continue
+            except (MinioException, urllib3.exceptions.HTTPError):  # best effort: the rest are still removed
+                logger.warning("could not remove %s/%s", bucket, key, exc_info=True)
 
     # reads ----------------------------------------------------------------------------------------------------
     async def get_song(self, song_id: str) -> StoredSong | None:

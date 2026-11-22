@@ -19,7 +19,8 @@ class MinioClient:
         endpoint: str | None = None,
         access_key: str | None = None,
         secret_key: str | None = None,
-        secure: bool = False,  # noqa: FBT001, FBT002
+        *,
+        secure: bool | None = None,
     ) -> None:
         self.endpoint = endpoint or os.getenv("MINIO_ENDPOINT")
         self.access_key = access_key or os.getenv("MINIO_ACCESS_KEY")
@@ -34,7 +35,8 @@ class MinioClient:
         if not self.secret_key:
             logger.error("MINIO_SECRET_KEY is not set")
             exit(1)
-        self.secure = secure or bool(os.getenv("MINIO_SECURE", False))  # noqa: FBT003
+        # MINIO_SECURE=true for TLS; any other value (or none) is plain HTTP
+        self.secure = secure if secure is not None else os.getenv("MINIO_SECURE", "false").strip().lower() == "true"
         self.client = Minio(self.endpoint, access_key=self.access_key, secret_key=self.secret_key, secure=self.secure)
 
     async def create_bucket(self, bucket_name: str) -> None:
@@ -98,10 +100,10 @@ class MinioClient:
         return base64.b64decode(value).hex() if value else None
 
     async def download_file(self, bucket_name: str, object_key: str, file_path: str) -> None:
-        logger.debug(f"Downloading {bucket_name}/{object_key} to {file_path}")
+        logger.debug("Downloading %s/%s to %s", bucket_name, object_key, file_path)
         await self.create_bucket(bucket_name)
         await asyncio.to_thread(self.client.fget_object, bucket_name, object_key, file_path)
-        logger.debug(f"Downloaded {bucket_name}/{object_key} to {file_path}")
+        logger.debug("Downloaded %s/%s to %s", bucket_name, object_key, file_path)
 
     async def list_objects(self, bucket_name: str) -> list[str | None]:
         """The object names in a bucket; S3Error with code NoSuchBucket when there is no such bucket."""
@@ -115,42 +117,31 @@ class MinioClient:
         """Check if an object exists in MinIO."""
         try:
             await self.get_object_metadata(bucket_name, object_key)
-            return True
         except S3Error as e:
-            if e.code == "NoSuchKey":
+            if e.code in ("NoSuchKey", "NoSuchBucket"):
                 return False
-            raise
-        except Exception:
-            return False
+            raise  # anything else (no connection, no permission) is not "absent"
+        return True
 
     async def get_object_metadata(self, bucket_name: str, object_key: str) -> dict[str, str | int]:
         """Get metadata for an object in MinIO."""
         await self.create_bucket(bucket_name)
-        try:
-            # Use stat_object to get object metadata
-            stat = await asyncio.to_thread(self.client.stat_object, bucket_name, object_key)
-            # Extract metadata from the stat object
-            metadata: dict[str, str | int] = {}
-            if hasattr(stat, "metadata") and stat.metadata:
-                # MinIO metadata is stored with 'x-amz-meta-' prefix
-                for key, value in stat.metadata.items():
-                    if key.startswith("x-amz-meta-"):
-                        clean_key = key.replace("x-amz-meta-", "", 1)
-                        metadata[clean_key] = str(value)
-            return metadata
-        except Exception as e:
-            logger.warning(f"Failed to get metadata for {bucket_name}/{object_key}: {e}")
-            raise
+        stat = await asyncio.to_thread(self.client.stat_object, bucket_name, object_key)
+        metadata: dict[str, str | int] = {}
+        if stat.metadata:
+            # MinIO metadata is stored with 'x-amz-meta-' prefix
+            for key, value in stat.metadata.items():
+                if key.startswith("x-amz-meta-"):
+                    metadata[key.replace("x-amz-meta-", "", 1)] = str(value)
+        return metadata
 
     async def get_object(self, bucket_name: str, object_key: str) -> bytes:
         """Get object content from MinIO."""
         await self.create_bucket(bucket_name)
+        response = await asyncio.to_thread(self.client.get_object, bucket_name, object_key)
         try:
-            response = await asyncio.to_thread(self.client.get_object, bucket_name, object_key)
             data: bytes = await asyncio.to_thread(response.read)
+        finally:  # hand the connection back even when reading fails
             response.close()
             response.release_conn()
-            return data
-        except Exception as e:
-            logger.error(f"Failed to get object {bucket_name}/{object_key}: {e}")
-            raise
+        return data

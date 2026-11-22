@@ -15,19 +15,21 @@ import uuid
 from collections.abc import Awaitable, Callable
 
 import pytest
-from fakes import FakeStorage, JSONObject
+from fakes import FakeStorage
 from fastapi.testclient import TestClient
 from kafka import KafkaConsumer, KafkaProducer
+from minio.error import S3Error
 
 from catalog import Catalog, Song
 from publisher import RedpandaPublisher
 from settings import get_settings
+from shared.json_types import JSONObject
 from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessingCommandType
 from shared.schemas.song_package import LyricItem, SongManifest
 from shared.utils.minio import MinioClient
-from shared.utils.redpanda import RedpandaClient
+from shared.utils.redpanda import RedpandaClient, message_payload, message_with
 from store import SongStore
-from tracker import StatusTracker, unwrap
+from tracker import StatusTracker
 
 NOTES = [{"pitch": 60, "start": 0.0, "duration": 0.5}, {"pitch": 64, "start": 0.5, "duration": 0.5}]
 
@@ -81,8 +83,9 @@ async def test_storage_round_trip(any_storage: FakeStorage | MinioClient) -> Non
 async def test_storage_missing_things(any_storage: FakeStorage | MinioClient) -> None:
     s = get_settings()
     assert not await any_storage.object_exists(s.melody_bucket, "never.json"), "a bucket nobody wrote to"
-    with pytest.raises(Exception):  # noqa: B017, PT011 - KeyError from the fake, S3Error from MinIO
+    with pytest.raises(S3Error) as missing:
         await any_storage.get_object(s.melody_bucket, "never.json")
+    assert missing.value.code == "NoSuchKey"
 
 
 @pytest.mark.asyncio
@@ -129,7 +132,7 @@ async def test_the_publisher_sends_what_the_tracker_reads(redpanda: str, new_top
     finally:
         await publisher.close()
     [message] = consume(redpanda, topic, 1)
-    assert unwrap({"value": message}) == json.loads(command.model_dump_json())
+    assert message_payload(message_with(message)) == json.loads(command.model_dump_json())
 
 
 @pytest.mark.asyncio
@@ -196,7 +199,7 @@ def test_startup_catches_up_on_real_servers(
         assert row is not None, "backfilled"
         assert row.doc.title == "Tin Weather"
     sent = consume(redpanda, commands, 1)
-    assert [(unwrap({"value": m}) or {}).get("song_id") for m in sent] == [song_id], "queued again"
+    assert [(message_payload(message_with(m)) or {}).get("song_id") for m in sent] == [song_id], "queued again"
 
 
 async def _truncate(url: str) -> None:

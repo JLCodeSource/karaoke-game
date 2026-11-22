@@ -1,5 +1,7 @@
 from abc import ABC, abstractmethod
-from typing import Any, TypeVar
+from typing import TypeVar
+
+from shared.utils.redpanda import Message
 
 T = TypeVar("T")
 
@@ -21,7 +23,7 @@ class BaseConsumer(ABC):
         ...
 
     @abstractmethod
-    async def poll_messages(self, timeout_ms: int = 1000) -> list[dict[str, Any]]:
+    async def poll_messages(self, timeout_ms: int = 1000) -> list[Message]:
         """Poll for new messages from subscribed topics."""
         ...
 

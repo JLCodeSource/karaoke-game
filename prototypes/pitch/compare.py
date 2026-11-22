@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import resource
+import shutil
 import subprocess
 import threading
 import time
@@ -111,8 +112,8 @@ class GpuSampler:
     @staticmethod
     def _used() -> int:
         try:
-            res = subprocess.run(
-                ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],  # noqa: S607
+            res = subprocess.run(  # noqa: S603 - fixed arguments, no shell
+                [shutil.which("nvidia-smi") or "nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
                 capture_output=True,
                 text=True,
                 check=True,
