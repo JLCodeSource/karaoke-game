@@ -12,6 +12,7 @@ import urllib3
 from minio.error import MinioException
 
 from separation_engine import SeparationEngine, SeparationError
+from settings import get_settings
 from shared.utils.logger import logger
 from shared.utils.minio import MinioClient
 
@@ -51,7 +52,7 @@ class StemSeparator:
         self._bucket_created = False
 
         # Force CPU mode if requested (must happen before the first model load)
-        if self.force_cpu or os.getenv("FORCE_CPU_MODE", "false").lower() == "true":
+        if self.force_cpu or get_settings().force_cpu:
             os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
             logger.info("Forcing CPU-only mode for audio processing")
             self.use_gpu = False
