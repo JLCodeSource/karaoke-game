@@ -69,7 +69,7 @@ Python 3.13 (3.11 for the two audio services), [uv](https://docs.astral.sh/uv/),
 make help            # all targets
 make lint            # ruff, same version as CI
 make test-karaoke_app test-separation_service test-notes_service
-make test-frontend   # Node 22+; or in a container, below
+make test-frontend   # Node 24 (types in the tests are stripped by Node itself); or in a container, below
 ```
 
 The service tests need MinIO and Redpanda; start them with `docker compose up -d redpanda minio` and export the

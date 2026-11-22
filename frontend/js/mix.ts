@@ -1,0 +1,152 @@
+// The player's mixer: the backing track, the guide vocals and the singer's own microphone (the monitor), each with
+// its own level, remembered in this browser. With Web Audio each channel is a gain node feeding one bus, where the
+// key change's pitch shifter can be put in; without it the media elements' own volume is used and there is no monitor.
+
+import type { KeyValueStorage } from "./types.js";
+
+export type Channel = "music" | "guide" | "monitor";
+export type Levels = Record<Channel, number>;
+
+/** The media elements a mixer controls; the guide is absent when the song has no separated vocals. */
+export interface MixerElements {
+  music?: HTMLMediaElement | null;
+  guide?: HTMLMediaElement | null;
+}
+
+export interface Mixer {
+  canMonitor: boolean;
+  canShift: boolean;
+  context?: AudioContext;
+  setShifter(node: AudioNode | null): void;
+  levels(): Levels;
+  setLevel(name: Channel, value: number): void;
+  attachMic(stream: MediaStream): void;
+  detachMic(): void;
+  resume(): Promise<void>;
+}
+
+const KEY = "mixLevels";
+const OLD_GUIDE_KEY = "guideVolume"; // the guide slider's level before the mixer
+export const LEVELS: Readonly<Levels> = Object.freeze({ music: 1, guide: 0, monitor: 0 });
+
+const clamp = (v: number): number => Math.min(1, Math.max(0, v));
+
+const CHANNELS: readonly Channel[] = ["music", "guide", "monitor"];
+
+/** The remembered levels, defaults for anything missing or broken. */
+export function loadLevels(storage: KeyValueStorage | undefined = globalThis.localStorage): Levels {
+  const levels: Levels = { ...LEVELS };
+  try {
+    const saved = JSON.parse(storage?.getItem(KEY) ?? "null") as Partial<Record<Channel, unknown>> | null;
+    const old = storage?.getItem(OLD_GUIDE_KEY);
+    if (saved === null && old !== null && old !== undefined && Number.isFinite(Number(old))) levels.guide = clamp(Number(old));
+    if (saved && typeof saved === "object") {
+      for (const name of CHANNELS) {
+        const value = saved[name];
+        if (typeof value === "number" && Number.isFinite(value)) levels[name] = clamp(value);
+      }
+    }
+  } catch {
+    // junk or no storage: defaults
+  }
+  return levels;
+}
+
+export function saveLevels(levels: Partial<Levels>, storage: KeyValueStorage | undefined = globalThis.localStorage): void {
+  const tidy: Levels = { ...LEVELS };
+  for (const name of CHANNELS) tidy[name] = clamp(Number(levels[name] ?? LEVELS[name]));
+  try {
+    storage?.setItem(KEY, JSON.stringify(tidy));
+  } catch {
+    // storage unavailable: the levels last for this page
+  }
+}
+
+/**
+ * Route `elements.music` (and `elements.guide`, when the song has one) through gain nodes on `context`. Media
+ * elements can be attached to a context only once, so make one mixer per page. The monitor is the microphone
+ * stream played back through the speakers; it is only connected while its level is above zero.
+ */
+export function createMixer(context: AudioContext, elements: MixerElements, initial: Partial<Levels> = LEVELS): Mixer {
+  const levels: Levels = { ...LEVELS, ...initial };
+  const gains: Partial<Record<Channel, GainNode>> = {};
+  const bus = context.createGain(); // music + guide, before the optional pitch shifter
+  bus.connect(context.destination);
+  let shifter: AudioNode | null = null;
+  for (const name of ["music", "guide"] as const) {
+    const element = elements[name];
+    if (!element) continue;
+    const gain = context.createGain();
+    gain.gain.value = clamp(levels[name]);
+    context.createMediaElementSource(element).connect(gain).connect(bus);
+    gains[name] = gain;
+  }
+  const monitor = context.createGain();
+  monitor.gain.value = clamp(levels.monitor);
+  let micSource: MediaStreamAudioSourceNode | null = null;
+
+  const routeMonitor = () => {
+    if (!micSource) return;
+    micSource.disconnect();
+    if (levels.monitor > 0) micSource.connect(monitor).connect(context.destination);
+  };
+
+  return {
+    canMonitor: true,
+    canShift: true,
+    context,
+    /** Put a node (the key change's pitch shifter) between the song and the speakers, or take it out with null. */
+    setShifter(node: AudioNode | null) {
+      bus.disconnect();
+      if (shifter && shifter !== node) shifter.disconnect();
+      shifter = node;
+      if (node) bus.connect(node).connect(context.destination);
+      else bus.connect(context.destination);
+    },
+    levels: () => ({ ...levels }),
+    setLevel(name: Channel, value: number) {
+      levels[name] = clamp(value);
+      const gain = gains[name];
+      if (name === "monitor") {
+        monitor.gain.value = levels.monitor;
+        routeMonitor();
+      } else if (gain) gain.gain.value = levels[name];
+    },
+    attachMic(stream: MediaStream) {
+      micSource?.disconnect();
+      micSource = context.createMediaStreamSource(stream);
+      routeMonitor();
+    },
+    detachMic() {
+      micSource?.disconnect();
+      micSource = null;
+    },
+    async resume() {
+      if (context.state === "suspended") await context.resume();
+    },
+  };
+}
+
+/** The fallback mixer when there is no Web Audio: element volumes, no monitor. */
+export function createElementMixer(elements: MixerElements, initial: Partial<Levels> = LEVELS): Mixer {
+  const levels: Levels = { ...LEVELS, ...initial };
+  const apply = (name: Channel): void => {
+    const element = name === "monitor" ? null : elements[name];
+    if (element) element.volume = clamp(levels[name]);
+  };
+  apply("music");
+  apply("guide");
+  return {
+    canMonitor: false,
+    canShift: false,
+    setShifter() {},
+    levels: () => ({ ...levels }),
+    setLevel(name: Channel, value: number) {
+      levels[name] = clamp(value);
+      apply(name);
+    },
+    attachMic() {},
+    detachMic() {},
+    async resume() {},
+  };
+}
