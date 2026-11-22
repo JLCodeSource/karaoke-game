@@ -1,5 +1,5 @@
 import { fetchSong, normalizeSong } from "./api.js";
-import { describeSaved, saveResult, songBoard } from "./performances.js";
+import { describeSaved, saveGuestResult, saveResult, songBoard } from "./performances.js";
 import { whoAmI } from "./account.js";
 import { describeDifficulty, stars } from "./difficulty.js";
 import { listSongs } from "./ingest.js";
@@ -19,6 +19,8 @@ import { cueAt } from "./countdown.js";
 import { createTransport } from "./transport.js";
 import { createScorer, midiName } from "./score.js";
 import { startMic, playClicks } from "./mic.js";
+import { setupPhoneBox } from "./phone-box.js";
+import { createTakeKeeper } from "./recordings.js";
 import { detectOnsets, estimateLatency, loadLatency, saveLatency } from "./calibration.js";
 import { followClock } from "./guide.js";
 import { createElementMixer, createMixer, loadLevels, saveLevels } from "./mix.js";
@@ -295,6 +297,23 @@ function setup(song) {
     }
   }
   $("mic").onclick = enableMic;
+  // A phone's stream stands in for the microphone: same detector, plus the network delay on the latency.
+  const takes = createTakeKeeper(song.id, () => signedIn);
+  setupPhoneBox(async (stream, link) => {
+    try {
+      takes.setStream(stream);
+      await mic?.stop?.();
+      mic = await startMic(onFrame, { stream });
+      micLatency = mic.windowDelay + (await link.networkDelay());
+      $("mic").disabled = true;
+      $("mic").textContent = "Phone microphone on";
+      $("calibrate").disabled = false;
+      $("score-box").hidden = false;
+      render(audio.currentTime);
+    } catch (e) {
+      $("status").textContent = `Phone microphone unavailable: ${e.message}`;
+    }
+  });
 
   $("calibrate").onclick = async () => {
     if (!mic || fakeMic) return;
@@ -347,7 +366,10 @@ function setup(song) {
     }
     renderBreakdown(breakdown(song.lines, song.notes, scorer));
     $("results").hidden = false;
-    if (signedIn && !useMock && r.notesDone > 0) saveAndShowBoard(song.id, r); // nothing sung: nothing to keep
+    if (!useMock && r.notesDone > 0) { // nothing sung: nothing to keep
+      if (signedIn) saveAndShowBoard(song.id, r);
+      else saveAsGuest(song.id, r);
+    }
   };
   // Practice: loop lyric lines, slow down.
   for (const speed of SPEEDS) $("speed").append(new Option(`${Math.round(speed * 100)}%`, String(speed)));
@@ -389,7 +411,7 @@ function setup(song) {
   };
   practiseLine = (index) => loopLines(index, { play: true });
 
-  const restart = () => { scorer.reset(); trail.reset(); judge.reset(); recorder.reset(); $("results").hidden = true; transport.seek(0); };
+  const restart = () => { takes.discard(); scorer.reset(); trail.reset(); judge.reset(); recorder.reset(); $("results").hidden = true; transport.seek(0); };
 
   $("play").onclick = async () => {
     if (!audio.paused) return audio.pause();
@@ -397,10 +419,14 @@ function setup(song) {
     await applyKeyAudio().catch((err) => ($("status").textContent = `Key change unavailable: ${err.message}`));
     return audio.play();
   };
-  audio.addEventListener("play", () => ($("play").textContent = "Pause"));
+  audio.addEventListener("play", () => {
+    $("play").textContent = "Pause";
+    takes.begin(audio.currentTime); // a phone's stream is recorded from the start of a run
+  });
   audio.addEventListener("pause", () => ($("play").textContent = "Play"));
   audio.addEventListener("ended", () => {
     const loop = practice.loop();
+    if (!loop) takes.finish().then((saved) => saved && ($("saved").textContent += " Your take was saved."));
     if (!loop) return showResults();
     transport.seek(playFrom(loop)); // the loop ran to the end of the song: go round again
     return audio.play();
@@ -645,4 +671,17 @@ function renderBreakdown(rows) {
       return li;
     }),
   );
+}
+
+/** A guest's result is kept under a name until they sign in and claim it (see account.html). */
+async function saveAsGuest(songId, summary) {
+  const name = (prompt("Keep this score under a name (cancel to skip):", localStorage.getItem("karaoke.guest-name") ?? "") ?? "").trim();
+  if (!name) return;
+  try {
+    localStorage.setItem("karaoke.guest-name", name);
+    await saveGuestResult(name, songId, summary.score, { counts: summary.counts, best_streak: summary.bestStreak });
+    $("saved").textContent = `Saved as ${name}: sign in later to claim your scores.`;
+  } catch (err) {
+    $("saved").textContent = err.message;
+  }
 }

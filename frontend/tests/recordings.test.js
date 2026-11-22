@@ -63,3 +63,27 @@ test("the take starts after its offset, and at once when the backing is already 
   p2.pause();
   assert.deepEqual([take2.paused, backing2.paused], [1, 1]);
 });
+
+import { createTakeKeeper } from "../js/recordings.js";
+
+test("a take is kept from the top of a run and saved at the end, only for a signed-in player", async () => {
+  const stream = { getVideoTracks: () => [1] };
+  const uploads = [];
+  const upload = async (id, blob, opts) => (uploads.push([id, opts]), { recording_id: "r" });
+  let user = null;
+  const keeper = createTakeKeeper("s1", () => user, { RecorderImpl: FakeRecorder, upload, now: () => 5000 });
+  keeper.setStream(stream);
+  keeper.begin(0);
+  assert.equal(await keeper.finish(), null, "nobody signed in: nothing recorded");
+  user = { player_id: "p" };
+  keeper.begin(30); // resumed mid-song: not a run from the top
+  assert.equal(await keeper.finish(), null);
+  keeper.begin(0.2);
+  assert.deepEqual(await keeper.finish(), { recording_id: "r" });
+  assert.equal(uploads[0][1].video, true);
+  assert.equal(uploads[0][0], "s1");
+  keeper.begin(0);
+  keeper.discard();
+  assert.equal(await keeper.finish(), null);
+  assert.equal(uploads.length, 1);
+});
