@@ -9,7 +9,7 @@
 #
 # One MinIO and one Redpanda serve every suite: the TEST_MINIO_* / TEST_REDPANDA_BROKERS servers when set, else a
 # throwaway pair (label karaoke-test) removed when the script ends. karaoke_app's tests start their own Postgres
-# (karaoke_app/tests/services.py). Each section prints how long it took.
+# (shared/testing/servers.py). Each section prints how long it took.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -116,9 +116,8 @@ for service in karaoke_app separation_service notes_service; do
   if [ "$service" = karaoke_app ]; then
     (cd "$service" && uv run pytest -q)
   else
-    (cd "$service" && MINIO_ENDPOINT=$TEST_MINIO_ENDPOINT MINIO_ACCESS_KEY=$TEST_MINIO_ACCESS_KEY \
-      MINIO_SECRET_KEY=$TEST_MINIO_SECRET_KEY MINIO_BUCKET=test-bucket REDPANDA_BROKERS=$TEST_REDPANDA_BROKERS \
-      FORCE_CPU_MODE=1 timeout 1500 flock /tmp/karaoke-gpu.lock uv run pytest -q -m "not api and not slow")
+    # The suite's MINIO_* and REDPANDA_BROKERS come from the TEST_* servers (shared/testing/servers.py)
+    (cd "$service" && FORCE_CPU_MODE=1 timeout 1500 flock /tmp/karaoke-gpu.lock uv run pytest -q -m "not api and not slow")
   fi
   built+=("$(compose_name "$service")")
 done
