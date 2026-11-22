@@ -1,7 +1,9 @@
 """Align a stored song's lyrics to its vocal stem and keep the result beside the lyrics."""
 
 import asyncio
+import io
 import subprocess
+import wave
 
 import numpy as np
 
@@ -18,11 +20,26 @@ class AlignError(RuntimeError):
     """The song cannot be aligned (no lyrics, no vocals, or a stem that cannot be decoded)."""
 
 
-def decode_mono(data: bytes, rate: int = RATE) -> np.ndarray:
-    """Any audio file the stem may be (mp3, wav, ...) as mono float32 samples, via ffmpeg."""
+def _decode_wav(data: bytes) -> tuple[np.ndarray, int] | None:
+    """16-bit PCM WAV as (mono float32 samples, rate), or None if it is not that."""
+    try:
+        with wave.open(io.BytesIO(data)) as f:
+            if f.getsampwidth() != 2:
+                return None
+            pcm = np.frombuffer(f.readframes(f.getnframes()), dtype="<i2").astype(np.float32) / 32768
+            mono = pcm.reshape(-1, f.getnchannels()).mean(axis=1) if f.getnchannels() > 1 else pcm
+            return mono, f.getframerate()
+    except (wave.Error, EOFError, ValueError):
+        return None
+
+
+def decode_mono(data: bytes) -> tuple[np.ndarray, int]:
+    """The stem as (mono float32 samples, rate): WAV directly, anything else (mp3, ...) via ffmpeg at 16 kHz."""
+    if (wav := _decode_wav(data)) is not None:
+        return wav
     try:
         done = subprocess.run(  # noqa: S603 - fixed argument list, the audio goes through stdin
-            ["ffmpeg", "-v", "error", "-i", "pipe:0", "-f", "f32le", "-ac", "1", "-ar", str(rate), "pipe:1"],  # noqa: S607
+            ["ffmpeg", "-v", "error", "-i", "pipe:0", "-f", "f32le", "-ac", "1", "-ar", str(RATE), "pipe:1"],  # noqa: S607
             input=data,
             capture_output=True,
             check=True,
@@ -31,15 +48,15 @@ def decode_mono(data: bytes, rate: int = RATE) -> np.ndarray:
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError) as err:
         msg = "the vocal stem could not be decoded"
         raise AlignError(msg) from err
-    return np.frombuffer(done.stdout, dtype="<f4")
+    return np.frombuffer(done.stdout, dtype="<f4"), RATE
 
 
 def align(lyrics: list[LyricItem], vocals: bytes) -> AlignedLyrics:
-    samples = decode_mono(vocals)
+    samples, rate = decode_mono(vocals)
     if not len(samples):
         msg = "the vocal stem is empty"
         raise AlignError(msg)
-    result = align_lines([(item.text, item.start, item.duration) for item in lyrics], samples, RATE)
+    result = align_lines([(item.text, item.start, item.duration) for item in lyrics], samples, rate)
     return AlignedLyrics(
         offset=result.offset,
         confidence=round(result.confidence, 3),
