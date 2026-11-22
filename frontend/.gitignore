@@ -11,3 +11,6 @@ js/types.js
 js/sync.js
 js/pitch.js
 js/voice-range.js
+js/score.js
+js/line-score.js
+js/calibration.js
