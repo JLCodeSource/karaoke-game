@@ -11,6 +11,10 @@ Everything the game keeps lives in host folders, not Docker named volumes, so `d
 | `BACKUP_DATA_DIR` | `$KARAOKE_DATA_DIR/backups` | nightly dumps of the catalog |
 | `MUSIC_DIR` | `$KARAOKE_DATA_DIR/music` | your own music, mounted **read-only** for the "Your music" page |
 
+Recordings (`karaoke-recordings` bucket, private, one object pair per take) live in the same MinIO. For a ZFS host give
+them their own dataset (`rpool/karaoke/recordings`) and point `MINIO_DATA_DIR` at a parent that holds it, or run a second
+MinIO there; deleting a take through the API removes its objects.
+
 Empty values in `.env` mean "use the default". Redpanda's topics are deliberately kept in RAM: they only carry
 events, and the stored data is the source of truth.
 

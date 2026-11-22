@@ -20,6 +20,7 @@ import { createTransport } from "./transport.js";
 import { createScorer, midiName } from "./score.js";
 import { startMic, playClicks } from "./mic.js";
 import { setupPhoneBox } from "./phone-box.js";
+import { createTakeKeeper } from "./recordings.js";
 import { detectOnsets, estimateLatency, loadLatency, saveLatency } from "./calibration.js";
 import { followClock } from "./guide.js";
 import { createElementMixer, createMixer, loadLevels, saveLevels } from "./mix.js";
@@ -298,8 +299,10 @@ function setup(song) {
   }
   $("mic").onclick = enableMic;
   // A phone's stream stands in for the microphone: same detector, plus the network delay on the latency.
+  const takes = createTakeKeeper(song.id, () => signedIn);
   setupPhoneBox(async (stream, link) => {
     try {
+      takes.setStream(stream);
       await mic?.stop?.();
       mic = await startMic(onFrame, { stream });
       micLatency = mic.windowDelay + (await link.networkDelay());
@@ -409,7 +412,7 @@ function setup(song) {
   };
   practiseLine = (index) => loopLines(index, { play: true });
 
-  const restart = () => { scorer.reset(); trail.reset(); judge.reset(); recorder.reset(); $("results").hidden = true; transport.seek(0); };
+  const restart = () => { takes.discard(); scorer.reset(); trail.reset(); judge.reset(); recorder.reset(); $("results").hidden = true; transport.seek(0); };
 
   $("play").onclick = async () => {
     if (!audio.paused) return audio.pause();
@@ -417,10 +420,14 @@ function setup(song) {
     await applyKeyAudio().catch((err) => ($("status").textContent = `Key change unavailable: ${err.message}`));
     return audio.play();
   };
-  audio.addEventListener("play", () => ($("play").textContent = "Pause"));
+  audio.addEventListener("play", () => {
+    $("play").textContent = "Pause";
+    takes.begin(audio.currentTime); // a phone's stream is recorded from the start of a run
+  });
   audio.addEventListener("pause", () => ($("play").textContent = "Play"));
   audio.addEventListener("ended", () => {
     const loop = practice.loop();
+    if (!loop) takes.finish().then((saved) => saved && ($("saved").textContent += " Your take was saved."));
     if (!loop) return showResults();
     transport.seek(playFrom(loop)); // the loop ran to the end of the song: go round again
     return audio.play();
