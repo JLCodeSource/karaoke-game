@@ -27,22 +27,30 @@ test("pitchName", () => {
   assert.equal(pitchName(69), "A4");
 });
 test("drawRoll paints the active note differently and the playhead", () => {
-  const calls = [];
-  const ctx = { set fillStyle(v) { calls.push(["style", v]); }, fillRect: (...a) => calls.push(["rect", ...a]), fillText() {}, font: "" };
+  const calls: unknown[][] = [];
+  const ctx = {
+    set fillStyle(v: string) {
+      calls.push(["style", v]);
+    },
+    fillRect: (...a: number[]) => calls.push(["rect", ...a]),
+    fillText() {},
+    font: "",
+  } as unknown as CanvasRenderingContext2D;
   drawRoll(ctx, [{ pitch: 60, start: 0, duration: 2 }], 1, { width: 400, height: 100, colors: { active: "ACTIVE", note: "NOTE" } });
   assert.ok(calls.some((c) => c[0] === "style" && c[1] === "ACTIVE"));
   assert.ok(!calls.some((c) => c[0] === "style" && c[1] === "NOTE"));
 });
 
 /** A 2D context stand-in that records fillStyle assignments and method calls. */
-function recordingContext() {
-  const log = { fills: [], calls: [] };
-  const ctx = {
-    set fillStyle(v) { log.fills.push(v); },
-    get fillStyle() { return log.fills.at(-1); },
-  };
-  for (const m of ["fillRect", "fillText", "beginPath", "arc", "fill", "setTransform"]) ctx[m] = (...a) => log.calls.push([m, ...a]);
-  return { ctx, log };
+function recordingContext(): { ctx: CanvasRenderingContext2D; log: { fills: string[]; calls: unknown[][] } } {
+  const log: { fills: string[]; calls: unknown[][] } = { fills: [], calls: [] };
+  const ctx: Record<string, unknown> = {};
+  Object.defineProperty(ctx, "fillStyle", {
+    set: (v: string) => void log.fills.push(v),
+    get: () => log.fills.at(-1),
+  });
+  for (const m of ["fillRect", "fillText", "beginPath", "arc", "fill", "setTransform"]) ctx[m] = (...a: unknown[]) => log.calls.push([m, ...a]);
+  return { ctx: ctx as unknown as CanvasRenderingContext2D, log };
 }
 
 test("drawRoll colours graded notes and draws the singer marker", () => {
@@ -60,12 +68,14 @@ test("drawRoll draws no singer marker without a pitch", () => {
 });
 
 test("drawRoll draws the singer's trail as lines in their status colours", () => {
-  const strokes = [];
+  const strokes: string[] = [];
+  let current = "";
   const ctx = {
     fillRect() {}, fillText() {}, beginPath() {}, arc() {}, fill() {}, moveTo() {}, lineTo() {},
-    set strokeStyle(v) { this._s = v; }, get strokeStyle() { return this._s; },
-    stroke() { strokes.push(this._s); },
-  };
+    set strokeStyle(v: string) { current = v; },
+    get strokeStyle(): string { return current; },
+    stroke() { strokes.push(current); },
+  } as unknown as CanvasRenderingContext2D;
   const trail = [{ status: "hit", points: [{ x: 1, y: 1 }, { x: 2, y: 2 }] }, { status: "off", points: [{ x: 3, y: 3 }] }];
   drawRoll(ctx, notes, 0, { width: 100, height: 100, trail });
   assert.deepEqual(strokes.slice(-2), [TRAIL_COLORS.hit, TRAIL_COLORS.off], "coloured lines over the outlines");

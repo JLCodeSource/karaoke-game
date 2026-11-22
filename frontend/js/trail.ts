@@ -1,6 +1,7 @@
 // The singer's pitch trail (pure: no DOM). Keeps the last few seconds of sung pitch, each sample classed against
 // the note it fell in, and splits them into runs the roll draws as coloured lines behind the playhead.
 
+import type { SampleResult } from "./score.js";
 import { DEFAULTS as ROLL, type Geometry, type PathRun } from "./roll.js";
 
 export type TrailStatus = "hit" | "close" | "off" | "free";
@@ -24,7 +25,7 @@ export interface TrailRun {
 }
 
 /** What the scorer reported for a sample (see score.js SampleResult), or null between notes. */
-export type TrailResult = { target?: number; error?: number } | null;
+export type TrailResult = Partial<SampleResult> | null;
 
 export interface Trail {
   options: TrailOptions;

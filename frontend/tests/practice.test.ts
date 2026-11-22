@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createScorer } from "../js/score.js";
+import { createScorer, type Scorer } from "../js/score.js";
+import { must } from "./helpers.ts";
 import { LEAD_IN, SPEEDS, TAIL, createPractice, describeLoop, loopFor, playFrom } from "../js/practice.js";
 
 const lines = [
@@ -16,7 +17,7 @@ const notes = [
   { pitch: 67, start: 8, duration: 1 },
 ];
 
-function sing(scorer, t0, t1, midiAt) {
+function sing(scorer: Scorer, t0: number, t1: number, midiAt: (t: number) => number | null): void {
   for (let t = t0; t < t1 - 1e-9; t += 0.02) scorer.addSample(Number(t.toFixed(3)), midiAt(t));
 }
 
@@ -50,11 +51,11 @@ test("each pass is scored on its own, then the loop goes back to the lead-in", (
   practice.set(loopFor(lines, notes, 1));
   sing(scorer, 4, 7, () => 70); // a bad pass
   assert.equal(practice.tick(6.9), null, "still inside the loop");
-  const first = practice.tick(7 + TAIL);
+  const first = must(practice.tick(7 + TAIL));
   assert.equal(first.seekTo, 2);
   assert.deepEqual([first.pass, first.percent, first.best], [1, 0, 0]);
-  sing(scorer, 4, 7, (t) => (t < 5 ? 64 : 65)); // a good pass
-  const second = practice.tick(7 + TAIL);
+  sing(scorer, 4, 7, (t: number) => (t < 5 ? 64 : 65)); // a good pass
+  const second = must(practice.tick(7 + TAIL));
   assert.equal(second.pass, 2);
   assert.ok(second.percent >= 98, `the good pass is not dragged down by the bad one: ${second.percent}`);
   assert.equal(second.best, second.percent);
@@ -75,9 +76,9 @@ test("extending reaches to another line; clearing stops looping", () => {
   assert.equal(practice.tick(100), null, "no loop, no wrap");
   practice.set(loopFor(lines, notes, 1));
   practice.extend(2);
-  assert.deepEqual([practice.loop().first, practice.loop().last], [1, 2]);
+  assert.deepEqual([practice.loop()?.first, practice.loop()?.last], [1, 2]);
   practice.extend(0);
-  assert.deepEqual([practice.loop().first, practice.loop().last], [0, 2]);
+  assert.deepEqual([practice.loop()?.first, practice.loop()?.last], [0, 2]);
   practice.clear();
   assert.equal(practice.loop(), null);
   assert.equal(practice.tick(100), null);
@@ -85,7 +86,7 @@ test("extending reaches to another line; clearing stops looping", () => {
 
 test("setting a loop forgets what was sung there before", () => {
   const scorer = createScorer(notes);
-  sing(scorer, 4, 7, (t) => (t < 5 ? 64 : 65));
+  sing(scorer, 4, 7, (t: number) => (t < 5 ? 64 : 65));
   const practice = createPractice(scorer, notes, lines);
   practice.set(loopFor(lines, notes, 1));
   assert.equal(scorer.noteResult(2).coverage, 0);
@@ -94,7 +95,7 @@ test("setting a loop forgets what was sung there before", () => {
 
 test("forget clears only the notes asked for", () => {
   const scorer = createScorer(notes);
-  sing(scorer, 0, 7, (t) => notes.find((n) => n.start <= t && t < n.start + n.duration)?.pitch ?? null);
+  sing(scorer, 0, 7, (t: number) => notes.find((n) => n.start <= t && t < n.start + n.duration)?.pitch ?? null);
   scorer.forget([2, 3]);
   assert.equal(scorer.noteResult(2).coverage, 0);
   assert.ok(scorer.noteResult(0).coverage > 0.9);

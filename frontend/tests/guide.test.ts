@@ -1,22 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { followClock, needsResync } from "../js/guide.js";
-
-class FakeMedia {
-  constructor() {
-    this.currentTime = 0;
-    this.paused = true;
-    this.playbackRate = 1;
-    this.volume = 1;
-    this.listeners = {};
-    this.plays = 0;
-  }
-  addEventListener(name, fn) { (this.listeners[name] ??= []).push(fn); }
-  removeEventListener(name, fn) { this.listeners[name] = (this.listeners[name] ?? []).filter((f) => f !== fn); }
-  emit(name) { for (const fn of this.listeners[name] ?? []) fn(); }
-  play() { this.paused = false; this.plays++; return Promise.resolve(); }
-  pause() { this.paused = true; }
-}
+import { FakeMedia } from "./helpers.ts";
 
 test("drift beyond the tolerance needs a resync", () => {
   assert.equal(needsResync(10, 10.05), false);
@@ -26,7 +11,7 @@ test("drift beyond the tolerance needs a resync", () => {
 test("the guide follows play, pause, seek and rate, and stays paused while inactive", () => {
   const clock = new FakeMedia();
   const guide = new FakeMedia();
-  const follower = followClock(clock, guide, true);
+  const follower = followClock(clock.element, guide.element, true);
 
   clock.paused = false;
   clock.currentTime = 3;
