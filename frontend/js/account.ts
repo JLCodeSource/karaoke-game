@@ -140,7 +140,7 @@ export async function addPasskey({ credentials = globalThis.navigator?.credentia
   const json = await call<PublicKeyCredentialCreationOptionsJSON>("/api/v1/me/passkeys/options", { method: "POST", ...options });
   const credential = await credentials?.create({ publicKey: creationOptions(json) });
   if (!credential) throw new AccountError("This browser cannot create a passkey.");
-  return call<unknown>("/api/v1/me/passkeys", { method: "POST", body: { credential: credentialJson(credential as PublicKeyCredential) }, ...options });
+  return call<{ passkeys: PasskeyInfo[] }>("/api/v1/me/passkeys", { method: "POST", body: { credential: credentialJson(credential as PublicKeyCredential) }, ...options });
 }
 
 /** Sign in with a passkey on this device; no name needed. */
