@@ -6,6 +6,7 @@ A server is reused instead of started when its variable points at one that is al
 =====================  ==========================================================================
 TEST_MINIO_ENDPOINT    host:port, with TEST_MINIO_ACCESS_KEY and TEST_MINIO_SECRET_KEY
 TEST_REDPANDA_BROKERS  host:port[,host:port]
+TEST_SCHEMA_REGISTRY_URL  http://host:port (the same Redpanda's schema registry)
 TEST_DATABASE_URL      postgresql+asyncpg://user:password@host:port/postgres (a server you can create databases on)
 =====================  ==========================================================================
 
@@ -44,7 +45,7 @@ REDPANDA_IMAGE = "docker.redpanda.com/redpandadata/redpanda:v25.3.18"
 POSTGRES_IMAGE = "postgres:18-alpine"
 LABEL = "karaoke-test"
 STARTUP_SECONDS = 90
-SERVER_FIXTURES = {"minio", "redpanda", "postgres_admin_url"}
+SERVER_FIXTURES = {"minio", "redpanda", "schema_registry_url", "postgres_admin_url"}
 BUCKET_SETTINGS = {
     "MINIO_SOURCE_BUCKET": "source",
     "MINIO_LYRICS_BUCKET": "lyrics",
@@ -138,27 +139,52 @@ def minio() -> Iterator[MinioServer]:
         yield server
 
 
+@dataclass(frozen=True)
+class RedpandaServer:
+    brokers: str
+    registry_url: str | None  # None when a server given by TEST_REDPANDA_BROKERS has no TEST_SCHEMA_REGISTRY_URL
+
+
 @pytest.fixture(scope="session")
-def redpanda() -> Iterator[str]:
-    """The brokers, comma separated."""
+def redpanda_server() -> Iterator[RedpandaServer]:
     if brokers := os.getenv("TEST_REDPANDA_BROKERS"):
-        yield brokers
+        yield RedpandaServer(brokers, os.getenv("TEST_SCHEMA_REGISTRY_URL"))
         return
     port = _free_port()
+    registry_port = _free_port()
     brokers = f"127.0.0.1:{port}"
+    registry_url = f"http://127.0.0.1:{registry_port}"
 
     def ready() -> bool:
         admin = KafkaAdminClient(bootstrap_servers=[brokers], request_timeout_ms=3000)
         try:
             admin.list_topics()
-            return True
         finally:
             admin.close()
+        with urllib.request.urlopen(f"http://127.0.0.1:{registry_port}/subjects", timeout=2) as reply:
+            healthy: bool = reply.status == 200
+            return healthy
 
-    args = ["-p", f"127.0.0.1:{port}:{port}", REDPANDA_IMAGE, "redpanda", "start", "--mode", "dev-container", "--smp", "1"]
+    args = ["-p", f"127.0.0.1:{port}:{port}", "-p", f"127.0.0.1:{registry_port}:{registry_port}"]
+    args += [REDPANDA_IMAGE, "redpanda", "start", "--mode", "dev-container", "--smp", "1"]
     args += ["--kafka-addr", f"0.0.0.0:{port}", "--advertise-kafka-addr", brokers]
+    args += ["--schema-registry-addr", f"0.0.0.0:{registry_port}"]
     with _container("redpanda", args, ready):
-        yield brokers
+        yield RedpandaServer(brokers, registry_url)
+
+
+@pytest.fixture(scope="session")
+def redpanda(redpanda_server: RedpandaServer) -> str:
+    """The brokers, comma separated."""
+    return redpanda_server.brokers
+
+
+@pytest.fixture(scope="session")
+def schema_registry_url(redpanda_server: RedpandaServer) -> str:
+    """The schema registry of the test Redpanda (skips the test when the given server has none)."""
+    if redpanda_server.registry_url is None:
+        pytest.skip("TEST_SCHEMA_REGISTRY_URL is not set")
+    return redpanda_server.registry_url
 
 
 @pytest.fixture(scope="session")
