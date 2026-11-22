@@ -35,3 +35,44 @@ export function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) throw new Error("expected a value");
   return value;
 }
+
+/** A fake media element: the bits of HTMLMediaElement the player's clock and guide code use. */
+export class FakeMedia {
+  currentTime = 0;
+  paused = true;
+  playbackRate = 1;
+  volume = 1;
+  plays = 0;
+  listeners: Record<string, (() => void)[]> = {};
+  addEventListener(name: string, fn: () => void): void {
+    (this.listeners[name] ??= []).push(fn);
+  }
+  removeEventListener(name: string, fn: () => void): void {
+    this.listeners[name] = (this.listeners[name] ?? []).filter((f) => f !== fn);
+  }
+  emit(name: string): void {
+    for (const fn of this.listeners[name] ?? []) fn();
+  }
+  play(): Promise<void> {
+    this.paused = false;
+    this.plays++;
+    return Promise.resolve();
+  }
+  pause(): void {
+    this.paused = true;
+  }
+  /** This fake, as the element the code under test asks for. */
+  get element(): HTMLMediaElement {
+    return this as unknown as HTMLMediaElement;
+  }
+}
+
+/** A fetch answer: enough of a Response for the code under test (`ok`, `status`, `json()`). */
+export function reply(body: unknown = {}, { status = 200 }: { status?: number } = {}): Response {
+  return { ok: status >= 200 && status < 300, status, json: async () => body } as unknown as Response;
+}
+
+/** A fetch that asks `handler` (given the url as text) for each answer. */
+export function fetchStub(handler: (url: string, init?: RequestInit) => Response | Promise<Response>): typeof fetch {
+  return async (input, init) => handler(String(input), init);
+}
