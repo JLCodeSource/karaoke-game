@@ -77,3 +77,6 @@ sync:
     remote: "git+ssh://git@github.com/JLCodeSource/karaoke-beads.git"
 
 # remote: "git+ssh://git@github.com/JLCodeSource/karaoke-game.git"
+
+metrics:
+    disabled: true
