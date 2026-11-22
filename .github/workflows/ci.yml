@@ -1,24 +1,25 @@
 name: CI
 
-# Two levels, to keep runner minutes down (GitHub bills each job rounded up to a whole minute):
+# Two levels, to keep runner minutes down (GitHub bills each job rounded up to a whole minute). Feature work goes
+# into `dev`; `dev` goes into `main` (AGENTS.md):
 #
-#   fast  every push to a pull request (drafts too) and to main: one job. Lint, the compose files, and the game
-#         server's types and unit tests (in-memory fakes) when it changed; the player's unit tests. A minute or two.
-#   full  pull requests that are ready for review, the weekly run, and by hand: each changed service's types and whole
-#         suite on real MinIO, Redpanda and Postgres, then its image (tests not run again inside the build); the browser
-#         smoke test when the player changed; the whole pipeline (e2e) when the pipeline changed.
+#   fast  pull requests into dev, pushes to dev and main: one job. Lint, the compose files, and the game server's
+#         types and unit tests (in-memory fakes) when it changed; the player's unit tests. A minute or two.
+#   full  the pull request from dev into main once it is ready for review, the weekly run, and by hand: each changed
+#         service's types and whole suite on real MinIO, Redpanda and Postgres, then its image (tests not run again
+#         inside the build); the browser smoke test when the player changed; the whole pipeline (e2e) when the
+#         pipeline changed. So the full level runs once per batch of features, not once per feature.
 #
-# So: open pull requests as drafts while working, and mark them ready when done for the full run. Before pushing,
-# `make test-changed` runs locally everything the full level would (AGENTS.md). Beads, Markdown and docs alone run
-# nothing. A newer push cancels the run it replaces.
+# Before pushing, scripts/test-changed.sh runs locally everything the full level would (the pre-push hook).
+# Beads, Markdown and docs alone run nothing. A newer push cancels the run it replaces.
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
     types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore: [".beads/**", "**/*.md", "docs/**", "LICENSE"]
   push:
-    branches: [main]
+    branches: [main, dev]
     paths-ignore: [".beads/**", "**/*.md", "docs/**", "LICENSE"]
   schedule:
     - cron: "0 5 * * 1" # Mondays: everything, to catch drift (new images, dependencies)
@@ -92,7 +93,7 @@ jobs:
           fi
           full=false
           case "$EVENT" in
-            pull_request) [ "$DRAFT" = false ] && full=true ;;
+            pull_request) [ "$BASE" = main ] && [ "$DRAFT" = false ] && full=true ;;  # dev -> main only
             schedule|workflow_dispatch) full=true ;;
           esac
           {
