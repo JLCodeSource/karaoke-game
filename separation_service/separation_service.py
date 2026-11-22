@@ -8,13 +8,7 @@ from separation_command_consumer import SeparationCommandConsumer
 from separation_command_handler import SeparationCommandHandler
 from separation_engine import SeparationEngine, SeparationError
 from separation_event_producer import SeparationEventProducer
-from shared.config import (
-    ACCOMPANIMENT_BUCKET,
-    AUDIO_COMMANDS_TOPIC,
-    SEPARATED_EVENTS_TOPIC,
-    SOURCE_BUCKET,
-    VOCALS_BUCKET,
-)
+from settings import get_settings
 from shared.utils.logger import logger
 from shared.utils.redpanda import create_redpanda_client
 
@@ -48,7 +42,7 @@ async def cleanup_separation_service() -> None:
 @functools.cache
 def _get_separator() -> SeparationEngine:
     """The separation engine, created on first use (one per process)."""
-    if os.getenv("FORCE_CPU_MODE", "false").lower() == "true":
+    if get_settings().force_cpu:
         os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
         logger.info("CPU-only mode enabled for the separation service")
     return SeparationEngine()
@@ -142,30 +136,25 @@ async def initialize_separation_service() -> SeparationCommandHandler:
     """Initialize the Separation service components without starting the processing loop."""
     global handler
 
-    # Get configuration from environment variables
-    vocal_bucket = os.getenv("VOCAL_BUCKET", VOCALS_BUCKET)
-    accompaniment_bucket = os.getenv("ACCOMPANIMENT_BUCKET", ACCOMPANIMENT_BUCKET)
-    event_topic = os.getenv("SEPARATED_EVENT_TOPIC", SEPARATED_EVENTS_TOPIC)
-    command_topic = os.getenv("AUDIO_COMMAND_TOPIC", AUDIO_COMMANDS_TOPIC)
-    max_concurrent = int(os.getenv("MAX_CONCURRENT_SEPARATIONS", "5"))
+    settings = get_settings()
 
     # Create Redpanda client
     redpanda_client = create_redpanda_client()
 
     # Create producer and consumer
-    producer = SeparationEventProducer(client=redpanda_client, topic=event_topic)
-    consumer = SeparationCommandConsumer(client=redpanda_client, topic=command_topic)
+    producer = SeparationEventProducer(client=redpanda_client, topic=settings.event_topic)
+    consumer = SeparationCommandConsumer(client=redpanda_client, topic=settings.command_topic)
 
     # Create and store the handler
     handler = SeparationCommandHandler(
         producer=producer,
         consumer=consumer,
-        vocal_bucket=vocal_bucket,
-        accompaniment_bucket=accompaniment_bucket,
-        source_bucket=os.getenv("SOURCE_BUCKET", SOURCE_BUCKET),
-        event_topic=event_topic,
-        command_topic=command_topic,
-        max_concurrent=max_concurrent,
+        vocal_bucket=settings.vocal_bucket,
+        accompaniment_bucket=settings.accompaniment_bucket,
+        source_bucket=settings.source_bucket,
+        event_topic=settings.event_topic,
+        command_topic=settings.command_topic,
+        max_concurrent=settings.max_concurrent,
     )
 
     return handler
