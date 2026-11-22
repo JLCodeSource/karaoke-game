@@ -20,6 +20,14 @@ from shared.utils.minio import MinioClient
 from shared.utils.redpanda import RedpandaClient, RedpandaClientError
 from stem_separator import StemSeparator
 
+# Real MinIO and Redpanda for the whole run (shared/testing/servers.py): started once, or the TEST_* servers when set.
+pytest_plugins = ("shared.testing.servers",)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _real_servers(service_env: None) -> None:
+    """Every test here runs with MINIO_* and REDPANDA_BROKERS pointing at the test servers."""
+
 
 @pytest.fixture
 def event_loop() -> Generator[asyncio.AbstractEventLoop, None, None]:
