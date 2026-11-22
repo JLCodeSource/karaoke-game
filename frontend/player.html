@@ -36,6 +36,7 @@
     #cue-count { font-size: 2.2rem; font-weight: 800; color: #fbbf24; min-width: 1.5rem; text-align: center; }
     #cue-count:empty { display: none; }
     #lyrics-note { font-size: .8rem; color: #fbbf24; }
+    #lyrics-aligned { font-size: .8rem; color: #9ca3af; }
     #leaderboard { text-align: left; display: inline-block; margin: 8px auto; }
     #leaderboard li.mine { color: #fbbf24; font-weight: bold; }
     #result-badge { color: #68d391; min-height: 1.2em; }
@@ -145,6 +146,7 @@
     </div>
     <div id="pitch-debug" hidden aria-live="off"></div>
     <div id="lyrics-note" hidden>Lyrics have no timestamps - timing shown is approximate (evenly spread).</div>
+    <div id="lyrics-aligned" class="note" hidden>Lyrics are timed to the vocals.</div>
     <div id="cue" aria-live="polite" hidden><span id="cue-count"></span><span id="cue-text"></span></div>
     <div id="lyrics" aria-label="Lyrics"></div>
     <div id="next-up" hidden>
