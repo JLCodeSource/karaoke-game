@@ -21,7 +21,17 @@
 | `separation_service/` | Vocal separation consumer (`split` commands) |
 | `notes_service/` | Note extraction consumer (`extract_melody` commands) |
 | `shared/` | Schemas, clients, constants, synthetic test audio |
-| `frontend/` | Player and entry page (plain ES modules, tests with `node --test`) |
+| `frontend/` | Player and entry page (TypeScript compiled by `tsc` to ES modules, tests with `node --test`; see below) |
 | `tests/e2e/` | Whole-stack tests on the compose stack |
 | `docs/` | Architecture, API, data model, pitch benchmarks, HTTPS for phones (`docs/https.md`) |
 | `ops/` | Helper configuration, e.g. the optional `Caddyfile` for HTTPS |
+
+## The player's TypeScript
+
+* The player is being converted from JavaScript to TypeScript module by module (bead `karaoke-sgq`). `frontend/tsconfig.json`
+  is strict; `any` is not allowed.
+* `tsc` writes each `js/*.ts` module's `.js` next to it, because the pages load `js/*.js` as ES modules. Those generated
+  files are not committed: when you convert `foo.js`, `git mv` it to `foo.ts`, add `js/foo.js` to `frontend/.gitignore`,
+  and keep importing it as `./foo.js` (as TypeScript expects). Not yet converted modules stay plain `.js`.
+* `npm test` (in `frontend/`) builds, then runs `node --test`. `npm run types` only type-checks. The Docker image builds the
+  player in its own stage; a checkout needs `npm ci && npm run build` before the pages work.

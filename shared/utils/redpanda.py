@@ -7,6 +7,11 @@ of this module's errors (RedpandaClientError and its subclasses), with the cause
 Messages travel in an envelope (``Envelope``): ``send_message`` wraps the text it is given, and ``poll_messages``
 returns each record as a ``Message`` whose ``value`` is the decoded JSON. Anything can arrive on a topic, so
 ``message_payload`` and ``command_from_message`` check the shape before handing it on.
+
+With a schema registry (``schema_registry_url`` or SCHEMA_REGISTRY_URL), ``connect`` calls ``register_schemas``, which
+registers the models of the topics (shared.utils.schema_registry.TOPIC_MODELS). From then on ``send_message`` refuses a
+payload that is not valid for its topic's schema and stamps the record with the schema's id, and ``poll_messages`` drops
+(and logs) records whose payload is not valid. Topics that are not registered work as before.
 """
 
 import asyncio
@@ -20,11 +25,12 @@ from typing import TYPE_CHECKING, Any, ParamSpec, TypedDict, TypeVar
 from kafka import KafkaAdminClient, KafkaConsumer, KafkaProducer, TopicPartition
 from kafka.admin import NewTopic
 from kafka.errors import KafkaConnectionError, TopicAlreadyExistsError
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from shared.json_types import JSONObject, JSONValue
 from shared.schemas.audio_command import AudioProcessingCommand
 from shared.utils.logger import logger
+from shared.utils.schema_registry import SCHEMA_ID_HEADER, TOPIC_MODELS, SchemaRegistry, SchemaRegistryError
 
 if TYPE_CHECKING:
     from kafka.consumer.fetcher import ConsumerRecord
@@ -50,6 +56,14 @@ class TopicError(RedpandaClientError):
     """Raised when topic operations fail."""
 
 
+class SchemaError(RedpandaClientError):
+    """Raised when the schema registry cannot be used."""
+
+
+class SchemaValidationError(MessageSendError):
+    """Raised when a message is not valid for its topic's registered schema."""
+
+
 class Envelope(TypedDict):
     """What ``send_message`` puts on the wire around the text it is given."""
 
@@ -67,6 +81,7 @@ class Message(TypedDict):
     key: str | None
     value: JSONValue
     timestamp: int
+    schema_id: int | None  # the registry id the producer stamped on the record, if any
 
 
 class BrokerInfo(TypedDict):
@@ -97,7 +112,7 @@ class TopicInfo(TypedDict):
 
 def message_with(value: JSONValue, *, topic: str = "test", key: str | None = None) -> Message:
     """A ``Message`` carrying ``value``, as ``poll_messages`` would return it (for tests and tools)."""
-    return Message(topic=topic, partition=0, offset=0, key=key, value=value, timestamp=0)
+    return Message(topic=topic, partition=0, offset=0, key=key, value=value, timestamp=0, schema_id=None)
 
 
 def message_text(message: Message) -> str | None:
@@ -119,6 +134,19 @@ def message_payload(message: Message) -> JSONObject | None:
         except ValueError:
             return None
     return content if isinstance(content, dict) else None
+
+
+def message_content(value: JSONValue) -> JSONValue:
+    """What an envelope carries (``value`` itself when it is not an envelope)."""
+    return value.get("content") if isinstance(value, dict) and "content" in value else value
+
+
+def _schema_id_of(headers: list[tuple[str, bytes]] | None) -> int | None:
+    """The registry id a record's headers carry; None when there is none (or it is not a number)."""
+    for name, raw in headers or []:
+        if name == SCHEMA_ID_HEADER and raw.isdigit():
+            return int(raw)
+    return None
 
 
 def command_from_message(message: Message) -> AudioProcessingCommand | None:
@@ -155,6 +183,7 @@ class RedpandaClient:
         request_timeout_ms: int = 40000,
         *,
         enable_auto_commit: bool = True,
+        schema_registry_url: str | None = None,
     ) -> None:
         """
         Initialize Redpanda client.
@@ -167,6 +196,7 @@ class RedpandaClient:
             session_timeout_ms: Consumer session timeout
             request_timeout_ms: Request timeout for operations
             enable_auto_commit: Whether to auto-commit offsets
+            schema_registry_url: The schema registry's URL; SCHEMA_REGISTRY_URL when not given (none: no validation)
         """
         self.brokers = brokers or self._get_default_brokers()
         self.client_id = client_id or f"karaoke-service-{uuid.uuid4().hex[:8]}"
@@ -180,6 +210,11 @@ class RedpandaClient:
         self._consumer: KafkaConsumer | None = None
         self._admin_client: KafkaAdminClient | None = None
         self._connected = False
+
+        registry_url = schema_registry_url or os.getenv("SCHEMA_REGISTRY_URL")
+        self._registry = SchemaRegistry(registry_url) if registry_url else None
+        self._schema_ids: dict[str, int] = {}  # topic -> registry id, for the topics registered
+        self._models: dict[str, type[BaseModel]] = {}
 
         logger.info("Initialized Redpanda client %s with brokers: %s", self.client_id, self.brokers)
 
@@ -236,6 +271,8 @@ class RedpandaClient:
         self._connected = True  # also at shutdown (topics is None): nothing more will be asked of it
         if topics is not None:
             logger.info("Successfully connected to Redpanda. Topics available: %s", len(topics))
+        if self._registry is not None and not self._schema_ids and topics is not None:
+            await self.register_schemas()
 
     async def _close(self, what: str, close: Callable[[], None]) -> None:
         try:
@@ -286,6 +323,42 @@ class RedpandaClient:
             )
         return self._producer
 
+    async def register_schemas(self, models: dict[str, type[BaseModel]] | None = None) -> dict[str, int]:
+        """
+        Register the schemas of ``models`` (topic -> model; the shared topics when not given) and start checking them.
+
+        Returns:
+            The registry id of each topic's schema
+
+        Raises:
+            SchemaError: If there is no registry configured, or it cannot be reached or refuses a schema
+        """
+        if self._registry is None:
+            msg = "No schema registry: set SCHEMA_REGISTRY_URL or pass schema_registry_url"
+            raise SchemaError(msg)
+        registry = self._registry
+        for topic, model in (TOPIC_MODELS if models is None else models).items():
+            try:
+                schema_id = await asyncio.to_thread(registry.register, topic, model)
+            except SchemaRegistryError as err:
+                raise SchemaError(str(err)) from err
+            self._schema_ids[topic] = schema_id
+            self._models[topic] = model
+            logger.info("Registered the schema of %s as %s (id %s)", topic, model.__name__, schema_id)
+        return dict(self._schema_ids)
+
+    def _check_payload(self, topic: str, content: object) -> str | None:
+        """Why ``content`` is not valid for ``topic``'s schema; None when it is (or the topic has no schema)."""
+        model = self._models.get(topic)
+        if model is None:
+            return None
+        try:
+            payload = json.loads(content) if isinstance(content, str) else content
+            model.model_validate(payload)
+        except (ValueError, ValidationError) as err:
+            return str(err)
+        return None
+
     async def send_message(self, topic: str, message: str, key: str, partition: int | None = None) -> bool:
         """
         Send one message (in an ``Envelope``) and wait for the broker to confirm it.
@@ -296,6 +369,9 @@ class RedpandaClient:
         Raises:
             MessageSendError: If sending fails
         """
+        if (problem := self._check_payload(topic, message)) is not None:
+            msg = f"The message for {topic} does not match its schema: {problem}"
+            raise SchemaValidationError(msg)
         envelope = Envelope(content=message, timestamp=int(time.time() * 1000), client_id=self.client_id)
         what = f"Sending a message to {topic}"
         future = await self._run(what, MessageSendError, None, self._producer_send, topic, envelope, key, partition)
@@ -310,7 +386,9 @@ class RedpandaClient:
     def _producer_send(
         self, topic: str, value: JSONObject | Envelope, key: str | None, partition: int | None = None
     ) -> "FutureRecordMetadata":
-        return self._get_producer().send(topic, value=value, key=key, partition=partition)
+        schema_id = self._schema_ids.get(topic)
+        headers = None if schema_id is None else [(SCHEMA_ID_HEADER, str(schema_id).encode())]
+        return self._get_producer().send(topic, value=value, key=key, partition=partition, headers=headers)
 
     async def send_messages_batch(self, topic: str, messages: list[JSONObject], key_field: str | None = None) -> bool:
         """
@@ -368,18 +446,29 @@ class RedpandaClient:
         batch: dict[TopicPartition, list[ConsumerRecord]] = await self._run(
             "Polling messages", RedpandaClientError, {}, self._consumer.poll, timeout_ms=timeout_ms
         )
-        messages = [
-            Message(
-                topic=record.topic,
-                partition=record.partition,
-                offset=record.offset,
-                key=record.key,
-                value=record.value,
-                timestamp=record.timestamp,
-            )
-            for records in batch.values()
-            for record in records
-        ]
+        messages: list[Message] = []
+        for records in batch.values():
+            for record in records:
+                if (problem := self._check_payload(record.topic, message_content(record.value))) is not None:
+                    logger.warning(
+                        "Dropped a record at %s[%s]@%s: invalid for its schema: %s",
+                        record.topic,
+                        record.partition,
+                        record.offset,
+                        problem,
+                    )
+                    continue
+                messages.append(
+                    Message(
+                        topic=record.topic,
+                        partition=record.partition,
+                        offset=record.offset,
+                        key=record.key,
+                        value=record.value,
+                        timestamp=record.timestamp,
+                        schema_id=_schema_id_of(record.headers),
+                    )
+                )
         logger.debug("Polled %s messages", len(messages))
         return messages
 
