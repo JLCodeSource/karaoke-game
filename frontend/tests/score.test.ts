@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createScorer, pitchError, gradeFor, noteAt, hzToMidi, midiName } from "../js/score.js";
+import { createScorer, pitchError, gradeFor, noteAt, hzToMidi, midiName, type Scorer } from "../js/score.js";
+import { must } from "./helpers.ts";
 
 const melody = [
   { pitch: 60, start: 1, duration: 1 },
@@ -8,13 +9,13 @@ const melody = [
   { pitch: 67, start: 3, duration: 1 },
 ];
 /** Sing `fn(t)` (a pitch or null) every 20 ms between t0 and t1. */
-function sing(scorer, t0, t1, fn) {
+function sing(scorer: Scorer, t0: number, t1: number, fn: (t: number) => number | null): void {
   for (let t = t0; t < t1 - 1e-9; t += 0.02) scorer.addSample(Number(t.toFixed(3)), fn(t));
 }
 
 test("hzToMidi and midiName", () => {
   assert.equal(hzToMidi(440), 69);
-  assert.ok(Math.abs(hzToMidi(261.6256) - 60) < 1e-3);
+  assert.ok(Math.abs(must(hzToMidi(261.6256)) - 60) < 1e-3);
   assert.equal(hzToMidi(0), null);
   assert.equal(midiName(60), "C4");
   assert.equal(midiName(61.4), "C#4");
@@ -40,7 +41,7 @@ test("noteAt finds the sounding note, none in gaps", () => {
 
 test("singing every note in tune scores 100 and every note is perfect", () => {
   const s = createScorer(melody);
-  sing(s, 0.5, 4.5, (t) => (noteAt(melody, t) >= 0 ? melody[noteAt(melody, t)].pitch : null));
+  sing(s, 0.5, 4.5, (t) => melody[noteAt(melody, t)]?.pitch ?? null);
   const r = s.summary();
   assert.equal(r.score, 100);
   assert.deepEqual(r.counts, { perfect: 3, good: 0, ok: 0, miss: 0 });
@@ -63,7 +64,7 @@ test("a constant wrong pitch scores nothing; within tolerance scores", () => {
   const near = createScorer(melody);
   sing(near, 1, 2, () => 60.8);
   assert.equal(near.noteResult(0).grade, "perfect");
-  assert.ok(Math.abs(near.noteResult(0).meanError - 0.8) < 1e-6);
+  assert.ok(Math.abs(must(near.noteResult(0).meanError) - 0.8) < 1e-6);
 });
 
 test("octave forgiveness: singing an octave low still hits, unless switched off", () => {
@@ -126,7 +127,7 @@ test("grades(t) marks notes pending until they have been sung through", () => {
 
 test("reset clears everything", () => {
   const s = createScorer(melody);
-  sing(s, 1, 4, (t) => melody[noteAt(melody, t)].pitch);
+  sing(s, 1, 4, (t) => must(melody[noteAt(melody, t)]).pitch);
   s.reset();
   assert.equal(s.summary().score, 0);
   assert.equal(s.noteResult(0).coverage, 0);
@@ -142,8 +143,8 @@ test("streak resets on a miss", () => {
 
 test("addSample reports the note's pitch as the target, sung or not", () => {
   const s = createScorer([{ pitch: 64, start: 0, duration: 1 }]);
-  assert.equal(s.addSample(0.5, 52).target, 64);
-  assert.equal(s.addSample(0.6, null).target, 64);
+  assert.equal(s.addSample(0.5, 52)?.target, 64);
+  assert.equal(s.addSample(0.6, null)?.target, 64);
   assert.equal(s.addSample(5, 64), null);
 });
 

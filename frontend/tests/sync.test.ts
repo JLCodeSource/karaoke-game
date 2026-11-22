@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { normalizeLyrics, groupWordsIntoLines, activeLineIndex, activeWordIndex } from "../js/sync.js";
+import { must } from "./helpers.ts";
 
 const words = [
   { text: "a", start: 1, duration: 0.5 }, { text: "b", start: 1.5, duration: 0.5 },
@@ -61,9 +62,10 @@ test("lyrics given as whole timed lines stay one sung line each, with their word
   ];
   const lines = groupWordsIntoLines(items);
   assert.deepEqual(lines.map((l) => l.text), ["paper lanterns drifting", "over quiet water", "home"]);
-  assert.deepEqual(lines[0].words.map((w) => w.text), ["paper", "lanterns", "drifting"]);
-  assert.deepEqual(lines[0].words.map((w) => w.start), [2, 3, 4]);
-  assert.deepEqual([lines[0].start, lines[0].end], [2, 5]);
+  const first = must(lines[0]);
+  assert.deepEqual(first.words.map((w) => w.text), ["paper", "lanterns", "drifting"]);
+  assert.deepEqual(first.words.map((w) => w.start), [2, 3, 4]);
+  assert.deepEqual([first.start, first.end], [2, 5]);
   assert.equal(activeWordIndex(lines[0], 3.5), 1, "the second word is being sung");
 });
 
