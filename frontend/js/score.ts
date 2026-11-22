@@ -6,7 +6,65 @@
 // number of octaves away (people sing a melody in the octave that suits their voice). A note's coverage is the
 // fraction of its duration that was hit; the score is the hit time over the time that has elapsed so far, 0-100.
 
-export const DEFAULTS = {
+import type { Note } from "./types.js";
+
+export type Grade = "perfect" | "good" | "ok" | "miss";
+/** Minimum coverage for each grade. */
+export interface Grades {
+  perfect: number;
+  good: number;
+  ok: number;
+}
+
+export interface ScoreOptions {
+  tolerance: number;
+  octaveForgiving: boolean;
+  maxStep: number;
+  latency: number;
+  grades: Grades;
+}
+
+/** What createScorer accepts: any option may be left out (and so may any grade threshold). */
+export type ScoreOptionsInput = Partial<Omit<ScoreOptions, "grades">> & { grades?: Partial<Grades> };
+
+/** What addSample reports for the sample it was given; null when no note is sounding. */
+export interface SampleResult {
+  note: number;
+  hit: boolean;
+  target: number;
+  error?: number;
+}
+
+export interface NoteResult {
+  coverage: number;
+  grade: Grade;
+  meanError: number | null;
+}
+
+export interface Summary {
+  score: number;
+  notesDone: number;
+  counts: Record<Grade, number>;
+  bestStreak: number;
+}
+
+export interface Scorer {
+  options: ScoreOptions;
+  addSample(t: number, midi: number | null | undefined): SampleResult | null;
+  reset(): void;
+  forget(indices: Iterable<number>): void;
+  noteResult(i: number): NoteResult;
+  grades(t: number): (Grade | "pending")[];
+  summary(t?: number): Summary;
+}
+
+interface Stat {
+  hit: number;
+  voiced: number;
+  errSum: number;
+}
+
+export const DEFAULTS: ScoreOptions = {
   tolerance: 1.0, // semitones either side of the note counted as a hit
   octaveForgiving: true,
   maxStep: 0.1, // seconds one sample may represent
@@ -16,17 +74,17 @@ export const DEFAULTS = {
 
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
-export const hzToMidi = (hz) => (hz > 0 ? 69 + 12 * Math.log2(hz / 440) : null);
-export const midiName = (m) => `${NAMES[((Math.round(m) % 12) + 12) % 12]}${Math.floor(Math.round(m) / 12) - 1}`;
+export const hzToMidi = (hz: number): number | null => (hz > 0 ? 69 + 12 * Math.log2(hz / 440) : null);
+export const midiName = (m: number): string => `${NAMES[((Math.round(m) % 12) + 12) % 12] ?? "?"}${Math.floor(Math.round(m) / 12) - 1}`;
 
 /** Signed distance in semitones from `note` to `midi`; folded into [-6, 6) when octaves are forgiven. */
-export function pitchError(midi, note, octaveForgiving = true) {
+export function pitchError(midi: number, note: number, octaveForgiving = true): number {
   const d = midi - note;
   return octaveForgiving ? d - 12 * Math.round(d / 12) : d;
 }
 
 /** Grade for a coverage between 0 and 1. */
-export function gradeFor(coverage, grades = DEFAULTS.grades) {
+export function gradeFor(coverage: number, grades: Grades = DEFAULTS.grades): Grade {
   if (coverage >= grades.perfect) return "perfect";
   if (coverage >= grades.good) return "good";
   if (coverage >= grades.ok) return "ok";
@@ -34,33 +92,46 @@ export function gradeFor(coverage, grades = DEFAULTS.grades) {
 }
 
 /** Index of the last note starting at or before t whose window contains t; -1 if none. Notes sorted by start. */
-export function noteAt(notes, t) {
+export function noteAt(notes: readonly Note[], t: number): number {
   let lo = 0;
   let hi = notes.length - 1;
   let found = -1;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
-    if (notes[mid].start <= t) {
+    if ((notes[mid]?.start ?? Infinity) <= t) {
       found = mid;
       lo = mid + 1;
     } else hi = mid - 1;
   }
   // overlapping notes: walk back a little to find one that still covers t
-  for (let i = found; i >= 0 && i > found - 4; i--) if (t < notes[i].start + notes[i].duration) return i;
+  for (let i = found; i >= 0 && i > found - 4; i--) {
+    const n = notes[i];
+    if (n && t < n.start + n.duration) return i;
+  }
   return -1;
 }
 
-export function createScorer(notes, options = {}) {
-  const opt = { ...DEFAULTS, ...options, grades: { ...DEFAULTS.grades, ...options.grades } };
-  const stats = notes.map(() => ({ hit: 0, voiced: 0, errSum: 0 }));
-  let lastT = null;
+export function createScorer(notes: readonly Note[], options: ScoreOptionsInput = {}): Scorer {
+  const opt: ScoreOptions = { ...DEFAULTS, ...options, grades: { ...DEFAULTS.grades, ...options.grades } };
+  const stats: Stat[] = notes.map(() => ({ hit: 0, voiced: 0, errSum: 0 }));
+  const statOf = (i: number): Stat => {
+    const s = stats[i];
+    if (!s) throw new RangeError(`no note ${i}`);
+    return s;
+  };
+  const noteOf = (i: number): Note => {
+    const n = notes[i];
+    if (!n) throw new RangeError(`no note ${i}`);
+    return n;
+  };
+  let lastT: number | null = null;
   let streak = 0;
   let bestStreak = 0;
   let scored = -1; // highest note index whose streak contribution has been counted
 
-  const coverage = (i) => (notes[i].duration > 0 ? Math.min(1, stats[i].hit / notes[i].duration) : 0);
+  const coverage = (i: number): number => (noteOf(i).duration > 0 ? Math.min(1, statOf(i).hit / noteOf(i).duration) : 0);
 
-  function settle(upTo) {
+  function settle(upTo: number): void {
     for (let i = scored + 1; i < upTo; i++) {
       const g = gradeFor(coverage(i), opt.grades);
       streak = g === "miss" ? 0 : streak + 1;
@@ -72,20 +143,21 @@ export function createScorer(notes, options = {}) {
   return {
     options: opt,
     /** Feed one pitch sample. Samples must come in time order; going back in time (a seek) restarts the step. */
-    addSample(t, midi) {
+    addSample(t: number, midi: number | null | undefined) {
       const time = t - opt.latency;
       const step = lastT === null || time <= lastT ? 0 : Math.min(time - lastT, opt.maxStep);
       lastT = time;
       const i = noteAt(notes, time);
       if (i < 0) return null;
       settle(i);
-      const target = notes[i].pitch;
+      const target = noteOf(i).pitch;
       if (midi === null || midi === undefined || Number.isNaN(midi)) return { note: i, hit: false, target };
-      const err = pitchError(midi, notes[i].pitch, opt.octaveForgiving);
+      const err = pitchError(midi, target, opt.octaveForgiving);
       const hit = Math.abs(err) <= opt.tolerance;
-      stats[i].voiced += step;
-      stats[i].errSum += Math.abs(err) * step;
-      if (hit) stats[i].hit += step;
+      const s = statOf(i);
+      s.voiced += step;
+      s.errSum += Math.abs(err) * step;
+      if (hit) s.hit += step;
       return { note: i, hit, error: err, target };
     },
     reset() {
@@ -96,18 +168,21 @@ export function createScorer(notes, options = {}) {
       scored = -1;
     },
     /** Clear what was sung on some notes (a practice loop going round again); the streak is left alone. */
-    forget(indices) {
-      for (const i of indices) if (stats[i]) Object.assign(stats[i], { hit: 0, voiced: 0, errSum: 0 });
+    forget(indices: Iterable<number>) {
+      for (const i of indices) {
+        const s = stats[i];
+        if (s) Object.assign(s, { hit: 0, voiced: 0, errSum: 0 });
+      }
     },
-    noteResult(i) {
+    noteResult(i: number) {
       const c = coverage(i);
-      const s = stats[i];
+      const s = statOf(i);
       return { coverage: c, grade: gradeFor(c, opt.grades), meanError: s.voiced > 0 ? s.errSum / s.voiced : null };
     },
     /** Grade of every note (for colouring the roll). Notes not reached yet are "pending". */
-    grades(t) {
+    grades(t: number) {
       const time = t - opt.latency;
-      return notes.map((n, i) => (time < n.start + n.duration && !stats[i].hit ? "pending" : gradeFor(coverage(i), opt.grades)));
+      return notes.map((n, i): Grade | "pending" => (time < n.start + n.duration && !statOf(i).hit ? "pending" : gradeFor(coverage(i), opt.grades)));
     },
     /** Score 0-100 over the part of the melody that has played up to time t (the whole melody if t is omitted). */
     summary(t = Infinity) {
@@ -115,12 +190,12 @@ export function createScorer(notes, options = {}) {
       let hit = 0;
       let elapsed = 0;
       let notesDone = 0;
-      const counts = { perfect: 0, good: 0, ok: 0, miss: 0 };
+      const counts: Record<Grade, number> = { perfect: 0, good: 0, ok: 0, miss: 0 };
       notes.forEach((n, i) => {
         const e = Math.max(0, Math.min(time - n.start, n.duration));
         if (e <= 0) return;
         elapsed += e;
-        hit += Math.min(stats[i].hit, e);
+        hit += Math.min(statOf(i).hit, e);
         if (time >= n.start + n.duration) {
           notesDone += 1;
           counts[gradeFor(coverage(i), opt.grades)] += 1;
@@ -128,7 +203,7 @@ export function createScorer(notes, options = {}) {
       });
       // only notes that have finished: settling later ones early would count them as misses and break the streak
       let finished = 0;
-      while (finished < notes.length && time >= notes[finished].start + notes[finished].duration) finished += 1;
+      while (finished < notes.length && time >= noteOf(finished).start + noteOf(finished).duration) finished += 1;
       settle(finished);
       return {
         score: elapsed > 0 ? Math.round((100 * hit) / elapsed) : 0,
