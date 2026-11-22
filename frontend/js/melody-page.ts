@@ -1,24 +1,43 @@
 // The "Check the notes" page: the melody notes over the vocal track's own pitch, with editing and saving.
-import { analysePitch, createEditor, suspectNotes } from "./melody-edit.js";
+import { byId as $ } from "./dom.js";
+import { analysePitch, createEditor, suspectNotes, type Editor, type PitchPoint } from "./melody-edit.js";
 import { pitchName } from "./roll.js";
-
-const $ = (id) => document.getElementById(id);
+import type { Note } from "./types.js";
 const params = new URLSearchParams(location.search);
 const songId = params.get("id");
+/** What the server keeps of a song's melody: the extracted notes and the saved corrections (or null). */
+interface Versions {
+  original: Note[];
+  edited: Note[] | null;
+}
+
+interface SongInfo {
+  title: string;
+  artist?: string | null;
+  vocal_audio_url?: string | null;
+}
+
 const SPAN = 12; // seconds shown at once
 const KEY_STORE = "apiKey";
 
-const canvas = $("roll");
-const ctx = canvas.getContext("2d");
-let editor = null;
-let curve = [];
-let suspects = [];
+const canvas = $<HTMLCanvasElement>("roll");
+const context2d = canvas.getContext("2d");
+if (!context2d) throw new Error("This browser cannot draw the notes (no 2D canvas).");
+const ctx: CanvasRenderingContext2D = context2d;
+let editor: Editor | null = null;
+/** The editor, once the song has loaded (the handlers only run after that). */
+const current = (): Editor => {
+  if (!editor) throw new Error("The notes have not loaded yet");
+  return editor;
+};
+let curve: PitchPoint[] = [];
+let suspects: number[] = [];
 let view = 0; // left edge, seconds
 let range = { lo: 48, hi: 72 };
 let songLength = 0;
 let edited = false; // the server already has corrections
 
-function size() {
+function size(): void {
   const dpr = window.devicePixelRatio || 1;
   canvas.width = canvas.clientWidth * dpr;
   canvas.height = canvas.clientHeight * dpr;
@@ -33,16 +52,16 @@ const geometry = () => {
     width,
     height,
     rowH,
-    x: (t) => ((t - view) / SPAN) * width,
-    y: (midi) => height - (midi - range.lo + 1) * rowH,
-    time: (x) => view + (x / width) * SPAN,
-    midi: (y) => range.lo - 1 + (height - y) / rowH + 0.5,
+    x: (t: number) => ((t - view) / SPAN) * width,
+    y: (midi: number) => height - (midi - range.lo + 1) * rowH,
+    time: (x: number) => view + (x / width) * SPAN,
+    midi: (y: number) => range.lo - 1 + (height - y) / rowH + 0.5,
   };
 };
 
-const fold = (midi, target) => target + (midi - target) - 12 * Math.round((midi - target) / 12);
+const fold = (midi: number, target: number): number => target + (midi - target) - 12 * Math.round((midi - target) / 12);
 
-function draw() {
+function draw(): void {
   const g = geometry();
   ctx.fillStyle = "#111827";
   ctx.fillRect(0, 0, g.width, g.height);
@@ -54,8 +73,8 @@ function draw() {
     ctx.fillStyle = "#6b7280";
     ctx.fillText(pitchName(p), 4, g.y(p) + g.rowH - 2);
   }
-  const notes = editor.notes();
-  const selected = editor.selected();
+  const notes = current().notes();
+  const selected = current().selected();
   notes.forEach((n, i) => {
     if (n.start + n.duration < view || n.start > view + SPAN) return;
     const x = g.x(n.start);
@@ -76,46 +95,47 @@ function draw() {
     const midi = note ? fold(p.midi, note.pitch) : p.midi;
     ctx.fillRect(g.x(p.t) - 1, g.y(midi) + g.rowH / 2 - 1, 2, 2);
   }
-  const playing = !$("vocal").paused;
+  const vocal = $<HTMLMediaElement>("vocal");
+  const playing = !vocal.paused;
   if (playing) {
     ctx.fillStyle = "#fbbf24";
-    ctx.fillRect(g.x($("vocal").currentTime) - 1, 0, 2, g.height);
+    ctx.fillRect(g.x(vocal.currentTime) - 1, 0, 2, g.height);
   }
   $("where").textContent = `${view.toFixed(1)}-${(view + SPAN).toFixed(1)} s of ${songLength.toFixed(0)} s`;
   refreshButtons();
 }
 
-function refreshButtons() {
-  const has = editor && editor.selected() >= 0;
-  for (const id of ["listen", "down", "up", "delete"]) $(id).disabled = !has;
-  $("undo").disabled = !editor || editor.changes() === 0;
-  $("save").disabled = !editor || !editor.edited();
-  $("next-suspect").disabled = !suspects.length;
+function refreshButtons(): void {
+  const has = editor && current().selected() >= 0;
+  for (const id of ["listen", "down", "up", "delete"]) $<HTMLButtonElement>(id).disabled = !has;
+  $<HTMLButtonElement>("undo").disabled = !editor || current().changes() === 0;
+  $<HTMLButtonElement>("save").disabled = !editor || !current().edited();
+  $<HTMLButtonElement>("next-suspect").disabled = !suspects.length;
   $("next-suspect").textContent = suspects.length ? `Next suspect (${suspects.length})` : "No suspects";
 }
 
-function scrollTo(t) {
+function scrollTo(t: number): void {
   view = Math.max(0, Math.min(Math.max(0, songLength - SPAN), t));
-  $("position").value = String(view);
+  $<HTMLInputElement>("position").value = String(view);
   draw();
 }
 
-function recheck() {
-  suspects = suspectNotes(editor.notes(), curve);
+function recheck(): void {
+  suspects = suspectNotes(current().notes(), curve);
   draw();
 }
 
-function act(fn) {
+function act(fn: () => void): void {
   fn();
   recheck();
 }
 
-function listen() {
-  const n = editor.notes()[editor.selected()];
+function listen(): void {
+  const n = current().notes()[current().selected()];
   if (!n) return;
-  const vocal = $("vocal");
+  const vocal = $<HTMLMediaElement>("vocal");
   vocal.currentTime = Math.max(0, n.start - 0.5);
-  vocal.play();
+  void vocal.play();
   const stopAt = n.start + n.duration + 0.5;
   const tick = () => {
     draw();
@@ -125,20 +145,20 @@ function listen() {
   requestAnimationFrame(tick);
 }
 
-async function analyse(url) {
+async function analyse(url: string): Promise<PitchPoint[]> {
   $("status").textContent = "Listening to the vocal track…";
   const data = await (await fetch(url)).arrayBuffer();
   const context = new AudioContext();
   const audio = await context.decodeAudioData(data);
-  context.close();
+  void context.close();
   const mono = new Float32Array(audio.length);
   for (let c = 0; c < audio.numberOfChannels; c++) {
     const channel = audio.getChannelData(c);
-    for (let i = 0; i < mono.length; i++) mono[i] += channel[i] / audio.numberOfChannels;
+    for (let i = 0; i < mono.length; i++) mono[i] = (mono[i] ?? 0) + (channel[i] ?? 0) / audio.numberOfChannels;
   }
   // a chunk at a time, so the page stays responsive
   const chunk = audio.sampleRate * 10;
-  const out = [];
+  const out: PitchPoint[] = [];
   for (let start = 0; start < mono.length; start += chunk) {
     const part = analysePitch(mono.subarray(start, Math.min(mono.length, start + chunk + 2048)), audio.sampleRate);
     for (const p of part) if (p.t * audio.sampleRate < chunk || start + chunk >= mono.length) out.push({ t: p.t + start / audio.sampleRate, midi: p.midi });
@@ -148,37 +168,37 @@ async function analyse(url) {
   return out;
 }
 
-async function save() {
-  const key = $("api-key").value.trim();
+async function save(): Promise<void> {
+  const key = $<HTMLInputElement>("api-key").value.trim();
   if (!key) {
     $("status").textContent = "Enter the game's API key to save.";
     return;
   }
   sessionStorage.setItem(KEY_STORE, key);
-  const res = await fetch(`/api/v1/songs/${encodeURIComponent(songId)}/melody`, {
+  const res = await fetch(`/api/v1/songs/${encodeURIComponent(songId ?? "")}/melody`, {
     method: "PUT",
     headers: { "Content-Type": "application/json", "X-API-Key": key },
-    body: JSON.stringify({ notes: editor.notes() }),
+    body: JSON.stringify({ notes: current().notes() }),
   });
   if (!res.ok) {
     $("status").textContent = res.status === 401 ? "That API key was not accepted." : `Could not save (${res.status}).`;
     return;
   }
   edited = true;
-  editor = createEditor(editor.notes()); // saved: this is the new starting point
+  editor = createEditor(current().notes()); // saved: this is the new starting point
   $("revert").hidden = false;
   $("status").textContent = "Saved: the player now scores against these notes.";
   recheck();
 }
 
-async function revert() {
-  const key = $("api-key").value.trim();
-  const res = await fetch(`/api/v1/songs/${encodeURIComponent(songId)}/melody`, { method: "DELETE", headers: { "X-API-Key": key } });
+async function revert(): Promise<void> {
+  const key = $<HTMLInputElement>("api-key").value.trim();
+  const res = await fetch(`/api/v1/songs/${encodeURIComponent(songId ?? "")}/melody`, { method: "DELETE", headers: { "X-API-Key": key } });
   if (!res.ok) {
     $("status").textContent = res.status === 401 ? "Enter the game's API key to revert." : `Could not revert (${res.status}).`;
     return;
   }
-  const versions = await (await fetch(`/api/v1/songs/${encodeURIComponent(songId)}/melody`)).json();
+  const versions = (await (await fetch(`/api/v1/songs/${encodeURIComponent(songId ?? "")}/melody`)).json()) as Versions;
   editor = createEditor(versions.original);
   edited = false;
   $("revert").hidden = true;
@@ -186,30 +206,30 @@ async function revert() {
   recheck();
 }
 
-async function init() {
+async function init(): Promise<void> {
   if (!songId) {
     $("status").textContent = "Open this page from a song (melody.html?id=...).";
     return;
   }
-  $("back").href = `player.html?id=${encodeURIComponent(songId)}`;
-  $("api-key").value = sessionStorage.getItem(KEY_STORE) ?? "";
+  $<HTMLAnchorElement>("back").href = `player.html?id=${encodeURIComponent(songId ?? "")}`;
+  $<HTMLInputElement>("api-key").value = sessionStorage.getItem(KEY_STORE) ?? "";
   const [song, versions] = await Promise.all([
-    fetch(`/songs/${encodeURIComponent(songId)}`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`song: ${r.status}`)))),
-    fetch(`/api/v1/songs/${encodeURIComponent(songId)}/melody`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`notes: ${r.status}`)))),
+    fetch(`/songs/${encodeURIComponent(songId)}`).then((r) => (r.ok ? (r.json() as Promise<SongInfo>) : Promise.reject(new Error(`song: ${r.status}`)))),
+    fetch(`/api/v1/songs/${encodeURIComponent(songId)}/melody`).then((r) => (r.ok ? (r.json() as Promise<Versions>) : Promise.reject(new Error(`notes: ${r.status}`)))),
   ]);
   $("title").textContent = song.artist ? `${song.title} - ${song.artist}` : song.title;
   edited = versions.edited !== null;
   $("revert").hidden = !edited;
   editor = createEditor(versions.edited ?? versions.original);
-  const all = editor.notes();
+  const all = current().notes();
   const pitches = all.map((n) => n.pitch).sort((a, b) => a - b);
   range = { lo: (pitches[0] ?? 48) - 3, hi: (pitches.at(-1) ?? 72) + 3 };
   songLength = Math.max(0, ...all.map((n) => n.start + n.duration));
-  $("position").max = String(Math.max(0, songLength - SPAN));
+  $<HTMLInputElement>("position").max = String(Math.max(0, songLength - SPAN));
   size();
   draw();
   if (song.vocal_audio_url) {
-    $("vocal").src = song.vocal_audio_url;
+    $<HTMLMediaElement>("vocal").src = song.vocal_audio_url;
     curve = await analyse(song.vocal_audio_url);
     recheck();
     $("status").textContent = `${suspects.length} of ${all.length} notes look doubtful. Click one to check it.`;
@@ -221,34 +241,35 @@ async function init() {
 canvas.addEventListener("click", (event) => {
   const g = geometry();
   const rect = canvas.getBoundingClientRect();
-  editor.select(editor.noteAt(g.time(event.clientX - rect.left), g.midi(event.clientY - rect.top)));
+  current().select(current().noteAt(g.time(event.clientX - rect.left), g.midi(event.clientY - rect.top)));
   canvas.focus();
   draw();
 });
 canvas.addEventListener("keydown", (event) => {
   if (!editor) return;
   const big = event.shiftKey ? 12 : 1;
-  if (event.key === "ArrowUp") act(() => editor.move(big));
-  else if (event.key === "ArrowDown") act(() => editor.move(-big));
-  else if (event.key === "Delete" || event.key === "Backspace") act(() => editor.remove());
-  else if (event.key === "z" && (event.ctrlKey || event.metaKey)) act(() => editor.undo());
+  if (event.key === "ArrowUp") act(() => current().move(big));
+  else if (event.key === "ArrowDown") act(() => current().move(-big));
+  else if (event.key === "Delete" || event.key === "Backspace") act(() => current().remove());
+  else if (event.key === "z" && (event.ctrlKey || event.metaKey)) act(() => current().undo());
   else if (event.key === " ") listen();
   else return;
   event.preventDefault();
 });
-$("position").oninput = () => scrollTo(Number($("position").value));
-$("up").onclick = () => act(() => editor.move(1));
-$("down").onclick = () => act(() => editor.move(-1));
-$("delete").onclick = () => act(() => editor.remove());
-$("undo").onclick = () => act(() => editor.undo());
+const position = $<HTMLInputElement>("position");
+position.oninput = () => scrollTo(Number(position.value));
+$("up").onclick = () => act(() => current().move(1));
+$("down").onclick = () => act(() => current().move(-1));
+$("delete").onclick = () => act(() => current().remove());
+$("undo").onclick = () => act(() => current().undo());
 $("listen").onclick = listen;
 $("save").onclick = save;
 $("revert").onclick = revert;
 $("next-suspect").onclick = () => {
-  const after = suspects.find((i) => i > editor.selected()) ?? suspects[0];
+  const after = suspects.find((i) => i > current().selected()) ?? suspects[0];
   if (after === undefined) return;
-  editor.select(after);
-  scrollTo(editor.notes()[after].start - SPAN / 3);
+  current().select(after);
+  scrollTo((current().notes()[after]?.start ?? 0) - SPAN / 3);
 };
 window.addEventListener("resize", () => { size(); draw(); });
-init().catch((err) => ($("status").textContent = `Could not load the song: ${err.message}`));
+init().catch((err: unknown) => ($("status").textContent = `Could not load the song: ${err instanceof Error ? err.message : String(err)}`));

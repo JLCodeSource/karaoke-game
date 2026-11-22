@@ -1,11 +1,12 @@
 // The "Your music" page: what is in the music folder and what each file already has.
-import { artUrl, describeFile, enrichFile, formatDuration, foundLyricsLabel, listMusic, lyricsLabel, needsLookup } from "./music.js";
+import { byId as $ } from "./dom.js";
+import { artUrl, describeFile, enrichFile, formatDuration, foundLyricsLabel, listMusic, lyricsLabel, needsLookup, type MusicFile } from "./music.js";
 
-const $ = (id) => document.getElementById(id);
+/** A table row that remembers the file it shows. */
+type FileRow = HTMLTableRowElement & { file: MusicFile };
 
-function row(file) {
-  const tr = document.createElement("tr");
-  tr.file = file;
+function row(file: MusicFile): HTMLTableRowElement {
+  const tr = Object.assign(document.createElement("tr"), { file });
   const cover = document.createElement("td");
   cover.className = "cover";
   const url = artUrl(file);
@@ -42,20 +43,20 @@ function row(file) {
 }
 
 /** Ask the server to fill this file's gaps and show what came back in its row. */
-async function lookUp(tr, file) {
+async function lookUp(tr: HTMLTableRowElement, file: MusicFile): Promise<void> {
   const button = tr.querySelector("button");
   if (button) {
     button.disabled = true;
     button.textContent = "Looking…";
   }
-  const [cover, , , lyrics, action] = tr.children;
+  const [cover, , , lyrics, action] = tr.children as unknown as [HTMLElement, HTMLElement, HTMLElement, HTMLElement, HTMLElement];
   try {
     const result = await enrichFile(file.path);
     const words = foundLyricsLabel(result);
     if (words) {
       lyrics.textContent = words;
-      lyrics.className = result.lyrics.fit === "synced" ? "found" : "some";
-      if (result.lyrics.preview.length) lyrics.title = result.lyrics.preview.join(" / ");
+      lyrics.className = result.lyrics?.fit === "synced" ? "found" : "some";
+      if (result.lyrics?.preview.length) lyrics.title = result.lyrics.preview.join(" / ");
     }
     if (result.art) {
       const img = document.createElement("img");
@@ -69,30 +70,31 @@ async function lookUp(tr, file) {
     action.textContent = missed.length ? `No ${missed.join(" or ")} found` : "Found";
     action.className = missed.length ? "none" : "found";
   } catch (err) {
-    action.textContent = err.message;
+    action.textContent = err instanceof Error ? err.message : String(err);
     action.className = "none";
   }
   delete tr.dataset.lookup;
 }
 
 /** Look up every listed file that is missing something, one at a time (MusicBrainz allows one request a second). */
-async function lookUpAll() {
-  const rows = [...document.querySelectorAll("#music-rows tr[data-lookup]")];
-  $("find-all").disabled = true;
+async function lookUpAll(): Promise<void> {
+  const rows = [...document.querySelectorAll<FileRow>("#music-rows tr[data-lookup]")];
+  const findAll = $<HTMLButtonElement>("find-all");
+  findAll.disabled = true;
   for (const [i, tr] of rows.entries()) {
     $("status").textContent = `Looking up ${i + 1} of ${rows.length}…`;
     await lookUp(tr, tr.file);
   }
   $("status").textContent = `Looked up ${rows.length} file${rows.length === 1 ? "" : "s"}.`;
-  $("find-all").disabled = false;
+  findAll.disabled = false;
 }
 
 let latest = 0;
-async function refresh() {
+async function refresh(): Promise<void> {
   const ask = ++latest;
   $("status").textContent = "Reading the folder…";
   try {
-    const listing = await listMusic($("filter").value);
+    const listing = await listMusic($<HTMLInputElement>("filter").value);
     if (ask !== latest) return; // a newer search has started
     $("not-set").hidden = listing.configured;
     $("music-table").hidden = !listing.configured;
@@ -104,14 +106,14 @@ async function refresh() {
         ? `Showing ${listing.files.length} of ${listing.total} files - narrow it down with the search.`
         : `${listing.total} file${listing.total === 1 ? "" : "s"}`;
   } catch (err) {
-    if (ask === latest) $("status").textContent = err.message;
+    if (ask === latest) $("status").textContent = err instanceof Error ? err.message : String(err);
   }
 }
 
-let timer = null;
+let timer: ReturnType<typeof setTimeout> | undefined;
 $("filter").addEventListener("input", () => {
   clearTimeout(timer);
-  timer = setTimeout(refresh, 250);
+  timer = setTimeout(() => void refresh(), 250);
 });
-$("find-all").onclick = lookUpAll;
-refresh();
+$("find-all").onclick = () => void lookUpAll();
+void refresh();
