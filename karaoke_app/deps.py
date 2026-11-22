@@ -4,6 +4,7 @@ import contextlib
 from functools import lru_cache
 from typing import Annotated
 
+import httpx
 from fastapi import Depends, Request
 
 from catalog import Catalog
@@ -27,6 +28,16 @@ async def shutdown_publisher() -> None:
 
 def get_publisher() -> Publisher:
     return _publisher()
+
+
+@lru_cache(maxsize=1)
+def _lookup_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(follow_redirects=True)
+
+
+def get_lookup_client() -> httpx.AsyncClient:
+    """The HTTP client for online lookups (LRCLIB). Tests override it with a mock transport."""
+    return _lookup_client()
 
 
 def get_store(settings: Annotated[Settings, Depends(get_settings)]) -> SongStore:

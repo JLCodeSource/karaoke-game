@@ -68,6 +68,24 @@ export function groupWordsIntoLines(words: readonly Word[], { maxGap = 1.2, maxW
   return lines;
 }
 
+/**
+ * Give each line the word times the API sent (`lyric_words`: from the alignment or from LRCLIB) in place of the even
+ * spread: a word belongs to the last line that starts at or before it. A line that gets no words keeps its own.
+ */
+export function withWordTimes(lines: readonly LyricLine[], raw: unknown): LyricLine[] {
+  const { words, timed } = normalizeLyrics(raw);
+  if (!timed || lines.length === 0) return [...lines];
+  const given: Word[][] = lines.map(() => []);
+  for (const w of words) {
+    const i = activeLineIndex(lines, w.start + 1e-6);
+    (given[Math.max(0, i)] ?? []).push(w);
+  }
+  return lines.map((line, i) => {
+    const own = given[i] ?? [];
+    return own.length === 0 ? line : { ...line, words: own };
+  });
+}
+
 /** Index of the line active at time t: the last line that has started; -1 before the first. */
 export function activeLineIndex(lines: readonly { start: number }[], t: number): number {
   let lo = 0;

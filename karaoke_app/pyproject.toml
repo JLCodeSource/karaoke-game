@@ -15,6 +15,7 @@ dependencies = [
     "mutagen>=1.48.1",
     "numpy>=1.26",  # lyric alignment (shared/utils/lyric_align.py)
     "pydantic>=2.11",
+    "pyyaml>=6",  # LRCLIB's word-timed lyricsfile
     "pyotp>=2.12.1",
     "python-dotenv>=1.1.1",
     "python-multipart>=0.0.20",
@@ -46,13 +47,13 @@ mypy_path = "$MYPY_CONFIG_FILE_DIR:$MYPY_CONFIG_FILE_DIR/tests"  # tests import 
 exclude = ["^\\.venv/"]
 
 [[tool.mypy.overrides]]
-module = ["asyncpg", "asyncpg.*", "kafka", "kafka.*", "mido"]  # no type stubs or py.typed published
+module = ["asyncpg", "asyncpg.*", "kafka", "kafka.*", "mido", "yaml"]  # no type stubs or py.typed published
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 # Tests say what they handle: no Any (use the real types, or object for data of unknown shape)
 module = [
     "tests.*",
-    "conftest", "fakes", "helpers", "music_files", "pg", "shared.test_audio_command", "shared.test_config", "shared.test_endpoints", "shared.test_lyrics_event", "shared.test_melody_event", "shared.test_minio", "shared.test_redpanda", "shared.test_separated_event", "shared.test_song_package", "shared.test_synth_clip", "soft_authenticator", "test_auth", "test_backfill", "test_catalog", "test_data_routes", "test_difficulty", "test_enrich", "test_ingest", "test_ingest_catalog", "test_karaoke_health", "test_lookups", "test_lyric_offset", "test_lyrics_shape", "test_melody_edits", "test_music_api", "test_music_scan", "test_passkeys", "test_performances", "test_players", "test_processing", "test_publisher", "test_queue_api", "test_queue_rules", "test_ranged", "test_real_services", "test_singing_queue", "test_songs_api", "test_songs_search", "test_status", "test_store", "test_totp", "test_tracker", "test_verify",
+    "conftest", "fakes", "helpers", "music_files", "pg", "shared.test_audio_command", "shared.test_config", "shared.test_endpoints", "shared.test_lyrics_event", "shared.test_melody_event", "shared.test_minio", "shared.test_redpanda", "shared.test_separated_event", "shared.test_song_package", "shared.test_synth_clip", "soft_authenticator", "test_auth", "test_backfill", "test_catalog", "test_data_routes", "test_difficulty", "test_enrich", "test_ingest", "test_ingest_catalog", "test_karaoke_health", "test_lookups", "test_lrclib_words", "test_lyric_offset", "test_lyrics_shape", "test_melody_edits", "test_music_api", "test_music_scan", "test_passkeys", "test_performances", "test_players", "test_processing", "test_publisher", "test_queue_api", "test_queue_rules", "test_ranged", "test_real_services", "test_singing_queue", "test_songs_api", "test_songs_search", "test_status", "test_store", "test_totp", "test_tracker", "test_verify",
 ]  # every test module (mypy matches only exact names or a trailing .*)
 disallow_any_explicit = true

@@ -97,6 +97,11 @@ Deletes the song: original, lyrics, stems, notes and catalog entry. `204`, or `4
 Aligns the lyrics to the vocal stem (`{offset, confidence, lines}`; 409 without lyrics or stem) or discards the
 alignment. See [lyric-alignment.md](lyric-alignment.md).
 
+## `POST|DELETE /api/v1/songs/{id}/lrclib-words` (API key)
+
+Looks the song up on LRCLIB and stores its word timing beside the lyrics (`{record_id, fit, lines, words}`; 404 when
+LRCLIB has none, 503 when online lookups are off) or discards it. See [lyric-alignment.md](lyric-alignment.md).
+
 ## `PUT /api/v1/songs/{id}/lyric-offset` (API key)
 
 `{"seconds": -1.5}` shifts the song's lyrics (positive: later), between -30 and 30. `GET /songs/{id}` returns it as
