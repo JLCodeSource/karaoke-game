@@ -43,11 +43,11 @@ $(addprefix test-,$(SERVICES)): test-%:  ## Run one service's tests, e.g. make t
 	cd $* && uv run pytest
 
 test-frontend:  ## Unit tests of the player (needs Node 22+; or use the container command in the README)
-	cd frontend && npm test
+	cd frontend && npm ci --silent && npm test
 
 smoke:  ## The player's browser smoke test, in the Playwright container
 	docker run --rm -v "$$PWD/frontend":/app -w /app mcr.microsoft.com/playwright:v1.49.1-jammy \
-	  bash -c "npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 && node e2e/smoke.mjs"
+	  bash -c "npm ci --silent && npm run build && npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 && node e2e/smoke.mjs"
 
 e2e:  ## Whole pipeline on the compose stack, CPU only (see tests/e2e/README.md)
 	$(COMPOSE_E2E) up -d --build redpanda minio separation-service notes-service karaoke-app
