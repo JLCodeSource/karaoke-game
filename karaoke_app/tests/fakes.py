@@ -3,6 +3,7 @@
 import json
 from typing import Any
 
+from minio.error import S3Error
 from pydantic import BaseModel
 
 
@@ -11,8 +12,10 @@ class FakeStorage:
 
     def __init__(self) -> None:
         self.objects: dict[tuple[str, str], bytes] = {}
+        self.buckets: set[str] = set()
 
     async def put_bytes(self, bucket_name: str, object_key: str, data: bytes, content_type: str = "") -> None:  # noqa: ARG002
+        self.buckets.add(bucket_name)
         self.objects[(bucket_name, object_key)] = data
 
     async def get_object(self, bucket_name: str, object_key: str) -> bytes:
@@ -25,6 +28,16 @@ class FakeStorage:
         self.objects.pop((bucket_name, object_key), None)
 
     async def list_objects(self, bucket_name: str) -> list[str | None]:
+        if bucket_name not in self.buckets:  # like MinIO: buckets appear with their first object
+            raise S3Error(
+                response=None,  # type: ignore[arg-type]
+                code="NoSuchBucket",
+                message="The specified bucket does not exist",
+                resource=None,
+                request_id=None,
+                host_id=None,
+                bucket_name=bucket_name,
+            )
         return [key for (bucket, key) in self.objects if bucket == bucket_name]
 
 

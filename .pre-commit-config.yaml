@@ -1,3 +1,7 @@
+# `pre-commit install` sets up both hooks: the checks below on each commit, and scripts/test-changed.sh before each push.
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+
 repos:
 - repo: https://github.com/astral-sh/ruff-pre-commit
   # Ruff version.
@@ -28,3 +32,10 @@ repos:
       entry: bash -c 'source notes_service/.venv/bin/activate && cd notes_service && PYTHONPATH=. uv run mypy --strict --explicit-package-bases .'
       language: system
       files: ^notes_service/
+    - id: test-changed
+      name: tests of what the branch changes (scripts/test-changed.sh)
+      entry: scripts/test-changed.sh
+      language: system
+      pass_filenames: false
+      always_run: true
+      stages: [pre-push]

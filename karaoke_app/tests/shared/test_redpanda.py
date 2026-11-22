@@ -25,15 +25,13 @@ from shared.utils.redpanda import (
     create_redpanda_client,
 )
 
+pytestmark = pytest.mark.usefixtures("redpanda_env")  # the test server (tests/services.py)
 
-@pytest.fixture(scope="session")
-def redpanda_client() -> Generator[RedpandaClient]:
+
+@pytest.fixture(scope="module")
+def redpanda_client(redpanda_env: str) -> Generator[RedpandaClient]:
     """Create a Redpanda client for testing."""
-    # For testing, prefer localhost over container hostname
-    brokers: str = os.getenv("REDPANDA_BROKERS", "redpanda:9092")
-    # If using container hostname, try localhost as fallback for testing
-    if "redpanda:" in brokers:
-        brokers = "redpanda:9092"
+    brokers: str = redpanda_env
     client: RedpandaClient = create_redpanda_client(brokers=[brokers])
     yield client
     # Teardown: disconnect if still connected
@@ -76,7 +74,7 @@ def test_consumer_group() -> Generator[str]:
     # Teardown: no explicit cleanup needed for consumer group
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def redpanda_availability(redpanda_client: RedpandaClient) -> None:
     """Check if Redpanda is available, skip tests if not."""
     try:
