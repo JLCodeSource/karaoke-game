@@ -19,7 +19,7 @@ export interface TrailSample {
 }
 
 export interface TrailRun {
-  status: TrailStatus | null;
+  status: string | null;
   points: { t: number; midi: number }[];
 }
 
