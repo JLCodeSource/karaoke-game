@@ -44,7 +44,7 @@ def large_file() -> Iterator[str]:
     os.remove(path)
 
 
-pytestmark = pytest.mark.usefixtures("minio_env")  # the test server (tests/services.py)
+pytestmark = pytest.mark.usefixtures("minio_env")  # the test server (shared/testing/servers.py)
 
 
 @pytest.fixture(scope="module")
