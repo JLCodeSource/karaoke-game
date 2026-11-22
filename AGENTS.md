@@ -19,7 +19,8 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
   you can handle; a broad `except Exception` belongs only where a loop or a startup chore must keep going, and it logs
   with `logger.exception`. `# noqa` only where nothing else works, with the reason on the same line.
 - Test levels: `make check` while working (seconds); `scripts/test-changed.sh` (`make test-changed`) before every
-  push, which the pre-push hook runs once `pre-commit install` has set it up; `make e2e` when the pipeline changed.
+  push, which the pre-push hook runs once `pre-commit install` has set it up. CI's full level is the same script with
+  `--images --e2e` in one job, so a change to CI is tested by running that script locally.
 - CI minutes cost money (private repos). PRs into `dev` get only the fast level (one job); the full level runs on the
   `dev` -> `main` PR once it is marked ready, so push to that PR as little as possible. Beads-only, Markdown-only and
   docs-only changes run no CI.
