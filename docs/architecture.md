@@ -73,7 +73,7 @@ finds the singer's pitch in an AudioWorklet on the CPU, which also needs no GPU.
 
 ## The player
 
-`frontend/` is plain ES modules served by `karaoke_app` (no build step). The audio element is the clock.
+`frontend/` is TypeScript (strict, no `any`) compiled by `tsc` to ES modules next to the sources, served by `karaoke_app` (the Docker image builds them). The audio element is the clock.
 
 * `sync.js`, `roll.js`, `lyrics-view.js`, `transport.js`: lyrics timing, piano roll geometry and drawing.
 * `mic.js` and `services/pitch-worklet.js`: the microphone (echo cancellation and noise suppression are off

@@ -20,7 +20,15 @@ ARG REDPANDA_BROKERS
 ARG PYTEST_ARGS=""
 RUN if [ "$RUN_TESTS" = "1" ]; then uv run pytest --maxfail=1 --disable-warnings -m "not api and not slow" $PYTEST_ARGS; fi
 
-# Stage 2: Final runtime image (serves the API and the static player)
+# Stage 2: Compile the player's TypeScript next to its sources (the pages load the .js as ES modules)
+FROM node:24-slim AS player
+WORKDIR /app
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend /app
+RUN npm run build && rm -rf node_modules
+
+# Stage 3: Final runtime image (serves the API and the static player)
 FROM python:3.15-slim-bookworm
 ENV UV_PYTHON_PREFERENCE=only-system
 RUN pip3 install uv
@@ -31,7 +39,7 @@ RUN groupadd --gid $USER_GID $USERNAME && useradd --uid $USER_UID --gid $USER_GI
 WORKDIR /app
 COPY karaoke_app /app
 COPY shared /app/shared
-COPY frontend /app/frontend
+COPY --from=player /app /app/frontend
 RUN uv sync --no-dev --no-cache && chown -R $USERNAME:$USER_GID /app
 USER $USERNAME
 EXPOSE 5000
