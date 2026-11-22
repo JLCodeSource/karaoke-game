@@ -18,6 +18,7 @@ from music_routes import router as music_router
 from passkeys_routes import router as passkeys_router
 from performances import Performances
 from performances_routes import router as performances_router
+from phone_routes import router as phone_router
 from players import Accounts
 from players_routes import router as players_router
 from processing import requeue_stuck
@@ -121,6 +122,7 @@ app.include_router(queue_router)
 app.include_router(players_router)
 app.include_router(passkeys_router)
 app.include_router(performances_router)
+app.include_router(phone_router)
 
 _frontend = _frontend_dir()
 if _frontend is not None:

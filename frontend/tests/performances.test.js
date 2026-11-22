@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { describeSaved, saveResult, songBoard } from "../js/performances.js";
+import { claimGuestScores, describeSaved, saveGuestResult, saveResult, songBoard } from "../js/performances.js";
 
 test("ordinals and personal bests", () => {
   assert.equal(describeSaved({ rank: 1, personal_best: true }), "New personal best - 1st on this song");
@@ -19,4 +19,31 @@ test("saving posts the result with the cookie; the board is read, or empty on tr
   assert.deepEqual(await songBoard("s1", { fetchImpl: ok }), [{ name: "Ann" }]);
   assert.deepEqual(await songBoard("s1", { fetchImpl: async () => ({ ok: false }) }), []);
   await assert.rejects(saveResult("s1", 80, {}, { fetchImpl: async () => ({ ok: false, status: 401 }) }), /401/);
+});
+
+function memoryStorage() {
+  const data = new Map();
+  return { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v), removeItem: (k) => data.delete(k) };
+}
+
+test("a guest's scores share one claim token, which a later sign-in claims once", async () => {
+  const storage = memoryStorage();
+  const bodies = [];
+  const server = async (url, init) => {
+    const body = JSON.parse(init.body);
+    bodies.push([url, body]);
+    return { ok: true, json: async () => (url.endsWith("claim") ? { claimed: 2 } : { claim_token: "t".repeat(24) }) };
+  };
+  assert.equal(await claimGuestScores({ fetchImpl: server, storage }), 0, "nothing to claim yet: no request");
+  assert.equal(bodies.length, 0);
+  await saveGuestResult("Dee", "s1", 70, {}, { fetchImpl: server, storage });
+  await saveGuestResult("Dee", "s2", 80, {}, { fetchImpl: server, storage });
+  assert.equal(bodies[0][1].claim_token, undefined);
+  assert.equal(bodies[1][1].claim_token, "t".repeat(24));
+  assert.equal(await claimGuestScores({ fetchImpl: server, storage }), 2);
+  assert.equal(storage.getItem("karaoke.guest"), null, "forgotten once claimed");
+  const refused = async () => ({ ok: false, status: 500 });
+  await saveGuestResult("Dee", "s1", 70, {}, { fetchImpl: server, storage });
+  assert.equal(await claimGuestScores({ fetchImpl: refused, storage }), 0);
+  assert.notEqual(storage.getItem("karaoke.guest"), null, "kept to try again");
 });
