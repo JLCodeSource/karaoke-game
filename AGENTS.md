@@ -10,7 +10,7 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
   is where the full CI level runs. Dependabot's PRs target `dev` too.
 - Test first, and test against the real thing. Unit tests may use the in-memory fakes in `karaoke_app/tests/fakes.py`
   for speed, but anything that talks to MinIO, Redpanda or Postgres also needs a test on the real server
-  (`karaoke_app/tests/services.py` starts each once per run; each test gets its own buckets, topics and rows, removed
+  (`shared/testing/servers.py` starts each once per run; each test gets its own buckets, topics and rows, removed
   when it ends). A fake must behave like the server: `test_real_services.py` checks both the same way.
 - Types: `mypy --strict` must pass in every service (`make types-<service>`; settings in each `pyproject.toml`). CI
   fails on any error, so fix them rather than adding `# type: ignore`; libraries without stubs go in the overrides.
