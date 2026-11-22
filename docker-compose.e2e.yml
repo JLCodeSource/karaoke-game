@@ -21,6 +21,7 @@ services:
         ACCEL: cpu
     environment:
       - REDPANDA_BROKERS=redpanda:9092
+      - SCHEMA_REGISTRY_URL=http://redpanda:8081
       - FORCE_CPU_MODE=true
     deploy: !reset null
 
@@ -30,6 +31,7 @@ services:
         RUN_TESTS: "0"
     environment:
       - REDPANDA_BROKERS=redpanda:9092
+      - SCHEMA_REGISTRY_URL=http://redpanda:8081
 
   karaoke-app:
     build:
@@ -37,6 +39,7 @@ services:
         RUN_TESTS: "0"
     environment:
       - REDPANDA_BROKERS=redpanda:9092
+      - SCHEMA_REGISTRY_URL=http://redpanda:8081
       - KARAOKE_API_KEY=${KARAOKE_API_KEY:-e2e-api-key}
 
 volumes:
