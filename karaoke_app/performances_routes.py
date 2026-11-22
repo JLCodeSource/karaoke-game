@@ -2,6 +2,9 @@
 
 * ``POST /api/v1/performances``           ``{song_id, score, details}``: the signed-in player's result (201), with its
   rank on the song's board and whether it is their best there
+* ``POST /api/v1/guest-performances``     ``{name, song_id, score, details, claim_token?}``: a guest's result (201) with a
+  ``claim_token`` for the guest's browser to keep; it is not on any board until a player claims it
+* ``POST /api/v1/me/claim``               ``{claim_token}``: the signed-in player takes the guest's scores (``claimed`` count)
 * ``GET  /api/v1/songs/{id}/leaderboard``  each player's best on the song
 * ``GET  /api/v1/me/performances``         the signed-in player's latest results
 """
@@ -24,6 +27,15 @@ class Result(BaseModel):
     details: dict[str, Any] = Field(default_factory=dict)
 
 
+class GuestResult(Result):
+    name: str = Field(min_length=1, max_length=100)
+    claim_token: str | None = Field(default=None, max_length=100)
+
+
+class Claim(BaseModel):
+    claim_token: str = Field(min_length=20, max_length=100)
+
+
 def get_performances(request: Request) -> Performances:
     performances: Performances | None = getattr(request.app.state, "performances", None)
     if performances is None:
@@ -43,6 +55,26 @@ async def record_performance(body: Result, player: PlayerDep, performances: Perf
     except UnknownSongError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found") from err
     return {"performance_id": recorded.performance_id, "rank": recorded.rank, "personal_best": recorded.personal_best}
+
+
+@router.post("/api/v1/guest-performances", status_code=status.HTTP_201_CREATED, dependencies=[Depends(same_origin)])
+async def record_guest_performance(body: GuestResult, performances: PerformancesDep) -> dict[str, Any]:
+    if len(str(body.details)) > 20_000:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "details too large")
+    try:
+        performance_id, token = await performances.record_guest(
+            body.name, body.song_id, body.score, body.details, body.claim_token
+        )
+    except UnknownSongError as err:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found") from err
+    except ValueError as err:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(err)) from err
+    return {"performance_id": performance_id, "claim_token": token}
+
+
+@router.post("/api/v1/me/claim", dependencies=[Depends(same_origin)])
+async def claim_scores(body: Claim, player: PlayerDep, performances: PerformancesDep) -> dict[str, int]:
+    return {"claimed": await performances.claim(player.player_id, body.claim_token)}
 
 
 @router.get("/api/v1/songs/{song_id}/leaderboard")
