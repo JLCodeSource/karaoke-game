@@ -27,3 +27,7 @@ js/performances.js
 js/music.js
 js/melody-edit.js
 js/lyrics-view.js
+js/api.js
+js/mock.js
+js/account.js
+js/recordings.js
