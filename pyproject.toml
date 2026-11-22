@@ -14,7 +14,31 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "httpx>=0.28.1",
+    "minio>=7.2.20",
+    "numpy>=2.5.5",
     "pyrefly>=1.4.1",
+    "pytest>=9.2.0",
     "ruff>=0.17.5",
 ]
 
+
+# The repo-level scripts (utils/, prototypes/, tests/e2e/): `uv run mypy` from the repo root. Each service keeps its
+# own settings in its own pyproject.toml.
+[tool.mypy]
+strict = true
+files = ["utils", "prototypes", "tests/e2e"]
+explicit_package_bases = true
+mypy_path = "$MYPY_CONFIG_FILE_DIR"
+exclude = ["\\.venv/"]
+
+[[tool.mypy.overrides]]
+# No type stubs or py.typed published (kafka, mido), or not installed here: the prototypes run in their own
+# containers or virtualenvs.
+module = ["kafka", "kafka.*", "mido", "soxr", "onnxruntime", "soundfile", "basic_pitch", "basic_pitch.*", "swift_f0", "rmvpe_onnx"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Tests say what they handle: no Any (AGENTS.md)
+module = ["tests.e2e.*"]
+disallow_any_explicit = true

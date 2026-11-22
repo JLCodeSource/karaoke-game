@@ -91,6 +91,9 @@ jobs:
           uvx ruff@0.12.9 check .
           uvx ruff@0.12.9 format --check .
 
+      - name: Repo scripts types (mypy --strict on utils, prototypes, tests/e2e)
+        run: uv run mypy
+
       - name: Compose files
         run: |
           docker compose config --quiet
