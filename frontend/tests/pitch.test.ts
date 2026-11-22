@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { detectPitch, createSmoother, rms } from "../js/pitch.js";
+import { must } from "./helpers.ts";
 
 const RATE = 48000;
-function tone(hz, { size = 2048, harmonics = 1, amp = 0.5 } = {}) {
+function tone(hz: number, { size = 2048, harmonics = 1, amp = 0.5 }: { size?: number; harmonics?: number; amp?: number } = {}): Float32Array {
   const out = new Float32Array(size);
   for (let i = 0; i < size; i++) {
-    for (let h = 1; h <= harmonics; h++) out[i] += (amp / h) * Math.sin((2 * Math.PI * hz * h * i) / RATE);
+    for (let h = 1; h <= harmonics; h++) out[i] = (out[i] ?? 0) + (amp / h) * Math.sin((2 * Math.PI * hz * h * i) / RATE);
   }
   return out;
 }
@@ -22,12 +23,12 @@ test("detects pure tones across the vocal range within a few cents", () => {
 
 test("detects the fundamental of a harmonic-rich voice-like tone, not an overtone", () => {
   const got = detectPitch(tone(196, { harmonics: 6 }), RATE);
-  assert.ok(Math.abs(got.hz - 196) < 1.5);
-  assert.ok(got.clarity > 0.8);
+  assert.ok(Math.abs(must(got).hz - 196) < 1.5);
+  assert.ok(must(got).clarity > 0.8);
 });
 
 test("returns the MIDI number", () => {
-  assert.ok(Math.abs(detectPitch(tone(440), RATE).midi - 69) < 0.05);
+  assert.ok(Math.abs(must(detectPitch(tone(440), RATE)).midi - 69) < 0.05);
 });
 
 test("silence and quiet noise give no pitch", () => {

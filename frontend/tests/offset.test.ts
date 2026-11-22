@@ -2,11 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LIMIT, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "../js/offset.js";
 import { normalizeSong } from "../js/api.js";
-
-function memoryStorage() {
-  const data = new Map();
-  return { getItem: (k) => (data.has(k) ? data.get(k) : null), setItem: (k, v) => data.set(k, v), removeItem: (k) => data.delete(k), data };
-}
+import { brokenStorage, memoryStorage, storageWith } from "./helpers.ts";
 
 test("a positive offset shows lyrics later", () => {
   assert.equal(lyricTime(10, 1.5), 8.5);
@@ -32,11 +28,11 @@ test("nudges are remembered per song, and 0 forgets", () => {
 });
 
 test("broken or missing storage never throws", () => {
-  const broken = { getItem() { throw new Error("denied"); }, setItem() { throw new Error("denied"); }, removeItem() {} };
+  const broken = brokenStorage;
   assert.equal(loadNudge("a", broken), 0);
   saveNudge("a", 1, broken);
   assert.equal(loadNudge("a", undefined), 0);
-  assert.equal(loadNudge("a", { getItem: () => "junk" }), 0);
+  assert.equal(loadNudge("a", storageWith({ getItem: () => "junk" })), 0);
 });
 
 test("format", () => {
