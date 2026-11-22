@@ -51,6 +51,7 @@ BUCKET_SETTINGS = {
     "MINIO_VOCALS_BUCKET": "vocals",
     "MINIO_ACCOMPANIMENT_BUCKET": "accompaniment",
     "MINIO_MELODY_BUCKET": "melody",
+    "MINIO_RECORDINGS_BUCKET": "recordings",
 }
 
 
