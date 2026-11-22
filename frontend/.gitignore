@@ -22,3 +22,8 @@ js/mix.js
 js/ingest.js
 js/queue.js
 js/library.js
+js/scores.js
+js/performances.js
+js/music.js
+js/melody-edit.js
+js/lyrics-view.js

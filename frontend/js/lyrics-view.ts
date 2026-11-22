@@ -1,7 +1,14 @@
 import { activeLineIndex, activeWordIndex } from "./sync.js";
+import type { LyricLine } from "./types.js";
+
+export interface LyricsView {
+  lineEls: HTMLParagraphElement[];
+  update(t: number): void;
+  timed: boolean;
+}
 
 /** Renders lines into `el`; update(t) highlights the active line and word. */
-export function createLyricsView(el, lines, { timed = true } = {}) {
+export function createLyricsView(el: HTMLElement, lines: readonly LyricLine[], { timed = true }: { timed?: boolean } = {}): LyricsView {
   el.textContent = "";
   const lineEls = lines.map((l, i) => {
     const p = document.createElement("p");
@@ -25,13 +32,14 @@ export function createLyricsView(el, lines, { timed = true } = {}) {
       if (i !== cur) {
         lineEls[cur]?.classList.remove("active");
         lineEls[i]?.classList.add("active");
-        lineEls[i]?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+        lineEls[i]?.scrollIntoView({ block: "center", behavior: "smooth" });
         cur = i;
         curWord = -2;
       }
-      const wi = i >= 0 ? activeWordIndex(lines[i], t) : -1;
+      const line = lines[i];
+      const wi = i >= 0 ? activeWordIndex(line, t) : -1;
       if (wi !== curWord && i >= 0) {
-        const spans = lineEls[i].querySelectorAll(".lyric-word");
+        const spans = lineEls[i]?.querySelectorAll(".lyric-word") ?? [];
         spans.forEach((s, k) => s.classList.toggle("sung", k <= wi));
         curWord = wi;
       }
