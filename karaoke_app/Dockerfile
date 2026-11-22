@@ -2,6 +2,7 @@
 FROM python:3.15-slim-bookworm AS builder
 ENV UV_PYTHON_PREFERENCE=only-system
 ENV PYTHONPATH=/app
+RUN apt-get update && apt-get -y install --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 RUN pip3 install uv
@@ -23,6 +24,7 @@ RUN if [ "$RUN_TESTS" = "1" ]; then uv run pytest --maxfail=1 --disable-warnings
 # Stage 2: Final runtime image (serves the API and the static player)
 FROM python:3.15-slim-bookworm
 ENV UV_PYTHON_PREFERENCE=only-system
+RUN apt-get update && apt-get -y install --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*  # decodes the vocal stem for lyric alignment
 RUN pip3 install uv
 ARG USERNAME=app
 ARG USER_UID=1000

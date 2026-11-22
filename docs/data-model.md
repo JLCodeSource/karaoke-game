@@ -9,6 +9,7 @@ messages in Redpanda. Names come from `shared/config.py`.
 | `karaoke-source` | `{id}.manifest.json` | ingest | `StoredSong`: manifest, audio key, `has_lyrics`, `has_stems`, `created_at` |
 | `karaoke-source` | `{id}.status.json` | status tracker | `{"stages": {"separation": "processing"}, "error": null}` |
 | `karaoke-lyrics` | `{id}.json` | ingest | list of `{text, start, duration}` |
+| `karaoke-lyrics` | `{id}.aligned.json` | align-lyrics | lines aligned to the vocal stem, with word times |
 | `karaoke-vocals` | `{id}_vocals.mp3` | separator (or ingest with stems) | isolated vocals |
 | `karaoke-accompaniment` | `{id}_accompaniment.mp3` | separator (or ingest with stems) | backing track |
 | `karaoke-melody` | `{id}.json`, `{id}.mid` | notes service | notes `[{pitch, start, duration}]` and a type-1 MIDI file at 120 bpm |

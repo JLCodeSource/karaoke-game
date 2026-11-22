@@ -22,6 +22,7 @@ import processing
 from auth import require_api_key
 from catalog import MAX_PAGE_SIZE, Catalog, SongDoc, Sort, StoredFile
 from deps import get_catalog, get_publisher, get_store
+from lyric_alignment import AlignError, align_song
 from models import IngestResponse, MelodyEdit, MelodyNote, MelodyVersions, SongData, SongStatus, SongStatusName, SongSummary
 from publisher import Publisher
 from ranged import ranged_response
@@ -298,7 +299,13 @@ async def get_song_status(song_id: str, store: Store) -> SongStatus:
 
 
 @router.get("/songs/{song_id}")
-async def get_song(song_id: str, store: Store, catalog: Cat) -> SongData:
+async def get_song(
+    song_id: str,
+    store: Store,
+    catalog: Cat,
+    *,
+    aligned: Annotated[bool, Query(description="use the aligned lyrics when there are any")] = True,
+) -> SongData:
     """Everything the player needs. 409 while the song is still being processed, 404 if it does not exist."""
     song = await store.get_song(_song_id(song_id))
     if song is None:
@@ -307,11 +314,14 @@ async def get_song(song_id: str, store: Store, catalog: Cat) -> SongData:
     notes = edited if edited is not None else await store.get_melody(song_id)
     if notes is None or not await store.has_accompaniment(song_id):
         raise HTTPException(status.HTTP_409_CONFLICT, "Song data not ready")
+    alignment = await store.get_aligned_lyrics(song_id) if aligned else None
     return SongData(
         song_id=song_id,
         title=song.manifest.title,
         artist=song.manifest.artist,
-        lyrics=await store.get_lyrics(song_id),
+        lyrics=alignment.line_items() if alignment else await store.get_lyrics(song_id),
+        lyrics_aligned=alignment is not None,
+        lyric_words=alignment.word_items() if alignment else None,
         melody_notes=[MelodyNote(**note) for note in notes],
         audio_url=f"/data/accompaniment/{song_id}",
         vocal_audio_url=f"/data/vocals/{song_id}" if await store.has_vocals(song_id) else None,
@@ -325,6 +335,33 @@ async def _lyric_offset(catalog: Catalog | None, song_id: str) -> float:
         return 0.0
     known = await catalog.get(song_id)
     return known.doc.lyric_offset if known is not None else 0.0
+
+
+class AlignmentSummary(BaseModel):
+    offset: float
+    confidence: float
+    lines: int
+
+
+@router.post("/api/v1/songs/{song_id}/align-lyrics", dependencies=[Depends(require_api_key)])
+async def align_lyrics(song_id: str, store: Store) -> AlignmentSummary:
+    """Align the lyrics to the vocal stem and store the result beside them (the original lyrics are kept)."""
+    song_id = _song_id(song_id)
+    if await store.get_song(song_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
+    try:
+        result = await align_song(store, song_id)
+    except AlignError as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
+    return AlignmentSummary(offset=result.offset, confidence=result.confidence, lines=len(result.lines))
+
+
+@router.delete(
+    "/api/v1/songs/{song_id}/align-lyrics", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_api_key)]
+)
+async def discard_alignment(song_id: str, store: Store) -> None:
+    """Drop the alignment; the song's original lyrics are used again."""
+    await store.delete_aligned_lyrics(_song_id(song_id))
 
 
 MAX_LYRIC_OFFSET = 30.0

@@ -92,6 +92,11 @@ across restarts); stems that already exist are kept. `KARAOKE_DISABLE_REQUEUE=1`
 
 Deletes the song: original, lyrics, stems, notes and catalog entry. `204`, or `404` when there is no such song.
 
+## `POST|DELETE /api/v1/songs/{id}/align-lyrics` (API key)
+
+Aligns the lyrics to the vocal stem (`{offset, confidence, lines}`; 409 without lyrics or stem) or discards the
+alignment. See [lyric-alignment.md](lyric-alignment.md).
+
 ## `PUT /api/v1/songs/{id}/lyric-offset` (API key)
 
 `{"seconds": -1.5}` shifts the song's lyrics (positive: later), between -30 and 30. `GET /songs/{id}` returns it as

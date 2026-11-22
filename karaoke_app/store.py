@@ -4,7 +4,8 @@ Objects (``{id}`` is the song's UUID):
 
 ======================  ====================================================
 karaoke-source          ``{id}.{ext}`` the uploaded audio, ``{id}.manifest.json``, ``{id}.status.json``
-karaoke-lyrics          ``{id}.json`` a list of ``{text, start, duration}``
+karaoke-lyrics          ``{id}.json`` a list of ``{text, start, duration}``; ``{id}.aligned.json`` the same lines
+                        aligned to the vocal stem, with word times (``shared/schemas/lyric_alignment.py``)
 karaoke-vocals          ``{id}_vocals.mp3`` (written by the separator, or uploaded as a stem)
 karaoke-accompaniment   ``{id}_accompaniment.mp3``
 karaoke-melody          ``{id}.json`` notes and ``{id}.mid``
@@ -20,6 +21,7 @@ from minio.error import MinioException, S3Error
 
 from settings import Settings
 from shared.config import ACCOMPANIMENT_SUFFIX, VOCALS_SUFFIX
+from shared.schemas.lyric_alignment import AlignedLyrics
 from shared.schemas.song_package import LyricItem, SongManifest, StoredSong, normalize_lyrics
 from shared.utils.logger import logger
 
@@ -48,6 +50,10 @@ class SongStore:
 
     def vocals_key(self, song_id: str) -> str:
         return f"{song_id}{VOCALS_SUFFIX}"
+
+    @staticmethod
+    def aligned_key(song_id: str) -> str:
+        return f"{song_id}.aligned.json"
 
     def accompaniment_key(self, song_id: str) -> str:
         return f"{song_id}{ACCOMPANIMENT_SUFFIX}"
@@ -111,6 +117,7 @@ class SongStore:
             (s.source_bucket, self.status_key(song_id)),
             (s.melody_bucket, f"{song_id}.json"),
             (s.melody_bucket, f"{song_id}.mid"),
+            (s.lyrics_bucket, self.aligned_key(song_id)),  # made from the vocal stem, so reprocessing drops it
         ]
         if not keep_stems:
             targets += [(s.vocals_bucket, self.vocals_key(song_id)), (s.accompaniment_bucket, self.accompaniment_key(song_id))]
@@ -151,6 +158,25 @@ class SongStore:
         if not await self.storage.object_exists(self.settings.lyrics_bucket, f"{song_id}.json"):
             return []
         return normalize_lyrics(json.loads(await self.storage.get_object(self.settings.lyrics_bucket, f"{song_id}.json")))
+
+    async def get_aligned_lyrics(self, song_id: str) -> AlignedLyrics | None:
+        """The alignment stored beside the lyrics, or None. The original lyrics are never changed."""
+        key = self.aligned_key(song_id)
+        if not await self.storage.object_exists(self.settings.lyrics_bucket, key):
+            return None
+        return AlignedLyrics.model_validate_json(await self.storage.get_object(self.settings.lyrics_bucket, key))
+
+    async def put_aligned_lyrics(self, song_id: str, aligned: AlignedLyrics) -> None:
+        await self.storage.put_bytes(
+            self.settings.lyrics_bucket,
+            self.aligned_key(song_id),
+            aligned.model_dump_json().encode(),
+            content_type="application/json",
+        )
+
+    async def delete_aligned_lyrics(self, song_id: str) -> None:
+        if await self.storage.object_exists(self.settings.lyrics_bucket, self.aligned_key(song_id)):
+            await self.storage.delete_object(self.settings.lyrics_bucket, self.aligned_key(song_id))
 
     @staticmethod
     def edited_melody_key(song_id: str) -> str:
