@@ -6,17 +6,23 @@ export const MAX_SINGERS = 4;
 
 /** One turn in the queue (docs/api.md). */
 export interface Turn {
-  entry_id?: string;
+  entry_id: string;
   song_id: string;
   title: string;
   singers?: string[] | null;
   status?: string;
 }
 
+/** The whole queue as GET /api/v1/queue answers. */
+export interface QueueSnapshot {
+  version: number;
+  turns: Turn[];
+}
+
 export interface QueueClient {
-  list(): Promise<Turn[]>;
+  list(): Promise<QueueSnapshot>;
   add(songId: string, singers: string[], options?: { fair?: boolean }): Promise<Turn | null>;
-  move(entryId: string, by: number): Promise<Turn[] | null>;
+  move(entryId: string, by: number): Promise<QueueSnapshot | null>;
   remove(entryId: string): Promise<null>;
   next(): Promise<Turn | null>;
   subscribe(onChange: () => void): () => void;
@@ -79,9 +85,9 @@ export function createQueueClient({ base = "", fetchImpl = (input, init) => fetc
     return res.status === 204 ? null : ((await res.json()) as T);
   }
   return {
-    list: async () => (await call<Turn[]>("")) ?? [],
+    list: async () => (await call<QueueSnapshot>("")) ?? { version: 0, turns: [] },
     add: (songId, singers, { fair = false } = {}) => call<Turn>("", { method: "POST", body: { song_id: songId, singers, fair } }),
-    move: (entryId, by) => call<Turn[]>(`/${encodeURIComponent(entryId)}/move`, { method: "POST", body: { by } }),
+    move: (entryId, by) => call<QueueSnapshot>(`/${encodeURIComponent(entryId)}/move`, { method: "POST", body: { by } }),
     remove: async (entryId) => {
       await call(`/${encodeURIComponent(entryId)}`, { method: "DELETE" });
       return null;
