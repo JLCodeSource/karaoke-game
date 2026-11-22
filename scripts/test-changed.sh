@@ -136,17 +136,17 @@ fi
 if wants frontend; then
   section player
   if command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 22 ]; then
-    (cd frontend && npm test)
+    (cd frontend && npm ci --silent && npm test)
   else
-    docker run --rm -v "$PWD/frontend":/app -w /app node:24 npm test
+    docker run --rm -v "$PWD/frontend":/app -w /app node:24 bash -c "npm ci --silent && npm test"
   fi
   if command -v google-chrome >/dev/null && command -v node >/dev/null; then
     # The installed Chrome: no browser download (the Playwright image is 1.5 GB)
-    (cd frontend && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 \
+    (cd frontend && npm ci --silent && npm run build && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 \
       && PLAYWRIGHT_CHANNEL=chrome node e2e/smoke.mjs)
   else
     docker run --rm -v "$PWD/frontend":/app -w /app mcr.microsoft.com/playwright:v1.49.1-jammy \
-      bash -c "npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 && node e2e/smoke.mjs"
+      bash -c "npm ci --silent && npm run build && npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 && node e2e/smoke.mjs"
   fi
 fi
 section ""
