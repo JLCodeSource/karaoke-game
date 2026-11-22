@@ -8,12 +8,12 @@ endpoints stay responsive while a song is being separated.
 
 import asyncio
 import contextlib
-import os
 from collections.abc import AsyncIterator
 
 from fastapi import FastAPI
 
 import separation_service
+from settings import get_settings
 from shared.utils.endpoints import DefaultEndpoints
 from shared.utils.logger import logger
 
@@ -84,4 +84,5 @@ app = create_app()
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host=os.getenv("HOST", "127.0.0.1"), port=int(os.getenv("PORT", "5000")))  # the image runs uvicorn itself
+    settings = get_settings()
+    uvicorn.run(app, host=settings.host, port=settings.port)  # the image runs uvicorn itself

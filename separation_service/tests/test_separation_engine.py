@@ -7,13 +7,8 @@ import numpy as np
 import pytest
 import soundfile
 
-from separation_engine import (
-    DEFAULT_MODEL,
-    DEFAULT_MODEL_HIGH,
-    QUALITY_FAST,
-    SeparationEngine,
-    preload_onnx_cuda_libraries,
-)
+from separation_engine import QUALITY_FAST, SeparationEngine, preload_onnx_cuda_libraries
+from settings import DEFAULT_MODEL, DEFAULT_MODEL_HIGH
 
 
 def _fake_separator(*_args: object, **kwargs: object) -> MagicMock:
@@ -131,7 +126,8 @@ def test_preload_only_before_onnx_models(tmp_path: Path, audio: str) -> None:
 
 
 def test_separator_options_default_to_two_passes_and_half_precision_on_a_gpu() -> None:
-    from separation_engine import DEFAULT_OVERLAP, separator_options
+    from separation_engine import separator_options
+    from settings import DEFAULT_OVERLAP
 
     on_gpu = separator_options({}, cuda=True)
     assert on_gpu["use_autocast"] is True
