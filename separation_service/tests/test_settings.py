@@ -46,7 +46,7 @@ def test_every_setting_has_a_case() -> None:
 
 
 @pytest.mark.parametrize(("field", "_var", "default", "_value", "_parsed"), CASES)
-def test_default(field: str, _var: str, default: object, _value: str, _parsed: object) -> None:  # noqa: PT019
+def test_default(field: str, _var: str, default: object, _value: str, _parsed: object) -> None:
     assert getattr(get_settings({}), field) == default
 
 
