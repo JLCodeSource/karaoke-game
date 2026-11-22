@@ -31,3 +31,8 @@ js/api.js
 js/mock.js
 js/account.js
 js/recordings.js
+js/mic.js
+js/phone.js
+js/phone-box.js
+js/phone-page.js
+js/dom.js

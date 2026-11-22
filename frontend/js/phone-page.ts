@@ -1,8 +1,8 @@
 // The phone's page (phone.html): one tap to start the microphone (and camera), then it stays connected to the player.
-import { joinAsPhone, parseJoinHash } from "./phone.js";
+import { byId as $ } from "./dom.js";
+import { joinAsPhone, parseJoinHash, type PhoneSession, type PhoneState } from "./phone.js";
 
-const $ = (id) => document.getElementById(id);
-const MESSAGES = {
+const MESSAGES: Record<PhoneState, string> = {
   waiting: "Connecting to the player...",
   connected: "Connected: your voice is going to the player. Keep this page open.",
   left: "The player left. Reconnecting when it is back.",
@@ -17,21 +17,22 @@ if (!join) {
   $("status").textContent = "This page needs HTTPS to use the microphone (see docs/https.md).";
 } else {
   $("start-box").hidden = false;
-  let link = null;
-  const start = async (video) => {
+  let link: PhoneSession | null = null;
+  const start = async (video: boolean): Promise<void> => {
     $("start-box").hidden = true;
     try {
       link = await joinAsPhone({ ...join, video, onState: (state) => ($("status").textContent = MESSAGES[state]) });
     } catch (e) {
-      $("status").textContent = `Could not use the microphone: ${e.message}`;
+      $("status").textContent = `Could not use the microphone: ${e instanceof Error ? e.message : String(e)}`;
       $("start-box").hidden = false;
       return;
     }
     $("stop").hidden = false;
     if (video) {
-      $("preview").srcObject = link.stream;
-      $("preview").hidden = false;
-      $("preview").play();
+      const preview = $<HTMLVideoElement>("preview");
+      preview.srcObject = link.stream;
+      preview.hidden = false;
+      void preview.play();
     }
     meter(link.stream);
   };
@@ -47,7 +48,7 @@ if (!join) {
 }
 
 /** A small level bar, so the singer sees the phone hears them. */
-function meter(stream) {
+function meter(stream: MediaStream): void {
   const context = new AudioContext();
   const analyser = context.createAnalyser();
   context.createMediaStreamSource(stream).connect(analyser);
@@ -56,9 +57,9 @@ function meter(stream) {
   const tick = () => {
     analyser.getFloatTimeDomainData(samples);
     const rms = Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
-    $("level").firstElementChild.style.width = `${Math.min(100, rms * 400)}%`;
+    ($("level").firstElementChild as HTMLElement).style.width = `${Math.min(100, rms * 400)}%`;
     if (!$("level").hidden) requestAnimationFrame(tick);
-    else context.close();
+    else void context.close();
   };
   tick();
 }
