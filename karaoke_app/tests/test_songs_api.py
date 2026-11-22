@@ -18,7 +18,7 @@ async def test_unknown_and_malformed_ids_are_404(client: TestClient) -> None:
 
 @pytest.mark.asyncio
 async def test_status_follows_the_pipeline(
-    client: TestClient, store: SongStore, storage: FakeStorage, song_id: str, melody_notes: list
+    client: TestClient, store: SongStore, storage: FakeStorage, song_id: str, melody_notes: list[dict[str, float]]
 ) -> None:
     await add_song(store, song_id)
     queued = client.get(f"/songs/{song_id}/status").json()
@@ -39,7 +39,7 @@ async def test_status_follows_the_pipeline(
 
 @pytest.mark.asyncio
 async def test_song_data_is_409_until_ready_then_complete(
-    client: TestClient, store: SongStore, storage: FakeStorage, song_id: str, melody_notes: list
+    client: TestClient, store: SongStore, storage: FakeStorage, song_id: str, melody_notes: list[dict[str, float]]
 ) -> None:
     await add_song(store, song_id, lyrics=[])
     assert client.get(f"/songs/{song_id}").status_code == 409
@@ -55,7 +55,7 @@ async def test_song_data_is_409_until_ready_then_complete(
 
 @pytest.mark.asyncio
 async def test_listing_newest_first_with_status(
-    client: TestClient, store: SongStore, storage: FakeStorage, melody_notes: list
+    client: TestClient, store: SongStore, storage: FakeStorage, melody_notes: list[dict[str, float]]
 ) -> None:
     first, second = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
     await add_song(store, first)

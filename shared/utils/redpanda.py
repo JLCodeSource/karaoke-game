@@ -12,14 +12,14 @@ import time
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from kafka import KafkaAdminClient, KafkaConsumer, KafkaProducer, TopicPartition  # type: ignore
-from kafka.admin import NewTopic  # type: ignore
-from kafka.errors import KafkaConnectionError, TopicAlreadyExistsError  # type: ignore
+from kafka import KafkaAdminClient, KafkaConsumer, KafkaProducer, TopicPartition
+from kafka.admin import NewTopic
+from kafka.errors import KafkaConnectionError, TopicAlreadyExistsError
 
 from shared.utils.logger import logger
 
 if TYPE_CHECKING:
-    from kafka.consumer.fetcher import ConsumerRecord  # type: ignore
+    from kafka.consumer.fetcher import ConsumerRecord
 
 
 class RedpandaClientError(Exception):
@@ -518,6 +518,9 @@ class RedpandaClient:
     def _cluster_metadata_fallback(self) -> dict[str, Any]:
         """Build cluster metadata from the admin client's cluster view and topic list."""
         admin = self._admin_client
+        if admin is None:
+            msg = "Admin client is not initialized"
+            raise RPConnectionError(msg)
         cluster = admin._manager.cluster  # noqa: SLF001
         controller = cluster.controller
         return {

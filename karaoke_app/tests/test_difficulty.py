@@ -1,12 +1,20 @@
 """How hard a song is to sing, from its melody notes."""
 
+from typing import Any
+
 import pytest
 
-from difficulty import note_name, rate
+from difficulty import Difficulty, note_name, rate
 
 
-def notes(pitches: list[int], *, step: float = 0.5, length: float = 0.4) -> list[dict]:
+def notes(pitches: list[int], *, step: float = 0.5, length: float = 0.4) -> list[dict[str, Any]]:
     return [{"pitch": p, "start": i * step, "duration": length} for i, p in enumerate(pitches)]
+
+
+def rated(melody: list[dict[str, Any]]) -> Difficulty:
+    found = rate(melody)
+    assert found is not None
+    return found
 
 
 def test_note_names() -> None:
@@ -14,7 +22,7 @@ def test_note_names() -> None:
 
 
 def test_an_easy_tune_is_one_star() -> None:
-    found = rate(notes([60, 62, 64, 62, 60] * 4))
+    found = rated(notes([60, 62, 64, 62, 60] * 4))
     assert found.stars == 1
     assert (found.lowest, found.highest, found.range_semitones) == ("C4", "E4", 4)
     assert found.notes_per_second == 2.02, "20 notes over 9.9 s"
@@ -22,28 +30,28 @@ def test_an_easy_tune_is_one_star() -> None:
 
 
 def test_range_high_notes_speed_and_long_notes_add_stars() -> None:
-    wide = rate(notes([48, 55, 60, 67, 72] * 4))  # exactly two octaves, top note C5
+    wide = rated(notes([48, 55, 60, 67, 72] * 4))  # exactly two octaves, top note C5
     assert wide.range_semitones == 24
     assert wide.stars == 2, "over an octave and a half; C5 is not high"
-    high = rate(notes([60, 67, 72, 79] * 5))  # up to G5
+    high = rated(notes([60, 67, 72, 79] * 5))  # up to G5
     assert (high.range_semitones, high.highest) == (19, "G5")
     assert high.stars == 3, "a wide range and a high top note"
-    fast = rate(notes([60, 62] * 40, step=0.15, length=0.1))
+    fast = rated(notes([60, 62] * 40, step=0.15, length=0.1))
     assert fast.notes_per_second > 6
     assert fast.stars == 3, "very fast"
-    held = rate(notes([60, 62, 64], step=6, length=5.5))
+    held = rated(notes([60, 62, 64], step=6, length=5.5))
     assert held.longest_note == 5.5
     assert held.stars == 2, "a long held note"
 
 
 def test_everything_at_once_tops_out_at_five() -> None:
     hard = [*notes([45, 79] * 30, step=0.12, length=0.1), {"pitch": 76, "start": 20, "duration": 6.0}]
-    assert rate(hard).stars == 5
+    assert rated(hard).stars == 5
 
 
 def test_a_stray_note_does_not_stretch_the_range() -> None:
     tune = [*notes([60, 62, 64, 65, 67] * 10), {"pitch": 96, "start": 99, "duration": 0.1}]
-    assert rate(tune).highest == "G4", "the top 5% is ignored: a detection glitch is not the song's top note"
+    assert rated(tune).highest == "G4", "the top 5% is ignored: a detection glitch is not the song's top note"
 
 
 def test_no_notes_is_none() -> None:
@@ -59,10 +67,10 @@ async def test_songs_finished_before_ratings_are_rated_once() -> None:
     from difficulty import rate_unrated
 
     class Melodies:
-        def __init__(self, by_song: dict[str, list]) -> None:
+        def __init__(self, by_song: dict[str, list[dict[str, Any]]]) -> None:
             self.by_song = by_song
 
-        async def get_melody(self, song_id: str) -> list | None:
+        async def get_melody(self, song_id: str) -> list[dict[str, Any]] | None:
             return self.by_song.get(song_id)
 
     catalog = FakeCatalog()

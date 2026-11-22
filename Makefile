@@ -3,7 +3,7 @@ RUFF := uvx ruff@0.12.9
 COMPOSE_E2E := docker compose -f docker-compose.yml -f docker-compose.e2e.yml
 
 .PHONY: help install lint format check test test-changed test-frontend smoke test-services-clean build up down e2e clip \
-	$(addprefix test-,$(SERVICES)) $(addprefix unit-,$(SERVICES))
+	$(addprefix test-,$(SERVICES)) $(addprefix unit-,$(SERVICES)) $(addprefix types-,$(SERVICES))
 
 help:  ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "%-16s %s\n", $$1, $$2}'
@@ -23,7 +23,10 @@ format:  ## Apply ruff fixes and formatting
 #   make check         while working: lint and the unit tests on fakes (seconds)
 #   make test-changed  before pushing: the whole suite, on real servers, of every service the branch changes
 #   make e2e           when the pipeline changed: the whole stack, as CI's full level runs it
-check: lint unit-karaoke_app test-frontend  ## Lint and the fast unit tests (in-memory fakes)
+check: lint types-karaoke_app unit-karaoke_app test-frontend  ## Lint, game server types, the fast unit tests (fakes)
+
+$(addprefix types-,$(SERVICES)): types-%:  ## One service's mypy --strict, e.g. make types-notes_service
+	cd $* && uv run mypy .
 
 $(addprefix unit-,$(SERVICES)): unit-%:  ## One service's unit tests only, no servers, e.g. make unit-karaoke_app
 	cd $* && uv run pytest -q -m "not integration and not e2e"

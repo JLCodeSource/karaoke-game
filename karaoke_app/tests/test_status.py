@@ -1,6 +1,7 @@
 """Per-stage status derived from the objects in MinIO."""
 
 import json
+from typing import Any
 
 import pytest
 from fakes import FakeStorage
@@ -11,7 +12,7 @@ from status import compute_status, read_recorded
 from store import SongStore
 
 
-async def add(store: SongStore, song_id: str, **kwargs) -> None:
+async def add(store: SongStore, song_id: str, **kwargs: Any) -> None:
     await store.put_song(song_id, SongManifest(title="t"), b"a", ".mp3", **kwargs)
 
 

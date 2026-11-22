@@ -16,7 +16,7 @@ from store import SongStore
 
 @pytest.mark.asyncio
 async def test_lyrics_come_back_as_a_list_even_from_the_old_stored_shape(
-    client: TestClient, store: SongStore, storage: FakeStorage, song_id: str, melody_notes: list
+    client: TestClient, store: SongStore, storage: FakeStorage, song_id: str, melody_notes: list[dict[str, float]]
 ) -> None:
     """Regression: the stored document used to be {"lyrics": [...], "metadata": ...} and was returned as-is."""
     await add_song(store, song_id)
@@ -32,7 +32,7 @@ async def test_lyrics_come_back_as_a_list_even_from_the_old_stored_shape(
 
 @pytest.mark.asyncio
 async def test_song_without_lyrics_has_an_empty_list(
-    client: TestClient, store: SongStore, storage: FakeStorage, song_id: str, melody_notes: list
+    client: TestClient, store: SongStore, storage: FakeStorage, song_id: str, melody_notes: list[dict[str, float]]
 ) -> None:
     await add_song(store, song_id)
     await finish(storage, song_id, melody_notes, vocals=False)

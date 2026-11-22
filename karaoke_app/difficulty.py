@@ -11,6 +11,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from catalog import CatalogStore
+
 NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 TRIM = 0.05  # fraction of notes ignored at each end of the range (octave slips in note detection)
 HIGH_NOTE = 76  # E5
@@ -29,7 +31,7 @@ def note_name(midi: int) -> str:
     return f"{NAMES[midi % 12]}{midi // 12 - 1}"
 
 
-async def rate_song(store: Any, catalog: Any, song_id: str) -> Difficulty | None:
+async def rate_song(store: Any, catalog: CatalogStore, song_id: str) -> Difficulty | None:
     """Rate a song from its stored melody and record it in the catalog; None when it has no melody yet."""
     notes = await store.get_melody(song_id)
     found = rate(notes or [])
@@ -38,7 +40,7 @@ async def rate_song(store: Any, catalog: Any, song_id: str) -> Difficulty | None
     return found
 
 
-async def rate_unrated(store: Any, catalog: Any) -> int:
+async def rate_unrated(store: Any, catalog: CatalogStore) -> int:
     """Rate every finished song that has no rating yet (songs from before ratings existed). Returns how many."""
     rated = 0
     for song in await catalog.songs_with_status("completed"):

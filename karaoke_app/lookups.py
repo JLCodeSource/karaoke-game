@@ -108,14 +108,15 @@ async def find_lyrics(client: httpx.AsyncClient, artist: str | None, title: str,
         found = length(record)
         return abs(found - duration) if found is not None and duration is not None else 0.0
 
-    for kind, field in (("synced", "syncedLyrics"), ("plain", "plainLyrics")):
+    kinds: tuple[tuple[Literal["synced", "plain"], str], ...] = (("synced", "syncedLyrics"), ("plain", "plainLyrics"))
+    for kind, field in kinds:
         usable = [r for r in records if isinstance(r, dict) and r.get(field)]
         for record in sorted(usable, key=distance):
             fit = _fit(length(record), duration)
             if fit is None:
                 break  # sorted by distance: the rest are further off
             return LyricsFound(
-                kind=kind,  # type: ignore[arg-type]
+                kind=kind,
                 fit=fit,
                 text=record[field],
                 artist=str(record.get("artistName") or artist or ""),

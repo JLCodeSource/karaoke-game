@@ -70,3 +70,13 @@ explicit = true
 name = "pytorch-cu132"
 url = "https://download.pytorch.org/whl/cu132"
 explicit = true
+
+[tool.mypy]
+strict = true
+explicit_package_bases = true
+mypy_path = "$MYPY_CONFIG_FILE_DIR:$MYPY_CONFIG_FILE_DIR/tests"
+exclude = ["^\\.venv/"]
+
+[[tool.mypy.overrides]]
+module = ["kafka", "kafka.*", "mido", "soundfile", "onnxruntime", "audio_separator", "audio_separator.*"]  # no type stubs or py.typed published
+ignore_missing_imports = true

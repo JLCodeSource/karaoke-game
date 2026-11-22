@@ -5,19 +5,23 @@ SwiftF0 is a 132 KiB ONNX model that runs on CPU; no TensorFlow, torch or pretty
 """
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import mido  # type: ignore[import-untyped]
+import mido
 
 from note_segmenter import Note, SegmenterParams, segment_notes
+
+if TYPE_CHECKING:
+    from swift_f0 import SwiftF0
 
 _TICKS_PER_BEAT = 480
 _TEMPO = 500_000  # 120 bpm: 1 second == 960 ticks
 _VELOCITY = 90
 
-_detector = None
+_detector: "SwiftF0 | None" = None
 
 
-def _get_detector():
+def _get_detector() -> "SwiftF0":
     global _detector
     if _detector is None:
         from swift_f0 import SwiftF0
