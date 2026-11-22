@@ -85,3 +85,52 @@ def test_refusals(api: TestClient, song_ids: list[str]) -> None:
         "/api/v1/performances", json={"song_id": song_ids[0], "score": 50}, headers={"Origin": "https://evil.example"}
     )
     assert other_site.status_code == 403
+
+
+def guest_result(api: TestClient, song_id: str, score: int, name: str = "Dee", claim: str | None = None) -> dict[str, str]:
+    body: dict[str, object] = {"song_id": song_id, "name": name, "score": score}
+    if claim:
+        body["claim_token"] = claim
+    response = api.post("/api/v1/guest-performances", json=body)
+    assert response.status_code == 201, response.text
+    result: dict[str, str] = response.json()
+    return result
+
+
+def test_guest_scores_are_claimed_by_a_player_later(api: TestClient, song_ids: list[str]) -> None:
+    api.cookies.clear()
+    first = guest_result(api, song_ids[0], 64)
+    token = first["claim_token"]
+    second = guest_result(api, song_ids[1], 90, claim=token)
+    assert second["claim_token"] == token, "the same guest keeps one token"
+    assert api.get(f"/api/v1/songs/{song_ids[0]}/leaderboard").json() == {"entries": []}, "unclaimed scores stay off boards"
+
+    as_player(api, "Dee")
+    assert api.get("/api/v1/me/performances").json() == {"performances": []}
+    claimed = api.post("/api/v1/me/claim", json={"claim_token": token})
+    assert claimed.status_code == 200
+    assert claimed.json() == {"claimed": 2}
+    mine = api.get("/api/v1/me/performances").json()["performances"]
+    assert sorted(p["score"] for p in mine) == [64, 90]
+    board = api.get(f"/api/v1/songs/{song_ids[0]}/leaderboard").json()["entries"]
+    assert [(e["name"], e["score"]) for e in board] == [("Dee", 64)]
+
+    again = api.post("/api/v1/me/claim", json={"claim_token": token})
+    assert again.json() == {"claimed": 0}, "a token works once"
+    as_player(api, "Eve")
+    assert api.post("/api/v1/me/claim", json={"claim_token": token}).json() == {"claimed": 0}
+    assert api.get("/api/v1/me/performances").json() == {"performances": []}
+
+
+def test_guest_and_claim_refusals(api: TestClient, song_ids: list[str]) -> None:
+    api.cookies.clear()
+    assert api.post("/api/v1/guest-performances", json={"song_id": song_ids[0], "name": " ", "score": 5}).status_code == 422
+    too_high = {"song_id": song_ids[0], "name": "Dee", "score": 101}
+    assert api.post("/api/v1/guest-performances", json=too_high).status_code == 422
+    unknown = {"song_id": str(uuid.uuid4()), "name": "Dee", "score": 5}
+    assert api.post("/api/v1/guest-performances", json=unknown).status_code == 404
+    assert api.post("/api/v1/me/claim", json={"claim_token": "x" * 20}).status_code == 401
+    as_player(api, "Dee")
+    assert api.post("/api/v1/me/claim", json={"claim_token": "short"}).status_code == 422
+    cross = api.post("/api/v1/me/claim", json={"claim_token": "x" * 20}, headers={"Origin": "https://evil.example"})
+    assert cross.status_code == 403
