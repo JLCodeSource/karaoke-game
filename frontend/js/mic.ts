@@ -2,7 +2,28 @@
 // the McLeod pitch method itself, so nothing but small { hz, clarity, rms } messages reach the main thread.
 // Browser-only; the signal processing is unit tested through the worklet file's exports.
 
-const midiOf = (hz) => 69 + 12 * Math.log2(hz / 440);
+/** One report from the pitch worklet: the singer's pitch (null when silent or unclear) and level. */
+export interface MicFrame {
+  midi: number | null;
+  hz: number | null;
+  clarity: number;
+  rms: number;
+  contextTime: number;
+}
+
+export interface MicHandle {
+  sampleRate: number;
+  stream: MediaStream;
+  readonly windowDelay: number;
+  stop(): Promise<void>;
+}
+
+/** The messages the worklet posts (services/pitch-worklet). */
+type WorkletMessage =
+  | { type: "ready"; delaySeconds: number }
+  | { type: "pitch"; hz: number | null; clarity: number; rms: number; contextTime: number };
+
+const midiOf = (hz: number): number => 69 + 12 * Math.log2(hz / 440);
 
 /**
  * Start listening. `onFrame({ midi, hz, clarity, rms, contextTime })` runs about 100 times a second; midi and hz
@@ -10,22 +31,26 @@ const midiOf = (hz) => 69 + 12 * Math.log2(hz / 440);
  * windowDelay is how long after a sound its report arrives (add it to the calibrated latency).
  * Echo cancellation, noise suppression and gain control are off: they distort the pitch.
  */
-export async function startMic(onFrame, { deviceId, stream: given } = {}) {
+export async function startMic(onFrame: (frame: MicFrame) => void, { deviceId, stream: given }: { deviceId?: string; stream?: MediaStream } = {}): Promise<MicHandle> {
   // `stream`: a MediaStream from elsewhere (a phone over WebRTC) instead of this device's microphone
   const stream = given ?? await navigator.mediaDevices.getUserMedia({
-    audio: { deviceId: deviceId ? { exact: deviceId } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    audio: { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), echoCancellation: false, noiseSuppression: false, autoGainControl: false },
   });
   const context = new AudioContext({ latencyHint: "interactive" });
   if (context.state === "suspended") await context.resume();
   // Chrome only delivers a remote stream's audio to Web Audio once it is also attached to a (silent) media element
-  const keepAlive = given ? Object.assign(new Audio(), { srcObject: stream, muted: true }) : null;
+  const keepAlive = given ? new Audio() : null;
+  if (keepAlive) {
+    keepAlive.srcObject = stream;
+    keepAlive.muted = true;
+  }
   keepAlive?.play().catch(() => {});
   await context.audioWorklet.addModule(new URL("../services/pitch-worklet.js", import.meta.url));
   const source = context.createMediaStreamSource(stream);
   const node = new AudioWorkletNode(context, "pitch-worklet", { numberOfOutputs: 0 });
   let windowDelay = 0.03; // replaced by the worklet's own figure as soon as it reports in
-  const ready = new Promise((resolve) => {
-    node.port.onmessage = ({ data }) => {
+  const ready = new Promise<void>((resolve) => {
+    node.port.onmessage = ({ data }: MessageEvent<WorkletMessage>) => {
       if (data.type === "ready") {
         windowDelay = data.delaySeconds;
         resolve();
@@ -55,10 +80,10 @@ export async function startMic(onFrame, { deviceId, stream: given } = {}) {
 }
 
 /** Play `count` short clicks `interval` seconds apart on a fresh context; resolves to their start times on the performance.now()/1000 clock (accurate to the scheduling jitter, a few ms). */
-export async function playClicks({ count = 4, interval = 0.8, lead = 0.6 } = {}) {
+export async function playClicks({ count = 4, interval = 0.8, lead = 0.6 }: { count?: number; interval?: number; lead?: number } = {}): Promise<number[]> {
   const context = new AudioContext();
   if (context.state === "suspended") await context.resume();
-  const times = [];
+  const times: number[] = [];
   for (let i = 0; i < count; i++) {
     const at = context.currentTime + lead + i * interval;
     const osc = context.createOscillator();
@@ -71,6 +96,6 @@ export async function playClicks({ count = 4, interval = 0.8, lead = 0.6 } = {})
     osc.stop(at + 0.1);
     times.push(performance.now() / 1000 + lead + i * interval);
   }
-  setTimeout(() => context.close(), (lead + count * interval + 0.5) * 1000);
+  setTimeout(() => void context.close(), (lead + count * interval + 0.5) * 1000);
   return times;
 }
