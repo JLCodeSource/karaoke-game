@@ -157,11 +157,16 @@ jobs:
       - name: System packages
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
 
+      # Image layers come from the GitHub Actions cache, which the "Image cache" job writes on pushes to main.
+      - uses: docker/setup-buildx-action@v3
+      - uses: crazy-max/ghaction-github-runtime@v3  # exposes the cache token to docker compose
+
       # The same script as the pre-push hook, plus the images and the pipeline. It prints each section's time.
       - name: Everything the changes need
         env:
           BASE: origin/${{ github.base_ref || 'main' }}
           TEST_EVERYTHING: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
+          KARAOKE_BUILD_CACHE: read
         run: scripts/test-changed.sh --images --e2e
 
       - name: Logs on failure
@@ -169,3 +174,36 @@ jobs:
         run: |
           docker ps -a || true
           docker compose -p karaoke-ci -f docker-compose.yml -f docker-compose.e2e.yml logs --no-color --timestamps || true
+
+  # A cache written in a pull request can't be read by the next one, so main writes it: after each batch merges, the
+  # changed services' images are built (mostly from the cache) and their layers saved for the next dev -> main run.
+  image-cache:
+    name: Image cache (main)
+    needs: fast
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.fast.outputs.services != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/powershell
+
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: crazy-max/ghaction-github-runtime@v3
+
+      - name: Build and cache the changed images
+        env:
+          SERVICES: ${{ needs.fast.outputs.services }}
+          # placeholder values: the compose files only have to resolve
+          MINIO_ROOT_USER: ci-user
+          MINIO_ROOT_PASSWORD: ci-password
+          MINIO_ACCESS_KEY: ci-user
+          MINIO_SECRET_KEY: ci-password
+          MINIO_ENDPOINT: minio:9000
+          REDPANDA_BROKERS: redpanda:9092
+          KARAOKE_API_KEY: ci
+          POSTGRES_PASSWORD: ci-password
+        run: |
+          mapfile -t images < <(echo "$SERVICES" | jq -r '.[] | gsub("_"; "-")')
+          docker compose -f docker-compose.yml -f docker-compose.e2e.yml -f docker-compose.cache.yml \
+            -f docker-compose.cache-write.yml build "${images[@]}"
