@@ -127,6 +127,18 @@ What the player needs. `409` while the notes or accompaniment are not ready, `40
 The raw objects. Lyrics and melody are JSON; the audio routes return `audio/mpeg` and honour `Range` requests so
 `<audio>` can seek.
 
+## Phone as microphone and camera
+
+`POST /api/v1/phone/rooms` opens a room and returns `{room, player_token, join_url, qr_svg}`. `join_url` is
+`<origin>/phone.html#room=...&token=...` (the phone's token sits in the fragment, so no server log sees it); show
+`qr_svg` on the player. Both pages then open `WS /api/v1/phone/rooms/{room}/ws?role=player|phone&token=...` (close
+codes 4401 wrong token, 4404 unknown or expired room, 4409 replaced by a newer connection of the same role).
+
+The server relays WebRTC signalling (JSON text frames: `offer`, `answer`, `candidate`) and tells each side
+`{"type": "peer", "state": "joined"|"left"}`. The phone also may send binary audio chunks, relayed to the player.
+One phone per room; a phone that joins again replaces the old connection. Rooms are in memory and last 6 hours.
+The phone's microphone needs HTTPS: see [https.md](https.md).
+
 ## Health
 
 `GET /health`, `/ready`, `/status`, `/metrics` on every service.

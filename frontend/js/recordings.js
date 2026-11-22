@@ -94,3 +94,37 @@ export function playTogether(take, backing, offsetMs = 0, { setTimer = setTimeou
     },
   };
 }
+
+/**
+ * Keeps the take of one run of a song from a phone's stream: `begin` when playing starts at the top (it ignores
+ * resumes and loops), `finish` at the end of the song saves it for a signed-in player, `discard` drops it.
+ */
+export function createTakeKeeper(songId, signedIn, { RecorderImpl, upload = uploadRecording, now = () => performance.now() } = {}) {
+  let stream = null;
+  let rec = null;
+  return {
+    setStream(s) { stream = s; },
+    begin(songTime) {
+      if (rec || !stream || !signedIn() || songTime > 1) return;
+      const video = stream.getVideoTracks().length > 0;
+      rec = { video, recorder: createRecorder(stream, { video, backingStartedAt: now() - songTime * 1000, RecorderImpl, now }) };
+      rec.recorder.start();
+    },
+    discard() {
+      const old = rec;
+      rec = null;
+      old?.recorder.stop().catch(() => {});
+    },
+    async finish() {
+      const old = rec;
+      rec = null;
+      if (!old) return null;
+      try {
+        const { blob, offsetMs } = await old.recorder.stop();
+        return await upload(songId, blob, { video: old.video, offsetMs });
+      } catch {
+        return null; // the score is saved either way; a missing take is not worth an error
+      }
+    },
+  };
+}
