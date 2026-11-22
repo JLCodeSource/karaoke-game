@@ -1,0 +1,148 @@
+// Song entry: build the song package, upload it with progress, then follow the processing status.
+
+import type { SongSummary } from "./library.js";
+
+export interface ManifestInput {
+  title?: unknown;
+  artist?: unknown;
+  language?: unknown;
+  quality?: unknown;
+}
+
+export interface Manifest {
+  title: string;
+  artist?: string;
+  language?: string;
+  quality?: "fast" | "high";
+}
+
+export interface SongStatus {
+  status: string;
+  stages?: Record<string, string>;
+  [field: string]: unknown;
+}
+
+export interface StageRow {
+  name: string;
+  label: string;
+  state: string;
+  mark: string;
+}
+
+export const AUDIO_TYPES = [".mp3", ".flac", ".wav", ".m4a", ".ogg"];
+
+export function hasAllowedExtension(name: string, allowed: readonly string[] = AUDIO_TYPES): boolean {
+  const dot = name.lastIndexOf(".");
+  return dot >= 0 && allowed.includes(name.slice(dot).toLowerCase());
+}
+
+/** manifest.json contents from the entry form's values; empty optional fields are left out. */
+export function buildManifest({ title, artist, language, quality }: ManifestInput): Manifest {
+  const manifest: Manifest = { title: String(title ?? "").trim() };
+  if (!manifest.title) throw new Error("A title is required.");
+  const optional = { artist, language };
+  for (const [key, value] of Object.entries(optional) as ["artist" | "language", unknown][]) {
+    const text = String(value ?? "").trim();
+    if (text) manifest[key] = text;
+  }
+  if (quality === "fast" || quality === "high") manifest.quality = quality;
+  return manifest;
+}
+
+/** The multipart body of POST /api/v1/songs. */
+export function buildForm({ manifest, audio, lyrics }: { manifest: Manifest; audio: File | null | undefined; lyrics?: File | null }): FormData {
+  if (!audio) throw new Error("Choose an audio file.");
+  if (!hasAllowedExtension(audio.name)) throw new Error(`Audio must be one of ${AUDIO_TYPES.join(", ")}.`);
+  const form = new FormData();
+  form.append("manifest", new Blob([JSON.stringify(manifest)], { type: "application/json" }), "manifest.json");
+  form.append("audio", audio, audio.name);
+  if (lyrics) form.append("lyrics", lyrics, lyrics.name || "lyrics.json");
+  return form;
+}
+
+/** Upload with progress. `onProgress(fraction)`; resolves to the response JSON, rejects with a readable message. */
+export function uploadSong(
+  form: FormData,
+  { apiKey, base = "", onProgress = () => {}, XHR = globalThis.XMLHttpRequest }: { apiKey?: string; base?: string; onProgress?: (fraction: number) => void; XHR?: typeof XMLHttpRequest } = {},
+): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XHR();
+    xhr.open("POST", `${base}/api/v1/songs`);
+    xhr.setRequestHeader("X-API-Key", apiKey ?? "");
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.onerror = () => reject(new Error("Network error while uploading."));
+    xhr.onload = () => {
+      let body: ErrorBody | null = null;
+      try {
+        body = JSON.parse(xhr.responseText) as ErrorBody;
+      } catch {
+        /* not JSON */
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && body) return resolve(body);
+      reject(new Error(errorMessage(xhr.status, body)));
+    };
+    xhr.send(form);
+  });
+}
+
+/** The JSON an error response may carry. */
+type ErrorBody = { detail?: unknown } & Record<string, unknown>;
+
+export function errorMessage(status: number, body: ErrorBody | null): string {
+  if (status === 401) return "The API key was rejected.";
+  const detail = body?.detail;
+  if (status === 503) return typeof detail === "string" ? detail : "The server is not accepting uploads right now.";
+  if (status === 413) return typeof detail === "string" ? detail : "The file is too large.";
+  if (Array.isArray(detail)) return (detail as { loc?: unknown[]; msg?: unknown }[]).map((d) => `${(d.loc ?? []).join(".")}: ${String(d.msg)}`).join("; ");
+  return typeof detail === "string" ? detail : `Upload failed (${status}).`;
+}
+
+const STAGE_LABELS: Record<string, string> = { upload: "Uploaded", separation: "Separating vocals", melody: "Finding the notes", lyrics: "Lyrics" };
+const STATE_MARKS: Record<string, string> = { complete: "done", processing: "working", pending: "waiting", error: "failed", none: "not supplied" };
+
+/** [{ name, label, state, mark }] for display, in pipeline order. */
+export function describeStages(status: SongStatus): StageRow[] {
+  return Object.entries(status.stages ?? {}).map(([name, state]) => ({
+    name,
+    label: STAGE_LABELS[name] ?? name,
+    state,
+    mark: STATE_MARKS[state] ?? state,
+  }));
+}
+
+/** Poll /songs/{id}/status until completed or failed. `onUpdate(status)` runs after each poll. */
+export async function pollStatus(
+  id: string,
+  {
+    base = "",
+    fetchImpl = fetch,
+    onUpdate = () => {},
+    intervalMs = 2000,
+    maxPolls = 900,
+    sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
+  }: {
+    base?: string;
+    fetchImpl?: typeof fetch;
+    onUpdate?: (status: SongStatus) => void;
+    intervalMs?: number;
+    maxPolls?: number;
+    sleep?: (ms: number) => Promise<void>;
+  } = {},
+): Promise<SongStatus> {
+  for (let i = 0; i < maxPolls; i++) {
+    const res = await fetchImpl(`${base}/songs/${encodeURIComponent(id)}/status`);
+    if (!res.ok) throw new Error(`Status check failed (${res.status}).`);
+    const status = (await res.json()) as SongStatus;
+    onUpdate(status);
+    if (status.status === "completed" || status.status === "failed") return status;
+    await sleep(intervalMs);
+  }
+  throw new Error("Gave up waiting for the song to finish.");
+}
+
+export async function listSongs({ base = "", fetchImpl = fetch, params = null }: { base?: string; fetchImpl?: typeof fetch; params?: URLSearchParams | string | null } = {}): Promise<SongSummary[]> {
+  const query = params && String(params) ? `?${params}` : "";
+  const res = await fetchImpl(`${base}/api/v1/songs${query}`);
+  if (!res.ok) throw new Error(`Could not list songs (${res.status}).`);
+  return (await res.json()) as SongSummary[];
+}

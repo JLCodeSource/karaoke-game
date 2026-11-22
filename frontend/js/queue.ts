@@ -1,0 +1,98 @@
+// The shared karaoke night queue, kept by the game server so every screen sees the same turns. A turn is a song plus
+// who sings it; nobody named means open to anyone. Pure helpers for names and links, and a small API client with a
+// live subscription (server-sent events).
+
+export const MAX_SINGERS = 4;
+
+/** One turn in the queue (docs/api.md). */
+export interface Turn {
+  entry_id?: string;
+  song_id: string;
+  title: string;
+  singers?: string[] | null;
+  status?: string;
+}
+
+export interface QueueClient {
+  list(): Promise<Turn[]>;
+  add(songId: string, singers: string[], options?: { fair?: boolean }): Promise<Turn | null>;
+  move(entryId: string, by: number): Promise<Turn[] | null>;
+  remove(entryId: string): Promise<null>;
+  next(): Promise<Turn | null>;
+  subscribe(onChange: () => void): () => void;
+}
+
+export interface QueueClientOptions {
+  base?: string;
+  fetchImpl?: typeof fetch;
+  EventSourceImpl?: typeof EventSource | undefined;
+}
+
+/** "Ann, Bob" / "Ann & Bob" / "Ann and Bob" -> ["Ann", "Bob"]; blank -> [] (anyone). */
+export function parseSingers(text: unknown): string[] {
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const raw of String((text as string | null | undefined) ?? "").split(/,|&|\band\b/i)) {
+    const name = raw.trim().replace(/\s+/g, " ").slice(0, 24);
+    if (name && !seen.has(name.toLowerCase())) {
+      seen.add(name.toLowerCase());
+      names.push(name);
+    }
+  }
+  return names.slice(0, MAX_SINGERS);
+}
+
+/** "Anyone", "Ann", "Ann & Bob", "Ann, Bob & Cat". */
+export function describeSingers(singers: readonly string[] | null | undefined): string {
+  if (!singers?.length) return "Anyone";
+  if (singers.length === 1) return singers[0] ?? "Anyone";
+  return `${singers.slice(0, -1).join(", ")} & ${singers.at(-1)}`;
+}
+
+export const describeTurn = (turn: Pick<Turn, "singers" | "title">): string => `${describeSingers(turn.singers)} - ${turn.title}`;
+
+/** The player URL for a turn; the singers travel along so the player can show them. */
+export function turnUrl(turn: Pick<Turn, "song_id" | "singers">): string {
+  const params = new URLSearchParams({ id: turn.song_id });
+  if (turn.singers?.length) params.set("singer", describeSingers(turn.singers));
+  params.set("queue", "1");
+  return `?${params}`;
+}
+
+export const nextWaiting = (turns: readonly Turn[]): Turn | null => turns.find((t) => t.status === "waiting") ?? null;
+
+export class QueueUnavailable extends Error {}
+
+/** The queue API. `fetchImpl` and `EventSourceImpl` are injectable for tests. */
+export function createQueueClient({ base = "", fetchImpl = (input, init) => fetch(input, init), EventSourceImpl = globalThis.EventSource }: QueueClientOptions = {}): QueueClient {
+  async function call<T>(path: string, { method = "GET", body }: { method?: string; body?: unknown } = {}): Promise<T | null> {
+    const res = await fetchImpl(`${base}/api/v1/queue${path}`, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.status === 503) throw new QueueUnavailable("The shared queue needs the catalog database");
+    if (!res.ok) {
+      const detail: unknown = await res.json().then((j: { detail?: unknown }) => j.detail, () => null);
+      throw new Error(typeof detail === "string" ? detail : `Queue request failed (${res.status})`);
+    }
+    return res.status === 204 ? null : ((await res.json()) as T);
+  }
+  return {
+    list: async () => (await call<Turn[]>("")) ?? [],
+    add: (songId, singers, { fair = false } = {}) => call<Turn>("", { method: "POST", body: { song_id: songId, singers, fair } }),
+    move: (entryId, by) => call<Turn[]>(`/${encodeURIComponent(entryId)}/move`, { method: "POST", body: { by } }),
+    remove: async (entryId) => {
+      await call(`/${encodeURIComponent(entryId)}`, { method: "DELETE" });
+      return null;
+    },
+    next: async () => (await call<{ turn: Turn | null }>("/next", { method: "POST" }))?.turn ?? null,
+    /** Call `onChange` whenever the queue changes anywhere; returns a function that stops listening. */
+    subscribe(onChange: () => void) {
+      if (!EventSourceImpl) return () => {};
+      const source = new EventSourceImpl(`${base}/api/v1/queue/events`);
+      source.addEventListener("queue", () => onChange());
+      return () => source.close();
+    },
+  };
+}
