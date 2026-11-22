@@ -1,10 +1,7 @@
-import json
-from typing import Any
-
 from shared.interfaces.base_consumer import BaseConsumer
 from shared.schemas.audio_command import AudioProcessingCommand
 from shared.utils.logger import logger
-from shared.utils.redpanda import RedpandaClient
+from shared.utils.redpanda import Message, RedpandaClient, command_from_message
 
 
 class SeparationCommandConsumer(BaseConsumer):
@@ -13,7 +10,7 @@ class SeparationCommandConsumer(BaseConsumer):
         self.topic = topic
         self.group_id = group_id or f"separation-command-consumer-{topic}"
         self.consumer: BaseConsumer | None = None
-        logger.info(f"Initialized SeparationCommandConsumer for topic={topic}, group_id={self.group_id}")
+        logger.info("Initialized SeparationCommandConsumer for topic=%s, group_id=%s", topic, self.group_id)
 
     async def connect(self) -> None:
         """Connect to the message broker."""
@@ -33,9 +30,9 @@ class SeparationCommandConsumer(BaseConsumer):
         actual_topics = topics if topics else [self.topic]
         actual_group_id = group_id or self.group_id
         await self.client.subscribe(actual_topics, actual_group_id)
-        logger.info(f"Subscribed to topics: {actual_topics} with group: {actual_group_id}")
+        logger.info("Subscribed to topics: %s with group: %s", actual_topics, actual_group_id)
 
-    async def poll_messages(self, timeout_ms: int = 1000) -> list[dict[str, Any]]:
+    async def poll_messages(self, timeout_ms: int = 1000) -> list[Message]:
         """Poll for new messages from subscribed topics."""
         return await self.client.poll_messages(timeout_ms=timeout_ms)
 
@@ -43,25 +40,9 @@ class SeparationCommandConsumer(BaseConsumer):
         """Poll for new separation commands."""
         messages = await self.client.poll_messages(timeout_ms=timeout_ms)
 
-        commands = []
-        for message in messages:
-            try:
-                # Parse the message content
-                if isinstance(message.get("value"), dict) and "content" in message["value"]:
-                    content = message["value"]["content"]
-                    command_data = json.loads(content) if isinstance(content, str) else content
-
-                    # Create AudioProcessingCommand from the data
-                    command = AudioProcessingCommand(**command_data)
-                    commands.append(command)
-                    logger.debug(f"Parsed command: {command.command} for song_id={command.song_id}")
-
-            except Exception as e:
-                logger.error(f"Failed to parse command message: {e}")
-                continue
-
+        commands = [command for message in messages if (command := command_from_message(message)) is not None]
         if commands:
-            logger.info(f"Polled {len(commands)} commands from topic {self.topic}")
+            logger.info("Polled %s commands from topic %s", len(commands), self.topic)
 
         return commands
 
@@ -69,21 +50,3 @@ class SeparationCommandConsumer(BaseConsumer):
         """Commit current consumer offsets."""
         await self.client.commit_offsets()
         logger.debug("Command consumer offsets committed")
-
-    def _parse_command_from_message(self, message: dict[str, Any]) -> AudioProcessingCommand | None:
-        """Parse a AudioProcessingCommand from a message."""
-        try:
-            # Parse the message content
-            if isinstance(message.get("value"), dict) and "content" in message["value"]:
-                content = message["value"]["content"]
-                command_data = json.loads(content) if isinstance(content, str) else content
-
-                # Create AudioProcessingCommand from the data
-                command = AudioProcessingCommand(**command_data)
-                logger.debug(f"Parsed command: {command.command} for song_id={command.song_id}")
-                return command
-
-        except Exception as e:
-            logger.error(f"Failed to parse command message: {e}")
-
-        return None

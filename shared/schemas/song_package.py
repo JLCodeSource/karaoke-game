@@ -8,7 +8,7 @@ descriptive metadata only; unknown fields are rejected so that nothing but the d
 import json
 import re
 from pathlib import PurePosixPath
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -42,7 +42,7 @@ class LyricsError(ValueError):
     """Raised when a lyrics document cannot be understood."""
 
 
-def normalize_lyrics(raw: Any) -> list[LyricItem]:
+def normalize_lyrics(raw: object) -> list[LyricItem]:
     """Turn any accepted lyrics document into a list of timed items.
 
     Accepted shapes: a list of ``{text, start, duration}`` objects (``duration`` optional), or an object with

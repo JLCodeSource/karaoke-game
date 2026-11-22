@@ -13,7 +13,9 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
+import urllib3
 from fastapi import FastAPI
+from minio.error import MinioException
 
 from main import NotesEndpoints, app, lifespan
 from melody_extractor import MelodyExtractor
@@ -22,7 +24,7 @@ from notes_command_handler import NotesCommandHandler
 from notes_event_producer import NotesEventProducer
 from shared.utils.logger import logger
 from shared.utils.minio import MinioClient
-from shared.utils.redpanda import RedpandaClient, create_redpanda_client
+from shared.utils.redpanda import RedpandaClient, RedpandaClientError, create_redpanda_client
 
 
 @pytest_asyncio.fixture
@@ -38,8 +40,8 @@ async def melody_bucket(minio_client: MinioClient) -> AsyncGenerator[str, None]:
         # Cleanup: delete the bucket
         try:
             await minio_client.delete_bucket(bucket_name)
-        except Exception as e:
-            logger.warning(f"Failed to cleanup melody bucket {bucket_name}: {e}")
+        except (MinioException, urllib3.exceptions.HTTPError) as e:
+            logger.warning("Failed to cleanup melody bucket %s: %s", bucket_name, e)
 
 
 @pytest_asyncio.fixture
@@ -55,8 +57,8 @@ async def vocal_bucket(minio_client: MinioClient) -> AsyncGenerator[str, None]:
         # Cleanup: delete the bucket
         try:
             await minio_client.delete_bucket(bucket_name)
-        except Exception as e:
-            logger.warning(f"Failed to cleanup vocal bucket {bucket_name}: {e}")
+        except (MinioException, urllib3.exceptions.HTTPError) as e:
+            logger.warning("Failed to cleanup vocal bucket %s: %s", bucket_name, e)
 
 
 @pytest_asyncio.fixture
@@ -72,8 +74,8 @@ async def event_topic(redpanda_client: RedpandaClient) -> AsyncGenerator[str, No
         # Cleanup: delete the topic
         try:
             await redpanda_client.delete_topic(topic_name)
-        except Exception as e:
-            logger.warning(f"Failed to cleanup event topic {topic_name}: {e}")
+        except RedpandaClientError as e:
+            logger.warning("Failed to cleanup event topic %s: %s", topic_name, e)
 
 
 @pytest_asyncio.fixture
@@ -89,8 +91,8 @@ async def command_topic(redpanda_client: RedpandaClient) -> AsyncGenerator[str, 
         # Cleanup: delete the topic
         try:
             await redpanda_client.delete_topic(topic_name)
-        except Exception as e:
-            logger.warning(f"Failed to cleanup command topic {topic_name}: {e}")
+        except RedpandaClientError as e:
+            logger.warning("Failed to cleanup command topic %s: %s", topic_name, e)
 
 
 @pytest_asyncio.fixture
@@ -131,8 +133,8 @@ async def redpanda_client() -> AsyncGenerator[RedpandaClient, None]:
         try:
             if await client.is_connected():
                 await client.disconnect()
-        except Exception as e:
-            logger.warning(f"Failed to disconnect Redpanda client: {e}")
+        except RedpandaClientError as e:
+            logger.warning("Failed to disconnect Redpanda client: %s", e)
 
 
 @pytest.fixture

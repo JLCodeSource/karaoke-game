@@ -109,7 +109,8 @@ def test_service_images_run_and_report_healthy(name: str, port: int) -> None:
     assert body["service"] == name
 
 
-def test_clip_is_separated_and_melody_extracted(minio_client: Minio, topics: None, tmp_path: Path) -> None:  # noqa: ARG001
+@pytest.mark.usefixtures("topics")  # the event and command topics must exist first
+def test_clip_is_separated_and_melody_extracted(minio_client: Minio, tmp_path: Path) -> None:
     clip = write_wav(tmp_path / "clip.wav")
     song_id = f"e2e-{uuid.uuid4().hex[:8]}"
     request_id = f"req-{uuid.uuid4().hex[:8]}"

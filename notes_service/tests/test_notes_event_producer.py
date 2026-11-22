@@ -11,7 +11,7 @@ import pytest
 
 from notes_event_producer import NotesEventProducer
 from shared.schemas.melody_event import MelodyEvent, MelodyEventStatus
-from shared.utils.redpanda import RedpandaClient
+from shared.utils.redpanda import MessageSendError, RedpandaClient
 
 
 class TestNotesEventProducer:
@@ -145,7 +145,7 @@ class TestNotesEventProducer:
             request_id="test-request",
         )
 
-        mock_client.send_message = AsyncMock(side_effect=Exception("Send failed"))
+        mock_client.send_message = AsyncMock(side_effect=MessageSendError("Send failed"))
 
         result = await producer.send(event=event)
 

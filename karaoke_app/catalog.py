@@ -8,7 +8,7 @@ no migration. Files themselves stay in object storage; the catalog records their
 
 import uuid
 from datetime import datetime
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, override
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import DateTime, Dialect, Index, String, Text, func, select, text
@@ -16,6 +16,8 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
+
+from shared.json_types import JSONObject
 
 SongStatus = Literal["queued", "processing", "completed", "failed"]
 Sort = Literal["newest", "oldest", "title", "artist"]
@@ -53,12 +55,14 @@ class PydanticJSONB(TypeDecorator[SongDoc]):
     impl = JSONB
     cache_ok = True
 
-    def process_bind_param(self, value: SongDoc | dict[str, Any] | None, dialect: Dialect) -> Any:  # noqa: ARG002
+    @override
+    def process_bind_param(self, value: SongDoc | JSONObject | None, dialect: Dialect) -> JSONObject | None:
         if value is None:
             return None
         return SongDoc.model_validate(value).model_dump(mode="json")
 
-    def process_result_value(self, value: Any, dialect: Dialect) -> SongDoc | None:  # noqa: ARG002
+    @override
+    def process_result_value(self, value: JSONObject | None, dialect: Dialect) -> SongDoc | None:
         return None if value is None else SongDoc.model_validate(value)
 
 
@@ -97,7 +101,7 @@ class CatalogStore(Protocol):
     ) -> Song: ...
     async def get(self, song_id: str | uuid.UUID) -> Song | None: ...
     async def set_status(self, song_id: str | uuid.UUID, status: SongStatus) -> bool: ...
-    async def update_doc(self, song_id: str | uuid.UUID, **fields: Any) -> SongDoc | None: ...
+    async def update_doc(self, song_id: str | uuid.UUID, **fields: object) -> SongDoc | None: ...
     async def all_songs(self) -> list[Song]: ...
     async def songs_with_status(self, *statuses: str) -> list[Song]: ...
 
@@ -142,7 +146,7 @@ class Catalog:
             song.status = status
         return True
 
-    async def update_doc(self, song_id: str | uuid.UUID, **fields: Any) -> SongDoc | None:
+    async def update_doc(self, song_id: str | uuid.UUID, **fields: object) -> SongDoc | None:
         """Merge ``fields`` into a song's document; None when there is no such song."""
         async with self.sessions() as session, session.begin():
             song = await session.get(Song, uuid.UUID(str(song_id)))

@@ -29,7 +29,7 @@ QUALITY_HIGH = "high"
 DEFAULT_MODEL = "UVR-MDX-NET-Inst_HQ_3.onnx"
 DEFAULT_MODEL_HIGH = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
 MIN_SECONDS = 1.0  # the RoFormer STFT fails on inputs shorter than its window, so shorter clips are padded with silence
-DEFAULT_MODEL_DIR = "/tmp/audio-separator-models/"  # noqa: S108
+DEFAULT_MODEL_DIR = os.path.join(tempfile.gettempdir(), "audio-separator-models")
 OUTPUT_FORMAT = "MP3"
 
 # How hard the "high" (RoFormer) model works. audio-separator's own default overlap is 8: every chunk is run 8 times
@@ -60,8 +60,8 @@ def preload_onnx_cuda_libraries() -> bool:
         if "CUDAExecutionProvider" not in onnxruntime.get_available_providers() or not hasattr(onnxruntime, "preload_dlls"):
             return False
         onnxruntime.preload_dlls()
-    except Exception as err:  # a failed preload only costs speed, never the separation
-        logger.warning(f"Could not preload ONNX Runtime CUDA libraries, the CPU may be used: {err}")
+    except (OSError, RuntimeError) as err:  # a failed preload only costs speed, never the separation
+        logger.warning("Could not preload ONNX Runtime CUDA libraries, the CPU may be used: %s", err)
         return False
     return True
 
@@ -121,6 +121,11 @@ class SeparationEngine:
         # The loaded model and its output directory are shared state, so serialise separations.
         self._lock = threading.Lock()
 
+    @property
+    def loaded_model(self) -> str | None:
+        """The model file loaded now, or None before the first separation."""
+        return self._loaded_filename
+
     def _model_for(self, quality: str) -> str:
         if quality == QUALITY_FAST:
             return self.model_filename
@@ -132,7 +137,7 @@ class SeparationEngine:
     def _load(self, output_dir: str, model_filename: str) -> Separator:
         # Only one model is kept in memory; switching quality reloads (the 4 GB GPU can't hold both).
         if self._separator is None or self._loaded_filename != model_filename:
-            logger.info(f"Loading separation model {model_filename} (models cached in {self.model_dir})")
+            logger.info("Loading separation model %s (models cached in %s)", model_filename, self.model_dir)
             if model_filename.endswith(".onnx"):
                 preload_onnx_cuda_libraries()
             self._separator = Separator(
@@ -189,7 +194,7 @@ class SeparationEngine:
                     custom_output_names={"Vocals": VOCALS_NAME, "Instrumental": ACCOMPANIMENT_NAME},
                 )
         except Exception as err:
-            logger.error(f"Separation failed for {audio_path}: {err}")
+            logger.exception("Separation failed for %s", audio_path)
             msg = f"Failed to separate audio: {err}"
             raise SeparationError(msg) from err
 

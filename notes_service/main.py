@@ -1,4 +1,5 @@
 import asyncio
+import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -52,8 +53,8 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         background_task = asyncio.create_task(start_notes_service())
         yield
 
-    except Exception as e:
-        logger.error(f"Failed to start Notes service: {e}")
+    except Exception:
+        logger.exception("Failed to start Notes service")
         raise
     finally:
         logger.info("Notes service shutdown complete")
@@ -69,4 +70,4 @@ endpoints.register_endpoints(app)
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=5000)  # noqa: S104
+    uvicorn.run(app, host=os.getenv("HOST", "127.0.0.1"), port=int(os.getenv("PORT", "5000")))  # HOST=0.0.0.0 in the image

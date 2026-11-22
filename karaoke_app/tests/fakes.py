@@ -1,4 +1,4 @@
-"""In-memory stand-ins for MinIO, Redpanda and the catalog used by the karaoke_app unit tests, and JSON types."""
+"""In-memory stand-ins for MinIO, Redpanda and the catalog used by the karaoke_app unit tests."""
 
 import uuid
 from datetime import UTC, datetime
@@ -12,8 +12,17 @@ from catalog import Song, SongDoc, SongStatus
 from shared.config import AUDIO_COMMANDS_TOPIC
 from shared.schemas.audio_command import AudioProcessingCommand
 
-type JSONValue = str | int | float | bool | None | list[JSONValue] | dict[str, JSONValue]
-type JSONObject = dict[str, JSONValue]
+
+def _s3_error(code: str, message: str, bucket_name: str) -> S3Error:
+    return S3Error(
+        response=HTTPResponse(status=404),
+        code=code,
+        message=message,
+        resource=None,
+        request_id=None,
+        host_id=None,
+        bucket_name=bucket_name,
+    )
 
 
 class FakeStorage:
@@ -21,13 +30,18 @@ class FakeStorage:
 
     def __init__(self) -> None:
         self.objects: dict[tuple[str, str], bytes] = {}
+        self.content_types: dict[tuple[str, str], str] = {}
         self.buckets: set[str] = set()
 
-    async def put_bytes(self, bucket_name: str, object_key: str, data: bytes, content_type: str = "") -> None:  # noqa: ARG002
+    async def put_bytes(self, bucket_name: str, object_key: str, data: bytes, content_type: str = "") -> None:
         self.buckets.add(bucket_name)
         self.objects[(bucket_name, object_key)] = data
+        self.content_types[(bucket_name, object_key)] = content_type
 
     async def get_object(self, bucket_name: str, object_key: str) -> bytes:
+        if (bucket_name, object_key) not in self.objects:  # like MinIO
+            missing = _s3_error("NoSuchKey", "The specified key does not exist.", bucket_name)
+            raise missing
         return self.objects[(bucket_name, object_key)]
 
     async def object_exists(self, bucket_name: str, object_key: str) -> bool:
@@ -35,18 +49,12 @@ class FakeStorage:
 
     async def delete_object(self, bucket_name: str, object_key: str) -> None:
         self.objects.pop((bucket_name, object_key), None)
+        self.content_types.pop((bucket_name, object_key), None)
 
     async def list_objects(self, bucket_name: str) -> list[str | None]:
         if bucket_name not in self.buckets:  # like MinIO: buckets appear with their first object
-            raise S3Error(
-                response=HTTPResponse(status=404),
-                code="NoSuchBucket",
-                message="The specified bucket does not exist",
-                resource=None,
-                request_id=None,
-                host_id=None,
-                bucket_name=bucket_name,
-            )
+            missing = _s3_error("NoSuchBucket", "The specified bucket does not exist", bucket_name)
+            raise missing
         return [key for (bucket, key) in self.objects if bucket == bucket_name]
 
 

@@ -20,11 +20,9 @@ SONGS: list[tuple[str, str, SongStatus, str | None]] = [
 
 
 @pytest.fixture
-def client_with_songs(
-    database_url: str,
-    minio_storage: object,  # noqa: ARG001 - the app opens its store on it
-    monkeypatch: pytest.MonkeyPatch,
-) -> TestClient:
+def client_with_songs(database_url: str, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> TestClient:
+    request.getfixturevalue("minio_storage")  # the app opens its store on it
+
     async def seed() -> None:
         engine = make_engine(database_url)
         catalog = Catalog(make_sessions(engine))

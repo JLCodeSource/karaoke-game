@@ -24,7 +24,7 @@ class TestStemSeparator:
         assert separator.accompaniment_bucket == accompaniment_bucket
         assert separator.model_name == "spleeter:4stems"
         assert separator.separator is None
-        assert separator._bucket_created is True  # Buckets are created during initialization  # noqa: SLF001
+        assert separator.buckets_ready is True  # Buckets are created during initialization
 
     def test_init_default_values(self) -> None:
         """Test separator initialization with default values (patch MinioClient.create_bucket_sync directly)."""
@@ -44,15 +44,19 @@ class TestStemSeparator:
         assert separator.separator is None
 
     @pytest.mark.asyncio
-    async def test_separate_audio_success(self, stem_separator: StemSeparator) -> None:
+    async def test_separate_audio_success(self, stem_separator: StemSeparator, tmp_path: Path) -> None:
         """Test successful audio separation."""
         separator = stem_separator
 
         with (
-            patch.object(separator, "_get_local_audio_path", return_value="/tmp/test_audio.mp3"),  # noqa: S108
-            patch.object(separator, "_perform_separation", return_value=("/tmp/vocals.wav", "/tmp/accompaniment.wav")),  # noqa: S108
-            patch.object(separator, "_upload_separated_part") as mock_upload,
-            patch.object(separator, "_cleanup_temp_files") as mock_cleanup,
+            patch.object(separator, "get_local_audio_path", return_value=str(tmp_path / "test_audio.mp3")),
+            patch.object(
+                separator,
+                "perform_separation",
+                return_value=(str(tmp_path / "vocals.wav"), str(tmp_path / "accompaniment.wav")),
+            ),
+            patch.object(separator, "upload_separated_part") as mock_upload,
+            patch.object(separator, "cleanup_temp_files") as mock_cleanup,
         ):
             mock_upload.side_effect = [
                 f"minio://{separator.vocal_bucket}/test-song_vocals.wav",
@@ -68,10 +72,12 @@ class TestStemSeparator:
             assert result == expected
 
             # Verify all methods were called
-            mock_cleanup.assert_called_once_with(["/tmp/test_audio.mp3", "/tmp/vocals.wav", "/tmp/accompaniment.wav"])  # noqa: S108
+            mock_cleanup.assert_called_once_with(
+                [str(tmp_path / "test_audio.mp3"), str(tmp_path / "vocals.wav"), str(tmp_path / "accompaniment.wav")]
+            )
 
     @pytest.mark.asyncio
-    async def test_separate_audio_with_local_file(self, stem_separator: StemSeparator) -> None:
+    async def test_separate_audio_with_local_file(self, stem_separator: StemSeparator, tmp_path: Path) -> None:
         """Test audio separation with local file path."""
         separator = stem_separator
 
@@ -82,9 +88,13 @@ class TestStemSeparator:
 
         try:
             with (
-                patch.object(separator, "_perform_separation", return_value=("/tmp/vocals.wav", "/tmp/accompaniment.wav")),  # noqa: S108
-                patch.object(separator, "_upload_separated_part") as mock_upload,
-                patch.object(separator, "_cleanup_temp_files") as _,
+                patch.object(
+                    separator,
+                    "perform_separation",
+                    return_value=(str(tmp_path / "vocals.wav"), str(tmp_path / "accompaniment.wav")),
+                ),
+                patch.object(separator, "upload_separated_part") as mock_upload,
+                patch.object(separator, "cleanup_temp_files") as _,
             ):
                 mock_upload.side_effect = [
                     f"minio://{separator.vocal_bucket}/test-song_vocals.wav",
@@ -108,7 +118,7 @@ class TestStemSeparator:
         separator = StemSeparator()
 
         with (
-            patch.object(separator, "_get_local_audio_path", side_effect=Exception("Download failed")),
+            patch.object(separator, "get_local_audio_path", side_effect=Exception("Download failed")),
             pytest.raises(StemSeparationError, match="Failed to separate audio for song test-song"),
         ):
             await separator.separate_audio("test-song", "minio://audio/test-song.mp3")
@@ -119,10 +129,10 @@ class TestStemSeparator:
         separator = stem_separator
 
         with patch.object(separator.minio_client, "download_file") as mock_download:
-            result = await separator._get_local_audio_path("minio://audio/test-song.mp3")  # noqa: SLF001
+            result = await separator.get_local_audio_path("minio://audio/test-song.mp3")
 
             # Should return a temporary file path
-            assert result.startswith("/tmp/")  # noqa: S108
+            assert result.startswith(tempfile.gettempdir())
             assert result.endswith(".mp3")
             mock_download.assert_called_once()
 
@@ -137,7 +147,7 @@ class TestStemSeparator:
             temp_path = temp_file.name
 
         try:
-            result = await separator._get_local_audio_path(temp_path)  # noqa: SLF001
+            result = await separator.get_local_audio_path(temp_path)
 
             assert result == temp_path
 
@@ -150,7 +160,7 @@ class TestStemSeparator:
         separator = stem_separator
 
         with pytest.raises(FileNotFoundError):
-            await separator._get_local_audio_path("/nonexistent/file.mp3")  # noqa: SLF001
+            await separator.get_local_audio_path("/nonexistent/file.mp3")
 
     @pytest.mark.asyncio
     async def test_get_local_audio_path_invalid_minio_path(self, stem_separator: StemSeparator) -> None:
@@ -158,7 +168,7 @@ class TestStemSeparator:
         separator = stem_separator
 
         with pytest.raises(ValueError, match="Invalid MinIO path format"):
-            await separator._get_local_audio_path("minio://invalid-minio-path")  # noqa: SLF001
+            await separator.get_local_audio_path("minio://invalid-minio-path")
 
     @pytest.mark.asyncio
     async def test_perform_separation_success(self, stem_separator: StemSeparator, open_strings_wav: Path) -> None:
@@ -169,7 +179,7 @@ class TestStemSeparator:
 
         # Create actual temporary directory and files for separator output
         with tempfile.TemporaryDirectory() as temp_dir:
-            result = await separator._perform_separation("test-song", test_file, temp_dir)  # noqa: SLF001
+            result = await separator.perform_separation("test-song", test_file, temp_dir)
 
             # Verify the method returned valid file paths
             assert len(result) == 2
@@ -187,7 +197,7 @@ class TestStemSeparator:
 
         test_file = "non-file"
         with tempfile.TemporaryDirectory() as temp_dir, pytest.raises(FileNotFoundError, match="not found"):
-            await separator._perform_separation("test-song", test_file, temp_dir)  # noqa: SLF001
+            await separator.perform_separation("test-song", test_file, temp_dir)
 
     @pytest.mark.asyncio
     async def test_upload_separated_part_success(self, stem_separator: StemSeparator) -> None:
@@ -201,7 +211,7 @@ class TestStemSeparator:
 
         try:
             with patch.object(separator.minio_client, "upload_file", return_value=None) as mock_upload:
-                result = await separator._upload_separated_part("test-song", temp_path, separator.vocal_bucket, "vocals")  # noqa: SLF001
+                result = await separator.upload_separated_part("test-song", temp_path, separator.vocal_bucket, "vocals")
 
                 expected_path = f"minio://{separator.vocal_bucket}/test-song_vocals.mp3"
                 assert result == expected_path
@@ -235,7 +245,7 @@ class TestStemSeparator:
                 patch.object(separator.minio_client, "upload_file", side_effect=Exception("Upload failed")),
                 pytest.raises(Exception, match="Upload failed"),
             ):
-                await separator._upload_separated_part("test-song", temp_path, separator.vocal_bucket, "vocals")  # noqa: SLF001
+                await separator.upload_separated_part("test-song", temp_path, separator.vocal_bucket, "vocals")
 
         finally:
             os.unlink(temp_path)
@@ -256,7 +266,7 @@ class TestStemSeparator:
             for temp_file in temp_files:
                 assert os.path.exists(temp_file)
 
-            await separator._cleanup_temp_files(temp_files)  # noqa: SLF001
+            await separator.cleanup_temp_files(temp_files)
 
             # All files should be deleted
             for temp_file in temp_files:
@@ -269,14 +279,14 @@ class TestStemSeparator:
                     os.unlink(temp_file)
 
     @pytest.mark.asyncio
-    async def test_cleanup_temp_files_with_missing_files(self, stem_separator: StemSeparator) -> None:
+    async def test_cleanup_temp_files_with_missing_files(self, stem_separator: StemSeparator, tmp_path: Path) -> None:
         """Test cleanup when some files don't exist."""
         separator = stem_separator
 
-        temp_files = ["/tmp/nonexistent1.wav", "/tmp/nonexistent2.wav"]  # noqa: S108
+        temp_files = [str(tmp_path / "nonexistent1.wav"), str(tmp_path / "nonexistent2.wav")]
 
         # Should not raise exception for missing files
-        await separator._cleanup_temp_files(temp_files)  # noqa: SLF001
+        await separator.cleanup_temp_files(temp_files)
 
     @pytest.mark.asyncio
     async def test_bucket_creation_on_init(self, minio_client: MinioClient) -> None:
@@ -290,17 +300,9 @@ class TestStemSeparator:
             separator = StemSeparator(vocal_bucket=vocal_bucket, accompaniment_bucket=accompaniment_bucket)
 
             # Verify buckets were created
-            try:
-                objects = await minio_client.list_objects(vocal_bucket)
-                assert objects is not None, f"Bucket {vocal_bucket} should exist after separator creation"
-            except Exception as e:
-                pytest.fail(f"Bucket {vocal_bucket} was not created: {e}")
-
-            try:
-                objects = await minio_client.list_objects(accompaniment_bucket)
-                assert objects is not None, f"Bucket {accompaniment_bucket} should exist after separator creation"
-            except Exception as e:
-                pytest.fail(f"Bucket {accompaniment_bucket} was not created: {e}")
+            buckets = await minio_client.list_buckets()
+            assert vocal_bucket in buckets, f"Bucket {vocal_bucket} should exist after separator creation"
+            assert accompaniment_bucket in buckets, f"Bucket {accompaniment_bucket} should exist after separator creation"
 
             # Verify separator has correct bucket names
             assert separator.vocal_bucket == vocal_bucket

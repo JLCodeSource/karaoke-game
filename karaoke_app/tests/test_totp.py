@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib
+import secrets
 import time
 from collections.abc import Iterator
 
@@ -13,7 +14,7 @@ from sqlalchemy import text
 from db import make_engine
 from players_routes import LoginLimiter
 
-PASSWORD = "correct horse battery"  # noqa: S105 -- a test password
+PASSWORD = secrets.token_urlsafe(16)  # a fresh one each run: nothing secret in the source
 
 
 @pytest.fixture
