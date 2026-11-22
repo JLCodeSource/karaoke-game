@@ -1,0 +1,130 @@
+// Recording the singer (MediaRecorder on any MediaStream: the phone's, from karaoke-9pd, or the browser's own) and
+// playing a saved take back together with the backing track.
+
+/** The first recording type this browser can make: video/webm, video/mp4 (Safari) or audio-only equivalents. */
+export function pickMimeType(video, isSupported = (t) => globalThis.MediaRecorder?.isTypeSupported?.(t)) {
+  const types = video
+    ? ["video/webm;codecs=vp8,opus", "video/webm", "video/mp4"]
+    : ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
+  return types.find((t) => isSupported(t)) ?? "";
+}
+
+/**
+ * Record a stream. `start()` begins; `stop()` resolves with `{blob, offsetMs}` where offsetMs is how long after
+ * `backingStartedAt` (a performance.now() time) the take began, so playback can line the two up.
+ */
+export function createRecorder(stream, { video = false, backingStartedAt = null, RecorderImpl = globalThis.MediaRecorder, now = () => performance.now() } = {}) {
+  const mimeType = pickMimeType(video, RecorderImpl?.isTypeSupported?.bind(RecorderImpl));
+  const recorder = new RecorderImpl(stream, mimeType ? { mimeType } : undefined);
+  const chunks = [];
+  let startedAt = 0;
+  recorder.ondataavailable = (e) => e.data?.size && chunks.push(e.data);
+  return {
+    start() {
+      startedAt = now();
+      recorder.start(1000);
+    },
+    stop() {
+      return new Promise((resolve) => {
+        recorder.onstop = () => {
+          const type = recorder.mimeType || mimeType || (video ? "video/webm" : "audio/webm");
+          const offsetMs = backingStartedAt == null ? 0 : Math.max(0, Math.round(startedAt - backingStartedAt));
+          resolve({ blob: new Blob(chunks, { type }), offsetMs });
+        };
+        recorder.stop();
+      });
+    },
+  };
+}
+
+const fetchDefault = (...a) => fetch(...a);
+
+export async function uploadRecording(songId, blob, { video = false, offsetMs = 0, fetchImpl = fetchDefault } = {}) {
+  const query = new URLSearchParams({ song_id: songId, kind: video ? "video" : "audio", offset_ms: String(offsetMs) });
+  const res = await fetchImpl(`/api/v1/recordings?${query}`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": blob.type || "application/octet-stream" },
+    body: blob,
+  });
+  if (!res.ok) throw new Error(`Could not save the recording (${res.status})`);
+  return res.json();
+}
+
+export async function myRecordings(songId, { fetchImpl = fetchDefault } = {}) {
+  const query = songId ? `?song_id=${encodeURIComponent(songId)}` : "";
+  const res = await fetchImpl(`/api/v1/me/recordings${query}`, { credentials: "same-origin" });
+  return res.ok ? (await res.json()).recordings : [];
+}
+
+export async function deleteRecording(id, { fetchImpl = fetchDefault } = {}) {
+  const res = await fetchImpl(`/api/v1/recordings/${encodeURIComponent(id)}`, { method: "DELETE", credentials: "same-origin" });
+  if (!res.ok) throw new Error(`Could not delete the recording (${res.status})`);
+}
+
+export const recordingUrl = (id) => `/api/v1/recordings/${encodeURIComponent(id)}`;
+
+/**
+ * Play a take with the backing: both start together, the take `offsetMs` after the backing began. `take` and
+ * `backing` are media elements (the take may be a <video>). Returns `{play, pause, seek}`.
+ */
+export function playTogether(take, backing, offsetMs = 0, { setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+  let timer = null;
+  const offset = offsetMs / 1000;
+  const seek = (t) => {
+    backing.currentTime = t;
+    take.currentTime = Math.max(0, t - offset);
+  };
+  return {
+    seek,
+    async play() {
+      clearTimer(timer);
+      const ahead = offset - backing.currentTime; // seconds until the take's first moment
+      await backing.play();
+      if (ahead > 0) timer = setTimer(() => take.play(), ahead * 1000);
+      else {
+        take.currentTime = Math.max(0, -ahead);
+        await take.play();
+      }
+    },
+    pause() {
+      clearTimer(timer);
+      backing.pause();
+      take.pause();
+    },
+  };
+}
+
+/**
+ * Keeps the take of one run of a song from a phone's stream: `begin` when playing starts at the top (it ignores
+ * resumes and loops), `finish` at the end of the song saves it for a signed-in player, `discard` drops it.
+ */
+export function createTakeKeeper(songId, signedIn, { RecorderImpl, upload = uploadRecording, now = () => performance.now() } = {}) {
+  let stream = null;
+  let rec = null;
+  return {
+    setStream(s) { stream = s; },
+    begin(songTime) {
+      if (rec || !stream || !signedIn() || songTime > 1) return;
+      const video = stream.getVideoTracks().length > 0;
+      rec = { video, recorder: createRecorder(stream, { video, backingStartedAt: now() - songTime * 1000, RecorderImpl, now }) };
+      rec.recorder.start();
+    },
+    discard() {
+      const old = rec;
+      rec = null;
+      old?.recorder.stop().catch(() => {});
+    },
+    async finish() {
+      const old = rec;
+      rec = null;
+      if (!old) return null;
+      try {
+        const { blob, offsetMs } = await old.recorder.stop();
+        return await upload(songId, blob, { video: old.video, offsetMs });
+      } catch {
+        return null; // the score is saved either way; a missing take is not worth an error
+      }
+    },
+  };
+}

@@ -243,7 +243,7 @@ class TestStartSeparationService:
         import os
 
         # Set custom environment variables using fixtures
-        original_env: dict[str, str] = {}
+        original_env: dict[str, str | None] = {}
         env_vars: dict[str, str] = {
             "VOCAL_BUCKET": vocal_bucket,
             "ACCOMPANIMENT_BUCKET": accompaniment_bucket,
@@ -254,7 +254,7 @@ class TestStartSeparationService:
 
         # Save original values and set new ones
         for key, value in env_vars.items():
-            original_env[key] = os.environ.get(key, "")
+            original_env[key] = os.environ.get(key)
             os.environ[key] = value
 
         try:
@@ -272,11 +272,11 @@ class TestStartSeparationService:
 
         finally:
             # Restore original environment variables
-            for key, value in original_env.items():
-                if value is None:
+            for key, original in original_env.items():
+                if original is None:
                     os.environ.pop(key, None)
                 else:
-                    os.environ[key] = value
+                    os.environ[key] = original
 
     @pytest.mark.asyncio
     async def test_start_separation_service_default_values(self) -> None:

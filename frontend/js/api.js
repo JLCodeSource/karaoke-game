@@ -19,6 +19,7 @@ export function normalizeSong(raw, { base = "" } = {}) {
     lines: groupWordsIntoLines(words),
     audioUrl: raw.audioBlobUrl ?? `${base}/data/accompaniment/${id}`,
     vocalUrl: raw.vocal_audio_url ? `${base}/data/vocals/${id}` : null,
+    lyricsAligned: raw.lyrics_aligned === true,
     lyricOffset: Number.isFinite(raw.lyric_offset) ? raw.lyric_offset : 0,
   };
 }

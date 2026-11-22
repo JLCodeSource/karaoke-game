@@ -92,6 +92,11 @@ across restarts); stems that already exist are kept. `KARAOKE_DISABLE_REQUEUE=1`
 
 Deletes the song: original, lyrics, stems, notes and catalog entry. `204`, or `404` when there is no such song.
 
+## `POST|DELETE /api/v1/songs/{id}/align-lyrics` (API key)
+
+Aligns the lyrics to the vocal stem (`{offset, confidence, lines}`; 409 without lyrics or stem) or discards the
+alignment. See [lyric-alignment.md](lyric-alignment.md).
+
 ## `PUT /api/v1/songs/{id}/lyric-offset` (API key)
 
 `{"seconds": -1.5}` shifts the song's lyrics (positive: later), between -30 and 30. `GET /songs/{id}` returns it as
@@ -126,6 +131,18 @@ What the player needs. `409` while the notes or accompaniment are not ready, `40
 
 The raw objects. Lyrics and melody are JSON; the audio routes return `audio/mpeg` and honour `Range` requests so
 `<audio>` can seek.
+
+## Phone as microphone and camera
+
+`POST /api/v1/phone/rooms` opens a room and returns `{room, player_token, join_url, qr_svg}`. `join_url` is
+`<origin>/phone.html#room=...&token=...` (the phone's token sits in the fragment, so no server log sees it); show
+`qr_svg` on the player. Both pages then open `WS /api/v1/phone/rooms/{room}/ws?role=player|phone&token=...` (close
+codes 4401 wrong token, 4404 unknown or expired room, 4409 replaced by a newer connection of the same role).
+
+The server relays WebRTC signalling (JSON text frames: `offer`, `answer`, `candidate`) and tells each side
+`{"type": "peer", "state": "joined"|"left"}`. The phone also may send binary audio chunks, relayed to the player.
+One phone per room; a phone that joins again replaces the old connection. Rooms are in memory and last 6 hours.
+The phone's microphone needs HTTPS: see [https.md](https.md).
 
 ## Health
 

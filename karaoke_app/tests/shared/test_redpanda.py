@@ -30,7 +30,7 @@ from shared.utils.redpanda import (
 if TYPE_CHECKING:
     from shared.json_types import JSONObject
 
-pytestmark = pytest.mark.usefixtures("redpanda_env")  # the test server (tests/services.py)
+pytestmark = pytest.mark.usefixtures("redpanda_env")  # the test server (shared/testing/servers.py)
 
 
 @pytest.fixture(scope="module")

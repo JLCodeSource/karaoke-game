@@ -1,9 +1,10 @@
 """A throwaway Postgres database for tests: created, migrated with Alembic, and dropped afterwards.
 
-The server is the one from services.py: started for the run, or TEST_DATABASE_URL's when that is set.
+The server is started for the run (with shared/testing/servers.py's helpers), or TEST_DATABASE_URL's when that is set.
 """
 
 import asyncio
+import os
 import uuid
 from collections.abc import AsyncIterator, Iterator
 
@@ -15,6 +16,33 @@ from sqlalchemy.engine import make_url
 
 from catalog import Catalog
 from db import make_engine, make_sessions, upgrade
+from shared.testing.servers import container, free_port
+
+POSTGRES_IMAGE = "postgres:18-alpine"
+
+
+@pytest.fixture(scope="session")
+def postgres_admin_url() -> Iterator[str]:
+    if url := os.getenv("TEST_DATABASE_URL"):
+        yield url
+        return
+    port = free_port()
+    url = f"postgresql+asyncpg://test:test@127.0.0.1:{port}/postgres"
+
+    def ready() -> bool:  # TCP only answers once the image's init step has finished and the real server is up
+        async def connect() -> None:
+            conn = await asyncpg.connect(f"postgresql://test:test@127.0.0.1:{port}/postgres", timeout=2)
+            await conn.close()
+
+        try:
+            asyncio.run(connect())
+        except asyncpg.PostgresError:  # still starting up
+            return False
+        return True
+
+    args = ["-p", f"127.0.0.1:{port}:5432", "-e", "POSTGRES_USER=test", "-e", "POSTGRES_PASSWORD=test", POSTGRES_IMAGE]
+    with container("postgres", args, ready):
+        yield url
 
 
 def _plain(url: str) -> str:

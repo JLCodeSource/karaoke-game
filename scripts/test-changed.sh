@@ -9,7 +9,7 @@
 #
 # One MinIO and one Redpanda serve every suite: the TEST_MINIO_* / TEST_REDPANDA_BROKERS servers when set, else a
 # throwaway pair (label karaoke-test) removed when the script ends. karaoke_app's tests start their own Postgres
-# (karaoke_app/tests/services.py). Each section prints how long it took.
+# (shared/testing/servers.py). Each section prints how long it took.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -56,6 +56,11 @@ uvx ruff@0.12.9 format --check .
 MINIO_IMAGE=pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
 REDPANDA_IMAGE=docker.redpanda.com/redpandadata/redpanda:v25.3.18
 COMPOSE=(docker compose -p karaoke-ci -f docker-compose.yml -f docker-compose.e2e.yml)
+# CI sets KARAOKE_BUILD_CACHE to read (pull requests) or write (pushes to main) the GitHub Actions layer cache
+case "${KARAOKE_BUILD_CACHE:-}" in
+  read) COMPOSE+=(-f docker-compose.cache.yml) ;;
+  write) COMPOSE+=(-f docker-compose.cache.yml -f docker-compose.cache-write.yml) ;;
+esac
 started=() stack_up=''
 cleanup() {
   [ ${#started[@]} -eq 0 ] || docker rm -f "${started[@]}" >/dev/null 2>&1 || true
@@ -78,22 +83,26 @@ servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so kar
   [ -z "${servers_ready:-}" ] || return 0
   servers_ready=1
   if [ -n "${TEST_MINIO_ENDPOINT:-}" ] && [ -n "${TEST_REDPANDA_BROKERS:-}" ]; then return 0; fi
-  local tag minio_port kafka_port
+  local tag minio_port kafka_port registry_port
   tag=$(date +%s)-$$
   minio_port=$(free_port)
   kafka_port=$(free_port)
+  registry_port=$(free_port)
   export TEST_MINIO_ACCESS_KEY=test-user TEST_MINIO_SECRET_KEY=test-password-$tag
   docker run -d --rm --label karaoke-test --name "karaoke-test-minio-$tag" -p "127.0.0.1:$minio_port:9000" \
     -e MINIO_ROOT_USER="$TEST_MINIO_ACCESS_KEY" -e MINIO_ROOT_PASSWORD="$TEST_MINIO_SECRET_KEY" \
     "$MINIO_IMAGE" server /data >/dev/null
   started+=("karaoke-test-minio-$tag")
   docker run -d --rm --label karaoke-test --name "karaoke-test-redpanda-$tag" -p "127.0.0.1:$kafka_port:$kafka_port" \
-    "$REDPANDA_IMAGE" redpanda start --mode dev-container --smp 1 \
-    --kafka-addr "0.0.0.0:$kafka_port" --advertise-kafka-addr "127.0.0.1:$kafka_port" >/dev/null
+    -p "127.0.0.1:$registry_port:$registry_port" "$REDPANDA_IMAGE" redpanda start --mode dev-container --smp 1 \
+    --kafka-addr "0.0.0.0:$kafka_port" --advertise-kafka-addr "127.0.0.1:$kafka_port" \
+    --schema-registry-addr "0.0.0.0:$registry_port" >/dev/null
   started+=("karaoke-test-redpanda-$tag")
   wait_for MinIO 90 curl -sf "http://127.0.0.1:$minio_port/minio/health/live"
   wait_for Redpanda 90 sh -c "docker exec karaoke-test-redpanda-$tag rpk cluster health | grep -q 'Healthy:.*true'"
+  wait_for "the schema registry" 90 curl -sf "http://127.0.0.1:$registry_port/subjects"
   export TEST_MINIO_ENDPOINT=127.0.0.1:$minio_port TEST_REDPANDA_BROKERS=127.0.0.1:$kafka_port
+  export TEST_SCHEMA_REGISTRY_URL=http://127.0.0.1:$registry_port
 }
 
 compose_name() { echo "${1//_/-}"; }  # karaoke_app -> karaoke-app (the compose service)
@@ -107,9 +116,8 @@ for service in karaoke_app separation_service notes_service; do
   if [ "$service" = karaoke_app ]; then
     (cd "$service" && uv run pytest -q)
   else
-    (cd "$service" && MINIO_ENDPOINT=$TEST_MINIO_ENDPOINT MINIO_ACCESS_KEY=$TEST_MINIO_ACCESS_KEY \
-      MINIO_SECRET_KEY=$TEST_MINIO_SECRET_KEY MINIO_BUCKET=test-bucket REDPANDA_BROKERS=$TEST_REDPANDA_BROKERS \
-      FORCE_CPU_MODE=1 timeout 1500 flock /tmp/karaoke-gpu.lock uv run pytest -q -m "not api and not slow")
+    # The suite's MINIO_* and REDPANDA_BROKERS come from the TEST_* servers (shared/testing/servers.py)
+    (cd "$service" && FORCE_CPU_MODE=1 timeout 1500 flock /tmp/karaoke-gpu.lock uv run pytest -q -m "not api and not slow")
   fi
   built+=("$(compose_name "$service")")
 done
@@ -136,17 +144,17 @@ fi
 if wants frontend; then
   section player
   if command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 22 ]; then
-    (cd frontend && npm test)
+    (cd frontend && npm ci --silent && npm test)
   else
-    docker run --rm -v "$PWD/frontend":/app -w /app node:24 npm test
+    docker run --rm -v "$PWD/frontend":/app -w /app node:24 bash -c "npm ci --silent && npm test"
   fi
   if command -v google-chrome >/dev/null && command -v node >/dev/null; then
     # The installed Chrome: no browser download (the Playwright image is 1.5 GB)
-    (cd frontend && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 \
+    (cd frontend && npm ci --silent && npm run build && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 \
       && PLAYWRIGHT_CHANNEL=chrome node e2e/smoke.mjs)
   else
     docker run --rm -v "$PWD/frontend":/app -w /app mcr.microsoft.com/playwright:v1.49.1-jammy \
-      bash -c "npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 && node e2e/smoke.mjs"
+      bash -c "npm ci --silent && npm run build && npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 && node e2e/smoke.mjs"
   fi
 fi
 section ""

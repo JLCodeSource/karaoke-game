@@ -11,11 +11,13 @@ WORKDIR /app
 RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
     && apt-get -y install --no-install-recommends ffmpeg build-essential
 RUN pip3 install uv
-COPY separation_service /app
-COPY shared /app/shared
 # ACCEL=cpu (default) or gpu: which separation runtime to install (dependency groups in pyproject.toml)
 ARG ACCEL=cpu
+# Dependencies first, from the lockfile alone, so code changes reuse the cached dependency layer
+COPY separation_service/pyproject.toml separation_service/uv.lock /app/
 RUN if [ "$ACCEL" = "gpu" ]; then uv sync --no-group cpu --group gpu; else uv sync; fi
+COPY separation_service /app
+COPY shared /app/shared
 # The tests need MinIO and Redpanda: CI starts them and builds with host networking.
 # Build with --build-arg RUN_TESTS=0 where those services are not available.
 ARG RUN_TESTS=1
@@ -43,8 +45,7 @@ RUN groupadd --gid $USER_GID $USERNAME \
     && echo "$USERNAME ALL=(root) NOPASSWD:ALL" > /etc/sudoers.d/$USERNAME \
     && chmod 0440 /etc/sudoers.d/$USERNAME
 WORKDIR /app
-COPY separation_service /app
-COPY shared /app/shared
+COPY separation_service/pyproject.toml separation_service/uv.lock /app/
 ARG ACCEL=cpu
 # Install as root so the compiler can be installed and removed again in the same layer
 RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
@@ -52,6 +53,8 @@ RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
     && if [ "$ACCEL" = "gpu" ]; then uv sync --no-dev --no-cache --no-group cpu --group gpu; else uv sync --no-dev --no-cache; fi \
     && apt-get -y purge build-essential && apt-get -y autoremove && rm -rf /var/lib/apt/lists/* \
     && chown -R $USERNAME:$USER_GID /app
+COPY --chown=$USERNAME:$USER_GID separation_service /app
+COPY --chown=$USERNAME:$USER_GID shared /app/shared
 
 # ACCEL=gpu installs CUDA 13 PyTorch and onnxruntime-gpu with its CUDA/cuDNN wheels; no nvidia/cuda base image is
 # needed. separation_engine.py calls onnxruntime.preload_dlls() so ONNX Runtime finds those libraries. Measured
