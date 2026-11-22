@@ -1,6 +1,6 @@
 # CI only, on pushes to main: write the image layers back to the GitHub Actions cache (see docker-compose.cache.yml).
-# mode=max keeps only the final images' layers: the build stages aren't built for these targets anyway.
-# aren't built for these targets, so they add nothing.
+# mode=max also keeps the layers of stages the final image copies from (the player build); the test-only build
+# stages aren't built for these targets, so they add nothing.
 services:
   separation-service:
     build:
