@@ -26,6 +26,14 @@ from shared.utils.logger import logger
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import RedpandaClient, RedpandaClientError, create_redpanda_client
 
+# Real MinIO and Redpanda for the whole run (shared/testing/servers.py): started once, or the TEST_* servers when set.
+pytest_plugins = ("shared.testing.servers",)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _real_servers(service_env: None) -> None:
+    """Every test here runs with MINIO_* and REDPANDA_BROKERS pointing at the test servers."""
+
 
 @pytest_asyncio.fixture
 async def melody_bucket(minio_client: MinioClient) -> AsyncGenerator[str, None]:
@@ -97,26 +105,10 @@ async def command_topic(redpanda_client: RedpandaClient) -> AsyncGenerator[str, 
 
 @pytest_asyncio.fixture
 async def minio_client() -> AsyncGenerator[MinioClient, None]:
-    """Real MinIO client for testing with teardown."""
-    # Use environment variables or defaults for MinIO connection
-    import os
-
-    minio_endpoint = os.getenv("MINIO_ENDPOINT", "localhost:9000")
-    minio_access_key = os.getenv("MINIO_ACCESS_KEY", "minioadmin")
-    minio_secret_key = os.getenv("MINIO_SECRET_KEY", "minioadmin")
-    minio_secure = os.getenv("MINIO_SECURE", "false").lower() == "true"
-
-    client = MinioClient(
-        endpoint=minio_endpoint,
-        access_key=minio_access_key,
-        secret_key=minio_secret_key,
-        secure=minio_secure,
-    )
+    """Real MinIO client on the test server (MINIO_* from service_env)."""
+    client = MinioClient()
 
     yield client
-
-    # Teardown: ensure client is properly closed
-    # Note: MinIO client doesn't have explicit close method, but we ensure cleanup
 
 
 @pytest_asyncio.fixture
