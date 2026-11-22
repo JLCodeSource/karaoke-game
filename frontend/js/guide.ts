@@ -4,7 +4,7 @@
 
 export const DRIFT_SECONDS = 0.08; // more than this apart and the guide is moved back into step
 
-export function needsResync(clockTime, guideTime, tolerance = DRIFT_SECONDS) {
+export function needsResync(clockTime: number, guideTime: number, tolerance = DRIFT_SECONDS): boolean {
   return Math.abs(clockTime - guideTime) > tolerance;
 }
 
@@ -12,7 +12,12 @@ export function needsResync(clockTime, guideTime, tolerance = DRIFT_SECONDS) {
  * Make `guide` follow `clock` (two media elements). Returns { setActive, detach }. While inactive (its level is 0)
  * the guide is paused, so it costs nothing when unused.
  */
-export function followClock(clock, guide, active = false) {
+export interface GuideFollower {
+  setActive(value: boolean): void;
+  detach(): void;
+}
+
+export function followClock(clock: HTMLMediaElement, guide: HTMLMediaElement, active = false): GuideFollower {
   let on = active;
   const align = () => {
     if (needsResync(clock.currentTime, guide.currentTime)) guide.currentTime = clock.currentTime;
@@ -25,14 +30,14 @@ export function followClock(clock, guide, active = false) {
     }
     align();
     const started = guide.play();
-    started?.catch?.(() => {}); // autoplay refusals only cost the guide, never the song
+    started.catch(() => {}); // autoplay refusals only cost the guide, never the song
   };
-  const events = ["play", "pause", "seeked", "ratechange", "ended"];
+  const events: string[] = ["play", "pause", "seeked", "ratechange", "ended"];
   for (const name of events) clock.addEventListener(name, sync);
   clock.addEventListener("timeupdate", align);
   sync();
   return {
-    setActive(value) {
+    setActive(value: boolean) {
       on = Boolean(value);
       sync();
     },
