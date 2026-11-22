@@ -12,7 +12,8 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
   for speed, but anything that talks to MinIO, Redpanda or Postgres also needs a test on the real server
   (`shared/testing/servers.py` starts each once per run; each test gets its own buckets, topics and rows, removed
   when it ends). A fake must behave like the server: `test_real_services.py` checks both the same way.
-- Types: `mypy --strict` must pass in every service (`make types-<service>`; settings in each `pyproject.toml`). CI
+- Types: `mypy --strict` must pass in every service (`make types-<service>`; settings in each `pyproject.toml`) and in
+  `utils/`, `prototypes/` and `tests/e2e/` (`uv run mypy` from the repo root; settings in the root `pyproject.toml`). CI
   fails on any error, so fix them rather than adding `# type: ignore`; libraries without stubs go in the overrides.
   Tests may not use `Any` at all (mypy enforces it): use the real types, a `TypedDict`, or `object`.
 - Lint (ruff, `ruff.toml`) includes annotations (ANN), blind excepts (BLE) and exception style (TRY). Catch the errors
