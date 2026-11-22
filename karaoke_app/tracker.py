@@ -22,9 +22,15 @@ EVENT_STATE: dict[str, StageState] = {
 }
 
 
-async def record_event(store: SongStore, topic: str, event: dict[str, Any], catalog: Catalog | None = None) -> bool:
+async def record_event(
+    store: SongStore,
+    topic: str,
+    event: dict[str, Any],
+    catalog: Catalog | None = None,
+    stages: dict[str, str] = TOPIC_STAGE,
+) -> bool:
     """Persist the stage state carried by a separator or melody event. Returns False for events we ignore."""
-    stage = TOPIC_STAGE.get(topic)
+    stage = stages.get(topic)
     song_id = event.get("song_id")
     state = EVENT_STATE.get(str(event.get("status")))
     if not stage or not isinstance(song_id, str) or state is None:
@@ -63,9 +69,15 @@ class StatusTracker:
     """Background consumer of the separator and melody event topics that keeps ``{id}.status.json`` current."""
 
     def __init__(
-        self, store: SongStore, client: Any, group_id: str = "karaoke-app-status", catalog: Catalog | None = None
+        self,
+        store: SongStore,
+        client: Any,
+        group_id: str = "karaoke-app-status",
+        catalog: Catalog | None = None,
+        stages: dict[str, str] = TOPIC_STAGE,  # topic -> stage; tests use topics of their own
     ) -> None:
         self.store = store
+        self.stages = stages
         self.catalog = catalog
         self.client = client
         self.group_id = group_id
@@ -74,14 +86,14 @@ class StatusTracker:
     async def handle(self, message: dict[str, Any]) -> None:
         event = unwrap(message)
         if event is not None:
-            await record_event(self.store, str(message.get("topic")), event, self.catalog)
+            await record_event(self.store, str(message.get("topic")), event, self.catalog, self.stages)
 
     async def run(self) -> None:
         delay = 1.0
         while True:
             try:
                 await self.client.connect()
-                await self.client.subscribe(list(TOPIC_STAGE), self.group_id)
+                await self.client.subscribe(list(self.stages), self.group_id)
                 delay = 1.0
                 while True:
                     for message in await self.client.poll_messages(timeout_ms=1000):

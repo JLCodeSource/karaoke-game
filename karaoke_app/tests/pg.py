@@ -1,11 +1,9 @@
 """A throwaway Postgres database for tests: created, migrated with Alembic, and dropped afterwards.
 
-Set TEST_DATABASE_URL to a server you can create databases on, for example
-postgresql+asyncpg://test:test@127.0.0.1:55432/postgres; without it these tests are skipped.
+The server is the one from services.py: started for the run, or TEST_DATABASE_URL's when that is set.
 """
 
 import asyncio
-import os
 import uuid
 from collections.abc import AsyncIterator, Iterator
 
@@ -24,10 +22,8 @@ def _plain(url: str) -> str:
 
 
 @pytest.fixture(scope="session")
-def database_url() -> Iterator[str]:
-    admin = os.getenv("TEST_DATABASE_URL")
-    if not admin:
-        pytest.skip("TEST_DATABASE_URL is not set")
+def database_url(postgres_admin_url: str) -> Iterator[str]:
+    admin = postgres_admin_url
     name = f"catalog_test_{uuid.uuid4().hex[:12]}"
 
     async def run(sql: str) -> None:

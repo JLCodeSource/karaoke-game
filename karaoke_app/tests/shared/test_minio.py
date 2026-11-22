@@ -42,8 +42,11 @@ def large_file() -> Iterator[str]:
     os.remove(path)
 
 
+pytestmark = pytest.mark.usefixtures("minio_env")  # the test server (tests/services.py)
+
+
 @pytest.fixture(scope="module")
-def minio_client() -> MinioClient:
+def minio_client(minio_env: object) -> MinioClient:  # noqa: ARG001 - MinioClient reads the environment it sets
     return MinioClient()
 
 
@@ -274,7 +277,7 @@ async def test_upload_empty_file_edge_case(minio_client: MinioClient, empty_file
 @pytest.mark.asyncio
 async def test_wrong_credentials() -> None:
     # Use random credentials that should fail
-    client = MinioClient(endpoint="minio:9000", access_key="wronguser", secret_key="wrongpass", secure=False)  # noqa: S106
+    client = MinioClient(endpoint=os.environ["MINIO_ENDPOINT"], access_key="wronguser", secret_key="wrongpass", secure=False)  # noqa: S106
     # MinIO should reject any operation with invalid credentials, including listing buckets.
     with pytest.raises(S3Error):
         await client.list_buckets()
