@@ -25,7 +25,7 @@ class Result(BaseModel):
 
 
 def get_performances(request: Request) -> Performances:
-    performances = getattr(request.app.state, "performances", None)
+    performances: Performances | None = getattr(request.app.state, "performances", None)
     if performances is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Scores on the server need the catalog database")
     return performances

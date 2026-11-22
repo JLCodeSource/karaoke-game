@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from catalog import Catalog, SongDoc
+from catalog import Catalog, SongDoc, SongStatus
 from db import make_engine, make_sessions
 from queue_routes import queue_events
 from singing_queue import SingingQueue
@@ -52,9 +52,9 @@ def api(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
         yield client
 
 
-def _song(database_url: str, title: str, status: str = "completed") -> str:
+def _song(database_url: str, title: str, status: SongStatus = "completed") -> str:
     song_id = str(uuid.uuid4())
-    _run(database_url, lambda catalog, _: catalog.add(song_id, SongDoc(title=title), status=status))  # type: ignore[arg-type]
+    _run(database_url, lambda catalog, _: catalog.add(song_id, SongDoc(title=title), status=status))
     return song_id
 
 

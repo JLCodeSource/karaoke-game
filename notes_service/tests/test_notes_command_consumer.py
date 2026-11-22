@@ -7,9 +7,9 @@ focusing on core logic while mocking external dependencies.
 
 import pytest
 
-from notes_command_consumer import NotesCommandConsumer
+from notes_command_consumer import NotesCommandConsumer, melody_command_from
 from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessingCommandType
-from shared.utils.redpanda import RedpandaClient
+from shared.utils.redpanda import RedpandaClient, message_with
 
 
 class TestNotesCommandConsumer:
@@ -151,10 +151,10 @@ class TestNotesCommandConsumer:
         await consumer.commit_offsets()
 
     @pytest.mark.asyncio
-    async def test_parse_command_from_message_valid_extract_melody(self, consumer: NotesCommandConsumer) -> None:
+    async def test_parse_command_from_message_valid_extract_melody(self) -> None:
         """Test parsing valid EXTRACT_MELODY command from message."""
-        message = {
-            "value": {
+        message = message_with(
+            {
                 "content": {
                     "song_id": "test-song",
                     "user_id": "test-user",
@@ -164,9 +164,9 @@ class TestNotesCommandConsumer:
                     "version": "1.0",
                 }
             }
-        }
+        )
 
-        result = consumer._parse_command_from_message(message)  # noqa: SLF001
+        result = melody_command_from(message)
 
         assert result is not None
         assert isinstance(result, AudioProcessingCommand)
@@ -176,36 +176,36 @@ class TestNotesCommandConsumer:
         assert result.request_id == "test-request"
 
     @pytest.mark.asyncio
-    async def test_parse_command_from_message_different_command_type(self, consumer: NotesCommandConsumer) -> None:
+    async def test_parse_command_from_message_different_command_type(self) -> None:
         """Test parsing message with different command type returns None."""
-        message = {
-            "value": {
+        message = message_with(
+            {
                 "content": {
                     "song_id": "test-song",
                     "command": "split",  # Not EXTRACT_MELODY
                     "request_id": "test-request",
                 }
             }
-        }
+        )
 
-        result = consumer._parse_command_from_message(message)  # noqa: SLF001
+        result = melody_command_from(message)
 
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_parse_command_from_message_missing_content(self, consumer: NotesCommandConsumer) -> None:
+    async def test_parse_command_from_message_missing_content(self) -> None:
         """Test parsing message with missing content."""
-        message: dict[str, dict[str, str]] = {"value": {}}  # No content key
+        message = message_with({})  # No content key
 
-        result = consumer._parse_command_from_message(message)  # noqa: SLF001
+        result = melody_command_from(message)
 
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_parse_command_from_message_invalid_json(self, consumer: NotesCommandConsumer) -> None:
+    async def test_parse_command_from_message_invalid_json(self) -> None:
         """Test parsing message with invalid JSON structure."""
-        message = {"value": {"content": "invalid json"}}
+        message = message_with({"content": "invalid json"})
 
-        result = consumer._parse_command_from_message(message)  # noqa: SLF001
+        result = melody_command_from(message)
 
         assert result is None

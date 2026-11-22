@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib
+import secrets
 import uuid
 from collections.abc import Iterator
 
@@ -12,7 +13,7 @@ from sqlalchemy import text
 from catalog import Catalog, SongDoc
 from db import make_engine, make_sessions
 
-PASSWORD = "correct horse battery"  # noqa: S105 -- a test password
+PASSWORD = secrets.token_urlsafe(16)  # a fresh one each run: nothing secret in the source
 
 
 @pytest.fixture
@@ -33,7 +34,8 @@ def song_ids(database_url: str) -> list[str]:
 
 
 @pytest.fixture
-def api(database_url: str, song_ids: list[str], monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:  # noqa: ARG001
+def api(database_url: str, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[TestClient]:
+    request.getfixturevalue("song_ids")  # the songs must exist before scores can refer to them
     monkeypatch.setenv("DATABASE_URL", database_url)
     with TestClient(importlib.import_module("main").app, base_url="http://game.test") as client:
         yield client

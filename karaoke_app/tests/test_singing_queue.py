@@ -8,7 +8,7 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import text
 
-from catalog import Catalog, SongDoc
+from catalog import Catalog, SongDoc, SongStatus
 from db import make_engine, make_sessions
 from singing_queue import SingingQueue, SongNotReadyError, UnknownSongError
 
@@ -25,9 +25,9 @@ async def queue(database_url: str) -> AsyncIterator[tuple[SingingQueue, Catalog]
     await engine.dispose()
 
 
-async def _song(catalog: Catalog, title: str, status: str = "completed") -> str:
+async def _song(catalog: Catalog, title: str, status: SongStatus = "completed") -> str:
     song_id = str(uuid.uuid4())
-    await catalog.add(song_id, SongDoc(title=title, artist="The Invented"), status=status)  # type: ignore[arg-type]
+    await catalog.add(song_id, SongDoc(title=title, artist="The Invented"), status=status)
     return song_id
 
 

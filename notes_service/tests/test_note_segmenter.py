@@ -1,25 +1,28 @@
 """Unit tests for note_segmenter using synthetic f0 tracks (no audio, no model)."""
 
+from collections.abc import Sequence
+
 import numpy as np
+import numpy.typing as npt
 import pytest
 
-from note_segmenter import SegmenterParams, hz_to_midi, segment_notes
+from note_segmenter import Note, SegmenterParams, hz_to_midi, segment_notes
 
 HOP = 0.016
 
 
-def _midi_to_hz(midi: np.ndarray) -> np.ndarray:
+def _midi_to_hz(midi: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
     return 440.0 * 2.0 ** ((midi - 69.0) / 12.0)
 
 
 def build_track(
-    spec: list[tuple[str, float, float, float]],
+    spec: Sequence[tuple[str, float, float, float]],
     *,
     vibrato_st: float = 0.0,
     vibrato_hz: float = 5.5,
     noise_st: float = 0.0,
     seed: int = 1,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64], npt.NDArray[np.float64]]:
     """
     Build (timestamps, f0_hz, confidence) from segments.
 
@@ -39,15 +42,19 @@ def build_track(
         else:
             midi += [60.0] * n
             voiced += [False] * n
-    t = np.arange(len(midi)) * HOP
-    m = np.asarray(midi) + vibrato_st * np.sin(2 * np.pi * vibrato_hz * t) + rng.normal(0, noise_st, len(midi))
-    v = np.asarray(voiced)
-    f0 = np.where(v, _midi_to_hz(m), 0.0)
-    conf = np.where(v, 0.95, 0.05)
+    t = np.arange(len(midi), dtype=np.float64) * HOP
+    m = (
+        np.asarray(midi, dtype=np.float64)
+        + vibrato_st * np.sin(2 * np.pi * vibrato_hz * t)
+        + rng.normal(0, noise_st, len(midi))
+    )
+    v = np.asarray(voiced, dtype=np.bool_)
+    f0 = np.where(v, _midi_to_hz(m), 0.0).astype(np.float64)
+    conf = np.where(v, 0.95, 0.05).astype(np.float64)
     return t, f0, conf
 
 
-def pitches(notes: list) -> list[int]:
+def pitches(notes: list[Note]) -> list[int]:
     return [n.pitch for n in notes]
 
 

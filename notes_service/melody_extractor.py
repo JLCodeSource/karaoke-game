@@ -33,7 +33,7 @@ class MelodyExtractor:
         """
         self.melody_bucket = melody_bucket
         self.minio_client = minio_client or MinioClient()
-        logger.info(f"Initialized melody extractor with melody bucket: {melody_bucket}")
+        logger.info("Initialized melody extractor with melody bucket: %s", melody_bucket)
 
     async def extract_melody(
         self,
@@ -65,7 +65,7 @@ class MelodyExtractor:
 
             # Download vocal file from MinIO
             vocals_local_path = temp_dir_path / f"{song_id}_vocals.mp3"
-            logger.info(f"Downloading vocals from {vocals_path} to {vocals_local_path}")
+            logger.info("Downloading vocals from %s to %s", vocals_path, vocals_local_path)
 
             # Parse MinIO path
             if vocals_path.startswith("minio://"):
@@ -82,7 +82,7 @@ class MelodyExtractor:
             )
 
             # Extract melody using SwiftF0 pitch tracking
-            logger.info(f"Extracting melody from {vocals_local_path}")
+            logger.info("Extracting melody from %s", vocals_local_path)
             midi_local_path = temp_dir_path / f"{song_id}.mid"
             json_local_path = temp_dir_path / f"{song_id}.json"
 
@@ -91,26 +91,26 @@ class MelodyExtractor:
                 notes = await asyncio.to_thread(detect_notes, str(vocals_local_path))
                 extracted_notes = notes_to_json(notes)
 
-                with open(json_local_path, "w", encoding="utf-8") as f:  # noqa: ASYNC230
-                    json.dump(extracted_notes, f, ensure_ascii=False, indent=4)
+                text = json.dumps(extracted_notes, ensure_ascii=False, indent=4)
+                await asyncio.to_thread(Path(json_local_path).write_text, text, encoding="utf-8")
 
                 write_midi(notes, midi_local_path)
 
-                logger.info(f"Successfully extracted {len(extracted_notes)} notes")
+                logger.info("Successfully extracted %s notes", len(extracted_notes))
 
-            except Exception as e:
-                logger.error(f"Failed to extract melody: {e}")
+            except Exception:
+                logger.exception("Failed to extract melody")
                 raise
 
             # Upload files to MinIO
-            logger.info(f"Uploading MIDI file to {bucket_name}/{midi_key}")
+            logger.info("Uploading MIDI file to %s/%s", bucket_name, midi_key)
             await self.minio_client.upload_file(
                 bucket_name=bucket_name,
                 object_key=midi_key,
                 file_path=str(midi_local_path),
             )
 
-            logger.info(f"Uploading JSON file to {bucket_name}/{json_key}")
+            logger.info("Uploading JSON file to %s/%s", bucket_name, json_key)
             await self.minio_client.upload_file(
                 bucket_name=bucket_name,
                 object_key=json_key,
@@ -121,7 +121,7 @@ class MelodyExtractor:
             midi_minio_path = f"minio://{bucket_name}/{midi_key}"
             json_minio_path = f"minio://{bucket_name}/{json_key}"
 
-            logger.info(f"Melody extraction complete: MIDI={midi_minio_path}, JSON={json_minio_path}")
+            logger.info("Melody extraction complete: MIDI=%s, JSON=%s", midi_minio_path, json_minio_path)
 
             return {
                 "midi_file": midi_minio_path,
@@ -144,9 +144,6 @@ class MelodyExtractor:
         midi_key = f"{song_id}.mid"
         json_key = f"{song_id}.json"
 
-        try:
-            midi_exists = await self.minio_client.object_exists(bucket, midi_key)
-            json_exists = await self.minio_client.object_exists(bucket, json_key)
-            return midi_exists and json_exists
-        except Exception:
-            return False
+        return await self.minio_client.object_exists(bucket, midi_key) and await self.minio_client.object_exists(
+            bucket, json_key
+        )

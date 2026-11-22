@@ -45,8 +45,8 @@ class TestNotesMainIntegration:
 
         # Check for expected routes
         expected_routes: list[APIRoute | str] = ["/health", "/health/service"]
-        for route in expected_routes:  # type: ignore
-            assert route in routes
+        for expected in expected_routes:
+            assert expected in routes
 
     def test_health_endpoint_service_not_initialized(self, notes_endpoints: NotesEndpoints) -> None:
         """Test health endpoint when service is not initialized."""

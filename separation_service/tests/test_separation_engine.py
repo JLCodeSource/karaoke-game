@@ -56,7 +56,7 @@ def test_fast_quality_reloads_with_small_model(tmp_path: Path, audio: str) -> No
         engine.separate(audio, str(tmp_path / "b"), quality=QUALITY_FAST)
         engine.separate(audio, str(tmp_path / "c"), quality=QUALITY_FAST)
     assert separator_cls.call_count == 2  # high, then fast; the repeat fast call reuses the loaded model
-    assert engine._loaded_filename == DEFAULT_MODEL  # noqa: SLF001
+    assert engine.loaded_model == DEFAULT_MODEL
 
 
 def test_unknown_quality_is_rejected(tmp_path: Path, audio: str) -> None:
@@ -135,7 +135,7 @@ def test_separator_options_default_to_two_passes_and_half_precision_on_a_gpu() -
 
     on_gpu = separator_options({}, cuda=True)
     assert on_gpu["use_autocast"] is True
-    assert on_gpu["mdxc_params"]["overlap"] == DEFAULT_OVERLAP == 2  # type: ignore[index]
+    assert on_gpu["mdxc_params"]["overlap"] == DEFAULT_OVERLAP == 2
     assert separator_options({}, cuda=False)["use_autocast"] is False
 
 
@@ -149,11 +149,11 @@ def test_separator_options_default_to_two_passes_and_half_precision_on_a_gpu() -
         ({"SEPARATION_HALF_PRECISION": "true"}, 2, True),
     ],
 )
-def test_separator_options_from_the_environment(env: dict, overlap: int, autocast: bool) -> None:  # noqa: FBT001
+def test_separator_options_from_the_environment(env: dict[str, str], overlap: int, *, autocast: bool) -> None:
     from separation_engine import separator_options
 
     options = separator_options(env, cuda=True)
-    assert (options["mdxc_params"]["overlap"], options["use_autocast"]) == (overlap, autocast)  # type: ignore[index]
+    assert (options["mdxc_params"]["overlap"], options["use_autocast"]) == (overlap, autocast)
 
 
 def test_the_separator_is_built_with_those_options(tmp_path: Path, audio: str) -> None:

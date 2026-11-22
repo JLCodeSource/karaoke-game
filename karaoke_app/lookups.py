@@ -14,10 +14,11 @@ import os
 import re
 import time
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Literal
 
 import httpx
 
+from shared.json_types import JSONObject, JSONValue
 from shared.utils.logger import logger
 
 LRCLIB_URL = "https://lrclib.net/api/search"
@@ -72,7 +73,7 @@ def _retry_after(response: httpx.Response) -> float:
         return 2.0
 
 
-async def _get_json(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> Any:
+async def _get_json(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> JSONValue:
     """The JSON answer, or None. A 503 (MusicBrainz's "slow down") is tried once more after the wait it asks for."""
     for attempt in (1, 2):
         try:
@@ -87,8 +88,18 @@ async def _get_json(client: httpx.AsyncClient, url: str, params: dict[str, str])
         logger.info("lookup %s answered %s", url, response.status_code)
         return None
     with contextlib.suppress(ValueError):
-        return response.json()
+        data: JSONValue = response.json()
+        return data
     return None
+
+
+def _objects(value: JSONValue) -> list[JSONObject]:
+    """The objects in a JSON list (anything else in it, or a value that is not a list, gives none)."""
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def _number(value: JSONValue, default: float = 0.0) -> float:
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else default
 
 
 async def find_lyrics(client: httpx.AsyncClient, artist: str | None, title: str, duration: float | None) -> LyricsFound | None:
@@ -100,24 +111,25 @@ async def find_lyrics(client: httpx.AsyncClient, artist: str | None, title: str,
     if not isinstance(records, list):
         return None
 
-    def length(record: dict[str, Any]) -> float | None:
+    def length(record: JSONObject) -> float | None:
         value = record.get("duration")
         return float(value) if isinstance(value, int | float) else None
 
-    def distance(record: dict[str, Any]) -> float:
+    def distance(record: JSONObject) -> float:
         found = length(record)
         return abs(found - duration) if found is not None and duration is not None else 0.0
 
-    for kind, field in (("synced", "syncedLyrics"), ("plain", "plainLyrics")):
+    kinds: tuple[tuple[Literal["synced", "plain"], str], ...] = (("synced", "syncedLyrics"), ("plain", "plainLyrics"))
+    for kind, field in kinds:
         usable = [r for r in records if isinstance(r, dict) and r.get(field)]
         for record in sorted(usable, key=distance):
             fit = _fit(length(record), duration)
             if fit is None:
                 break  # sorted by distance: the rest are further off
             return LyricsFound(
-                kind=kind,  # type: ignore[arg-type]
+                kind=kind,
                 fit=fit,
-                text=record[field],
+                text=str(record[field]),
                 artist=str(record.get("artistName") or artist or ""),
                 title=str(record.get("trackName") or title),
                 duration=length(record),
@@ -165,15 +177,15 @@ async def find_cover(
         query += f" AND release:{lucene_phrase(album)}"
     await limiter.wait()
     data = await _get_json(client, MUSICBRAINZ_URL, {"query": query, "fmt": "json", "limit": "5"})
-    recordings = data.get("recordings", []) if isinstance(data, dict) else []
+    recordings = _objects(data.get("recordings")) if isinstance(data, dict) else []
     releases: list[str] = []
-    for rec in sorted(recordings, key=lambda r: -int(r.get("score", 0))):
-        if int(rec.get("score", 0)) < MIN_SCORE:
+    for rec in sorted(recordings, key=lambda r: -_number(r.get("score"))):
+        if _number(rec.get("score")) < MIN_SCORE:
             continue
         length_ms = rec.get("length")
         if isinstance(length_ms, int) and _fit(length_ms / 1000, duration) is None:
             continue
-        candidates = rec.get("releases") or []
+        candidates = _objects(rec.get("releases"))
         if album:
             candidates = sorted(candidates, key=lambda r: str(r.get("title", "")).casefold() != album.casefold())
         releases.extend(str(r["id"]) for r in candidates if r.get("id") and str(r["id"]) not in releases)

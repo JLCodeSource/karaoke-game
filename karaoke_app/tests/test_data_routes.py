@@ -10,7 +10,7 @@ from store import SongStore
 
 @pytest.mark.asyncio
 async def test_data_routes(
-    client: TestClient, store: SongStore, storage: FakeStorage, song_id: str, melody_notes: list
+    client: TestClient, store: SongStore, storage: FakeStorage, song_id: str, melody_notes: list[dict[str, float]]
 ) -> None:
     await add_song(store, song_id)
     assert client.get(f"/data/melody/{song_id}").status_code == 404
@@ -23,7 +23,7 @@ async def test_data_routes(
 
 @pytest.mark.asyncio
 async def test_audio_supports_ranges(
-    client: TestClient, store: SongStore, storage: FakeStorage, song_id: str, melody_notes: list
+    client: TestClient, store: SongStore, storage: FakeStorage, song_id: str, melody_notes: list[dict[str, float]]
 ) -> None:
     await add_song(store, song_id)
     await finish(storage, song_id, melody_notes)

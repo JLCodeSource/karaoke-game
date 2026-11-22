@@ -15,9 +15,13 @@ import json
 import time
 from typing import Any, Protocol
 
+import urllib3
+from minio.error import MinioException, S3Error
+
 from settings import Settings
 from shared.config import ACCOMPANIMENT_SUFFIX, VOCALS_SUFFIX
 from shared.schemas.song_package import LyricItem, SongManifest, StoredSong, normalize_lyrics
+from shared.utils.logger import logger
 
 
 class ObjectStorage(Protocol):
@@ -117,8 +121,8 @@ class SongStore:
             try:
                 if await self.storage.object_exists(bucket, key):
                     await self.storage.delete_object(bucket, key)
-            except Exception:  # noqa: S112
-                continue
+            except (MinioException, urllib3.exceptions.HTTPError):  # best effort: the rest are still removed
+                logger.warning("could not remove %s/%s", bucket, key, exc_info=True)
 
     # reads ----------------------------------------------------------------------------------------------------
     async def get_song(self, song_id: str) -> StoredSong | None:
@@ -128,7 +132,12 @@ class SongStore:
         return StoredSong.model_validate_json(await self.storage.get_object(self.settings.source_bucket, key))
 
     async def list_songs(self) -> list[StoredSong]:
-        names = await self.storage.list_objects(self.settings.source_bucket)
+        try:
+            names = await self.storage.list_objects(self.settings.source_bucket)
+        except S3Error as err:
+            if err.code == "NoSuchBucket":
+                return []  # a fresh install: the bucket is made with the first song
+            raise
         songs = []
         for name in names:
             if name and name.endswith(".manifest.json"):
@@ -154,13 +163,15 @@ class SongStore:
         key = f"{song_id}.json"
         if not await self.storage.object_exists(self.settings.melody_bucket, key):
             return None
-        return json.loads(await self.storage.get_object(self.settings.melody_bucket, key))
+        notes: list[dict[str, Any]] = json.loads(await self.storage.get_object(self.settings.melody_bucket, key))
+        return notes
 
     async def get_edited_melody(self, song_id: str) -> list[dict[str, Any]] | None:
         key = self.edited_melody_key(song_id)
         if not await self.storage.object_exists(self.settings.melody_bucket, key):
             return None
-        return json.loads(await self.storage.get_object(self.settings.melody_bucket, key))
+        notes: list[dict[str, Any]] = json.loads(await self.storage.get_object(self.settings.melody_bucket, key))
+        return notes
 
     async def put_edited_melody(self, song_id: str, notes: list[dict[str, Any]]) -> None:
         """Save corrected notes beside the extracted ones (which are kept, so the edit can be undone)."""

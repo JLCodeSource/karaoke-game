@@ -8,7 +8,7 @@ no migration. Files themselves stay in object storage; the catalog records their
 
 import uuid
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, Protocol, override
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import DateTime, Dialect, Index, String, Text, func, select, text
@@ -16,6 +16,8 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
+
+from shared.json_types import JSONObject
 
 SongStatus = Literal["queued", "processing", "completed", "failed"]
 Sort = Literal["newest", "oldest", "title", "artist"]
@@ -53,12 +55,14 @@ class PydanticJSONB(TypeDecorator[SongDoc]):
     impl = JSONB
     cache_ok = True
 
-    def process_bind_param(self, value: SongDoc | dict[str, Any] | None, dialect: Dialect) -> Any:  # noqa: ARG002
+    @override
+    def process_bind_param(self, value: SongDoc | JSONObject | None, dialect: Dialect) -> JSONObject | None:
         if value is None:
             return None
         return SongDoc.model_validate(value).model_dump(mode="json")
 
-    def process_result_value(self, value: Any, dialect: Dialect) -> SongDoc | None:  # noqa: ARG002
+    @override
+    def process_result_value(self, value: JSONObject | None, dialect: Dialect) -> SongDoc | None:
         return None if value is None else SongDoc.model_validate(value)
 
 
@@ -77,10 +81,29 @@ class Song(Base):
 
     song_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     source_ref: Mapped[str | None] = mapped_column(Text, unique=True)
-    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
+    status: Mapped[SongStatus] = mapped_column(String(16), default="queued", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     doc: Mapped[SongDoc] = mapped_column(PydanticJSONB)
+
+
+class CatalogStore(Protocol):
+    """What the processing, status and verify code needs from the catalog (Catalog; FakeCatalog in unit tests)."""
+
+    async def add(
+        self,
+        song_id: str | uuid.UUID,
+        doc: SongDoc,
+        *,
+        source_ref: str | None = None,
+        status: SongStatus = "queued",
+        created_at: datetime | None = None,
+    ) -> Song: ...
+    async def get(self, song_id: str | uuid.UUID) -> Song | None: ...
+    async def set_status(self, song_id: str | uuid.UUID, status: SongStatus) -> bool: ...
+    async def update_doc(self, song_id: str | uuid.UUID, **fields: object) -> SongDoc | None: ...
+    async def all_songs(self) -> list[Song]: ...
+    async def songs_with_status(self, *statuses: str) -> list[Song]: ...
 
 
 class Catalog:
@@ -123,7 +146,7 @@ class Catalog:
             song.status = status
         return True
 
-    async def update_doc(self, song_id: str | uuid.UUID, **fields: Any) -> SongDoc | None:
+    async def update_doc(self, song_id: str | uuid.UUID, **fields: object) -> SongDoc | None:
         """Merge ``fields`` into a song's document; None when there is no such song."""
         async with self.sessions() as session, session.begin():
             song = await session.get(Song, uuid.UUID(str(song_id)))

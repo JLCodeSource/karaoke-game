@@ -10,11 +10,12 @@ import tempfile
 import uuid
 from collections.abc import AsyncGenerator, Generator
 from pathlib import Path
-from typing import Any
 
 import pytest
 import pytest_asyncio
+import urllib3
 from fastapi import FastAPI
+from minio.error import MinioException
 
 from main import NotesEndpoints, app, lifespan
 from melody_extractor import MelodyExtractor
@@ -23,7 +24,7 @@ from notes_command_handler import NotesCommandHandler
 from notes_event_producer import NotesEventProducer
 from shared.utils.logger import logger
 from shared.utils.minio import MinioClient
-from shared.utils.redpanda import RedpandaClient, create_redpanda_client
+from shared.utils.redpanda import RedpandaClient, RedpandaClientError, create_redpanda_client
 
 
 @pytest_asyncio.fixture
@@ -39,8 +40,8 @@ async def melody_bucket(minio_client: MinioClient) -> AsyncGenerator[str, None]:
         # Cleanup: delete the bucket
         try:
             await minio_client.delete_bucket(bucket_name)
-        except Exception as e:
-            logger.warning(f"Failed to cleanup melody bucket {bucket_name}: {e}")
+        except (MinioException, urllib3.exceptions.HTTPError) as e:
+            logger.warning("Failed to cleanup melody bucket %s: %s", bucket_name, e)
 
 
 @pytest_asyncio.fixture
@@ -56,8 +57,8 @@ async def vocal_bucket(minio_client: MinioClient) -> AsyncGenerator[str, None]:
         # Cleanup: delete the bucket
         try:
             await minio_client.delete_bucket(bucket_name)
-        except Exception as e:
-            logger.warning(f"Failed to cleanup vocal bucket {bucket_name}: {e}")
+        except (MinioException, urllib3.exceptions.HTTPError) as e:
+            logger.warning("Failed to cleanup vocal bucket %s: %s", bucket_name, e)
 
 
 @pytest_asyncio.fixture
@@ -73,8 +74,8 @@ async def event_topic(redpanda_client: RedpandaClient) -> AsyncGenerator[str, No
         # Cleanup: delete the topic
         try:
             await redpanda_client.delete_topic(topic_name)
-        except Exception as e:
-            logger.warning(f"Failed to cleanup event topic {topic_name}: {e}")
+        except RedpandaClientError as e:
+            logger.warning("Failed to cleanup event topic %s: %s", topic_name, e)
 
 
 @pytest_asyncio.fixture
@@ -90,8 +91,8 @@ async def command_topic(redpanda_client: RedpandaClient) -> AsyncGenerator[str, 
         # Cleanup: delete the topic
         try:
             await redpanda_client.delete_topic(topic_name)
-        except Exception as e:
-            logger.warning(f"Failed to cleanup command topic {topic_name}: {e}")
+        except RedpandaClientError as e:
+            logger.warning("Failed to cleanup command topic %s: %s", topic_name, e)
 
 
 @pytest_asyncio.fixture
@@ -132,8 +133,8 @@ async def redpanda_client() -> AsyncGenerator[RedpandaClient, None]:
         try:
             if await client.is_connected():
                 await client.disconnect()
-        except Exception as e:
-            logger.warning(f"Failed to disconnect Redpanda client: {e}")
+        except RedpandaClientError as e:
+            logger.warning("Failed to disconnect Redpanda client: %s", e)
 
 
 @pytest.fixture
@@ -250,53 +251,6 @@ def notes_env_vars(
     }
 
 
-# Test data fixtures
-@pytest.fixture
-def sample_audio_command() -> dict[str, Any]:
-    """Sample audio processing command data."""
-    return {
-        "song_id": "test-song-123",
-        "user_id": "test-user",
-        "command": "extract_melody",
-        "params": {"audio_path": "minio://vocals/test-song-123_vocals.mp3"},
-        "request_id": "test-request-123",
-        "version": "1.0",
-    }
-
-
-@pytest.fixture
-def sample_melody_event() -> dict[str, Any]:
-    """Sample melody event data."""
-    return {
-        "song_id": "test-song-123",
-        "user_id": "test-user",
-        "status": "complete",
-        "request_id": "test-request-123",
-        "midi_minio_key": "test-song-123.mid",
-        "mp3_minio_key": "test-song-123.mp3",
-        "error": None,
-        "timestamp": "1640995200.0",
-        "version": "1.0",
-    }
-
-
-@pytest.fixture
-def sample_message() -> dict[str, dict[str, dict[str, Any]]]:
-    """Sample Kafka message structure."""
-    return {
-        "value": {
-            "content": {
-                "song_id": "test-song-123",
-                "user_id": "test-user",
-                "command": "extract_melody",
-                "params": {"audio_path": "minio://vocals/test-song-123_vocals.mp3"},
-                "request_id": "test-request-123",
-                "version": "1.0",
-            }
-        }
-    }
-
-
 # Async test utilities
 @pytest.fixture
 def event_loop() -> Generator[asyncio.AbstractEventLoop, None, None]:
@@ -332,30 +286,6 @@ def notes_endpoints() -> NotesEndpoints:
 async def test_app_with_lifespan() -> FastAPI:
     """Test app with lifespan management."""
     return FastAPI(lifespan=lifespan)
-
-
-@pytest.fixture
-def sample_health_response() -> dict[str, Any]:
-    """Sample health response data."""
-    return {
-        "status": "ok",
-        "timestamp": "2025-01-01T00:00:00Z",
-        "version": "1.0.0",
-        "service_status": "ok",
-        "service_message": "Notes service is running",
-    }
-
-
-@pytest.fixture
-def sample_error_health_response() -> dict[str, Any]:
-    """Sample error health response data."""
-    return {
-        "status": "ok",
-        "timestamp": "2025-01-01T00:00:00Z",
-        "version": "1.0.0",
-        "service_status": "error",
-        "service_message": "Service not initialized",
-    }
 
 
 @pytest.fixture(scope="session")
