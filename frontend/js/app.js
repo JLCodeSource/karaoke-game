@@ -16,7 +16,7 @@ import { breakdown, createLineJudge } from "./line-score.js";
 import { SPEEDS, createPractice, describeLoop, loopFor, playFrom } from "./practice.js";
 import { createLyricsView } from "./lyrics-view.js";
 import { cueAt } from "./countdown.js";
-import { createTransport } from "./transport.js";
+import { createTransport, outputDelay } from "./transport.js";
 import { createScorer, midiName } from "./score.js";
 import { startMic, playClicks } from "./mic.js";
 import { setupPhoneBox } from "./phone-box.js";
@@ -156,7 +156,7 @@ function setup(song) {
       .catch((err) => ($("status").textContent = `Key change unavailable: ${err.message}`))
       .finally(() => render(songTime()));
   };
-  const songTime = () => audio.currentTime - shiftDelay;
+  const songTime = () => audio.currentTime - shiftDelay - outputDelay(mixer?.context);
   $("key-value").textContent = describeShift(shift);
   $("key-down").onclick = () => setKey(shift - 1);
   $("key-up").onclick = () => setKey(shift + 1);
@@ -211,7 +211,7 @@ function setup(song) {
     }
   };
   window.addEventListener("resize", () => { dims = size(); render(songTime()); });
-  const transport = createTransport(audio, (t) => render(t - shiftDelay));
+  const transport = createTransport(audio, (t) => render(t - shiftDelay - outputDelay(mixer?.context)));
 
   let levelSink = null; // set while calibrating: receives every frame's level
   const onFrame = (frame) => {
