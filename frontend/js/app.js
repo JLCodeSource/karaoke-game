@@ -19,6 +19,7 @@ import { cueAt } from "./countdown.js";
 import { createTransport } from "./transport.js";
 import { createScorer, midiName } from "./score.js";
 import { startMic, playClicks } from "./mic.js";
+import { setupPhoneBox } from "./phone-box.js";
 import { detectOnsets, estimateLatency, loadLatency, saveLatency } from "./calibration.js";
 import { followClock } from "./guide.js";
 import { createElementMixer, createMixer, loadLevels, saveLevels } from "./mix.js";
@@ -295,6 +296,21 @@ function setup(song) {
     }
   }
   $("mic").onclick = enableMic;
+  // A phone's stream stands in for the microphone: same detector, plus the network delay on the latency.
+  setupPhoneBox(async (stream, link) => {
+    try {
+      await mic?.stop?.();
+      mic = await startMic(onFrame, { stream });
+      micLatency = mic.windowDelay + (await link.networkDelay());
+      $("mic").disabled = true;
+      $("mic").textContent = "Phone microphone on";
+      $("calibrate").disabled = false;
+      $("score-box").hidden = false;
+      render(audio.currentTime);
+    } catch (e) {
+      $("status").textContent = `Phone microphone unavailable: ${e.message}`;
+    }
+  });
 
   $("calibrate").onclick = async () => {
     if (!mic || fakeMic) return;
