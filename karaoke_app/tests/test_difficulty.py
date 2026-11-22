@@ -1,17 +1,15 @@
 """How hard a song is to sing, from its melody notes."""
 
-from typing import Any
-
 import pytest
 
 from difficulty import Difficulty, note_name, rate
 
 
-def notes(pitches: list[int], *, step: float = 0.5, length: float = 0.4) -> list[dict[str, Any]]:
+def notes(pitches: list[int], *, step: float = 0.5, length: float = 0.4) -> list[dict[str, float]]:
     return [{"pitch": p, "start": i * step, "duration": length} for i, p in enumerate(pitches)]
 
 
-def rated(melody: list[dict[str, Any]]) -> Difficulty:
+def rated(melody: list[dict[str, float]]) -> Difficulty:
     found = rate(melody)
     assert found is not None
     return found
@@ -67,10 +65,10 @@ async def test_songs_finished_before_ratings_are_rated_once() -> None:
     from difficulty import rate_unrated
 
     class Melodies:
-        def __init__(self, by_song: dict[str, list[dict[str, Any]]]) -> None:
+        def __init__(self, by_song: dict[str, list[dict[str, float]]]) -> None:
             self.by_song = by_song
 
-        async def get_melody(self, song_id: str) -> list[dict[str, Any]] | None:
+        async def get_melody(self, song_id: str) -> list[dict[str, float]] | None:
             return self.by_song.get(song_id)
 
     catalog = FakeCatalog()
@@ -79,6 +77,8 @@ async def test_songs_finished_before_ratings_are_rated_once() -> None:
     await catalog.add("33333333-3333-3333-3333-333333333333", SongDoc(title="c"), status="completed")  # no melody yet
     store = Melodies({"11111111-1111-1111-1111-111111111111": notes([60, 64, 67])})
     assert await rate_unrated(store, catalog) == 1
-    assert catalog.songs["11111111-1111-1111-1111-111111111111"].doc.difficulty["stars"] == 1
+    rated_song = catalog.songs["11111111-1111-1111-1111-111111111111"].doc.difficulty
+    assert rated_song is not None
+    assert rated_song["stars"] == 1
     assert catalog.songs["22222222-2222-2222-2222-222222222222"].doc.difficulty is None
     assert await rate_unrated(store, catalog) == 0, "already rated"

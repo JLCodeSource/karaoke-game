@@ -1,19 +1,20 @@
 """Per-stage status derived from the objects in MinIO."""
 
 import json
-from typing import Any
 
 import pytest
 from fakes import FakeStorage
 
 from shared.config import ACCOMPANIMENT_BUCKET, MELODY_BUCKET, VOCALS_BUCKET
-from shared.schemas.song_package import SongManifest
+from shared.schemas.song_package import LyricItem, SongManifest
 from status import compute_status, read_recorded
 from store import SongStore
 
 
-async def add(store: SongStore, song_id: str, **kwargs: Any) -> None:
-    await store.put_song(song_id, SongManifest(title="t"), b"a", ".mp3", **kwargs)
+async def add(
+    store: SongStore, song_id: str, *, lyrics: list[LyricItem] | None = None, stems: tuple[bytes, bytes] | None = None
+) -> None:
+    await store.put_song(song_id, SongManifest(title="t"), b"a", ".mp3", lyrics=lyrics, stems=stems)
 
 
 @pytest.mark.asyncio

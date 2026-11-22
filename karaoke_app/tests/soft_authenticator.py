@@ -3,7 +3,7 @@
 import hashlib
 import json
 import os
-from typing import Any
+from typing import TypedDict
 
 import cbor2
 from cryptography.hazmat.primitives import hashes
@@ -11,6 +11,22 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from webauthn.helpers import bytes_to_base64url
 
 UP, UV, AT = 0x01, 0x04, 0x40  # authenticator data flags: user present, user verified, credential data attached
+
+
+class _User(TypedDict):
+    id: str
+
+
+class RequestOptions(TypedDict):
+    """The parts of the server's WebAuthn request options (navigator.credentials.get) that a device reads."""
+
+    challenge: str
+
+
+class CreationOptions(RequestOptions):
+    """The parts of the server's WebAuthn creation options (navigator.credentials.create) that a device reads."""
+
+    user: _User
 
 
 class SoftAuthenticator:
@@ -30,7 +46,7 @@ class SoftAuthenticator:
     def _rp_hash(self) -> bytes:
         return hashlib.sha256(self.rp_id.encode()).digest()
 
-    def register(self, options: dict[str, Any], *, origin: str | None = None) -> dict[str, Any]:
+    def register(self, options: CreationOptions, *, origin: str | None = None) -> dict[str, object]:
         """The answer to navigator.credentials.create() for these creation options."""
         self.user_handle = _b64(options["user"]["id"])
         numbers = self.key.public_key().public_numbers()
@@ -51,7 +67,7 @@ class SoftAuthenticator:
             "clientExtensionResults": {},
         }
 
-    def sign_in(self, options: dict[str, Any], *, origin: str | None = None) -> dict[str, Any]:
+    def sign_in(self, options: RequestOptions, *, origin: str | None = None) -> dict[str, object]:
         """The answer to navigator.credentials.get() for these request options."""
         self.counter += 1
         client_data = self._client_data("webauthn.get", options["challenge"], origin)

@@ -1,7 +1,6 @@
 """Stage state recorded from separator and melody events, and the tracker that consumes them."""
 
 import json
-from typing import Any
 
 import pytest
 from fakes import FakeStorage
@@ -18,7 +17,7 @@ async def add(store: SongStore, song_id: str) -> None:
     await store.put_song(song_id, SongManifest(title="t"), b"a", ".mp3")
 
 
-def message(topic: str, event: dict[str, Any]) -> dict[str, Any]:
+def message(topic: str, event: dict[str, object]) -> dict[str, object]:
     return {"topic": topic, "value": {"content": json.dumps(event), "timestamp": 1, "client_id": "x"}}
 
 
@@ -99,5 +98,6 @@ async def test_a_finished_melody_rates_the_song(store: SongStore, storage: FakeS
     await record_event(store, MELODY_EVENTS_TOPIC, {"song_id": song_id, "status": "processing"}, catalog)
     assert catalog.songs[song_id].doc.difficulty is None
     await record_event(store, MELODY_EVENTS_TOPIC, {"song_id": song_id, "status": "complete"}, catalog)
-    assert catalog.songs[song_id].doc.difficulty["stars"] == 1
-    assert catalog.songs[song_id].doc.difficulty["highest"] == "E4"
+    difficulty = catalog.songs[song_id].doc.difficulty
+    assert difficulty is not None
+    assert (difficulty["stars"], difficulty["highest"]) == (1, "E4")

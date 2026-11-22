@@ -1,20 +1,20 @@
 """The Postgres catalog against a real database (skipped without TEST_DATABASE_URL)."""
 
 import uuid
+from collections.abc import Awaitable
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from catalog import Catalog, SongDoc, SongStatus, StoredFile
+from catalog import Catalog, Song, SongDoc, SongStatus, StoredFile
 from db import alembic_config
 
 SHA = "a" * 64
 
 
-def doc(title: str, artist: str | None = "Test Ensemble", **extra: Any) -> SongDoc:
-    return SongDoc(title=title, artist=artist, **extra)
+def doc(title: str, artist: str | None = "Test Ensemble", **extra: object) -> SongDoc:
+    return SongDoc.model_validate({"title": title, "artist": artist, **extra})
 
 
 @pytest.mark.asyncio
@@ -73,15 +73,15 @@ async def test_search_filters_sorts_and_pages(catalog: Catalog) -> None:
     for age, (title, artist, status) in enumerate(rows):
         await catalog.add(uuid.uuid4(), doc(title, artist), status=status, created_at=now - timedelta(minutes=age))
 
-    async def titles(**kw: Any) -> list[str]:
-        songs, _ = await catalog.search(**kw)
+    async def titles(search: Awaitable[tuple[list[Song], int]]) -> list[str]:
+        songs, _ = await search
         return [s.doc.title for s in songs]
 
-    assert await titles() == ["Paper Lanterns", "Glass Harbour", "Quiet Orbit"]  # newest first
-    assert await titles(q="invented", sort="title") == ["Glass Harbour", "Paper Lanterns"]
-    assert await titles(q="LANTERN") == ["Paper Lanterns"]
-    assert await titles(artist="night choir") == ["Quiet Orbit"]
-    assert await titles(status="completed", sort="oldest") == ["Quiet Orbit", "Paper Lanterns"]
+    assert await titles(catalog.search()) == ["Paper Lanterns", "Glass Harbour", "Quiet Orbit"]  # newest first
+    assert await titles(catalog.search(q="invented", sort="title")) == ["Glass Harbour", "Paper Lanterns"]
+    assert await titles(catalog.search(q="LANTERN")) == ["Paper Lanterns"]
+    assert await titles(catalog.search(artist="night choir")) == ["Quiet Orbit"]
+    assert await titles(catalog.search(status="completed", sort="oldest")) == ["Quiet Orbit", "Paper Lanterns"]
     page, total = await catalog.search(sort="title", limit=1, offset=1)
     assert ([s.doc.title for s in page], total) == (["Paper Lanterns"], 3)
 

@@ -4,15 +4,15 @@ import hashlib
 import importlib
 import io
 import json
-from typing import Any
 
+import httpx2
 import pytest
 from conftest import API_KEY
 from fakes import FakeCatalog, FakePublisher, FakeStorage
 from fastapi.testclient import TestClient
-from helpers import override
+from helpers import use_catalog
 
-from catalog import Catalog
+from catalog import Catalog, Song
 from shared.config import SOURCE_BUCKET
 
 URL = "/api/v1/songs"
@@ -20,8 +20,8 @@ AUDIO = b"RIFF....WAVEfmt fake audio bytes"
 HEADERS = {"X-API-Key": API_KEY}
 
 
-def upload(client: TestClient, source_ref: str | None = None, **extra: tuple[str, bytes]) -> Any:
-    files: dict[str, Any] = {
+def upload(client: TestClient, source_ref: str | None = None, **extra: tuple[str, bytes]) -> httpx2.Response:
+    files: dict[str, tuple[str, io.BytesIO]] = {
         "manifest": ("manifest.json", io.BytesIO(json.dumps({"title": "Test Tune", "artist": "Band"}).encode())),
         "audio": ("tune.wav", io.BytesIO(AUDIO)),
     }
@@ -38,8 +38,7 @@ def fake_catalog() -> FakeCatalog:
 
 @pytest.fixture
 def cat_client(client: TestClient, fake_catalog: FakeCatalog) -> TestClient:
-    deps = importlib.import_module("deps")
-    override(client, deps.get_catalog, fake_catalog)
+    use_catalog(client, fake_catalog)
     return client
 
 
@@ -93,7 +92,7 @@ def test_a_race_on_the_same_source_ref_keeps_the_first(
     real_lookup = fake_catalog.get_by_source_ref
     calls = {"n": 0}
 
-    async def miss_once(ref: str) -> Any:  # the second request checked before the first had been written
+    async def miss_once(ref: str) -> Song | None:  # the second request checked before the first had been written
         calls["n"] += 1
         return None if calls["n"] == 1 else await real_lookup(ref)
 

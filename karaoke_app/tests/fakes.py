@@ -1,11 +1,19 @@
-"""In-memory stand-ins for MinIO and Redpanda used by the karaoke_app tests."""
+"""In-memory stand-ins for MinIO, Redpanda and the catalog used by the karaoke_app unit tests, and JSON types."""
 
-import json
-from typing import Any
+import uuid
+from datetime import UTC, datetime
 
 from minio.error import S3Error
 from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
 from urllib3 import HTTPResponse
+
+from catalog import Song, SongDoc, SongStatus
+from shared.config import AUDIO_COMMANDS_TOPIC
+from shared.schemas.audio_command import AudioProcessingCommand
+
+type JSONValue = str | int | float | bool | None | list[JSONValue] | dict[str, JSONValue]
+type JSONObject = dict[str, JSONValue]
 
 
 class FakeStorage:
@@ -44,60 +52,78 @@ class FakeStorage:
 
 class FakePublisher:
     def __init__(self) -> None:
-        self.sent: list[tuple[str, dict[str, Any], str]] = []
+        self.sent: list[tuple[str, BaseModel, str]] = []  # (topic, message, key)
         self.fail = False
 
     async def publish(self, topic: str, message: BaseModel, key: str) -> None:
         if self.fail:
             msg = "broker unavailable"
             raise RuntimeError(msg)
-        self.sent.append((topic, json.loads(message.model_dump_json()), key))
+        self.sent.append((topic, message.model_copy(deep=True), key))
+
+    def commands(self, topic: str = AUDIO_COMMANDS_TOPIC) -> list[AudioProcessingCommand]:
+        """The audio processing commands sent to ``topic``, in order."""
+        return [m for t, m, _ in self.sent if t == topic and isinstance(m, AudioProcessingCommand)]
 
 
 class FakeCatalog:
-    """The parts of catalog.Catalog the API uses, in memory. Duplicate source_refs raise IntegrityError like Postgres."""
+    """
+    The catalog in memory, holding real ``Song`` rows (not saved anywhere), so it has the real catalog's types.
+
+    Implements ``catalog.CatalogStore`` (mypy checks it wherever one is passed). Duplicate source_refs raise
+    IntegrityError like Postgres.
+    """
 
     def __init__(self) -> None:
-        from types import SimpleNamespace
+        self.songs: dict[str, Song] = {}
 
-        self._row = SimpleNamespace
-        self.songs: dict[str, Any] = {}
-
-    async def add(self, song_id: Any, doc: Any, *, source_ref: str | None = None, status: str = "queued", **_: Any) -> Any:
-        from sqlalchemy.exc import IntegrityError
-
+    async def add(
+        self,
+        song_id: str | uuid.UUID,
+        doc: SongDoc,
+        *,
+        source_ref: str | None = None,
+        status: SongStatus = "queued",
+        created_at: datetime | None = None,
+    ) -> Song:
         if str(song_id) in self.songs or (source_ref and any(s.source_ref == source_ref for s in self.songs.values())):
             statement = "INSERT"
             raise IntegrityError(statement, {}, Exception("duplicate"))
-        row = self._row(song_id=song_id, doc=doc, source_ref=source_ref, status=status)
+        row = Song(
+            song_id=uuid.UUID(str(song_id)),
+            doc=doc,
+            source_ref=source_ref,
+            status=status,
+            created_at=created_at or datetime.now(UTC),
+        )
         self.songs[str(song_id)] = row
         return row
 
-    async def get(self, song_id: Any) -> Any:
+    async def get(self, song_id: str | uuid.UUID) -> Song | None:
         return self.songs.get(str(song_id))
 
-    async def get_by_source_ref(self, source_ref: str) -> Any:
+    async def get_by_source_ref(self, source_ref: str) -> Song | None:
         return next((s for s in self.songs.values() if s.source_ref == source_ref), None)
 
-    async def delete(self, song_id: Any) -> None:
+    async def delete(self, song_id: str | uuid.UUID) -> None:
         self.songs.pop(str(song_id), None)
 
-    async def set_status(self, song_id: Any, status: str) -> bool:
+    async def set_status(self, song_id: str | uuid.UUID, status: SongStatus) -> bool:
         row = self.songs.get(str(song_id))
         if row is None:
             return False
         row.status = status
         return True
 
-    async def update_doc(self, song_id: Any, **fields: Any) -> Any:
+    async def update_doc(self, song_id: str | uuid.UUID, **fields: object) -> SongDoc | None:
         row = self.songs.get(str(song_id))
         if row is None:
             return None
         row.doc = row.doc.model_copy(update=fields)
         return row.doc
 
-    async def all_songs(self) -> list[Any]:
+    async def all_songs(self) -> list[Song]:
         return list(self.songs.values())
 
-    async def songs_with_status(self, *statuses: str) -> list[Any]:
+    async def songs_with_status(self, *statuses: str) -> list[Song]:
         return [s for s in self.songs.values() if s.status in statuses]
