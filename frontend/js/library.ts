@@ -2,6 +2,8 @@
 // Pure functions; app.js wires them to the page. The server filters and sorts when it has the catalog; the same
 // filtering is applied here too, so an older server that ignores the parameters still gives the right list.
 
+import type { Difficulty } from "./difficulty.js";
+
 /** One row of GET /api/v1/songs (docs/api.md). */
 export interface SongSummary {
   song_id: string;
@@ -10,6 +12,7 @@ export interface SongSummary {
   status?: string;
   has_lyrics?: boolean | null;
   created_at?: number | null;
+  difficulty?: Difficulty | null;
 }
 
 export interface LibraryChoice {
