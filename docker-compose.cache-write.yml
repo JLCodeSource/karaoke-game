@@ -1,12 +1,13 @@
 # CI only, on pushes to main: write the image layers back to the GitHub Actions cache (see docker-compose.cache.yml).
-# mode=min keeps only the final images' layers: the build stages aren't built for these targets anyway.
+# mode=max keeps only the final images' layers: the build stages aren't built for these targets anyway.
+# aren't built for these targets, so they add nothing.
 services:
   separation-service:
     build:
-      cache_to: ["type=gha,mode=min,scope=separation-service"]
+      cache_to: ["type=gha,mode=max,scope=separation-service"]
   notes-service:
     build:
-      cache_to: ["type=gha,mode=min,scope=notes-service"]
+      cache_to: ["type=gha,mode=max,scope=notes-service"]
   karaoke-app:
     build:
-      cache_to: ["type=gha,mode=min,scope=karaoke-app"]
+      cache_to: ["type=gha,mode=max,scope=karaoke-app"]

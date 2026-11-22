@@ -1,0 +1,4 @@
+node_modules/
+# tsc writes each .ts module's .js next to it (the pages load js/*.js as ES modules). List a module here when it is
+# converted, and remove its committed .js in the same change.
+js/difficulty.js
