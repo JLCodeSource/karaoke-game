@@ -10,6 +10,7 @@ import pytest
 from conftest import API_KEY
 from fakes import FakeCatalog, FakePublisher, FakeStorage
 from fastapi.testclient import TestClient
+from helpers import override
 
 from catalog import Catalog
 from shared.config import SOURCE_BUCKET
@@ -26,8 +27,8 @@ def upload(client: TestClient, source_ref: str | None = None, **extra: tuple[str
     }
     for name, (filename, data) in extra.items():
         files[name] = (filename, io.BytesIO(data))
-    data = {"source_ref": source_ref} if source_ref is not None else {}
-    return client.post(URL, files=files, data=data, headers=HEADERS)
+    form = {"source_ref": source_ref} if source_ref is not None else {}
+    return client.post(URL, files=files, data=form, headers=HEADERS)
 
 
 @pytest.fixture
@@ -38,7 +39,7 @@ def fake_catalog() -> FakeCatalog:
 @pytest.fixture
 def cat_client(client: TestClient, fake_catalog: FakeCatalog) -> TestClient:
     deps = importlib.import_module("deps")
-    client.app.dependency_overrides[deps.get_catalog] = lambda: fake_catalog  # type: ignore[attr-defined]
+    override(client, deps.get_catalog, fake_catalog)
     return client
 
 
@@ -86,7 +87,7 @@ def test_odd_source_refs_are_rejected(cat_client: TestClient, bad: str) -> None:
 
 
 def test_a_race_on_the_same_source_ref_keeps_the_first(
-    cat_client: TestClient, fake_catalog: FakeCatalog, storage: FakeStorage
+    cat_client: TestClient, fake_catalog: FakeCatalog, storage: FakeStorage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first = upload(cat_client, "yt:race").json()
     real_lookup = fake_catalog.get_by_source_ref
@@ -96,7 +97,7 @@ def test_a_race_on_the_same_source_ref_keeps_the_first(
         calls["n"] += 1
         return None if calls["n"] == 1 else await real_lookup(ref)
 
-    fake_catalog.get_by_source_ref = miss_once  # type: ignore[method-assign]
+    monkeypatch.setattr(fake_catalog, "get_by_source_ref", miss_once)
     before = {k for k in storage.objects if k[0] == SOURCE_BUCKET}
     again = upload(cat_client, "yt:race")
     assert (again.status_code, again.json()["song_id"]) == (200, first["song_id"])

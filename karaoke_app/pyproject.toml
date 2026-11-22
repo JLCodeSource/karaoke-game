@@ -34,3 +34,14 @@ dev = [
     "pytest-xdist>=3.8.0",
     "ruff>=0.12.10",
 ]
+
+[tool.mypy]
+strict = true
+explicit_package_bases = true
+untyped_calls_exclude = ["mutagen"]  # mutagen's tag classes are unannotated
+mypy_path = "$MYPY_CONFIG_FILE_DIR:$MYPY_CONFIG_FILE_DIR/tests"  # tests import their helpers (fakes, helpers) by name
+exclude = ["^\\.venv/"]
+
+[[tool.mypy.overrides]]
+module = ["asyncpg", "asyncpg.*", "kafka", "kafka.*", "mido"]  # no type stubs or py.typed published
+ignore_missing_imports = true

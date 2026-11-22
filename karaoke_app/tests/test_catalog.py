@@ -2,17 +2,18 @@
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from catalog import Catalog, SongDoc, StoredFile
+from catalog import Catalog, SongDoc, SongStatus, StoredFile
 from db import alembic_config
 
 SHA = "a" * 64
 
 
-def doc(title: str, artist: str | None = "Test Ensemble", **extra: object) -> SongDoc:
+def doc(title: str, artist: str | None = "Test Ensemble", **extra: Any) -> SongDoc:
     return SongDoc(title=title, artist=artist, **extra)
 
 
@@ -26,7 +27,9 @@ async def test_add_get_and_documents_round_trip(catalog: Catalog) -> None:
     assert (song.status, song.source_ref) == ("queued", "ref-1")
     assert song.doc.files["source"].sha256 == SHA
     assert song.doc.model_extra == {"tempo": 120}  # unknown fields are kept
-    assert (await catalog.get_by_source_ref("ref-1")).song_id == song_id  # type: ignore[union-attr]
+    by_ref = await catalog.get_by_source_ref("ref-1")
+    assert by_ref is not None
+    assert by_ref.song_id == song_id
     assert await catalog.get(uuid.uuid4()) is None
 
 
@@ -62,16 +65,16 @@ async def test_status_and_document_updates(catalog: Catalog) -> None:
 @pytest.mark.asyncio
 async def test_search_filters_sorts_and_pages(catalog: Catalog) -> None:
     now = datetime.now(UTC)
-    rows = [
+    rows: list[tuple[str, str, SongStatus]] = [
         ("Paper Lanterns", "The Invented Band", "completed"),
         ("Glass Harbour", "The Invented Band", "processing"),
         ("Quiet Orbit", "Night Choir", "completed"),
     ]
     for age, (title, artist, status) in enumerate(rows):
-        await catalog.add(uuid.uuid4(), doc(title, artist), status=status, created_at=now - timedelta(minutes=age))  # type: ignore[arg-type]
+        await catalog.add(uuid.uuid4(), doc(title, artist), status=status, created_at=now - timedelta(minutes=age))
 
-    async def titles(**kw: object) -> list[str]:
-        songs, _ = await catalog.search(**kw)  # type: ignore[arg-type]
+    async def titles(**kw: Any) -> list[str]:
+        songs, _ = await catalog.search(**kw)
         return [s.doc.title for s in songs]
 
     assert await titles() == ["Paper Lanterns", "Glass Harbour", "Quiet Orbit"]  # newest first
@@ -131,7 +134,8 @@ def test_app_migrates_and_opens_the_catalog_at_startup(
 @pytest.mark.asyncio
 async def test_all_songs_and_songs_with_status(catalog: Catalog) -> None:
     now = datetime.now(UTC)
-    for age, status in enumerate(["completed", "queued", "processing"]):
-        await catalog.add(uuid.uuid4(), doc(f"Song {age}"), status=status, created_at=now - timedelta(minutes=age))  # type: ignore[arg-type]
+    statuses: list[SongStatus] = ["completed", "queued", "processing"]
+    for age, status in enumerate(statuses):
+        await catalog.add(uuid.uuid4(), doc(f"Song {age}"), status=status, created_at=now - timedelta(minutes=age))
     assert [s.doc.title for s in await catalog.all_songs()] == ["Song 2", "Song 1", "Song 0"]  # oldest first
     assert [s.status for s in await catalog.songs_with_status("queued", "processing")] == ["processing", "queued"]

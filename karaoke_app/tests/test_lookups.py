@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from typing import Any
 
 import httpx
 import pytest
@@ -21,7 +22,7 @@ def transport(handler: Callable[[httpx.Request], httpx.Response]) -> tuple[httpx
     return httpx.AsyncClient(transport=httpx.MockTransport(record), follow_redirects=True), seen
 
 
-def lrclib_record(duration: float, *, synced: bool = True, plain: bool = True, name: str = "Paper Lanterns") -> dict:
+def lrclib_record(duration: float, *, synced: bool = True, plain: bool = True, name: str = "Paper Lanterns") -> dict[str, Any]:
     return {
         "trackName": name,
         "artistName": "The Invented Band",
@@ -80,7 +81,7 @@ def test_lucene_phrases_are_quoted_and_escaped() -> None:
     assert lucene_phrase('Say "Hi" (Live)') == '"Say \\"Hi\\" \\(Live\\)"'
 
 
-def recording(score: int, length_ms: int | None, releases: list[tuple[str, str]]) -> dict:
+def recording(score: int, length_ms: int | None, releases: list[tuple[str, str]]) -> dict[str, Any]:
     return {
         "score": score,
         "length": length_ms,
@@ -88,7 +89,9 @@ def recording(score: int, length_ms: int | None, releases: list[tuple[str, str]]
     }
 
 
-def musicbrainz_and_covers(recordings: list[dict], covers: dict[str, bytes]) -> Callable[[httpx.Request], httpx.Response]:
+def musicbrainz_and_covers(
+    recordings: list[dict[str, Any]], covers: dict[str, bytes]
+) -> Callable[[httpx.Request], httpx.Response]:
     def handle(request: httpx.Request) -> httpx.Response:
         if request.url.host == "musicbrainz.org":
             return httpx.Response(200, json={"recordings": recordings})
@@ -166,7 +169,7 @@ async def test_a_slow_down_answer_is_tried_once_more(monkeypatch: pytest.MonkeyP
     async def no_sleep(seconds: float) -> None:
         waits.append(seconds)
 
-    monkeypatch.setattr(lookups.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr("lookups.asyncio.sleep", no_sleep)
     answers = [httpx.Response(503, headers={"retry-after": "1"}), httpx.Response(200, json=[lrclib_record(200)])]
     client, seen = transport(lambda _: answers.pop(0))
     assert await find_lyrics(client, "A", "Paper Lanterns", 200.0) is not None

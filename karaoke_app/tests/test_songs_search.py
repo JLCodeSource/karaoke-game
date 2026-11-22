@@ -5,13 +5,14 @@ import importlib
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from catalog import Catalog, SongDoc
+from catalog import Catalog, SongDoc, SongStatus
 from db import make_engine, make_sessions
 
-SONGS = [
+SONGS: list[tuple[str, str, SongStatus, str | None]] = [
     ("Paper Lanterns", "The Invented Band", "completed", "ref:lanterns"),
     ("Glass Harbour", "The Invented Band", "processing", None),
     ("Quiet Orbit", "Night Choir", "completed", None),
@@ -32,7 +33,7 @@ def client_with_songs(
             await catalog.add(
                 uuid.uuid4(),
                 SongDoc(title=title, artist=artist, has_lyrics=age == 0, difficulty={"stars": 3} if age == 0 else None),
-                status=status,  # type: ignore[arg-type]
+                status=status,
                 source_ref=ref,
                 created_at=now - timedelta(minutes=age),
             )
@@ -52,7 +53,7 @@ def client_with_songs(
     return TestClient(importlib.import_module("main").app)
 
 
-def titles(response) -> list[str]:
+def titles(response: httpx.Response) -> list[str]:
     assert response.status_code == 200
     return [s["title"] for s in response.json()]
 
@@ -84,6 +85,6 @@ def test_filters_sort_and_page(client_with_songs: TestClient) -> None:
 @pytest.mark.parametrize(
     "params", [{"status": "dancing"}, {"sort": "loudest"}, {"limit": 0}, {"limit": 500}, {"offset": -1}, {"source_ref": "a b"}]
 )
-def test_bad_parameters_are_422(client_with_songs: TestClient, params: dict) -> None:
+def test_bad_parameters_are_422(client_with_songs: TestClient, params: dict[str, str]) -> None:
     with client_with_songs as client:
         assert client.get("/api/v1/songs", params=params).status_code == 422

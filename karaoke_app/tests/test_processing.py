@@ -8,6 +8,7 @@ import pytest
 from conftest import API_KEY
 from fakes import FakeCatalog, FakePublisher, FakeStorage
 from fastapi.testclient import TestClient
+from helpers import override
 
 import processing
 from catalog import SongDoc
@@ -52,7 +53,7 @@ async def test_reprocess_removes_derived_files_and_queues_a_split(
 ) -> None:
     catalog = FakeCatalog()
     song_id = await stored_song(store, catalog, processing={"separation": "0/fast", "melody": "0"})
-    done = await processing.reprocess(song_id, store, publisher, get_settings(), catalog, quality="high")  # type: ignore[arg-type]
+    done = await processing.reprocess(song_id, store, publisher, get_settings(), catalog, quality="high")
     assert done.command.value == "split"
     assert (VOCALS_BUCKET, store.vocals_key(song_id)) not in storage.objects
     assert (MELODY_BUCKET, f"{song_id}.json") not in storage.objects
@@ -67,7 +68,7 @@ async def test_reprocess_removes_derived_files_and_queues_a_split(
 async def test_melody_only_keeps_the_stems(store: SongStore, storage: FakeStorage, publisher: FakePublisher) -> None:
     catalog = FakeCatalog()
     song_id = await stored_song(store, catalog, processing={"separation": "1/fast", "melody": "0"})
-    done = await processing.reprocess(song_id, store, publisher, get_settings(), catalog, melody_only=True)  # type: ignore[arg-type]
+    done = await processing.reprocess(song_id, store, publisher, get_settings(), catalog, melody_only=True)
     assert done.command.value == "extract_melody"
     assert (VOCALS_BUCKET, store.vocals_key(song_id)) in storage.objects
     assert catalog.songs[song_id].doc.processing == {"separation": "1/fast", "melody": MELODY_VERSION}
@@ -94,7 +95,7 @@ async def test_only_outdated_songs_are_reprocessed(store: SongStore, publisher: 
     old_split = await stored_song(store, catalog, processing={"separation": "0/fast", "melody": MELODY_VERSION})
     old_notes = await stored_song(store, catalog, processing={"separation": f"{SEPARATION_VERSION}/fast", "melody": "0"})
     supplied = await stored_song(store, catalog, processing={"separation": "supplied", "melody": MELODY_VERSION})
-    done = await processing.reprocess_outdated(store, publisher, get_settings(), catalog)  # type: ignore[arg-type]
+    done = await processing.reprocess_outdated(store, publisher, get_settings(), catalog)
     assert {d.song_id: d.command.value for d in done} == {old_split: "split", old_notes: "extract_melody"}
     assert current not in {d.song_id for d in done}
     assert supplied not in {d.song_id for d in done}
@@ -108,7 +109,7 @@ async def test_unfinished_songs_are_queued_again(store: SongStore, publisher: Fa
     await store.put_song(fresh, SongManifest(title="New"), b"audio", ".mp3")
     await catalog.add(fresh, SongDoc(title="New"), status="queued")
     finished = await stored_song(store, catalog, status="completed")
-    queued = await processing.requeue_stuck(store, publisher, get_settings(), catalog)  # type: ignore[arg-type]
+    queued = await processing.requeue_stuck(store, publisher, get_settings(), catalog)
     assert set(queued) == {separated, fresh}
     assert dict(commands(publisher)) == {separated: "extract_melody", fresh: "split"}
     assert finished not in queued
@@ -121,7 +122,7 @@ async def test_unfinished_songs_are_queued_again(store: SongStore, publisher: Fa
 def api(client: TestClient) -> tuple[TestClient, FakeCatalog]:
     catalog = FakeCatalog()
     deps = importlib.import_module("deps")
-    client.app.dependency_overrides[deps.get_catalog] = lambda: catalog  # type: ignore[attr-defined]
+    override(client, deps.get_catalog, catalog)
     return client, catalog
 
 

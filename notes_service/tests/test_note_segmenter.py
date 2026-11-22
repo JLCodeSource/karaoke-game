@@ -1,9 +1,11 @@
 """Unit tests for note_segmenter using synthetic f0 tracks (no audio, no model)."""
 
+from collections.abc import Sequence
+
 import numpy as np
 import pytest
 
-from note_segmenter import SegmenterParams, hz_to_midi, segment_notes
+from note_segmenter import Note, SegmenterParams, hz_to_midi, segment_notes
 
 HOP = 0.016
 
@@ -13,7 +15,7 @@ def _midi_to_hz(midi: np.ndarray) -> np.ndarray:
 
 
 def build_track(
-    spec: list[tuple[str, float, float, float]],
+    spec: Sequence[tuple[str, float, float, float]],
     *,
     vibrato_st: float = 0.0,
     vibrato_hz: float = 5.5,
@@ -47,7 +49,7 @@ def build_track(
     return t, f0, conf
 
 
-def pitches(notes: list) -> list[int]:
+def pitches(notes: list[Note]) -> list[int]:
     return [n.pitch for n in notes]
 
 

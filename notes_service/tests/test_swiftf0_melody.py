@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-import mido  # type: ignore[import-untyped]
+import mido
 import numpy as np
 import pytest
 import soundfile as sf
@@ -73,7 +73,10 @@ def test_synthetic_sung_phrase_with_vibrato(tmp_path: Path) -> None:
         t = np.arange(int(0.6 * sr)) / sr
         f0 = 440.0 * 2 ** ((midi + 0.35 * np.sin(2 * np.pi * 5.5 * t) - 69) / 12)
         phase = 2 * np.pi * np.cumsum(f0) / sr
-        audio.append(sum(np.sin(h * phase) / h for h in range(1, 6)) * 0.3)
+        tone = np.zeros_like(t)
+        for h in range(1, 6):
+            tone += np.sin(h * phase) / h
+        audio.append(tone * 0.3)
         audio.append(np.zeros(int(0.15 * sr)))
     path = tmp_path / "phrase.wav"
     sf.write(path, np.concatenate(audio).astype(np.float32), sr)

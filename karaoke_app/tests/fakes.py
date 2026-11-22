@@ -5,6 +5,7 @@ from typing import Any
 
 from minio.error import S3Error
 from pydantic import BaseModel
+from urllib3 import HTTPResponse
 
 
 class FakeStorage:
@@ -30,7 +31,7 @@ class FakeStorage:
     async def list_objects(self, bucket_name: str) -> list[str | None]:
         if bucket_name not in self.buckets:  # like MinIO: buckets appear with their first object
             raise S3Error(
-                response=None,  # type: ignore[arg-type]
+                response=HTTPResponse(status=404),
                 code="NoSuchBucket",
                 message="The specified bucket does not exist",
                 resource=None,

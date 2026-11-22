@@ -109,7 +109,10 @@ def _read_tags(audio: Any) -> dict[str, Any]:
             cover = covers[0]
             out["art"] = (bytes(cover), "image/png" if cover.imageformat == cover.FORMAT_PNG else "image/jpeg")
     else:  # Vorbis comments (FLAC, Ogg, Opus) and anything dict-like
-        get = lambda key: _text(tags.get(key))  # noqa: E731
+
+        def get(key: str) -> str | None:
+            return _text(tags.get(key))
+
         out["title"], out["artist"], out["album"] = get("title"), get("artist"), get("album")
         out["lyrics"] = lyrics_kind(get("lyrics") or get("unsyncedlyrics"))
         if isinstance(audio, FLAC) and audio.pictures:
@@ -230,7 +233,7 @@ class MusicScanner:
         except Exception:
             audio = None
         if audio is not None:
-            embedded = _read_tags(audio)["art"]
+            embedded: tuple[bytes, str] | None = _read_tags(audio)["art"]
             if embedded:
                 return embedded
         cover = _folder_cover(path.parent)

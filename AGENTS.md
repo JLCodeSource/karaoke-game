@@ -9,6 +9,8 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
   for speed, but anything that talks to MinIO, Redpanda or Postgres also needs a test on the real server
   (`karaoke_app/tests/services.py` starts each once per run; each test gets its own buckets, topics and rows, removed
   when it ends). A fake must behave like the server: `test_real_services.py` checks both the same way.
+- Types: `mypy --strict` must pass in every service (`make types-<service>`; settings in each `pyproject.toml`). CI
+  fails on any error, so fix them rather than adding `# type: ignore`; libraries without stubs go in the overrides.
 - Test levels: `make check` while working (seconds); `scripts/test-changed.sh` (`make test-changed`) before every
   push, which the pre-push hook runs once `pre-commit install` has set it up; `make e2e` when the pipeline changed.
 - CI minutes cost money (private repos). Open PRs as drafts: drafts get only the fast level (one job). Mark the PR

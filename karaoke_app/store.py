@@ -161,13 +161,15 @@ class SongStore:
         key = f"{song_id}.json"
         if not await self.storage.object_exists(self.settings.melody_bucket, key):
             return None
-        return json.loads(await self.storage.get_object(self.settings.melody_bucket, key))
+        notes: list[dict[str, Any]] = json.loads(await self.storage.get_object(self.settings.melody_bucket, key))
+        return notes
 
     async def get_edited_melody(self, song_id: str) -> list[dict[str, Any]] | None:
         key = self.edited_melody_key(song_id)
         if not await self.storage.object_exists(self.settings.melody_bucket, key):
             return None
-        return json.loads(await self.storage.get_object(self.settings.melody_bucket, key))
+        notes: list[dict[str, Any]] = json.loads(await self.storage.get_object(self.settings.melody_bucket, key))
+        return notes
 
     async def put_edited_melody(self, song_id: str, notes: list[dict[str, Any]]) -> None:
         """Save corrected notes beside the extracted ones (which are kept, so the edit can be undone)."""
