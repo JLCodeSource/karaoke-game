@@ -1,11 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MAX_SHIFT, applyShift, clampShift, describeShift, loadKey, saveKey } from "../js/key.js";
-
-function memoryStorage() {
-  const data = new Map();
-  return { getItem: (k) => (data.has(k) ? data.get(k) : null), setItem: (k, v) => data.set(k, v), data };
-}
+import { brokenStorage, memoryStorage } from "./helpers.ts";
 
 test("shifts are whole semitones within range", () => {
   assert.equal(clampShift(2.4), 2);
@@ -39,8 +35,8 @@ test("the key is remembered per song; junk and broken storage give the original 
   assert.equal(loadKey("song-b", s), MAX_SHIFT);
   assert.equal(loadKey("song-c", s), 0);
   saveKey("song-a", 0, s);
-  assert.ok(!JSON.parse(s.data.get("songKeys")).hasOwnProperty("song-a"), "the original key is not stored");
+  assert.ok(!JSON.parse(s.data.get("songKeys") ?? "{}").hasOwnProperty("song-a"), "the original key is not stored");
   s.data.set("songKeys", "nope");
   assert.equal(loadKey("song-b", s), 0);
-  assert.equal(loadKey("x", { getItem() { throw new Error("no"); } }), 0);
+  assert.equal(loadKey("x", brokenStorage), 0);
 });

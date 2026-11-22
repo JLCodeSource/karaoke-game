@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { detectOnsets, estimateLatency, loadLatency, saveLatency } from "../js/calibration.js";
+import { brokenStorage, memoryStorage, must } from "./helpers.ts";
 
 /** Frames every 10 ms; `bursts` are [start, end] seconds of loud sound. */
-function frames(bursts, until = 6) {
-  const out = [];
+function frames(bursts: [number, number][], until = 6): { t: number; rms: number }[] {
+  const out: { t: number; rms: number }[] = [];
   for (let t = 0; t < until; t += 0.01) {
-    const loud = bursts.some(([a, b]) => t >= a && t < b);
+    const loud = bursts.some(([a, b]: [number, number]) => t >= a && t < b);
     out.push({ t: Number(t.toFixed(2)), rms: loud ? 0.3 : 0.004 });
   }
   return out;
@@ -29,12 +30,12 @@ test("detectOnsets does not retrigger inside the refractory period", () => {
 
 test("estimateLatency is the median offset", () => {
   const clicks = [1, 2, 3, 4];
-  assert.ok(Math.abs(estimateLatency(clicks, [1.2, 2.18, 3.25, 4.2]) - 0.2) < 1e-9);
+  assert.ok(Math.abs(must(estimateLatency(clicks, [1.2, 2.18, 3.25, 4.2])) - 0.2) < 1e-9);
 });
 
 test("estimateLatency allows slightly early taps and ignores unrelated onsets", () => {
   const got = estimateLatency([1, 2, 3, 4], [0.97, 2.02, 2.9, 3.05, 4.04]);
-  assert.ok(Math.abs(got) < 0.03); // offsets -0.03, 0.02, -0.1 (the 2.9 onset is just inside the window) and 0.04
+  assert.ok(Math.abs(must(got)) < 0.03); // offsets -0.03, 0.02, -0.1 (the 2.9 onset is just inside the window) and 0.04
 });
 
 test("estimateLatency needs enough matches", () => {
@@ -43,12 +44,11 @@ test("estimateLatency needs enough matches", () => {
 });
 
 test("latency persists through storage and survives a broken one", () => {
-  const store = new Map();
-  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  const storage = memoryStorage();
   assert.equal(loadLatency(storage), 0);
   saveLatency(0.18, storage);
   assert.equal(loadLatency(storage), 0.18);
-  const broken = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
+  const broken = brokenStorage;
   assert.equal(loadLatency(broken), 0);
   assert.doesNotThrow(() => saveLatency(0.1, broken));
 });
