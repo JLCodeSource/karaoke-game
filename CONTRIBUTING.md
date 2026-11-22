@@ -35,3 +35,7 @@
   and keep importing it as `./foo.js` (as TypeScript expects). Not yet converted modules stay plain `.js`.
 * `npm test` (in `frontend/`) builds, then runs `node --test`. `npm run types` only type-checks. The Docker image builds the
   player in its own stage; a checkout needs `npm ci && npm run build` before the pages work.
+* Tests are being converted too: a `tests/*.test.ts` file runs directly under Node 24 (which strips the types; keep to
+  erasable syntax: no enums or parameter properties), `tsc -p tsconfig.tests.json` type-checks them, and
+  `tests/helpers.ts` has the shared fakes (`memoryStorage`, `brokenStorage`, `must`). Import helpers with the `.ts`
+  extension and the player's modules with `.js`.

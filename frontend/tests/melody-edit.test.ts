@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { analysePitch, createEditor, suspectNotes } from "../js/melody-edit.js";
+import { must } from "./helpers.ts";
 
 const notes = () => [
   { pitch: 60, start: 1, duration: 0.5 },
@@ -26,10 +27,10 @@ test("delete, move and undo, without changing the notes given", () => {
   ed.select(0);
   ed.move(-12);
   ed.move(1);
-  assert.equal(ed.notes()[0].pitch, 49);
+  assert.equal(ed.notes()[0]?.pitch, 49);
   assert.equal(ed.changes(), 3);
   ed.undo();
-  assert.equal(ed.notes()[0].pitch, 48);
+  assert.equal(ed.notes()[0]?.pitch, 48);
   ed.undo();
   ed.undo();
   assert.deepEqual(ed.notes(), given, "back to the start");
@@ -44,7 +45,7 @@ test("moves stay within MIDI and need a selection", () => {
   assert.equal(ed.changes(), 0, "nothing selected");
   ed.select(0);
   ed.move(5);
-  assert.equal(ed.notes()[0].pitch, 127);
+  assert.equal(ed.notes()[0]?.pitch, 127);
 });
 
 test("the vocal's pitch, frame by frame", () => {
@@ -53,11 +54,12 @@ test("the vocal's pitch, frame by frame", () => {
   for (let i = rate / 2; i < rate; i++) samples[i] = 0.5 * Math.sin((2 * Math.PI * 220 * i) / rate);
   const curve = analysePitch(samples, rate, { frame: 1024, hop: 512 });
   assert.ok(curve.length > 10);
-  assert.equal(curve[0].midi, null, "silence");
-  const voiced = curve.filter((p) => p.midi !== null);
+  assert.equal(curve[0]?.midi, null, "silence");
+  const voiced = curve.filter((p): p is { t: number; midi: number } => p.midi !== null);
   assert.ok(voiced.length > 3);
-  assert.ok(Math.abs(voiced[voiced.length - 1].midi - 57) < 0.2, "220 Hz is A3, MIDI 57");
-  assert.ok(Math.abs(voiced[voiced.length - 1].t - 0.94) < 0.1, "times are frame centres");
+  const last = must(voiced[voiced.length - 1]);
+  assert.ok(Math.abs(last.midi - 57) < 0.2, "220 Hz is A3, MIDI 57");
+  assert.ok(Math.abs(last.t - 0.94) < 0.1, "times are frame centres");
 });
 
 test("suspect notes: the vocal sits far from the note most of the time", () => {

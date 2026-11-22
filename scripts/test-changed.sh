@@ -143,7 +143,7 @@ fi
 
 if wants frontend; then
   section player
-  if command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 22 ]; then
+  if command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 24 ]; then
     (cd frontend && npm ci --silent && npm test)
   else
     docker run --rm -v "$PWD/frontend":/app -w /app node:24 bash -c "npm ci --silent && npm test"
