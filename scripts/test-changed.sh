@@ -1,102 +1,153 @@
 #!/usr/bin/env bash
-# Before pushing: lint, then the types (mypy --strict) and whole suite (on real servers) of every service this branch
-# changes, and the player's unit and browser smoke tests when the player changed. The same choice of what to run as
-# CI's full level (.github/workflows/ci.yml). Run by the git pre-push hook and by `make test-changed`; needs no make.
+# What a branch's changes need, on real servers: lint; then the types (mypy --strict) and whole suite of every service
+# it changes; the player's unit and browser smoke tests when the player changed.
 #
-# karaoke_app's tests start their own servers (karaoke_app/tests/services.py). The notes and separation suites read
-# MINIO_* and REDPANDA_BROKERS: this script points them at TEST_MINIO_* / TEST_REDPANDA_BROKERS when set (as in CI),
-# else starts a throwaway MinIO and Redpanda (label karaoke-test) and removes them when it ends.
+#   scripts/test-changed.sh                  before every push (the pre-push hook; `make test-changed`)
+#   scripts/test-changed.sh --images --e2e   CI's full level (.github/workflows/ci.yml), in one job:
+#        --images  also build the images of the services that changed (their Dockerfiles must still work)
+#        --e2e     also run the whole pipeline on the compose stack when the pipeline changed (images built there)
+#
+# One MinIO and one Redpanda serve every suite: the TEST_MINIO_* / TEST_REDPANDA_BROKERS servers when set, else a
+# throwaway pair (label karaoke-test) removed when the script ends. karaoke_app's tests start their own Postgres
+# (karaoke_app/tests/services.py). Each section prints how long it took.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
+images='' e2e=''
+for arg in "$@"; do
+  case "$arg" in
+    --images) images=1 ;;
+    --e2e) e2e=1 ;;
+    *) echo "test-changed: unknown option $arg" >&2; exit 2 ;;
+  esac
+done
+
 base=${BASE:-origin/main}
 files=$( (git diff --name-only "$base...HEAD"; git diff --name-only HEAD) | sort -u)
+if [ -n "${TEST_EVERYTHING:-}" ]; then files=everything; fi  # a run by hand: test it all
 if [ -z "$files" ]; then
   echo "test-changed: nothing differs from $base"
   exit 0
 fi
-everything=
-if echo "$files" | grep -qE '^(shared/|\.github/workflows/ci\.yml$|docker-compose)'; then everything=1; fi
+everything=${TEST_EVERYTHING:-}
+if echo "$files" | grep -qE '^(shared/|\.github/workflows/ci\.yml$|scripts/test-changed\.sh$|docker-compose)'; then
+  everything=1
+fi
 wants() { [ -n "$everything" ] || echo "$files" | grep -q "^$1/"; }
+pipeline_changed() { [ -n "$everything" ] || echo "$files" | grep -qE '^(karaoke_app|separation_service|notes_service|tests/e2e)/'; }
 
 if ! echo "$files" | grep -qvE '^(\.beads/|docs/)|\.md$'; then
   echo "test-changed: only beads and docs changed"
   exit 0
 fi
 
-echo "== lint"
+section_start=$SECONDS
+section() {  # section NAME: ends the previous section (printing its time) and starts the next
+  if [ -n "${current:-}" ]; then echo "-- $current took $((SECONDS - section_start))s"; fi
+  current=$1
+  section_start=$SECONDS
+  [ -z "$1" ] || echo "== $1"
+}
+
+section lint
 uvx ruff@0.12.9 check .
 uvx ruff@0.12.9 format --check .
 
 MINIO_IMAGE=pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
 REDPANDA_IMAGE=docker.redpanda.com/redpandadata/redpanda:v25.3.18
-started=()
-cleanup() { [ ${#started[@]} -eq 0 ] || docker rm -f "${started[@]}" >/dev/null 2>&1 || true; }
+COMPOSE=(docker compose -p karaoke-ci -f docker-compose.yml -f docker-compose.e2e.yml)
+started=() stack_up=''
+cleanup() {
+  [ ${#started[@]} -eq 0 ] || docker rm -f "${started[@]}" >/dev/null 2>&1 || true
+  [ -z "$stack_up" ] || "${COMPOSE[@]}" down -v >/dev/null 2>&1 || true
+}
 trap cleanup EXIT
 
-wait_for() {  # wait_for WHAT COMMAND...: up to 90 s
-  for _ in $(seq 1 90); do
-    if "${@:2}" >/dev/null 2>&1; then return 0; fi
+wait_for() {  # wait_for WHAT SECONDS COMMAND...
+  for _ in $(seq 1 "$2"); do
+    if "${@:3}" >/dev/null 2>&1; then return 0; fi
     sleep 1
   done
-  echo "test-changed: $1 did not start" >&2
+  echo "test-changed: $1 did not become ready" >&2
   return 1
 }
 
 free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 
-servers_for_services() {  # MinIO and Redpanda for the notes and separation suites, once
-  [ -z "${MINIO_ENDPOINT_FOR_TESTS:-}" ] || return 0
-  if [ -n "${TEST_MINIO_ENDPOINT:-}" ] && [ -n "${TEST_REDPANDA_BROKERS:-}" ]; then
-    MINIO_ENDPOINT_FOR_TESTS=$TEST_MINIO_ENDPOINT
-    MINIO_KEY_FOR_TESTS=$TEST_MINIO_ACCESS_KEY
-    MINIO_SECRET_FOR_TESTS=$TEST_MINIO_SECRET_KEY
-    BROKERS_FOR_TESTS=$TEST_REDPANDA_BROKERS
-    return 0
-  fi
+servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so karaoke_app's tests use them too)
+  [ -z "${servers_ready:-}" ] || return 0
+  servers_ready=1
+  if [ -n "${TEST_MINIO_ENDPOINT:-}" ] && [ -n "${TEST_REDPANDA_BROKERS:-}" ]; then return 0; fi
   local tag minio_port kafka_port
   tag=$(date +%s)-$$
   minio_port=$(free_port)
   kafka_port=$(free_port)
-  MINIO_KEY_FOR_TESTS=test-user
-  MINIO_SECRET_FOR_TESTS=test-password-$tag
+  export TEST_MINIO_ACCESS_KEY=test-user TEST_MINIO_SECRET_KEY=test-password-$tag
   docker run -d --rm --label karaoke-test --name "karaoke-test-minio-$tag" -p "127.0.0.1:$minio_port:9000" \
-    -e MINIO_ROOT_USER="$MINIO_KEY_FOR_TESTS" -e MINIO_ROOT_PASSWORD="$MINIO_SECRET_FOR_TESTS" \
+    -e MINIO_ROOT_USER="$TEST_MINIO_ACCESS_KEY" -e MINIO_ROOT_PASSWORD="$TEST_MINIO_SECRET_KEY" \
     "$MINIO_IMAGE" server /data >/dev/null
   started+=("karaoke-test-minio-$tag")
   docker run -d --rm --label karaoke-test --name "karaoke-test-redpanda-$tag" -p "127.0.0.1:$kafka_port:$kafka_port" \
     "$REDPANDA_IMAGE" redpanda start --mode dev-container --smp 1 \
     --kafka-addr "0.0.0.0:$kafka_port" --advertise-kafka-addr "127.0.0.1:$kafka_port" >/dev/null
   started+=("karaoke-test-redpanda-$tag")
-  wait_for MinIO curl -sf "http://127.0.0.1:$minio_port/minio/health/live"
-  wait_for Redpanda sh -c "docker exec karaoke-test-redpanda-$tag rpk cluster health | grep -q 'Healthy:.*true'"
-  MINIO_ENDPOINT_FOR_TESTS=127.0.0.1:$minio_port
-  BROKERS_FOR_TESTS=127.0.0.1:$kafka_port
+  wait_for MinIO 90 curl -sf "http://127.0.0.1:$minio_port/minio/health/live"
+  wait_for Redpanda 90 sh -c "docker exec karaoke-test-redpanda-$tag rpk cluster health | grep -q 'Healthy:.*true'"
+  export TEST_MINIO_ENDPOINT=127.0.0.1:$minio_port TEST_REDPANDA_BROKERS=127.0.0.1:$kafka_port
 }
 
+compose_name() { echo "${1//_/-}"; }  # karaoke_app -> karaoke-app (the compose service)
+built=()
+
 for service in karaoke_app separation_service notes_service; do
-  if wants "$service"; then
-    echo "== $service"
-    (cd "$service" && uv run mypy .)
-    if [ "$service" = karaoke_app ]; then
-      (cd "$service" && uv run pytest -q)
-    else
-      servers_for_services
-      (cd "$service" && MINIO_ENDPOINT=$MINIO_ENDPOINT_FOR_TESTS MINIO_ACCESS_KEY=$MINIO_KEY_FOR_TESTS \
-        MINIO_SECRET_KEY=$MINIO_SECRET_FOR_TESTS MINIO_BUCKET=test-bucket REDPANDA_BROKERS=$BROKERS_FOR_TESTS \
-        FORCE_CPU_MODE=1 timeout 1500 flock /tmp/karaoke-gpu.lock uv run pytest -q -m "not api and not slow")
-    fi
+  wants "$service" || continue
+  section "$service"
+  servers
+  (cd "$service" && uv run mypy .)
+  if [ "$service" = karaoke_app ]; then
+    (cd "$service" && uv run pytest -q)
+  else
+    (cd "$service" && MINIO_ENDPOINT=$TEST_MINIO_ENDPOINT MINIO_ACCESS_KEY=$TEST_MINIO_ACCESS_KEY \
+      MINIO_SECRET_KEY=$TEST_MINIO_SECRET_KEY MINIO_BUCKET=test-bucket REDPANDA_BROKERS=$TEST_REDPANDA_BROKERS \
+      FORCE_CPU_MODE=1 timeout 1500 flock /tmp/karaoke-gpu.lock uv run pytest -q -m "not api and not slow")
   fi
+  built+=("$(compose_name "$service")")
 done
 
+# The compose stack needs these; the values only live as long as the run.
+export MINIO_ROOT_USER=e2e MINIO_ROOT_PASSWORD=e2e-password-not-a-secret MINIO_ACCESS_KEY=e2e
+export MINIO_SECRET_KEY=e2e-password-not-a-secret MINIO_ENDPOINT=minio:9000 MINIO_BUCKET=e2e
+export REDPANDA_BROKERS=redpanda:9092 KARAOKE_API_KEY=e2e-api-key
+export POSTGRES_PASSWORD=e2e-postgres-password-not-a-secret
+
+if [ -n "$e2e" ] && pipeline_changed; then
+  section "e2e pipeline (builds the images)"
+  stack_up=1
+  "${COMPOSE[@]}" up -d --build redpanda minio separation-service notes-service karaoke-app
+  wait_for "the API" 120 curl -sf http://localhost:8000/health
+  FORCE_CPU_MODE=1 timeout 1200 flock /tmp/karaoke-gpu.lock \
+    uv run --no-project --with pytest --with httpx --with kafka-python --with minio --with numpy \
+    pytest -m e2e tests/e2e -ra -p no:cacheprovider
+elif [ -n "$images" ] && [ ${#built[@]} -gt 0 ]; then
+  section "images: ${built[*]}"
+  "${COMPOSE[@]}" build "${built[@]}"
+fi
+
 if wants frontend; then
-  echo "== player"
+  section player
   if command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 22 ]; then
     (cd frontend && npm test)
   else
     docker run --rm -v "$PWD/frontend":/app -w /app node:24 npm test
   fi
-  docker run --rm -v "$PWD/frontend":/app -w /app mcr.microsoft.com/playwright:v1.49.1-jammy \
-    bash -c "npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 && node e2e/smoke.mjs"
+  if command -v google-chrome >/dev/null && command -v node >/dev/null; then
+    # The installed Chrome: no browser download (the Playwright image is 1.5 GB)
+    (cd frontend && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 \
+      && PLAYWRIGHT_CHANNEL=chrome node e2e/smoke.mjs)
+  else
+    docker run --rm -v "$PWD/frontend":/app -w /app mcr.microsoft.com/playwright:v1.49.1-jammy \
+      bash -c "npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 && node e2e/smoke.mjs"
+  fi
 fi
+section ""
 echo "test-changed: all passed"
