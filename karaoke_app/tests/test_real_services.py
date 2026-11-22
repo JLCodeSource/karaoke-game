@@ -1,5 +1,5 @@
 """
-The game server against real MinIO, Redpanda and Postgres (tests/services.py starts them once per run).
+The game server against real MinIO, Redpanda and Postgres (shared/testing/servers.py and tests/pg.py start them once per run).
 
 The unit tests run on in-memory fakes. The first tests here run the same checks on a fake and on the real thing, so
 a fake that drifts from what the real server does fails here instead of hiding a bug. The rest cover what the fakes
