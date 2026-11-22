@@ -19,7 +19,11 @@ SONGS = [
 
 
 @pytest.fixture
-def client_with_songs(database_url: str, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def client_with_songs(
+    database_url: str,
+    minio_storage: object,  # noqa: ARG001 - the app opens its store on it
+    monkeypatch: pytest.MonkeyPatch,
+) -> TestClient:
     async def seed() -> None:
         engine = make_engine(database_url)
         catalog = Catalog(make_sessions(engine))
