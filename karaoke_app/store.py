@@ -15,6 +15,8 @@ import json
 import time
 from typing import Any, Protocol
 
+from minio.error import S3Error
+
 from settings import Settings
 from shared.config import ACCOMPANIMENT_SUFFIX, VOCALS_SUFFIX
 from shared.schemas.song_package import LyricItem, SongManifest, StoredSong, normalize_lyrics
@@ -128,7 +130,12 @@ class SongStore:
         return StoredSong.model_validate_json(await self.storage.get_object(self.settings.source_bucket, key))
 
     async def list_songs(self) -> list[StoredSong]:
-        names = await self.storage.list_objects(self.settings.source_bucket)
+        try:
+            names = await self.storage.list_objects(self.settings.source_bucket)
+        except S3Error as err:
+            if err.code == "NoSuchBucket":
+                return []  # a fresh install: the bucket is made with the first song
+            raise
         songs = []
         for name in names:
             if name and name.endswith(".manifest.json"):
