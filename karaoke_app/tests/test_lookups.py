@@ -2,7 +2,6 @@
 
 import json
 from collections.abc import Callable
-from typing import Any
 
 import httpx
 import pytest
@@ -22,7 +21,9 @@ def transport(handler: Callable[[httpx.Request], httpx.Response]) -> tuple[httpx
     return httpx.AsyncClient(transport=httpx.MockTransport(record), follow_redirects=True), seen
 
 
-def lrclib_record(duration: float, *, synced: bool = True, plain: bool = True, name: str = "Paper Lanterns") -> dict[str, Any]:
+def lrclib_record(
+    duration: float, *, synced: bool = True, plain: bool = True, name: str = "Paper Lanterns"
+) -> dict[str, object]:
     return {
         "trackName": name,
         "artistName": "The Invented Band",
@@ -81,7 +82,7 @@ def test_lucene_phrases_are_quoted_and_escaped() -> None:
     assert lucene_phrase('Say "Hi" (Live)') == '"Say \\"Hi\\" \\(Live\\)"'
 
 
-def recording(score: int, length_ms: int | None, releases: list[tuple[str, str]]) -> dict[str, Any]:
+def recording(score: int, length_ms: int | None, releases: list[tuple[str, str]]) -> dict[str, object]:
     return {
         "score": score,
         "length": length_ms,
@@ -90,7 +91,7 @@ def recording(score: int, length_ms: int | None, releases: list[tuple[str, str]]
 
 
 def musicbrainz_and_covers(
-    recordings: list[dict[str, Any]], covers: dict[str, bytes]
+    recordings: list[dict[str, object]], covers: dict[str, bytes]
 ) -> Callable[[httpx.Request], httpx.Response]:
     def handle(request: httpx.Request) -> httpx.Response:
         if request.url.host == "musicbrainz.org":

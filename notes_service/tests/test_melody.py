@@ -1,7 +1,7 @@
 import json
 import os
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -63,7 +63,7 @@ async def test_extract_melody_guitar_open_strings(tmp_path: Path, open_strings_w
     result = await extract_melody(midi_file_path, output_json_path)
 
     # Helper function to process notes
-    def process_notes(notes: list[dict[Any, Any]]) -> list[dict[str, Any]]:
+    def process_notes(notes: Sequence[Mapping[str, float]]) -> list[dict[str, float]]:
         processed = []
         seen_starts = set()
         for note in sorted(notes, key=lambda x: x["start"]):

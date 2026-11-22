@@ -1,7 +1,7 @@
 """RedpandaPublisher connects lazily and sends the model as JSON."""
 
 import json
-from typing import Any, ClassVar
+from typing import ClassVar
 
 import pytest
 
@@ -22,7 +22,7 @@ class FakeClient:
     async def connect(self) -> None:
         self.connected += 1
 
-    async def send_message(self, topic: str, message: str, key: str, **_: Any) -> bool:
+    async def send_message(self, topic: str, message: str, key: str, partition: int | None = None) -> bool:  # noqa: ARG002
         self.sent.append((topic, message, key))
         return True
 

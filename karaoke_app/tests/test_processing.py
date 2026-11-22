@@ -1,26 +1,31 @@
 """Reprocessing, finding outdated songs, requeueing after a restart, and deleting songs."""
 
-import importlib
 import uuid
-from typing import Any
 
 import pytest
 from conftest import API_KEY
 from fakes import FakeCatalog, FakePublisher, FakeStorage
 from fastapi.testclient import TestClient
-from helpers import override
+from helpers import use_catalog
 
 import processing
-from catalog import SongDoc
+from catalog import SongDoc, SongStatus
 from settings import get_settings
-from shared.config import AUDIO_COMMANDS_TOPIC, MELODY_BUCKET, MELODY_VERSION, SEPARATION_VERSION, VOCALS_BUCKET
+from shared.config import MELODY_BUCKET, MELODY_VERSION, SEPARATION_VERSION, VOCALS_BUCKET
 from shared.schemas.song_package import SongManifest
 from store import SongStore
 
 HEADERS = {"X-API-Key": API_KEY}
 
 
-async def stored_song(store: SongStore, catalog: FakeCatalog | None = None, *, stems: bool = False, **doc: Any) -> str:
+async def stored_song(
+    store: SongStore,
+    catalog: FakeCatalog | None = None,
+    *,
+    stems: bool = False,
+    status: SongStatus = "completed",
+    processing: dict[str, str] | None = None,
+) -> str:
     song_id = str(uuid.uuid4())
     await store.put_song(
         song_id, SongManifest(title="Paper Lanterns", quality="fast"), b"audio", ".mp3", stems=(b"v", b"a") if stems else None
@@ -31,12 +36,12 @@ async def stored_song(store: SongStore, catalog: FakeCatalog | None = None, *, s
         await store.storage.put_bytes(settings.vocals_bucket, store.vocals_key(song_id), b"v")
         await store.storage.put_bytes(settings.accompaniment_bucket, store.accompaniment_key(song_id), b"a")
     if catalog is not None:
-        await catalog.add(song_id, SongDoc(title="Paper Lanterns", **doc), status=doc.pop("status", "completed"))
+        await catalog.add(song_id, SongDoc(title="Paper Lanterns", processing=processing or {}), status=status)
     return song_id
 
 
 def commands(publisher: FakePublisher) -> list[tuple[str, str]]:
-    return [(p["song_id"], p["command"]) for topic, p, _ in publisher.sent if topic == AUDIO_COMMANDS_TOPIC]
+    return [(c.song_id, c.command.value) for c in publisher.commands()]
 
 
 def test_versions() -> None:
@@ -59,7 +64,9 @@ async def test_reprocess_removes_derived_files_and_queues_a_split(
     assert (MELODY_BUCKET, f"{song_id}.json") not in storage.objects
     assert await store.get_song(song_id) is not None  # the original stays
     assert commands(publisher) == [(song_id, "split")]
-    assert publisher.sent[-1][1]["params"]["quality"] == "high"
+    params = publisher.commands()[-1].params
+    assert params is not None
+    assert params["quality"] == "high"
     row = catalog.songs[song_id]
     assert (row.status, row.doc.processing["separation"]) == ("queued", f"{SEPARATION_VERSION}/high")
 
@@ -121,8 +128,7 @@ async def test_unfinished_songs_are_queued_again(store: SongStore, publisher: Fa
 @pytest.fixture
 def api(client: TestClient) -> tuple[TestClient, FakeCatalog]:
     catalog = FakeCatalog()
-    deps = importlib.import_module("deps")
-    override(client, deps.get_catalog, catalog)
+    use_catalog(client, catalog)
     return client, catalog
 
 

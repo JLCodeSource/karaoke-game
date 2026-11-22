@@ -1,12 +1,10 @@
 """Per-song lyric offset: stored in the catalog, sent with the song data, set with the API key."""
 
-import importlib
-
 import pytest
 from conftest import API_KEY
 from fakes import FakeCatalog, FakeStorage
 from fastapi.testclient import TestClient
-from helpers import add_song, finish, override
+from helpers import add_song, finish, use_catalog
 
 from catalog import SongDoc
 from store import SongStore
@@ -17,8 +15,7 @@ HEADERS = {"X-API-Key": API_KEY}
 @pytest.fixture
 def catalog(client: TestClient) -> FakeCatalog:
     fake = FakeCatalog()
-    deps = importlib.import_module("deps")
-    override(client, deps.get_catalog, fake)
+    use_catalog(client, fake)
     return fake
 
 

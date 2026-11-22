@@ -5,7 +5,7 @@ import importlib
 import uuid
 from datetime import UTC, datetime, timedelta
 
-import httpx
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
@@ -53,7 +53,7 @@ def client_with_songs(
     return TestClient(importlib.import_module("main").app)
 
 
-def titles(response: httpx.Response) -> list[str]:
+def titles(response: httpx2.Response) -> list[str]:
     assert response.status_code == 200
     return [s["title"] for s in response.json()]
 

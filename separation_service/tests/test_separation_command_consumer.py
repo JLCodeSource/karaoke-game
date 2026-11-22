@@ -1,6 +1,5 @@
 import json
 import uuid
-from typing import Any
 
 import pytest
 
@@ -247,7 +246,7 @@ class TestSeparationCommandConsumer:
         """Test parsing command from message with missing value."""
         consumer = SeparationCommandConsumer(client=redpanda_client, topic="test")
 
-        message: dict[str, Any] = {}  # No value key
+        message: dict[str, object] = {}  # No value key
 
         result = consumer._parse_command_from_message(message)  # noqa: SLF001
 
@@ -258,7 +257,7 @@ class TestSeparationCommandConsumer:
         """Test parsing command from message with missing content."""
         consumer = SeparationCommandConsumer(client=redpanda_client, topic="test")
 
-        message: dict[str, Any] = {
+        message: dict[str, object] = {
             "value": {}  # No content key
         }
 
