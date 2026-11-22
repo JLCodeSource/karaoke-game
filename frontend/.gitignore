@@ -8,3 +8,6 @@ js/key.js
 js/guide.js
 js/offset.js
 js/types.js
+js/sync.js
+js/pitch.js
+js/voice-range.js
