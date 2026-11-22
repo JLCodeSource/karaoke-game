@@ -41,3 +41,6 @@ js/entry.js
 js/melody-page.js
 js/app.js
 js/errors.js
+services/frame-capture.js
+services/pitch-worklet.js
+js/account-page.js
