@@ -31,7 +31,7 @@ export interface QueueClient {
 export interface QueueClientOptions {
   base?: string;
   fetchImpl?: typeof fetch;
-  EventSourceImpl?: typeof EventSource | undefined;
+  EventSourceImpl?: typeof EventSource | null | undefined;
 }
 
 /** "Ann, Bob" / "Ann & Bob" / "Ann and Bob" -> ["Ann", "Bob"]; blank -> [] (anyone). */

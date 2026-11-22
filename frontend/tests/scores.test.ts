@@ -1,11 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { KEEP, cleanName, loadBoard, loadSingerName, recordScore, saveSingerName } from "../js/scores.js";
-
-function memoryStorage() {
-  const data = new Map();
-  return { getItem: (k) => (data.has(k) ? data.get(k) : null), setItem: (k, v) => data.set(k, v), data };
-}
+import { brokenStorage, memoryStorage } from "./helpers.ts";
 
 test("scores are kept best first, per song", () => {
   const s = memoryStorage();
@@ -53,7 +49,7 @@ test("the singer's name is remembered; broken storage never throws", () => {
   assert.equal(loadSingerName(s), "");
   saveSingerName("Ann", s);
   assert.equal(loadSingerName(s), "Ann");
-  const broken = { getItem() { throw new Error("no"); }, setItem() { throw new Error("no"); } };
+  const broken = brokenStorage;
   assert.deepEqual(loadBoard("a", broken), []);
   assert.equal(recordScore("a", { name: "Ann", score: 10 }, broken).rank, 1);
   s.data.set("scores:c", "not json");

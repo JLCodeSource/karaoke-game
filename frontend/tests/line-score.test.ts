@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createScorer } from "../js/score.js";
+import { createScorer, type Scorer } from "../js/score.js";
+import { must } from "./helpers.ts";
 import { breakdown, createLineJudge, linesOfNotes, ratingFor } from "../js/line-score.js";
 
 const lines = [
@@ -15,7 +16,7 @@ const notes = [
   { pitch: 65, start: 5, duration: 2 }, // held past the last word
 ];
 
-function sing(scorer, t0, t1, midiAt) {
+function sing(scorer: Scorer, t0: number, t1: number, midiAt: (t: number) => number | null): void {
   for (let t = t0; t < t1 - 1e-9; t += 0.02) scorer.addSample(Number(t.toFixed(3)), midiAt(t));
 }
 
@@ -36,7 +37,7 @@ test("a line is judged once, when its last note has ended, with a duration-weigh
   sing(scorer, 0, 1, () => 60); // first note right
   sing(scorer, 1, 2, () => 70); // second note wrong
   assert.deepEqual(judge.update(1.5), [], "not finished yet");
-  const [done] = judge.update(2.2);
+  const done = must(judge.update(2.2)[0]);
   assert.equal(done.index, 0);
   assert.ok(Math.abs(done.percent - 50) <= 1, `about half: ${done.percent}`); // the first sample covers no time
   assert.equal(done.rating, "OK");
@@ -76,16 +77,16 @@ test("seeking back lets the lines after it be judged again", () => {
 test("the breakdown lists scored lines and picks out the weakest", () => {
   const scorer = createScorer(notes);
   sing(scorer, 0, 2, () => 60.2); // line 0: first note right, second wrong (62 vs 60.2 is 1.8 off)
-  sing(scorer, 3.9, 7, (t) => (t < 4.9 ? 64 : 65)); // line 1: all right
+  sing(scorer, 3.9, 7, (t: number) => (t < 4.9 ? 64 : 65)); // line 1: all right
   const rows = breakdown(lines, notes, scorer, { weakest: 1 });
   assert.deepEqual(rows.map((r) => [r.index, r.weak]), [[0, true], [1, false]]);
-  assert.ok(Math.abs(rows[0].percent - 50) <= 1);
-  assert.ok(rows[1].percent >= 99);
-  assert.equal(rows[0].text, "paper lanterns drifting");
+  assert.ok(Math.abs(must(rows[0]).percent - 50) <= 1);
+  assert.ok(must(rows[1]).percent >= 99);
+  assert.equal(rows[0]?.text, "paper lanterns drifting");
 });
 
 test("perfect lines are never marked weak", () => {
   const scorer = createScorer(notes);
-  sing(scorer, 0, 7, (t) => notes.find((n) => n.start <= t && t < n.start + n.duration)?.pitch ?? null);
+  sing(scorer, 0, 7, (t: number) => notes.find((n) => n.start <= t && t < n.start + n.duration)?.pitch ?? null);
   assert.ok(breakdown(lines, notes, scorer).every((r) => !r.weak));
 });
