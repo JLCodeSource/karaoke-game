@@ -2,11 +2,12 @@ import { chromium } from "playwright";
 import http from "node:http"; import fs from "node:fs"; import path from "node:path";
 const root = new URL("..", import.meta.url).pathname;
 const types = { ".js": "text/javascript", ".html": "text/html", ".css": "text/css" };
-const srv = http.createServer((q, r) => { const f = path.join(root, q.url.split("?")[0]); fs.readFile(f, (e, d) => { if (e) { r.writeHead(404); r.end(); } else { r.writeHead(200, { "content-type": types[path.extname(f)] ?? "application/octet-stream" }); r.end(d); } }); }).listen(8099);
+const srv = http.createServer((q, r) => { if (q.url === "/favicon.ico") { r.writeHead(204); r.end(); return; } /* Chrome asks for it; the pages have none */ const f = path.join(root, q.url.split("?")[0]); fs.readFile(f, (e, d) => { if (e) { r.writeHead(404); r.end(); } else { r.writeHead(200, { "content-type": types[path.extname(f)] ?? "application/octet-stream" }); r.end(d); } }); }).listen(8099);
 // PLAYWRIGHT_CHANNEL=chrome uses the installed Chrome instead of a downloaded browser (CI, scripts/test-changed.sh)
 const b = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: ["--autoplay-policy=no-user-gesture-required"] });
 const p = await b.newPage({ viewport: { width: 1000, height: 760 } });
 const errs = []; p.on("pageerror", (e) => errs.push(e.message)); p.on("console", (m) => m.type() === "error" && errs.push(m.text()));
+p.on("response", (r) => r.status() >= 400 && errs.push(`${r.status()} ${new URL(r.url()).pathname}`)); // say which file
 
 // Player in mock mode with a pretend singer: playback, lyrics and live scoring
 await p.goto("http://localhost:8099/player.html?mock=1&fakemic=1");
