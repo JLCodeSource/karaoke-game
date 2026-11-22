@@ -56,6 +56,11 @@ uvx ruff@0.12.9 format --check .
 MINIO_IMAGE=pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
 REDPANDA_IMAGE=docker.redpanda.com/redpandadata/redpanda:v25.3.18
 COMPOSE=(docker compose -p karaoke-ci -f docker-compose.yml -f docker-compose.e2e.yml)
+# CI sets KARAOKE_BUILD_CACHE to read (pull requests) or write (pushes to main) the GitHub Actions layer cache
+case "${KARAOKE_BUILD_CACHE:-}" in
+  read) COMPOSE+=(-f docker-compose.cache.yml) ;;
+  write) COMPOSE+=(-f docker-compose.cache.yml -f docker-compose.cache-write.yml) ;;
+esac
 started=() stack_up=''
 cleanup() {
   [ ${#started[@]} -eq 0 ] || docker rm -f "${started[@]}" >/dev/null 2>&1 || true

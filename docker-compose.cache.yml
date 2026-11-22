@@ -1,0 +1,14 @@
+# CI only: reuse image layers from the GitHub Actions cache. scripts/test-changed.sh adds this file when
+# KARAOKE_BUILD_CACHE is set, and .github/workflows/ci.yml provides the buildx builder and the Actions runtime
+# token that the gha cache needs. Pull requests only read the cache: a cache written in a pull request can't be read
+# by the next one, so the "Image cache" job writes it on pushes to main (docker-compose.cache-write.yml).
+services:
+  separation-service:
+    build:
+      cache_from: ["type=gha,scope=separation-service"]
+  notes-service:
+    build:
+      cache_from: ["type=gha,scope=notes-service"]
+  karaoke-app:
+    build:
+      cache_from: ["type=gha,scope=karaoke-app"]
