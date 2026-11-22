@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Decimator, PitchTracker, RingWindow, SETTINGS, detectMpm, rmsOf } from "../services/pitch-worklet.js";
+import { must } from "./helpers.ts";
+import { Decimator, PitchTracker, type PitchReport, RingWindow, SETTINGS, detectMpm, rmsOf } from "../services/pitch-worklet.js";
 
-const cents = (hz, ref) => 1200 * Math.log2(hz / ref);
+const cents = (hz: number, ref: number): number => 1200 * Math.log2(hz / ref);
 
-function tone(hz, rate, seconds, { amp = 0.5, harmonics = 1, noise = 0, seed = 1 } = {}) {
+function tone(hz: number, rate: number, seconds: number, { amp = 0.5, harmonics = 1, noise = 0, seed = 1 }: { amp?: number; harmonics?: number; noise?: number; seed?: number } = {}): Float32Array {
   const out = new Float32Array(Math.round(rate * seconds));
   let s = seed;
   for (let i = 0; i < out.length; i++) {
@@ -16,24 +17,22 @@ function tone(hz, rate, seconds, { amp = 0.5, harmonics = 1, noise = 0, seed = 1
   return out;
 }
 
-function inBlocks(tracker, signal, size = 128) {
-  const reports = [];
+function inBlocks(tracker: PitchTracker, signal: Float32Array, size = 128): PitchReport[] {
+  const reports: PitchReport[] = [];
   for (let i = 0; i < signal.length; i += size) reports.push(...tracker.push(signal.subarray(i, i + size)));
   return reports;
 }
 
 test("MPM finds steady tones across the singing range within a few cents", () => {
   for (const hz of [82.4, 110, 196, 261.6, 440, 659.3, 880]) {
-    const found = detectMpm(tone(hz, 16000, 0.032), 16000);
-    assert.ok(found, `no pitch for ${hz} Hz`);
+    const found = must(detectMpm(tone(hz, 16000, 0.032), 16000));
     assert.ok(Math.abs(cents(found.hz, hz)) < 5, `${hz} Hz read as ${found.hz}`);
     assert.ok(found.clarity > 0.9);
   }
 });
 
 test("MPM picks the fundamental of a harmonic-rich voice, not an octave", () => {
-  const found = detectMpm(tone(147, 16000, 0.032, { harmonics: 8 }), 16000);
-  assert.ok(found);
+  const found = must(detectMpm(tone(147, 16000, 0.032, { harmonics: 8 }), 16000));
   assert.ok(Math.abs(cents(found.hz, 147)) < 10, `read as ${found.hz}`);
 });
 
@@ -49,7 +48,7 @@ test("out of range and too-short frames give null", () => {
 });
 
 test("the decimator keeps the voice band and removes what would alias", () => {
-  const level = (hz) => {
+  const level = (hz: number): number => {
     const d = new Decimator(3);
     const out = Float32Array.from(d.process(tone(hz, 48000, 0.2, { amp: 1 })));
     return rmsOf(out.subarray(200)) / Math.SQRT1_2; // skip the filter's start-up
@@ -62,10 +61,10 @@ test("decimation does not depend on block size", () => {
   const signal = tone(330, 48000, 0.1, { harmonics: 4 });
   const once = new Decimator(3).process(signal);
   const blocked = new Decimator(3);
-  const pieces = [];
+  const pieces: number[] = [];
   for (let i = 0; i < signal.length; i += 100) pieces.push(...blocked.process(signal.subarray(i, i + 100)));
   assert.equal(pieces.length, once.length);
-  for (let i = 0; i < once.length; i++) assert.ok(Math.abs(pieces[i] - once[i]) < 1e-6);
+  for (let i = 0; i < once.length; i++) assert.ok(Math.abs((pieces[i] ?? 0) - (once[i] ?? 0)) < 1e-6);
 });
 
 test("the ring window returns the latest samples in order", () => {
@@ -84,22 +83,22 @@ test("the tracker reports a sung note from 48 kHz blocks, about 100 times a seco
   assert.ok(reports.length > 90 && reports.length <= 100, `${reports.length} reports`);
   const voiced = reports.filter((r) => r.hz !== null);
   assert.ok(voiced.length >= reports.length - 3);
-  for (const r of voiced) assert.ok(Math.abs(cents(r.hz, 220)) < 10, `read as ${r.hz}`);
+  for (const r of voiced) assert.ok(Math.abs(cents(must(r.hz), 220)) < 10, `read as ${r.hz}`);
 });
 
 test("44.1 kHz input works too", () => {
   const tracker = new PitchTracker(44100);
   const voiced = inBlocks(tracker, tone(330, 44100, 0.5)).filter((r) => r.hz !== null);
   assert.ok(voiced.length > 30);
-  for (const r of voiced) assert.ok(Math.abs(cents(r.hz, 330)) < 10);
+  for (const r of voiced) assert.ok(Math.abs(cents(must(r.hz), 330)) < 10);
 });
 
 test("reports say when the window was centred, and the delay is about half a window", () => {
   const tracker = new PitchTracker(48000);
   const reports = inBlocks(tracker, new Float32Array(48000));
-  const gaps = reports.slice(1).map((r, i) => r.centreFrame - reports[i].centreFrame);
+  const gaps = reports.slice(1).map((r, i) => r.centreFrame - (reports[i]?.centreFrame ?? 0));
   assert.ok(gaps.every((g) => g === gaps[0]), "evenly spaced");
-  assert.ok(Math.abs(gaps[0] - 480) <= 3, `hop ${gaps[0]} input samples`);
+  assert.ok(Math.abs((gaps[0] ?? 0) - 480) <= 3, `hop ${gaps[0]} input samples`);
   assert.ok(tracker.delaySeconds > SETTINGS.windowSeconds / 2 && tracker.delaySeconds < SETTINGS.windowSeconds);
   assert.ok(reports.every((r) => r.hz === null && r.rms === 0));
 });
@@ -111,6 +110,6 @@ test("a note that starts mid-stream is reported near where it starts", () => {
   const reports = inBlocks(new PitchTracker(rate), signal);
   const first = reports.find((r) => r.hz !== null);
   assert.ok(first);
-  const startsAt = first.centreFrame / rate;
+  const startsAt = must(first).centreFrame / rate;
   assert.ok(startsAt > 0.48 && startsAt < 0.53, `first voiced window centred at ${startsAt.toFixed(3)} s`);
 });
