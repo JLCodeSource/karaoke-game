@@ -49,3 +49,8 @@ test("the song's own offset comes from the API", () => {
   assert.equal(normalizeSong({ song_id: "x", lyric_offset: -1.2 }).lyricOffset, -1.2);
   assert.equal(normalizeSong({ song_id: "x" }).lyricOffset, 0);
 });
+
+test("the player knows when the lyrics were aligned to the vocals", () => {
+  assert.equal(normalizeSong({ song_id: "a", lyrics: [], lyrics_aligned: true }).lyricsAligned, true);
+  assert.equal(normalizeSong({ song_id: "a", lyrics: [] }).lyricsAligned, false);
+});

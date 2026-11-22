@@ -81,6 +81,7 @@ function setup(song) {
   let mic = null;
   let singerMidi = null;
   $("lyrics-note").hidden = song.lyricsTimed;
+  $("lyrics-aligned").hidden = !song.lyricsAligned;
   const singer = params.get("singer");
   const songTitle = song.artist ? `${song.title} - ${song.artist}` : song.title;
   $("title").textContent = singer ? `${singer} singing ${songTitle}` : songTitle;
