@@ -86,6 +86,9 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
 - **Scope:** one logical change per commit. Never "WIP", "fix stuff" or similar.
 - **Work item:** end the body with a `Refs: <bead id>` line (for example, `Refs: karaoke-5zv.3`) whenever the work
   has a bead.
+- **Enforced:** `pre-commit install` also installs a commit-msg hook (`scripts/check_commit_msg.py`, tested in
+  `tests/test_check_commit_msg.py`). It checks the allowed types, a subject of at most 72 characters and no WIP
+  subjects. Merge commits pass.
 
 ## Branches, merging and CI
 
