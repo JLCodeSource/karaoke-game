@@ -161,6 +161,7 @@ def test_two_runs_at_once_in_separate_worktrees_get_their_own_projects(repo: Pat
     runs = [
         subprocess.Popen(
             ["bash", "scripts/test-changed.sh", "--plan"],  # noqa: S607
+            cwd=tree,
             stdout=subprocess.PIPE,
             env=clean_env(),
             text=True,
