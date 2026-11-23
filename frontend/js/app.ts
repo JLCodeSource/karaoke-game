@@ -16,7 +16,7 @@ import { breakdown, createLineJudge, type LineRow } from "./line-score.js";
 import { SPEEDS, createPractice, describeLoop, loopFor, playFrom, type PassResult } from "./practice.js";
 import { createLyricsView } from "./lyrics-view.js";
 import { cueAt, type Cue as CountdownCue } from "./countdown.js";
-import { createTransport } from "./transport.js";
+import { createTransport, outputDelay } from "./transport.js";
 import { createScorer, midiName, type Summary } from "./score.js";
 import { startMic, playClicks, type MicHandle } from "./mic.js";
 import { setupPhoneBox } from "./phone-box.js";
@@ -170,7 +170,7 @@ function setup(song: Song): void {
       .catch((err: unknown) => ($("status").textContent = `Key change unavailable: ${describeError(err)}`))
       .finally(() => render(songTime()));
   };
-  const songTime = () => audio.currentTime - shiftDelay;
+  const songTime = () => audio.currentTime - shiftDelay - outputDelay(mixer?.context);
   $("key-value").textContent = describeShift(shift);
   $("key-down").onclick = () => setKey(shift - 1);
   $("key-up").onclick = () => setKey(shift + 1);
@@ -225,7 +225,7 @@ function setup(song: Song): void {
     }
   };
   window.addEventListener("resize", () => { dims = size(); render(songTime()); });
-  const transport = createTransport(audio, (t) => render(t - shiftDelay));
+  const transport = createTransport(audio, (t) => render(t - shiftDelay - outputDelay(mixer?.context)));
 
   let levelSink: ((frame: Frame) => void) | null = null; // set while calibrating: receives every frame's level
   const onFrame = (frame: Frame): void => {

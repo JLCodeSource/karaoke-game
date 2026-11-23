@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createTransport } from "../js/transport.js";
+import { createTransport, outputDelay } from "../js/transport.js";
 
 test("transport publishes audio time while playing and on seek", () => {
   const listeners: Record<string, () => void> = {};
@@ -20,4 +20,16 @@ test("transport publishes audio time while playing and on seek", () => {
   t.seek(3);
   assert.equal(audio.currentTime, 3);
   assert.equal(times.at(-1), 3);
+});
+
+test("outputDelay: a Bluetooth-like 0.4 s output puts the display 0.4 s behind the element clock", () => {
+  const elementTime = 10;
+  assert.equal(elementTime - outputDelay({ outputLatency: 0.4, baseLatency: 0.01 }), 9.6);
+});
+test("outputDelay: falls back to baseLatency, then to nothing", () => {
+  assert.equal(outputDelay({ outputLatency: 0, baseLatency: 0.02 }), 0.02);
+  assert.equal(outputDelay({}), 0);
+  assert.equal(outputDelay(null), 0);
+  assert.equal(outputDelay({ outputLatency: NaN }), 0);
+  assert.equal(outputDelay({ outputLatency: 30 }), 1);
 });
