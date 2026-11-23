@@ -20,10 +20,11 @@ run_name() {
 
 # A passed run is recorded per worktree against the commit and level, so scripts/push.sh can run the checks before the
 # connection opens and the pre-push hook (which git runs with the connection already open) finds them done.
+tree_clean() { [ -z "$(git status --porcelain)" ]; }
 pass_stamp() { git rev-parse --git-path test-changed-pass; }
 record_pass() {
-  [ -n "$(git status --porcelain)" ] || echo "$(git rev-parse HEAD) $1" >"$(pass_stamp)"
+  ! tree_clean || echo "$(git rev-parse HEAD) $1" >"$(pass_stamp)"
 }
 passed_before() {
-  [ -z "$(git status --porcelain)" ] && [ -f "$(pass_stamp)" ] && grep -qxF "$(git rev-parse HEAD) $1" "$(pass_stamp)"
+  tree_clean && [ -f "$(pass_stamp)" ] && grep -qxF "$(git rev-parse HEAD) $1" "$(pass_stamp)"
 }
