@@ -9,10 +9,10 @@ src = [
     "separation_service/shared",
 ]
 
-# The default target; `--config ruff.toml` otherwise ignores requires-python (>=3.13) and falls back to py39
+# `--config ruff.toml` ignores every requires-python and falls back to py39, so say it here:
+# karaoke_app runs on 3.13; the services (own ruff.toml, below) and shared/ on 3.11
 target-version = "py313"
 line-length = 127
-# Code that runs on the services' Python 3.11 (shared/ is linked into every service)
 per-file-target-version = { "shared/**" = "py311", "notes_service/**" = "py311", "separation_service/**" = "py311" }
 exclude = [
     ".venv",
