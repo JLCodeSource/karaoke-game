@@ -220,7 +220,7 @@ export function setGlobal(name: string, value: unknown): void {
   Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
 }
 
-/** Let promises, and timers set to 0 ms, settle. */
+/** Let promises, settle (immune to a test replacing setTimeout). */
 export async function settle(times = 10): Promise<void> {
-  for (let i = 0; i < times; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+  for (let i = 0; i < times; i++) await new Promise((resolve) => setImmediate(resolve));
 }
