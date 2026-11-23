@@ -10,6 +10,10 @@
 # One MinIO and one Redpanda serve every suite: the TEST_MINIO_* / TEST_REDPANDA_BROKERS servers when set, else a
 # throwaway pair (label karaoke-test) removed when the script ends. karaoke_app's tests start their own Postgres
 # (shared/testing/servers.py). Each section prints how long it took.
+#
+# Every suite that runs is measured for line and branch coverage (the services with pytest-cov, the player with c8, which
+# counts modules no test loads as 0%). At the end scripts/coverage_gate.py prints one line per area and fails when an
+# area is below coverage-baseline.json. docs/testing.md says how to read and raise the baseline (COVERAGE_UPDATE=1).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -30,7 +34,7 @@ if [ -z "$files" ]; then
   exit 0
 fi
 everything=${TEST_EVERYTHING:-}
-if echo "$files" | grep -qE '^(shared/|\.github/workflows/ci\.yml$|scripts/test-changed\.sh$|docker-compose)'; then
+if echo "$files" | grep -qE '^(shared/|\.github/workflows/ci\.yml$|scripts/(test-changed\.sh|coverage_gate\.py)$|coverage-baseline\.json$|docker-compose)'; then
   everything=1
 fi
 wants() { [ -n "$everything" ] || echo "$files" | grep -q "^$1/"; }
@@ -62,7 +66,10 @@ case "${KARAOKE_BUILD_CACHE:-}" in
   write) COMPOSE+=(-f docker-compose.cache.yml -f docker-compose.cache-write.yml) ;;
 esac
 started=() stack_up=''
+covdir=$(mktemp -d)  # each suite's coverage report, read by the gate at the end
+gate_areas=()
 cleanup() {
+  rm -rf "$covdir"
   [ ${#started[@]} -eq 0 ] || docker rm -f "${started[@]}" >/dev/null 2>&1 || true
   [ -z "$stack_up" ] || "${COMPOSE[@]}" down -v >/dev/null 2>&1 || true
 }
@@ -113,12 +120,17 @@ for service in karaoke_app separation_service notes_service; do
   section "$service"
   servers
   (cd "$service" && uv run mypy .)
+  # --cov reads [tool.coverage] in the service's pyproject.toml (line and branch, test code not counted)
+  export COVERAGE_FILE="$covdir/$service.coverage"
   if [ "$service" = karaoke_app ]; then
-    (cd "$service" && uv run pytest -q)
+    (cd "$service" && uv run pytest -q --cov --cov-report=)
   else
     # The suite's MINIO_* and REDPANDA_BROKERS come from the TEST_* servers (shared/testing/servers.py)
-    (cd "$service" && FORCE_CPU_MODE=1 timeout 1500 flock /tmp/karaoke-gpu.lock uv run pytest -q -m "not api and not slow")
+    (cd "$service" && FORCE_CPU_MODE=1 timeout 1500 flock /tmp/karaoke-gpu.lock uv run pytest -q -m "not api and not slow" --cov --cov-report=)
   fi
+  (cd "$service" && uv run coverage json -q -o "$covdir/$service.json")
+  gate_areas+=("$service=coveragepy:$covdir/$service.json")
+  unset COVERAGE_FILE
   built+=("$(compose_name "$service")")
 done
 
@@ -144,10 +156,13 @@ fi
 if wants frontend; then
   section player
   if command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 24 ]; then
-    (cd frontend && npm ci --silent && npm test)
+    (cd frontend && npm ci --silent && npm run coverage)
   else
-    docker run --rm -v "$PWD/frontend":/app -w /app node:24 bash -c "npm ci --silent && npm test"
+    # Mounted at its own path, so the paths in c8's report are the ones the gate looks for
+    docker run --rm -v "$PWD/frontend:$PWD/frontend" -w "$PWD/frontend" node:24 \
+      bash -c "npm ci --silent && npm run coverage; rc=\$?; chmod -R a+rwX coverage; exit \$rc"
   fi
+  gate_areas+=("player=c8:$PWD/frontend/coverage/coverage-summary.json")
   if command -v google-chrome >/dev/null && command -v node >/dev/null; then
     # The installed Chrome: no browser download (the Playwright image is 1.5 GB)
     (cd frontend && npm ci --silent && npm run build && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 \
@@ -155,6 +170,16 @@ if wants frontend; then
   else
     docker run --rm -v "$PWD/frontend":/app -w /app mcr.microsoft.com/playwright:v1.49.1-jammy \
       bash -c "npm ci --silent && npm run build && npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 && node e2e/smoke.mjs"
+  fi
+fi
+if [ ${#gate_areas[@]} -gt 0 ] || wants scripts; then
+  section coverage
+  # The gate's own tests, then the gate: line and branch per area against coverage-baseline.json
+  if wants scripts || wants tests; then uv run pytest -q tests/test_coverage_gate.py; fi
+  if [ ${#gate_areas[@]} -gt 0 ]; then
+    # COVERAGE_UPDATE=1 raises the baseline to what this run measured (it never lowers it)
+    python3 scripts/coverage_gate.py ${COVERAGE_UPDATE:+--update} --expect-ts frontend/js --expect-ts frontend/services \
+      "${gate_areas[@]}"
   fi
 fi
 section ""

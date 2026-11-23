@@ -1,0 +1,248 @@
+// A small hand-rolled DOM for the page modules' tests (no dev dependency): elements that keep children, text, classes,
+// dataset and handlers, a `document` that finds them by id, and just enough selector support for what the pages use.
+
+type Handler = (event: FakeEvent) => unknown;
+export interface FakeEvent {
+  type: string;
+  key?: string;
+  shiftKey?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  clientX?: number;
+  clientY?: number;
+  preventDefault(): void;
+  defaultPrevented: boolean;
+}
+
+/** An event the page's handlers can be called with. */
+export function fakeEvent(type: string, fields: Partial<FakeEvent> = {}): FakeEvent {
+  const event: FakeEvent = {
+    type,
+    defaultPrevented: false,
+    preventDefault() {
+      event.defaultPrevented = true;
+    },
+    ...fields,
+  };
+  return event;
+}
+
+class ClassList {
+  private readonly owner: FakeElement;
+  constructor(owner: FakeElement) {
+    this.owner = owner;
+  }
+  private names(): string[] {
+    return this.owner.className.split(/\s+/).filter(Boolean);
+  }
+  add(name: string): void {
+    if (!this.contains(name)) this.owner.className = [...this.names(), name].join(" ");
+  }
+  remove(name: string): void {
+    this.owner.className = this.names().filter((n) => n !== name).join(" ");
+  }
+  toggle(name: string, force?: boolean): void {
+    if (force ?? !this.contains(name)) this.add(name);
+    else this.remove(name);
+  }
+  contains(name: string): boolean {
+    return this.names().includes(name);
+  }
+}
+
+/** One simple selector part: `tag`, `.class`, `#id`, `[data-x]`, in any combination. */
+function matchesSimple(el: FakeElement, simple: string): boolean {
+  const parts = simple.match(/^([a-z0-9]+)?((?:[.#][\w-]+|\[[\w-]+\])*)$/i);
+  if (!parts) throw new Error(`unsupported selector ${simple}`);
+  const [, tag, rest = ""] = parts;
+  if (tag && el.tagName.toLowerCase() !== tag.toLowerCase()) return false;
+  for (const part of rest.match(/[.#][\w-]+|\[[\w-]+\]/g) ?? []) {
+    if (part.startsWith(".") && !el.classList.contains(part.slice(1))) return false;
+    if (part.startsWith("#") && el.id !== part.slice(1)) return false;
+    if (part.startsWith("[")) {
+      const name = part.slice(1, -1).replace(/^data-/, "");
+      if (!(name.replace(/-(\w)/g, (_, c: string) => c.toUpperCase()) in el.dataset)) return false;
+    }
+  }
+  return true;
+}
+
+export class FakeElement {
+  tagName: string;
+  id = "";
+  className = "";
+  classList = new ClassList(this);
+  dataset: Record<string, string> = {};
+  /** Child elements and text, in order. */
+  nodes: (FakeElement | string)[] = [];
+  parent: FakeElement | null = null;
+  hidden = false;
+  disabled = false;
+  value = "";
+  title = "";
+  src = "";
+  alt = "";
+  href = "";
+  loading = "";
+  max = "";
+  files: unknown[] = [];
+  srcObject: unknown = null;
+  style: Record<string, string> = {};
+  paused = true;
+  currentTime = 0;
+  clientWidth = 600;
+  clientHeight = 240;
+  width = 0;
+  height = 0;
+  innerHTML = "";
+  onclick: Handler | null = null;
+  onsubmit: Handler | null = null;
+  oninput: Handler | null = null;
+  scrolled: unknown[] = [];
+  focused = 0;
+  played = 0;
+  playResult: () => Promise<void> = () => Promise.resolve();
+  private readonly handlers: Record<string, Handler[]> = {};
+
+  constructor(tagName = "div") {
+    this.tagName = tagName.toUpperCase();
+  }
+
+  get children(): FakeElement[] {
+    return this.nodes.filter((n): n is FakeElement => typeof n !== "string");
+  }
+  get textContent(): string {
+    return this.nodes.map((n) => (typeof n === "string" ? n : n.textContent)).join("");
+  }
+  set textContent(value: string) {
+    this.nodes = value ? [value] : [];
+  }
+  get firstElementChild(): FakeElement | null {
+    return this.children[0] ?? null;
+  }
+  append(...nodes: (FakeElement | string)[]): void {
+    for (const node of nodes) {
+      if (typeof node !== "string") node.parent = this;
+      this.nodes.push(node);
+    }
+  }
+  replaceChildren(...nodes: FakeElement[]): void {
+    this.nodes = [];
+    this.append(...nodes);
+  }
+  addEventListener(type: string, handler: Handler): void {
+    (this.handlers[type] ??= []).push(handler);
+  }
+  /** Run what the page attached for this event (as the browser would). */
+  async fire(type: string, fields: Partial<FakeEvent> = {}): Promise<FakeEvent> {
+    const event = fakeEvent(type, fields);
+    const direct = { click: this.onclick, submit: this.onsubmit, input: this.oninput }[type];
+    if (direct) await direct.call(this, event);
+    for (const handler of this.handlers[type] ?? []) await handler(event);
+    return event;
+  }
+  scrollIntoView(options: unknown): void {
+    this.scrolled.push(options);
+  }
+  focus(): void {
+    this.focused++;
+  }
+  play(): Promise<void> {
+    this.played++;
+    this.paused = false;
+    return this.playResult();
+  }
+  pause(): void {
+    this.paused = true;
+  }
+  getBoundingClientRect(): { left: number; top: number } {
+    return { left: 0, top: 0 };
+  }
+  getContext(): unknown {
+    return this.context;
+  }
+  context: unknown = null;
+  descendants(): FakeElement[] {
+    return this.children.flatMap((c) => [c, ...c.descendants()]);
+  }
+  querySelectorAll(selector: string): FakeElement[] {
+    const chain = selector.trim().split(/\s+/);
+    return this.descendants().filter((el) => {
+      if (!matchesSimple(el, chain[chain.length - 1] ?? "")) return false;
+      let from: FakeElement | null = el.parent;
+      for (let i = chain.length - 2; i >= 0; i--) {
+        while (from && !matchesSimple(from, chain[i] ?? "")) from = from.parent;
+        if (!from) return false;
+        from = from.parent;
+      }
+      return true;
+    });
+  }
+  querySelector(selector: string): FakeElement | null {
+    return this.querySelectorAll(selector)[0] ?? null;
+  }
+}
+
+export interface FakePage {
+  /** The element with this id, which the page was built with. */
+  el(id: string): FakeElement;
+  document: { getElementById(id: string): FakeElement | null; createElement(tag: string): FakeElement; querySelectorAll(selector: string): FakeElement[] };
+}
+
+/** A page with an element for each id, installed as the globals the modules read (`document`). */
+export function installPage(ids: readonly string[], tags: Record<string, string> = {}): FakePage {
+  const root = new FakeElement("body");
+  const byId = new Map<string, FakeElement>();
+  for (const id of ids) {
+    const el = new FakeElement(tags[id] ?? "div");
+    el.id = id;
+    byId.set(id, el);
+    root.append(el);
+  }
+  const document = {
+    getElementById: (id: string) => byId.get(id) ?? null,
+    createElement: (tag: string) => new FakeElement(tag),
+    querySelectorAll: (selector: string) => root.querySelectorAll(selector),
+  };
+  Object.assign(globalThis, { document });
+  return {
+    el(id) {
+      const el = byId.get(id);
+      if (!el) throw new Error(`no element ${id}`);
+      return el;
+    },
+    document,
+  };
+}
+
+/** Set a global the way a browser has it (some, like `navigator` and `location`, are read-only in Node). */
+export function setGlobal(name: string, value: unknown): void {
+  Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+}
+
+/** Let promises, settle (immune to a test replacing setTimeout). */
+export async function settle(times = 10): Promise<void> {
+  for (let i = 0; i < times; i++) await new Promise((resolve) => setImmediate(resolve));
+}
+
+/** Replace setTimeout/clearTimeout with timers the test runs by hand; `run()` fires the pending ones. */
+export function manualTimers(): { pending: { fn: () => void; ms: number }[]; run(): Promise<void> } {
+  const timers = new Map<number, { fn: () => void; ms: number }>();
+  let next = 1;
+  setGlobal("setTimeout", (fn: () => void, ms: number) => {
+    timers.set(next, { fn, ms });
+    return next++;
+  });
+  setGlobal("clearTimeout", (id: number) => void timers.delete(id));
+  return {
+    get pending() {
+      return [...timers.values()];
+    },
+    async run() {
+      const due = [...timers.values()];
+      timers.clear();
+      for (const { fn } of due) fn();
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+  };
+}
