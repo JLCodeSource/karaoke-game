@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 GATE = Path(__file__).resolve().parent.parent / "scripts" / "coverage_gate.py"
@@ -30,7 +31,7 @@ def c8_report(lines: tuple[int, int], branches: tuple[int, int], files: tuple[st
 
 
 def run_gate(
-    tmp_path: Path, baseline: dict[str, object] | None, reports: dict[str, dict[str, object]], *args: str
+    tmp_path: Path, baseline: Mapping[str, object] | None, reports: Mapping[str, Mapping[str, object]], *args: str
 ) -> subprocess.CompletedProcess[str]:
     baseline_file = tmp_path / "baseline.json"
     if baseline is not None:
