@@ -26,3 +26,9 @@ def check(message: str) -> list[str]:
     if len(subject) > MAX_SUBJECT:
         problems.append(f"subject is {len(subject)} characters; at most {MAX_SUBJECT}")
     return problems
+
+
+def main(argv: list[str]) -> int:
+    """Hook entry point; the stub does nothing yet."""
+    del argv
+    return 0
