@@ -16,17 +16,27 @@
 # area is below coverage-baseline.json. docs/testing.md says how to read and raise the baseline (COVERAGE_UPDATE=1).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+source scripts/test-changed-lib.sh
 
-images='' e2e=''
+images='' e2e='' plan=''
 for arg in "$@"; do
   case "$arg" in
     --images) images=1 ;;
     --e2e) e2e=1 ;;
+    --plan) plan=1 ;;  # print the base, the compose project and the areas that would run, then stop
     *) echo "test-changed: unknown option $arg" >&2; exit 2 ;;
   esac
 done
 
-base=${BASE:-origin/main}
+level=quick
+if [ -n "$images$e2e" ]; then level=full; fi
+# The pre-push hook runs with git's connection to GitHub open, and GitHub drops it during a long run. scripts/push.sh runs
+# the checks first (no connection yet); the hook then finds them recorded for this commit and returns at once.
+if [ -z "$plan" ] && [ -z "${TEST_EVERYTHING:-}" ] && passed_before "$level"; then
+  echo "test-changed: this commit already passed the $level checks"
+  exit 0
+fi
+base=$(pick_base "$level")
 files=$( (git diff --name-only "$base...HEAD"; git diff --name-only HEAD) | sort -u)
 if [ -n "${TEST_EVERYTHING:-}" ]; then files=everything; fi  # a run by hand: test it all
 if [ -z "$files" ]; then
@@ -34,11 +44,18 @@ if [ -z "$files" ]; then
   exit 0
 fi
 everything=${TEST_EVERYTHING:-}
-if echo "$files" | grep -qE '^(shared/|\.github/workflows/ci\.yml$|scripts/(test-changed\.sh|coverage_gate\.py)$|coverage-baseline\.json$|docker-compose)'; then
+if echo "$files" | grep -qE '^(shared/|\.github/workflows/ci\.yml$|scripts/(test-changed\.sh|test-changed-lib\.sh|push\.sh|coverage_gate\.py)$|coverage-baseline\.json$|docker-compose)'; then
   everything=1
 fi
 wants() { [ -n "$everything" ] || echo "$files" | grep -q "^$1/"; }
 pipeline_changed() { [ -n "$everything" ] || echo "$files" | grep -qE '^(karaoke_app|separation_service|notes_service|tests/e2e)/'; }
+
+if [ -n "$plan" ]; then
+  areas=()
+  for area in shared karaoke_app separation_service notes_service frontend scripts tests; do wants "$area" && areas+=("$area"); done
+  echo "base=$base project=$(run_name) areas=${areas[*]:-none}"
+  exit 0
+fi
 
 if ! echo "$files" | grep -qvE '^(\.beads/|docs/)|\.md$'; then
   echo "test-changed: only beads and docs changed"
@@ -59,7 +76,7 @@ uvx ruff@0.12.9 format --check .
 
 MINIO_IMAGE=pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
 REDPANDA_IMAGE=docker.redpanda.com/redpandadata/redpanda:v25.3.18
-COMPOSE=(docker compose -p karaoke-ci -f docker-compose.yml -f docker-compose.e2e.yml)
+COMPOSE=(docker compose -p "$(run_name)" -f docker-compose.yml -f docker-compose.e2e.yml)
 # CI sets KARAOKE_BUILD_CACHE to read (pull requests) or write (pushes to main) the GitHub Actions layer cache
 case "${KARAOKE_BUILD_CACHE:-}" in
   read) COMPOSE+=(-f docker-compose.cache.yml) ;;
@@ -142,6 +159,9 @@ export POSTGRES_PASSWORD=e2e-postgres-password-not-a-secret
 
 if [ -n "$e2e" ] && pipeline_changed; then
   section "e2e pipeline (builds the images)"
+  # The stack publishes fixed host ports (8000, 9000, ...): runs in other worktrees take turns, each on its own project
+  exec 8>/tmp/karaoke-e2e.lock
+  flock 8
   stack_up=1
   "${COMPOSE[@]}" up -d --build redpanda minio separation-service notes-service karaoke-app
   wait_for "the API" 120 curl -sf http://localhost:8000/health
@@ -175,7 +195,7 @@ fi
 if [ ${#gate_areas[@]} -gt 0 ] || wants scripts; then
   section coverage
   # The gate's own tests, then the gate: line and branch per area against coverage-baseline.json
-  if wants scripts || wants tests; then uv run pytest -q tests/test_coverage_gate.py; fi
+  if wants scripts || wants tests; then uv run pytest -q tests/test_coverage_gate.py tests/test_test_changed_lib.py; fi
   if [ ${#gate_areas[@]} -gt 0 ]; then
     # COVERAGE_UPDATE=1 raises the baseline to what this run measured (it never lowers it)
     python3 scripts/coverage_gate.py ${COVERAGE_UPDATE:+--update} --expect-ts frontend/js --expect-ts frontend/services \
@@ -183,4 +203,5 @@ if [ ${#gate_areas[@]} -gt 0 ] || wants scripts; then
   fi
 fi
 section ""
+record_pass "$level"
 echo "test-changed: all passed"
