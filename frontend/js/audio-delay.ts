@@ -32,6 +32,6 @@ export function formatAudioDelay(seconds: number): string {
 }
 
 /** The delay after pressing + or - once (`direction` is 1 or -1), kept in range. */
-export function stepAudioDelay(_current: number, _direction: number): number {
-  return 0;
+export function stepAudioDelay(current: number, direction: number): number {
+  return clampAudioDelay(current + direction * AUDIO_DELAY_STEP);
 }

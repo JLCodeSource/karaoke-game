@@ -55,6 +55,6 @@ export function outputDelay(context: LatencyReport | null | undefined): number {
 }
 
 /** Everything between the element's clock and the sound reaching the ear: key-shifter, browser-reported output, the singer's own setting. */
-export function heardDelay(_shifter: number, _context: LatencyReport | null | undefined, _extra: number): number {
-  return 0;
+export function heardDelay(shifter: number, context: LatencyReport | null | undefined, extra: number): number {
+  return shifter + outputDelay(context) + extra;
 }
