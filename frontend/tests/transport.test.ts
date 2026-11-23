@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createTransport, outputDelay } from "../js/transport.js";
+import { createTransport, heardDelay, outputDelay } from "../js/transport.js";
 
 test("transport publishes audio time while playing and on seek", () => {
   const listeners: Record<string, () => void> = {};
@@ -32,4 +32,9 @@ test("outputDelay: falls back to baseLatency, then to nothing", () => {
   assert.equal(outputDelay(null), 0);
   assert.equal(outputDelay({ outputLatency: NaN }), 0);
   assert.equal(outputDelay({ outputLatency: 30 }), 1);
+});
+
+test("heardDelay adds the key shifter, the browser's output latency and the singer's own setting", () => {
+  assert.equal(heardDelay(0.1, { outputLatency: 0.2 }, 0.3), 0.6);
+  assert.equal(heardDelay(0, null, 0), 0);
 });
