@@ -22,6 +22,10 @@ contract in `docs/worker-prompt.md`.
   - If a test is genuinely wrong, fix it in its own `test:` commit.
   - That commit says why it was wrong, with evidence (for example, the real behaviour you observed).
 - Several small red/green pairs beat one big one.
+- **Coverage:** aim for 95–100% line and branch coverage in every service and in the player.
+  - A change must never lower coverage.
+  - Code with no tests gets characterisation tests first. These pin down what the code does today, and refactoring
+    only starts once they exist.
 - Before every push, run the full checks: the formatter, the linters with warnings treated as errors, the type
   checks and the whole test suite:
 
@@ -64,6 +68,9 @@ contract in `docs/worker-prompt.md`.
   2. Read the diff of any later `test:` commit that changes an assertion. Confirm it corrects the test with evidence
      rather than loosening it.
   3. Run the full checks yourself on the merged result. Don't take the worker's word for it.
-  4. Only then close the bead and archive the worker.
+  4. Only then close the bead, and tell the user the worker is ready for archival.
+     - Archive it only once the user approves.
+- **Close-off:** every worker ends by closing what it opened, raising follow-up beads and pushing beads, as step 6 of
+  `docs/worker-prompt.md` says. The coordinator does the same at the end of its own work.
 - **Asking first:** take no outward-facing action without the user's explicit approval. That covers PRs to other
   projects, releases and posting anywhere.
