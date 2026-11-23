@@ -31,6 +31,17 @@ in the task section below and starts the worker with it.
 5. **When blocked:** write down why, then stop.
    - Don't guess, and don't work around the blocker.
    - Report `blocked` with what would unblock you.
+6. **Close off before you report.**
+   - Finish or close anything you opened: the bead (`bd close`), scratch files, test servers and background jobs.
+   - Raise follow-up beads for anything worth doing later:
+     - improvements to the system or the platform
+     - wider refactorings you spotted that warrant a bigger change
+     - gaps in test coverage
+     - out-of-scope bugs
+   - Give each follow-up bead a priority, labels, and a dependency where it needs another bead first.
+   - Push the bead status with `bd dolt push`.
+   - Then send your report to the coordinator, and say that you are ready for archival.
+   - Never archive yourself. The coordinator archives you once the user approves.
 
 ## Your report
 
@@ -42,5 +53,8 @@ Outcome:   done | blocked (<why, and what would unblock it>)
 Branch/PR: <branch> / <PR link>
 Commits:   <short hash> <subject>, one per line, oldest first
 Tests:     <test file::test name>, one per line
-New issues: <title — why it matters>, one per line, or "none"
+Coverage:  <the area you changed: coverage before -> after>
+New beads: <id> <title — why it matters>, one per line, or "none"
+Closed off: <bead closed, beads pushed, scratch and servers cleaned up>
+Ready for archival: yes | no (<what is left>)
 ```
