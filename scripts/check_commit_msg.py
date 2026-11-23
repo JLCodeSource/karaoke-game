@@ -1,6 +1,8 @@
 """commit-msg hook: Conventional Commits rules from CLAUDE.md."""
 
 import re
+import sys
+from pathlib import Path
 
 TYPES = ("test", "feat", "fix", "refactor", "docs", "chore", "ci")
 MAX_SUBJECT = 72
@@ -29,6 +31,15 @@ def check(message: str) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    """Hook entry point; the stub does nothing yet."""
-    del argv
-    return 0
+    """Hook entry point: argv holds the path of the commit message file."""
+    if len(argv) != 1:
+        print("usage: check_commit_msg.py <commit-message-file>", file=sys.stderr)
+        return 2
+    problems = check(Path(argv[0]).read_text())
+    for problem in problems:
+        print(f"commit message rejected: {problem}", file=sys.stderr)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
