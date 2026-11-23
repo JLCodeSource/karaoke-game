@@ -25,6 +25,9 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
 - CI minutes cost money (private repos). PRs into `dev` get only the fast level (one job); the full level runs on the
   `dev` -> `main` PR once it is marked ready, so push to that PR as little as possible. Beads-only, Markdown-only and
   docs-only changes run no CI.
+- Commit messages: `pre-commit install` also installs a commit-msg hook (`scripts/check_commit_msg.py`, tests in
+  `tests/test_check_commit_msg.py`) that enforces the Conventional Commits rules in `CLAUDE.md`: an allowed type, a
+  subject of at most 72 characters, no WIP. Merge commits pass.
 - Keep the 4 GB RTX A1000 in mind: models must stay small and fast. Only the separator uses the GPU; everything else runs on the CPU.
 - Test audio is synthesised (`shared/utils/synth_clip.py`). Never commit recordings, and use invented titles and lyrics in fixtures.
 - Never run the full stack on the GPU while another job is: use `flock /tmp/karaoke-gpu.lock <command>` for GPU work.
