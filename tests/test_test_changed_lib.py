@@ -28,7 +28,7 @@ def commit(repo: Path, name: str) -> None:
 def sh(repo: Path, script: str, **env: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603
         ["bash", "-c", f'source "{LIB}"; {script}'],  # noqa: S607
-        cwd=repo, capture_output=True, text=True, env={**os.environ, **env},
+        cwd=repo, capture_output=True, text=True, env=clean_env(**env),
     )  # fmt: skip
 
 
@@ -111,6 +111,12 @@ def test_a_dirty_tree_never_counts_as_passed(repo: Path) -> None:
 SCRIPTS = LIB.parent
 
 
+def clean_env(**env: str) -> dict[str, str]:
+    """The environment without the caller's TEST_EVERYTHING or BASE, which a full pre-push run exports into the tests."""
+    kept = {k: v for k, v in os.environ.items() if k not in ("TEST_EVERYTHING", "BASE")}
+    return {**kept, **env}
+
+
 def install_scripts(repo: Path) -> None:
     """Untracked copies of the scripts, so a run inside the clone is the real script on a throwaway history."""
     (repo / "scripts").mkdir(exist_ok=True)
@@ -122,7 +128,7 @@ def install_scripts(repo: Path) -> None:
 def plan(repo: Path, *args: str, **env: str) -> str:
     result = subprocess.run(  # noqa: S603
         ["bash", "scripts/test-changed.sh", "--plan", *args],  # noqa: S607
-        cwd=repo, capture_output=True, text=True, check=True, env={**os.environ, **env},
+        cwd=repo, capture_output=True, text=True, check=True, env=clean_env(**env),
     )  # fmt: skip
     return result.stdout.strip().splitlines()[-1]
 
@@ -155,8 +161,8 @@ def test_two_runs_at_once_in_separate_worktrees_get_their_own_projects(repo: Pat
     runs = [
         subprocess.Popen(
             ["bash", "scripts/test-changed.sh", "--plan"],  # noqa: S607
-            cwd=tree,
             stdout=subprocess.PIPE,
+            env=clean_env(),
             text=True,
         )
         for tree in (repo, other)
