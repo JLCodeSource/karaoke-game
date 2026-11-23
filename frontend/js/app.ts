@@ -16,8 +16,8 @@ import { breakdown, createLineJudge, type LineRow } from "./line-score.js";
 import { SPEEDS, createPractice, describeLoop, loopFor, playFrom, type PassResult } from "./practice.js";
 import { createLyricsView } from "./lyrics-view.js";
 import { cueAt, type Cue as CountdownCue } from "./countdown.js";
-import { createTransport, outputDelay } from "./transport.js";
-import { AUDIO_DELAY_STEP, clampAudioDelay, formatAudioDelay, loadAudioDelay, saveAudioDelay } from "./audio-delay.js";
+import { createTransport, heardDelay } from "./transport.js";
+import { formatAudioDelay, loadAudioDelay, saveAudioDelay, stepAudioDelay } from "./audio-delay.js";
 import { createScorer, midiName, type Summary } from "./score.js";
 import { startMic, playClicks, type MicHandle } from "./mic.js";
 import { setupPhoneBox } from "./phone-box.js";
@@ -172,8 +172,7 @@ function setup(song: Song): void {
       .finally(() => render(songTime()));
   };
   let audioDelay = loadAudioDelay(); // the singer's own setting for output delay the browser cannot see
-  const heardDelay = () => shiftDelay + outputDelay(mixer?.context) + audioDelay;
-  const songTime = () => audio.currentTime - heardDelay();
+  const songTime = () => audio.currentTime - heardDelay(shiftDelay, mixer?.context, audioDelay);
   $("key-value").textContent = describeShift(shift);
   $("key-down").onclick = () => setKey(shift - 1);
   $("key-up").onclick = () => setKey(shift + 1);
@@ -228,7 +227,7 @@ function setup(song: Song): void {
     }
   };
   window.addEventListener("resize", () => { dims = size(); render(songTime()); });
-  const transport = createTransport(audio, (t) => render(t - heardDelay()));
+  const transport = createTransport(audio, (t) => render(t - heardDelay(shiftDelay, mixer?.context, audioDelay)));
 
   let levelSink: ((frame: Frame) => void) | null = null; // set while calibrating: receives every frame's level
   const onFrame = (frame: Frame): void => {
@@ -467,16 +466,15 @@ function setup(song: Song): void {
     showOffset();
     render(audio.currentTime);
   };
-  const showAudioDelay = () => ($("audio-delay-value").textContent = formatAudioDelay(audioDelay));
-  const shiftAudio = (delta: number): void => {
-    audioDelay = clampAudioDelay(audioDelay + delta);
+  const shiftAudio = (direction: number): void => {
+    audioDelay = stepAudioDelay(audioDelay, direction);
     saveAudioDelay(audioDelay);
-    showAudioDelay();
+    $("audio-delay-value").textContent = formatAudioDelay(audioDelay);
     render(songTime());
   };
-  showAudioDelay();
-  $("audio-delay-less").onclick = () => shiftAudio(-AUDIO_DELAY_STEP);
-  $("audio-delay-more").onclick = () => shiftAudio(AUDIO_DELAY_STEP);
+  shiftAudio(0);
+  $("audio-delay-less").onclick = () => shiftAudio(-1);
+  $("audio-delay-more").onclick = () => shiftAudio(1);
   $("lyrics-earlier").onclick = () => shiftLyrics(-STEP);
   $("lyrics-later").onclick = () => shiftLyrics(STEP);
   $("again").onclick = () => {
