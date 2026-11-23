@@ -91,24 +91,6 @@ select = [
 "BLE",
 # tryceratops: exception style
 "TRY",
-# flake8-annotations: every function says what it takes and returns
-"ANN",
-# flake8-blind-except: catch what you can handle, not everything
-"BLE",
-# tryceratops: exception style
-"TRY",
-# flake8-annotations: every function says what it takes and returns
-"ANN",
-# flake8-blind-except: catch what you can handle, not everything
-"BLE",
-# tryceratops: exception style
-"TRY",
-# flake8-annotations: every function says what it takes and returns
-"ANN",
-# flake8-blind-except: catch what you can handle, not everything
-"BLE",
-# tryceratops: exception style
-"TRY",
 # Ruff-specific
 "RUF",
 ]
