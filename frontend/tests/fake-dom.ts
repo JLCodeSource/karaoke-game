@@ -73,7 +73,8 @@ export class FakeElement {
   className = "";
   classList = new ClassList(this);
   dataset: Record<string, string> = {};
-  children: FakeElement[] = [];
+  /** Child elements and text, in order. */
+  nodes: (FakeElement | string)[] = [];
   parent: FakeElement | null = null;
   hidden = false;
   disabled = false;
@@ -101,35 +102,32 @@ export class FakeElement {
   focused = 0;
   played = 0;
   playResult: () => Promise<void> = () => Promise.resolve();
-  private text = "";
   private readonly handlers: Record<string, Handler[]> = {};
 
   constructor(tagName = "div") {
     this.tagName = tagName.toUpperCase();
   }
 
+  get children(): FakeElement[] {
+    return this.nodes.filter((n): n is FakeElement => typeof n !== "string");
+  }
   get textContent(): string {
-    return this.text + this.children.map((c) => c.textContent).join("");
+    return this.nodes.map((n) => (typeof n === "string" ? n : n.textContent)).join("");
   }
   set textContent(value: string) {
-    this.text = value;
-    this.children = [];
+    this.nodes = value ? [value] : [];
   }
   get firstElementChild(): FakeElement | null {
     return this.children[0] ?? null;
   }
   append(...nodes: (FakeElement | string)[]): void {
     for (const node of nodes) {
-      if (typeof node === "string") this.text += node;
-      else {
-        node.parent = this;
-        this.children.push(node);
-      }
+      if (typeof node !== "string") node.parent = this;
+      this.nodes.push(node);
     }
   }
   replaceChildren(...nodes: FakeElement[]): void {
-    this.children = [];
-    this.text = "";
+    this.nodes = [];
     this.append(...nodes);
   }
   addEventListener(type: string, handler: Handler): void {
