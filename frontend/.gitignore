@@ -44,3 +44,5 @@ js/errors.js
 services/frame-capture.js
 services/pitch-worklet.js
 js/account-page.js
+
+coverage/
