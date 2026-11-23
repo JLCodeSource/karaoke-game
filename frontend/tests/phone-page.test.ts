@@ -1,0 +1,98 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { installPage, setGlobal, settle } from "./fake-dom.ts";
+import { FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
+
+const ids = ["status", "start-box", "start-mic", "start-cam", "stop", "preview", "level"];
+const page = installPage(ids, { preview: "video" });
+page.el("level").append(page.document.createElement("div"));
+let getUserMedia: (constraints: unknown) => Promise<unknown> = async () => fakeStream();
+setGlobal("location", { hash: "#room=r1&token=t1", origin: "https://game.test" });
+setGlobal("navigator", { mediaDevices: { getUserMedia: (c: unknown) => getUserMedia(c) } });
+
+// the level meter: an audio context whose analyser hears a constant level, and frames run by hand
+let level = 0.1;
+const contexts: { closed: boolean }[] = [];
+setGlobal("AudioContext", class {
+  closed = false;
+  constructor() {
+    contexts.push(this);
+  }
+  createAnalyser() {
+    return { fftSize: 4, getFloatTimeDomainData: (a: Float32Array) => a.fill(level) };
+  }
+  createMediaStreamSource() {
+    return { connect() {} };
+  }
+  close() {
+    this.closed = true;
+  }
+});
+let frames: (() => void)[] = [];
+setGlobal("requestAnimationFrame", (fn: () => void) => void frames.push(fn));
+setGlobal("WebSocket", FakeSocket);
+setGlobal("RTCPeerConnection", FakePc);
+
+await import("../js/phone-page.js");
+
+test("tapping Start microphone joins the room, shows a level bar, and Stop leaves again", async () => {
+  const stream = fakeStream(["audio"]);
+  const asked: unknown[] = [];
+  getUserMedia = async (c) => (asked.push(c), stream);
+  await page.el("stop").fire("click"); // nothing joined yet: still fine
+  assert.equal(page.el("status").textContent, "Stopped.");
+  page.el("stop").hidden = false;
+  assert.equal(page.el("start-box").hidden, false);
+  await page.el("start-mic").fire("click");
+  await settle();
+  assert.deepEqual(asked[0], { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, video: false });
+  assert.match(FakeSocket.last.url, /role=phone&token=t1$/);
+  assert.equal(page.el("status").textContent, "Connecting to the player...");
+  assert.equal(page.el("start-box").hidden, true);
+  assert.equal(page.el("stop").hidden, false);
+  assert.equal(page.el("level").hidden, false);
+  assert.equal(page.el("level").firstElementChild?.style.width, "40.00000059604645%");
+  level = 1;
+  frames.shift()?.();
+  assert.equal(page.el("level").firstElementChild?.style.width, "100%");
+
+  FakeSocket.last.receive({ type: "peer", state: "joined" });
+  await settle();
+  FakePc.last.connect();
+  assert.equal(page.el("status").textContent, "Connected: your voice is going to the player. Keep this page open.");
+  FakeSocket.last.close();
+  FakeSocket.last.onclose?.({ code: 4401 });
+  assert.equal(page.el("status").textContent, "This link has expired. Scan the QR code on the player again.");
+
+  await page.el("stop").fire("click");
+  assert.equal(FakeSocket.last.closed, true);
+  assert.equal(stream.stopped, 1);
+  assert.equal(page.el("stop").hidden, true);
+  assert.equal(page.el("level").hidden, true);
+  assert.equal(page.el("status").textContent, "Stopped.");
+  assert.equal(page.el("start-box").hidden, false);
+  frames.shift()?.(); // the meter notices it is hidden and lets its audio context go
+  assert.equal(contexts.at(-1)?.closed, true);
+});
+
+test("Start camera also previews the phone's own video", async () => {
+  const stream = fakeStream(["audio", "video"]);
+  const asked: { video: unknown }[] = [];
+  getUserMedia = async (c) => (asked.push(c as { video: unknown }), stream);
+  await page.el("start-cam").fire("click");
+  await settle();
+  assert.deepEqual(asked[0]?.video, { facingMode: "user", width: { ideal: 640 } });
+  assert.equal(page.el("preview").srcObject, stream);
+  assert.equal(page.el("preview").hidden, false);
+  assert.equal(page.el("preview").played, 1);
+});
+
+test("a refused microphone shows the reason and brings the start buttons back", async () => {
+  getUserMedia = async () => { throw new Error("Permission denied"); };
+  await page.el("start-mic").fire("click");
+  assert.equal(page.el("status").textContent, "Could not use the microphone: Permission denied");
+  assert.equal(page.el("start-box").hidden, false);
+  getUserMedia = () => Promise.reject("nope");
+  await page.el("start-cam").fire("click");
+  assert.equal(page.el("status").textContent, "Could not use the microphone: nope");
+});
