@@ -36,6 +36,7 @@ main: Callable[[list[str]], int] = _module.main
         "docs: add the close-off step",
         "chore: bump ruff",
         "ci: run the fast tier on dev",
+        "test: pin the commit-msg rules (bad type, long subject, WIP, merge)",  # talks about WIP, is not WIP
         "feat: " + "x" * 66,  # exactly 72 characters
         "feat: add a thing\n# Please enter the commit message\n# lines starting with # are ignored",
     ],
@@ -76,7 +77,7 @@ def test_rejects_a_subject_of_73_characters() -> None:
     assert check("feat: " + "x" * 67) != []
 
 
-@pytest.mark.parametrize("message", ["chore: WIP", "feat: wip on the importer", "WIP", "fix: fix stuff"])
+@pytest.mark.parametrize("message", ["chore: WIP", "feat: wip on the importer", "WIP", "wip: more", "fix: fix stuff"])
 def test_rejects_a_wip_subject(message: str) -> None:
     assert check(message) != []
 
