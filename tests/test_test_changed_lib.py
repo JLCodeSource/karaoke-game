@@ -106,3 +106,62 @@ def test_a_dirty_tree_never_counts_as_passed(repo: Path) -> None:
     sh(repo, "record_pass quick")
     (repo / "README.txt").write_text("edited")
     assert sh(repo, "passed_before quick").returncode != 0
+
+
+SCRIPTS = LIB.parent
+
+
+def install_scripts(repo: Path) -> None:
+    """Untracked copies of the scripts, so a run inside the clone is the real script on a throwaway history."""
+    (repo / "scripts").mkdir(exist_ok=True)
+    for name in ("test-changed.sh", "test-changed-lib.sh"):
+        (repo / "scripts" / name).write_text((SCRIPTS / name).read_text())
+    (repo / "scripts" / "test-changed.sh").chmod(0o755)
+
+
+def plan(repo: Path, *args: str, **env: str) -> str:
+    result = subprocess.run(  # noqa: S603
+        ["bash", "scripts/test-changed.sh", "--plan", *args],  # noqa: S607
+        cwd=repo, capture_output=True, text=True, check=True, env={**os.environ, **env},
+    )  # fmt: skip
+    return result.stdout.strip().splitlines()[-1]
+
+
+def test_a_branch_cut_from_dev_with_one_changed_file_plans_only_that_area(repo: Path) -> None:
+    git(repo, "checkout", "-qb", "feat", "origin/dev")
+    commit(repo, "notes_service/x.py")
+    install_scripts(repo)
+    line = plan(repo)
+    assert "base=origin/dev" in line
+    assert "areas=notes_service" in line
+
+
+def test_the_full_level_plans_against_main(repo: Path) -> None:
+    git(repo, "checkout", "-qb", "feat", "origin/dev")
+    commit(repo, "notes_service/x.py")
+    install_scripts(repo)
+    line = plan(repo, "--images", "--e2e")
+    assert "base=origin/main" in line
+    assert "areas=shared" in line  # dev's shared/ change is part of the dev -> main diff
+
+
+def test_two_runs_at_once_in_separate_worktrees_get_their_own_projects(repo: Path, tmp_path: Path) -> None:
+    git(repo, "checkout", "-qb", "feat", "origin/dev")
+    commit(repo, "notes_service/x.py")
+    other = tmp_path / "second-worktree"
+    git(repo, "worktree", "add", "-q", "-b", "feat2", str(other), "feat")
+    for tree in (repo, other):
+        install_scripts(tree)
+    runs = [
+        subprocess.Popen(
+            ["bash", "scripts/test-changed.sh", "--plan"],  # noqa: S607
+            cwd=tree,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        for tree in (repo, other)
+    ]
+    outputs = [run.communicate()[0].strip() for run in runs]
+    assert [run.returncode for run in runs] == [0, 0]
+    projects = {line.split("project=")[1].split()[0] for line in outputs}
+    assert len(projects) == 2
