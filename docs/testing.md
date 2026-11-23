@@ -4,6 +4,25 @@
 `--images --e2e`. It lints, type-checks and tests whatever the branch changed (`TEST_EVERYTHING=1` runs it all), on
 real servers (one MinIO, one Redpanda, and karaoke_app's own Postgres).
 
+## What a run compares against, and running twice at once
+
+- **Base.** A run diffs against `origin/dev` (`BASE=<ref>` overrides it), so a branch cut from `dev`, or a push into
+  `dev`, runs only the areas it changed. The full level (`--images` or `--e2e`, as CI runs it on the `dev` → `main` PR)
+  diffs against `origin/main`. `scripts/test-changed.sh --plan` prints the base, the compose project and the areas
+  without running anything.
+- **Parallel worktrees.** Each run gets its own compose project (`karaoke-ci-<worktree>-<pid>-<n>`) and its own throwaway
+  MinIO and Redpanda on free ports. The e2e stack publishes fixed host ports, so e2e runs take turns on
+  `/tmp/karaoke-e2e.lock`; the GPU suites already take turns on `/tmp/karaoke-gpu.lock`.
+
+## Pushing when the checks are slow
+
+git runs the pre-push hook with its connection to GitHub open, and GitHub drops an idle connection, so a hook that runs
+for more than a few minutes makes the push fail after the checks passed. Use `scripts/push.sh` (the arguments are
+`git push`'s): it runs the checks first, before any connection exists, then pushes with an SSH keepalive. A passed run is
+recorded for the commit and level, so the hook then returns at once. Any edit or new commit invalidates the record.
+Plain `git push` still works; for a long run, set the keepalive once:
+`git config core.sshCommand "ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=40"`.
+
 ## Reading the coverage report
 
 Every suite it runs is measured for **line** and **branch** coverage, and the last section prints one line per area:
