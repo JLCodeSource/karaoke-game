@@ -1,24 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { installPage, setGlobal, settle } from "./fake-dom.ts";
+import { installPage, manualTimers, setGlobal, settle } from "./fake-dom.ts";
 import { reply } from "./helpers.ts";
 
 const page = installPage(["filter", "find-all", "status", "not-set", "music-table", "music-rows"], { "find-all": "button", filter: "input" });
 
-// timers the test runs by hand (the filter waits 250 ms after the last keystroke)
-let timers = new Map<number, () => void>();
-let nextTimer = 1;
-setGlobal("setTimeout", (fn: () => void) => {
-  timers.set(nextTimer, fn);
-  return nextTimer++;
-});
-setGlobal("clearTimeout", (id: number) => void timers.delete(id));
-const runTimers = async () => {
-  const due = [...timers.values()];
-  timers = new Map();
-  for (const fn of due) fn();
-  await new Promise((resolve) => setImmediate(resolve));
-};
+// the filter waits 250 ms after the last keystroke: run that wait by hand
+const timers = manualTimers();
+const runTimers = () => timers.run();
 
 const files = [
   { path: "a/one.mp3", title: "One", artist: "Ann", lyrics: "synced", lyrics_from: "tag", art_from: "tag", album: "Album", duration: 187.4 },

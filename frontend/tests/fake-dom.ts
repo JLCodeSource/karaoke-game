@@ -224,3 +224,25 @@ export function setGlobal(name: string, value: unknown): void {
 export async function settle(times = 10): Promise<void> {
   for (let i = 0; i < times; i++) await new Promise((resolve) => setImmediate(resolve));
 }
+
+/** Replace setTimeout/clearTimeout with timers the test runs by hand; `run()` fires the pending ones. */
+export function manualTimers(): { pending: { fn: () => void; ms: number }[]; run(): Promise<void> } {
+  const timers = new Map<number, { fn: () => void; ms: number }>();
+  let next = 1;
+  setGlobal("setTimeout", (fn: () => void, ms: number) => {
+    timers.set(next, { fn, ms });
+    return next++;
+  });
+  setGlobal("clearTimeout", (id: number) => void timers.delete(id));
+  return {
+    get pending() {
+      return [...timers.values()];
+    },
+    async run() {
+      const due = [...timers.values()];
+      timers.clear();
+      for (const { fn } of due) fn();
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+  };
+}
