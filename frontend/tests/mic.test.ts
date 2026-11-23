@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { setGlobal } from "./fake-dom.ts";
+import { manualTimers, setGlobal } from "./fake-dom.ts";
 import { fakeStream } from "./fake-rtc.ts";
 import { playClicks, startMic, type MicFrame } from "../js/mic.js";
 
@@ -83,11 +83,10 @@ class FakeAudio {
     return this.reject ? Promise.reject(new Error("autoplay")) : Promise.resolve();
   }
 }
-const timers: { fn: () => void; ms: number }[] = [];
 setGlobal("AudioContext", FakeContext);
 setGlobal("AudioWorkletNode", FakeNode);
 setGlobal("Audio", FakeAudio);
-setGlobal("setTimeout", (fn: () => void, ms: number) => void timers.push({ fn, ms }));
+const clock = manualTimers();
 const asked: unknown[] = [];
 const mic = fakeStream(["audio"]);
 setGlobal("navigator", { mediaDevices: { getUserMedia: async (c: unknown) => (asked.push(c), mic) } });
@@ -154,18 +153,17 @@ test("a stream from elsewhere (a phone) is used as it is, through a silent media
 });
 
 test("if the worklet never greets, it carries on after two seconds with the default delay", async () => {
-  timers.length = 0;
+  await clock.run(); // let go of the greeting timers earlier tests left
   const pending = startMic(noMicrophoneFrames);
-  while (!timers.length) await new Promise((r) => setImmediate(r));
-  assert.equal(timers[0]?.ms, 2000);
-  timers[0]?.fn();
+  while (!clock.pending.length) await new Promise((r) => setImmediate(r));
+  assert.equal(clock.pending[0]?.ms, 2000);
+  await clock.run();
   const handle = await pending;
   assert.equal(handle.windowDelay, 0.03);
 });
 
 test("playClicks schedules clicks on a fresh context and returns their start times", async () => {
   FakeContext.initial = "suspended";
-  timers.length = 0;
   const before = performance.now() / 1000;
   const times = await playClicks({ count: 3, interval: 0.5, lead: 0.2 });
   const ctx = FakeContext.last;
@@ -175,9 +173,8 @@ test("playClicks schedules clicks on a fresh context and returns their start tim
   assert.equal(ctx.oscillators[0]?.frequency.value, 1000);
   assert.equal(times.length, 3);
   assert.ok(Math.abs((times[1] ?? 0) - (before + 0.2 + 0.5)) < 0.5);
-  assert.equal(timers[0]?.ms, (0.2 + 1.5 + 0.5) * 1000);
-  timers[0]?.fn();
-  await new Promise((r) => setImmediate(r));
+  assert.equal(clock.pending.at(-1)?.ms, (0.2 + 1.5 + 0.5) * 1000);
+  await clock.run();
   assert.equal(ctx.closed, 1);
   FakeContext.initial = "running";
   assert.equal((await playClicks()).length, 4); // defaults
