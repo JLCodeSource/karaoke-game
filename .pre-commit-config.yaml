@@ -47,7 +47,7 @@ repos:
       always_run: true
       stages: [pre-push]
     - id: check-commit-msg
-      name: commit message (Conventional Commits, CLAUDE.md)
+      name: commit message (Conventional Commits, AGENTS.md)
       entry: python3 scripts/check_commit_msg.py
       language: system
       stages: [commit-msg]
