@@ -92,6 +92,12 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
 - One branch per bead, cut from `dev`. The PR targets `dev`. Dependabot's PRs target `dev` too.
 - Before pushing for review, bring the branch up to date by merging the latest `origin/dev` into it.
 - Merge with a regular merge commit. Never rebase, squash or force-push: published history is never rewritten.
+- **Delete a branch once its PR is merged.** Whoever merges does the clean-up straight away:
+  - the remote branch: `git push origin --delete <branch>`
+  - the worktree: `git worktree remove <path>`
+  - the local branch: `git branch -d <branch>`
+  - Never delete `main`, `dev`, or a branch whose PR is still open. `git branch -d` refuses an unmerged branch, so
+    never force it with `-D`.
 - When `dev` holds a batch worth releasing, open one PR from `dev` into `main`. That's where CI's full level runs:
   `scripts/test-changed.sh --images --e2e` in one job. A change to CI is tested by running that script locally.
 - CI minutes cost money (private repos).
