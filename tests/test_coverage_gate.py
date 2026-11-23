@@ -6,6 +6,7 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+SVC_BASELINE = {"svc": {"line": 80.0, "branch": 60.0}}
 GATE = Path(__file__).resolve().parent.parent / "scripts" / "coverage_gate.py"
 
 
@@ -30,6 +31,10 @@ def c8_report(lines: tuple[int, int], branches: tuple[int, int], files: tuple[st
     return {"total": total, **dict.fromkeys(files, total)}
 
 
+def output_of(result: subprocess.CompletedProcess[str]) -> str:
+    return result.stdout + result.stderr
+
+
 def run_gate(
     tmp_path: Path, baseline: Mapping[str, object] | None, reports: Mapping[str, Mapping[str, object]], *args: str
 ) -> subprocess.CompletedProcess[str]:
@@ -50,38 +55,35 @@ def test_passes_and_prints_line_and_branch_per_area_at_or_above_baseline(tmp_pat
     result = run_gate(
         tmp_path, baseline, {"svc": coveragepy_report((80, 100), (6, 10)), "player": c8_report((95, 100), (8, 10))}
     )
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 0, output_of(result)
     for expected in ("svc", "80.0%", "60.0%", "player", "95.0%"):
         assert expected in result.stdout
 
 
 def test_fails_when_line_coverage_drops_below_the_baseline(tmp_path: Path) -> None:
-    baseline = {"svc": {"line": 80.0, "branch": 60.0}}
-    result = run_gate(tmp_path, baseline, {"svc": coveragepy_report((79, 100), (6, 10))})
+    result = run_gate(tmp_path, SVC_BASELINE, {"svc": coveragepy_report((79, 100), (6, 10))})
     assert result.returncode == 1
-    output = result.stdout + result.stderr
-    assert "svc" in output
-    assert "line" in output
+    assert "svc" in output_of(result)
+    assert "line" in output_of(result)
 
 
 def test_fails_when_branch_coverage_drops_below_the_baseline(tmp_path: Path) -> None:
-    baseline = {"svc": {"line": 80.0, "branch": 60.0}}
-    result = run_gate(tmp_path, baseline, {"svc": coveragepy_report((90, 100), (5, 10))})
+    result = run_gate(tmp_path, SVC_BASELINE, {"svc": coveragepy_report((90, 100), (5, 10))})
     assert result.returncode == 1
-    assert "branch" in result.stdout + result.stderr
+    assert "branch" in output_of(result)
 
 
 def test_fails_for_an_area_with_no_baseline(tmp_path: Path) -> None:
     result = run_gate(tmp_path, {}, {"svc": coveragepy_report((90, 100), (5, 10))})
     assert result.returncode == 1
-    assert "no baseline" in result.stdout + result.stderr
+    assert "no baseline" in output_of(result)
 
 
 def test_update_raises_the_baseline_but_never_lowers_it(tmp_path: Path) -> None:
     baseline = {"a": {"line": 50.0, "branch": 50.0}, "b": {"line": 90.0, "branch": 90.0}}
     reports = {"a": coveragepy_report((70, 100), (60, 100)), "b": coveragepy_report((80, 100), (95, 100))}
     result = run_gate(tmp_path, baseline, reports, "--update")
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 0, output_of(result)
     saved = json.loads((tmp_path / "baseline.json").read_text())
     assert saved == {"a": {"line": 70.0, "branch": 60.0}, "b": {"line": 90.0, "branch": 95.0}}
 
@@ -97,5 +99,5 @@ def test_a_player_module_missing_from_the_report_fails(tmp_path: Path) -> None:
     report = c8_report((1, 1), (0, 0), files=(str(sources / "loaded.js"),))
     result = run_gate(tmp_path, baseline, {"player": report}, "--expect-ts", str(sources))
     assert result.returncode == 1
-    assert "unloaded" in result.stdout + result.stderr
-    assert "ambient" not in result.stdout + result.stderr
+    assert "unloaded" in output_of(result)
+    assert "ambient" not in output_of(result)
