@@ -19,25 +19,24 @@ def hook_ruff_args() -> tuple[str, list[str]]:
     return version.group(1), [a.strip() for a in args.group(1).split(",") if a.strip() and a.strip() != "--fix"]
 
 
-def ruff_check(version: str, *args: str) -> subprocess.CompletedProcess[str]:
+def run_ruff(version: str, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run `ruff check` with the pinned version in `cwd`, uncached and with concise output unless told otherwise."""
     return subprocess.run(  # noqa: S603
-        ["uvx", f"ruff@{version}", "check", "--no-cache", "--output-format=concise", *args, "."],  # noqa: S607
-        cwd=ROOT,
+        ["uvx", f"ruff@{version}", "check", "--no-cache", *args],  # noqa: S607
+        cwd=cwd,
         capture_output=True,
         text=True,
         check=False,
     )
+
+
+def ruff_check(version: str, *args: str) -> subprocess.CompletedProcess[str]:
+    return run_ruff(version, ROOT, "--output-format=concise", *args, ".")
 
 
 def ruff_check_path(version: str, path: str, *args: str) -> subprocess.CompletedProcess[str]:
     """The hook's run, from the repo root, limited to one path."""
-    return subprocess.run(  # noqa: S603
-        ["uvx", f"ruff@{version}", "check", "--no-cache", "--output-format=concise", *args, path],  # noqa: S607
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    return run_ruff(version, ROOT, "--output-format=concise", *args, path)
 
 
 def test_ruff_check_hook_passes() -> None:
@@ -58,13 +57,7 @@ SERVICES = ["notes_service", "separation_service"]
 
 def ruff_in_service(version: str, service: str, *args: str) -> subprocess.CompletedProcess[str]:
     """Run ruff bare inside a service folder, as a developer there would."""
-    return subprocess.run(  # noqa: S603
-        ["uvx", f"ruff@{version}", "check", "--no-cache", *args, "."],  # noqa: S607
-        cwd=ROOT / service,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    return run_ruff(version, ROOT / service, *args, ".")
 
 
 @pytest.mark.parametrize("service", SERVICES)
