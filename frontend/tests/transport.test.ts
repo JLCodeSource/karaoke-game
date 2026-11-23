@@ -35,6 +35,6 @@ test("outputDelay: falls back to baseLatency, then to nothing", () => {
 });
 
 test("heardDelay adds the key shifter, the browser's output latency and the singer's own setting", () => {
-  assert.equal(heardDelay(0.1, { outputLatency: 0.2 }, 0.3), 0.6);
+  assert.equal(heardDelay(0.125, { outputLatency: 0.25 }, 0.5), 0.875);
   assert.equal(heardDelay(0, null, 0), 0);
 });
