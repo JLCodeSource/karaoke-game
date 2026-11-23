@@ -75,7 +75,7 @@ Without a database the list comes from storage, the parameters are ignored and `
 ## `POST /api/v1/songs/{id}/reprocess` (API key)
 
 Deletes the song's stems and notes and queues it again from its stored original. Optional JSON body:
-`{"quality": "fast" | "high", "melody_only": false}`. `quality` defaults to the one the song was uploaded with;
+`{"quality": "fast" | "high" | "melband" | "bsr368", "melody_only": false}`. `quality` defaults to the one the song was uploaded with;
 `melody_only` keeps the stems and redoes the notes (always the case when the stems were uploaded). `202` with the
 same body as an upload, `404` unknown song, `503` broker unreachable.
 

@@ -8,7 +8,7 @@ import pytest
 import soundfile
 
 from separation_engine import QUALITY_FAST, SeparationEngine, preload_onnx_cuda_libraries
-from settings import DEFAULT_MODEL, DEFAULT_MODEL_HIGH
+from settings import DEFAULT_MODEL, DEFAULT_MODEL_HIGH, EXTRA_QUALITY_MODELS
 
 
 def _fake_separator(*_args: object, **kwargs: object) -> MagicMock:
@@ -52,6 +52,32 @@ def test_fast_quality_reloads_with_small_model(tmp_path: Path, audio: str) -> No
         engine.separate(audio, str(tmp_path / "c"), quality=QUALITY_FAST)
     assert separator_cls.call_count == 2  # high, then fast; the repeat fast call reuses the loaded model
     assert engine.loaded_model == DEFAULT_MODEL
+
+
+@pytest.mark.parametrize(("quality", "model"), sorted(EXTRA_QUALITY_MODELS.items()))
+def test_extra_qualities_load_their_own_model(tmp_path: Path, audio: str, quality: str, model: str) -> None:
+    engine = SeparationEngine(model_dir=str(tmp_path))
+    with patch("separation_engine.Separator", side_effect=_fake_separator):
+        engine.separate(audio, str(tmp_path / "out"), quality=quality)
+    assert engine.loaded_model == model
+
+
+def test_extra_qualities_are_the_listen_test_models() -> None:
+    assert set(EXTRA_QUALITY_MODELS) == {"melband", "bsr368"}
+
+
+def test_backing_stem_is_named_whatever_the_model_calls_it(tmp_path: Path, audio: str) -> None:
+    """Instrumental models call it "Instrumental", the Mel-Band model "Other": both become accompaniment."""
+    created: list[MagicMock] = []
+
+    def make(*args: object, **kwargs: object) -> MagicMock:
+        created.append(_fake_separator(*args, **kwargs))
+        return created[-1]
+
+    with patch("separation_engine.Separator", side_effect=make):
+        SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"), quality="melband")
+    names = created[0].separate.call_args.kwargs["custom_output_names"]
+    assert names == {"Vocals": "vocals", "Instrumental": "accompaniment", "Other": "accompaniment"}
 
 
 def test_unknown_quality_is_rejected(tmp_path: Path, audio: str) -> None:
