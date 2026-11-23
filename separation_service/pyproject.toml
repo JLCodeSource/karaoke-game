@@ -72,6 +72,15 @@ name = "pytorch-cu132"
 url = "https://download.pytorch.org/whl/cu132"
 explicit = true
 
+# Line and branch coverage of the service's code, measured by scripts/test-changed.sh (docs/testing.md). Test code isn't counted.
+[tool.coverage.run]
+branch = true
+source = ["."]
+omit = ["tests/*", "*/tests/*", "test_*.py", "*/test_*.py", "conftest.py", "*/testing/*", ".venv/*"]
+
+[tool.coverage.report]
+exclude_also = ["if TYPE_CHECKING:", "if __name__ == .__main__.:"]
+
 [tool.mypy]
 strict = true
 explicit_package_bases = true
