@@ -1,6 +1,6 @@
 # Worker contract
 
-Every worker session follows this contract and `CLAUDE.md`, which it loads automatically. The coordinator fills
+Every worker session follows this contract and `AGENTS.md`, which it loads automatically (through `CLAUDE.md`). The coordinator fills
 in the task section below and starts the worker with it.
 
 ## Your task
@@ -19,7 +19,7 @@ in the task section below and starts the worker with it.
 1. **Own exactly this task.** Don't widen its scope.
    - Anything you find outside it goes into your report as a new issue. Don't fix it.
 2. **Work on your own branch.** Cut it from `dev`, in your own worktree.
-3. **Commit in strict red → green → refactor order**, as `CLAUDE.md` describes:
+3. **Commit in strict red → green → refactor order**, as `AGENTS.md` describes:
    - A `test:` commit with the failure output in its body comes before every `feat:` or `fix:`.
    - At least one `refactor:` commit.
    - Several small cycles beat one big one.
