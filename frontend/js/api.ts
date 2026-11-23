@@ -1,5 +1,5 @@
 // Song loading. Real mode talks to karaoke_app (/songs/{id}); mock mode needs no backend.
-import { normalizeLyrics, groupWordsIntoLines } from "./sync.js";
+import { normalizeLyrics, groupWordsIntoLines, withWordTimes } from "./sync.js";
 import type { Note, Song } from "./types.js";
 
 /** The song payload as the API sends it (docs/api.md); every field may be missing. */
@@ -14,6 +14,7 @@ export interface RawSong {
   vocal_audio_url?: string | null;
   lyric_offset?: number;
   lyrics_aligned?: boolean;
+  lyric_words?: unknown;
   [field: string]: unknown;
 }
 
@@ -35,7 +36,7 @@ export function normalizeSong(raw: RawSong, { base = "" }: { base?: string } = {
     artist: raw.artist ?? null,
     notes,
     lyricsTimed: timed,
-    lines: groupWordsIntoLines(words),
+    lines: withWordTimes(groupWordsIntoLines(words), raw.lyric_words),
     audioUrl: raw.audioBlobUrl ?? `${base}/data/accompaniment/${id}`,
     vocalUrl: raw.vocal_audio_url ? `${base}/data/vocals/${id}` : null,
     lyricsAligned: raw.lyrics_aligned === true,

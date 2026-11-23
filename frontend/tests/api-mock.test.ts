@@ -36,3 +36,23 @@ test("fetchSong maps status codes to messages", async () => {
   const s = await fetchSong("x", { fetchImpl: mk(200, { song_id: "x", melody_notes: [], lyrics: [] }) });
   assert.equal(s.id, "x");
 });
+
+test("normalizeSong uses the word times (lyric_words) in each line instead of an even spread", () => {
+  const s = normalizeSong({
+    id: "w",
+    lyrics: [
+      { text: "la la la", start: 2, duration: 2 },
+      { text: "hey ho", start: 6, duration: 1.5 },
+    ],
+    lyric_words: [
+      { text: "la", start: 2, duration: 0.3 },
+      { text: "la", start: 2.3, duration: 1.1 },
+      { text: "la", start: 3.4, duration: 0.6 },
+      { text: "hey", start: 6, duration: 0.9 },
+      { text: "ho", start: 6.9, duration: 0.6 },
+    ],
+  });
+  assert.deepEqual(s.lines.map((l) => l.words.map((w) => w.start)), [[2, 2.3, 3.4], [6, 6.9]]);
+  const plain = normalizeSong({ id: "p", lyrics: [{ text: "la la la", start: 2, duration: 3 }], lyric_words: null });
+  assert.deepEqual(plain.lines[0]?.words.map((w) => w.start), [2, 3, 4]);
+});
