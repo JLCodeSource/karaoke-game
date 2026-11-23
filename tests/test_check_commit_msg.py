@@ -105,5 +105,5 @@ def test_pre_commit_installs_the_hook() -> None:
     config = yaml.safe_load((SCRIPT.parent.parent / ".pre-commit-config.yaml").read_text())
     assert "commit-msg" in config["default_install_hook_types"]
     hooks = [hook for repo in config["repos"] for hook in repo["hooks"]]
-    (hook,) = [hook for hook in hooks if "check_commit_msg.py" in hook["entry"]]
+    (hook,) = [hook for hook in hooks if "check_commit_msg.py" in hook.get("entry", "")]
     assert hook["stages"] == ["commit-msg"]
