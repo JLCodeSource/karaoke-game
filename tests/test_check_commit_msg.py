@@ -1,12 +1,13 @@
 """The commit-msg hook (scripts/check_commit_msg.py) enforces the Conventional Commits rules in CLAUDE.md."""
 
+import importlib
 import importlib.util
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
+from typing import cast
 
 import pytest
-import yaml
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "check_commit_msg.py"
 
@@ -102,8 +103,10 @@ def test_main_needs_the_message_file() -> None:
 
 
 def test_pre_commit_installs_the_hook() -> None:
-    config = yaml.safe_load((SCRIPT.parent.parent / ".pre-commit-config.yaml").read_text())
-    assert "commit-msg" in config["default_install_hook_types"]
-    hooks = [hook for repo in config["repos"] for hook in repo["hooks"]]
-    (hook,) = [hook for hook in hooks if "check_commit_msg.py" in hook.get("entry", "")]
+    yaml: ModuleType = importlib.import_module("yaml")  # no stubs installed
+    config: dict[str, object] = yaml.safe_load((SCRIPT.parent.parent / ".pre-commit-config.yaml").read_text())
+    assert "commit-msg" in cast("list[str]", config["default_install_hook_types"])
+    repos = cast("list[dict[str, list[dict[str, object]]]]", config["repos"])
+    hooks = [hook for repo in repos for hook in repo["hooks"]]
+    (hook,) = [hook for hook in hooks if "check_commit_msg.py" in str(hook.get("entry", ""))]
     assert hook["stages"] == ["commit-msg"]
