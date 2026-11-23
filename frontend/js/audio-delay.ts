@@ -30,3 +30,8 @@ export function saveAudioDelay(seconds: number, storage: KeyValueStorage | undef
 export function formatAudioDelay(seconds: number): string {
   return `${Math.round(seconds * 1000)} ms`;
 }
+
+/** The delay after pressing + or - once (`direction` is 1 or -1), kept in range. */
+export function stepAudioDelay(_current: number, _direction: number): number {
+  return 0;
+}
