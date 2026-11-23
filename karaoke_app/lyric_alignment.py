@@ -7,7 +7,7 @@ import wave
 
 import numpy as np
 
-from shared.schemas.lyric_alignment import AlignedLine, AlignedLyrics
+from shared.schemas.lyric_alignment import AlignedLine, AlignedLyrics, WordTimedLyrics
 from shared.schemas.song_package import LyricItem
 from shared.utils.lyric_align import align_lines
 from store import SongStore
@@ -51,36 +51,48 @@ def decode_mono(data: bytes) -> tuple[np.ndarray, int]:
     return np.frombuffer(done.stdout, dtype="<f4"), RATE
 
 
-def align(lyrics: list[LyricItem], vocals: bytes) -> AlignedLyrics:
+def _retimed(words: list[LyricItem], old: tuple[float, float], new: tuple[float, float]) -> list[LyricItem]:
+    """Words moved from the span ``old`` (start, duration) to ``new``, keeping where each sits inside the line."""
+    scale = new[1] / old[1] if old[1] > 0 else 1.0
+    return [
+        LyricItem(
+            text=w.text,
+            start=round(max(0.0, new[0] + (w.start - old[0]) * scale), 3),
+            duration=max(0.001, round(w.duration * scale, 3)),
+        )
+        for w in words
+    ]
+
+
+def align(lyrics: list[LyricItem], vocals: bytes, known_words: WordTimedLyrics | None = None) -> AlignedLyrics:
+    """Align lines to the vocal stem. With LRCLIB's word timing, its lines are the starting point and its words keep
+    their places inside each line (moved with it) instead of being spread by letter count."""
     samples, rate = decode_mono(vocals)
     if not len(samples):
         msg = "the vocal stem is empty"
         raise AlignError(msg)
-    result = align_lines([(item.text, item.start, item.duration) for item in lyrics], samples, rate)
-    return AlignedLyrics(
-        offset=result.offset,
-        confidence=round(result.confidence, 3),
-        lines=[
-            AlignedLine(
-                text=line.text,
-                start=round(line.start, 3),
-                duration=round(line.duration, 3),
-                words=[LyricItem(text=w.text, start=round(w.start, 3), duration=round(w.duration, 3)) for w in line.words],
-            )
-            for line in result.lines
-        ],
-    )
+    start_lines = known_words.line_items() if known_words else lyrics
+    result = align_lines([(item.text, item.start, item.duration) for item in start_lines], samples, rate)
+    lines: list[AlignedLine] = []
+    for i, line in enumerate(result.lines):
+        words = [LyricItem(text=w.text, start=round(w.start, 3), duration=round(w.duration, 3)) for w in line.words]
+        if known_words and known_words.lines[i].words:
+            before = known_words.lines[i]
+            words = _retimed(before.words, (before.start, before.duration), (line.start, line.duration))
+        lines.append(AlignedLine(text=line.text, start=round(line.start, 3), duration=round(line.duration, 3), words=words))
+    return AlignedLyrics(offset=result.offset, confidence=round(result.confidence, 3), lines=lines)
 
 
 async def align_song(store: SongStore, song_id: str) -> AlignedLyrics:
     """Align the song's lyrics to its vocal stem and store the result; the original lyrics stay as they are."""
-    lyrics = await store.get_lyrics(song_id)
+    known_words = await store.get_word_lyrics(song_id)
+    lyrics = await store.get_lyrics(song_id) or (known_words.line_items() if known_words else [])
     if not lyrics:
         msg = "the song has no lyrics"
         raise AlignError(msg)
     if not await store.has_vocals(song_id):
         msg = "the song has no vocal stem yet"
         raise AlignError(msg)
-    aligned = await asyncio.to_thread(align, lyrics, await store.get_vocals(song_id))
+    aligned = await asyncio.to_thread(align, lyrics, await store.get_vocals(song_id), known_words)
     await store.put_aligned_lyrics(song_id, aligned)
     return aligned

@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
+import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import IntegrityError
@@ -21,13 +22,15 @@ from sqlalchemy.exc import IntegrityError
 import processing
 from auth import require_api_key
 from catalog import MAX_PAGE_SIZE, Catalog, SongDoc, Sort, StoredFile
-from deps import get_catalog, get_publisher, get_store
+from deps import get_catalog, get_lookup_client, get_publisher, get_store
+from lookups import find_lyrics
 from lyric_alignment import AlignError, align_song
 from models import IngestResponse, MelodyEdit, MelodyNote, MelodyVersions, SongData, SongStatus, SongStatusName, SongSummary
 from publisher import Publisher
 from ranged import ranged_response
 from settings import Settings, get_settings
 from shared.schemas.audio_command import AudioProcessingCommandType
+from shared.schemas.lyric_alignment import AlignedLine, WordTimedLyrics
 from shared.schemas.lyrics_event import LyricsEvent, LyricsEventStatus
 from shared.schemas.song_package import (
     AUDIO_EXTENSIONS,
@@ -48,6 +51,7 @@ Store = Annotated[SongStore, Depends(get_store)]
 Pub = Annotated[Publisher, Depends(get_publisher)]
 Config = Annotated[Settings, Depends(get_settings)]
 Cat = Annotated[Catalog | None, Depends(get_catalog)]
+Lookup = Annotated[httpx.AsyncClient, Depends(get_lookup_client)]
 SOURCE_REF_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,199}$"
 
 
@@ -315,13 +319,14 @@ async def get_song(
     if notes is None or not await store.has_accompaniment(song_id):
         raise HTTPException(status.HTTP_409_CONFLICT, "Song data not ready")
     alignment = await store.get_aligned_lyrics(song_id) if aligned else None
+    timed = alignment or (await store.get_word_lyrics(song_id) if aligned else None)  # the alignment, else LRCLIB's words
     return SongData(
         song_id=song_id,
         title=song.manifest.title,
         artist=song.manifest.artist,
-        lyrics=alignment.line_items() if alignment else await store.get_lyrics(song_id),
+        lyrics=timed.line_items() if timed else await store.get_lyrics(song_id),
         lyrics_aligned=alignment is not None,
-        lyric_words=alignment.word_items() if alignment else None,
+        lyric_words=timed.word_items() if timed else None,
         melody_notes=[MelodyNote(**note) for note in notes],
         audio_url=f"/data/accompaniment/{song_id}",
         vocal_audio_url=f"/data/vocals/{song_id}" if await store.has_vocals(song_id) else None,
@@ -362,6 +367,49 @@ async def align_lyrics(song_id: str, store: Store) -> AlignmentSummary:
 async def discard_alignment(song_id: str, store: Store) -> None:
     """Drop the alignment; the song's original lyrics are used again."""
     await store.delete_aligned_lyrics(_song_id(song_id))
+
+
+class WordTimingSummary(BaseModel):
+    record_id: int | None
+    fit: str
+    lines: int
+    words: int
+
+
+@router.post("/api/v1/songs/{song_id}/lrclib-words", dependencies=[Depends(require_api_key)])
+async def fetch_word_timing(
+    song_id: str, store: Store, settings: Annotated[Settings, Depends(get_settings)], client: Lookup
+) -> WordTimingSummary:
+    """Look the song up on LRCLIB and, if it has word timing, store that beside the lyrics (the original is kept)."""
+    song_id = _song_id(song_id)
+    song = await store.get_song(song_id)
+    if song is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
+    if not settings.enrich_online:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Online lookups are switched off (ENRICH_ONLINE=0)")
+    found = await find_lyrics(client, song.manifest.artist, song.manifest.title, song.manifest.duration)
+    if found is None or not found.word_lines:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "LRCLIB has no word-timed lyrics for this song")
+    lines = [
+        AlignedLine(
+            text=line.text,
+            start=line.start,
+            duration=line.duration,
+            words=[LyricItem(text=w.text, start=w.start, duration=w.duration) for w in line.words],
+        )
+        for line in found.word_lines
+    ]
+    await store.put_word_lyrics(song_id, WordTimedLyrics(record_id=found.record_id, lines=lines))
+    return WordTimingSummary(
+        record_id=found.record_id, fit=found.fit, lines=len(lines), words=sum(len(line.words) for line in lines)
+    )
+
+
+@router.delete(
+    "/api/v1/songs/{song_id}/lrclib-words", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_api_key)]
+)
+async def discard_word_timing(song_id: str, store: Store) -> None:
+    await store.delete_word_lyrics(_song_id(song_id))
 
 
 MAX_LYRIC_OFFSET = 30.0
