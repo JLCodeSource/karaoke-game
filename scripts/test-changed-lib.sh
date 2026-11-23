@@ -1,0 +1,30 @@
+# Functions of scripts/test-changed.sh that tests/test_test_changed_lib.py pins. Sourced; run from inside a git checkout.
+
+# pick_base [full]: the ref a run diffs against. BASE wins. CI's full level (the dev -> main PR) compares against
+# main; everything else against dev, so a branch cut from dev (or a push into dev) only runs what it changed.
+pick_base() {
+  if [ -n "${BASE:-}" ]; then echo "$BASE"; return; fi
+  if [ "${1:-}" != full ] && git rev-parse --verify -q refs/remotes/origin/dev >/dev/null; then
+    echo origin/dev
+  else
+    echo origin/main
+  fi
+}
+
+# run_name: a compose project name unique to this worktree and this run, so two runs never share containers or volumes.
+run_name() {
+  local where
+  where=$(git rev-parse --show-toplevel | cksum | cut -d' ' -f1)
+  echo "karaoke-ci-$where-$$-$RANDOM"
+}
+
+# A passed run is recorded per worktree against the commit and level, so scripts/push.sh can run the checks before the
+# connection opens and the pre-push hook (which git runs with the connection already open) finds them done.
+tree_clean() { [ -z "$(git status --porcelain)" ]; }
+pass_stamp() { git rev-parse --git-path test-changed-pass; }
+record_pass() {
+  ! tree_clean || echo "$(git rev-parse HEAD) $1" >"$(pass_stamp)"
+}
+passed_before() {
+  tree_clean && [ -f "$(pass_stamp)" ] && grep -qxF "$(git rev-parse HEAD) $1" "$(pass_stamp)"
+}

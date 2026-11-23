@@ -1,0 +1,173 @@
+"""scripts/test-changed-lib.sh: which base a run diffs against, how a run is named, and when its checks may be skipped."""
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+LIB = Path(__file__).resolve().parent.parent / "scripts" / "test-changed-lib.sh"
+
+
+def git(repo: Path, *args: str) -> str:
+    result = subprocess.run(  # noqa: S603
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],  # noqa: S607
+        cwd=repo, check=True, capture_output=True, text=True,
+    )  # fmt: skip
+    return result.stdout.strip()
+
+
+def commit(repo: Path, name: str) -> None:
+    path = repo / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(name)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", name)
+
+
+def sh(repo: Path, script: str, **env: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603
+        ["bash", "-c", f'source "{LIB}"; {script}'],  # noqa: S607
+        cwd=repo, capture_output=True, text=True, env=clean_env(**env),
+    )  # fmt: skip
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    """A clone whose origin has main and a dev that is ahead of it."""
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    git(origin, "init", "-q", "-b", "main")
+    commit(origin, "README.txt")
+    git(origin, "checkout", "-qb", "dev")
+    commit(origin, "shared/utils/a.py")
+    git(origin, "checkout", "-q", "main")
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)  # noqa: S603, S607
+    git(clone, "fetch", "-q", "origin")
+    return clone
+
+
+def changed(repo: Path, base: str) -> list[str]:
+    return git(repo, "diff", "--name-only", f"{base}...HEAD").splitlines()
+
+
+def test_a_branch_cut_from_dev_diffs_against_dev_so_only_its_own_file_counts(repo: Path) -> None:
+    git(repo, "checkout", "-qb", "feat", "origin/dev")
+    commit(repo, "notes_service/x.py")
+    base = sh(repo, "pick_base").stdout.strip()
+    assert base == "origin/dev"
+    assert changed(repo, base) == ["notes_service/x.py"]
+
+
+def test_the_full_level_diffs_against_main_even_when_dev_exists(repo: Path) -> None:
+    git(repo, "checkout", "-qb", "feat", "origin/dev")
+    assert sh(repo, "pick_base full").stdout.strip() == "origin/main"
+
+
+def test_an_explicit_base_wins_over_the_default(repo: Path) -> None:
+    assert sh(repo, "pick_base full", BASE="origin/dev").stdout.strip() == "origin/dev"
+
+
+def test_without_a_dev_branch_the_base_is_main(repo: Path) -> None:
+    git(repo, "update-ref", "-d", "refs/remotes/origin/dev")
+    assert sh(repo, "pick_base").stdout.strip() == "origin/main"
+
+
+def test_run_names_differ_between_worktrees_and_between_runs(repo: Path, tmp_path: Path) -> None:
+    other = tmp_path / "other-worktree"
+    git(repo, "worktree", "add", "-q", "-b", "wt", str(other), "origin/dev")
+    here = sh(repo, "run_name").stdout.strip()
+    there = sh(other, "run_name").stdout.strip()
+    again = sh(repo, "run_name").stdout.strip()
+    assert here.startswith("karaoke-ci-")
+    assert there.startswith("karaoke-ci-")
+    assert len({here, there, again}) == 3
+
+
+def test_a_run_name_is_a_valid_compose_project_name(repo: Path) -> None:
+    name = sh(repo, "run_name").stdout.strip()
+    assert name == name.lower()
+    assert all(c.isalnum() or c in "-_" for c in name)
+
+
+def test_a_recorded_pass_skips_the_checks_for_the_same_commit_and_level(repo: Path) -> None:
+    git(repo, "checkout", "-qb", "feat", "origin/dev")
+    commit(repo, "notes_service/x.py")
+    assert sh(repo, "passed_before quick").returncode != 0
+    sh(repo, "record_pass quick")
+    assert sh(repo, "passed_before quick").returncode == 0
+    assert sh(repo, "passed_before full").returncode != 0  # another level is not covered
+    commit(repo, "notes_service/y.py")
+    assert sh(repo, "passed_before quick").returncode != 0  # a new commit is not covered
+
+
+def test_a_dirty_tree_never_counts_as_passed(repo: Path) -> None:
+    sh(repo, "record_pass quick")
+    (repo / "README.txt").write_text("edited")
+    assert sh(repo, "passed_before quick").returncode != 0
+
+
+SCRIPTS = LIB.parent
+
+
+def clean_env(**env: str) -> dict[str, str]:
+    """The environment without the caller's TEST_EVERYTHING or BASE, which a full pre-push run exports into the tests."""
+    kept = {k: v for k, v in os.environ.items() if k not in ("TEST_EVERYTHING", "BASE")}
+    return {**kept, **env}
+
+
+def install_scripts(repo: Path) -> None:
+    """Untracked copies of the scripts, so a run inside the clone is the real script on a throwaway history."""
+    (repo / "scripts").mkdir(exist_ok=True)
+    for name in ("test-changed.sh", "test-changed-lib.sh"):
+        (repo / "scripts" / name).write_text((SCRIPTS / name).read_text())
+    (repo / "scripts" / "test-changed.sh").chmod(0o755)
+
+
+def plan(repo: Path, *args: str, **env: str) -> str:
+    result = subprocess.run(  # noqa: S603
+        ["bash", "scripts/test-changed.sh", "--plan", *args],  # noqa: S607
+        cwd=repo, capture_output=True, text=True, check=True, env=clean_env(**env),
+    )  # fmt: skip
+    return result.stdout.strip().splitlines()[-1]
+
+
+def test_a_branch_cut_from_dev_with_one_changed_file_plans_only_that_area(repo: Path) -> None:
+    git(repo, "checkout", "-qb", "feat", "origin/dev")
+    commit(repo, "notes_service/x.py")
+    install_scripts(repo)
+    line = plan(repo)
+    assert "base=origin/dev" in line
+    assert "areas=notes_service" in line
+
+
+def test_the_full_level_plans_against_main(repo: Path) -> None:
+    git(repo, "checkout", "-qb", "feat", "origin/dev")
+    commit(repo, "notes_service/x.py")
+    install_scripts(repo)
+    line = plan(repo, "--images", "--e2e")
+    assert "base=origin/main" in line
+    assert "areas=shared" in line  # dev's shared/ change is part of the dev -> main diff
+
+
+def test_two_runs_at_once_in_separate_worktrees_get_their_own_projects(repo: Path, tmp_path: Path) -> None:
+    git(repo, "checkout", "-qb", "feat", "origin/dev")
+    commit(repo, "notes_service/x.py")
+    other = tmp_path / "second-worktree"
+    git(repo, "worktree", "add", "-q", "-b", "feat2", str(other), "feat")
+    for tree in (repo, other):
+        install_scripts(tree)
+    runs = [
+        subprocess.Popen(
+            ["bash", "scripts/test-changed.sh", "--plan"],  # noqa: S607
+            stdout=subprocess.PIPE,
+            env=clean_env(),
+            text=True,
+        )
+        for tree in (repo, other)
+    ]
+    outputs = [run.communicate()[0].strip() for run in runs]
+    assert [run.returncode for run in runs] == [0, 0]
+    projects = {line.split("project=")[1].split()[0] for line in outputs}
+    assert len(projects) == 2
