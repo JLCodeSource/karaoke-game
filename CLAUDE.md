@@ -26,6 +26,13 @@ contract in `docs/worker-prompt.md`.
   - A change must never lower coverage.
   - Code with no tests gets characterisation tests first. These pin down what the code does today, and refactoring
     only starts once they exist.
+  - **Characterisation tests are the one exception to red-first.** A `test:` commit that pins behaviour already in
+    the code passes on arrival, so it has no failure output.
+    - Its body says "Characterisation" and names what it pins.
+    - It changes no production code. The one exception is the smallest seam a test needs, which goes in its own
+      `refactor:` commit.
+    - If pinning shows behaviour that looks wrong, pin it as it is today, note it in the body, and raise a bug bead.
+      Fix it later with a normal `test:` + `fix:` pair.
 - Before every push, run the full checks: the formatter, the linters with warnings treated as errors, the type
   checks and the whole test suite:
 
