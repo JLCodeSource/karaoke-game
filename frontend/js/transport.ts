@@ -53,3 +53,8 @@ export function outputDelay(context: LatencyReport | null | undefined): number {
   const seconds = ok(context.outputLatency) ? context.outputLatency : ok(context.baseLatency) ? context.baseLatency : 0;
   return Math.min(seconds, MAX_OUTPUT_DELAY);
 }
+
+/** Everything between the element's clock and the sound reaching the ear: key-shifter, browser-reported output, the singer's own setting. */
+export function heardDelay(shifter: number, context: LatencyReport | null | undefined, extra: number): number {
+  return shifter + outputDelay(context) + extra;
+}
