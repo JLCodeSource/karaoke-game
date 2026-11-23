@@ -1,4 +1,4 @@
-"""commit-msg hook: Conventional Commits rules from CLAUDE.md."""
+"""commit-msg hook: Conventional Commits rules from AGENTS.md."""
 
 import re
 import sys
