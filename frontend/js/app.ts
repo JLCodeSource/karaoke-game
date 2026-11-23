@@ -17,6 +17,7 @@ import { SPEEDS, createPractice, describeLoop, loopFor, playFrom, type PassResul
 import { createLyricsView } from "./lyrics-view.js";
 import { cueAt, type Cue as CountdownCue } from "./countdown.js";
 import { createTransport, outputDelay } from "./transport.js";
+import { AUDIO_DELAY_STEP, clampAudioDelay, formatAudioDelay, loadAudioDelay, saveAudioDelay } from "./audio-delay.js";
 import { createScorer, midiName, type Summary } from "./score.js";
 import { startMic, playClicks, type MicHandle } from "./mic.js";
 import { setupPhoneBox } from "./phone-box.js";
@@ -170,7 +171,9 @@ function setup(song: Song): void {
       .catch((err: unknown) => ($("status").textContent = `Key change unavailable: ${describeError(err)}`))
       .finally(() => render(songTime()));
   };
-  const songTime = () => audio.currentTime - shiftDelay - outputDelay(mixer?.context);
+  let audioDelay = loadAudioDelay(); // the singer's own setting for output delay the browser cannot see
+  const heardDelay = () => shiftDelay + outputDelay(mixer?.context) + audioDelay;
+  const songTime = () => audio.currentTime - heardDelay();
   $("key-value").textContent = describeShift(shift);
   $("key-down").onclick = () => setKey(shift - 1);
   $("key-up").onclick = () => setKey(shift + 1);
@@ -225,7 +228,7 @@ function setup(song: Song): void {
     }
   };
   window.addEventListener("resize", () => { dims = size(); render(songTime()); });
-  const transport = createTransport(audio, (t) => render(t - shiftDelay - outputDelay(mixer?.context)));
+  const transport = createTransport(audio, (t) => render(t - heardDelay()));
 
   let levelSink: ((frame: Frame) => void) | null = null; // set while calibrating: receives every frame's level
   const onFrame = (frame: Frame): void => {
@@ -464,6 +467,16 @@ function setup(song: Song): void {
     showOffset();
     render(audio.currentTime);
   };
+  const showAudioDelay = () => ($("audio-delay-value").textContent = formatAudioDelay(audioDelay));
+  const shiftAudio = (delta: number): void => {
+    audioDelay = clampAudioDelay(audioDelay + delta);
+    saveAudioDelay(audioDelay);
+    showAudioDelay();
+    render(songTime());
+  };
+  showAudioDelay();
+  $("audio-delay-less").onclick = () => shiftAudio(-AUDIO_DELAY_STEP);
+  $("audio-delay-more").onclick = () => shiftAudio(AUDIO_DELAY_STEP);
   $("lyrics-earlier").onclick = () => shiftLyrics(-STEP);
   $("lyrics-later").onclick = () => shiftLyrics(STEP);
   $("again").onclick = () => {
