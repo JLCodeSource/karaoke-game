@@ -4,6 +4,7 @@
 export const STEP = 0.25; // seconds per press
 export const LIMIT = 30; // the server accepts the same range
 
+import { readNumber, writeNumber } from "./number-storage.js";
 import type { KeyValueStorage } from "./types.js";
 
 const key = (songId: string): string => `lyricOffset:${songId}`;
@@ -16,22 +17,12 @@ export function clampOffset(seconds: number): number {
 
 /** This browser's nudge for a song (0 when none, or when storage is unavailable). */
 export function loadNudge(songId: string, storage: KeyValueStorage | undefined = globalThis.localStorage): number {
-  try {
-    const value = Number(storage?.getItem(key(songId)));
-    return Number.isFinite(value) ? clampOffset(value) : 0;
-  } catch {
-    return 0;
-  }
+  return clampOffset(readNumber(key(songId), 0, storage));
 }
 
 /** Remember (or forget, for 0) this browser's nudge for a song. */
 export function saveNudge(songId: string, seconds: number, storage: KeyValueStorage | undefined = globalThis.localStorage): void {
-  try {
-    if (seconds) storage?.setItem(key(songId), String(clampOffset(seconds)));
-    else storage?.removeItem(key(songId));
-  } catch {
-    // private browsing or storage disabled: the nudge just lasts for this page
-  }
+  writeNumber(key(songId), clampOffset(seconds), storage);
 }
 
 /** Where to read the lyrics at playback time `t`: a positive offset shows each lyric later. */
