@@ -8,7 +8,7 @@ TYPES = ("test", "feat", "fix", "refactor", "docs", "chore", "ci")
 MAX_SUBJECT = 72
 
 _SUBJECT = re.compile(rf"^(?:{'|'.join(TYPES)})(?:\([^()\s]+\))?!?: \S")
-_VAGUE = re.compile(r"\bwip\b|^(?:\w+(?:\([^()\s]+\))?!?: )?fix stuff$", re.IGNORECASE)
+_VAGUE = re.compile(r"^(?:\w+(?:\([^()\s]+\))?!?: )?(?:wip\b|fix stuff$)", re.IGNORECASE)
 
 
 def check(message: str) -> list[str]:
