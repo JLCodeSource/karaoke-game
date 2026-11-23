@@ -7,8 +7,8 @@ from pathlib import Path
 TYPES = ("test", "feat", "fix", "refactor", "docs", "chore", "ci")
 MAX_SUBJECT = 72
 
-_SUBJECT = re.compile(rf"^(?:{'|'.join(TYPES)})(?:\([^()\s]+\))?!?: (?P<text>\S.*)$")
-_VAGUE = re.compile(r"\bwip\b|^fix stuff$", re.IGNORECASE)
+_SUBJECT = re.compile(rf"^(?:{'|'.join(TYPES)})(?:\([^()\s]+\))?!?: \S")
+_VAGUE = re.compile(r"\bwip\b|^(?:\w+(?:\([^()\s]+\))?!?: )?fix stuff$", re.IGNORECASE)
 
 
 def check(message: str) -> list[str]:
@@ -18,13 +18,10 @@ def check(message: str) -> list[str]:
     if subject.startswith("Merge "):
         return []
     problems: list[str] = []
-    match = _SUBJECT.match(subject)
-    if match is None:
+    if _SUBJECT.match(subject) is None:
         problems.append(f"subject must be '<type>[(scope)]: <what>' with type one of {', '.join(TYPES)}")
-    elif _VAGUE.search(match.group("text")):
+    if _VAGUE.search(subject):
         problems.append("subject is vague (WIP, fix stuff): say what changed")
-    elif _VAGUE.search(subject):
-        problems.append("subject is vague")
     if len(subject) > MAX_SUBJECT:
         problems.append(f"subject is {len(subject)} characters; at most {MAX_SUBJECT}")
     return problems
