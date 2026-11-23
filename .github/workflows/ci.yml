@@ -60,7 +60,7 @@ jobs:
             *) everything=true ;;
           esac
           # The workflow itself, shared code and the compose files touch every service
-          if [ "$everything" = true ] || echo "$files" | grep -qE '^(shared/|\.github/workflows/ci\.yml$|docker-compose)'; then
+          if [ "$everything" = true ] || echo "$files" | grep -qE '^(shared/|\.github/workflows/ci\.yml$|scripts/|coverage-baseline\.json$|docker-compose)'; then
             everything=true
           fi
           services=()
@@ -107,6 +107,10 @@ jobs:
           REDPANDA_BROKERS: redpanda:9092
           KARAOKE_API_KEY: ci
           POSTGRES_PASSWORD: ci-password
+
+      # The coverage gate's own tests (scripts/coverage_gate.py); the gate runs in the full job, on every suite
+      - name: Coverage gate tests
+        run: uv run pytest -q tests/test_coverage_gate.py
 
       # The game server's unit tests run on in-memory fakes; the other services' tests all need real servers,
       # so they run at the full level.
