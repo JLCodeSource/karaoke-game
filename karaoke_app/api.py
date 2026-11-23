@@ -38,6 +38,7 @@ from shared.schemas.song_package import (
     STEM_EXTENSION,
     LyricItem,
     LyricsError,
+    SeparationQuality,
     SongManifest,
     audio_extension,
     parse_lyrics,
@@ -498,7 +499,7 @@ async def get_vocals_file(song_id: str, request: Request, store: Store) -> Respo
 
 
 class ReprocessRequest(BaseModel):
-    quality: Literal["fast", "high"] | None = None  # default: the quality the song was uploaded with
+    quality: SeparationQuality | None = None  # default: the quality the song was uploaded with
     melody_only: bool = False  # keep the stems, redo the notes
 
 

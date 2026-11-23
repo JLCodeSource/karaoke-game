@@ -17,6 +17,10 @@ STEM_EXTENSION = ".mp3"
 SONG_ID_PATTERN = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
+# The separation choices (listen test, 23 Nov): the two original tiers plus two more models, kept while we compare.
+SeparationQuality = Literal["fast", "high", "melband", "bsr368"]
+
+
 class SongManifest(BaseModel):
     """``manifest.json``: metadata about the song."""
 
@@ -27,7 +31,7 @@ class SongManifest(BaseModel):
     language: str | None = Field(default=None, max_length=16)
     duration: float | None = Field(default=None, gt=0, le=3600 * 4)
     notes: str | None = Field(default=None, max_length=500, description="Free-form notes about the song")
-    quality: Literal["fast", "high"] = Field(default="high", description="Separation preset used when no stems are supplied")
+    quality: SeparationQuality = Field(default="high", description="Separation preset used when no stems are supplied")
 
 
 class LyricItem(BaseModel):
