@@ -133,34 +133,36 @@ def plan(repo: Path, *args: str, **env: str) -> str:
     return result.stdout.strip().splitlines()[-1]
 
 
-def test_a_branch_cut_from_dev_with_one_changed_file_plans_only_that_area(repo: Path) -> None:
+def feature_branch(repo: Path) -> None:
+    """Cut `feat` from dev with one changed notes_service file, and the real scripts installed."""
     git(repo, "checkout", "-qb", "feat", "origin/dev")
     commit(repo, "notes_service/x.py")
     install_scripts(repo)
+
+
+def test_a_branch_cut_from_dev_with_one_changed_file_plans_only_that_area(repo: Path) -> None:
+    feature_branch(repo)
     line = plan(repo)
     assert "base=origin/dev" in line
     assert "areas=notes_service" in line
 
 
 def test_the_full_level_plans_against_main(repo: Path) -> None:
-    git(repo, "checkout", "-qb", "feat", "origin/dev")
-    commit(repo, "notes_service/x.py")
-    install_scripts(repo)
+    feature_branch(repo)
     line = plan(repo, "--images", "--e2e")
     assert "base=origin/main" in line
     assert "areas=shared" in line  # dev's shared/ change is part of the dev -> main diff
 
 
 def test_two_runs_at_once_in_separate_worktrees_get_their_own_projects(repo: Path, tmp_path: Path) -> None:
-    git(repo, "checkout", "-qb", "feat", "origin/dev")
-    commit(repo, "notes_service/x.py")
+    feature_branch(repo)
     other = tmp_path / "second-worktree"
     git(repo, "worktree", "add", "-q", "-b", "feat2", str(other), "feat")
-    for tree in (repo, other):
-        install_scripts(tree)
+    install_scripts(other)
     runs = [
         subprocess.Popen(
             ["bash", "scripts/test-changed.sh", "--plan"],  # noqa: S607
+            cwd=tree,
             stdout=subprocess.PIPE,
             env=clean_env(),
             text=True,
