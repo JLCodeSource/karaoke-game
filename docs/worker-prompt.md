@@ -1,11 +1,11 @@
 # Worker contract
 
-Every worker session follows this contract and `AGENTS.md`, which it loads automatically (through `CLAUDE.md`). The coordinator fills
-in the task section below and starts the worker with it.
+Every worker session follows this contract and `AGENTS.md`, which it loads automatically (through `CLAUDE.md`).
+The coordinator fills in the task section below and starts the worker with it.
 
 ## Your task
 
-- **Bead:** `<bead id>`. Start by running `bd show <bead id>`.
+- **Bead:** `<bead id>`. Start by running `bd dolt pull`, then `bd show <bead id>`.
 - **Goal:** `<one sentence>`
 - **Acceptance criteria:**
   - `<testable criterion>`
@@ -18,7 +18,9 @@ in the task section below and starts the worker with it.
 
 1. **Own exactly this task.** Don't widen its scope.
    - Anything you find outside it goes into your report as a new issue. Don't fix it.
-2. **Work on your own branch.** Cut it from `dev`, in your own worktree.
+2. **Work on your own branch, `beads/<bead id>`.** Cut it from `dev`, in your own worktree:
+   `git worktree add -b beads/<bead id> ../karaoke-game-wt/<bead id> origin/dev`.
+   - Never switch branches in the main checkout.
 3. **Commit in strict red → green → refactor order**, as `AGENTS.md` describes:
    - A `test:` commit with the failure output in its body comes before every `feat:` or `fix:`.
    - At least one `refactor:` commit.
@@ -26,8 +28,9 @@ in the task section below and starts the worker with it.
 4. **Finish:**
    - Merge the latest `origin/dev` into your branch. Never rebase: merge commits only.
    - Run the full checks: `pre-commit run --all-files && TEST_EVERYTHING=1 scripts/test-changed.sh`.
-   - Push, and open a PR into `dev`.
-   - Don't merge the PR: the coordinator reviews and merges it.
+   - Push (`scripts/push.sh`), and open a PR into `dev` on the first push. Every later push updates that PR, so pushed
+     work always has a PR.
+   - Don't merge the PR: the coordinator reviews and integrates it.
 5. **When blocked:** write down why, then stop.
    - Don't guess, and don't work around the blocker.
    - Report `blocked` with what would unblock you.
@@ -39,7 +42,7 @@ in the task section below and starts the worker with it.
      - gaps in test coverage
      - out-of-scope bugs
    - Give each follow-up bead a priority, labels, and a dependency where it needs another bead first.
-   - Push the bead status with `bd dolt push`.
+   - Your **last action** is `bd dolt push`, so the closed bead and your new beads reach everyone.
    - Then send your report to the coordinator, and say that you are ready for archival.
    - Never archive yourself. The coordinator archives you once the user approves.
 
