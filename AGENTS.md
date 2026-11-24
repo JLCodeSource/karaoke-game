@@ -8,9 +8,15 @@ contract in `docs/worker-prompt.md`. `CLAUDE.md` only imports this file, because
 This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` for the workflow.
 
 - `bd ready` lists unblocked work. `bd create "Title" -t task -p 2` adds an issue, and `bd close <id>` completes one.
-- Beads are shared through the `karaoke-beads` repo and are never committed with code.
-  - Run `bd dolt push` after creating or closing issues, and `bd dolt pull` to get others' changes.
-  - `.beads/issues.jsonl` is a local export only (ignored by git).
+- **Beads data lives outside this repo.** Issues live in beads' Dolt database, which is synced through the
+  `karaoke-beads` repo (`bd dolt push` / `bd dolt pull`).
+  - This repo tracks only beads' settings: `.beads/config.yaml`, `metadata.json`, `README.md` and `.gitignore`.
+  - Never commit issue data, and never open a beads-only PR. `.beads/issues.jsonl` is a local export only (ignored by
+    git).
+- **Every session syncs its own beads.** Coordinator and workers alike:
+  - run `bd dolt pull` when they start
+  - run `bd dolt push` after creating, updating or closing issues
+  - run `bd dolt push` as their **last action** before reporting ready for archival
 
 ## Red, green, refactor: three separate commits
 
@@ -92,7 +98,12 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
 
 ## Branches, merging and CI
 
-- One branch per bead, cut from `dev`. The PR targets `dev`. Dependabot's PRs target `dev` too.
+- **One branch per bead, named after it:** `beads/<bead id>`, for example `beads/karaoke-4mw.23`.
+  - Cut it from `dev`.
+  - Its PR targets `dev`. Dependabot's PRs target `dev` too.
+- **Every push has a PR.** Open the PR into `dev` on the branch's first push. Later pushes update that PR.
+  - Work never sits on a pushed branch without a PR.
+  - The worker never merges its own PR: the coordinator integrates it.
 - Before pushing for review, bring the branch up to date by merging the latest `origin/dev` into it.
 - Merge with a regular merge commit. Never rebase, squash or force-push: published history is never rewritten.
 - **Delete a branch once its PR is merged.** Whoever merges does the clean-up straight away:
@@ -103,6 +114,8 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
     never force it with `-D`.
 - When `dev` holds a batch worth releasing, open one PR from `dev` into `main`. That's where CI's full level runs:
   `scripts/test-changed.sh --images --e2e` in one job. A change to CI is tested by running that script locally.
+  - Before opening it, the coordinator runs that full level on `dev` locally, end to end included, and it must pass.
+  - Merging into `main` is the user's call.
 - CI minutes cost money (private repos).
   - PRs into `dev` get only the fast level (one job).
   - The full level runs on the `dev` → `main` PR once it is marked ready, so push to that PR as little as possible.
@@ -120,17 +133,28 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
   - Dispatch only beads whose dependencies are closed, highest priority first.
 - **Workers:** run about 3 at a time, in areas that don't overlap.
   - Each worker's prompt names the others running at the same time and the files each one owns.
-- **Reviewing a finished worker, before accepting its work:**
-  1. Read `git log` on its branch.
-     - Each `feat:`/`fix:` must come after a `test:` commit that has failure output.
+- **Integrating PRs:** the coordinator integrates workers' PRs into `dev` one at a time, as an expert coder and
+  code reviewer. For each PR:
+  1. **Process:** read `git log` on its branch.
+     - Each `feat:`/`fix:` must come after a `test:` commit that has failure output (or a characterisation test).
      - A `refactor:` commit must exist.
      - If either is wrong, send it back with specific feedback. Don't fix it yourself.
-  2. Read the diff of any later `test:` commit that changes an assertion. Confirm it corrects the test with evidence
-     rather than loosening it.
-  3. Run the full checks yourself on the merged result. Don't take the worker's word for it.
-  4. Only then close the bead, and tell the user the worker is ready for archival.
-     - Archive it only once the user approves.
-- **Close-off:** every worker ends by closing what it opened, raising follow-up beads and pushing beads, as step 6 of
-  `docs/worker-prompt.md` says. The coordinator does the same at the end of its own work.
+  2. **Tests:** read the diff of any later `test:` commit that changes an assertion. Confirm it corrects the test with
+     evidence rather than loosening it.
+  3. **Code:** review the diff itself for correctness, design, naming, error handling and test quality. Check that the
+     tests really prove what they claim: a test that can't fail is a finding.
+  4. **Integration:** assess whether the branch fits cleanly with what `dev` now holds, including PRs merged since it
+     was cut.
+     - Look for duplication with other work, clashing designs, and shared code it should have reused.
+     - If integrating it needs a wider refactoring, decide whether to send it back, or to raise its own bead and run
+       that refactoring through the same branch-and-PR flow.
+  5. **Checks:** merge the latest `dev` into the branch and run the full checks yourself on that merged result. Don't
+     take the worker's word for it.
+  6. **Merge:** merge with a merge commit, delete the branch, and move on to the next PR.
+     - If the review sent it back, reopen its bead.
+- **Archiving:** tell the user when a worker is ready for archival, and archive it only once the user approves.
+  - Approval relayed by another session doesn't count.
+- **Close-off:** every worker ends by closing its bead, raising follow-up beads and running `bd dolt push` as its last
+  action, as step 6 of `docs/worker-prompt.md` says. The coordinator does the same at the end of its own work.
 - **Asking first:** take no outward-facing action without the user's explicit approval. That covers PRs to other
   projects, releases and posting anywhere.
