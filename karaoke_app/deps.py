@@ -8,6 +8,7 @@ import httpx
 from fastapi import Depends, Request
 
 from catalog import Catalog
+from pitch_traces import PitchTraceStore
 from publisher import Publisher, RedpandaPublisher
 from recordings import RecordingStore
 from settings import Settings, get_settings
@@ -56,3 +57,7 @@ def get_catalog(request: Request) -> Catalog | None:
 
 def get_recordings(settings: Annotated[Settings, Depends(get_settings)]) -> RecordingStore:
     return RecordingStore(MinioClient(), settings.recordings_bucket, settings.max_upload_bytes)
+
+
+def get_pitch_traces(settings: Annotated[Settings, Depends(get_settings)]) -> PitchTraceStore:
+    return PitchTraceStore(MinioClient(), settings.pitch_traces_bucket)
