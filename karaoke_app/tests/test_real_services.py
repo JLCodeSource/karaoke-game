@@ -26,6 +26,7 @@ from settings import get_settings
 from shared.json_types import JSONObject
 from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessingCommandType
 from shared.schemas.song_package import LyricItem, SongManifest
+from shared.testing.servers import MinioServer
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import RedpandaClient, message_payload, message_with
 from store import SongStore
@@ -244,3 +245,26 @@ async def test_recordings_in_a_real_bucket(minio_storage: MinioClient) -> None:
     assert await store.delete("ann", info.recording_id)
     assert await store.list_for("ann") == []
     assert len(await store.list_for("bob")) == 1
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_pitch_traces_in_a_real_private_bucket(minio_storage: MinioClient, minio: MinioServer) -> None:
+    from pitch_traces import FIELDS, PitchTrace, PitchTraceStore
+
+    bucket = get_settings().pitch_traces_bucket
+    store = PitchTraceStore(minio_storage, bucket)
+    assert await store.list() == [], "no bucket yet is no traces"
+    row = [0.0, "phone", "mpm", 220.0, 0.9, 0.05, True, 220.0, 57.0, 57, 0.0]
+    body = json.dumps({"version": 1, "started_at": "2026-11-25T10:00:00Z", "fields": FIELDS, "rows": [row, row]}).encode()
+    info = await store.save(body, PitchTrace.model_validate_json(body))
+    assert (info.frames, info.sources) == (2, ["phone"])
+    assert await store.get(info.trace_id) == body
+    assert [i.trace_id for i in await store.list()] == [info.trace_id]
+    assert await store.get("0" * 32) is None
+    policy_error = None
+    try:
+        minio.raw().get_bucket_policy(bucket)
+    except S3Error as err:
+        policy_error = err.code
+    assert policy_error == "NoSuchBucketPolicy", "no public access policy: only the API reads the bucket"
