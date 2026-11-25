@@ -1,6 +1,5 @@
 """Finding a song's lyrics on LRCLIB when it has none, and keeping the answer (or why there is none) on its record."""
 
-import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
@@ -8,7 +7,7 @@ from typing import Literal
 import httpx
 
 from catalog import CatalogStore
-from lookups import LyricsFound, RateLimiter, find_lyrics, parse_lrc
+from lookups import LyricsFound, RateLimiter, find_lyrics, parse_lrc, plain_lines
 from lyric_alignment import AlignError, align_song
 from processing import NotFoundError
 from shared.schemas.lyric_alignment import AlignedLine, WordTimedLyrics
@@ -19,7 +18,6 @@ from store import SongStore
 LookupStatus = Literal["found", "already_has", "not_found", "plain_only"]
 NOT_FOUND = "LRCLIB has no lyrics for this artist and title that fit the song's length"
 PLAIN_ONLY = "LRCLIB has only untimed lyrics for this song: timed to the vocals instead"
-_STAMPS = re.compile(r"\[[^\]]*\]")
 
 
 @dataclass(frozen=True)
@@ -86,7 +84,7 @@ async def fetch_lyrics(
 
 async def _keep_plain(store: SongStore, catalog: CatalogStore | None, song_id: str, found: LyricsFound) -> LyricsOutcome:
     """Only untimed lyrics: keep the lines, and time them to the vocal stem (now, or when separation ends)."""
-    plain = [line for raw in found.text.splitlines() if (line := _STAMPS.sub("", raw).strip())]
+    plain = plain_lines(found.text)
     if not plain:
         await _record(catalog, song_id, "not_found", NOT_FOUND)
         return LyricsOutcome(song_id, "not_found", NOT_FOUND)
