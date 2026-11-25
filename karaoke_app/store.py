@@ -37,6 +37,16 @@ class ObjectStorage(Protocol):
     async def list_objects(self, bucket_name: str) -> list[str | None]: ...
 
 
+async def list_names(storage: ObjectStorage, bucket: str) -> list[str | None]:
+    """The object names in a bucket; none when the bucket does not exist yet (buckets appear with their first object)."""
+    try:
+        return await storage.list_objects(bucket)
+    except S3Error as err:
+        if err.code == "NoSuchBucket":
+            return []
+        raise
+
+
 class SongStore:
     def __init__(self, storage: ObjectStorage, settings: Settings) -> None:
         self.storage = storage
