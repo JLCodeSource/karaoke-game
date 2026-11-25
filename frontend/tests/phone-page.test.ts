@@ -171,3 +171,27 @@ test("a lock the browser drops in the background is no cause for a message", asy
   wakeLock.sentinels.at(-1)?.lose();
   assert.equal(page.el("wake-note").hidden, true);
 });
+
+test("without the Wake Lock API a hidden looping video keeps the screen on, and the page says so", async () => {
+  delete nav.wakeLock;
+  try {
+    await startMic();
+    const video = page.el("wake-video");
+    assert.equal(video.played, 1);
+    assert.equal(video.paused, false);
+    assert.match(page.el("wake-note").textContent, /this browser cannot lock the screen.*playing a video/i);
+    assert.equal(page.el("wake-note").hidden, false);
+    await page.el("stop").fire("click");
+    assert.equal(video.paused, true);
+    assert.equal(page.el("wake-note").hidden, true);
+
+    page.el("wake-video").playResult = () => Promise.reject(new Error("blocked"));
+    await startMic();
+    assert.match(page.el("wake-note").textContent, /could not keep the screen on.*blocked/i);
+    assert.equal(page.el("stop").hidden, false);
+  } finally {
+    page.el("wake-video").playResult = () => Promise.resolve();
+    nav.wakeLock = wakeLock;
+    await page.el("stop").fire("click");
+  }
+});
