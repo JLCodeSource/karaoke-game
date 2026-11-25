@@ -14,7 +14,7 @@ from test_lyric_alignment_api import wav_bytes
 from catalog import SongDoc
 from lyrics_fetch import fetch_lyrics
 from shared.config import VOCALS_BUCKET
-from shared.schemas.song_package import LyricItem
+from shared.schemas.song_package import LyricItem, SongManifest
 from store import SongStore
 
 Lrclib = tuple[httpx.AsyncClient, list[httpx.Request]]
@@ -38,12 +38,10 @@ def catalog() -> FakeCatalog:
 @pytest_asyncio.fixture
 async def bare_song(store: SongStore, catalog: FakeCatalog, song_id: str) -> str:
     """A song ingested through the API with no lyrics file (the batch's case); its length is 20 s."""
-    await add_song(store, song_id)
-    stored = await store.get_song(song_id)
-    assert stored is not None
-    doc = SongDoc(title=stored.manifest.title, artist=stored.manifest.artist, duration=20.0)
-    await catalog.add(uuid.UUID(song_id), doc)
-    await catalog.update_doc(song_id, duration=20.0)
+    manifest = SongManifest(title="Test Tune", artist="Nobody", duration=20.0)
+    stored = await store.put_song(song_id, manifest, b"audio", ".wav")
+    await catalog.add(uuid.UUID(song_id), SongDoc(title=manifest.title, artist=manifest.artist, duration=20.0))
+    assert not stored.has_lyrics
     return song_id
 
 
