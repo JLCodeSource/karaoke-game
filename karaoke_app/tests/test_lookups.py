@@ -175,6 +175,7 @@ async def test_a_slow_down_answer_is_tried_once_more(monkeypatch: pytest.MonkeyP
     client, seen = transport(lambda _: answers.pop(0))
     assert await find_lyrics(client, "A", "Paper Lanterns", 200.0) is not None
     assert (len(seen), waits) == (2, [1.0])
-    client, seen = transport(lambda _: httpx.Response(503, headers={"retry-after": "120"}))
+    client, seen = transport(lambda _: httpx.Response(429, headers={"retry-after": "120"}))
     assert await find_lyrics(client, "A", "B", 200.0) is None
-    assert (len(seen), waits[-1]) == (2, lookups.MAX_RETRY_WAIT), "tried twice at most, and long waits are capped"
+    assert (len(seen), waits) == (1, [1.0]), "a wait longer than we are willing to make is not cut short: no retry"
+    assert lookups.MAX_RETRY_WAIT < 120

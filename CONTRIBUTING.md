@@ -28,10 +28,14 @@
 
 ## The player's TypeScript
 
-* The player is being converted from JavaScript to TypeScript module by module (bead `karaoke-sgq`). `frontend/tsconfig.json`
-  is strict; `any` is not allowed.
+* The player (`frontend/js`, `frontend/services`, and its tests) is TypeScript. `frontend/tsconfig.json` is strict; `any` is
+  not allowed. Only the browser scripts in `frontend/e2e` stay plain `.mjs` (they run in the Playwright container).
 * `tsc` writes each `js/*.ts` module's `.js` next to it, because the pages load `js/*.js` as ES modules. Those generated
-  files are not committed: when you convert `foo.js`, `git mv` it to `foo.ts`, add `js/foo.js` to `frontend/.gitignore`,
-  and keep importing it as `./foo.js` (as TypeScript expects). Not yet converted modules stay plain `.js`.
+  files are not committed: a new module `foo.ts` needs `js/foo.js` added to `frontend/.gitignore`, and is imported as
+  `./foo.js` (as TypeScript expects).
 * `npm test` (in `frontend/`) builds, then runs `node --test`. `npm run types` only type-checks. The Docker image builds the
   player in its own stage; a checkout needs `npm ci && npm run build` before the pages work.
+* A `tests/*.test.ts` file runs directly under Node 24 (which strips the types; keep to
+  erasable syntax: no enums or parameter properties), `tsc -p tsconfig.tests.json` type-checks them, and
+  `tests/helpers.ts` has the shared fakes (`memoryStorage`, `brokenStorage`, `must`). Import helpers with the `.ts`
+  extension and the player's modules with `.js`.

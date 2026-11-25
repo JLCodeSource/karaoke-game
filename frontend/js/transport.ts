@@ -33,3 +33,28 @@ export function createTransport(
   audio.addEventListener("seeked", () => onTick(audio.currentTime));
   return { start, stop, seek: (t: number) => { audio.currentTime = Math.max(0, t); onTick(audio.currentTime); } };
 }
+
+/** The slice of an AudioContext that says how late its sound reaches the ear. */
+export interface LatencyReport {
+  outputLatency?: number;
+  baseLatency?: number;
+}
+
+const MAX_OUTPUT_DELAY = 1; // a wild report (some browsers give seconds of nonsense) must not throw the display off
+
+/**
+ * Seconds between the audio element's clock and the sound leaving the speaker. `currentTime` is where the decoder is;
+ * a Bluetooth sink adds 0.2-0.5 s on top. Browsers report it as `outputLatency` (the device) when they can, which
+ * already includes the context's own buffering; otherwise `baseLatency` is the best known part.
+ */
+export function outputDelay(context: LatencyReport | null | undefined): number {
+  if (!context) return 0;
+  const ok = (v: number | undefined): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
+  const seconds = ok(context.outputLatency) ? context.outputLatency : ok(context.baseLatency) ? context.baseLatency : 0;
+  return Math.min(seconds, MAX_OUTPUT_DELAY);
+}
+
+/** Everything between the element's clock and the sound reaching the ear: key-shifter, browser-reported output, the singer's own setting. */
+export function heardDelay(shifter: number, context: LatencyReport | null | undefined, extra: number): number {
+  return shifter + outputDelay(context) + extra;
+}

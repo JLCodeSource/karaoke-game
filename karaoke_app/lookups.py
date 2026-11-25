@@ -17,8 +17,10 @@ from dataclasses import dataclass
 from typing import Literal
 
 import httpx
+import yaml
 
 from shared.json_types import JSONObject, JSONValue
+from shared.schemas.song_package import LyricItem
 from shared.utils.logger import logger
 
 LRCLIB_URL = "https://lrclib.net/api/search"
@@ -50,6 +52,21 @@ def _fit(found: float | None, wanted: float | None) -> Fit | None:
 
 
 @dataclass(frozen=True)
+class TimedWord:
+    text: str
+    start: float
+    duration: float
+
+
+@dataclass(frozen=True)
+class TimedLine:
+    text: str
+    start: float
+    duration: float
+    words: tuple[TimedWord, ...]
+
+
+@dataclass(frozen=True)
 class LyricsFound:
     kind: Literal["synced", "plain"]
     fit: Fit
@@ -57,6 +74,8 @@ class LyricsFound:
     artist: str
     title: str
     duration: float | None
+    word_lines: tuple[TimedLine, ...] = ()  # LRCLIB's word timings (hasWordSync); empty: line timing only
+    record_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -68,22 +87,27 @@ class ArtFound:
 
 def _retry_after(response: httpx.Response) -> float:
     try:
-        return min(MAX_RETRY_WAIT, max(0.0, float(response.headers.get("retry-after", "2"))))
+        return max(0.0, float(response.headers.get("retry-after", "2")))
     except ValueError:
         return 2.0
 
 
 async def _get_json(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> JSONValue:
-    """The JSON answer, or None. A 503 (MusicBrainz's "slow down") is tried once more after the wait it asks for."""
+    """The JSON answer, or None. A 429 (LRCLIB) or 503 (MusicBrainz) is tried once more after the Retry-After wait,
+    unless it asks for longer than ``MAX_RETRY_WAIT``: then the lookup gives up rather than come back early."""
     for attempt in (1, 2):
         try:
             response = await client.get(url, params=params, headers={"User-Agent": user_agent()}, timeout=TIMEOUT)
         except httpx.HTTPError as err:
             logger.info("lookup %s failed: %s", url, err)
             return None
-        if response.status_code != 503 or attempt == 2:
+        if response.status_code not in (429, 503) or attempt == 2:
             break
-        await asyncio.sleep(_retry_after(response))
+        wait = _retry_after(response)
+        if wait > MAX_RETRY_WAIT:
+            logger.info("lookup %s: asked to wait %.0f s, giving up", url, wait)
+            return None
+        await asyncio.sleep(wait)
     if response.status_code != 200:
         logger.info("lookup %s answered %s", url, response.status_code)
         return None
@@ -100,6 +124,72 @@ def _objects(value: JSONValue) -> list[JSONObject]:
 
 def _number(value: JSONValue, default: float = 0.0) -> float:
     return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else default
+
+
+MIN_WORD = 0.05  # seconds: a word's shortest duration
+LAST_LINE = 4.0  # seconds: the last LRC line has no next stamp to end at
+_LRC_STAMP = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\]")
+DEFAULT_WORD = 0.4  # seconds: a last word whose line has no end time
+
+
+def _millis(value: JSONValue) -> float | None:
+    return _number(value) / 1000 if isinstance(value, int | float) and not isinstance(value, bool) else None
+
+
+def parse_lyricsfile(document: str) -> tuple[TimedLine, ...]:
+    """The word-timed lines of an LRCLIB ``lyricsfile`` (YAML: ``lines[].words[]`` with ``start_ms``), else none.
+
+    A word lasts until the next one starts; the last one until its line ends. Lines with no timed words, and a
+    document that is not the expected shape, are skipped (the caller then keeps the line timing).
+    """
+    try:
+        data: JSONValue = yaml.safe_load(document)
+    except yaml.YAMLError:
+        return ()
+    if not isinstance(data, dict):
+        return ()
+    out: list[TimedLine] = []
+    for line in _objects(data.get("lines")):
+        starts = [(str(w.get("text", "")).strip(), _millis(w.get("start_ms"))) for w in _objects(line.get("words"))]
+        timed = [(text, start) for text, start in starts if text and start is not None]
+        if not timed:
+            continue
+        line_start = _millis(line.get("start_ms"))
+        line_end = _millis(line.get("end_ms"))
+        first = timed[0][1] if line_start is None else line_start
+        words: list[TimedWord] = []
+        for i, (text, start) in enumerate(timed):
+            nxt = timed[i + 1][1] if i + 1 < len(timed) else line_end
+            span = nxt - start if nxt is not None else DEFAULT_WORD
+            words.append(TimedWord(text, start, max(MIN_WORD, span)))
+        last = words[-1]
+        end = max(line_end if line_end is not None else 0.0, last.start + last.duration)
+        text = str(line.get("text") or " ".join(w.text for w in words)).strip()
+        out.append(TimedLine(text, first, end - first, tuple(words)))
+    return tuple(sorted(out, key=lambda line: line.start))
+
+
+_ANY_TAG = re.compile(r"\[[^\]]*\]")
+
+
+def plain_lines(text: str) -> list[str]:
+    """The words of lyrics as lines, with any LRC stamps and tags removed and blank lines dropped."""
+    return [line for raw in text.splitlines() if (line := _ANY_TAG.sub("", raw).strip())]
+
+
+def parse_lrc(text: str) -> tuple[LyricItem, ...]:
+    """Timed lines of LRC text (``[mm:ss.xx]words``), each lasting until the next starts; none if it has no stamps."""
+    stamped: list[tuple[float, str]] = []  # an empty line is an end marker: it stops the line before it
+    for raw in text.splitlines():
+        words = _LRC_STAMP.sub("", raw).strip()
+        stamped.extend((int(minutes) * 60 + float(seconds), words) for minutes, seconds in _LRC_STAMP.findall(raw))
+    stamped.sort(key=lambda pair: pair[0])
+    lines: list[LyricItem] = []
+    for i, (start, words) in enumerate(stamped):
+        if words:
+            end = stamped[i + 1][0] if i + 1 < len(stamped) else start + LAST_LINE
+            lines.append(LyricItem(text=words, start=start, duration=round(end - start, 3)))
+    return tuple(lines)
 
 
 async def find_lyrics(client: httpx.AsyncClient, artist: str | None, title: str, duration: float | None) -> LyricsFound | None:
@@ -122,18 +212,31 @@ async def find_lyrics(client: httpx.AsyncClient, artist: str | None, title: str,
     kinds: tuple[tuple[Literal["synced", "plain"], str], ...] = (("synced", "syncedLyrics"), ("plain", "plainLyrics"))
     for kind, field in kinds:
         usable = [r for r in records if isinstance(r, dict) and r.get(field)]
-        for record in sorted(usable, key=distance):
-            fit = _fit(length(record), duration)
-            if fit is None:
-                break  # sorted by distance: the rest are further off
-            return LyricsFound(
-                kind=kind,
-                fit=fit,
-                text=str(record[field]),
-                artist=str(record.get("artistName") or artist or ""),
-                title=str(record.get("trackName") or title),
-                duration=length(record),
-            )
+        fitting = [(record, fit) for record in sorted(usable, key=distance) if (fit := _fit(length(record), duration))]
+        if not fitting:
+            continue
+        # a record that fits as well as the closest one but has word timing is better; the rest stay by distance
+        best = fitting[0][1]
+        chosen, chosen_fit = fitting[0][0], best
+        words: tuple[TimedLine, ...] = ()
+        for record, fit in fitting:
+            if fit != best or record.get("hasWordSync") is not True:
+                continue
+            if found := parse_lyricsfile(str(record.get("lyricsfile") or "")):
+                chosen, chosen_fit, words = record, fit, found
+                break
+        record, fit = chosen, chosen_fit
+        record_id = record.get("id")
+        return LyricsFound(
+            kind=kind,
+            fit=fit,
+            text=str(record[field]),
+            artist=str(record.get("artistName") or artist or ""),
+            title=str(record.get("trackName") or title),
+            duration=length(record),
+            word_lines=words,
+            record_id=record_id if isinstance(record_id, int) and not isinstance(record_id, bool) else None,
+        )
     return None
 
 

@@ -78,3 +78,8 @@ def test_stored_song_requires_a_uuid() -> None:
     assert ok.has_lyrics is False
     with pytest.raises(ValidationError):
         StoredSong(song_id="../etc/passwd", audio_key="x", created_at=1.0, manifest=manifest)
+
+
+@pytest.mark.parametrize("quality", ["fast", "high", "melband", "bsr368"])
+def test_manifest_accepts_every_separation_quality(quality: str) -> None:
+    assert SongManifest.model_validate({"title": "t", "quality": quality}).quality == quality

@@ -75,7 +75,7 @@ Without a database the list comes from storage, the parameters are ignored and `
 ## `POST /api/v1/songs/{id}/reprocess` (API key)
 
 Deletes the song's stems and notes and queues it again from its stored original. Optional JSON body:
-`{"quality": "fast" | "high", "melody_only": false}`. `quality` defaults to the one the song was uploaded with;
+`{"quality": "fast" | "high" | "melband" | "bsr368", "melody_only": false}`. `quality` defaults to the one the song was uploaded with;
 `melody_only` keeps the stems and redoes the notes (always the case when the stems were uploaded). `202` with the
 same body as an upload, `404` unknown song, `503` broker unreachable.
 
@@ -96,6 +96,11 @@ Deletes the song: original, lyrics, stems, notes and catalog entry. `204`, or `4
 
 Aligns the lyrics to the vocal stem (`{offset, confidence, lines}`; 409 without lyrics or stem) or discards the
 alignment. See [lyric-alignment.md](lyric-alignment.md).
+
+## `POST|DELETE /api/v1/songs/{id}/lrclib-words` (API key)
+
+Looks the song up on LRCLIB and stores its word timing beside the lyrics (`{record_id, fit, lines, words}`; 404 when
+LRCLIB has none, 503 when online lookups are off) or discards it. See [lyric-alignment.md](lyric-alignment.md).
 
 ## `PUT /api/v1/songs/{id}/lyric-offset` (API key)
 
