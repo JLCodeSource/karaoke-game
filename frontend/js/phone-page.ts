@@ -22,7 +22,7 @@ if (!join) {
   const wake = createWakeLock((text) => {
     $("wake-note").textContent = text ?? "";
     $("wake-note").hidden = text === null;
-  });
+  }, $<HTMLVideoElement>("wake-video"));
   const start = async (video: boolean): Promise<void> => {
     $("start-box").hidden = true;
     try {
