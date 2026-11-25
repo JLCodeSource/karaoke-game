@@ -19,7 +19,10 @@ if (!join) {
 } else {
   $("start-box").hidden = false;
   let link: PhoneSession | null = null;
-  const wake = createWakeLock();
+  const wake = createWakeLock((text) => {
+    $("wake-note").textContent = text ?? "";
+    $("wake-note").hidden = text === null;
+  });
   const start = async (video: boolean): Promise<void> => {
     $("start-box").hidden = true;
     try {
