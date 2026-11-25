@@ -40,6 +40,7 @@ export function normalizeSong(raw: RawSong, { base = "" }: { base?: string } = {
     audioUrl: raw.audioBlobUrl ?? `${base}/data/accompaniment/${id}`,
     vocalUrl: raw.vocal_audio_url ? `${base}/data/vocals/${id}` : null,
     lyricsAligned: raw.lyrics_aligned === true,
+    lyricsMissing: null, // stub: the behaviour comes in the next commit
     lyricOffset: typeof raw.lyric_offset === "number" && Number.isFinite(raw.lyric_offset) ? raw.lyric_offset : 0,
   };
 }
