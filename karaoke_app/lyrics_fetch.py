@@ -1,14 +1,23 @@
 """Finding a song's lyrics on LRCLIB when it has none, and keeping the answer (or why there is none) on its record."""
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Literal
 
 import httpx
 
 from catalog import CatalogStore
+from lookups import LyricsFound, find_lyrics, parse_lrc
+from lyric_alignment import AlignError, align_song
+from processing import NotFoundError
+from shared.schemas.lyric_alignment import AlignedLine, WordTimedLyrics
+from shared.schemas.song_package import LyricItem
+from shared.utils.logger import logger
 from store import SongStore
 
 LookupStatus = Literal["found", "already_has", "not_found", "plain_only"]
+NOT_FOUND = "LRCLIB has no lyrics for this artist and title that fit the song's length"
+PLAIN_ONLY = "LRCLIB has only untimed lyrics for this song"
 
 
 @dataclass(frozen=True)
@@ -21,9 +30,66 @@ class LyricsOutcome:
     aligned: bool = False
 
 
+def word_timed(found: LyricsFound) -> WordTimedLyrics:
+    """LRCLIB's word timing as the stored shape (no lines when the record has none)."""
+    return WordTimedLyrics(
+        record_id=found.record_id,
+        lines=[
+            AlignedLine(
+                text=line.text,
+                start=line.start,
+                duration=line.duration,
+                words=[LyricItem(text=w.text, start=w.start, duration=w.duration) for w in line.words],
+            )
+            for line in found.word_lines
+        ],
+    )
+
+
+async def _record(
+    catalog: CatalogStore | None, song_id: str, status: LookupStatus, reason: str | None, **fields: object
+) -> None:
+    """Keep what the lookup found (or why not) on the song's record, so the player can say so."""
+    if catalog is None:
+        return
+    lookup = {"status": status, "reason": reason, "at": datetime.now(UTC).isoformat(timespec="seconds"), "source": "LRCLIB"}
+    await catalog.update_doc(song_id, lyrics_lookup=lookup, **fields)
+
+
 async def fetch_lyrics(
     store: SongStore, catalog: CatalogStore | None, client: httpx.AsyncClient, song_id: str
 ) -> LyricsOutcome:
     """Look the song up on LRCLIB by artist, title and length; store synced lines (and word timing) if it has them."""
-    del store, catalog, client, song_id  # stub: the behaviour comes in the next commit
-    raise NotImplementedError
+    song = await store.get_song(song_id)
+    if song is None:
+        raise NotFoundError(song_id)
+    if song.has_lyrics:
+        return LyricsOutcome(song_id, "already_has")
+    manifest = song.manifest
+    found = await find_lyrics(client, manifest.artist, manifest.title, manifest.duration)
+    if found is None:
+        await _record(catalog, song_id, "not_found", NOT_FOUND)
+        return LyricsOutcome(song_id, "not_found", NOT_FOUND)
+    lines = parse_lrc(found.text) if found.kind == "synced" else ()
+    if not lines:
+        await _record(catalog, song_id, "plain_only", PLAIN_ONLY)
+        return LyricsOutcome(song_id, "plain_only", PLAIN_ONLY)
+    await store.put_lyrics(song_id, list(lines))
+    words = word_timed(found)
+    if words.lines:
+        await store.put_word_lyrics(song_id, words)
+    aligned = await _align(store, song_id)
+    await _record(catalog, song_id, "found", None, has_lyrics=True)
+    return LyricsOutcome(song_id, "found", lines=len(lines), words=len(words.word_items()), aligned=aligned)
+
+
+async def _align(store: SongStore, song_id: str) -> bool:
+    """Align to the vocal stem if there is one yet (otherwise it is done when separation finishes)."""
+    if not await store.has_vocals(song_id):
+        return False
+    try:
+        await align_song(store, song_id)
+    except AlignError as err:
+        logger.warning("lyrics for %s found but not aligned: %s", song_id, err)
+        return False
+    return True
