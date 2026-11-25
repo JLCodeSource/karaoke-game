@@ -101,13 +101,14 @@ test("a refused microphone shows the reason and brings the start buttons back", 
 
 /** Join as the microphone, as a tap on Start microphone does. */
 async function startMic(): Promise<void> {
+  await page.el("stop").fire("click"); // the earlier tests left their sessions running
+  wakeLock.requests = [];
   getUserMedia = async () => fakeStream(["audio"]);
   await page.el("start-mic").fire("click");
   await settle();
 }
 
 test("joining keeps the screen awake, and Stop lets it go", async () => {
-  wakeLock.requests = [];
   wakeLock.sentinels = [];
   await startMic();
   assert.deepEqual(wakeLock.requests, ["screen"]);
