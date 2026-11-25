@@ -8,7 +8,7 @@ dependencies = [
     "kafka-python>=3.0.13",
     "mypy>=1.17.1",
     "pre-commit>=4.3.0",
-    "pydantic>=2.14.3",
+    "pydantic>=2.14.4",
     "questionary>=2.1.1",
 ]
 
@@ -17,9 +17,9 @@ dev = [
     "httpx>=0.28.1",
     "minio>=7.2.20",
     "numpy>=2.5.5",
-    "pyrefly>=1.4.1",
+    "pyrefly>=1.5.0",
     "pytest>=9.2.0",
-    "ruff>=0.17.5",
+    "ruff>=0.17.6",
 ]
 
 
