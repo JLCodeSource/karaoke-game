@@ -13,10 +13,9 @@ The info goes last: a trace without info does not exist.
 import time
 import uuid
 
-from minio.error import S3Error
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from store import ObjectStorage
+from store import ObjectStorage, list_names
 
 #: The columns of every row, in order. The page writes them, the replay helper (frontend/js/pitch-trace.ts) reads them.
 FIELDS = [
@@ -99,15 +98,9 @@ class PitchTraceStore:
 
     async def list(self) -> list[TraceInfo]:
         """Every trace, newest first."""
-        try:
-            names = await self.storage.list_objects(self.bucket)
-        except S3Error as err:
-            if err.code == "NoSuchBucket":
-                return []  # nothing uploaded yet
-            raise
         found = [
             TraceInfo.model_validate_json(await self.storage.get_object(self.bucket, name))
-            for name in names
+            for name in await list_names(self.storage, self.bucket)
             if name and name.endswith(".info.json")
         ]
         return sorted(found, key=lambda i: i.created_at, reverse=True)

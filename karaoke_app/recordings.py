@@ -17,10 +17,9 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Protocol
 
-from minio.error import S3Error
 from pydantic import BaseModel, Field
 
-from store import ObjectStorage
+from store import ObjectStorage, list_names
 
 ALLOWED_KINDS = ("audio", "video")
 
@@ -111,14 +110,8 @@ class RecordingStore:
 
     async def list_for(self, player_id: str, song_id: str | None = None) -> list[RecordingInfo]:
         """The player's takes, newest first (only theirs: the name starts with their id)."""
-        try:
-            names = await self.storage.list_objects(self.bucket)
-        except S3Error as err:
-            if err.code == "NoSuchBucket":
-                return []  # nothing recorded yet
-            raise
         found = []
-        for name in names:
+        for name in await list_names(self.storage, self.bucket):
             if name and name.startswith(f"{player_id}.") and name.endswith(".json"):
                 info = await self.get_info(player_id, name.removeprefix(f"{player_id}.").removesuffix(".json"))
                 if info and (song_id is None or info.song_id == song_id):
