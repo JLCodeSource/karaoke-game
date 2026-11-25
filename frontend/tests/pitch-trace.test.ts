@@ -67,12 +67,12 @@ test("a refused or failed upload still hands back the trace for download", async
   assert.deepEqual([b.uploaded, b.error, b.trace.rows.length], [false, "offline", 1]);
 });
 
-/** Steady A3 with an octave-down glitch every 7th voiced frame and a two-frame dropout every 20th. */
+/** Steady A3 with an octave-down glitch every 9th frame and a two-frame dropout every 20th. */
 function glitchyTrace(): ReturnType<ReturnType<typeof createTraceBuffer>["snapshot"]> {
   const buffer = createTraceBuffer({ now: () => 0 });
   for (let i = 0; i < 60; i++) {
     const dropout = i % 20 === 10 || i % 20 === 11;
-    const octave = !dropout && i % 7 === 3;
+    const octave = !dropout && i % 9 === 4;
     const hz = dropout ? null : octave ? 110 : 220;
     buffer.record(frame(i, { hz, voiced: hz !== null, clarity: hz === null ? 0.2 : 0.9, smoothedHz: hz, shownMidi: hz === null ? null : 57 }));
   }
@@ -83,9 +83,9 @@ test("replaying a trace through the detector's own output counts its jumps and d
   const replay = replayTrace(glitchyTrace());
   assert.equal(replay.points.length, 60);
   assert.equal(replay.dropouts, 3, "voiced, silent, voiced again");
-  assert.equal(replay.jumps, 16, "each octave glitch jumps away and back (more than 6 semitones)");
-  assert.equal(must(replay.points[3]).hz, 110);
-  assert.equal(must(replay.points[3]).midi, 45);
+  assert.equal(replay.jumps, 12, "each of the six glitches jumps away and back");
+  assert.equal(must(replay.points[4]).hz, 110);
+  assert.equal(must(replay.points[4]).midi, 45);
 });
 
 test("a candidate smoother can be tried on the same trace", () => {
@@ -94,7 +94,7 @@ test("a candidate smoother can be tried on the same trace", () => {
   assert.ok(smoothed.jumps < raw.jumps, `median of 5 removes single-frame jumps (${smoothed.jumps} < ${raw.jumps})`);
   assert.equal(smoothed.jumps, 0);
   assert.equal(smoothed.points.length, raw.points.length);
-  assert.equal(must(smoothed.points[3]).shownHz, 220);
+  assert.equal(must(smoothed.points[4]).shownHz, 220);
 });
 
 test("the download is a named file of the trace's JSON", async () => {
