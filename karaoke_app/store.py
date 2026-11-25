@@ -99,6 +99,21 @@ class SongStore:
         )
         return stored
 
+    async def put_lyrics(self, song_id: str, lyrics: list[LyricItem]) -> None:
+        """Store lyrics for a song that was ingested without any, and mark it as having them."""
+        stored = await self.get_song(song_id)
+        if stored is None:
+            raise KeyError(song_id)
+        payload = json.dumps([item.model_dump() for item in lyrics]).encode()
+        await self.storage.put_bytes(self.settings.lyrics_bucket, f"{song_id}.json", payload, content_type="application/json")
+        marked = stored.model_copy(update={"has_lyrics": True})
+        await self.storage.put_bytes(
+            self.settings.source_bucket,
+            self.manifest_key(song_id),
+            marked.model_dump_json().encode(),
+            content_type="application/json",
+        )
+
     async def delete_song(self, song_id: str) -> None:
         """Best-effort removal of everything stored for a song."""
         s = self.settings
