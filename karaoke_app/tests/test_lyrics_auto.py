@@ -1,4 +1,4 @@
-"""Lyrics found without being asked: at ingest, when separation finishes, and by the backfill (fake LRCLIB, invented words)."""
+"""Lyrics found without being asked: at ingest, when separation finishes, and on request (fake LRCLIB, invented words)."""
 
 import io
 import json
@@ -22,7 +22,6 @@ from store import SongStore
 from tracker import record_event
 
 HEADERS = {"X-API-Key": API_KEY}
-BACKFILL = "/api/v1/lyrics/backfill"
 
 
 def use_lrclib(client: TestClient, records: list[dict[str, object]]) -> list[httpx.Request]:
@@ -111,38 +110,6 @@ async def bare(store: SongStore, catalog: FakeCatalog, title: str) -> str:
     await store.put_song(song_id, manifest, b"audio", ".wav")
     await catalog.add(song_id, SongDoc(title=title, artist="Nobody", duration=20.0))
     return song_id
-
-
-@pytest.mark.asyncio
-async def test_the_backfill_fills_songs_that_lack_lyrics_and_is_safe_to_repeat(
-    client: TestClient, store: SongStore, catalog: FakeCatalog
-) -> None:
-    first, second = await bare(store, catalog, "Test Tune"), await bare(store, catalog, "Test Tune")
-    seen = use_lrclib(client, [record(word_sync=False)])
-    body = client.post(BACKFILL, headers=HEADERS).json()
-    assert (body["found"], body["not_found"], body["skipped"]) == (2, 0, 0)
-    assert [bool(await store.get_lyrics(i)) for i in (first, second)] == [True, True]
-    again = client.post(BACKFILL, headers=HEADERS).json()
-    assert (again["found"], again["skipped"], len(seen)) == (0, 2, 2)
-
-
-@pytest.mark.asyncio
-async def test_the_backfill_does_not_ask_again_about_misses_unless_told_to(
-    client: TestClient, store: SongStore, catalog: FakeCatalog
-) -> None:
-    song_id = await bare(store, catalog, "Test Tune")
-    seen = use_lrclib(client, [record(duration=300.0)])
-    assert client.post(BACKFILL, headers=HEADERS).json()["not_found"] == 1
-    assert client.post(BACKFILL, headers=HEADERS).json()["skipped"] == 1
-    assert len(seen) == 1
-    retried = client.post(f"{BACKFILL}?retry_missing=true", headers=HEADERS).json()
-    assert (retried["not_found"], len(seen)) == (1, 2)
-    assert catalog.songs[song_id].doc.model_extra is not None
-
-
-def test_the_backfill_needs_the_api_key_and_the_catalog(client: TestClient) -> None:
-    assert client.post(BACKFILL).status_code == 401
-    assert client.post(BACKFILL, headers=HEADERS).status_code == 503  # no catalog in this app
 
 
 FETCH = "/api/v1/songs/{}/lyrics"
