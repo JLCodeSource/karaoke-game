@@ -20,6 +20,7 @@ import httpx
 import yaml
 
 from shared.json_types import JSONObject, JSONValue
+from shared.schemas.song_package import LyricItem
 from shared.utils.logger import logger
 
 LRCLIB_URL = "https://lrclib.net/api/search"
@@ -164,6 +165,12 @@ def parse_lyricsfile(document: str) -> tuple[TimedLine, ...]:
         text = str(line.get("text") or " ".join(w.text for w in words)).strip()
         out.append(TimedLine(text, first, end - first, tuple(words)))
     return tuple(sorted(out, key=lambda line: line.start))
+
+
+def parse_lrc(text: str) -> tuple[LyricItem, ...]:
+    """Timed lines of LRC text (``[mm:ss.xx]words``), each lasting until the next starts; none if it has no stamps."""
+    del text  # stub: the behaviour comes in the next commit
+    return ()
 
 
 async def find_lyrics(client: httpx.AsyncClient, artist: str | None, title: str, duration: float | None) -> LyricsFound | None:
