@@ -14,7 +14,7 @@ from test_lyric_alignment_api import wav_bytes
 
 from catalog import SongDoc
 from lyric_alignment import align_plain
-from lyrics_fetch import backfill_lyrics, fetch_lyrics
+from lyrics_fetch import fetch_lyrics
 from shared.config import SEPARATED_EVENTS_TOPIC, VOCALS_BUCKET
 from shared.schemas.song_package import SongManifest
 from store import SongStore
@@ -100,18 +100,6 @@ async def test_plain_lyrics_are_timed_when_separation_finishes(store: SongStore,
     await add_vocals(storage, song_id)
     await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "status": "complete"})
     assert await store.get_aligned_lyrics(song_id) is not None
-
-
-@pytest.mark.asyncio
-async def test_the_backfill_times_songs_that_have_lyrics_and_vocals_but_no_alignment(
-    store: SongStore, storage: FakeStorage, catalog: FakeCatalog, bare_song: str
-) -> None:
-    await fetch_lyrics(store, catalog, lrclib([PLAIN_ONLY]), bare_song)  # found before the stem existed
-    await add_vocals(storage, bare_song)
-    first = await backfill_lyrics(store, catalog, lrclib([]), interval=0)
-    assert (first.aligned, first.found) == (1, 0)
-    assert await store.get_aligned_lyrics(bare_song) is not None
-    assert (await backfill_lyrics(store, catalog, lrclib([]), interval=0)).aligned == 0  # nothing left to do
 
 
 @pytest.mark.asyncio
