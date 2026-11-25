@@ -15,7 +15,19 @@ from dataclasses import dataclass
 from typing import Annotated, Literal
 
 import httpx
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import IntegrityError
 
@@ -25,12 +37,12 @@ from catalog import MAX_PAGE_SIZE, Catalog, SongDoc, Sort, StoredFile
 from deps import get_catalog, get_lookup_client, get_publisher, get_store
 from lookups import find_lyrics
 from lyric_alignment import AlignError, align_song
+from lyrics_fetch import BackfillSummary, backfill_lyrics, fetch_in_background, word_timed
 from models import IngestResponse, MelodyEdit, MelodyNote, MelodyVersions, SongData, SongStatus, SongStatusName, SongSummary
 from publisher import Publisher
 from ranged import ranged_response
 from settings import Settings, get_settings
 from shared.schemas.audio_command import AudioProcessingCommandType
-from shared.schemas.lyric_alignment import AlignedLine, WordTimedLyrics
 from shared.schemas.lyrics_event import LyricsEvent, LyricsEventStatus
 from shared.schemas.song_package import (
     AUDIO_EXTENSIONS,
@@ -178,6 +190,8 @@ async def ingest_song(
     settings: Config,
     catalog: Cat,
     response: Response,
+    background: BackgroundTasks,
+    client: Lookup,
     lyrics: Annotated[UploadFile | None, File(description="lyrics.json: [{text, start, duration}]")] = None,
     vocals: Annotated[UploadFile | None, File(description="optional pre-made vocal stem (mp3)")] = None,
     accompaniment: Annotated[UploadFile | None, File(description="optional pre-made accompaniment stem (mp3)")] = None,
@@ -230,6 +244,9 @@ async def ingest_song(
         if catalog is not None:
             await catalog.delete(song_id)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"Could not queue processing: {err}") from err
+
+    if parsed_lyrics is None and settings.enrich_online:  # no lyrics file: look the song up on LRCLIB after answering
+        background.add_task(fetch_in_background, store, catalog, client, song_id)
 
     command: Literal["split", "extract_melody"] = (
         "split" if command_type is AudioProcessingCommandType.SPLIT else "extract_melody"
@@ -391,19 +408,26 @@ async def fetch_word_timing(
     found = await find_lyrics(client, song.manifest.artist, song.manifest.title, song.manifest.duration)
     if found is None or not found.word_lines:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "LRCLIB has no word-timed lyrics for this song")
-    lines = [
-        AlignedLine(
-            text=line.text,
-            start=line.start,
-            duration=line.duration,
-            words=[LyricItem(text=w.text, start=w.start, duration=w.duration) for w in line.words],
-        )
-        for line in found.word_lines
-    ]
-    await store.put_word_lyrics(song_id, WordTimedLyrics(record_id=found.record_id, lines=lines))
-    return WordTimingSummary(
-        record_id=found.record_id, fit=found.fit, lines=len(lines), words=sum(len(line.words) for line in lines)
-    )
+    timed = word_timed(found)
+    await store.put_word_lyrics(song_id, timed)
+    return WordTimingSummary(record_id=found.record_id, fit=found.fit, lines=len(timed.lines), words=len(timed.word_items()))
+
+
+@router.post("/api/v1/lyrics/backfill", dependencies=[Depends(require_api_key)])
+async def backfill_all_lyrics(
+    store: Store,
+    catalog: Cat,
+    settings: Config,
+    client: Lookup,
+    *,
+    retry_missing: Annotated[bool, Query(description="ask again about songs LRCLIB had nothing for")] = False,
+) -> BackfillSummary:
+    """Look up lyrics for every catalog song that has none (idempotent: songs with lyrics are left alone)."""
+    if catalog is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "the song catalog is not configured")
+    if not settings.enrich_online:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Online lookups are switched off (ENRICH_ONLINE=0)")
+    return await backfill_lyrics(store, catalog, client, retry_missing=retry_missing)
 
 
 @router.delete(
