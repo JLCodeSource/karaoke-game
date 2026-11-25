@@ -113,3 +113,26 @@ async def fetch_in_background(store: SongStore, catalog: CatalogStore | None, cl
         logger.info("lyrics for %s: %s", song_id, outcome.status)
     except Exception:  # a failed lookup must never take the ingest or the app down with it
         logger.exception("lyrics lookup for %s failed", song_id)
+
+
+@dataclass(frozen=True)
+class BackfillSummary:
+    found: int = 0
+    not_found: int = 0
+    plain_only: int = 0
+    skipped: int = 0
+    aligned: int = 0
+    failed: int = 0
+
+
+async def backfill_lyrics(
+    store: SongStore,
+    catalog: CatalogStore,
+    client: httpx.AsyncClient,
+    *,
+    retry_missing: bool = False,
+    interval: float = 0.5,
+) -> BackfillSummary:
+    """Look up lyrics for every catalog song that has none."""
+    del store, catalog, client, retry_missing, interval  # stub: the behaviour comes in the next commit
+    raise NotImplementedError
