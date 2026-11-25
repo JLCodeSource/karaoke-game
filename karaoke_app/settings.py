@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from shared import config
 
 DEFAULT_MAX_UPLOAD_MB = 100
+DEFAULT_PITCH_TRACE_MAX_BYTES = 2 * 1024 * 1024  # two minutes of 100 frames a second is about 1 MB
 
 
 @dataclass(frozen=True)
@@ -16,10 +17,12 @@ class Settings:
     accompaniment_bucket: str
     melody_bucket: str
     recordings_bucket: str
+    pitch_traces_bucket: str
     audio_commands_topic: str
     lyrics_events_topic: str
     api_key: str | None
     max_upload_bytes: int
+    pitch_trace_max_bytes: int  # the largest pitch debug trace the API accepts
     cors_origins: list[str]
     database_url: str | None
     music_root: str | None  # the music folder as the app sees it (docker-compose mounts MUSIC_DIR there)
@@ -37,10 +40,12 @@ def get_settings() -> Settings:
         accompaniment_bucket=os.getenv("MINIO_ACCOMPANIMENT_BUCKET", config.ACCOMPANIMENT_BUCKET),
         melody_bucket=os.getenv("MINIO_MELODY_BUCKET", config.MELODY_BUCKET),
         recordings_bucket=os.getenv("MINIO_RECORDINGS_BUCKET", config.RECORDINGS_BUCKET),
+        pitch_traces_bucket=os.getenv("MINIO_PITCH_TRACES_BUCKET", config.PITCH_TRACES_BUCKET),
         audio_commands_topic=os.getenv("AUDIO_COMMAND_TOPIC", config.AUDIO_COMMANDS_TOPIC),
         lyrics_events_topic=os.getenv("LYRICS_EVENT_TOPIC", config.LYRICS_EVENTS_TOPIC),
         api_key=os.getenv("KARAOKE_API_KEY") or None,
         max_upload_bytes=int(float(os.getenv("MAX_UPLOAD_MB", str(DEFAULT_MAX_UPLOAD_MB))) * 1024 * 1024),
+        pitch_trace_max_bytes=int(os.getenv("PITCH_TRACE_MAX_BYTES", str(DEFAULT_PITCH_TRACE_MAX_BYTES))),
         database_url=os.getenv("DATABASE_URL") or None,
         music_root=os.getenv("MUSIC_ROOT") or None,
         enrich_online=os.getenv("ENRICH_ONLINE", "1") != "0",
