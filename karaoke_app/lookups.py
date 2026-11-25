@@ -20,6 +20,7 @@ import httpx
 import yaml
 
 from shared.json_types import JSONObject, JSONValue
+from shared.schemas.song_package import LyricItem
 from shared.utils.logger import logger
 
 LRCLIB_URL = "https://lrclib.net/api/search"
@@ -126,6 +127,8 @@ def _number(value: JSONValue, default: float = 0.0) -> float:
 
 
 MIN_WORD = 0.05  # seconds: a word's shortest duration
+LAST_LINE = 4.0  # seconds: the last LRC line has no next stamp to end at
+_LRC_STAMP = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\]")
 DEFAULT_WORD = 0.4  # seconds: a last word whose line has no end time
 
 
@@ -164,6 +167,21 @@ def parse_lyricsfile(document: str) -> tuple[TimedLine, ...]:
         text = str(line.get("text") or " ".join(w.text for w in words)).strip()
         out.append(TimedLine(text, first, end - first, tuple(words)))
     return tuple(sorted(out, key=lambda line: line.start))
+
+
+def parse_lrc(text: str) -> tuple[LyricItem, ...]:
+    """Timed lines of LRC text (``[mm:ss.xx]words``), each lasting until the next starts; none if it has no stamps."""
+    stamped: list[tuple[float, str]] = []  # an empty line is an end marker: it stops the line before it
+    for raw in text.splitlines():
+        words = _LRC_STAMP.sub("", raw).strip()
+        stamped.extend((int(minutes) * 60 + float(seconds), words) for minutes, seconds in _LRC_STAMP.findall(raw))
+    stamped.sort(key=lambda pair: pair[0])
+    lines: list[LyricItem] = []
+    for i, (start, words) in enumerate(stamped):
+        if words:
+            end = stamped[i + 1][0] if i + 1 < len(stamped) else start + LAST_LINE
+            lines.append(LyricItem(text=words, start=start, duration=round(end - start, 3)))
+    return tuple(lines)
 
 
 async def find_lyrics(client: httpx.AsyncClient, artist: str | None, title: str, duration: float | None) -> LyricsFound | None:

@@ -1,0 +1,49 @@
+"""The lyrics fetch and backfill on a real MinIO and Postgres (the fakes are checked against them here)."""
+
+import httpx
+import pytest
+from test_lrclib_words import record
+
+from catalog import Catalog, SongDoc
+from lyrics_fetch import backfill_lyrics
+from settings import get_settings
+from shared.schemas.song_package import SongManifest
+from shared.utils.minio import MinioClient
+from store import SongStore
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_the_backfill_on_real_storage_and_catalog(minio_storage: MinioClient, catalog: Catalog) -> None:
+    store = SongStore(minio_storage, get_settings())
+    ids: dict[str, str] = {}
+    for title in ("Test Tune", "Quiet Tune"):
+        manifest = SongManifest(title=title, artist="Nobody", duration=20.0)
+        made = await store.put_song(f"00000000-0000-4000-8000-00000000000{len(ids) + 1}", manifest, b"audio", ".wav")
+        await catalog.add(made.song_id, SongDoc(title=title, artist="Nobody", duration=20.0))
+        ids[title] = made.song_id
+    # LRCLIB knows one of them (the fake answers by the title asked for)
+    answers = {"Test Tune": [record()], "Quiet Tune": []}
+
+    def by_title(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=answers[request.url.params["track_name"]])
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(by_title))
+
+    first = await backfill_lyrics(store, catalog, client, interval=0)
+    assert (first.found, first.not_found) == (1, 1)
+    assert [i.text for i in await store.get_lyrics(ids["Test Tune"])] == ["la la la", "hey ho"]
+    stored = await store.get_song(ids["Test Tune"])
+    assert stored is not None
+    assert stored.has_lyrics
+    found = await catalog.get(ids["Test Tune"])
+    missed = await catalog.get(ids["Quiet Tune"])
+    assert found is not None
+    assert missed is not None
+    assert found.doc.has_lyrics
+    assert (missed.doc.model_extra or {})["lyrics_lookup"]["status"] == "not_found"  # survives the JSONB round trip
+
+    second = await backfill_lyrics(store, catalog, client, interval=0)
+    assert (second.found, second.skipped) == (0, 2)
+    third = await backfill_lyrics(store, catalog, client, interval=0, retry_missing=True)
+    assert (third.not_found, third.skipped) == (1, 1)
