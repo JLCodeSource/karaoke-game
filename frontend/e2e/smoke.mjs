@@ -26,6 +26,15 @@ if (!(t > 1)) throw new Error("playhead did not advance");
 if (!(await p.$(".lyric-line.active"))) throw new Error("no active lyric");
 if (!(score > 30)) throw new Error("fake singer should score well, got " + score);
 
+// Phone width: same order on screen (roll, lyrics, controls, phone link) and no sideways scroll
+await p.setViewportSize({ width: 375, height: 812 });
+await p.evaluate(() => { document.getElementById("phone-box").hidden = false; }); // layout only: no phone session here
+const tops = await p.evaluate(() => ["roll", "lyrics", "play", "phone-box"].map((id) => document.getElementById(id).getBoundingClientRect().top));
+if (tops.some((v, i) => i && v <= tops[i - 1])) throw new Error("phone layout order wrong: " + tops);
+const wide = await p.evaluate(() => [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1 && e.offsetParent).map((e) => e.id || e.tagName));
+if (await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) throw new Error("player scrolls sideways at phone width: " + wide.join(","));
+await p.setViewportSize({ width: 1000, height: 760 });
+
 // Every other page loads its modules and renders, against mocked API answers (no backend runs here)
 const json = (body) => (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
 await p.route("**/api/v1/music*", json({ configured: true, total: 1, files: [{ path: "night/tune.mp3", title: "Tune", artist: "Band", duration: 61, lyrics: null, art_from: null }] }));
