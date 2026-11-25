@@ -35,7 +35,8 @@ def storage(monkeypatch: pytest.MonkeyPatch) -> FakeStorage:
 
 
 @pytest.fixture
-def api() -> Iterator[TestClient]:
+def api(storage: FakeStorage) -> Iterator[TestClient]:
+    del storage  # only here so the fake is patched in before the app is used
     app = importlib.import_module("main").app
     with TestClient(app, base_url="http://game.test") as client:
         yield client
