@@ -8,13 +8,29 @@ export interface WakeLock {
   release(): Promise<void>;
 }
 
-/** `onNote(text)` says what the singer should know; `onNote(null)` clears it. */
-export function createWakeLock(onNote: (text: string | null) => void): WakeLock {
+/**
+ * `onNote(text)` says what the singer should know; `onNote(null)` clears it. `fallback` is a muted, looping, inline
+ * video that is played where the API is missing: a playing video also keeps a phone awake.
+ */
+export function createWakeLock(onNote: (text: string | null) => void, fallback: HTMLVideoElement): WakeLock {
   let wanted = false;
   let sentinel: WakeLockSentinel | null = null;
 
+  const couldNot = (e: unknown): void =>
+    onNote(`Could not keep the screen on (${e instanceof Error ? e.message : String(e)}). Your voice is still going to the player: keep this page in front and the screen awake.`);
+
+  const playFallback = async (): Promise<void> => {
+    try {
+      await fallback.play();
+      onNote("This browser cannot lock the screen, so the page is playing a video you cannot see to keep it awake. If the screen still sleeps, raise the phone's screen timeout.");
+    } catch (e) {
+      couldNot(e);
+    }
+  };
+
   const take = async (): Promise<void> => {
     if (!wanted || sentinel) return;
+    if (!navigator.wakeLock) return playFallback();
     try {
       const lock = await navigator.wakeLock.request("screen");
       if (!wanted) return void (await lock.release());
@@ -29,7 +45,7 @@ export function createWakeLock(onNote: (text: string | null) => void): WakeLock 
       });
       onNote(null);
     } catch (e) {
-      onNote(`Could not keep the screen on (${e instanceof Error ? e.message : String(e)}). Your voice is still going to the player: keep this page in front and the screen awake.`);
+      couldNot(e);
     }
   };
 
@@ -47,6 +63,7 @@ export function createWakeLock(onNote: (text: string | null) => void): WakeLock 
       const held = sentinel;
       sentinel = null;
       onNote(null);
+      fallback.pause();
       await held?.release();
     },
   };
