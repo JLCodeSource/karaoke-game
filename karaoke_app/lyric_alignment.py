@@ -96,3 +96,9 @@ async def align_song(store: SongStore, song_id: str) -> AlignedLyrics:
     aligned = await asyncio.to_thread(align, lyrics, await store.get_vocals(song_id), known_words)
     await store.put_aligned_lyrics(song_id, aligned)
     return aligned
+
+
+def align_plain(lines: list[str], vocals: bytes) -> AlignedLyrics:
+    """Time untimed lyrics (one string per line) against the vocal stem."""
+    del lines, vocals  # stub: the behaviour comes in the next commit
+    raise NotImplementedError

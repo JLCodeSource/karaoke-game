@@ -110,6 +110,7 @@ class BackfillSummary:
     not_found: int = 0
     plain_only: int = 0
     skipped: int = 0
+    aligned: int = 0
     failed: int = 0
 
 

@@ -114,6 +114,16 @@ class SongStore:
             content_type="application/json",
         )
 
+    async def put_plain_lyrics(self, song_id: str, lines: list[str]) -> None:
+        """Store untimed lyrics (one string per line) and mark the song as having lyrics."""
+        del song_id, lines  # stub: the behaviour comes in the next commit
+        raise NotImplementedError
+
+    async def get_plain_lyrics(self, song_id: str) -> list[str]:
+        """The untimed lyrics stored for the song, or none."""
+        del song_id  # stub: the behaviour comes in the next commit
+        raise NotImplementedError
+
     async def delete_song(self, song_id: str) -> None:
         """Best-effort removal of everything stored for a song."""
         s = self.settings
