@@ -174,3 +174,24 @@ export function traceDownload(trace: PitchTrace, createObjectURL: (blob: Blob) =
   const stamp = trace.started_at.replace(/\.\d+Z$/, "").replaceAll(":", "-");
   return { url: createObjectURL(new Blob([JSON.stringify(trace)], { type: "application/json" })), filename: `pitch-trace-${stamp}.json` };
 }
+
+/** What the player knows about a frame besides the detector's report. */
+export interface FrameContext {
+  t: number;
+  source: TraceSource;
+  songTime: number | null;
+  shownMidi: number | null;
+  targetMidi: number | null;
+}
+
+/** What the microphone side reports for a frame (the pretend singer has no pitch details). */
+export interface DetectorFrame {
+  midi: number | null;
+  hz?: number | null;
+  clarity?: number;
+  rms?: number;
+}
+
+export function toTraceFrame(_frame: DetectorFrame, _context: FrameContext): TraceFrame {
+  return { t: 0, source: "fake", detector: "", hz: null, clarity: 0, rms: 0, voiced: false, smoothedHz: null, shownMidi: null, targetMidi: null, songTime: null };
+}
