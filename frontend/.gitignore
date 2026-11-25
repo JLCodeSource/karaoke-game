@@ -49,3 +49,4 @@ coverage/
 js/audio-delay.js
 js/number-storage.js
 js/wake-lock.js
+js/pitch-trace.js

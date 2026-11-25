@@ -66,3 +66,37 @@ through: add the missing tests instead. A real, justified reduction (for example
 `test:` or `docs:` commit that says why.
 
 Run it on a quiet machine with all suites: a partial run only updates the areas it ran.
+
+## Capturing a pitch trace (the sung line jumps or drops out)
+
+The player's pitch detector (the AudioWorklet in `frontend/services/pitch-worklet.ts`) records nothing by default.
+With `?debug=pitch` it keeps every frame of a run, so the jumps can be diagnosed from evidence instead of guessed at.
+The detector runs on the **player** (the laptop's page) even when a phone is the microphone: the phone only sends its
+sound over WebRTC. So the trace is switched on in the player's URL, and the phone page needs nothing.
+
+1. Open the player with the flag, for example `https://<laptop>:8443/player.html?debug=pitch` (a song as usual).
+2. Turn the microphone on: the laptop's, or the phone's through the QR code. The line under the controls shows the live
+   readout (`?debug` alone shows that, without the trace).
+3. Press **Play**, sing the song (or the part that goes wrong), then press **Pause** or let the song end. Pausing is the
+   stop: the trace is uploaded then, and a **Download pitch trace** link appears with a note saying whether the upload
+   worked. Each play-to-pause stretch is its own trace; the ring buffer keeps the last two minutes (12,000 frames).
+4. Tell the coordinator, or fetch the traces yourself (the key is `KARAOKE_API_KEY`):
+
+   ```bash
+   curl -s -H "X-API-Key: $KARAOKE_API_KEY" http://localhost:8000/api/v1/debug/pitch-traces          # newest first
+   curl -s -H "X-API-Key: $KARAOKE_API_KEY" http://localhost:8000/api/v1/debug/pitch-traces/<trace_id> > trace.json
+   ```
+
+A trace is JSON: `fields` names the columns and every row is one frame, about 100 a second: `t` (ms), `source` (`phone`
+or `laptop`), `detector` (`mpm`), `hz` (raw), `clarity`, `rms`, `voiced`, `smoothed_hz` (what the scorer and trail were
+given), `shown_midi` (what the trail drew, folded into the target's octave), `target_midi` and `song_time`.
+
+The server keeps traces in its own private bucket (`MINIO_PITCH_TRACES_BUCKET`, default `karaoke-pitch-traces`), takes at
+most `PITCH_TRACE_MAX_BYTES` (2 MB) per upload, refuses other sites' pages, and lets only the API key read them back.
+The singer's voice is not in a trace, only the numbers the detector made from it.
+
+**Replaying one in a test.** `replayTrace(trace, smooth)` in `frontend/js/pitch-trace.ts` runs a trace's raw
+frequencies through any smoothing function (`createSmoother(5)` from `pitch.ts`, or a new one) and returns the points
+plus the number of `jumps` (neighbouring voiced frames more than 6 semitones apart) and `dropouts` (voiced, silent,
+voiced again). A fix is tested by replaying a real trace and asserting those counts fall. Don't commit a real trace: it
+comes from a person singing. Build a synthetic one (`createTraceBuffer`, as `tests/pitch-trace.test.ts` does).
