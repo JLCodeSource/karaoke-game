@@ -186,7 +186,55 @@ export class FakeElement {
 export interface FakePage {
   /** The element with this id, which the page was built with. */
   el(id: string): FakeElement;
-  document: { getElementById(id: string): FakeElement | null; createElement(tag: string): FakeElement; querySelectorAll(selector: string): FakeElement[] };
+  document: FakeDocument;
+}
+
+/** The part of `document` the pages use: lookups, and the page-visibility events (`show()` / `hide()` fire them). */
+export interface FakeDocument {
+  getElementById(id: string): FakeElement | null;
+  createElement(tag: string): FakeElement;
+  querySelectorAll(selector: string): FakeElement[];
+  addEventListener(type: string, handler: Handler): void;
+  visibilityState: "visible" | "hidden";
+  /** The page goes to the background (screen off, another tab): browsers release a wake lock then. */
+  hide(): Promise<void>;
+  /** The page comes back to the foreground. */
+  show(): Promise<void>;
+}
+
+/** A Screen Wake Lock sentinel: `release()` is what the page calls, `lose()` what the browser does on its own. */
+export class FakeWakeLockSentinel {
+  released = false;
+  private readonly listeners: (() => void)[] = [];
+  addEventListener(type: string, handler: () => void): void {
+    if (type === "release") this.listeners.push(handler);
+  }
+  async release(): Promise<void> {
+    this.lose();
+  }
+  lose(): void {
+    if (this.released) return;
+    this.released = true;
+    this.listeners.forEach((l) => l());
+  }
+}
+
+/** `navigator.wakeLock`: records each request; set `refuse` to make the browser say no. */
+export class FakeWakeLock {
+  requests: string[] = [];
+  sentinels: FakeWakeLockSentinel[] = [];
+  refuse: Error | null = null;
+  async request(type: string): Promise<FakeWakeLockSentinel> {
+    this.requests.push(type);
+    if (this.refuse) throw this.refuse;
+    const sentinel = new FakeWakeLockSentinel();
+    this.sentinels.push(sentinel);
+    return sentinel;
+  }
+  /** Locks the page holds right now. */
+  get held(): number {
+    return this.sentinels.filter((s) => !s.released).length;
+  }
 }
 
 /** A page with an element for each id, installed as the globals the modules read (`document`). */
@@ -199,10 +247,19 @@ export function installPage(ids: readonly string[], tags: Record<string, string>
     byId.set(id, el);
     root.append(el);
   }
-  const document = {
+  const listeners: Handler[] = [];
+  const fire = async (state: "visible" | "hidden"): Promise<void> => {
+    document.visibilityState = state;
+    for (const handler of listeners) await handler(fakeEvent("visibilitychange"));
+  };
+  const document: FakeDocument = {
     getElementById: (id: string) => byId.get(id) ?? null,
     createElement: (tag: string) => new FakeElement(tag),
     querySelectorAll: (selector: string) => root.querySelectorAll(selector),
+    addEventListener: (type: string, handler: Handler) => void (type === "visibilitychange" && listeners.push(handler)),
+    visibilityState: "visible",
+    hide: () => fire("hidden"),
+    show: () => fire("visible"),
   };
   Object.assign(globalThis, { document });
   return {

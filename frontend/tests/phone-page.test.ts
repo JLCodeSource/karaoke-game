@@ -1,14 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { installPage, setGlobal, settle } from "./fake-dom.ts";
+import { FakeWakeLock, installPage, setGlobal, settle } from "./fake-dom.ts";
 import { FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
 
-const ids = ["status", "start-box", "start-mic", "start-cam", "stop", "preview", "level"];
-const page = installPage(ids, { preview: "video" });
+const ids = ["status", "start-box", "start-mic", "start-cam", "stop", "preview", "level", "wake-note", "wake-video"];
+const page = installPage(ids, { preview: "video", "wake-video": "video" });
 page.el("level").append(page.document.createElement("div"));
 let getUserMedia: (constraints: unknown) => Promise<unknown> = async () => fakeStream();
 setGlobal("location", { hash: "#room=r1&token=t1", origin: "https://game.test" });
-setGlobal("navigator", { mediaDevices: { getUserMedia: (c: unknown) => getUserMedia(c) } });
+const wakeLock = new FakeWakeLock();
+const nav: { mediaDevices: unknown; wakeLock?: FakeWakeLock } = { mediaDevices: { getUserMedia: (c: unknown) => getUserMedia(c) }, wakeLock };
+setGlobal("navigator", nav);
 
 // the level meter: an audio context whose analyser hears a constant level, and frames run by hand
 let level = 0.1;
@@ -95,4 +97,39 @@ test("a refused microphone shows the reason and brings the start buttons back", 
   getUserMedia = () => Promise.reject("nope");
   await page.el("start-cam").fire("click");
   assert.equal(page.el("status").textContent, "Could not use the microphone: nope");
+});
+
+/** Join as the microphone, as a tap on Start microphone does. */
+async function startMic(): Promise<void> {
+  getUserMedia = async () => fakeStream(["audio"]);
+  await page.el("start-mic").fire("click");
+  await settle();
+}
+
+test("joining keeps the screen awake, and Stop lets it go", async () => {
+  wakeLock.requests = [];
+  wakeLock.sentinels = [];
+  await startMic();
+  assert.deepEqual(wakeLock.requests, ["screen"]);
+  assert.equal(wakeLock.held, 1);
+  await page.el("stop").fire("click");
+  await settle();
+  assert.equal(wakeLock.held, 0);
+});
+
+test("coming back to the page asks for the lock again, since the browser drops it in the background", async () => {
+  wakeLock.sentinels = [];
+  await startMic();
+  await page.document.hide();
+  wakeLock.sentinels.forEach((s) => s.lose());
+  assert.equal(wakeLock.held, 0);
+  await page.document.show();
+  await settle();
+  assert.equal(wakeLock.held, 1);
+  await page.el("stop").fire("click");
+  await settle();
+  await page.document.hide();
+  await page.document.show();
+  await settle();
+  assert.equal(wakeLock.held, 0, "a stopped session does not take the lock back");
 });
