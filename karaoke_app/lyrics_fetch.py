@@ -7,7 +7,7 @@ from typing import Literal
 import httpx
 
 from catalog import CatalogStore
-from lookups import LyricsFound, find_lyrics, parse_lrc
+from lookups import LyricsFound, RateLimiter, find_lyrics, parse_lrc
 from lyric_alignment import AlignError, align_song
 from processing import NotFoundError
 from shared.schemas.lyric_alignment import AlignedLine, WordTimedLyrics
@@ -78,18 +78,72 @@ async def fetch_lyrics(
     words = word_timed(found)
     if words.lines:
         await store.put_word_lyrics(song_id, words)
-    aligned = await _align(store, song_id)
+    aligned = await align_if_possible(store, song_id)
     await _record(catalog, song_id, "found", None, has_lyrics=True)
     return LyricsOutcome(song_id, "found", lines=len(lines), words=len(words.word_items()), aligned=aligned)
 
 
-async def _align(store: SongStore, song_id: str) -> bool:
-    """Align to the vocal stem if there is one yet (otherwise it is done when separation finishes)."""
+async def align_if_possible(store: SongStore, song_id: str) -> bool:
+    """Align the song's lyrics to its vocal stem if it has both (a lookup before separation is aligned when that ends)."""
     if not await store.has_vocals(song_id):
         return False
     try:
         await align_song(store, song_id)
     except AlignError as err:
-        logger.warning("lyrics for %s found but not aligned: %s", song_id, err)
+        logger.info("%s not aligned: %s", song_id, err)
         return False
     return True
+
+
+async def fetch_in_background(store: SongStore, catalog: CatalogStore | None, client: httpx.AsyncClient, song_id: str) -> None:
+    """``fetch_lyrics`` for a task nobody awaits: whatever goes wrong is logged, and the song stays as it was."""
+    try:
+        outcome = await fetch_lyrics(store, catalog, client, song_id)
+        logger.info("lyrics for %s: %s", song_id, outcome.status)
+    except Exception:  # a failed lookup must never take the ingest or the app down with it
+        logger.exception("lyrics lookup for %s failed", song_id)
+
+
+@dataclass(frozen=True)
+class BackfillSummary:
+    found: int = 0
+    not_found: int = 0
+    plain_only: int = 0
+    skipped: int = 0
+    failed: int = 0
+
+
+LRCLIB_INTERVAL = 0.5  # seconds between lookups in a backfill: a courtesy, LRCLIB has no published limit
+
+
+async def backfill_lyrics(
+    store: SongStore,
+    catalog: CatalogStore,
+    client: httpx.AsyncClient,
+    *,
+    retry_missing: bool = False,
+    interval: float = LRCLIB_INTERVAL,
+) -> BackfillSummary:
+    """
+    Look up lyrics for every catalog song that has none. Safe to repeat: songs with lyrics are skipped, and so are
+    songs an earlier lookup found nothing for, unless ``retry_missing`` asks again.
+    """
+    limiter = RateLimiter(interval)
+    counts = dict.fromkeys(("found", "not_found", "plain_only", "skipped", "failed"), 0)
+    for row in await catalog.all_songs():
+        lookup = (row.doc.model_extra or {}).get("lyrics_lookup")
+        missed = isinstance(lookup, dict) and lookup.get("status") in ("not_found", "plain_only")
+        if row.doc.has_lyrics or (missed and not retry_missing):
+            counts["skipped"] += 1
+            continue
+        await limiter.wait()
+        try:
+            outcome = await fetch_lyrics(store, catalog, client, str(row.song_id))
+        except NotFoundError:  # in the catalog but not in storage
+            counts["failed"] += 1
+        except Exception:  # one song's trouble must not stop the rest
+            logger.exception("lyrics backfill: %s failed", row.song_id)
+            counts["failed"] += 1
+        else:
+            counts["skipped" if outcome.status == "already_has" else outcome.status] += 1
+    return BackfillSummary(**counts)

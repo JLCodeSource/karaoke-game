@@ -7,6 +7,7 @@ from typing import Protocol
 
 from catalog import CatalogStore
 from difficulty import rate_song
+from lyrics_fetch import align_if_possible
 from models import StageState
 from shared.config import MELODY_EVENTS_TOPIC, SEPARATED_EVENTS_TOPIC
 from shared.json_types import JSONObject
@@ -45,6 +46,8 @@ async def record_event(
     await store.storage.put_bytes(
         store.settings.source_bucket, store.status_key(song_id), json.dumps(recorded).encode(), content_type="application/json"
     )
+    if stage == "separation" and state == "complete":
+        await align_if_possible(store, song_id)  # lyrics that were there before the vocal stem existed
     if catalog is not None:
         current = await compute_status(store, song_id)
         if current is not None:
