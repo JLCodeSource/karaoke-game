@@ -37,7 +37,7 @@ from catalog import MAX_PAGE_SIZE, Catalog, SongDoc, Sort, StoredFile
 from deps import get_catalog, get_lookup_client, get_publisher, get_store
 from lookups import find_lyrics
 from lyric_alignment import AlignError, align_song
-from lyrics_fetch import BackfillSummary, backfill_lyrics, fetch_in_background, word_timed
+from lyrics_fetch import LyricsOutcome, fetch_in_background, fetch_lyrics, word_timed
 from models import IngestResponse, MelodyEdit, MelodyNote, MelodyVersions, SongData, SongStatus, SongStatusName, SongSummary
 from publisher import Publisher
 from ranged import ranged_response
@@ -427,21 +427,16 @@ async def fetch_word_timing(
     return WordTimingSummary(record_id=found.record_id, fit=found.fit, lines=len(timed.lines), words=len(timed.word_items()))
 
 
-@router.post("/api/v1/lyrics/backfill", dependencies=[Depends(require_api_key)])
-async def backfill_all_lyrics(
-    store: Store,
-    catalog: Cat,
-    settings: Config,
-    client: Lookup,
-    *,
-    retry_missing: Annotated[bool, Query(description="ask again about songs LRCLIB had nothing for")] = False,
-) -> BackfillSummary:
-    """Look up lyrics for every catalog song that has none (idempotent: songs with lyrics are left alone)."""
-    if catalog is None:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "the song catalog is not configured")
+@router.post("/api/v1/songs/{song_id}/lyrics", dependencies=[Depends(require_api_key)])
+async def fetch_song_lyrics(song_id: str, store: Store, catalog: Cat, settings: Config, client: Lookup) -> LyricsOutcome:
+    """Look the song up on LRCLIB if it has no lyrics yet (safe to repeat: a song with lyrics is left alone)."""
+    song_id = _song_id(song_id)
     if not settings.enrich_online:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Online lookups are switched off (ENRICH_ONLINE=0)")
-    return await backfill_lyrics(store, catalog, client, retry_missing=retry_missing)
+    try:
+        return await fetch_lyrics(store, catalog, client, song_id)
+    except processing.NotFoundError as err:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found") from err
 
 
 @router.delete(
