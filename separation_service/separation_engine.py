@@ -17,7 +17,7 @@ import onnxruntime
 import soundfile
 from audio_separator.separator import Separator
 
-from settings import get_settings
+from settings import EXTRA_QUALITY_MODELS, get_settings
 from shared.utils.logger import logger
 
 QUALITY_FAST = "fast"
@@ -115,7 +115,10 @@ class SeparationEngine:
             return self.model_filename
         if quality == QUALITY_HIGH:
             return self.high_model_filename
-        msg = f"Unknown separation quality: {quality!r} (use '{QUALITY_FAST}' or '{QUALITY_HIGH}')"
+        if quality in EXTRA_QUALITY_MODELS:
+            return EXTRA_QUALITY_MODELS[quality]
+        choices = ", ".join(repr(name) for name in (QUALITY_FAST, QUALITY_HIGH, *EXTRA_QUALITY_MODELS))
+        msg = f"Unknown separation quality: {quality!r} (use one of {choices})"
         raise ValueError(msg)
 
     def _load(self, output_dir: str, model_filename: str) -> Separator:
@@ -175,7 +178,12 @@ class SeparationEngine:
                 separator = self._load(output_dir, model_filename)
                 separator.separate(
                     self._padded_if_short(audio_path, pad_dir),
-                    custom_output_names={"Vocals": VOCALS_NAME, "Instrumental": ACCOMPANIMENT_NAME},
+                    # an instrumental model calls the backing "Instrumental", the Mel-Band model "Other"
+                    custom_output_names={
+                        "Vocals": VOCALS_NAME,
+                        "Instrumental": ACCOMPANIMENT_NAME,
+                        "Other": ACCOMPANIMENT_NAME,
+                    },
                 )
         except Exception as err:
             logger.exception("Separation failed for %s", audio_path)

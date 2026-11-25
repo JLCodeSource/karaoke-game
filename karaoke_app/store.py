@@ -5,7 +5,8 @@ Objects (``{id}`` is the song's UUID):
 ======================  ====================================================
 karaoke-source          ``{id}.{ext}`` the uploaded audio, ``{id}.manifest.json``, ``{id}.status.json``
 karaoke-lyrics          ``{id}.json`` a list of ``{text, start, duration}``; ``{id}.aligned.json`` the same lines
-                        aligned to the vocal stem, with word times (``shared/schemas/lyric_alignment.py``)
+                        aligned to the vocal stem, with word times (``shared/schemas/lyric_alignment.py``);
+                        ``{id}.words.json`` word times as LRCLIB has them (kept when the song is reprocessed)
 karaoke-vocals          ``{id}_vocals.mp3`` (written by the separator, or uploaded as a stem)
 karaoke-accompaniment   ``{id}_accompaniment.mp3``
 karaoke-melody          ``{id}.json`` notes and ``{id}.mid``
@@ -21,7 +22,7 @@ from minio.error import MinioException, S3Error
 
 from settings import Settings
 from shared.config import ACCOMPANIMENT_SUFFIX, VOCALS_SUFFIX
-from shared.schemas.lyric_alignment import AlignedLyrics
+from shared.schemas.lyric_alignment import AlignedLyrics, WordTimedLyrics
 from shared.schemas.song_package import LyricItem, SongManifest, StoredSong, normalize_lyrics
 from shared.utils.logger import logger
 
@@ -54,6 +55,14 @@ class SongStore:
     @staticmethod
     def aligned_key(song_id: str) -> str:
         return f"{song_id}.aligned.json"
+
+    @staticmethod
+    def words_key(song_id: str) -> str:
+        return f"{song_id}.words.json"
+
+    @staticmethod
+    def plain_key(song_id: str) -> str:
+        return f"{song_id}.plain.json"
 
     def accompaniment_key(self, song_id: str) -> str:
         return f"{song_id}{ACCOMPANIMENT_SUFFIX}"
@@ -94,6 +103,39 @@ class SongStore:
         )
         return stored
 
+    async def put_lyrics(self, song_id: str, lyrics: list[LyricItem]) -> None:
+        """Store lyrics for a song that was ingested without any, and mark it as having them."""
+        payload = json.dumps([item.model_dump() for item in lyrics]).encode()
+        await self.storage.put_bytes(self.settings.lyrics_bucket, f"{song_id}.json", payload, content_type="application/json")
+        await self._mark_has_lyrics(song_id)
+
+    async def _mark_has_lyrics(self, song_id: str) -> None:
+        stored = await self.get_song(song_id)
+        if stored is None:
+            raise KeyError(song_id)
+        marked = stored.model_copy(update={"has_lyrics": True})
+        await self.storage.put_bytes(
+            self.settings.source_bucket,
+            self.manifest_key(song_id),
+            marked.model_dump_json().encode(),
+            content_type="application/json",
+        )
+
+    async def put_plain_lyrics(self, song_id: str, lines: list[str]) -> None:
+        """Store untimed lyrics (one string per line) and mark the song as having lyrics."""
+        payload = json.dumps(lines).encode()
+        await self.storage.put_bytes(
+            self.settings.lyrics_bucket, self.plain_key(song_id), payload, content_type="application/json"
+        )
+        await self._mark_has_lyrics(song_id)
+
+    async def get_plain_lyrics(self, song_id: str) -> list[str]:
+        """The untimed lyrics stored for the song, or none."""
+        key = self.plain_key(song_id)
+        if not await self.storage.object_exists(self.settings.lyrics_bucket, key):
+            return []
+        return [str(line) for line in json.loads(await self.storage.get_object(self.settings.lyrics_bucket, key))]
+
     async def delete_song(self, song_id: str) -> None:
         """Best-effort removal of everything stored for a song."""
         s = self.settings
@@ -101,6 +143,8 @@ class SongStore:
         targets = [
             (s.source_bucket, self.manifest_key(song_id)),
             (s.lyrics_bucket, f"{song_id}.json"),
+            (s.lyrics_bucket, self.words_key(song_id)),
+            (s.lyrics_bucket, self.plain_key(song_id)),
             *self._derived(song_id, keep_stems=False),
         ]
         if stored:
@@ -173,6 +217,25 @@ class SongStore:
             aligned.model_dump_json().encode(),
             content_type="application/json",
         )
+
+    async def get_word_lyrics(self, song_id: str) -> WordTimedLyrics | None:
+        """LRCLIB's word timing stored beside the lyrics, or None."""
+        key = self.words_key(song_id)
+        if not await self.storage.object_exists(self.settings.lyrics_bucket, key):
+            return None
+        return WordTimedLyrics.model_validate_json(await self.storage.get_object(self.settings.lyrics_bucket, key))
+
+    async def put_word_lyrics(self, song_id: str, words: WordTimedLyrics) -> None:
+        await self.storage.put_bytes(
+            self.settings.lyrics_bucket,
+            self.words_key(song_id),
+            words.model_dump_json().encode(),
+            content_type="application/json",
+        )
+
+    async def delete_word_lyrics(self, song_id: str) -> None:
+        if await self.storage.object_exists(self.settings.lyrics_bucket, self.words_key(song_id)):
+            await self.storage.delete_object(self.settings.lyrics_bucket, self.words_key(song_id))
 
     async def delete_aligned_lyrics(self, song_id: str) -> None:
         if await self.storage.object_exists(self.settings.lyrics_bucket, self.aligned_key(song_id)):

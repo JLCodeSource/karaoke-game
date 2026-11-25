@@ -20,6 +20,14 @@ from shared.config import (
 # SEPARATION_MODEL / SEPARATION_MODEL_HIGH (any filename listed by `audio-separator --list_models`).
 DEFAULT_MODEL = "UVR-MDX-NET-Inst_HQ_3.onnx"
 DEFAULT_MODEL_HIGH = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
+# More choices while the project is an MVP (the 23 Nov listen test: 4 songs, blind, 1-5 for vocals / backing):
+# "melband" (Kim Mel-Band RoFormer, 4.25 / 4.0, the fastest of the good ones) and "bsr368" (another BS-RoFormer,
+# 4.0 / 4.0). "high" (4.0 / 4.0) stays the default; "fast" scored 2.75 / 2.5 because it is an instrumental model
+# whose vocals are the residual, but it stays as the lightest option.
+EXTRA_QUALITY_MODELS = {
+    "melband": "vocals_mel_band_roformer.ckpt",
+    "bsr368": "model_bs_roformer_ep_368_sdr_12.9628.ckpt",
+}
 DEFAULT_MODEL_DIR = os.path.join(tempfile.gettempdir(), "audio-separator-models")
 
 # How hard the "high" (RoFormer) model works. audio-separator's own default overlap is 8: every chunk is run 8 times

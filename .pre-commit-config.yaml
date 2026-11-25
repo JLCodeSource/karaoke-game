@@ -1,5 +1,6 @@
-# `pre-commit install` sets up both hooks: the checks below on each commit, and scripts/test-changed.sh before each push.
-default_install_hook_types: [pre-commit, pre-push]
+# `pre-commit install` sets up three hooks: the checks below on each commit, the commit message check
+# (scripts/check_commit_msg.py) on each commit message, and scripts/test-changed.sh before each push.
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
 default_stages: [pre-commit]
 
 repos:
@@ -45,3 +46,8 @@ repos:
       pass_filenames: false
       always_run: true
       stages: [pre-push]
+    - id: check-commit-msg
+      name: commit message (Conventional Commits, AGENTS.md)
+      entry: python3 scripts/check_commit_msg.py
+      language: system
+      stages: [commit-msg]

@@ -27,7 +27,7 @@ dev = [
 # own settings in its own pyproject.toml.
 [tool.mypy]
 strict = true
-files = ["utils", "prototypes", "tests/e2e"]
+files = ["utils", "prototypes", "tests/e2e", "tests/test_coverage_gate.py", "scripts"]
 explicit_package_bases = true
 mypy_path = "$MYPY_CONFIG_FILE_DIR"
 exclude = ["\\.venv/"]

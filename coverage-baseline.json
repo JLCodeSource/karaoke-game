@@ -1,0 +1,18 @@
+{
+  "karaoke_app": {
+    "line": 95.9,
+    "branch": 89.31
+  },
+  "notes_service": {
+    "line": 88.61,
+    "branch": 78.57
+  },
+  "player": {
+    "line": 77.41,
+    "branch": 89.99
+  },
+  "separation_service": {
+    "line": 90.26,
+    "branch": 71.56
+  }
+}

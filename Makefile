@@ -42,7 +42,7 @@ test-services-clean:  ## Remove test servers left behind by a killed test run
 $(addprefix test-,$(SERVICES)): test-%:  ## Run one service's tests, e.g. make test-separation_service
 	cd $* && uv run pytest
 
-test-frontend:  ## Unit tests of the player (needs Node 22+; or use the container command in the README)
+test-frontend:  ## Unit tests of the player (needs Node 24; or use the container command in the README)
 	cd frontend && npm ci --silent && npm test
 
 smoke:  ## The player's browser smoke test, in the Playwright container

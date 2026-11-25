@@ -13,7 +13,10 @@ expire after ``ROOM_HOURS``; the room code is 8 characters and each side has its
 """
 
 import contextlib
+import ipaddress
+import os
 import secrets
+import socket
 import time
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -21,6 +24,8 @@ from urllib.parse import urlsplit
 import segno
 from fastapi import APIRouter, Query, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
+
+from settings import get_settings
 
 router = APIRouter()
 ROOM_HOURS = 6
@@ -69,6 +74,27 @@ def get_rooms() -> Rooms:
     return _rooms
 
 
+def _in_container() -> bool:
+    return os.path.exists("/.dockerenv")
+
+
+def lan_address() -> str | None:
+    """This machine's LAN address: the one its default route leaves from (a UDP "connect" sends nothing).
+
+    Inside a container that is the container's own address, which phones cannot reach, so it is not used there:
+    the host's address then comes from ``KARAOKE_HOST`` or from the address the player page was opened by.
+    """
+    if _in_container():
+        return None
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("192.0.2.1", 9))  # TEST-NET-1: never routed, only picks the outgoing interface
+            address = str(probe.getsockname()[0])
+        except OSError:  # no network
+            return None
+    return None if ipaddress.ip_address(address).is_loopback else address
+
+
 class RoomInfo(BaseModel):
     room: str
     player_token: str
@@ -76,12 +102,37 @@ class RoomInfo(BaseModel):
     qr_svg: str
 
 
+def _is_loopback(host: str | None) -> bool:
+    if not host:
+        return True
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def _origin(request: Request) -> str:
-    """The address phones should use: what the player page was reached by (behind Caddy, its forwarded host)."""
+    """The address phones should use, never ``localhost``.
+
+    The host is ``KARAOKE_HOST`` when set; else the one the player page was reached by (behind Caddy, its forwarded
+    host); else, when that is localhost, this machine's LAN address. With ``KARAOKE_HTTPS`` on, it is ``https`` on
+    ``HTTPS_PORT``; otherwise the scheme and port are the page's own.
+    """
     proto = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip()
     host = request.headers.get("x-forwarded-host", request.headers.get("host", request.url.netloc)).split(",")[0].strip()
     parts = urlsplit(f"{proto}://{host}")
-    return f"{parts.scheme}://{parts.netloc}"
+    settings = get_settings()
+    name = settings.karaoke_host if not _is_loopback(settings.karaoke_host) else parts.hostname
+    if _is_loopback(name):
+        name = lan_address() or name
+    port = parts.port
+    if settings.https:
+        proto, port = "https", settings.https_port
+    shown = f"[{name}]" if name and ":" in name else name
+    default = {"http": 80, "https": 443}[proto]
+    return f"{proto}://{shown}" + (f":{port}" if port and port != default else "")
 
 
 @router.post("/api/v1/phone/rooms", status_code=201)

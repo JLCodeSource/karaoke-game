@@ -1,1 +1,3 @@
-../ruff.toml
+# Bare `ruff check` inside the service: the root config, at the service's Python
+extend = "../ruff.toml"
+target-version = "py311"

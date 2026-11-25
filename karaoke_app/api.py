@@ -14,19 +14,35 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
+import httpx
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import IntegrityError
 
 import processing
 from auth import require_api_key
 from catalog import MAX_PAGE_SIZE, Catalog, SongDoc, Sort, StoredFile
-from deps import get_catalog, get_publisher, get_store
+from deps import get_catalog, get_lookup_client, get_publisher, get_store
+from lookups import find_lyrics
 from lyric_alignment import AlignError, align_song
+from lyrics_fetch import BackfillSummary, LyricsOutcome, backfill_lyrics, fetch_in_background, fetch_lyrics, word_timed
 from models import IngestResponse, MelodyEdit, MelodyNote, MelodyVersions, SongData, SongStatus, SongStatusName, SongSummary
 from publisher import Publisher
 from ranged import ranged_response
 from settings import Settings, get_settings
+from shared.json_types import JSONObject
 from shared.schemas.audio_command import AudioProcessingCommandType
 from shared.schemas.lyrics_event import LyricsEvent, LyricsEventStatus
 from shared.schemas.song_package import (
@@ -35,6 +51,7 @@ from shared.schemas.song_package import (
     STEM_EXTENSION,
     LyricItem,
     LyricsError,
+    SeparationQuality,
     SongManifest,
     audio_extension,
     parse_lyrics,
@@ -48,6 +65,7 @@ Store = Annotated[SongStore, Depends(get_store)]
 Pub = Annotated[Publisher, Depends(get_publisher)]
 Config = Annotated[Settings, Depends(get_settings)]
 Cat = Annotated[Catalog | None, Depends(get_catalog)]
+Lookup = Annotated[httpx.AsyncClient, Depends(get_lookup_client)]
 SOURCE_REF_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,199}$"
 
 
@@ -173,6 +191,8 @@ async def ingest_song(
     settings: Config,
     catalog: Cat,
     response: Response,
+    background: BackgroundTasks,
+    client: Lookup,
     lyrics: Annotated[UploadFile | None, File(description="lyrics.json: [{text, start, duration}]")] = None,
     vocals: Annotated[UploadFile | None, File(description="optional pre-made vocal stem (mp3)")] = None,
     accompaniment: Annotated[UploadFile | None, File(description="optional pre-made accompaniment stem (mp3)")] = None,
@@ -225,6 +245,9 @@ async def ingest_song(
         if catalog is not None:
             await catalog.delete(song_id)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"Could not queue processing: {err}") from err
+
+    if parsed_lyrics is None and settings.enrich_online:  # no lyrics file: look the song up on LRCLIB after answering
+        background.add_task(fetch_in_background, store, catalog, client, song_id)
 
     command: Literal["split", "extract_melody"] = (
         "split" if command_type is AudioProcessingCommandType.SPLIT else "extract_melody"
@@ -315,19 +338,33 @@ async def get_song(
     if notes is None or not await store.has_accompaniment(song_id):
         raise HTTPException(status.HTTP_409_CONFLICT, "Song data not ready")
     alignment = await store.get_aligned_lyrics(song_id) if aligned else None
+    timed = alignment or (await store.get_word_lyrics(song_id) if aligned else None)  # the alignment, else LRCLIB's words
+    lookup = await _lyrics_lookup(catalog, song_id)
+    plain = [] if timed else await store.get_plain_lyrics(song_id)
+    lyrics = timed.line_items() if timed else await store.get_lyrics(song_id)
     return SongData(
         song_id=song_id,
         title=song.manifest.title,
         artist=song.manifest.artist,
-        lyrics=alignment.line_items() if alignment else await store.get_lyrics(song_id),
+        lyrics=lyrics,
+        plain_lyrics=plain if not lyrics else [],
+        lyrics_status=str(lookup["status"]) if lookup and lookup.get("status") else None,
+        lyrics_reason=str(lookup["reason"]) if lookup and lookup.get("reason") else None,
         lyrics_aligned=alignment is not None,
-        lyric_words=alignment.word_items() if alignment else None,
+        lyric_words=timed.word_items() if timed else None,
         melody_notes=[MelodyNote(**note) for note in notes],
         audio_url=f"/data/accompaniment/{song_id}",
         vocal_audio_url=f"/data/vocals/{song_id}" if await store.has_vocals(song_id) else None,
         melody_edited=edited is not None,
         lyric_offset=await _lyric_offset(catalog, song_id),
     )
+
+
+async def _lyrics_lookup(catalog: Catalog | None, song_id: str) -> JSONObject | None:
+    """What the last LRCLIB lookup for the song recorded on its catalog row."""
+    known = await catalog.get(song_id) if catalog is not None else None
+    lookup = (known.doc.model_extra or {}).get("lyrics_lookup") if known is not None else None
+    return lookup if isinstance(lookup, dict) else None
 
 
 async def _lyric_offset(catalog: Catalog | None, song_id: str) -> float:
@@ -362,6 +399,70 @@ async def align_lyrics(song_id: str, store: Store) -> AlignmentSummary:
 async def discard_alignment(song_id: str, store: Store) -> None:
     """Drop the alignment; the song's original lyrics are used again."""
     await store.delete_aligned_lyrics(_song_id(song_id))
+
+
+def _require_online(settings: Settings) -> None:
+    if not settings.enrich_online:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Online lookups are switched off (ENRICH_ONLINE=0)")
+
+
+class WordTimingSummary(BaseModel):
+    record_id: int | None
+    fit: str
+    lines: int
+    words: int
+
+
+@router.post("/api/v1/songs/{song_id}/lrclib-words", dependencies=[Depends(require_api_key)])
+async def fetch_word_timing(
+    song_id: str, store: Store, settings: Annotated[Settings, Depends(get_settings)], client: Lookup
+) -> WordTimingSummary:
+    """Look the song up on LRCLIB and, if it has word timing, store that beside the lyrics (the original is kept)."""
+    song_id = _song_id(song_id)
+    song = await store.get_song(song_id)
+    if song is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
+    _require_online(settings)
+    found = await find_lyrics(client, song.manifest.artist, song.manifest.title, song.manifest.duration)
+    if found is None or not found.word_lines:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "LRCLIB has no word-timed lyrics for this song")
+    timed = word_timed(found)
+    await store.put_word_lyrics(song_id, timed)
+    return WordTimingSummary(record_id=found.record_id, fit=found.fit, lines=len(timed.lines), words=len(timed.word_items()))
+
+
+@router.post("/api/v1/lyrics/backfill", dependencies=[Depends(require_api_key)])
+async def backfill_all_lyrics(
+    store: Store,
+    catalog: Cat,
+    settings: Config,
+    client: Lookup,
+    *,
+    retry_missing: Annotated[bool, Query(description="ask again about songs LRCLIB had nothing for")] = False,
+) -> BackfillSummary:
+    """Look up lyrics for every catalog song that has none (idempotent: songs with lyrics are left alone)."""
+    if catalog is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "the song catalog is not configured")
+    _require_online(settings)
+    return await backfill_lyrics(store, catalog, client, retry_missing=retry_missing)
+
+
+@router.post("/api/v1/songs/{song_id}/lyrics", dependencies=[Depends(require_api_key)])
+async def fetch_song_lyrics(song_id: str, store: Store, catalog: Cat, settings: Config, client: Lookup) -> LyricsOutcome:
+    """Look the song up on LRCLIB if it has no lyrics yet (safe to repeat: a song with lyrics is left alone)."""
+    song_id = _song_id(song_id)
+    _require_online(settings)
+    try:
+        return await fetch_lyrics(store, catalog, client, song_id)
+    except processing.NotFoundError as err:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found") from err
+
+
+@router.delete(
+    "/api/v1/songs/{song_id}/lrclib-words", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_api_key)]
+)
+async def discard_word_timing(song_id: str, store: Store) -> None:
+    await store.delete_word_lyrics(_song_id(song_id))
 
 
 MAX_LYRIC_OFFSET = 30.0
@@ -450,7 +551,7 @@ async def get_vocals_file(song_id: str, request: Request, store: Store) -> Respo
 
 
 class ReprocessRequest(BaseModel):
-    quality: Literal["fast", "high"] | None = None  # default: the quality the song was uploaded with
+    quality: SeparationQuality | None = None  # default: the quality the song was uploaded with
     melody_only: bool = False  # keep the stems, redo the notes
 
 

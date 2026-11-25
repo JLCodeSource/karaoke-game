@@ -10,6 +10,19 @@ Stored lyrics are often only roughly timed (or timed to another recording). `POS
 - The player shows "Lyrics are timed to the vocals"; the per-song offset and the Lyrics −/+ nudge still apply on top.
 - Needs lyrics and a vocal stem (409 otherwise). The stem is decoded with ffmpeg.
 
+## Word timing from LRCLIB
+
+`POST /api/v1/songs/{id}/lrclib-words` (API key) looks the song up on LRCLIB by its title, artist and length. When the
+best record has word timing (`hasWordSync`, the `lyricsfile` YAML's `lines[].words[].start_ms`; a word lasts until the
+next starts) it is stored as `{id}.words.json` beside the lyrics (the original is kept; `DELETE` discards it; it
+survives reprocessing). Without word timing the call is 404 and the line timing from the ordinary lookup stays.
+Needs `ENRICH_ONLINE` (503 when off); same User-Agent and `Retry-After` handling as the other lookups.
+
+- `GET /songs/{id}` returns those lines and words (`lyric_words`) until the song is aligned; the player highlights
+  each word at its time.
+- Aligning a song that has them starts from LRCLIB's lines, and the words keep their uneven spacing inside each line
+  (moved with it) instead of the letter-count spread below.
+
 ## Method (`shared/utils/lyric_align.py`, numpy only)
 
 1. Vocal activity envelope (10 ms frames, adaptive threshold between the stem's noise floor and peak).
