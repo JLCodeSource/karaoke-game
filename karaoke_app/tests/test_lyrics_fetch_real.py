@@ -47,3 +47,19 @@ async def test_the_backfill_on_real_storage_and_catalog(minio_storage: MinioClie
     assert (second.found, second.skipped) == (0, 2)
     third = await backfill_lyrics(store, catalog, client, interval=0, retry_missing=True)
     assert (third.not_found, third.skipped) == (1, 1)
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_plain_lyrics_on_real_storage(minio_storage: MinioClient) -> None:
+    store = SongStore(minio_storage, get_settings())
+    song_id = "00000000-0000-4000-8000-0000000000a1"
+    await store.put_song(song_id, SongManifest(title="Test Tune"), b"audio", ".wav")
+    assert await store.get_plain_lyrics(song_id) == []
+    await store.put_plain_lyrics(song_id, ["la la la", "hey ho"])
+    assert await store.get_plain_lyrics(song_id) == ["la la la", "hey ho"]
+    stored = await store.get_song(song_id)
+    assert stored is not None
+    assert stored.has_lyrics
+    await store.delete_song(song_id)
+    assert await minio_storage.list_objects(store.settings.lyrics_bucket) == []
