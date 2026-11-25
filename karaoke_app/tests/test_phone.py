@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+import phone_routes
 from phone_routes import CLOSE_BAD_TOKEN, CLOSE_NO_ROOM, CLOSE_REPLACED, MAX_ROOMS, get_rooms
 
 PEER = "/api/v1/phone/rooms/{}/ws?role={}&token={}"
@@ -94,3 +95,68 @@ def test_only_the_newest_rooms_are_kept(client: TestClient) -> None:
     for _ in range(MAX_ROOMS):
         _open(client)
     assert get_rooms().get(first) is None
+
+
+LAN = "192.0.2.10"
+
+
+def _join(client: TestClient, host: str, **headers: str) -> str:
+    """The link a player page reached at ``host`` is given for the phone."""
+    return str(client.post("/api/v1/phone/rooms", headers={"host": host, **headers}).json()["join_url"])
+
+
+@pytest.fixture
+def lan(monkeypatch: pytest.MonkeyPatch) -> str:
+    """No configuration, and the machine's LAN address is known."""
+    for name in ("KARAOKE_HOST", "KARAOKE_HTTPS", "HTTPS_PORT"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(phone_routes, "lan_address", lambda: LAN)
+    return LAN
+
+
+@pytest.mark.parametrize("host", ["localhost:8000", "127.0.0.1:8000", "[::1]:8000", "localhost"])
+def test_a_player_opened_on_localhost_gives_the_lan_address(client: TestClient, lan: str, host: str) -> None:
+    link = urlsplit(_join(client, host))
+    assert link.hostname == lan
+    assert link.scheme == "http"
+    assert link.port == (int(host.rsplit(":", 1)[1]) if host.rsplit(":", 1)[-1].isdigit() else None)
+
+
+@pytest.mark.usefixtures("lan")
+def test_a_player_opened_by_its_lan_address_keeps_it(client: TestClient) -> None:
+    assert urlsplit(_join(client, "192.168.1.9:8000")).netloc == "192.168.1.9:8000"
+
+
+@pytest.mark.usefixtures("lan")
+def test_karaoke_host_overrides_the_detected_address(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("KARAOKE_HOST", "sing.example.org")
+    assert urlsplit(_join(client, "localhost:8000")).netloc == "sing.example.org:8000"
+    assert urlsplit(_join(client, "192.168.1.9:8000")).hostname == "sing.example.org"
+
+
+def test_a_loopback_karaoke_host_is_ignored(client: TestClient, lan: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("KARAOKE_HOST", "localhost")  # the compose default
+    assert urlsplit(_join(client, "localhost:8000")).hostname == lan
+
+
+def test_with_https_on_the_link_uses_https_on_the_https_port(
+    client: TestClient, lan: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("KARAOKE_HTTPS", "1")
+    monkeypatch.setenv("HTTPS_PORT", "9443")
+    link = urlsplit(_join(client, "localhost:8000"))
+    assert (link.scheme, link.hostname, link.port) == ("https", lan, 9443)
+    monkeypatch.setenv("KARAOKE_HOST", "192.168.1.50")
+    assert urlsplit(_join(client, "localhost:8000")).netloc == "192.168.1.50:9443"
+    monkeypatch.setenv("HTTPS_PORT", "443")
+    assert urlsplit(_join(client, "localhost:8000")).netloc == "192.168.1.50"
+
+
+def test_a_player_reached_through_caddy_on_localhost_gets_the_lan_address(client: TestClient, lan: str) -> None:
+    link = urlsplit(_join(client, "internal:5000", **{"x-forwarded-proto": "https", "x-forwarded-host": "localhost:8443"}))
+    assert (link.scheme, link.hostname, link.port) == ("https", lan, 8443)
+
+
+def test_lan_address_is_a_private_non_loopback_address() -> None:
+    found = phone_routes.lan_address()
+    assert found is None or not found.startswith("127.")

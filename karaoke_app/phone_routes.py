@@ -69,6 +69,11 @@ def get_rooms() -> Rooms:
     return _rooms
 
 
+def lan_address() -> str | None:
+    """This machine's LAN address, or None when it cannot be found."""
+    return None
+
+
 class RoomInfo(BaseModel):
     room: str
     player_token: str
