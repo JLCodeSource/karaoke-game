@@ -15,6 +15,9 @@ export interface RawSong {
   lyric_offset?: number;
   lyrics_aligned?: boolean;
   lyric_words?: unknown;
+  plain_lyrics?: string[];
+  lyrics_status?: string | null;
+  lyrics_reason?: string | null;
   [field: string]: unknown;
 }
 
@@ -29,7 +32,9 @@ export function normalizeSong(raw: RawSong, { base = "" }: { base?: string } = {
     )
     .sort((a, b) => a.start - b.start);
   const end = notes.reduce((m, n) => Math.max(m, n.start + n.duration), 0);
-  const { words, timed } = normalizeLyrics(raw.lyrics, end);
+  const hasTimed = Array.isArray(raw.lyrics) ? raw.lyrics.length > 0 : raw.lyrics != null;
+  const plain = !hasTimed && raw.plain_lyrics?.length ? raw.plain_lyrics : null; // untimed until aligned to the vocals
+  const { words, timed } = normalizeLyrics(plain ?? raw.lyrics, end);
   return {
     id,
     title: raw.title ?? id,
@@ -40,6 +45,7 @@ export function normalizeSong(raw: RawSong, { base = "" }: { base?: string } = {
     audioUrl: raw.audioBlobUrl ?? `${base}/data/accompaniment/${id}`,
     vocalUrl: raw.vocal_audio_url ? `${base}/data/vocals/${id}` : null,
     lyricsAligned: raw.lyrics_aligned === true,
+    lyricsMissing: words.length === 0 && raw.lyrics_status === "not_found" ? (raw.lyrics_reason ?? "No lyrics were found for this song.") : null,
     lyricOffset: typeof raw.lyric_offset === "number" && Number.isFinite(raw.lyric_offset) ? raw.lyric_offset : 0,
   };
 }

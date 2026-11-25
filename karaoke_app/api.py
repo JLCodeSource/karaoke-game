@@ -42,6 +42,7 @@ from models import IngestResponse, MelodyEdit, MelodyNote, MelodyVersions, SongD
 from publisher import Publisher
 from ranged import ranged_response
 from settings import Settings, get_settings
+from shared.json_types import JSONObject
 from shared.schemas.audio_command import AudioProcessingCommandType
 from shared.schemas.lyrics_event import LyricsEvent, LyricsEventStatus
 from shared.schemas.song_package import (
@@ -338,11 +339,17 @@ async def get_song(
         raise HTTPException(status.HTTP_409_CONFLICT, "Song data not ready")
     alignment = await store.get_aligned_lyrics(song_id) if aligned else None
     timed = alignment or (await store.get_word_lyrics(song_id) if aligned else None)  # the alignment, else LRCLIB's words
+    lookup = await _lyrics_lookup(catalog, song_id)
+    plain = [] if timed else await store.get_plain_lyrics(song_id)
+    lyrics = timed.line_items() if timed else await store.get_lyrics(song_id)
     return SongData(
         song_id=song_id,
         title=song.manifest.title,
         artist=song.manifest.artist,
-        lyrics=timed.line_items() if timed else await store.get_lyrics(song_id),
+        lyrics=lyrics,
+        plain_lyrics=plain if not lyrics else [],
+        lyrics_status=str(lookup["status"]) if lookup and lookup.get("status") else None,
+        lyrics_reason=str(lookup["reason"]) if lookup and lookup.get("reason") else None,
         lyrics_aligned=alignment is not None,
         lyric_words=timed.word_items() if timed else None,
         melody_notes=[MelodyNote(**note) for note in notes],
@@ -351,6 +358,13 @@ async def get_song(
         melody_edited=edited is not None,
         lyric_offset=await _lyric_offset(catalog, song_id),
     )
+
+
+async def _lyrics_lookup(catalog: Catalog | None, song_id: str) -> JSONObject | None:
+    """What the last LRCLIB lookup for the song recorded on its catalog row."""
+    known = await catalog.get(song_id) if catalog is not None else None
+    lookup = (known.doc.model_extra or {}).get("lyrics_lookup") if known is not None else None
+    return lookup if isinstance(lookup, dict) else None
 
 
 async def _lyric_offset(catalog: Catalog | None, song_id: str) -> float:

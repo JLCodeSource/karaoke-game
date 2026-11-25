@@ -60,6 +60,10 @@ class SongStore:
     def words_key(song_id: str) -> str:
         return f"{song_id}.words.json"
 
+    @staticmethod
+    def plain_key(song_id: str) -> str:
+        return f"{song_id}.plain.json"
+
     def accompaniment_key(self, song_id: str) -> str:
         return f"{song_id}{ACCOMPANIMENT_SUFFIX}"
 
@@ -101,11 +105,14 @@ class SongStore:
 
     async def put_lyrics(self, song_id: str, lyrics: list[LyricItem]) -> None:
         """Store lyrics for a song that was ingested without any, and mark it as having them."""
+        payload = json.dumps([item.model_dump() for item in lyrics]).encode()
+        await self.storage.put_bytes(self.settings.lyrics_bucket, f"{song_id}.json", payload, content_type="application/json")
+        await self._mark_has_lyrics(song_id)
+
+    async def _mark_has_lyrics(self, song_id: str) -> None:
         stored = await self.get_song(song_id)
         if stored is None:
             raise KeyError(song_id)
-        payload = json.dumps([item.model_dump() for item in lyrics]).encode()
-        await self.storage.put_bytes(self.settings.lyrics_bucket, f"{song_id}.json", payload, content_type="application/json")
         marked = stored.model_copy(update={"has_lyrics": True})
         await self.storage.put_bytes(
             self.settings.source_bucket,
@@ -113,6 +120,21 @@ class SongStore:
             marked.model_dump_json().encode(),
             content_type="application/json",
         )
+
+    async def put_plain_lyrics(self, song_id: str, lines: list[str]) -> None:
+        """Store untimed lyrics (one string per line) and mark the song as having lyrics."""
+        payload = json.dumps(lines).encode()
+        await self.storage.put_bytes(
+            self.settings.lyrics_bucket, self.plain_key(song_id), payload, content_type="application/json"
+        )
+        await self._mark_has_lyrics(song_id)
+
+    async def get_plain_lyrics(self, song_id: str) -> list[str]:
+        """The untimed lyrics stored for the song, or none."""
+        key = self.plain_key(song_id)
+        if not await self.storage.object_exists(self.settings.lyrics_bucket, key):
+            return []
+        return [str(line) for line in json.loads(await self.storage.get_object(self.settings.lyrics_bucket, key))]
 
     async def delete_song(self, song_id: str) -> None:
         """Best-effort removal of everything stored for a song."""
@@ -122,6 +144,7 @@ class SongStore:
             (s.source_bucket, self.manifest_key(song_id)),
             (s.lyrics_bucket, f"{song_id}.json"),
             (s.lyrics_bucket, self.words_key(song_id)),
+            (s.lyrics_bucket, self.plain_key(song_id)),
             *self._derived(song_id, keep_stems=False),
         ]
         if stored:

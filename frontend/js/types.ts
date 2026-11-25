@@ -27,6 +27,8 @@ export interface Song {
   lyricOffset: number;
   /** The lyrics were timed against the vocals (lyrics_aligned). */
   lyricsAligned: boolean;
+  /** Why the song has no lyrics, when a lookup found none (lyrics_status / lyrics_reason); else null. */
+  lyricsMissing: string | null;
 }
 
 /** A timed word of the lyrics. */

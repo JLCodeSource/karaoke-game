@@ -96,6 +96,8 @@ function setup(song: Song): void {
   let singerMidi: number | null = null;
   $("lyrics-note").hidden = song.lyricsTimed;
   $("lyrics-aligned").hidden = !song.lyricsAligned;
+  $("lyrics-none").hidden = song.lyricsMissing === null;
+  $("lyrics-none").textContent = song.lyricsMissing;
   const singer = params.get("singer");
   const songTitle = song.artist ? `${song.title} - ${song.artist}` : song.title;
   $("title").textContent = singer ? `${singer} singing ${songTitle}` : songTitle;
