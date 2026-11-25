@@ -162,6 +162,10 @@ services:
       - MUSIC_ROOT=/music
       - ENRICH_ONLINE=${ENRICH_ONLINE:-1}  # 0: never look up lyrics or covers online
       - ENRICH_USER_AGENT=${ENRICH_USER_AGENT:-}
+      # Phone links (docs/https.md): the laptop's LAN address, and https on HTTPS_PORT when the https profile is on
+      - KARAOKE_HOST=${KARAOKE_HOST:-}
+      - KARAOKE_HTTPS=${KARAOKE_HTTPS:-}
+      - HTTPS_PORT=${HTTPS_PORT:-8443}
     volumes:
       # Your music folder, read-only: the "Your music" page lists it. Set MUSIC_DIR in .env; see docs/storage.md.
       - ${MUSIC_DIR:-${KARAOKE_DATA_DIR:-./data}/music}:/music:ro

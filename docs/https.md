@@ -7,11 +7,28 @@ need one of the options below.
 
 The phone page opened from the player's QR code ("Use phone") is the usual reason to need this.
 
+## The phone link and QR code
+
+The "Use phone" link and QR code never point at `localhost` (a phone's own `localhost` is the phone). The host is,
+in order:
+
+1. `KARAOKE_HOST`, when set to something other than `localhost`.
+2. The address you opened the player by. Open it at `http://192.168.101.101:8000` and phones get that address.
+3. When the player is opened on `localhost`, this computer's LAN address (the one its default route uses).
+
+Inside Docker the container only sees its own bridge address, not the laptop's, so step 3 cannot work there. **With
+Docker, either open the player by the laptop's LAN address, or set `KARAOKE_HOST` in `.env`** (the one setup step).
+
+The scheme and port are the player page's own (`http://<host>:8000`). With the `https` profile, set
+`KARAOKE_HTTPS=1` as well: links are then `https://<host>:<HTTPS_PORT>` (port 443 is left out). A player opened
+through Caddy (`https://<host>:8443`) keeps `https` and its port even without `KARAOKE_HTTPS`.
+
 ## Option 1: Caddy with its own certificate authority (built in)
 
 ```bash
 # .env
 KARAOKE_HOST=192.168.1.50     # the address phones use (or a name your network resolves)
+KARAOKE_HTTPS=1               # phone links use https on HTTPS_PORT
 CADDY_TLS=internal
 HTTPS_PORT=8443
 ```
