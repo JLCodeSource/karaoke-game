@@ -160,3 +160,8 @@ def test_a_player_reached_through_caddy_on_localhost_gets_the_lan_address(client
 def test_lan_address_is_a_private_non_loopback_address() -> None:
     found = phone_routes.lan_address()
     assert found is None or not found.startswith("127.")
+
+
+def test_lan_address_is_not_looked_for_inside_a_container(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(phone_routes, "_in_container", lambda: True)
+    assert phone_routes.lan_address() is None
