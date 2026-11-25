@@ -401,6 +401,11 @@ async def discard_alignment(song_id: str, store: Store) -> None:
     await store.delete_aligned_lyrics(_song_id(song_id))
 
 
+def _require_online(settings: Settings) -> None:
+    if not settings.enrich_online:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Online lookups are switched off (ENRICH_ONLINE=0)")
+
+
 class WordTimingSummary(BaseModel):
     record_id: int | None
     fit: str
@@ -417,8 +422,7 @@ async def fetch_word_timing(
     song = await store.get_song(song_id)
     if song is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
-    if not settings.enrich_online:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Online lookups are switched off (ENRICH_ONLINE=0)")
+    _require_online(settings)
     found = await find_lyrics(client, song.manifest.artist, song.manifest.title, song.manifest.duration)
     if found is None or not found.word_lines:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "LRCLIB has no word-timed lyrics for this song")
@@ -439,8 +443,7 @@ async def backfill_all_lyrics(
     """Look up lyrics for every catalog song that has none (idempotent: songs with lyrics are left alone)."""
     if catalog is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "the song catalog is not configured")
-    if not settings.enrich_online:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Online lookups are switched off (ENRICH_ONLINE=0)")
+    _require_online(settings)
     return await backfill_lyrics(store, catalog, client, retry_missing=retry_missing)
 
 
@@ -448,8 +451,7 @@ async def backfill_all_lyrics(
 async def fetch_song_lyrics(song_id: str, store: Store, catalog: Cat, settings: Config, client: Lookup) -> LyricsOutcome:
     """Look the song up on LRCLIB if it has no lyrics yet (safe to repeat: a song with lyrics is left alone)."""
     song_id = _song_id(song_id)
-    if not settings.enrich_online:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Online lookups are switched off (ENRICH_ONLINE=0)")
+    _require_online(settings)
     try:
         return await fetch_lyrics(store, catalog, client, song_id)
     except processing.NotFoundError as err:
