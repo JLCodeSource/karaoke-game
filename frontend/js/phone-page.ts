@@ -1,5 +1,6 @@
 // The phone's page (phone.html): one tap to start the microphone (and camera), then it stays connected to the player.
 import { byId as $ } from "./dom.js";
+import { createWakeLock } from "./wake-lock.js";
 import { joinAsPhone, parseJoinHash, type PhoneSession, type PhoneState } from "./phone.js";
 
 const MESSAGES: Record<PhoneState, string> = {
@@ -18,6 +19,7 @@ if (!join) {
 } else {
   $("start-box").hidden = false;
   let link: PhoneSession | null = null;
+  const wake = createWakeLock();
   const start = async (video: boolean): Promise<void> => {
     $("start-box").hidden = true;
     try {
@@ -28,6 +30,7 @@ if (!join) {
       return;
     }
     $("stop").hidden = false;
+    void wake.keep();
     if (video) {
       const preview = $<HTMLVideoElement>("preview");
       preview.srcObject = link.stream;
@@ -40,6 +43,7 @@ if (!join) {
   $("start-cam").onclick = () => start(true);
   $("stop").onclick = () => {
     link?.stop();
+    void wake.release();
     $("stop").hidden = true;
     $("level").hidden = true;
     $("status").textContent = "Stopped.";
