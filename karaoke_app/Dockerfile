@@ -24,7 +24,7 @@ ARG PYTEST_ARGS=""
 RUN if [ "$RUN_TESTS" = "1" ]; then uv run pytest --maxfail=1 --disable-warnings -m "not api and not slow" $PYTEST_ARGS; fi
 
 # Stage 2: Compile the player's TypeScript next to its sources (the pages load the .js as ES modules)
-FROM node:24-slim AS player
+FROM node:25-slim AS player
 WORKDIR /app
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
