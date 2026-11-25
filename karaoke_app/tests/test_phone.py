@@ -1,6 +1,8 @@
 """The phone link: pairing and the relay between the player page and the phone page (real app, no database)."""
 
+import os
 import re
+import socket
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -165,3 +167,42 @@ def test_lan_address_is_a_private_non_loopback_address() -> None:
 def test_lan_address_is_not_looked_for_inside_a_container(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(phone_routes, "_in_container", lambda: True)
     assert phone_routes.lan_address() is None
+
+
+class _FakeProbe:
+    """A UDP socket whose route lookup answers with ``address`` (or fails when it is None)."""
+
+    def __init__(self, address: str | None) -> None:
+        self.address = address
+
+    def __enter__(self) -> "_FakeProbe":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+    def connect(self, _target: tuple[str, int]) -> None:
+        if self.address is None:
+            raise OSError
+
+    def getsockname(self) -> tuple[str, int]:
+        return (str(self.address), 0)
+
+
+@pytest.mark.parametrize(("answer", "expected"), [("192.168.1.7", "192.168.1.7"), ("127.0.0.1", None), (None, None)])
+def test_lan_address_is_the_default_route_address(
+    monkeypatch: pytest.MonkeyPatch, answer: str | None, expected: str | None
+) -> None:
+    monkeypatch.setattr(phone_routes, "_in_container", lambda: False)
+    monkeypatch.setattr(socket, "socket", lambda *_: _FakeProbe(answer))
+    assert phone_routes.lan_address() == expected
+
+
+def test_in_container_looks_for_dockerenv(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(os.path, "exists", lambda path: path == "/.dockerenv")
+    assert phone_routes._in_container() is True  # noqa: SLF001
+
+
+def test_an_ipv6_host_is_bracketed(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("KARAOKE_HOST", raising=False)
+    assert urlsplit(_join(client, "[2001:db8::5]:8000")).netloc == "[2001:db8::5]:8000"
