@@ -66,29 +66,111 @@ export interface Replay {
   dropouts: number;
 }
 
-export const FIELDS: readonly string[] = [];
+export const FIELDS: readonly string[] = ["t", "source", "detector", "hz", "clarity", "rms", "voiced", "smoothed_hz", "shown_midi", "target_midi", "song_time"];
 export const TRACE_URL = "/api/v1/debug/pitch-traces";
+const DEFAULT_CAPACITY = 12000; // two minutes at 100 frames a second: about 1 MB of JSON, under the server's 2 MB cap
+const JUMP_SEMITONES = 6;
 
-export function traceRequested(_search: string): boolean {
-  return false;
+/** `?debug=pitch` switches tracing on (plain `?debug` only shows the live readout). */
+export function traceRequested(search: string): boolean {
+  return new URLSearchParams(search).get("debug") === "pitch";
 }
 
-export function createTraceBuffer(_options: { capacity?: number; now?: () => number } = {}): TraceBuffer {
-  return { record: () => {}, size: 0, snapshot: () => ({ version: 1, started_at: "", fields: [], rows: [] }), clear: () => {} };
+const rowOf = (f: TraceFrame): TraceRow => [f.t, f.source, f.detector, f.hz, f.clarity, f.rms, f.voiced, f.smoothedHz, f.shownMidi, f.targetMidi, f.songTime];
+
+/** A ring buffer of the newest `capacity` frames. */
+export function createTraceBuffer({ capacity = DEFAULT_CAPACITY, now = Date.now }: { capacity?: number; now?: () => number } = {}): TraceBuffer {
+  let rows: TraceRow[] = [];
+  let startedAt = now();
+  return {
+    record(frame) {
+      if (rows.length === 0) startedAt = now();
+      rows.push(rowOf(frame));
+      if (rows.length > capacity) rows.shift();
+    },
+    get size() {
+      return rows.length;
+    },
+    snapshot: () => ({ version: 1, started_at: new Date(startedAt).toISOString(), fields: FIELDS, rows: rows.slice() }),
+    clear() {
+      rows = [];
+      startedAt = now();
+    },
+  };
 }
 
-export function createTraceSession(_options: TraceSessionOptions): TraceSession {
-  return { record: () => {}, finish: async () => null };
+/** One run's trace: records nothing unless `enabled`; `finish()` uploads what was kept and starts afresh. */
+export function createTraceSession({ enabled, fetchImpl = fetch, now = Date.now, capacity = DEFAULT_CAPACITY }: TraceSessionOptions): TraceSession {
+  const buffer = createTraceBuffer({ capacity, now });
+  return {
+    record(frame) {
+      if (enabled) buffer.record(frame);
+    },
+    async finish() {
+      if (!enabled || buffer.size === 0) return null;
+      const trace = buffer.snapshot();
+      buffer.clear();
+      try {
+        const res = await fetchImpl(TRACE_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(trace) });
+        if (!res.ok) return { trace, uploaded: false, error: `upload refused (${res.status})` };
+        const { trace_id: traceId } = (await res.json()) as { trace_id: string };
+        return { trace, uploaded: true, traceId };
+      } catch (err) {
+        return { trace, uploaded: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    },
+  };
 }
 
-export function framesOf(_trace: PitchTrace): TraceFrame[] {
-  return [];
+/** The trace's rows as named frames. */
+export function framesOf(trace: PitchTrace): TraceFrame[] {
+  return trace.rows.map((r) => ({
+    t: r[0] as number,
+    source: r[1] as TraceSource,
+    detector: r[2] as string,
+    hz: r[3] as number | null,
+    clarity: r[4] as number,
+    rms: r[5] as number,
+    voiced: r[6] as boolean,
+    smoothedHz: r[7] as number | null,
+    shownMidi: r[8] as number | null,
+    targetMidi: r[9] as number | null,
+    songTime: r[10] as number | null,
+  }));
 }
 
-export function replayTrace(_trace: PitchTrace, _smooth: (hz: number | null) => number | null = (hz) => hz): Replay {
-  return { points: [], jumps: 0, dropouts: 0 };
+const midiOf = (hz: number): number => 69 + 12 * Math.log2(hz / 440);
+
+/**
+ * Replay a trace's raw frequencies through `smooth` (the player's smoothing, or a candidate for it), frame by frame,
+ * as the player would have seen them. Counts the jumps (neighbouring voiced frames more than 6 semitones apart) and
+ * the dropouts (voiced, then silent, then voiced again) in what the smoothing would have shown.
+ */
+export function replayTrace(trace: PitchTrace, smooth: (hz: number | null) => number | null = (hz) => hz): Replay {
+  const points = framesOf(trace).map((f): ReplayPoint => {
+    const shownHz = smooth(f.hz);
+    return { t: f.t, hz: f.hz, shownHz, midi: f.hz === null ? null : midiOf(f.hz) };
+  });
+  let jumps = 0;
+  let dropouts = 0;
+  let before: number | null = null; // the last voiced pitch
+  let silent = false;
+  for (const { shownHz } of points) {
+    if (shownHz === null) {
+      silent = before !== null;
+      continue;
+    }
+    const midi = midiOf(shownHz);
+    if (before !== null && Math.abs(midi - before) > JUMP_SEMITONES) jumps++;
+    if (silent) dropouts++;
+    before = midi;
+    silent = false;
+  }
+  return { points, jumps, dropouts };
 }
 
-export function traceDownload(_trace: PitchTrace, _createObjectURL: (blob: Blob) => string = URL.createObjectURL): { url: string; filename: string } {
-  return { url: "", filename: "" };
+/** A blob URL for the trace's JSON and the file name to save it under. */
+export function traceDownload(trace: PitchTrace, createObjectURL: (blob: Blob) => string = (blob) => URL.createObjectURL(blob)): { url: string; filename: string } {
+  const stamp = trace.started_at.replace(/\.\d+Z$/, "").replaceAll(":", "-");
+  return { url: createObjectURL(new Blob([JSON.stringify(trace)], { type: "application/json" })), filename: `pitch-trace-${stamp}.json` };
 }
