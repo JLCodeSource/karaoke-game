@@ -1,11 +1,11 @@
-"""The lyrics fetch and backfill on a real MinIO and Postgres (the fakes are checked against them here)."""
+"""The lyrics fetch on a real MinIO and Postgres (the fakes are checked against them here)."""
 
 import httpx
 import pytest
 from test_lrclib_words import record
 
 from catalog import Catalog, SongDoc
-from lyrics_fetch import backfill_lyrics
+from lyrics_fetch import fetch_lyrics
 from settings import get_settings
 from shared.schemas.song_package import SongManifest
 from shared.utils.minio import MinioClient
@@ -14,7 +14,7 @@ from store import SongStore
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-async def test_the_backfill_on_real_storage_and_catalog(minio_storage: MinioClient, catalog: Catalog) -> None:
+async def test_fetching_on_real_storage_and_catalog(minio_storage: MinioClient, catalog: Catalog) -> None:
     store = SongStore(minio_storage, get_settings())
     ids: dict[str, str] = {}
     for title in ("Test Tune", "Quiet Tune"):
@@ -30,8 +30,8 @@ async def test_the_backfill_on_real_storage_and_catalog(minio_storage: MinioClie
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(by_title))
 
-    first = await backfill_lyrics(store, catalog, client, interval=0)
-    assert (first.found, first.not_found) == (1, 1)
+    statuses = [(await fetch_lyrics(store, catalog, client, song_id)).status for song_id in ids.values()]
+    assert statuses == ["found", "not_found"]
     assert [i.text for i in await store.get_lyrics(ids["Test Tune"])] == ["la la la", "hey ho"]
     stored = await store.get_song(ids["Test Tune"])
     assert stored is not None
@@ -43,7 +43,5 @@ async def test_the_backfill_on_real_storage_and_catalog(minio_storage: MinioClie
     assert found.doc.has_lyrics
     assert (missed.doc.model_extra or {})["lyrics_lookup"]["status"] == "not_found"  # survives the JSONB round trip
 
-    second = await backfill_lyrics(store, catalog, client, interval=0)
-    assert (second.found, second.skipped) == (0, 2)
-    third = await backfill_lyrics(store, catalog, client, interval=0, retry_missing=True)
-    assert (third.not_found, third.skipped) == (1, 1)
+    again = [(await fetch_lyrics(store, catalog, client, song_id)).status for song_id in ids.values()]
+    assert again == ["already_has", "not_found"]  # a song with lyrics is left alone; a miss is asked about again
