@@ -12,7 +12,8 @@ from test_lyric_align import SUNG, voice
 from test_lyric_alignment_api import wav_bytes
 
 from catalog import SongDoc
-from lyrics_fetch import fetch_lyrics
+from lyrics_fetch import LyricsOutcome, backfill_lyrics, fetch_lyrics
+from processing import NotFoundError
 from shared.config import VOCALS_BUCKET
 from shared.schemas.song_package import LyricItem, SongManifest
 from store import SongStore
@@ -137,3 +138,30 @@ async def test_a_second_run_changes_nothing(store: SongStore, catalog: FakeCatal
 async def test_it_works_without_a_catalog(store: SongStore, bare_song: str) -> None:
     outcome = await fetch_lyrics(store, None, lrclib([record(word_sync=False)])[0], bare_song)
     assert outcome.status == "found"
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_song_is_not_found(store: SongStore, catalog: FakeCatalog) -> None:
+    with pytest.raises(NotFoundError):
+        await fetch_lyrics(store, catalog, lrclib([])[0], str(uuid.uuid4()))
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("bare_song")
+async def test_the_backfill_counts_a_song_missing_from_storage_and_carries_on(store: SongStore, catalog: FakeCatalog) -> None:
+    await catalog.add(uuid.uuid4(), SongDoc(title="Ghost", duration=20.0))  # in the catalog, never stored
+    summary = await backfill_lyrics(store, catalog, lrclib([record(word_sync=False)])[0], interval=0)
+    assert (summary.found, summary.failed) == (1, 1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("bare_song")
+async def test_the_backfill_survives_one_song_blowing_up(
+    store: SongStore, catalog: FakeCatalog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def boom(*_: object) -> LyricsOutcome:
+        raise RuntimeError
+
+    monkeypatch.setattr("lyrics_fetch.fetch_lyrics", boom)
+    summary = await backfill_lyrics(store, catalog, lrclib([])[0], interval=0)
+    assert summary.failed == 1
