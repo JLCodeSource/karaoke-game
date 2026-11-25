@@ -49,10 +49,9 @@
     #queue-list li.singing { color: #f472b6; font-weight: 700; }
     #queue-list button, #song-list button { padding: 1px 8px; margin-left: 6px; font-size: .8rem; }
     #next-up { margin: 10px 0; padding: 8px 12px; border-radius: 8px; background: #2d3748; }
-    .hint { font-size: .8rem; color: #a0aec0; }
     #pitch-debug { font: .8rem ui-monospace, monospace; color: #94a3b8; }
     .controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
-    #score-box { display: flex; gap: 24px; align-items: baseline; margin: 8px 0; color: #a0aec0; }
+    #score-box { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline; margin: 8px 0; color: #a0aec0; }
     #score { font-size: 2.2rem; font-weight: 700; color: #34d399; }
     #results { background: #2d3748; border-radius: 8px; padding: 16px; text-align: center; margin-top: 12px; }
     #final-score { font-size: 3rem; font-weight: 700; color: #34d399; }
@@ -101,11 +100,11 @@
       <canvas id="roll" aria-label="Piano roll"></canvas>
       <div id="line-flash" aria-live="polite"></div>
     </div>
-    <div id="phone-box" class="controls" hidden>
-      <span id="phone-qr"></span>
-      <span><span id="phone-status" class="hint"></span><br><a id="phone-link" class="small"></a></span>
-      <video id="phone-video" muted playsinline hidden width="160"></video>
-    </div>
+    <div id="lyrics" aria-label="Lyrics"></div>
+    <div id="lyrics-note" hidden>Lyrics have no timestamps - timing shown is approximate (evenly spread).</div>
+    <div id="lyrics-none" class="note" hidden></div>
+    <div id="lyrics-aligned" class="note" hidden>Lyrics are timed to the vocals.</div>
+    <div id="cue" aria-live="polite" hidden><span id="cue-count"></span><span id="cue-text"></span></div>
     <div class="controls">
       <button id="play">Play</button>
       <button id="restart">Restart</button>
@@ -156,11 +155,6 @@
       <label id="ghost-box" hidden title="Draw your best attempt's line faintly, to sing against"><input id="ghost" type="checkbox" checked> Show my best (<span id="ghost-best"></span>)</label>
     </div>
     <div id="pitch-debug" hidden aria-live="off"></div>
-    <div id="lyrics-note" hidden>Lyrics have no timestamps - timing shown is approximate (evenly spread).</div>
-    <div id="lyrics-none" class="note" hidden></div>
-    <div id="lyrics-aligned" class="note" hidden>Lyrics are timed to the vocals.</div>
-    <div id="cue" aria-live="polite" hidden><span id="cue-count"></span><span id="cue-text"></span></div>
-    <div id="lyrics" aria-label="Lyrics"></div>
     <div id="next-up" hidden>
       <span>Next up: <strong id="next-up-text"></strong></span>
       <button id="next-up-go">Start</button>
@@ -175,6 +169,11 @@
       <div id="result-badge"></div>
       <ol id="leaderboard" aria-label="Best scores for this song"></ol>
       <p><button id="again">Sing again</button></p>
+    </div>
+    <div id="phone-box" class="controls" hidden>
+      <span id="phone-qr"></span>
+      <span><span id="phone-status" class="hint"></span><br><a id="phone-link" class="small"></a></span>
+      <video id="phone-video" muted playsinline hidden width="160"></video>
     </div>
     <audio id="audio" preload="auto"></audio>
     <audio id="guide-audio" preload="auto"></audio>
