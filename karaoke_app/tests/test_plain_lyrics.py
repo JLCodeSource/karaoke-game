@@ -103,18 +103,6 @@ async def test_plain_lyrics_are_timed_when_separation_finishes(store: SongStore,
 
 
 @pytest.mark.asyncio
-async def test_the_backfill_times_songs_that_have_lyrics_and_vocals_but_no_alignment(
-    store: SongStore, storage: FakeStorage, catalog: FakeCatalog, bare_song: str
-) -> None:
-    await fetch_lyrics(store, catalog, lrclib([PLAIN_ONLY]), bare_song)  # found before the stem existed
-    await add_vocals(storage, bare_song)
-    first = await backfill_lyrics(store, catalog, lrclib([]), interval=0)
-    assert (first.aligned, first.found) == (1, 0)
-    assert await store.get_aligned_lyrics(bare_song) is not None
-    assert (await backfill_lyrics(store, catalog, lrclib([]), interval=0)).aligned == 0  # nothing left to do
-
-
-@pytest.mark.asyncio
 async def test_the_player_gets_plain_lines_until_they_are_timed(
     client: TestClient, store: SongStore, storage: FakeStorage, song_id: str, melody_notes: list[dict[str, float]]
 ) -> None:
@@ -146,3 +134,15 @@ async def test_a_song_nothing_was_found_for_says_so_to_the_player(
     body = client.get(f"/songs/{bare_song}").json()
     assert body["lyrics_status"] == "not_found"
     assert "LRCLIB" in body["lyrics_reason"]
+
+
+@pytest.mark.asyncio
+async def test_the_backfill_times_songs_that_have_lyrics_and_vocals_but_no_alignment(
+    store: SongStore, storage: FakeStorage, catalog: FakeCatalog, bare_song: str
+) -> None:
+    await fetch_lyrics(store, catalog, lrclib([PLAIN_ONLY]), bare_song)  # found before the stem existed
+    await add_vocals(storage, bare_song)
+    first = await backfill_lyrics(store, catalog, lrclib([]), interval=0)
+    assert (first.aligned, first.found) == (1, 0)
+    assert await store.get_aligned_lyrics(bare_song) is not None
+    assert (await backfill_lyrics(store, catalog, lrclib([]), interval=0)).aligned == 0  # nothing left to do

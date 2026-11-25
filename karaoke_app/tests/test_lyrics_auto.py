@@ -1,4 +1,4 @@
-"""Lyrics found without being asked: at ingest, when separation finishes, and by the backfill (fake LRCLIB, invented words)."""
+"""Lyrics found without being asked: at ingest, when separation finishes, and on request (fake LRCLIB, invented words)."""
 
 import io
 import json
@@ -22,7 +22,6 @@ from store import SongStore
 from tracker import record_event
 
 HEADERS = {"X-API-Key": API_KEY}
-BACKFILL = "/api/v1/lyrics/backfill"
 
 
 def use_lrclib(client: TestClient, records: list[dict[str, object]]) -> list[httpx.Request]:
@@ -111,6 +110,41 @@ async def bare(store: SongStore, catalog: FakeCatalog, title: str) -> str:
     await store.put_song(song_id, manifest, b"audio", ".wav")
     await catalog.add(song_id, SongDoc(title=title, artist="Nobody", duration=20.0))
     return song_id
+
+
+BACKFILL = "/api/v1/lyrics/backfill"
+FETCH = "/api/v1/songs/{}/lyrics"
+
+
+@pytest.mark.asyncio
+async def test_lyrics_can_be_fetched_for_one_song_on_request(
+    client: TestClient, store: SongStore, catalog: FakeCatalog
+) -> None:
+    song_id = await bare(store, catalog, "Test Tune")
+    seen = use_lrclib(client, [record(word_sync=False)])
+    body = client.post(FETCH.format(song_id), headers=HEADERS).json()
+    assert (body["status"], body["lines"], len(seen)) == ("found", 2, 1)
+    assert [item.text for item in await store.get_lyrics(song_id)] == ["la la la", "hey ho"]
+    again = client.post(FETCH.format(song_id), headers=HEADERS).json()
+    assert (again["status"], len(seen)) == ("already_has", 1)  # safe to repeat
+
+
+@pytest.mark.asyncio
+async def test_fetching_says_when_nothing_was_found(client: TestClient, store: SongStore, catalog: FakeCatalog) -> None:
+    song_id = await bare(store, catalog, "Test Tune")
+    use_lrclib(client, [record(duration=300.0)])
+    body = client.post(FETCH.format(song_id), headers=HEADERS).json()
+    assert body["status"] == "not_found"
+    assert "LRCLIB" in body["reason"]
+
+
+@pytest.mark.usefixtures("catalog")
+def test_fetching_needs_the_key_a_known_song_and_lookups_on(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    unknown = FETCH.format(uuid.uuid4())
+    assert client.post(unknown).status_code == 401
+    assert client.post(unknown, headers=HEADERS).status_code == 404
+    monkeypatch.setenv("ENRICH_ONLINE", "0")
+    assert client.post(unknown, headers=HEADERS).status_code == 503
 
 
 @pytest.mark.asyncio
