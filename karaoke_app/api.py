@@ -37,13 +37,12 @@ from catalog import MAX_PAGE_SIZE, Catalog, SongDoc, Sort, StoredFile
 from deps import get_catalog, get_lookup_client, get_publisher, get_store
 from lookups import find_lyrics
 from lyric_alignment import AlignError, align_song
-from lyrics_fetch import BackfillSummary, backfill_lyrics, fetch_in_background
+from lyrics_fetch import BackfillSummary, backfill_lyrics, fetch_in_background, word_timed
 from models import IngestResponse, MelodyEdit, MelodyNote, MelodyVersions, SongData, SongStatus, SongStatusName, SongSummary
 from publisher import Publisher
 from ranged import ranged_response
 from settings import Settings, get_settings
 from shared.schemas.audio_command import AudioProcessingCommandType
-from shared.schemas.lyric_alignment import AlignedLine, WordTimedLyrics
 from shared.schemas.lyrics_event import LyricsEvent, LyricsEventStatus
 from shared.schemas.song_package import (
     AUDIO_EXTENSIONS,
@@ -409,19 +408,9 @@ async def fetch_word_timing(
     found = await find_lyrics(client, song.manifest.artist, song.manifest.title, song.manifest.duration)
     if found is None or not found.word_lines:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "LRCLIB has no word-timed lyrics for this song")
-    lines = [
-        AlignedLine(
-            text=line.text,
-            start=line.start,
-            duration=line.duration,
-            words=[LyricItem(text=w.text, start=w.start, duration=w.duration) for w in line.words],
-        )
-        for line in found.word_lines
-    ]
-    await store.put_word_lyrics(song_id, WordTimedLyrics(record_id=found.record_id, lines=lines))
-    return WordTimingSummary(
-        record_id=found.record_id, fit=found.fit, lines=len(lines), words=sum(len(line.words) for line in lines)
-    )
+    timed = word_timed(found)
+    await store.put_word_lyrics(song_id, timed)
+    return WordTimingSummary(record_id=found.record_id, fit=found.fit, lines=len(timed.lines), words=len(timed.word_items()))
 
 
 @router.post("/api/v1/lyrics/backfill", dependencies=[Depends(require_api_key)])
