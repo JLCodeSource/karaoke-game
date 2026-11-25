@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fetchStub, must, reply } from "./helpers.ts";
 import { createSmoother } from "../js/pitch.js";
-import { FIELDS, TRACE_URL, createTraceBuffer, createTraceSession, framesOf, replayTrace, traceDownload, traceRequested, type TraceFrame } from "../js/pitch-trace.js";
+import { FIELDS, TRACE_URL, createTraceBuffer, createTraceSession, framesOf, replayTrace, toTraceFrame, traceDownload, traceRequested, type TraceFrame } from "../js/pitch-trace.js";
 
 /** One invented frame: a sung A3 at 220 Hz, unless told otherwise. */
 function frame(i: number, over: Partial<TraceFrame> = {}): TraceFrame {
@@ -103,4 +103,17 @@ test("the download is a named file of the trace's JSON", async () => {
   const { url, filename } = traceDownload(trace, (blob) => (made.push(blob), "blob:synthetic"));
   assert.deepEqual([url, filename], ["blob:synthetic", "pitch-trace-2026-11-25T10-30-05.json"]);
   assert.deepEqual(JSON.parse(await must(made[0]).text()), trace);
+});
+
+test("a detector frame and what the player did with it make one trace frame", () => {
+  const context = { t: 120, source: "laptop" as const, songTime: 3.5, shownMidi: 57.2, targetMidi: 57 };
+  const voiced = toTraceFrame({ midi: 57.2, hz: 221, clarity: 0.93, rms: 0.04 }, context);
+  assert.equal(voiced.voiced, true);
+  assert.deepEqual([voiced.hz, voiced.clarity, voiced.rms, voiced.detector, voiced.source], [221, 0.93, 0.04, "mpm", "laptop"]);
+  assert.ok(Math.abs(must(voiced.smoothedHz) - 440 * 2 ** ((57.2 - 69) / 12)) < 1e-9, "the frequency the scorer was given");
+  assert.deepEqual([voiced.t, voiced.songTime, voiced.shownMidi, voiced.targetMidi], [120, 3.5, 57.2, 57]);
+  const silent = toTraceFrame({ midi: null, hz: null, clarity: 0.1, rms: 0.001 }, { ...context, shownMidi: null, targetMidi: null });
+  assert.deepEqual([silent.voiced, silent.hz, silent.smoothedHz, silent.shownMidi, silent.targetMidi], [false, null, null, null, null]);
+  const pretend = toTraceFrame({ midi: 60 }, { ...context, source: "fake" });
+  assert.deepEqual([pretend.hz, pretend.clarity, pretend.rms, pretend.detector, pretend.voiced], [null, 0, 0, "fake", true]);
 });
