@@ -25,6 +25,8 @@ import segno
 from fastapi import APIRouter, Query, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
+from settings import get_settings
+
 router = APIRouter()
 ROOM_HOURS = 6
 MAX_ROOMS = 200
@@ -121,13 +123,13 @@ def _origin(request: Request) -> str:
     proto = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip()
     host = request.headers.get("x-forwarded-host", request.headers.get("host", request.url.netloc)).split(",")[0].strip()
     parts = urlsplit(f"{proto}://{host}")
-    configured = os.getenv("KARAOKE_HOST", "").strip()
-    name = configured if not _is_loopback(configured) else parts.hostname
+    settings = get_settings()
+    name = settings.karaoke_host if not _is_loopback(settings.karaoke_host) else parts.hostname
     if _is_loopback(name):
         name = lan_address() or name
     port = parts.port
-    if os.getenv("KARAOKE_HTTPS", "") not in ("", "0"):
-        proto, port = "https", int(os.getenv("HTTPS_PORT", "8443"))
+    if settings.https:
+        proto, port = "https", settings.https_port
     shown = f"[{name}]" if name and ":" in name else name
     default = {"http": 80, "https": 443}[proto]
     return f"{proto}://{shown}" + (f":{port}" if port and port != default else "")
