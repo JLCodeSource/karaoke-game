@@ -9,7 +9,7 @@ import numpy as np
 
 from shared.schemas.lyric_alignment import AlignedLine, AlignedLyrics, WordTimedLyrics
 from shared.schemas.song_package import LyricItem
-from shared.utils.lyric_align import align_lines
+from shared.utils.lyric_align import HOP, Alignment, activity, align_lines
 from store import SongStore
 
 RATE = 16000
@@ -64,15 +64,7 @@ def _retimed(words: list[LyricItem], old: tuple[float, float], new: tuple[float,
     ]
 
 
-def align(lyrics: list[LyricItem], vocals: bytes, known_words: WordTimedLyrics | None = None) -> AlignedLyrics:
-    """Align lines to the vocal stem. With LRCLIB's word timing, its lines are the starting point and its words keep
-    their places inside each line (moved with it) instead of being spread by letter count."""
-    samples, rate = decode_mono(vocals)
-    if not len(samples):
-        msg = "the vocal stem is empty"
-        raise AlignError(msg)
-    start_lines = known_words.line_items() if known_words else lyrics
-    result = align_lines([(item.text, item.start, item.duration) for item in start_lines], samples, rate)
+def _aligned(result: Alignment, known_words: WordTimedLyrics | None) -> AlignedLyrics:
     lines: list[AlignedLine] = []
     for i, line in enumerate(result.lines):
         words = [LyricItem(text=w.text, start=round(w.start, 3), duration=round(w.duration, 3)) for w in line.words]
@@ -83,22 +75,68 @@ def align(lyrics: list[LyricItem], vocals: bytes, known_words: WordTimedLyrics |
     return AlignedLyrics(offset=result.offset, confidence=round(result.confidence, 3), lines=lines)
 
 
+def align(lyrics: list[LyricItem], vocals: bytes, known_words: WordTimedLyrics | None = None) -> AlignedLyrics:
+    """Align lines to the vocal stem. With LRCLIB's word timing, its lines are the starting point and its words keep
+    their places inside each line (moved with it) instead of being spread by letter count."""
+    samples, rate = decode_mono(vocals)
+    if not len(samples):
+        msg = "the vocal stem is empty"
+        raise AlignError(msg)
+    start_lines = known_words.line_items() if known_words else lyrics
+    result = align_lines([(item.text, item.start, item.duration) for item in start_lines], samples, rate)
+    return _aligned(result, known_words)
+
+
 async def align_song(store: SongStore, song_id: str) -> AlignedLyrics:
     """Align the song's lyrics to its vocal stem and store the result; the original lyrics stay as they are."""
     known_words = await store.get_word_lyrics(song_id)
     lyrics = await store.get_lyrics(song_id) or (known_words.line_items() if known_words else [])
-    if not lyrics:
+    plain = [] if lyrics else await store.get_plain_lyrics(song_id)
+    if not (lyrics or plain):
         msg = "the song has no lyrics"
         raise AlignError(msg)
     if not await store.has_vocals(song_id):
         msg = "the song has no vocal stem yet"
         raise AlignError(msg)
-    aligned = await asyncio.to_thread(align, lyrics, await store.get_vocals(song_id), known_words)
+    vocals = await store.get_vocals(song_id)
+    aligned = (
+        await asyncio.to_thread(align_plain, plain, vocals)
+        if plain
+        else await asyncio.to_thread(align, lyrics, vocals, known_words)
+    )
     await store.put_aligned_lyrics(song_id, aligned)
     return aligned
 
 
+MIN_RUN = 0.3  # seconds: shorter bursts of activity are noise, not singing
+
+
+def _singing_span(samples: np.ndarray, rate: int) -> tuple[float, float]:
+    """Where the first and the last real stretch of singing start and end (the whole stem if there is none)."""
+    edges = np.diff(np.concatenate([[0], (activity(samples, rate) > 0).astype(int), [0]]))
+    runs = [
+        (a, b) for a, b in zip(np.flatnonzero(edges > 0), np.flatnonzero(edges < 0), strict=True) if (b - a) * HOP >= MIN_RUN
+    ]
+    return (runs[0][0] * HOP, runs[-1][1] * HOP) if runs else (0.0, len(samples) / rate)
+
+
+def _rough_times(lines: list[str], samples: np.ndarray, rate: int) -> list[tuple[str, float, float]]:
+    """Starting times for untimed lines: the stretch where the voice sings, shared out by each line's letter count."""
+    first, last = _singing_span(samples, rate)
+    weights = [max(1, len(line.replace(" ", ""))) for line in lines]
+    at, rough = first, []
+    for line, weight in zip(lines, weights, strict=True):
+        span = (last - first) * weight / sum(weights)
+        rough.append((line, at, span))
+        at += span
+    return rough
+
+
 def align_plain(lines: list[str], vocals: bytes) -> AlignedLyrics:
-    """Time untimed lyrics (one string per line) against the vocal stem."""
-    del lines, vocals  # stub: the behaviour comes in the next commit
-    raise NotImplementedError
+    """Time untimed lyrics (one string per line) against the vocal stem: spread over the singing, then fitted as
+    ordinary lyric lines are."""
+    samples, rate = decode_mono(vocals)
+    if not len(samples):
+        msg = "the vocal stem is empty"
+        raise AlignError(msg)
+    return _aligned(align_lines(_rough_times(lines, samples, rate), samples, rate), None)
