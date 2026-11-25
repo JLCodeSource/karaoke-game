@@ -2,6 +2,14 @@
 // The Screen Wake Lock API gives the lock, but the browser drops it whenever the page is hidden, so it is asked for
 // again each time the page is visible. A refused or lost lock is reported through `onNote`; it never stops the call.
 
+const NOTES = {
+  fallback: "This browser cannot lock the screen, so the page is playing a video you cannot see to keep it awake. If the screen still sleeps, raise the phone's screen timeout.",
+  lost: "The screen may sleep: the phone took the screen lock back. Your voice keeps going to the player while this page is open.",
+  refused: (why: string) => `Could not keep the screen on (${why}). Your voice is still going to the player: keep this page in front and the screen awake.`,
+};
+
+const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
 export interface WakeLock {
   /** Hold the screen on from now until `release()`. Never rejects: trouble goes to `onNote`. */
   keep(): Promise<void>;
@@ -16,15 +24,12 @@ export function createWakeLock(onNote: (text: string | null) => void, fallback: 
   let wanted = false;
   let sentinel: WakeLockSentinel | null = null;
 
-  const couldNot = (e: unknown): void =>
-    onNote(`Could not keep the screen on (${e instanceof Error ? e.message : String(e)}). Your voice is still going to the player: keep this page in front and the screen awake.`);
-
   const playFallback = async (): Promise<void> => {
     try {
       await fallback.play();
-      onNote("This browser cannot lock the screen, so the page is playing a video you cannot see to keep it awake. If the screen still sleeps, raise the phone's screen timeout.");
+      onNote(NOTES.fallback);
     } catch (e) {
-      couldNot(e);
+      onNote(NOTES.refused(reason(e)));
     }
   };
 
@@ -40,12 +45,12 @@ export function createWakeLock(onNote: (text: string | null) => void, fallback: 
         sentinel = null;
         // the browser drops it in the background by design; only a loss while showing is news
         if (wanted && document.visibilityState === "visible") {
-          onNote("The screen may sleep: the phone took the screen lock back. Your voice keeps going to the player while this page is open.");
+          onNote(NOTES.lost);
         }
       });
       onNote(null);
     } catch (e) {
-      couldNot(e);
+      onNote(NOTES.refused(reason(e)));
     }
   };
 
