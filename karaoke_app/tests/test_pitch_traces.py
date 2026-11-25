@@ -1,0 +1,98 @@
+"""Pitch debug traces: a player page uploads what its detector saw; the coordinator lists and fetches them."""
+
+import importlib
+import json
+from collections.abc import Iterator
+
+import pytest
+from fakes import FakeStorage
+from fastapi.testclient import TestClient
+
+from settings import get_settings
+
+FIELDS = ["t", "source", "detector", "hz", "clarity", "rms", "voiced", "smoothed_hz", "shown_midi", "target_midi", "song_time"]
+KEY = {"X-API-Key": "test-key-not-a-secret"}
+URL = "/api/v1/debug/pitch-traces"
+
+
+def synthetic_trace(frames: int = 5, source: str = "phone") -> dict[str, object]:
+    """A short invented trace: a steady 220 Hz that drops out on every third frame."""
+    rows = []
+    for i in range(frames):
+        voiced = i % 3 != 2
+        hz = 220.0 if voiced else None
+        rows.append(
+            [i * 10.0, source, "mpm", hz, 0.9 if voiced else 0.2, 0.05, voiced, hz, 57.0 if voiced else None, 57, i / 100]
+        )
+    return {"version": 1, "started_at": "2026-11-25T10:00:00Z", "fields": FIELDS, "rows": rows}
+
+
+@pytest.fixture
+def storage(monkeypatch: pytest.MonkeyPatch) -> FakeStorage:
+    fake = FakeStorage()
+    monkeypatch.setattr(importlib.import_module("deps"), "MinioClient", lambda: fake)
+    return fake
+
+
+@pytest.fixture
+def api() -> Iterator[TestClient]:
+    app = importlib.import_module("main").app
+    with TestClient(app, base_url="http://game.test") as client:
+        yield client
+
+
+def post(api: TestClient, body: bytes, **headers: str) -> int:
+    return api.post(URL, content=body, headers={"Content-Type": "application/json", **headers}).status_code
+
+
+def test_upload_list_and_fetch_round_trip(api: TestClient) -> None:
+    trace = synthetic_trace(6)
+    res = api.post(URL, json=trace)
+    assert res.status_code == 201
+    info = res.json()
+    assert (info["frames"], info["sources"]) == (6, ["phone"])
+
+    listed = api.get(URL, headers=KEY).json()["traces"]
+    assert [t["trace_id"] for t in listed] == [info["trace_id"]]
+    fetched = api.get(f"{URL}/{info['trace_id']}", headers=KEY)
+    assert fetched.status_code == 200
+    assert fetched.json() == trace
+
+
+def test_list_is_newest_first(api: TestClient) -> None:
+    first = api.post(URL, json=synthetic_trace(2)).json()["trace_id"]
+    second = api.post(URL, json=synthetic_trace(3, source="laptop")).json()["trace_id"]
+    assert [t["trace_id"] for t in api.get(URL, headers=KEY).json()["traces"]] == [second, first]
+
+
+def test_only_the_coordinator_reads_and_traces_are_stored_privately(api: TestClient, storage: FakeStorage) -> None:
+    trace_id = api.post(URL, json=synthetic_trace()).json()["trace_id"]
+    assert api.get(URL).status_code == 401
+    assert api.get(f"{URL}/{trace_id}").status_code == 401
+    assert api.get(URL, headers={"X-API-Key": "wrong"}).status_code == 401
+    assert {bucket for bucket, _ in storage.objects} == {get_settings().pitch_traces_bucket}
+    assert get_settings().pitch_traces_bucket not in {
+        get_settings().recordings_bucket,
+        get_settings().source_bucket,
+    }, "its own bucket, so no other route can serve it"
+
+
+def test_refusals(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    good = json.dumps(synthetic_trace()).encode()
+    assert post(api, b"") == 422
+    assert post(api, b"not json") == 422
+    assert post(api, json.dumps({"fields": FIELDS}).encode()) == 422
+    assert post(api, json.dumps({**synthetic_trace(), "fields": ["t"]}).encode()) == 422
+    short_row = {**synthetic_trace(), "rows": [[1, "phone"]]}
+    assert post(api, json.dumps(short_row).encode()) == 422
+    assert post(api, good, **{"Content-Type": "text/html"}) == 415
+    assert post(api, good, Origin="http://evil.test") == 403
+    assert post(api, good, Origin="http://game.test") == 201
+    monkeypatch.setenv("PITCH_TRACE_MAX_BYTES", str(len(good) - 1))
+    assert post(api, good) == 413
+
+
+def test_missing_trace_is_404(api: TestClient) -> None:
+    for name in ("0" * 32, "..%2Fother"):
+        res = api.get(f"{URL}/{name}", headers=KEY)
+        assert (res.status_code, res.json()) == (404, {"detail": "Pitch trace not found"})
