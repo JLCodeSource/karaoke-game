@@ -23,6 +23,9 @@ class Settings:
     cors_origins: list[str]
     database_url: str | None
     music_root: str | None  # the music folder as the app sees it (docker-compose mounts MUSIC_DIR there)
+    karaoke_host: str | None  # the name or LAN address phones use (KARAOKE_HOST); None or loopback: find it
+    https: bool  # the Caddy https profile is on (KARAOKE_HTTPS): phone links are https on https_port
+    https_port: int
     enrich_online: bool  # look up missing lyrics and cover art on LRCLIB / MusicBrainz (ENRICH_ONLINE=0 to stop)
 
 
@@ -41,6 +44,9 @@ def get_settings() -> Settings:
         database_url=os.getenv("DATABASE_URL") or None,
         music_root=os.getenv("MUSIC_ROOT") or None,
         enrich_online=os.getenv("ENRICH_ONLINE", "1") != "0",
+        karaoke_host=os.getenv("KARAOKE_HOST", "").strip() or None,
+        https=os.getenv("KARAOKE_HTTPS", "") not in ("", "0"),
+        https_port=int(os.getenv("HTTPS_PORT", "8443")),
         cors_origins=[
             o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000").split(",") if o.strip()
         ],
