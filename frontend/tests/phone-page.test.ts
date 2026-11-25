@@ -134,3 +134,40 @@ test("coming back to the page asks for the lock again, since the browser drops i
   await settle();
   assert.equal(wakeLock.held, 0, "a stopped session does not take the lock back");
 });
+
+test("a refused lock is explained on the page and the connection carries on", async () => {
+  wakeLock.refuse = new Error("Low battery");
+  await startMic();
+  assert.equal(page.el("wake-note").hidden, false);
+  assert.match(page.el("wake-note").textContent, /could not keep the screen on.*Low battery/i);
+  assert.match(page.el("wake-note").textContent, /still going to the player/i);
+  assert.equal(page.el("stop").hidden, false);
+  FakeSocket.last.receive({ type: "peer", state: "joined" });
+  await settle();
+  FakePc.last.connect();
+  assert.match(page.el("status").textContent, /^Connected/);
+  wakeLock.refuse = null;
+  await page.document.hide();
+  await page.document.show();
+  await settle();
+  assert.equal(wakeLock.held, 1, "the lock is taken once the browser allows it");
+  assert.equal(page.el("wake-note").hidden, true, "and the message goes away");
+});
+
+test("a lock lost while the page is showing is reported, and taken again when the page returns", async () => {
+  await startMic();
+  wakeLock.sentinels.at(-1)?.lose(); // e.g. battery saver
+  assert.match(page.el("wake-note").textContent, /screen may sleep/i);
+  await page.document.hide();
+  await page.document.show();
+  await settle();
+  assert.equal(wakeLock.held, 1);
+  assert.equal(page.el("wake-note").hidden, true);
+});
+
+test("a lock the browser drops in the background is no cause for a message", async () => {
+  await startMic();
+  await page.document.hide();
+  wakeLock.sentinels.at(-1)?.lose();
+  assert.equal(page.el("wake-note").hidden, true);
+});
