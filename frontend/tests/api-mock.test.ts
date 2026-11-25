@@ -56,3 +56,19 @@ test("normalizeSong uses the word times (lyric_words) in each line instead of an
   const plain = normalizeSong({ id: "p", lyrics: [{ text: "la la la", start: 2, duration: 3 }], lyric_words: null });
   assert.deepEqual(plain.lines[0]?.words.map((w) => w.start), [2, 3, 4]);
 });
+
+test("normalizeSong shows plain lyrics as untimed lines until they are timed", () => {
+  const plain = normalizeSong({ song_id: "p", melody_notes: [{ pitch: 60, start: 0, duration: 8 }], lyrics: [], plain_lyrics: ["la la la", "hey ho"] });
+  assert.equal(plain.lyricsTimed, false);
+  assert.deepEqual(plain.lines.map((l) => l.text), ["la la la", "hey ho"]);
+  const timed = normalizeSong({ song_id: "p", lyrics: [{ text: "la la la", start: 2, duration: 2 }], plain_lyrics: ["la la la"] });
+  assert.equal(timed.lyricsTimed, true);
+});
+
+test("normalizeSong says so when the lookup found no lyrics, and only then", () => {
+  const none = normalizeSong({ song_id: "n", lyrics: [], lyrics_status: "not_found", lyrics_reason: "LRCLIB has no lyrics for this song" });
+  assert.equal(none.lyricsMissing, "LRCLIB has no lyrics for this song");
+  assert.equal(normalizeSong({ song_id: "n", lyrics: [] }).lyricsMissing, null); // no lookup has run
+  const has = normalizeSong({ song_id: "n", lyrics: [{ text: "x", start: 0, duration: 1 }], lyrics_status: "not_found" });
+  assert.equal(has.lyricsMissing, null);
+});

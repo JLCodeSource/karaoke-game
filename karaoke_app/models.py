@@ -35,6 +35,9 @@ class SongData(BaseModel):
     melody_edited: bool = False  # the notes are a corrected copy (see PUT /api/v1/songs/{id}/melody)
     lyrics_aligned: bool = False  # ``lyrics`` are the lines aligned to the vocal stem (the original is kept)
     lyric_words: list[LyricItem] | None = None  # per-word times of the aligned lyrics
+    plain_lyrics: list[str] = Field(default_factory=list)  # untimed lines, until they are timed to the vocals
+    lyrics_status: str | None = None  # what the lyrics lookup found ("not_found", "plain_only", ...), if it ran
+    lyrics_reason: str | None = None  # in words, when the lookup found nothing usable
 
 
 class MelodyEdit(BaseModel):

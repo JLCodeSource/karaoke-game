@@ -11,7 +11,6 @@ The folder is MUSIC_ROOT inside the app (docker-compose mounts the host's MUSIC_
 """
 
 import asyncio
-import re
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlencode
@@ -21,6 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
 from enrich import Enricher
+from lookups import plain_lines
 from music_scan import MusicFile, MusicScanner, OutsideFolderError
 from settings import Settings, get_settings
 
@@ -114,9 +114,6 @@ class EnrichResult(BaseModel):
     art: FoundArt | None
 
 
-_STAMPS = re.compile(r"\[[^\]]*\]")
-
-
 def _enricher(scanner: MusicScanner) -> Enricher:
     key = str(scanner.root)
     if key not in _enrichers:
@@ -140,7 +137,7 @@ async def enrich_file(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such audio file")
     lyrics = None
     if found.lyrics:
-        lines = [text for raw in found.lyrics.text.splitlines() if (text := _STAMPS.sub("", raw).strip())]
+        lines = plain_lines(found.lyrics.text)
         lyrics = FoundLyrics(
             kind=found.lyrics.kind,
             fit=found.lyrics.fit,

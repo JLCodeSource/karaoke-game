@@ -7,7 +7,7 @@ from typing import Literal
 import httpx
 
 from catalog import CatalogStore
-from lookups import LyricsFound, RateLimiter, find_lyrics, parse_lrc
+from lookups import LyricsFound, RateLimiter, find_lyrics, parse_lrc, plain_lines
 from lyric_alignment import AlignError, align_song
 from processing import NotFoundError
 from shared.schemas.lyric_alignment import AlignedLine, WordTimedLyrics
@@ -17,7 +17,7 @@ from store import SongStore
 
 LookupStatus = Literal["found", "already_has", "not_found", "plain_only"]
 NOT_FOUND = "LRCLIB has no lyrics for this artist and title that fit the song's length"
-PLAIN_ONLY = "LRCLIB has only untimed lyrics for this song"
+PLAIN_ONLY = "LRCLIB has only untimed lyrics for this song: timed to the vocals instead"
 
 
 @dataclass(frozen=True)
@@ -72,8 +72,7 @@ async def fetch_lyrics(
         return LyricsOutcome(song_id, "not_found", NOT_FOUND)
     lines = parse_lrc(found.text) if found.kind == "synced" else ()
     if not lines:
-        await _record(catalog, song_id, "plain_only", PLAIN_ONLY)
-        return LyricsOutcome(song_id, "plain_only", PLAIN_ONLY)
+        return await _keep_plain(store, catalog, song_id, found)
     await store.put_lyrics(song_id, list(lines))
     words = word_timed(found)
     if words.lines:
@@ -81,6 +80,18 @@ async def fetch_lyrics(
     aligned = await align_if_possible(store, song_id)
     await _record(catalog, song_id, "found", None, has_lyrics=True)
     return LyricsOutcome(song_id, "found", lines=len(lines), words=len(words.word_items()), aligned=aligned)
+
+
+async def _keep_plain(store: SongStore, catalog: CatalogStore | None, song_id: str, found: LyricsFound) -> LyricsOutcome:
+    """Only untimed lyrics: keep the lines, and time them to the vocal stem (now, or when separation ends)."""
+    plain = plain_lines(found.text)
+    if not plain:
+        await _record(catalog, song_id, "not_found", NOT_FOUND)
+        return LyricsOutcome(song_id, "not_found", NOT_FOUND)
+    await store.put_plain_lyrics(song_id, plain)
+    aligned = await align_if_possible(store, song_id)
+    await _record(catalog, song_id, "plain_only", PLAIN_ONLY, has_lyrics=True)
+    return LyricsOutcome(song_id, "plain_only", PLAIN_ONLY, lines=len(plain), aligned=aligned)
 
 
 async def align_if_possible(store: SongStore, song_id: str) -> bool:
@@ -110,6 +121,7 @@ class BackfillSummary:
     not_found: int = 0
     plain_only: int = 0
     skipped: int = 0
+    aligned: int = 0
     failed: int = 0
 
 
@@ -129,11 +141,14 @@ async def backfill_lyrics(
     songs an earlier lookup found nothing for, unless ``retry_missing`` asks again.
     """
     limiter = RateLimiter(interval)
-    counts = dict.fromkeys(("found", "not_found", "plain_only", "skipped", "failed"), 0)
+    counts = dict.fromkeys(("found", "not_found", "plain_only", "skipped", "aligned", "failed"), 0)
     for row in await catalog.all_songs():
         lookup = (row.doc.model_extra or {}).get("lyrics_lookup")
-        missed = isinstance(lookup, dict) and lookup.get("status") in ("not_found", "plain_only")
-        if row.doc.has_lyrics or (missed and not retry_missing):
+        missed = isinstance(lookup, dict) and lookup.get("status") == "not_found"
+        if row.doc.has_lyrics:  # lyrics found before the vocal stem existed are timed now
+            counts["aligned" if await _align_pending(store, str(row.song_id)) else "skipped"] += 1
+            continue
+        if missed and not retry_missing:
             counts["skipped"] += 1
             continue
         await limiter.wait()
@@ -147,3 +162,7 @@ async def backfill_lyrics(
         else:
             counts["skipped" if outcome.status == "already_has" else outcome.status] += 1
     return BackfillSummary(**counts)
+
+
+async def _align_pending(store: SongStore, song_id: str) -> bool:
+    return await store.get_aligned_lyrics(song_id) is None and await align_if_possible(store, song_id)
