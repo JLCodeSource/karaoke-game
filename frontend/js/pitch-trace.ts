@@ -192,6 +192,9 @@ export interface DetectorFrame {
   rms?: number;
 }
 
-export function toTraceFrame(_frame: DetectorFrame, _context: FrameContext): TraceFrame {
-  return { t: 0, source: "fake", detector: "", hz: null, clarity: 0, rms: 0, voiced: false, smoothedHz: null, shownMidi: null, targetMidi: null, songTime: null };
+const hzOf = (midi: number): number => 440 * 2 ** ((midi - 69) / 12);
+
+/** One trace frame: the detector's report (`mpm` is the worklet's; the pretend singer has none) and what became of it. */
+export function toTraceFrame({ midi, hz = null, clarity = 0, rms = 0 }: DetectorFrame, { t, source, songTime, shownMidi, targetMidi }: FrameContext): TraceFrame {
+  return { t, source, detector: source === "fake" ? "fake" : "mpm", hz, clarity, rms, voiced: midi !== null, smoothedHz: midi === null ? null : hzOf(midi), shownMidi, targetMidi, songTime };
 }
