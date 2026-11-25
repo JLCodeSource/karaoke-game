@@ -1,0 +1,113 @@
+"""Pitch debug traces: what the pitch detector saw, frame by frame, during one run (``?debug=pitch`` on the player).
+
+Objects in the private pitch-traces bucket (only the API reads it, and only for the coordinator's API key):
+
+==========================  ==================================================================================
+``{id}.trace.json``         the trace as the page sent it (``PitchTrace``): a column list and one row per frame
+``{id}.info.json``          ``TraceInfo``: when it arrived, its size, how many frames, which sources made them
+==========================  ==================================================================================
+
+The info goes last: a trace without info does not exist.
+"""
+
+import time
+import uuid
+
+from minio.error import S3Error
+from pydantic import BaseModel, ConfigDict, model_validator
+
+from store import ObjectStorage
+
+#: The columns of every row, in order. The page writes them, the replay helper (frontend/js/pitch-trace.ts) reads them.
+FIELDS = [
+    "t",  # ms since the trace began
+    "source",  # "phone", "laptop" or "fake": where the sound came from
+    "detector",  # "mpm" (the worklet's)
+    "hz",  # the detector's raw frequency, null when unvoiced
+    "clarity",
+    "rms",
+    "voiced",
+    "smoothed_hz",  # the frequency the scorer and trail were given, null when dropped
+    "shown_midi",  # the pitch drawn on the trail (folded into the target's octave), null when none
+    "target_midi",  # the note being sung at that moment, null between notes
+    "song_time",  # seconds into the song
+]
+SOURCE_COLUMN = FIELDS.index("source")
+
+
+class PitchTrace(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    version: int
+    started_at: str
+    fields: list[str]
+    rows: list[list[str | float | bool | None]]
+
+    @model_validator(mode="after")
+    def _rows_match_fields(self) -> "PitchTrace":
+        if self.fields != FIELDS:
+            msg = f"fields must be {FIELDS}"
+            raise ValueError(msg)
+        if any(len(row) != len(FIELDS) for row in self.rows):
+            msg = "every row needs one value per field"
+            raise ValueError(msg)
+        return self
+
+
+class TraceInfo(BaseModel):
+    trace_id: str
+    created_at: float
+    size: int
+    frames: int
+    sources: list[str]
+    started_at: str
+
+
+class PitchTraceStore:
+    def __init__(self, storage: ObjectStorage, bucket: str) -> None:
+        self.storage = storage
+        self.bucket = bucket
+
+    @staticmethod
+    def trace_key(trace_id: str) -> str:
+        return f"{trace_id}.trace.json"
+
+    @staticmethod
+    def info_key(trace_id: str) -> str:
+        return f"{trace_id}.info.json"
+
+    async def save(self, body: bytes, trace: PitchTrace) -> TraceInfo:
+        sources = sorted({str(row[SOURCE_COLUMN]) for row in trace.rows})
+        info = TraceInfo(
+            trace_id=uuid.uuid4().hex,
+            created_at=time.time(),
+            size=len(body),
+            frames=len(trace.rows),
+            sources=sources,
+            started_at=trace.started_at,
+        )
+        await self.storage.put_bytes(self.bucket, self.trace_key(info.trace_id), body, content_type="application/json")
+        await self.storage.put_bytes(
+            self.bucket, self.info_key(info.trace_id), info.model_dump_json().encode(), content_type="application/json"
+        )
+        return info
+
+    async def get(self, trace_id: str) -> bytes | None:
+        if not trace_id.isalnum() or not await self.storage.object_exists(self.bucket, self.info_key(trace_id)):
+            return None
+        return await self.storage.get_object(self.bucket, self.trace_key(trace_id))
+
+    async def list(self) -> list[TraceInfo]:
+        """Every trace, newest first."""
+        try:
+            names = await self.storage.list_objects(self.bucket)
+        except S3Error as err:
+            if err.code == "NoSuchBucket":
+                return []  # nothing uploaded yet
+            raise
+        found = [
+            TraceInfo.model_validate_json(await self.storage.get_object(self.bucket, name))
+            for name in names
+            if name and name.endswith(".info.json")
+        ]
+        return sorted(found, key=lambda i: i.created_at, reverse=True)

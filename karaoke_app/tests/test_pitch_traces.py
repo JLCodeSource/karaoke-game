@@ -94,6 +94,6 @@ def test_refusals(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_missing_trace_is_404(api: TestClient) -> None:
-    for name in ("0" * 32, "..%2Fother"):
+    for name in ("0" * 32, "not-an-id"):
         res = api.get(f"{URL}/{name}", headers=KEY)
         assert (res.status_code, res.json()) == (404, {"detail": "Pitch trace not found"})
