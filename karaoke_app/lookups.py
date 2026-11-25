@@ -169,6 +169,14 @@ def parse_lyricsfile(document: str) -> tuple[TimedLine, ...]:
     return tuple(sorted(out, key=lambda line: line.start))
 
 
+_ANY_TAG = re.compile(r"\[[^\]]*\]")
+
+
+def plain_lines(text: str) -> list[str]:
+    """The words of lyrics as lines, with any LRC stamps and tags removed and blank lines dropped."""
+    return [line for raw in text.splitlines() if (line := _ANY_TAG.sub("", raw).strip())]
+
+
 def parse_lrc(text: str) -> tuple[LyricItem, ...]:
     """Timed lines of LRC text (``[mm:ss.xx]words``), each lasting until the next starts; none if it has no stamps."""
     stamped: list[tuple[float, str]] = []  # an empty line is an end marker: it stops the line before it
