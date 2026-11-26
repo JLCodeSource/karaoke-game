@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { must } from "./helpers.ts";
+import { createTraceBuffer, framesOf } from "../js/pitch-trace.js";
 import { classify, createTrail, foldInto, trailPath } from "../js/trail.js";
 
 test("classify: on target, close, off, silent", () => {
@@ -145,4 +146,27 @@ test("status follows the note as shown, so the colour matches the line", () => {
   trail.add(0, 60.2, { note: 0, error: 0.2, target: 60 });
   trail.add(0.01, 65.8, { note: 0, error: 0.1, target: 72 }); // the scorer folds on its own; the line stays at 65.8
   assert.equal(trail.last()?.status, "off");
+});
+
+/** A synthetic phone trace: 10 ms frames of a steady note near target - 6, voiced in runs split by 50-120 ms dropouts. */
+function stapleTrace() {
+  const buffer = createTraceBuffer({ now: () => Date.UTC(2026, 10, 26) });
+  const gaps = [5, 8, 12, 6, 10, 9];
+  let i = 0;
+  for (const gap of gaps) {
+    for (let k = 0; k < 30; k++, i++) {
+      const midi = 66 + 0.35 * Math.sin(i * 1.7);
+      buffer.record({ t: i * 10, source: "phone", detector: "mpm", hz: 440 * 2 ** ((midi - 69) / 12), clarity: 1, rms: 0.05, voiced: true, smoothedHz: null, shownMidi: null, targetMidi: 72, songTime: i / 100 });
+    }
+    for (let k = 0; k < gap; k++, i++) buffer.record({ t: i * 10, source: "phone", detector: "mpm", hz: null, clarity: 0, rms: 0.001, voiced: false, smoothedHz: null, shownMidi: null, targetMidi: 72, songTime: i / 100 });
+  }
+  return buffer.snapshot();
+}
+
+test("replaying a synthetic staple trace through the trail gives one steady, unbroken line", () => {
+  const trail = createTrail();
+  for (const f of framesOf(stapleTrace())) trail.add(f.t / 1000, f.hz === null ? null : 69 + 12 * Math.log2(f.hz / 440), NOTE);
+  const shown = trail.samples().filter((s) => s.midi !== null).map((s) => must(s.midi));
+  assert.ok(Math.max(...shown) - Math.min(...shown) < 1, "stays within a semitone");
+  assert.equal(trail.runs(0, 100).length, 1, "the 50-120 ms dropouts do not break the line");
 });
