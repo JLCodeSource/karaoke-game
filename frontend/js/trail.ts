@@ -71,8 +71,9 @@ function statusOf(result: TrailResult, shown: number | null, tolerance: number):
 }
 
 /**
- * Whole octaves to shift `midi` by to sit next to `reference`. The nearest octave wins, but the `previous` choice is
- * kept unless the nearest is closer by at least `margin` semitones, so a pitch hovering near the fold doesn't flip.
+ * Whole octaves to shift `midi` by to sit next to `reference`. The line stays in its `previous` octave (continuity)
+ * unless the nearest octave is closer by at least `margin` semitones: with a margin of 6, only once the line is 9 or
+ * more semitones off while the singer is 3 or fewer, so a wobble across the fold never flips it.
  */
 export function chooseOctave(midi: number, reference: number, previous: number | null, margin: number): number {
   const nearest = -Math.round((midi - reference) / 12);
