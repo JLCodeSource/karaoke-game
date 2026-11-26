@@ -40,12 +40,12 @@ test("silence breaks the line; a status change starts a new run joined to the la
   trail.add(1.0, 60, { note: 0, error: 0, target: 60 });
   trail.add(1.05, 60.2, { note: 0, error: 0.2, target: 60 });
   trail.add(1.1, 62, { note: 0, error: 2, target: 60 });
-  trail.add(1.15, null, { note: 0, error: undefined, target: 60 });
-  trail.add(1.2, 60, { note: 0, error: 0, target: 60 });
+  trail.add(1.3, null, { note: 0, error: undefined, target: 60 }); // longer than the hold, so it really breaks the line
+  trail.add(1.35, 60, { note: 0, error: 0, target: 60 });
   const runs = trail.runs(0, 5);
   assert.deepEqual(runs.map((r) => r.status), ["hit", "close", "hit"]);
   assert.deepEqual(runs[1]?.points.map((p) => p.t), [1.05, 1.1], "joined to the previous run");
-  assert.deepEqual(runs[2]?.points.map((p) => p.t), [1.2], "not joined across the silence");
+  assert.deepEqual(runs[2]?.points.map((p) => p.t), [1.35], "not joined across the silence");
 });
 
 test("a long gap between samples breaks the line", () => {
