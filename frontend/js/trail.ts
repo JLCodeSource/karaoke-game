@@ -45,7 +45,7 @@ export const DEFAULTS: TrailOptions = {
   keepSeconds: 12, // history kept; more than the roll shows behind the playhead
   maxGap: 0.15, // seconds between samples before the line breaks
   holdSeconds: 0.15, // an unvoiced gap shorter than this repeats the last shown note instead of breaking the line
-  switchMargin: 2, // semitones another octave must be nearer the target before the line moves to it
+  switchMargin: 6, // semitones another octave must be nearer the target before the line moves to it (a wobble across the fold must not flip it)
   resetSeconds: 0.5, // an unvoiced gap longer than this forgets the octave choice
 };
 
