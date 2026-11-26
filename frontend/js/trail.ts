@@ -11,6 +11,9 @@ export interface TrailOptions {
   octaveForgiving: boolean;
   keepSeconds: number;
   maxGap: number;
+  holdSeconds: number;
+  switchMargin: number;
+  resetSeconds: number;
 }
 
 export interface TrailSample {
@@ -41,6 +44,9 @@ export const DEFAULTS: TrailOptions = {
   octaveForgiving: true, // draw the pitch in the target's octave, as the scorer judges it
   keepSeconds: 12, // history kept; more than the roll shows behind the playhead
   maxGap: 0.15, // seconds between samples before the line breaks
+  holdSeconds: 0.15, // an unvoiced gap shorter than this repeats the last shown note instead of breaking the line
+  switchMargin: 2, // semitones another octave must be nearer the target before the line moves to it
+  resetSeconds: 0.5, // an unvoiced gap longer than this forgets the octave choice
 };
 
 /** "hit" within tolerance, "close" within twice that, "off" beyond; null when nothing was sung. */
@@ -58,10 +64,23 @@ export function foldInto(midi: number, reference: number): number {
   return Number((reference + d - 12 * Math.round(d / 12)).toFixed(6));
 }
 
+/**
+ * Whole octaves to shift `midi` by to sit next to `reference`. The nearest octave wins, but the `previous` choice is
+ * kept unless the nearest is closer by at least `margin` semitones, so a pitch hovering near the fold doesn't flip.
+ */
+export function chooseOctave(midi: number, reference: number, previous: number | null, margin: number): number {
+  const nearest = -Math.round((midi - reference) / 12);
+  if (previous === null || previous === nearest) return nearest;
+  const away = (k: number): number => Math.abs(midi + 12 * k - reference);
+  return away(previous) - away(nearest) >= margin ? nearest : previous;
+}
+
 export function createTrail(options: Partial<TrailOptions> = {}): Trail {
   const opt: TrailOptions = { ...DEFAULTS, ...options };
   let samples: TrailSample[] = [];
   let reference: number | null = null; // the last target pitch, for folding between notes
+  let octave: number | null = null; // whole octaves the line is shifted by, kept while the singer hovers near a fold
+  let voicedAt: number | null = null; // time of the last voiced sample
 
   return {
     options: opt,
@@ -75,8 +94,22 @@ export function createTrail(options: Partial<TrailOptions> = {}): Trail {
       let shown: number | null = null;
       let status: TrailStatus | null = null;
       if (midi !== null && midi !== undefined && !Number.isNaN(midi)) {
-        shown = opt.octaveForgiving && reference !== null ? foldInto(midi, reference) : midi;
-        status = result ? classify(result.error, opt.tolerance) : "free";
+        if (voicedAt === null || t - voicedAt > opt.resetSeconds) octave = null;
+        voicedAt = t;
+        if (opt.octaveForgiving && reference !== null) {
+          octave = chooseOctave(midi, reference, octave, opt.switchMargin);
+          shown = midi + 12 * octave;
+          status = result?.target === undefined ? (result ? classify(result.error, opt.tolerance) : "free") : classify(shown - result.target, opt.tolerance);
+        } else {
+          shown = midi;
+          status = result ? classify(result.error, opt.tolerance) : "free";
+        }
+      } else {
+        const last = samples[samples.length - 1];
+        if (voicedAt !== null && last?.midi != null && t - voicedAt < opt.holdSeconds) {
+          shown = last.midi;
+          status = last.status;
+        }
       }
       samples.push({ t, midi: shown, status });
       const cutoff = t - opt.keepSeconds;
