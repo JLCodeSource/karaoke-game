@@ -81,3 +81,68 @@ test("trailPath maps runs to pixels with the roll's geometry", () => {
   assert.equal(path.points[0]?.x, 150);
   assert.ok((path.points[1]?.y ?? 0) < (path.points[0]?.y ?? 0), "higher pitch is higher");
 });
+
+// pf-7ct: the singer sits ~6 semitones off the target, on the fold boundary; the display must not flip octaves.
+const NOTE = { note: 0, error: 0, target: 72 };
+
+test("a pitch wobbling on the octave-fold boundary keeps one octave", () => {
+  const trail = createTrail();
+  for (let i = 0; i < 100; i++) {
+    const wobble = (i % 2 === 0 ? 0.3 : -0.3) + 0.1 * Math.sin(i); // 65.7..66.3: either side of target - 6
+    trail.add(i * 0.01, 66 + wobble, NOTE);
+  }
+  const shown = trail.samples().map((s) => must(s.midi));
+  assert.ok(Math.max(...shown) - Math.min(...shown) < 1, `spread ${Math.max(...shown) - Math.min(...shown)}`);
+});
+
+test("a steady pitch stays within a semitone of itself whatever side of the boundary it sits", () => {
+  const trail = createTrail();
+  const raw = [65.8, 66.2, 65.9, 66.1, 65.95, 66.3, 65.7];
+  raw.forEach((m, i) => trail.add(i * 0.01, m, NOTE));
+  const shown = trail.samples().map((s) => must(s.midi));
+  shown.forEach((m) => assert.ok(Math.abs(m - must(shown[0])) < 1));
+});
+
+test("a real glide through the fold still follows the singer, switching octave once", () => {
+  const trail = createTrail();
+  let flips = 0;
+  let prev: number | null = null;
+  for (let i = 0; i < 200; i++) {
+    const raw = 62 + i * 0.05; // rises 10 semitones over 2 s, past the +/-6 boundary and beyond
+    trail.add(i * 0.01, raw, NOTE);
+    const m = must(trail.last()?.midi);
+    if (prev !== null && Math.abs(m - prev) > 6) flips++;
+    prev = m;
+  }
+  assert.ok(flips <= 1, `flips ${flips}`);
+  assert.ok(Math.abs(must(trail.last()?.midi) - 72) <= 6);
+});
+
+test("a short unvoiced gap holds the last shown note; a long one breaks the line", () => {
+  const trail = createTrail();
+  trail.add(0, 70, NOTE);
+  trail.add(0.05, null, NOTE);
+  trail.add(0.1, null, NOTE);
+  trail.add(0.12, 70.2, NOTE);
+  assert.deepEqual(trail.samples().map((s) => s.midi), [70, 70, 70, 70.2]);
+  assert.equal(trail.runs(0, 1).length, 1);
+  const long = createTrail();
+  long.add(0, 70, NOTE);
+  long.add(0.2, null, NOTE);
+  assert.equal(long.samples()[1]?.midi, null);
+});
+
+test("the octave choice resets after a long silence", () => {
+  const trail = createTrail();
+  trail.add(0, 66.2, NOTE); // shown as is: 5.8 below the target
+  trail.add(1, null, NOTE);
+  trail.add(2, 65.9, NOTE); // 6.1 below; with the choice forgotten the nearer octave (77.9) wins
+  assert.equal(trail.last()?.midi, 77.9);
+});
+
+test("status follows the note as shown, so the colour matches the line", () => {
+  const trail = createTrail();
+  trail.add(0, 60.2, { note: 0, error: 0.2, target: 60 });
+  trail.add(0.01, 65.8, { note: 0, error: 0.1, target: 72 }); // the scorer folds on its own; the line stays at 65.8
+  assert.equal(trail.last()?.status, "off");
+});
