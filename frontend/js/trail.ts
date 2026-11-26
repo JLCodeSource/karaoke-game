@@ -64,6 +64,12 @@ export function foldInto(midi: number, reference: number): number {
   return Number((reference + d - 12 * Math.round(d / 12)).toFixed(6));
 }
 
+/** The colour of a sample: judged on the pitch as shown when it was folded, else on the scorer's own error. */
+function statusOf(result: TrailResult, shown: number | null, tolerance: number): TrailStatus | null {
+  if (!result) return "free";
+  return shown !== null && result.target !== undefined ? classify(shown - result.target, tolerance) : classify(result.error, tolerance);
+}
+
 /**
  * Whole octaves to shift `midi` by to sit next to `reference`. The nearest octave wins, but the `previous` choice is
  * kept unless the nearest is closer by at least `margin` semitones, so a pitch hovering near the fold doesn't flip.
@@ -99,10 +105,10 @@ export function createTrail(options: Partial<TrailOptions> = {}): Trail {
         if (opt.octaveForgiving && reference !== null) {
           octave = chooseOctave(midi, reference, octave, opt.switchMargin);
           shown = midi + 12 * octave;
-          status = result?.target === undefined ? (result ? classify(result.error, opt.tolerance) : "free") : classify(shown - result.target, opt.tolerance);
+          status = statusOf(result, shown, opt.tolerance);
         } else {
           shown = midi;
-          status = result ? classify(result.error, opt.tolerance) : "free";
+          status = statusOf(result, null, opt.tolerance);
         }
       } else {
         const last = samples[samples.length - 1];
