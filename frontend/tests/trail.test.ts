@@ -170,3 +170,27 @@ test("replaying a synthetic staple trace through the trail gives one steady, unb
   assert.ok(Math.max(...shown) - Math.min(...shown) < 1, "stays within a semitone");
   assert.equal(trail.runs(0, 100).length, 1, "the 50-120 ms dropouts do not break the line");
 });
+
+// pf-7ct review: the real trace still flipped mid-phrase; the singer wobbles -5..-7 around one target.
+test("a +/-1 wobble around target - 6 with a constant target never flips the octave", () => {
+  const trail = createTrail();
+  for (let i = 0; i < 300; i++) trail.add(i * 0.01, 66 + Math.sin(i * 0.3) * 1.1, NOTE);
+  const shown = trail.samples().map((s) => must(s.midi));
+  for (let i = 1; i < shown.length; i++) assert.ok(Math.abs(must(shown[i]) - must(shown[i - 1])) < 2, `jump at ${i}`);
+});
+
+test("a rest with no target in mid-phrase keeps the octave when the target returns", () => {
+  const trail = createTrail();
+  for (let i = 0; i < 50; i++) trail.add(i * 0.01, 65.6, NOTE); // shown as is
+  for (let i = 50; i < 100; i++) trail.add(i * 0.01, 65.6, null); // between notes
+  for (let i = 100; i < 150; i++) trail.add(i * 0.01, 65.6, { note: 1, error: 0, target: 71.5 }); // 5.9 below the next target
+  const shown = trail.samples().map((s) => must(s.midi));
+  assert.ok(Math.max(...shown) - Math.min(...shown) < 1, `spread ${Math.max(...shown) - Math.min(...shown)}`);
+});
+
+test("a rest with no target does not make the line jump to the raw octave", () => {
+  const trail = createTrail();
+  trail.add(0, 54.2, NOTE); // 6 semitones either way from 72? no: shown 66.2, an octave up
+  trail.add(0.01, 54.3, null);
+  assert.ok(Math.abs(must(trail.last()?.midi) - 66.3) < 0.01, `shown ${trail.last()?.midi}`);
+});
