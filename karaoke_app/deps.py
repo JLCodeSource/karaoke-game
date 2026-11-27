@@ -8,6 +8,7 @@ import httpx
 from fastapi import Depends, Request
 
 from catalog import Catalog
+from lyrics_jobs import BackfillJobs
 from pitch_traces import PitchTraceStore
 from publisher import Publisher, RedpandaPublisher
 from recordings import RecordingStore
@@ -53,6 +54,12 @@ def get_queue(request: Request) -> SingingQueue | None:
 def get_catalog(request: Request) -> Catalog | None:
     """The song catalog, or None when the app runs without a database."""
     return getattr(request.app.state, "catalog", None)
+
+
+def get_backfill_jobs(request: Request) -> BackfillJobs:
+    """The lyrics backfill jobs of this app (in memory: one process runs them)."""
+    jobs: BackfillJobs = request.app.state.backfill_jobs
+    return jobs
 
 
 def get_recordings(settings: Annotated[Settings, Depends(get_settings)]) -> RecordingStore:
