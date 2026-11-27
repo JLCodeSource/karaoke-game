@@ -30,3 +30,12 @@ export function describeWordTiming(found: WordTiming): string {
   const caution = found.fit === "approx" ? " - timing may be a little off" : "";
   return `Word timing found: ${plural(found.words, "word")} in ${plural(found.lines, "line")}${caution}.`;
 }
+
+/** What the page shows after pressing the button: the sentence, and whether it worked. Never throws. */
+export async function wordTimingOutcome(songId: string, apiKey: string, options: FetchOptions = {}): Promise<{ ok: boolean; message: string }> {
+  try {
+    return { ok: true, message: describeWordTiming(await fetchWordTiming(songId, apiKey, options)) };
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+  }
+}
