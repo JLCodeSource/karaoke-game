@@ -11,6 +11,7 @@ import pytest
 from conftest import API_KEY
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from test_lrclib_words import record
 
 import deps
@@ -115,6 +116,8 @@ async def _seed_catalog(url: str, store: SongStore, titles: list[str]) -> list[s
     """Songs in real storage and in the real catalog, none with lyrics."""
     engine = make_engine(url)
     try:
+        async with engine.begin() as conn:  # the test database lives for the whole run: start from no songs
+            await conn.execute(text("TRUNCATE songs CASCADE"))
         catalog = Catalog(make_sessions(engine))
         ids = []
         for title in titles:
