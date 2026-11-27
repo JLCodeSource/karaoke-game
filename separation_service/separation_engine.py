@@ -9,6 +9,7 @@ import contextlib
 import os
 import tempfile
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import TypedDict
 
@@ -17,7 +18,8 @@ import onnxruntime
 import soundfile
 from audio_separator.separator import Separator
 
-from settings import EXTRA_QUALITY_MODELS, get_settings
+from settings import get_settings
+from shared.separation_options import DEFAULT_OPTION, SeparationOption, get_option
 from shared.utils.logger import logger
 
 QUALITY_FAST = "fast"
@@ -66,11 +68,20 @@ class SeparatorOptions(TypedDict):
     mdxc_params: MdxcParams
 
 
-def separator_options(env: dict[str, str] | None = None, *, cuda: bool | None = None) -> SeparatorOptions:
-    """Keyword arguments for audio-separator's Separator: overlap and half precision for the RoFormer model."""
+def separator_options(
+    env: dict[str, str] | None = None, *, cuda: bool | None = None, option: SeparationOption | None = None
+) -> SeparatorOptions:
+    """
+    Keyword arguments for audio-separator's Separator: overlap and half precision for the RoFormer model.
+
+    They come from the registry ``option`` (default: the default option), unless SEPARATION_OVERLAP or
+    SEPARATION_HALF_PRECISION is set, which overrides every option.
+    """
+    option = option or get_option(DEFAULT_OPTION)
+    environment = os.environ if env is None else env
     settings = get_settings(env)
-    overlap = settings.overlap
-    half = settings.half_precision
+    overlap = settings.overlap if "SEPARATION_OVERLAP" in environment else option.overlap
+    half = settings.half_precision if "SEPARATION_HALF_PRECISION" in environment else option.half_precision
     if half == "auto":
         if cuda is None:
             import torch
@@ -100,6 +111,7 @@ class SeparationEngine:
         self.model_filename: str = model_filename or get_settings().model
         self.high_model_filename: str = high_model_filename or get_settings().model_high
         self._loaded_filename: str | None = None
+        self._loaded_option: SeparationOption | None = None
         self.model_dir = model_dir or get_settings().model_dir
         self._separator: Separator | None = None
         # The loaded model and its output directory are shared state, so serialise separations.
@@ -110,20 +122,19 @@ class SeparationEngine:
         """The model file loaded now, or None before the first separation."""
         return self._loaded_filename
 
-    def _model_for(self, quality: str) -> str:
+    def _option_for(self, quality: str) -> SeparationOption:
+        """The registry option for ``quality``; the model file of "fast" and "high" can be swapped by the settings."""
+        option = get_option(quality)
         if quality == QUALITY_FAST:
-            return self.model_filename
+            return replace(option, model=self.model_filename)
         if quality == QUALITY_HIGH:
-            return self.high_model_filename
-        if quality in EXTRA_QUALITY_MODELS:
-            return EXTRA_QUALITY_MODELS[quality]
-        choices = ", ".join(repr(name) for name in (QUALITY_FAST, QUALITY_HIGH, *EXTRA_QUALITY_MODELS))
-        msg = f"Unknown separation quality: {quality!r} (use one of {choices})"
-        raise ValueError(msg)
+            return replace(option, model=self.high_model_filename)
+        return option
 
-    def _load(self, output_dir: str, model_filename: str) -> Separator:
+    def _load(self, output_dir: str, option: SeparationOption) -> Separator:
+        model_filename = option.model
         # Only one model is kept in memory; switching quality reloads (the 4 GB GPU can't hold both).
-        if self._separator is None or self._loaded_filename != model_filename:
+        if self._separator is None or self._loaded_filename != model_filename or self._loaded_option != option:
             logger.info("Loading separation model %s (models cached in %s)", model_filename, self.model_dir)
             if model_filename.endswith(".onnx"):
                 preload_onnx_cuda_libraries()
@@ -131,10 +142,11 @@ class SeparationEngine:
                 output_dir=output_dir,
                 output_format=OUTPUT_FORMAT,
                 model_file_dir=self.model_dir,
-                **separator_options(),
+                **separator_options(option=option),
             )
             self._separator.load_model(model_filename=model_filename)
             self._loaded_filename = model_filename
+            self._loaded_option = option
         # The loaded model keeps its own copy of the output directory (set when the model was loaded),
         # so point both at this call's directory.
         self._separator.output_dir = output_dir
@@ -171,11 +183,11 @@ class SeparationEngine:
             msg = f"Audio file not found: {audio_path}"
             raise FileNotFoundError(msg)
 
-        model_filename = self._model_for(quality)
+        option = self._option_for(quality)
         os.makedirs(output_dir, exist_ok=True)
         try:
             with tempfile.TemporaryDirectory() as pad_dir, self._lock:
-                separator = self._load(output_dir, model_filename)
+                separator = self._load(output_dir, option)
                 separator.separate(
                     self._padded_if_short(audio_path, pad_dir),
                     # an instrumental model calls the backing "Instrumental", the Mel-Band model "Other"
