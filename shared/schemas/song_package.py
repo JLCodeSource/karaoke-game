@@ -97,6 +97,7 @@ class StoredSong(BaseModel):
     audio_key: str
     has_lyrics: bool = False
     has_stems: bool = False
+    active_option: str | None = None  # the separation option whose stems play; None: stems with the plain keys
     created_at: float
     manifest: SongManifest
 
