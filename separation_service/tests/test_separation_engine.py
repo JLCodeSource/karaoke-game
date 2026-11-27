@@ -1,6 +1,7 @@
 """Tests for the quality tiers of SeparationEngine (the separator itself is mocked)."""
 
 from pathlib import Path
+from typing import Protocol
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -34,6 +35,20 @@ def _fake_separator(*_args: object, **kwargs: object) -> MagicMock:
     return separator
 
 
+class _SeparatorFactory(Protocol):
+    def __call__(self, *args: object, **kwargs: object) -> MagicMock: ...
+
+
+def _recording(created: list[MagicMock]) -> _SeparatorFactory:
+    """A Separator factory that keeps every fake it builds in ``created``."""
+
+    def make(*args: object, **kwargs: object) -> MagicMock:
+        created.append(_fake_separator(*args, **kwargs))
+        return created[-1]
+
+    return make
+
+
 @pytest.fixture
 def audio(tmp_path: Path) -> str:
     path = tmp_path / "in.mp3"
@@ -43,10 +58,7 @@ def audio(tmp_path: Path) -> str:
 
 def test_default_quality_uses_roformer(tmp_path: Path, audio: str) -> None:
     created: list[MagicMock] = []
-
-    def make(*args: object, **kwargs: object) -> MagicMock:
-        created.append(_fake_separator(*args, **kwargs))
-        return created[-1]
+    make = _recording(created)
 
     with patch("separation_engine.Separator", side_effect=make):
         SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"))
@@ -101,10 +113,7 @@ def test_the_overlap_environment_variable_still_overrides_every_option(
 def test_backing_stem_is_named_whatever_the_model_calls_it(tmp_path: Path, audio: str) -> None:
     """Instrumental models call it "Instrumental", the Mel-Band model "Other": both become accompaniment."""
     created: list[MagicMock] = []
-
-    def make(*args: object, **kwargs: object) -> MagicMock:
-        created.append(_fake_separator(*args, **kwargs))
-        return created[-1]
+    make = _recording(created)
 
     with patch("separation_engine.Separator", side_effect=make):
         SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"), quality="melband")
