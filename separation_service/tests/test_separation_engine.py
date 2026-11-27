@@ -7,7 +7,15 @@ import numpy as np
 import pytest
 import soundfile
 
-from separation_engine import QUALITY_FAST, SeparationEngine, preload_onnx_cuda_libraries
+from separation_engine import (
+    MAX_RUNS,
+    QUALITY_FAST,
+    SeparationEngine,
+    SeparationError,
+    gpu_peak_mb,
+    preload_onnx_cuda_libraries,
+    reset_gpu_peak,
+)
 from settings import DEFAULT_MODEL, DEFAULT_MODEL_HIGH
 from shared.separation_options import SEPARATION_OPTIONS, SeparationOption, get_option
 
@@ -210,3 +218,60 @@ def test_the_separator_is_built_with_those_options(tmp_path: Path, audio: str) -
         SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"))
     kwargs = separator_cls.call_args.kwargs
     assert (kwargs["use_autocast"], kwargs["mdxc_params"]) == (True, {"overlap": 3})
+
+
+def _separate_once(tmp_path: Path, audio: str, quality: str = "melband") -> SeparationEngine:
+    engine = SeparationEngine(model_dir=str(tmp_path))
+    with patch("separation_engine.Separator", side_effect=_fake_separator):
+        engine.separate(audio, str(tmp_path / "out"), quality=quality)
+    return engine
+
+
+def test_a_run_records_its_option_seconds_and_peak_gpu_memory(tmp_path: Path, audio: str) -> None:
+    with (
+        patch("separation_engine.time.perf_counter", side_effect=[10.0, 12.5]),
+        patch("separation_engine.reset_gpu_peak") as reset,
+        patch("separation_engine.gpu_peak_mb", return_value=812.0),
+    ):
+        engine = _separate_once(tmp_path, audio)
+    reset.assert_called_once_with()
+    run = engine.last_run
+    assert run is not None
+    assert (run.quality, run.model, run.seconds, run.peak_vram_mb) == ("melband", "vocals_mel_band_roformer.ckpt", 2.5, 812.0)
+    assert (run.overlap, run.half_precision) == (get_option("melband").overlap, get_option("melband").half_precision)
+    assert engine.runs == [run]
+
+
+def test_runs_accumulate_and_only_the_latest_are_kept(tmp_path: Path, audio: str) -> None:
+    engine = SeparationEngine(model_dir=str(tmp_path))
+    with patch("separation_engine.Separator", side_effect=_fake_separator):
+        for _ in range(MAX_RUNS + 3):
+            engine.separate(audio, str(tmp_path / "out"), quality="fast")
+        engine.separate(audio, str(tmp_path / "out"), quality="bsr368")
+    assert len(engine.runs) == MAX_RUNS
+    assert engine.runs[-1].quality == "bsr368"
+
+
+def test_a_failed_run_is_not_recorded(tmp_path: Path, audio: str) -> None:
+    engine = SeparationEngine(model_dir=str(tmp_path))
+    with patch("separation_engine.Separator", side_effect=RuntimeError("boom")), pytest.raises(SeparationError):
+        engine.separate(audio, str(tmp_path / "out"))
+    assert engine.last_run is None
+    assert engine.runs == []
+
+
+def test_peak_gpu_memory_is_unknown_without_cuda() -> None:
+    with patch("torch.cuda.is_available", return_value=False):
+        reset_gpu_peak()
+        assert gpu_peak_mb() is None
+
+
+def test_peak_gpu_memory_is_the_reserved_peak_in_megabytes() -> None:
+    with (
+        patch("torch.cuda.is_available", return_value=True),
+        patch("torch.cuda.reset_peak_memory_stats") as reset,
+        patch("torch.cuda.max_memory_reserved", return_value=3 * 1024 * 1024),
+    ):
+        reset_gpu_peak()
+        assert gpu_peak_mb() == 3.0
+    reset.assert_called_once_with()
