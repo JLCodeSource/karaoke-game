@@ -489,6 +489,15 @@ def option_list(text: str) -> tuple[str, ...]:
     return names
 
 
+def single_option(text: str) -> str:
+    """One separation option, known to shared/separation_options.py."""
+    names = option_list(text)
+    if len(names) != 1:
+        msg = f"expected one option, got {text!r}"
+        raise argparse.ArgumentTypeError(msg)
+    return names[0]
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="batch_runner", description=__doc__.split("\n\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -508,6 +517,12 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--env-file", type=Path, default=Path(".env"), help="where KARAOKE_API_KEY may be")
             command.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="seconds before a re-queue")
             command.add_argument("--poll", type=float, default=10, help="seconds between status checks")
+            command.add_argument(
+                "--activate",
+                type=single_option,
+                metavar="OPTION",
+                help="the option each song is left on; default: its active option before the batch, else high",
+            )
             command.add_argument("--limit", type=int, help="stop after this many songs")
     return parser
 
@@ -536,7 +551,7 @@ def main(
         return 2
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     with httpx.Client(base_url=args.base_url, headers={"X-API-Key": key}, transport=transport, timeout=30) as client:
-        runner = Runner(Api(client), state_file, args.options, timeout=args.timeout, poll=args.poll)
+        runner = Runner(Api(client), state_file, args.options, timeout=args.timeout, poll=args.poll, activate=args.activate)
         return 1 if runner.run(songs, args.limit) else 0
 
 
