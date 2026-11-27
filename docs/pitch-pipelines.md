@@ -1,6 +1,6 @@
 # Pitch pipelines for vocal-stem note mapping
 
-Research and throwaway prototype (the result is now implemented in `basicpitch_service`). Script: `prototypes/pitch/compare.py`.
+Research and throwaway prototype (the result is now implemented in `notes_service`, the directory that began as `basicpitch_service`). Script: `prototypes/pitch/compare.py`.
 The test audio is not included in this repository; only numbers are recorded here.
 
 ## Recommendation
@@ -108,13 +108,15 @@ The two stems differ a lot (for example sparse-acoustic voicing 0.56 vs 0.31), s
 | RMVPE, 0.4 s window | cpu | 62 | 97 | 108 | 179 | all |
 | RMVPE, 0.4 s window | A1000 | 67 | 70 | 71 | 73 | all |
 
+**What shipped for the real-time path:** the singer's pitch is found in the browser, not on the server: an AudioWorklet runs the McLeod pitch method on the CPU (`frontend/services/pitch-worklet.ts`, [architecture.md](architecture.md)). The SwiftF0 streaming result below was not used for it. Only the offline note mapping uses SwiftF0.
+
 SwiftF0 stream on CPU keeps up with a wide margin; the GPU is worse (launch and transfer latency per tiny chunk, tail spikes) and also had one frame-level mismatch with offline of up to 249 Hz, so use CPU. The CPU stream matches offline output to 2e-5 Hz. RMVPE cannot be run per 20 ms chunk even on the GPU; it could only update about every 100 ms with a long recomputed window. The RMVPE rows are an approximation (no streaming API), not a real streaming implementation, and the 0.4 s window changes the estimates, which was not evaluated. Algorithmic latency for SwiftF0 is 160 ms of lookahead plus the chunk size, to be compared against what the scoring UI tolerates.
 
 CPU vs GPU outputs: SwiftF0 flips voicing on 0.05% of frames and pitch on under 1% of voiced frames between them; RMVPE confidences differ by under 0.0005, with occasional octave-type pitch flips.
 
-## Note segmentation (implemented in `basicpitch_service`)
+## Note segmentation (implemented in `notes_service`)
 
-`basicpitch_service` now uses SwiftF0 + `note_segmenter.py` (numpy only) instead of basic-pitch; MIDI is written with `mido`. `basic-pitch`, `pretty-midi`, TensorFlow and the `setuptools<81` pin are gone from the service. Notes are `{pitch (MIDI), start, duration}` JSON plus a type-1 MIDI file at 120 bpm, as before.
+`notes_service` (called `basicpitch_service` when this was written) now uses SwiftF0 + `note_segmenter.py` (numpy only) instead of basic-pitch; MIDI is written with `mido`. `basic-pitch`, `pretty-midi`, TensorFlow and the `setuptools<81` pin are gone from the service. Notes are `{pitch (MIDI), start, duration}` JSON plus a type-1 MIDI file at 120 bpm, as before.
 
 Parameters (`SegmenterParams`, defaults tuned for vocals at SwiftF0's 16 ms hop):
 
