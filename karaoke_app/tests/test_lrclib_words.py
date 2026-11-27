@@ -249,3 +249,21 @@ async def test_the_alignment_starts_from_the_word_timing_and_keeps_its_words(
     assert first[0]["start"] == pytest.approx(SUNG[0][1], abs=0.15)
     # LRCLIB's uneven spacing is kept (the middle "la" is the long one), not spread by letter count
     assert first[1]["duration"] > 2 * first[0]["duration"]
+
+
+def test_words_and_lines_stamped_at_the_same_moment_keep_a_positive_length() -> None:
+    document = """lines:
+- text: ha ha
+  start_ms: 2000
+  end_ms: 2000
+  words:
+  - text: 'ha '
+    start_ms: 2000
+  - text: ha
+    start_ms: 2000
+"""
+    (line,) = parse_lyricsfile(document)
+    assert [w.text for w in line.words] == ["ha", "ha"]
+    assert all(w.duration > 0 for w in line.words)
+    assert line.duration > 0
+    LyricItem(text=line.text, start=line.start, duration=line.duration)
