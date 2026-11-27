@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 from kafka.errors import KafkaConnectionError
-from pydantic import BaseModel
 
 from shared.json_types import JSONObject, JSONValue
 from shared.testing.servers import free_port
@@ -35,6 +34,7 @@ from shared.utils.redpanda import (
     message_with,
 )
 from shared.utils.schema_registry import SCHEMA_ID_HEADER
+from tests.shared.ping_model import Ping
 
 if TYPE_CHECKING:
     from kafka import KafkaAdminClient, KafkaConsumer, KafkaProducer
@@ -62,10 +62,6 @@ class Stub:
 
     def __getattr__(self, name: str) -> object:
         return self._methods.get(name, self._behaviour)
-
-
-class Ping(BaseModel):  # type: ignore[explicit-any]  # pydantic's metaclass is typed with Any
-    song_id: str
 
 
 def client_with(
