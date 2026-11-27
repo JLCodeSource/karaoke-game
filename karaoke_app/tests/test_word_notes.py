@@ -37,3 +37,21 @@ def test_a_word_over_several_notes_lists_them_in_time_order() -> None:
     lyrics = lyrics_of([("la", 0.0, 2.0)])
     mapped = map_words_to_notes(lyrics, [note(1.0, 0.5), note(0.0, 0.5), note(1.5, 0.5)])
     assert mapped[0].notes == [1, 0, 2]
+
+
+def test_a_note_between_two_words_belongs_to_the_one_it_overlaps_most() -> None:
+    lyrics = lyrics_of([("la", 0.0, 1.0), ("li", 1.0, 1.0)])
+    # one long note, 0.7 s inside "la" and 0.3 s inside "li"
+    mapped = map_words_to_notes(lyrics, [note(0.3, 1.0)])
+    assert [w.notes for w in mapped] == [[0], []]
+
+
+def test_a_word_with_no_note_under_it_has_none() -> None:
+    lyrics = lyrics_of([("la", 0.0, 1.0), ("li", 5.0, 1.0)])
+    assert [w.notes for w in map_words_to_notes(lyrics, [note(0.0, 1.0)])] == [[0], []]
+
+
+def test_words_keep_their_line_and_timing() -> None:
+    lyrics = lyrics_of([("la", 0.0, 1.0)], [("li", 2.0, 0.5)])
+    mapped = map_words_to_notes(lyrics, [])
+    assert [(w.text, w.line, w.start, w.duration) for w in mapped] == [("la", 0, 0.0, 1.0), ("li", 1, 2.0, 0.5)]
