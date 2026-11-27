@@ -4,6 +4,7 @@
 * ``GET  /api/v1/songs``   list songs
 * ``GET  /songs/{id}``     everything the player needs (lyrics, notes, audio urls)
 * ``GET  /songs/{id}/status`` per-stage progress
+* ``GET  /songs/{id}/lyric-notes`` each timed word with the melody notes it overlaps
 * ``GET  /data/...``       the raw lyrics, melody and audio objects
 * ``GET  /api/v1/songs/{id}/stems`` the separation options a song has stems for, and the active one
 * ``PUT  /api/v1/songs/{id}/stems/active`` choose the active option (API key required)
@@ -74,6 +75,7 @@ from shared.schemas.song_package import (
 from shared.separation_options import SUPPLIED_OPTION, option_names
 from status import compute_status
 from store import SongStore
+from word_notes import LyricNotes, map_words_to_notes
 
 router = APIRouter()
 
@@ -376,6 +378,23 @@ async def get_song(
         melody_edited=edited is not None,
         lyric_offset=await _lyric_offset(catalog, song_id),
     )
+
+
+@router.get("/songs/{song_id}/lyric-notes")
+async def get_lyric_notes(song_id: str, store: Store, catalog: Cat) -> LyricNotes:
+    """Each timed word with the melody notes it overlaps and a syllable per note (derived, never stored)."""
+    song_id = _song_id(song_id)
+    if await store.get_song(song_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
+    aligned = await store.get_aligned_lyrics(song_id)
+    timed = aligned or await store.get_word_lyrics(song_id)
+    if timed is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Song has no word timing yet")
+    notes = await store.get_melody(song_id)
+    if notes is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Song has no notes yet")
+    words = map_words_to_notes(timed, [MelodyNote(**note) for note in notes], await _lyric_offset(catalog, song_id))
+    return LyricNotes(song_id=song_id, source="aligned" if aligned else "lrclib", words=words)
 
 
 async def _lyrics_lookup(catalog: Catalog | None, song_id: str) -> JSONObject | None:
