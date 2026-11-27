@@ -1,0 +1,98 @@
+"""Which separation options a song has stems for, and which one is active."""
+
+import uuid
+
+import pytest
+import pytest_asyncio
+from conftest import API_KEY
+from fakes import FakeCatalog, FakePublisher, FakeStorage
+from fastapi.testclient import TestClient
+from helpers import add_song, use_catalog
+
+from catalog import SongDoc
+from shared.config import ACCOMPANIMENT_BUCKET, SEPARATION_VERSION, VOCALS_BUCKET
+from store import SongStore
+
+HEADERS = {"X-API-Key": API_KEY}
+
+
+async def separated(storage: FakeStorage, song_id: str, option: str) -> None:
+    await storage.put_bytes(VOCALS_BUCKET, f"{song_id}_{option}_vocals.mp3", f"voice-{option}".encode())
+    await storage.put_bytes(ACCOMPANIMENT_BUCKET, f"{song_id}_{option}_accompaniment.mp3", f"band-{option}".encode())
+
+
+@pytest_asyncio.fixture
+async def two_options(store: SongStore, storage: FakeStorage, song_id: str) -> str:
+    await add_song(store, song_id)  # active on "high", the default
+    await separated(storage, song_id, "high")
+    await separated(storage, song_id, "melband")
+    return song_id
+
+
+@pytest.mark.asyncio
+async def test_the_api_says_which_options_exist_and_which_is_active(client: TestClient, two_options: str) -> None:
+    body = client.get(f"/api/v1/songs/{two_options}/stems").json()
+    assert body == {"active": "high", "options": ["high", "melband"]}
+
+
+@pytest.mark.asyncio
+async def test_a_song_without_stems_has_no_options(client: TestClient, store: SongStore, song_id: str) -> None:
+    await add_song(store, song_id)
+    assert client.get(f"/api/v1/songs/{song_id}/stems").json() == {"active": "high", "options": []}
+
+
+def test_stems_of_an_unknown_song_are_404(client: TestClient) -> None:
+    assert client.get(f"/api/v1/songs/{uuid.uuid4()}/stems").status_code == 404
+    assert client.get("/api/v1/songs/not-a-uuid/stems").status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_the_audio_routes_play_the_active_option_or_the_one_asked_for(client: TestClient, two_options: str) -> None:
+    assert client.get(f"/data/vocals/{two_options}").content == b"voice-high"
+    assert client.get(f"/data/vocals/{two_options}?option=melband").content == b"voice-melband"
+    assert client.get(f"/data/accompaniment/{two_options}?option=melband").content == b"band-melband"
+    assert client.get(f"/data/vocals/{two_options}?option=fast").status_code == 404  # not separated with it
+    assert client.get(f"/data/vocals/{two_options}?option=../x").status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_choosing_an_option_makes_it_active_and_redoes_the_notes(
+    client: TestClient, two_options: str, publisher: FakePublisher
+) -> None:
+    catalog = FakeCatalog()
+    await catalog.add(two_options, SongDoc(title="t", processing={"separation": f"{SEPARATION_VERSION}/high"}))
+    use_catalog(client, catalog)
+    url = f"/api/v1/songs/{two_options}/stems/active"
+    assert client.put(url, json={"option": "melband"}).status_code == 401
+    response = client.put(url, json={"option": "melband"}, headers=HEADERS)
+    assert (response.status_code, response.json()["command"]) == (202, "extract_melody")
+    assert client.get(f"/api/v1/songs/{two_options}/stems").json() == {"active": "melband", "options": ["high", "melband"]}
+    assert client.get(f"/data/vocals/{two_options}").content == b"voice-melband"
+    params = publisher.commands()[-1].params
+    assert params is not None
+    assert params["audio_path"] == f"minio://{VOCALS_BUCKET}/{two_options}_melband_vocals.mp3"
+    assert catalog.songs[two_options].doc.processing["separation"] == f"{SEPARATION_VERSION}/melband"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("option", "code"), [("fast", 409), ("ultra", 422)])
+async def test_an_option_that_was_not_run_or_does_not_exist_cannot_be_chosen(
+    client: TestClient, two_options: str, option: str, code: int
+) -> None:
+    response = client.put(f"/api/v1/songs/{two_options}/stems/active", json={"option": option}, headers=HEADERS)
+    assert response.status_code == code
+    assert client.get(f"/api/v1/songs/{two_options}/stems").json()["active"] == "high"
+
+
+def test_choosing_for_an_unknown_song_is_404(client: TestClient) -> None:
+    response = client.put(f"/api/v1/songs/{uuid.uuid4()}/stems/active", json={"option": "high"}, headers=HEADERS)
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_the_broker_being_away_leaves_the_choice_unmade_in_the_answer(
+    client: TestClient, two_options: str, publisher: FakePublisher
+) -> None:
+    publisher.fail = True
+    response = client.put(f"/api/v1/songs/{two_options}/stems/active", json={"option": "melband"}, headers=HEADERS)
+    assert response.status_code == 503
