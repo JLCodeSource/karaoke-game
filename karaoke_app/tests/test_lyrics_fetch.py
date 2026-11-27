@@ -81,7 +81,7 @@ async def test_word_timing_is_kept_when_lrclib_has_it(store: SongStore, catalog:
 async def test_a_song_with_a_vocal_stem_is_aligned_at_once(
     store: SongStore, storage: FakeStorage, catalog: FakeCatalog, bare_song: str
 ) -> None:
-    await storage.put_bytes(VOCALS_BUCKET, f"{bare_song}_vocals.mp3", wav_bytes(voice(SUNG)))
+    await storage.put_bytes(VOCALS_BUCKET, f"{bare_song}_high_vocals.mp3", wav_bytes(voice(SUNG)))
     outcome = await fetch_lyrics(store, catalog, lrclib([record()])[0], bare_song)
     assert outcome.aligned
     assert await store.get_aligned_lyrics(bare_song) is not None

@@ -22,6 +22,7 @@ class SeparationOption:
 
 
 DEFAULT_OPTION = "high"
+SUPPLIED_OPTION = "supplied"  # not a model: the stems that came with the upload
 
 SEPARATION_OPTIONS: dict[str, SeparationOption] = {
     option.name: option
@@ -50,3 +51,12 @@ def get_option(name: str) -> SeparationOption:
         choices = ", ".join(repr(known) for known in SEPARATION_OPTIONS)
         msg = f"Unknown separation quality: {name!r} (use one of {choices})"
         raise UnknownSeparationOptionError(msg) from None
+
+
+def stem_key(song_id: str, option: str | None, part: str) -> str:
+    """The object key of one option's ``part`` ("vocals" or "accompaniment") of a song.
+
+    ``option`` None is a song's stems from before options were kept: they have no option in the key.
+    """
+    infix = f"_{option}" if option else ""
+    return f"{song_id}{infix}_{part}.mp3"

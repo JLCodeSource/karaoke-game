@@ -23,9 +23,9 @@ async def add_song(
 async def finish(storage: FakeStorage, song_id: str, notes: list[dict[str, float]], *, vocals: bool = True) -> None:
     """Write what the pipeline produces: notes, the accompaniment and (optionally) the vocal stem."""
     await storage.put_bytes(MELODY_BUCKET, f"{song_id}.json", json.dumps(notes).encode())
-    await storage.put_bytes(ACCOMPANIMENT_BUCKET, f"{song_id}_accompaniment.mp3", b"0123456789")
+    await storage.put_bytes(ACCOMPANIMENT_BUCKET, f"{song_id}_high_accompaniment.mp3", b"0123456789")
     if vocals:
-        await storage.put_bytes(VOCALS_BUCKET, f"{song_id}_vocals.mp3", b"voice")
+        await storage.put_bytes(VOCALS_BUCKET, f"{song_id}_high_vocals.mp3", b"voice")
 
 
 def use_catalog(client: TestClient, catalog: FakeCatalog) -> None:

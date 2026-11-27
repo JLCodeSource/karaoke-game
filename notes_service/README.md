@@ -5,7 +5,7 @@ service's first engine (Basic Pitch); the pipeline is now SwiftF0 (a 132 KiB ONN
 followed by `note_segmenter.py`, and the MIDI file is written with `mido`. See `docs/pitch-pipelines.md` for the
 comparison that led to this choice.
 
-It consumes `extract_melody` commands from `audio-commands`, reads `{song_id}_vocals.mp3` from `karaoke-vocals`,
+It consumes `extract_melody` commands from `audio-commands`, reads the vocals named by the command's `audio_path` (default `{song_id}_vocals.mp3`) from `karaoke-vocals`,
 writes `{song_id}.json` (`[{pitch, start, duration}]`, MIDI pitch and seconds) and `{song_id}.mid` to
 `karaoke-melody`, and emits `melody-events`.
 

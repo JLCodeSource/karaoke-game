@@ -232,6 +232,30 @@ class TestStemSeparator:
             os.unlink(temp_path)
 
     @pytest.mark.asyncio
+    async def test_upload_separated_part_keys_the_object_by_option(self, stem_separator: StemSeparator) -> None:
+        with (
+            tempfile.NamedTemporaryFile(suffix=".mp3") as temp_file,
+            patch.object(stem_separator.minio_client, "upload_file", return_value=None) as mock_upload,
+        ):
+            result = await stem_separator.upload_separated_part(
+                "test-song", temp_file.name, stem_separator.vocal_bucket, "vocals", option="melband"
+            )
+        assert result == f"minio://{stem_separator.vocal_bucket}/test-song_melband_vocals.mp3"
+        assert mock_upload.call_args.kwargs["object_key"] == "test-song_melband_vocals.mp3"
+
+    @pytest.mark.asyncio
+    async def test_separate_audio_keeps_each_qualitys_stems_apart(self, stem_separator: StemSeparator, tmp_path: Path) -> None:
+        separator = stem_separator
+        with (
+            patch.object(separator, "get_local_audio_path", return_value=str(tmp_path / "in.mp3")),
+            patch.object(separator, "perform_separation", return_value=("v.wav", "a.wav")),
+            patch.object(separator, "upload_separated_part", return_value="minio://x/y") as mock_upload,
+            patch.object(separator, "cleanup_temp_files"),
+        ):
+            await separator.separate_audio("test-song", "minio://audio/test-song.mp3", "bsr368")
+        assert [call.kwargs.get("option") for call in mock_upload.call_args_list] == ["bsr368", "bsr368"]
+
+    @pytest.mark.asyncio
     async def test_upload_separated_part_upload_error(self, stem_separator: StemSeparator) -> None:
         """Test upload of separated part with upload error."""
         separator = stem_separator
