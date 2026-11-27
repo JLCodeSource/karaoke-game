@@ -28,3 +28,16 @@ def test_tags_and_text_without_stamps_give_nothing() -> None:
 def test_the_last_line_gets_a_default_length() -> None:
     (only,) = parse_lrc("[00:03.00]solo")
     assert (only.start, only.duration) == (3.0, 4.0)
+
+
+def test_two_lines_stamped_at_the_same_moment_are_both_kept_with_a_positive_length() -> None:
+    lines = parse_lrc("[00:05.00]first half\n[00:05.00]second half\n[00:08.00]after")
+    assert [(item.text, item.start) for item in lines] == [("first half", 5.0), ("second half", 5.0), ("after", 8.0)]
+    assert all(item.duration > 0 for item in lines)
+    assert lines[1].duration == 3.0
+
+
+def test_a_line_ended_by_an_empty_stamp_at_its_own_moment_is_kept() -> None:
+    (only,) = parse_lrc("[00:05.00]blink\n[00:05.00]")
+    assert (only.text, only.start) == ("blink", 5.0)
+    assert only.duration > 0
