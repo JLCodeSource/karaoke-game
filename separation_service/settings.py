@@ -12,28 +12,17 @@ from shared.config import (
     SOURCE_BUCKET,
     VOCALS_BUCKET,
 )
+from shared.separation_options import get_option
 
-# Two quality tiers. "high" (the default) is a BS-RoFormer (610 MB): in a blind listening test its vocals were
-# clearly cleaner on 3 of 4 songs (the 4th tied), and the vocal stem is what the note mapping is built from.
-# On the 4 GB RTX A1000 it runs at about 0.5x real time. "fast" is a small 2-stem MDX-Net model (64 MB) for
-# CPU-only or low-memory hosts (a command with params {"quality": "fast"}). Override either with
-# SEPARATION_MODEL / SEPARATION_MODEL_HIGH (any filename listed by `audio-separator --list_models`).
-DEFAULT_MODEL = "UVR-MDX-NET-Inst_HQ_3.onnx"
-DEFAULT_MODEL_HIGH = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
-# More choices while the project is an MVP (the 23 Nov listen test: 4 songs, blind, 1-5 for vocals / backing):
-# "melband" (Kim Mel-Band RoFormer, 4.25 / 4.0, the fastest of the good ones) and "bsr368" (another BS-RoFormer,
-# 4.0 / 4.0). "high" (4.0 / 4.0) stays the default; "fast" scored 2.75 / 2.5 because it is an instrumental model
-# whose vocals are the residual, but it stays as the lightest option.
-EXTRA_QUALITY_MODELS = {
-    "melband": "vocals_mel_band_roformer.ckpt",
-    "bsr368": "model_bs_roformer_ep_368_sdr_12.9628.ckpt",
-}
+# The options (fast, high, melband, bsr368) live in shared/separation_options.py, with each one's model file, overlap
+# and precision. "high" (the default) is a BS-RoFormer (610 MB) and "fast" a small 2-stem MDX-Net model (64 MB) for
+# CPU-only or low-memory hosts. SEPARATION_MODEL / SEPARATION_MODEL_HIGH swap the model file of "fast" / "high".
+DEFAULT_MODEL = get_option("fast").model
+DEFAULT_MODEL_HIGH = get_option("high").model
 DEFAULT_MODEL_DIR = os.path.join(tempfile.gettempdir(), "audio-separator-models")
 
-# How hard the "high" (RoFormer) model works. audio-separator's own default overlap is 8: every chunk is run 8 times
-# over, which on the RTX A1000 took 755 s per minute of audio (and about two hours for a song on the CPU). Overlap 2
-# with half precision took 163 s, 4.6x faster. Overlap is the number of passes per chunk (more is a little smoother);
-# half precision only applies on a GPU. SEPARATION_OVERLAP and SEPARATION_HALF_PRECISION (auto, true, false) change them.
+# SEPARATION_OVERLAP and SEPARATION_HALF_PRECISION (auto, true, false) override every option's own overlap and precision
+# (see shared/separation_options.py for what they mean).
 DEFAULT_OVERLAP = 2
 DEFAULT_HALF_PRECISION = "auto"
 
