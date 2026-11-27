@@ -9,7 +9,9 @@ import contextlib
 import os
 import tempfile
 import threading
-from dataclasses import replace
+import time
+from collections import deque
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypedDict
 
@@ -31,8 +33,44 @@ VOCALS_NAME = "vocals"
 ACCOMPANIMENT_NAME = "accompaniment"
 
 
+MAX_RUNS = 100  # runs kept in memory; older ones are dropped
+BYTES_PER_MB = 1024 * 1024
+
+
 class SeparationError(Exception):
     """Raised when audio cannot be separated."""
+
+
+@dataclass(frozen=True)
+class SeparationRun:
+    """What one separation cost: the option it used, the wall-clock seconds and the peak GPU memory (None without CUDA)."""
+
+    quality: str
+    model: str
+    overlap: int
+    half_precision: str
+    seconds: float
+    peak_vram_mb: float | None
+
+
+def reset_gpu_peak() -> None:
+    """Start measuring peak GPU memory from now. Does nothing without CUDA."""
+    import torch
+
+    if torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats()
+
+
+def gpu_peak_mb() -> float | None:
+    """Peak GPU memory reserved by PyTorch since ``reset_gpu_peak``, in MB, or None without CUDA.
+
+    ONNX Runtime models (the "fast" option) allocate outside PyTorch, so for them this is only what PyTorch holds.
+    """
+    import torch
+
+    if not torch.cuda.is_available():
+        return None
+    return float(torch.cuda.max_memory_reserved()) / BYTES_PER_MB
 
 
 def preload_onnx_cuda_libraries() -> bool:
@@ -114,6 +152,7 @@ class SeparationEngine:
         self._loaded_option: SeparationOption | None = None
         self.model_dir = model_dir or get_settings().model_dir
         self._separator: Separator | None = None
+        self._runs: deque[SeparationRun] = deque(maxlen=MAX_RUNS)
         # The loaded model and its output directory are shared state, so serialise separations.
         self._lock = threading.Lock()
 
@@ -121,6 +160,15 @@ class SeparationEngine:
     def loaded_model(self) -> str | None:
         """The model file loaded now, or None before the first separation."""
         return self._loaded_filename
+
+    @property
+    def runs(self) -> list[SeparationRun]:
+        """The latest successful runs, oldest first."""
+        return list(self._runs)
+
+    @property
+    def last_run(self) -> SeparationRun | None:
+        return self._runs[-1] if self._runs else None
 
     def _option_for(self, quality: str) -> SeparationOption:
         """The registry option for ``quality``; the model file of "fast" and "high" can be swapped by the settings."""
@@ -153,6 +201,11 @@ class SeparationEngine:
         if self._separator.model_instance is not None:
             self._separator.model_instance.output_dir = output_dir
         return self._separator
+
+    def _record(self, quality: str, option: SeparationOption, seconds: float) -> None:
+        run = SeparationRun(quality, option.model, option.overlap, option.half_precision, seconds, gpu_peak_mb())
+        self._runs.append(run)
+        logger.info("Separated with %s: %.1f s, peak GPU memory %s MB", quality, seconds, run.peak_vram_mb)
 
     @staticmethod
     def _padded_if_short(audio_path: str, pad_dir: str) -> str:
@@ -187,6 +240,8 @@ class SeparationEngine:
         os.makedirs(output_dir, exist_ok=True)
         try:
             with tempfile.TemporaryDirectory() as pad_dir, self._lock:
+                started = time.perf_counter()
+                reset_gpu_peak()
                 separator = self._load(output_dir, option)
                 separator.separate(
                     self._padded_if_short(audio_path, pad_dir),
@@ -197,6 +252,7 @@ class SeparationEngine:
                         "Other": ACCOMPANIMENT_NAME,
                     },
                 )
+                self._record(quality, option, time.perf_counter() - started)
         except Exception as err:
             logger.exception("Separation failed for %s", audio_path)
             msg = f"Failed to separate audio: {err}"
