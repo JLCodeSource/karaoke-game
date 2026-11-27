@@ -28,12 +28,7 @@ from store import SongStore
 @pytest.mark.asyncio
 async def test_fetching_on_real_storage_and_catalog(minio_storage: MinioClient, catalog: Catalog) -> None:
     store = SongStore(minio_storage, get_settings())
-    ids: dict[str, str] = {}
-    for title in ("Test Tune", "Quiet Tune"):
-        manifest = SongManifest(title=title, artist="Nobody", duration=20.0)
-        made = await store.put_song(f"00000000-0000-4000-8000-00000000000{len(ids) + 1}", manifest, b"audio", ".wav")
-        await catalog.add(made.song_id, SongDoc(title=title, artist="Nobody", duration=20.0))
-        ids[title] = made.song_id
+    ids = dict(zip(("Test Tune", "Quiet Tune"), await _seed(store, catalog, ["Test Tune", "Quiet Tune"]), strict=True))
     # LRCLIB knows one of them (the fake answers by the title asked for)
     answers = {"Test Tune": [record()], "Quiet Tune": []}
 
@@ -79,12 +74,7 @@ async def test_plain_lyrics_on_real_storage(minio_storage: MinioClient) -> None:
 @pytest.mark.asyncio
 async def test_the_backfill_on_real_storage_and_catalog(minio_storage: MinioClient, catalog: Catalog) -> None:
     store = SongStore(minio_storage, get_settings())
-    ids: dict[str, str] = {}
-    for title in ("Test Tune", "Quiet Tune"):
-        manifest = SongManifest(title=title, artist="Nobody", duration=20.0)
-        made = await store.put_song(f"00000000-0000-4000-8000-00000000000{len(ids) + 1}", manifest, b"audio", ".wav")
-        await catalog.add(made.song_id, SongDoc(title=title, artist="Nobody", duration=20.0))
-        ids[title] = made.song_id
+    ids = dict(zip(("Test Tune", "Quiet Tune"), await _seed(store, catalog, ["Test Tune", "Quiet Tune"]), strict=True))
     # LRCLIB knows one of them (the fake answers by the title asked for)
     answers = {"Test Tune": [record()], "Quiet Tune": []}
 
@@ -112,20 +102,23 @@ async def test_the_backfill_on_real_storage_and_catalog(minio_storage: MinioClie
     assert (third.not_found, third.skipped) == (1, 1)
 
 
-async def _seed_catalog(url: str, store: SongStore, titles: list[str]) -> list[str]:
+async def _seed(store: SongStore, catalog: Catalog, titles: list[str]) -> list[str]:
     """Songs in real storage and in the real catalog, none with lyrics."""
+    ids = []
+    for title in titles:
+        song_id = str(uuid.uuid4())
+        await store.put_song(song_id, SongManifest(title=title, artist="Nobody", duration=20.0), b"audio", ".wav")
+        await catalog.add(uuid.UUID(song_id), SongDoc(title=title, artist="Nobody", duration=20.0))
+        ids.append(song_id)
+    return ids
+
+
+async def _seed_catalog(url: str, store: SongStore, titles: list[str]) -> list[str]:
     engine = make_engine(url)
     try:
         async with engine.begin() as conn:  # the test database lives for the whole run: start from no songs
             await conn.execute(text("TRUNCATE songs CASCADE"))
-        catalog = Catalog(make_sessions(engine))
-        ids = []
-        for title in titles:
-            song_id = str(uuid.uuid4())
-            await store.put_song(song_id, SongManifest(title=title, artist="Nobody", duration=20.0), b"audio", ".wav")
-            await catalog.add(uuid.UUID(song_id), SongDoc(title=title, artist="Nobody", duration=20.0))
-            ids.append(song_id)
-        return ids
+        return await _seed(store, Catalog(make_sessions(engine)), titles)
     finally:
         await engine.dispose()
 
