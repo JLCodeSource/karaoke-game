@@ -23,7 +23,7 @@ your pitch through the microphone.
 | `shared/` | Schemas, Redpanda and MinIO clients, topic and bucket names, the test-clip synthesiser |
 
 Details: [architecture](docs/architecture.md), [API](docs/api.md), [data model](docs/data-model.md), [storage](docs/storage.md),
-[note pipeline benchmarks](docs/pitch-pipelines.md).
+[note pipeline benchmarks](docs/pitch-pipelines.md), [batch runner](docs/batch-runner.md).
 
 ## Quick start
 
