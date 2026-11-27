@@ -7,16 +7,12 @@ BaseEndpoints, that the abstract methods must be overridden, and that each abstr
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pydantic import BaseModel
 
 from shared.interfaces.base_consumer import BaseConsumer
 from shared.interfaces.base_endpoints import BaseEndpoints
 from shared.interfaces.base_producer import BaseProducer
 from shared.utils.redpanda import Message
-
-
-class Ping(BaseModel):  # type: ignore[explicit-any]  # pydantic's metaclass is typed with Any
-    song_id: str
+from tests.shared.ping_model import Ping
 
 
 class MinimalEndpoints(BaseEndpoints):

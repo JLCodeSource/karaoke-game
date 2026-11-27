@@ -9,14 +9,10 @@ from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
-from pydantic import BaseModel
 
 from shared.testing.servers import free_port
 from shared.utils.schema_registry import SchemaRegistry, SchemaRegistryError, subject_for
-
-
-class Ping(BaseModel):  # type: ignore[explicit-any]  # pydantic's metaclass is typed with Any
-    song_id: str
+from tests.shared.ping_model import Ping
 
 
 class Stub:
