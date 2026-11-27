@@ -23,8 +23,8 @@ For each song, and for each option (`--options fast,high,...`; default all):
 
 1. A new song is ingested with the first option as its `quality`; every later option is requested with
    `POST /api/v1/songs/{id}/reprocess {"quality": option}`. An option the catalog already has stems for
-   (`GET /api/v1/songs/{id}/stems`) is marked done without redoing it. The stems of the other options stay, so the last
-   option made is the active one afterwards; choose another with `PUT /api/v1/songs/{id}/stems/active`.
+   (`GET /api/v1/songs/{id}/stems`) is marked done without redoing it. The stems of the other options stay, but each
+   reprocess makes the option just made the active one (see step 5).
 2. It polls `GET /songs/{id}/status` every `--poll` seconds (default 10).
 3. **Stuck song.** An attempt still queued or processing after `--timeout` seconds (default 2700) is queued again once
    with `POST /api/v1/songs/{id}/reprocess`. If the second attempt is stuck too, the option is marked `failed` with the
@@ -33,14 +33,20 @@ For each song, and for each option (`--options fast,high,...`; default all):
 4. A song the API rejects (a 4xx other than a refused key), or whose file is gone, fails all its options with the
    reason. A server that is away, a refused key or a dropped connection changes nothing: the song stays unfinished,
    and `run` exits 1 so a wrapper can run it again.
+5. **Activation, the last step per song.** Once every option of the song is settled, the runner makes one option
+   active with `PUT /api/v1/songs/{id}/stems/active {"option": ...}`: the one given by `--activate OPTION`, else the
+   song's active option from before the runner first reprocessed it (saved in the state file), else `high`. It does
+   nothing when that option is already active, or when the song has no stems for it (a warning says so and the active
+   option stays as the last reprocess left it). Activation makes the server queue the notes again, so it comes last
+   and is not waited for. It is done once per song: a later run does not undo a change made by hand afterwards.
 
 `--limit N` stops after N songs. The API key comes from `KARAOKE_API_KEY` or `--env-file` (default `.env`);
 `--base-url` defaults to `http://localhost:8000`.
 
 ## State
 
-`--state` (default `batch-state.json`) holds one record per song (`path`, `ref`, `song_id`) and per option (`state`:
-`pending`, `running`, `done` or `failed`; `started`, `requeues`, `reason`). Every change is saved by writing a
+`--state` (default `batch-state.json`) holds one record per song (`path`, `ref`, `song_id`, `previous_active`, `activated`) and per option
+(`state`: `pending`, `running`, `done` or `failed`; `started`, `requeues`, `reason`). Every change is saved by writing a
 temporary file, fsyncing it and renaming it over the old one, so a kill leaves the last complete state. A `running`
 option keeps its `started` time, so a restarted runner polls it (and applies the timeout to it) instead of queueing it
 again. The one gap: a kill between saving `running` and the API call is recovered by looking the song up by `source_ref`
