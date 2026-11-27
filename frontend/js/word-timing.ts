@@ -1,5 +1,7 @@
 // Word timing from LRCLIB for a song already in the library (POST /api/v1/songs/{id}/lrclib-words, API key).
 
+import { describeError, responseDetail } from "./errors.js";
+
 /** What the server stored: how many lines and words LRCLIB timed. */
 export interface WordTiming {
   record_id: number | null;
@@ -19,8 +21,8 @@ export async function fetchWordTiming(songId: string, apiKey: string, { base = "
   if (res.ok) return (await res.json()) as WordTiming;
   if (res.status === 401) throw new Error("That API key was not accepted.");
   if (res.status === 404) throw new Error("LRCLIB has no word timing for this song.");
-  const detail: unknown = await res.json().then((j: { detail?: unknown }) => j.detail, () => null);
-  throw new Error(res.status === 503 && typeof detail === "string" ? detail : `Could not get word timing (${res.status}).`);
+  const detail = res.status === 503 ? await responseDetail(res) : null;
+  throw new Error(detail ?? `Could not get word timing (${res.status}).`);
 }
 
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -36,6 +38,6 @@ export async function wordTimingOutcome(songId: string, apiKey: string, options:
   try {
     return { ok: true, message: describeWordTiming(await fetchWordTiming(songId, apiKey, options)) };
   } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    return { ok: false, message: describeError(err) };
   }
 }

@@ -1,5 +1,7 @@
 // Your music folder (pure helpers and a fetch wrapper; music-page.js draws the page).
 
+import { responseDetail } from "./errors.js";
+
 /** One file of the music folder, as GET /api/v1/music lists it. */
 export interface MusicFile {
   path: string;
@@ -77,8 +79,7 @@ export async function enrichFile(path: string, { base = "", fetchImpl = defaultF
     body: JSON.stringify({ path }),
   });
   if (!res.ok) {
-    const detail: unknown = await res.json().then((j: { detail?: unknown }) => j.detail, () => null);
-    throw new Error(typeof detail === "string" ? detail : `Lookup failed (${res.status})`);
+    throw new Error((await responseDetail(res)) ?? `Lookup failed (${res.status})`);
   }
   return (await res.json()) as EnrichResult;
 }
