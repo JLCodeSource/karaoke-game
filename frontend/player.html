@@ -104,6 +104,11 @@
     <div id="lyrics-note" hidden>Lyrics have no timestamps - timing shown is approximate (evenly spread).</div>
     <div id="lyrics-none" class="note" hidden></div>
     <div id="lyrics-aligned" class="note" hidden>Lyrics are timed to the vocals.</div>
+    <div id="word-timing" class="note" hidden>
+      <button id="word-timing-get" title="Ask LRCLIB for word-by-word timing of this song's lyrics">Get word timing</button>
+      <input id="word-timing-key" type="password" placeholder="API key" aria-label="API key" autocomplete="off">
+      <span id="word-timing-result" role="status"></span>
+    </div>
     <div id="cue" aria-live="polite" hidden><span id="cue-count"></span><span id="cue-text"></span></div>
     <div class="controls">
       <button id="play">Play</button>
