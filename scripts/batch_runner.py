@@ -95,6 +95,9 @@ class SongStatus:
     error: str | None
 
 
+TRANSIENT_CLIENT_ERRORS = (401, 403, 408, 429)  # a bad key or a busy server: fix it and run again
+
+
 class ApiError(Exception):
     """The API refused a request. A 4xx will not change by asking again; a 5xx might."""
 
@@ -104,7 +107,8 @@ class ApiError(Exception):
 
     @property
     def permanent(self) -> bool:
-        return self.status_code < 500
+        """Asking again will not help: a rejected request, not a refused key, a busy server or one that is away."""
+        return 400 <= self.status_code < 500 and self.status_code not in TRANSIENT_CLIENT_ERRORS
 
 
 class Api:
@@ -178,28 +182,53 @@ class Runner:
         self.sleep = sleep
         self.state = state_file.load()
 
-    def run(self, songs: list[ListedSong], limit: int | None = None) -> None:
+    def run(self, songs: list[ListedSong], limit: int | None = None) -> int:
+        """Work through the songs; how many were left unfinished by a server or network error (to run again)."""
         StateFile.ensure(self.state, [(s.name, s.path) for s in songs], self.options)
         self.state_file.save(self.state)
-        worked = 0
+        worked = errors = 0
         for listed in songs:
             if limit is not None and worked >= limit:
                 break
             song = self.state[listed.name]
             if all(song.options[o].state in (DONE, FAILED) for o in self.options):
                 continue
-            self.process(listed, song)
+            try:
+                self.process(listed, song)
+            except (ApiError, httpx.TransportError) as err:
+                logger.warning("%s: %s; left for the next run", song.name, err)
+                errors += 1
             worked += 1
+        return errors
 
     def process(self, listed: ListedSong, song: SongState) -> None:
         audio = Path(listed.path)
+        if not audio.exists():
+            self.fail_all(song, f"audio file missing: {audio}")
+            return
         song.ref = song.ref or "file:" + sha256(audio)
         for option in self.options:
-            if song.options[option].state in (DONE, FAILED):
+            current = song.options[option]
+            if current.state in (DONE, FAILED):
                 continue
-            self.begin(listed, audio, song, option)
-            if song.options[option].state == RUNNING:
-                self.wait(song, option)
+            try:
+                self.begin(listed, audio, song, option)
+                if current.state == RUNNING:
+                    self.wait(song, option)
+            except ApiError as err:
+                if not err.permanent:
+                    raise
+                if song.song_id is None:  # the song itself is refused, so every option is
+                    self.fail_all(song, str(err))
+                    return
+                current.state, current.reason = FAILED, str(err)
+                self.save()
+
+    def fail_all(self, song: SongState, reason: str) -> None:
+        for option in self.options:
+            if song.options[option].state not in (DONE, FAILED):
+                song.options[option].state, song.options[option].reason = FAILED, reason
+        self.save()
 
     def save(self) -> None:
         self.state_file.save(self.state)
@@ -234,7 +263,12 @@ class Runner:
         current = song.options[option]
         assert song.song_id is not None
         while current.state == RUNNING:
-            status = self.api.status(song.song_id)
+            try:
+                status = self.api.status(song.song_id)
+            except httpx.TransportError as err:
+                logger.warning("%s: cannot poll (%s); trying again", song.name, err)
+                self.sleep(self.poll)
+                continue
             problem = self.problem_with(status, song.song_id, option, current)
             if status.status == "completed" and problem is None:
                 current.state = DONE
