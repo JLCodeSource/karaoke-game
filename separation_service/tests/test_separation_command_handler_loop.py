@@ -174,3 +174,16 @@ async def test_an_error_inside_process_command_is_logged_not_raised(
         await handler.process_command(_command())
     statuses = [call.args[1].status.value for call in producer.send.await_args_list]
     assert statuses == ["processing"]  # no error event: handle_split reports its own failures
+
+
+@pytest.mark.asyncio
+async def test_a_batch_processes_every_message_then_commits(handler: SeparationCommandHandler, consumer: AsyncMock) -> None:
+    messages = [message_with({"content": "junk"}), message_with({"content": "more junk"})]
+    consumer.poll_messages.return_value = messages
+    with (
+        patch.object(handler, "_process_single_message", AsyncMock()) as process,
+        patch("separation_command_handler.asyncio.sleep", AsyncMock()),
+    ):
+        await handler._consume_and_process_batch(set())
+    assert process.await_count == 2
+    consumer.commit_offsets.assert_awaited_once()
