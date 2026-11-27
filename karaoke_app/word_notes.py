@@ -16,14 +16,19 @@ class WordNotes(BaseModel):
     notes: list[int]  # indexes into the melody notes, in time order
 
 
+def _overlap(note: MelodyNote, start: float, duration: float) -> float:
+    return min(note.start + note.duration, start + duration) - max(note.start, start)
+
+
 def map_words_to_notes(lyrics: TimedLyrics, notes: Sequence[MelodyNote]) -> list[WordNotes]:
-    ordered = sorted(range(len(notes)), key=lambda i: notes[i].start)
-    mapped = []
-    for line_index, line in enumerate(lyrics.lines):
-        for word in line.words:
-            end = word.start + word.duration
-            overlapping = [i for i in ordered if notes[i].start < end and notes[i].start + notes[i].duration > word.start]
-            mapped.append(
-                WordNotes(text=word.text, start=word.start, duration=word.duration, line=line_index, notes=overlapping)
-            )
-    return mapped
+    words = [(line_index, word) for line_index, line in enumerate(lyrics.lines) for word in line.words]
+    owned: dict[int, list[int]] = {i: [] for i in range(len(words))}
+    for note_index in sorted(range(len(notes)), key=lambda i: notes[i].start):
+        overlaps = [(_overlap(notes[note_index], word.start, word.duration), i) for i, (_, word) in enumerate(words)]
+        best, owner = max(overlaps, default=(0.0, -1), key=lambda pair: pair[0])
+        if best > 0:
+            owned[owner].append(note_index)
+    return [
+        WordNotes(text=word.text, start=word.start, duration=word.duration, line=line_index, notes=owned[i])
+        for i, (line_index, word) in enumerate(words)
+    ]
