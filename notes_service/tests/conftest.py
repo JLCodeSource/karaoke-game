@@ -7,9 +7,11 @@ Notes service test files, following pytest best practices.
 
 import asyncio
 import tempfile
+import time
 import uuid
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
 from pathlib import Path
+from typing import Protocol
 
 import pytest
 import pytest_asyncio
@@ -22,9 +24,11 @@ from melody_extractor import MelodyExtractor
 from notes_command_consumer import NotesCommandConsumer
 from notes_command_handler import NotesCommandHandler
 from notes_event_producer import NotesEventProducer
+from shared.schemas.audio_command import AudioProcessingCommand
+from shared.schemas.melody_event import MelodyEvent
 from shared.utils.logger import logger
 from shared.utils.minio import MinioClient
-from shared.utils.redpanda import RedpandaClient, RedpandaClientError, create_redpanda_client
+from shared.utils.redpanda import RedpandaClient, RedpandaClientError, create_redpanda_client, message_payload
 
 # Real MinIO and Redpanda for the whole run (shared/testing/servers.py): started once, or the TEST_* servers when set.
 pytest_plugins = ("shared.testing.servers",)
@@ -294,3 +298,43 @@ def open_strings_midi(tmp_path_factory: pytest.TempPathFactory) -> Path:
     from shared.utils.synth_clip import write_reference_midi
 
     return write_reference_midi(tmp_path_factory.mktemp("ref") / "guitar-open-strings.mid")
+
+
+@pytest.fixture
+def send_command(redpanda_client: RedpandaClient) -> Callable[[str, AudioProcessingCommand], Awaitable[None]]:
+    """Put a command on a topic of the real Redpanda, as the karaoke app does."""
+
+    async def send(topic: str, command: AudioProcessingCommand) -> None:
+        await redpanda_client.send_message(topic, command.model_dump_json(), command.song_id)
+
+    return send
+
+
+class ReadEvents(Protocol):
+    async def __call__(
+        self, topic: str, done: Callable[[list[MelodyEvent]], bool], timeout_s: float = 30.0
+    ) -> list[MelodyEvent]: ...
+
+
+@pytest_asyncio.fixture
+async def read_events() -> AsyncGenerator[ReadEvents, None]:
+    """Read the melody events on a topic of the real Redpanda until ``done`` says there are enough (or time runs out)."""
+    readers: list[RedpandaClient] = []
+
+    async def read(topic: str, done: Callable[[list[MelodyEvent]], bool], timeout_s: float = 30.0) -> list[MelodyEvent]:
+        reader = RedpandaClient(group_id=f"test-reader-{uuid.uuid4().hex[:8]}")
+        readers.append(reader)
+        await reader.connect()
+        await reader.subscribe([topic])
+        events: list[MelodyEvent] = []
+        deadline = time.monotonic() + timeout_s
+        while not done(events) and time.monotonic() < deadline:
+            for message in await reader.poll_messages(timeout_ms=500):
+                payload = message_payload(message)
+                if payload is not None:
+                    events.append(MelodyEvent.model_validate(payload))
+        return events
+
+    yield read
+    for reader in readers:
+        await reader.disconnect()
