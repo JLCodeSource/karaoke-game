@@ -50,6 +50,16 @@ test("what a lookup found, in words", () => {
   );
 });
 
+test("a lookup that found word timing says so", () => {
+  const lyrics = { kind: "synced", fit: "synced", source: "LRCLIB", lines: 31, preview: [], has_word_sync: true };
+  assert.equal(foundLyricsLabel({ lyrics, looked_for: [] }), "Timed lyrics found (LRCLIB, 31 lines, with word timing)");
+  assert.equal(
+    foundLyricsLabel({ lyrics: { ...lyrics, fit: "approx" }, looked_for: [] }),
+    "Timed lyrics found (LRCLIB, 31 lines, with word timing) - timing may be a little off",
+  );
+  assert.equal(foundLyricsLabel({ lyrics: { ...lyrics, has_word_sync: false }, looked_for: [] }), "Timed lyrics found (LRCLIB, 31 lines)");
+});
+
 test("enrich posts the path and passes the server's refusal on", async () => {
   const calls: unknown[] = [];
   const ok = fetchStub((url, init) => (calls.push([url, init?.method, JSON.parse(String(init?.body))]), reply({ path: "a.wav" })));
