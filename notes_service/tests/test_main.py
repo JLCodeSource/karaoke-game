@@ -5,6 +5,8 @@ Tests cover FastAPI app startup, service initialization, health endpoints,
 graceful shutdown, and proper cleanup using real components where possible.
 """
 
+import asyncio
+import contextlib
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -159,3 +161,41 @@ class TestMainLifespanIntegration:
         # All requests should succeed
         assert all(code == 200 for code in results)
         assert len(results) == 5
+
+
+class TestMainLifespanOnRealServers:
+    """The lifespan starting the real service (real MinIO and Redpanda, a bucket and topic per test)."""
+
+    @pytest.mark.asyncio
+    async def test_lifespan_initialises_the_handler_and_listens_in_the_background(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        melody_bucket: str,
+        vocal_bucket: str,
+        event_topic: str,
+        command_topic: str,
+    ) -> None:
+        import main
+
+        monkeypatch.setenv("MELODY_BUCKET", melody_bucket)
+        monkeypatch.setenv("VOCAL_BUCKET", vocal_bucket)
+        monkeypatch.setenv("MELODY_EVENT_TOPIC", event_topic)
+        monkeypatch.setenv("AUDIO_COMMAND_TOPIC", command_topic)
+        monkeypatch.setattr(main, "notes_handler", None)
+        monkeypatch.setattr(main, "background_task", None)
+        monkeypatch.setattr("notes_service.handler", None)
+
+        async with main.lifespan(FastAPI()):
+            assert main.notes_handler is not None
+            assert main.notes_handler.command_topic == command_topic
+            task = main.background_task
+            assert task is not None
+            await asyncio.sleep(0.5)
+            assert not task.done()
+            assert NotesEndpoints(service_name="notes").health_endpoint()["service_status"] == "ok"
+
+        # Shutting down does not stop the listener: the test has to.
+        assert not task.done()
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
