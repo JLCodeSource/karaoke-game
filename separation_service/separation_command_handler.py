@@ -191,11 +191,10 @@ class SeparationCommandHandler:
                 task.cancel()
 
         # Wait for all tasks to be cancelled with timeout
-        if background_tasks:
-            try:
-                await asyncio.wait_for(asyncio.gather(*background_tasks, return_exceptions=True), timeout=5.0)
-            except (TimeoutError, asyncio.CancelledError):
-                logger.warning("Timeout waiting for background tasks to cancel")
+        try:
+            await asyncio.wait_for(asyncio.gather(*background_tasks, return_exceptions=True), timeout=5.0)
+        except (TimeoutError, asyncio.CancelledError):
+            logger.warning("Timeout waiting for background tasks to cancel")
 
     async def check_separated_file_exists(self, song_id: str, part_type: str, option: str | None = None) -> bool:
         """Check if a separated audio file exists in MinIO (an option's stems have the option in their key)."""
