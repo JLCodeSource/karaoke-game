@@ -351,32 +351,41 @@ class Runner:
             self.api.reprocess(song.song_id, option)
 
     def wait(self, song: SongState, option: str) -> None:
-        current = song.options[option]
+        """Poll until the option is done or failed, queueing it again (once) when it is stuck."""
+        while song.options[option].state == RUNNING:
+            status = self.poll_status(song)
+            if status is None or not self.settle(song, option, status):
+                self.sleep(self.poll)
+
+    def poll_status(self, song: SongState) -> SongStatus | None:
         assert song.song_id is not None
-        while current.state == RUNNING:
-            try:
-                status = self.api.status(song.song_id)
-            except httpx.TransportError as err:
-                logger.warning("%s: cannot poll (%s); trying again", song.name, err)
-                self.sleep(self.poll)
-                continue
-            problem = self.problem_with(status, song.song_id, option, current)
-            if status.status == "completed" and problem is None:
-                current.state = DONE
-            elif status.status == "failed":
-                current.state, current.reason = FAILED, status.error or "processing failed"
-            elif problem is not None and current.requeues == 0:
-                logger.warning("%s [%s]: %s; queueing it again", song.name, option, problem[0])
-                current.requeues, current.started = 1, self.clock()
-                self.save()
-                self.api.reprocess(song.song_id, option)
-                continue
-            elif problem is not None:
-                current.state, current.reason = FAILED, problem[1]
-            else:
-                self.sleep(self.poll)
-                continue
+        try:
+            return self.api.status(song.song_id)
+        except httpx.TransportError as err:
+            logger.warning("%s: cannot poll (%s); trying again", song.name, err)
+            return None
+
+    def settle(self, song: SongState, option: str, status: SongStatus) -> bool:
+        """Act on a status: finish, fail or queue the option again. False when there is nothing to do yet."""
+        assert song.song_id is not None
+        current = song.options[option]
+        problem = self.problem_with(status, song.song_id, option, current)
+        if status.status == "completed" and problem is None:
+            current.state = DONE
+        elif status.status == "failed":
+            current.state, current.reason = FAILED, status.error or "processing failed"
+        elif problem is None:
+            return False
+        elif current.requeues == 0:
+            logger.warning("%s [%s]: %s; queueing it again", song.name, option, problem[0])
+            current.requeues, current.started = 1, self.clock()
             self.save()
+            self.api.reprocess(song.song_id, option)
+            return True
+        else:
+            current.state, current.reason = FAILED, problem[1]
+        self.save()
+        return True
 
     def problem_with(self, status: SongStatus, song_id: str, option: str, current: OptionState) -> tuple[str, str] | None:
         """What is wrong with the attempt, as (the problem, the reason to record if it recurs), or None."""
