@@ -74,3 +74,9 @@ def test_extra_notes_beyond_the_syllables_hold_the_last_one() -> None:
 
 def test_a_word_without_notes_has_no_syllables() -> None:
     assert map_words_to_notes(lyrics_of([("la", 0.0, 1.0)]), [])[0].syllables == []
+
+
+def test_the_lyric_offset_shifts_the_words_before_they_meet_the_notes() -> None:
+    lyrics = lyrics_of([("la", 0.0, 1.0), ("li", 1.0, 1.0)])
+    mapped = map_words_to_notes(lyrics, [note(2.0, 1.0), note(3.0, 1.0)], offset=2.0)
+    assert [(w.text, w.start, w.notes) for w in mapped] == [("la", 2.0, [0]), ("li", 3.0, [1])]
