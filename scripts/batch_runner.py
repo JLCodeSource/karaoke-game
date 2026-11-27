@@ -478,24 +478,18 @@ def read_api_key(env: Mapping[str, str], env_file: Path) -> str:
     raise ConfigError(msg)
 
 
-def option_list(text: str) -> tuple[str, ...]:
-    """A comma-separated list of separation options, each known to shared/separation_options.py."""
-    names = tuple(name.strip() for name in text.split(",") if name.strip())
-    for name in names:
-        try:
-            get_option(name)
-        except ValueError as err:
-            raise argparse.ArgumentTypeError(str(err)) from err
-    return names
-
-
 def single_option(text: str) -> str:
     """One separation option, known to shared/separation_options.py."""
-    names = option_list(text)
-    if len(names) != 1:
-        msg = f"expected one option, got {text!r}"
-        raise argparse.ArgumentTypeError(msg)
-    return names[0]
+    try:
+        get_option(text)
+    except ValueError as err:
+        raise argparse.ArgumentTypeError(str(err)) from err
+    return text
+
+
+def option_list(text: str) -> tuple[str, ...]:
+    """A comma-separated list of separation options, each known to shared/separation_options.py."""
+    return tuple(single_option(name.strip()) for name in text.split(",") if name.strip())
 
 
 def build_parser() -> argparse.ArgumentParser:
