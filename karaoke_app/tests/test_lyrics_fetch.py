@@ -36,14 +36,19 @@ def catalog() -> FakeCatalog:
     return FakeCatalog()
 
 
-@pytest_asyncio.fixture
-async def bare_song(store: SongStore, catalog: FakeCatalog, song_id: str) -> str:
-    """A song ingested through the API with no lyrics file (the batch's case); its length is 20 s."""
-    manifest = SongManifest(title="Test Tune", artist="Nobody", duration=20.0)
+async def bare(store: SongStore, catalog: FakeCatalog, song_id: str | None = None, title: str = "Test Tune") -> str:
+    """A song ingested with no lyrics (the batch's case): in storage and in the catalog, 20 s long."""
+    song_id = song_id or str(uuid.uuid4())
+    manifest = SongManifest(title=title, artist="Nobody", duration=20.0)
     stored = await store.put_song(song_id, manifest, b"audio", ".wav")
-    await catalog.add(uuid.UUID(song_id), SongDoc(title=manifest.title, artist=manifest.artist, duration=20.0))
+    await catalog.add(uuid.UUID(song_id), SongDoc(title=title, artist="Nobody", duration=20.0))
     assert not stored.has_lyrics
     return song_id
+
+
+@pytest_asyncio.fixture
+async def bare_song(store: SongStore, catalog: FakeCatalog, song_id: str) -> str:
+    return await bare(store, catalog, song_id)
 
 
 @pytest.mark.asyncio
@@ -170,7 +175,7 @@ async def test_the_backfill_survives_one_song_blowing_up(
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("bare_song")
 async def test_the_backfill_reports_its_progress_as_it_goes(store: SongStore, catalog: FakeCatalog) -> None:
-    await bare(store, catalog)
+    await bare(store, catalog, title="Other Tune")
     reports: list[tuple[int, int, int]] = []
 
     def report(summary: BackfillSummary, processed: int, total: int) -> None:
@@ -180,10 +185,3 @@ async def test_the_backfill_reports_its_progress_as_it_goes(store: SongStore, ca
     summary = await backfill_lyrics(store, catalog, client, interval=0, on_progress=report)
     assert reports == [(0, 2, 0), (1, 2, 1), (2, 2, 2)]  # the total up front, then after each song
     assert summary.found == 2
-
-
-async def bare(store: SongStore, catalog: FakeCatalog) -> str:
-    song_id = str(uuid.uuid4())
-    await store.put_song(song_id, SongManifest(title="Other Tune", artist="Nobody", duration=20.0), b"audio", ".wav")
-    await catalog.add(uuid.UUID(song_id), SongDoc(title="Other Tune", artist="Nobody", duration=20.0))
-    return song_id

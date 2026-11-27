@@ -39,7 +39,7 @@ from deps import get_backfill_jobs, get_catalog, get_lookup_client, get_publishe
 from lookups import find_lyrics
 from lyric_alignment import AlignError, align_song
 from lyrics_fetch import BackfillSummary, LyricsOutcome, backfill_lyrics, fetch_in_background, fetch_lyrics, word_timed
-from lyrics_jobs import BackfillJob, BackfillJobs, BackfillRunning, Progress
+from lyrics_jobs import BackfillJob, BackfillJobs, BackfillRunning, JobState, Progress
 from models import IngestResponse, MelodyEdit, MelodyNote, MelodyVersions, SongData, SongStatus, SongStatusName, SongSummary
 from publisher import Publisher
 from ranged import ranged_response
@@ -436,7 +436,7 @@ async def fetch_word_timing(
 
 class BackfillStatus(BaseModel):
     job_id: str
-    state: Literal["running", "done", "failed"]
+    state: JobState
     total: int
     processed: int
     found: int
@@ -447,11 +447,11 @@ class BackfillStatus(BaseModel):
     failed: int
     error: str | None = None
 
-
-def _status(job: BackfillJob) -> BackfillStatus:
-    return BackfillStatus(
-        job_id=job.job_id, state=job.state, total=job.total, processed=job.processed, error=job.error, **asdict(job.counts)
-    )
+    @classmethod
+    def of(cls, job: BackfillJob) -> "BackfillStatus":
+        return cls(
+            job_id=job.job_id, state=job.state, total=job.total, processed=job.processed, error=job.error, **asdict(job.counts)
+        )
 
 
 @router.post(
@@ -483,11 +483,11 @@ async def backfill_all_lyrics(
         job = jobs.start(work)
     except BackfillRunning as running:
         return JSONResponse(
-            {"detail": "a lyrics backfill is already running", **_status(running.job).model_dump()},
+            {"detail": "a lyrics backfill is already running", **BackfillStatus.of(running.job).model_dump()},
             status_code=status.HTTP_409_CONFLICT,
         )
     response.headers["Location"] = f"/api/v1/lyrics/backfill/{job.job_id}"
-    return _status(job)
+    return BackfillStatus.of(job)
 
 
 @router.get("/api/v1/lyrics/backfill/{job_id}", dependencies=[Depends(require_api_key)])
@@ -496,7 +496,7 @@ async def backfill_status(job_id: str, jobs: Jobs) -> BackfillStatus:
     job = jobs.get(job_id)
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such lyrics backfill job")
-    return _status(job)
+    return BackfillStatus.of(job)
 
 
 @router.post("/api/v1/songs/{song_id}/lyrics", dependencies=[Depends(require_api_key)])
