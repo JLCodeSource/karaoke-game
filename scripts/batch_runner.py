@@ -7,11 +7,19 @@
 docs/batch-runner.md describes the state file, the timeout rule and the systemd unit.
 """
 
+import hashlib
 import json
+import logging
 import os
 import tempfile
+import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+
+import httpx
+
+logger = logging.getLogger("batch_runner")
 
 PENDING = "pending"
 RUNNING = "running"
@@ -69,3 +77,148 @@ class StateFile:
             song = state.setdefault(name, SongState(name=name, path=path))
             for option in options:
                 song.options.setdefault(option, OptionState())
+
+
+@dataclass(frozen=True)
+class ListedSong:
+    """A row of the song list: what to call it and where its audio file is."""
+
+    name: str
+    title: str
+    artist: str
+    path: str
+
+
+@dataclass(frozen=True)
+class SongStatus:
+    status: str  # queued, processing, completed or failed
+    error: str | None
+
+
+class ApiError(Exception):
+    """The API refused a request. A 4xx will not change by asking again; a 5xx might."""
+
+    def __init__(self, status_code: int, text: str) -> None:
+        super().__init__(f"HTTP {status_code}: {text[:200]}")
+        self.status_code = status_code
+
+    @property
+    def permanent(self) -> bool:
+        return self.status_code < 500
+
+
+class Api:
+    """The few calls of the game's HTTP API (docs/api.md) the runner makes."""
+
+    def __init__(self, client: httpx.Client) -> None:
+        self.client = client
+
+    def _check(self, response: httpx.Response) -> httpx.Response:
+        if response.is_error:
+            raise ApiError(response.status_code, response.text)
+        return response
+
+    def lookup(self, ref: str) -> str | None:
+        """The id of the catalog song with this source_ref, or None."""
+        rows = self._check(self.client.get("/api/v1/songs", params={"source_ref": ref})).json()
+        return str(rows[0]["song_id"]) if rows else None
+
+    def ingest(self, song: ListedSong, audio: Path, option: str, ref: str) -> str:
+        """Upload the song, to be separated with ``option``; its id."""
+        manifest = {"title": song.title, "artist": song.artist, "quality": option}
+        with audio.open("rb") as upload:
+            response = self.client.post(
+                "/api/v1/songs",
+                files={"manifest": ("manifest.json", json.dumps(manifest), "application/json"), "audio": (audio.name, upload)},
+                data={"source_ref": ref},
+                timeout=300,
+            )
+        return str(self._check(response).json()["song_id"])
+
+    def reprocess(self, song_id: str, option: str) -> None:
+        self._check(self.client.post(f"/api/v1/songs/{song_id}/reprocess", json={"quality": option}))
+
+    def status(self, song_id: str) -> SongStatus:
+        body = self._check(self.client.get(f"/songs/{song_id}/status")).json()
+        return SongStatus(status=body["status"], error=body.get("error"))
+
+    def stems(self, song_id: str) -> list[str]:
+        """The separation options the song has stems for."""
+        return [str(option) for option in self._check(self.client.get(f"/api/v1/songs/{song_id}/stems")).json()["options"]]
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as audio:
+        for block in iter(lambda: audio.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+class Runner:
+    """Takes each song through every option, one at a time, saving after every step."""
+
+    def __init__(
+        self,
+        api: Api,
+        state_file: StateFile,
+        options: tuple[str, ...],
+        *,
+        timeout: float,
+        poll: float,
+        clock: Callable[[], float] = time.time,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.api = api
+        self.state_file = state_file
+        self.options = options
+        self.timeout = timeout
+        self.poll = poll
+        self.clock = clock
+        self.sleep = sleep
+        self.state = state_file.load()
+
+    def run(self, songs: list[ListedSong], limit: int | None = None) -> None:
+        StateFile.ensure(self.state, [(s.name, s.path) for s in songs], self.options)
+        self.state_file.save(self.state)
+        worked = 0
+        for listed in songs:
+            if limit is not None and worked >= limit:
+                break
+            song = self.state[listed.name]
+            if all(song.options[o].state in (DONE, FAILED) for o in self.options):
+                continue
+            self.process(listed, song)
+            worked += 1
+
+    def process(self, listed: ListedSong, song: SongState) -> None:
+        audio = Path(listed.path)
+        song.ref = song.ref or "file:" + sha256(audio)
+        for option in self.options:
+            current = song.options[option]
+            if current.state in (DONE, FAILED):
+                continue
+            if song.song_id is None:
+                song.song_id = self.api.lookup(song.ref)
+            if song.song_id is None:
+                current.state, current.started = RUNNING, self.clock()
+                self.state_file.save(self.state)
+                song.song_id = self.api.ingest(listed, audio, option, song.ref)
+            elif option in self.api.stems(song.song_id) and self.api.status(song.song_id).status == "completed":
+                current.state = DONE
+            else:
+                current.state, current.started = RUNNING, self.clock()
+                self.state_file.save(self.state)
+                self.api.reprocess(song.song_id, option)
+            self.state_file.save(self.state)
+            self.wait(song, option)
+
+    def wait(self, song: SongState, option: str) -> None:
+        current = song.options[option]
+        if current.state == DONE:
+            return
+        assert song.song_id is not None
+        while self.api.status(song.song_id).status != "completed":
+            self.sleep(self.poll)
+        current.state = DONE
+        self.state_file.save(self.state)
