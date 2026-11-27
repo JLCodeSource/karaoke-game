@@ -232,6 +232,7 @@ async def ingest_song(
             stored.audio_key,
             quality=parsed_manifest.quality,
             stems_supplied=stems is not None,
+            active_option=stored.active_option,
         )
         if parsed_lyrics is not None:
             event = LyricsEvent(
