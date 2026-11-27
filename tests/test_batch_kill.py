@@ -8,8 +8,8 @@ import time
 from pathlib import Path
 
 from scripts.batch_runner import StateFile
+from tests.batch_support import listed
 from tests.fake_karaoke_api import API_KEY, FakeKaraokeApi, serve
-from tests.test_batch_runner import listed
 
 REPO = Path(__file__).resolve().parent.parent
 
