@@ -114,7 +114,7 @@ class SongStore:
             audio_key=audio_key,
             has_lyrics=lyrics is not None,
             has_stems=stems is not None,
-            active_option=SUPPLIED_OPTION if stems is not None else None,
+            active_option=SUPPLIED_OPTION if stems is not None else manifest.quality,
             created_at=time.time(),
             manifest=manifest,
         )
