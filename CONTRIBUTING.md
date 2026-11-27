@@ -1,8 +1,11 @@
 # Contributing
 
-* Work is tracked in beads (`.beads/issues.jsonl`; `bd ready` lists what is open). One branch per issue.
-* Run `make lint` and the tests of every part you touched (`make test-<service>`, `make test-frontend`) before a
-  pull request. Add or update tests for behaviour you change; frontend logic that does not need a browser belongs in
+* Work is tracked in beads (`bd ready` lists what is open; the issue data lives in a shared beads database, not in this
+  repo, see `AGENTS.md`). One branch per issue, named `beads/<id>` and cut from `dev`; its pull request targets `dev`.
+* Read `AGENTS.md`: tests come first (a failing `test:` commit, then `feat:`/`fix:`, then `refactor:`), commits follow
+  Conventional Commits, and docs-only changes use `docs:`. Run `pre-commit install` once so those rules are checked.
+* Run `make check` while working, and before a pull request `pre-commit run --all-files && TEST_EVERYTHING=1
+  scripts/test-changed.sh` (or push with `scripts/push.sh`; see `docs/testing.md`, including the coverage floor). Add or update tests for behaviour you change; frontend logic that does not need a browser belongs in
   a pure module under `frontend/js/` with a test in `frontend/tests/`.
 * Merge with a regular merge commit. Do not squash, do not rebase a branch someone else has pulled.
 * Keep models small and fast: the reference machine has a 4 GB GPU shared by the separator. A new heavy dependency
@@ -17,13 +20,14 @@
 
 | Path | Purpose |
 |---|---|
-| `karaoke_app/` | HTTP API (FastAPI) and static hosting of `frontend/` |
+| `karaoke_app/` | HTTP API (FastAPI), Postgres catalog, queue, accounts and scores, and static hosting of `frontend/` |
 | `separation_service/` | Vocal separation consumer (`split` commands) |
 | `notes_service/` | Note extraction consumer (`extract_melody` commands) |
 | `shared/` | Schemas, clients, constants, synthetic test audio |
 | `frontend/` | Player and entry page (TypeScript compiled by `tsc` to ES modules, tests with `node --test`; see below) |
 | `tests/e2e/` | Whole-stack tests on the compose stack |
-| `docs/` | Architecture, API, data model, pitch benchmarks, HTTPS for phones (`docs/https.md`) |
+| `scripts/` | `test-changed.sh`, `push.sh`, the coverage gate and the batch runner |
+| `docs/` | Architecture, API, data model, storage, lyric alignment, testing, batch runner, pitch benchmarks, HTTPS for phones |
 | `ops/` | Helper configuration, e.g. the optional `Caddyfile` for HTTPS |
 
 ## The player's TypeScript
