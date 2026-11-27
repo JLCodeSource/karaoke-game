@@ -90,7 +90,7 @@ def test_choosing_for_an_unknown_song_is_404(client: TestClient) -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_broker_being_away_leaves_the_choice_unmade_in_the_answer(
+async def test_choosing_while_the_broker_is_away_is_503(
     client: TestClient, two_options: str, publisher: FakePublisher
 ) -> None:
     publisher.fail = True
