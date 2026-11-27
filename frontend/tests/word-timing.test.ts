@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fetchWordTiming, describeWordTiming } from "../js/word-timing.js";
+import { fetchWordTiming, describeWordTiming, wordTimingOutcome } from "../js/word-timing.js";
 import { fetchStub, reply } from "./helpers.ts";
 
 test("asks the server for the song's word timing with the API key", async () => {
@@ -31,4 +31,15 @@ test("what was found, in words", () => {
     describeWordTiming({ record_id: null, fit: "approx", lines: 1, words: 1 }),
     "Word timing found: 1 word in 1 line - timing may be a little off.",
   );
+});
+
+test("the button's outcome is a message, never a throw", async () => {
+  const good = fetchStub(() => reply({ record_id: 7, fit: "synced", lines: 2, words: 5 }));
+  assert.deepEqual(await wordTimingOutcome("s", "k", { fetchImpl: good }), { ok: true, message: "Word timing found: 5 words in 2 lines." });
+  const none = fetchStub(() => reply({}, { status: 404 }));
+  assert.deepEqual(await wordTimingOutcome("s", "k", { fetchImpl: none }), { ok: false, message: "LRCLIB has no word timing for this song." });
+  const broken: typeof fetch = async () => {
+    throw "offline";
+  };
+  assert.deepEqual(await wordTimingOutcome("s", "k", { fetchImpl: broken }), { ok: false, message: "offline" });
 });
