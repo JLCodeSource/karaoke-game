@@ -8,7 +8,7 @@ from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from wipe import wipe_tables
 
 from catalog import Catalog, SongDoc
 from db import make_engine, make_sessions
@@ -23,11 +23,10 @@ def song_id(database_url: str) -> str:
 
     async def seed() -> None:
         engine = make_engine(database_url)
-        async with engine.begin() as conn:
-            await conn.execute(text("TRUNCATE songs, players CASCADE"))
         await Catalog(make_sessions(engine)).add(song, SongDoc(title="Paper Lanterns"), status="completed")
         await engine.dispose()
 
+    wipe_tables(database_url, "songs, players")
     asyncio.run(seed())
     return song
 
