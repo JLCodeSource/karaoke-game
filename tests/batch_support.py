@@ -33,12 +33,18 @@ def make_api(fake: FakeKaraokeApi) -> Api:
     return Api(httpx.Client(base_url="http://fake", transport=fake.transport(), headers={"X-API-Key": API_KEY}))
 
 
-def make_runner(fake: FakeKaraokeApi, tmp_path: Path, clock: Clock | None = None, timeout: float = 600) -> Runner:
+def make_runner(
+    fake: FakeKaraokeApi,
+    tmp_path: Path,
+    clock: Clock | None = None,
+    timeout: float = 600,
+    options: tuple[str, ...] = OPTIONS,
+) -> Runner:
     clock = clock or Clock()
     return Runner(
         make_api(fake),
         StateFile(tmp_path / "state.json"),
-        OPTIONS,
+        options,
         timeout=timeout,
         poll=10,
         clock=clock.time,
