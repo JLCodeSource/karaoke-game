@@ -1,6 +1,5 @@
 """Characterisation: the queue routes' refusals and event stream, and the queue's impossible-state guard."""
 
-import asyncio
 import importlib
 import uuid
 from collections.abc import AsyncIterator, Iterator
@@ -10,6 +9,7 @@ import pytest_asyncio
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+from wipe import wipe_tables
 
 from catalog import Catalog, Song, SongDoc
 from db import make_engine, make_sessions
@@ -29,13 +29,7 @@ async def parts(database_url: str) -> AsyncIterator[tuple[SingingQueue, Catalog]
 
 @pytest.fixture
 def api(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
-    async def wipe() -> None:
-        engine = make_engine(database_url)
-        async with engine.begin() as conn:
-            await conn.execute(text("TRUNCATE songs CASCADE"))
-        await engine.dispose()
-
-    asyncio.run(wipe())
+    wipe_tables(database_url, "songs")
     monkeypatch.setenv("DATABASE_URL", database_url)
     with TestClient(importlib.import_module("main").app) as client:
         yield client

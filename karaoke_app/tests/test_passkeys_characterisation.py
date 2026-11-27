@@ -1,6 +1,5 @@
 """Characterisation: the passkey routes' refusals, with the soft authenticator on a real Postgres."""
 
-import asyncio
 import importlib
 import secrets
 import uuid
@@ -9,9 +8,8 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 from soft_authenticator import CreationOptions, SoftAuthenticator
-from sqlalchemy import text
+from wipe import wipe_tables
 
-from db import make_engine
 from players_routes import LoginLimiter
 
 PASSWORD = secrets.token_urlsafe(16)  # a fresh one each run: nothing secret in the source
@@ -20,13 +18,7 @@ ORIGIN = "http://localhost"
 
 @pytest.fixture
 def api(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
-    async def wipe() -> None:
-        engine = make_engine(database_url)
-        async with engine.begin() as conn:
-            await conn.execute(text("TRUNCATE players CASCADE"))
-        await engine.dispose()
-
-    asyncio.run(wipe())
+    wipe_tables(database_url, "players")
     monkeypatch.setenv("DATABASE_URL", database_url)
     for module in ("players_routes", "passkeys_routes"):  # passkeys_routes imported the limiter by name: patch both
         monkeypatch.setattr(importlib.import_module(module), "limiter", LoginLimiter(limit=3))
