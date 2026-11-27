@@ -12,7 +12,7 @@ from test_lyric_align import SUNG, voice
 from test_lyric_alignment_api import wav_bytes
 
 from catalog import SongDoc
-from lyrics_fetch import LyricsOutcome, backfill_lyrics, fetch_lyrics
+from lyrics_fetch import BackfillSummary, LyricsOutcome, backfill_lyrics, fetch_lyrics
 from processing import NotFoundError
 from shared.config import VOCALS_BUCKET
 from shared.schemas.song_package import LyricItem, SongManifest
@@ -165,3 +165,25 @@ async def test_the_backfill_survives_one_song_blowing_up(
     monkeypatch.setattr("lyrics_fetch.fetch_lyrics", boom)
     summary = await backfill_lyrics(store, catalog, lrclib([])[0], interval=0)
     assert summary.failed == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("bare_song")
+async def test_the_backfill_reports_its_progress_as_it_goes(store: SongStore, catalog: FakeCatalog) -> None:
+    await bare(store, catalog)
+    reports: list[tuple[int, int, int]] = []
+
+    def report(summary: BackfillSummary, processed: int, total: int) -> None:
+        reports.append((processed, total, summary.found))
+
+    client = lrclib([record(word_sync=False)])[0]
+    summary = await backfill_lyrics(store, catalog, client, interval=0, on_progress=report)
+    assert reports == [(0, 2, 0), (1, 2, 1), (2, 2, 2)]  # the total up front, then after each song
+    assert summary.found == 2
+
+
+async def bare(store: SongStore, catalog: FakeCatalog) -> str:
+    song_id = str(uuid.uuid4())
+    await store.put_song(song_id, SongManifest(title="Other Tune", artist="Nobody", duration=20.0), b"audio", ".wav")
+    await catalog.add(uuid.UUID(song_id), SongDoc(title="Other Tune", artist="Nobody", duration=20.0))
+    return song_id
