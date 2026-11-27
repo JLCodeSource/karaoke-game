@@ -69,6 +69,8 @@ class StateFile:
             out.flush()
             os.fsync(out.fileno())
         Path(temporary).replace(self.path)
+        options = tuple(dict.fromkeys(option for song in state.values() for option in song.options))
+        self.path.with_suffix(".txt").write_text(render_status(state, options))
 
     @staticmethod
     def ensure(state: dict[str, SongState], songs: list[tuple[str, str]], options: tuple[str, ...]) -> None:
@@ -77,6 +79,32 @@ class StateFile:
             song = state.setdefault(name, SongState(name=name, path=path))
             for option in options:
                 song.options.setdefault(option, OptionState())
+
+
+def render_status(state: dict[str, SongState], options: tuple[str, ...]) -> str:
+    """Per option, how many songs are done, pending (waiting or running) and failed, then each failure's reason."""
+    lines = [f"songs: {len(state)}", "option  done  pending  failed"]
+    failures = []
+    for option in options:
+        states = [song.options.get(option, OptionState()) for song in state.values()]
+        done = sum(o.state == DONE for o in states)
+        failed = sum(o.state == FAILED for o in states)
+        lines.append(f"{option:<6} {done:>5} {len(states) - done - failed:>8} {failed:>7}")
+        failures += [
+            f"  {s.name} [{option}]: {o.reason}" for s, o in zip(state.values(), states, strict=True) if o.state == FAILED
+        ]
+    return "\n".join(lines + (["", "failed:", *failures] if failures else [])) + "\n"
+
+
+def retry_failed(state: dict[str, SongState]) -> int:
+    """Put every failed option back to pending; how many there were."""
+    count = 0
+    for song in state.values():
+        for option, current in song.options.items():
+            if current.state == FAILED:
+                song.options[option] = OptionState()
+                count += 1
+    return count
 
 
 @dataclass(frozen=True)
