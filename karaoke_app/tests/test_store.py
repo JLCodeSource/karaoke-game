@@ -101,7 +101,8 @@ async def test_stems_from_before_options_are_read_through_the_plain_keys(
 ) -> None:
     await store.put_song(song_id, SongManifest(title="t"), b"a", ".mp3")
     await put_stems(storage, song_id, None, b"old")
-    assert (await store.get_song(song_id)).active_option is None  # type: ignore[union-attr]
+    old = (await store.get_song(song_id)).model_copy(update={"active_option": None})  # type: ignore[union-attr]
+    await storage.put_bytes(SOURCE_BUCKET, store.manifest_key(song_id), old.model_dump_json().encode())
     assert await store.get_vocals(song_id) == b"v-old"
     assert await store.has_accompaniment(song_id)
 
@@ -140,3 +141,11 @@ async def test_deleting_a_song_removes_the_stems_of_every_option(store: SongStor
         await put_stems(storage, song_id, option, b"x")
     await store.delete_song(song_id)
     assert storage.objects == {}
+
+
+@pytest.mark.asyncio
+async def test_a_song_without_uploaded_stems_is_active_on_the_option_it_will_be_separated_with(
+    store: SongStore, song_id: str
+) -> None:
+    stored = await store.put_song(song_id, SongManifest(title="t", quality="melband"), b"a", ".mp3")
+    assert stored.active_option == "melband"
