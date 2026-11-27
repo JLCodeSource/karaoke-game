@@ -5,6 +5,9 @@ Tests cover command consumption functionality with minimal mocking,
 focusing on core logic while mocking external dependencies.
 """
 
+import time
+from collections.abc import Awaitable, Callable
+
 import pytest
 
 from notes_command_consumer import NotesCommandConsumer, melody_command_from
@@ -209,3 +212,40 @@ class TestNotesCommandConsumer:
         result = melody_command_from(message)
 
         assert result is None
+
+
+class TestNotesCommandConsumerOnRealBroker:
+    """The consumer against the real Redpanda (a topic of its own per test)."""
+
+    @pytest.mark.asyncio
+    async def test_connect_and_disconnect_open_and_close_the_real_connection(self, command_topic: str) -> None:
+        client = RedpandaClient()
+        consumer = NotesCommandConsumer(client=client, topic=command_topic)
+
+        assert not await client.is_connected()
+        await consumer.connect()
+        assert await client.is_connected()
+        await consumer.disconnect()
+        assert not await client.is_connected()
+
+    @pytest.mark.asyncio
+    async def test_poll_commands_returns_only_extract_melody_commands_sent_to_the_topic(
+        self,
+        command_consumer: NotesCommandConsumer,
+        command_topic: str,
+        send_command: Callable[[str, AudioProcessingCommand], Awaitable[None]],
+    ) -> None:
+        await send_command(command_topic, AudioProcessingCommand(song_id="song-a", command=AudioProcessingCommandType.SPLIT))
+        await send_command(
+            command_topic, AudioProcessingCommand(song_id="song-b", command=AudioProcessingCommandType.EXTRACT_MELODY)
+        )
+        await command_consumer.subscribe([command_topic])
+
+        commands: list[AudioProcessingCommand] = []
+        deadline = time.monotonic() + 30
+        while not commands and time.monotonic() < deadline:
+            commands = await command_consumer.poll_commands(timeout_ms=500)
+
+        assert [command.song_id for command in commands] == ["song-b"]
+        assert commands[0].command == AudioProcessingCommandType.EXTRACT_MELODY
+        await command_consumer.commit_offsets()
