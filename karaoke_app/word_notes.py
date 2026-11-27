@@ -2,10 +2,15 @@
 
 from collections.abc import Sequence
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from models import MelodyNote
 from shared.schemas.lyric_alignment import TimedLyrics
+
+
+class Syllable(BaseModel):
+    text: str  # empty when the note only holds the previous syllable
+    note: int  # index into the melody notes
 
 
 class WordNotes(BaseModel):
@@ -14,6 +19,7 @@ class WordNotes(BaseModel):
     duration: float
     line: int  # index of the lyric line the word belongs to
     notes: list[int]  # indexes into the melody notes, in time order
+    syllables: list[Syllable] = Field(default_factory=list)  # one per note
 
 
 def _overlap(note: MelodyNote, start: float, duration: float) -> float:

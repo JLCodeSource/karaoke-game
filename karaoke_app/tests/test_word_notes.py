@@ -55,3 +55,22 @@ def test_words_keep_their_line_and_timing() -> None:
     lyrics = lyrics_of([("la", 0.0, 1.0)], [("li", 2.0, 0.5)])
     mapped = map_words_to_notes(lyrics, [])
     assert [(w.text, w.line, w.start, w.duration) for w in mapped] == [("la", 0, 0.0, 1.0), ("li", 1, 2.0, 0.5)]
+
+
+def test_a_word_over_one_note_is_one_syllable() -> None:
+    mapped = map_words_to_notes(lyrics_of([("hello", 0.0, 1.0)]), [note(0.0, 1.0)])
+    assert [(s.text, s.note) for s in mapped[0].syllables] == [("hello", 0)]
+
+
+def test_a_word_over_several_notes_is_split_into_syllables_one_per_note() -> None:
+    mapped = map_words_to_notes(lyrics_of([("hello", 0.0, 2.0)]), [note(0.0, 1.0), note(1.0, 1.0)])
+    assert [(s.text, s.note) for s in mapped[0].syllables] == [("hel", 0), ("lo", 1)]
+
+
+def test_extra_notes_beyond_the_syllables_hold_the_last_one() -> None:
+    mapped = map_words_to_notes(lyrics_of([("la", 0.0, 3.0)]), [note(0.0, 1.0), note(1.0, 1.0), note(2.0, 1.0)])
+    assert [(s.text, s.note) for s in mapped[0].syllables] == [("la", 0), ("", 1), ("", 2)]
+
+
+def test_a_word_without_notes_has_no_syllables() -> None:
+    assert map_words_to_notes(lyrics_of([("la", 0.0, 1.0)]), [])[0].syllables == []
