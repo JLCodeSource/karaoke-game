@@ -3,6 +3,7 @@
 import re
 from collections.abc import Sequence
 from itertools import pairwise
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -25,6 +26,12 @@ class WordNotes(BaseModel):
     line: int  # index of the lyric line the word belongs to
     notes: list[int]  # indexes into the melody notes, in time order
     syllables: list[Syllable]  # one per note
+
+
+class LyricNotes(BaseModel):
+    song_id: str
+    source: Literal["aligned", "lrclib"]  # whose word timing the words carry
+    words: list[WordNotes]
 
 
 def split_syllables(text: str, count: int) -> list[str]:
