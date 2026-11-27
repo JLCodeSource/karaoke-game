@@ -30,7 +30,7 @@ def test_a_song_already_in_the_catalog_is_not_ingested_again_and_options_it_has_
     song = listed(tmp_path)
     fake.songs["id-9"] = FakeSong("id-9", "Open Strings", ref_of(song), status="completed", stems=["high"], active="high")
     make_runner(fake, tmp_path).run([song])
-    assert fake.calls == [("reprocess", "Open Strings", "fast")]
+    assert fake.calls == [("reprocess", "Open Strings", "fast"), ("activate", "Open Strings", "high")]
     assert fake.songs["id-9"].stems == ["high", "fast"]
 
 
