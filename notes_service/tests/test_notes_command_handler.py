@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import pytest_asyncio
-from conftest import ReadEvents
+from conftest import ReadEvents, cancel, object_names
 
 from notes_command_consumer import NotesCommandConsumer, melody_command_from
 from notes_command_handler import NotesCommandHandler
@@ -466,9 +466,7 @@ class TestNotesCommandHandlerOnRealServers:
         try:
             events = await read_events(event_topic, lambda seen: any(e.status == MelodyEventStatus.COMPLETE for e in seen))
         finally:
-            loop.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await loop
+            await cancel(loop)
 
         assert [event.status for event in events] == [
             MelodyEventStatus.PENDING,
@@ -481,10 +479,7 @@ class TestNotesCommandHandlerOnRealServers:
         assert complete.json_minio_key == f"minio://{melody_bucket}/loop-song.json"
         assert complete.melody is not None
         assert [note["pitch"] for note in complete.melody] == [40, 45, 50, 55, 59, 64]
-        assert sorted(str(name) for name in await minio_client.list_objects(melody_bucket)) == [
-            "loop-song.json",
-            "loop-song.mid",
-        ]
+        assert await object_names(minio_client, melody_bucket) == ["loop-song.json", "loop-song.mid"]
 
     @pytest.mark.asyncio
     async def test_undecodable_vocals_end_in_an_error_event(
@@ -567,9 +562,7 @@ class TestNotesCommandHandlerOnRealServers:
                     break
                 await asyncio.sleep(0.1)
         finally:
-            loop.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await loop
+            await cancel(loop)
 
         assert polls.await_count >= 2
         consumer.commit_offsets.assert_awaited()

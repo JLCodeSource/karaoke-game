@@ -6,6 +6,7 @@ Notes service test files, following pytest best practices.
 """
 
 import asyncio
+import contextlib
 import tempfile
 import time
 import uuid
@@ -338,3 +339,15 @@ async def read_events() -> AsyncGenerator[ReadEvents, None]:
     yield read
     for reader in readers:
         await reader.disconnect()
+
+
+async def cancel(task: "asyncio.Task[None]") -> None:
+    """Stop a background task a test started and wait for it to end."""
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+
+
+async def object_names(minio_client: MinioClient, bucket: str) -> list[str]:
+    """The sorted names of the objects in a bucket."""
+    return sorted(str(name) for name in await minio_client.list_objects(bucket))

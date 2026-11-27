@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
+from conftest import object_names
 
 import notes_service
 from shared.utils.minio import MinioClient
@@ -118,7 +119,7 @@ class TestNotesServiceOnRealServers:
 
         assert result["midi_file"] == f"minio://{melody_bucket}/solo.mid"
         assert result["json_file"] == f"minio://{melody_bucket}/solo.json"
-        assert sorted(str(name) for name in await minio_client.list_objects(melody_bucket)) == ["solo.json", "solo.mid"]
+        assert await object_names(minio_client, melody_bucket) == ["solo.json", "solo.mid"]
 
     @pytest.mark.asyncio
     async def test_the_deprecated_extract_melody_runs_the_extractor_but_returns_an_empty_list(
@@ -130,4 +131,4 @@ class TestNotesServiceOnRealServers:
         notes = await notes_service.extract_melody("legacy", f"minio://{vocal_bucket}/legacy.wav", melody_bucket)
 
         assert notes == []
-        assert sorted(str(name) for name in await minio_client.list_objects(melody_bucket)) == ["legacy.json", "legacy.mid"]
+        assert await object_names(minio_client, melody_bucket) == ["legacy.json", "legacy.mid"]
