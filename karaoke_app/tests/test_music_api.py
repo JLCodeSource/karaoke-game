@@ -114,8 +114,54 @@ def test_enrich_finds_timed_lyrics_with_a_preview(
         "matched": "Night Choir - Quiet Orbit",
         "lines": 2,
         "preview": ["round", "and round"],
+        "has_word_sync": False,
     }
     assert offline_internet == ["lrclib.net"]
+
+
+WORD_FILE = """version: '1.0'
+lines:
+- text: round
+  start_ms: 500
+  end_ms: 1400
+  words:
+  - text: 'ro'
+    start_ms: 500
+  - text: und
+    start_ms: 900
+"""
+
+
+def test_enrich_says_when_lrclib_has_word_timing(client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    import music_routes
+
+    record = {
+        "id": 7,
+        "trackName": "Quiet Orbit",
+        "artistName": "Night Choir",
+        "duration": 3.0,
+        "hasWordSync": True,
+        "syncedLyrics": "[00:00.50]round",
+        "plainLyrics": "round",
+        "lyricsfile": WORD_FILE,
+    }
+    monkeypatch.setattr(music_routes, "_enrichers", {})
+    monkeypatch.setattr(
+        music_routes,
+        "Enricher",
+        lambda scanner, _c, _l=None: Enricher(
+            scanner,
+            httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=[record]))),
+            RateLimiter(0),
+        ),
+    )
+    root = tmp_path / "bare"
+    make_wav(root / "orbit.wav", title="Quiet Orbit", artist="Night Choir", art=PNG, seconds=3.0)
+    monkeypatch.setenv("MUSIC_ROOT", str(root))
+    body = client.post("/api/v1/music/enrich", json={"path": "orbit.wav"}).json()
+    assert body["lyrics"]["has_word_sync"] is True
 
 
 @pytest.mark.usefixtures("music", "offline_internet")

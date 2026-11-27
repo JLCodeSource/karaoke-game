@@ -100,7 +100,8 @@ alignment. See [lyric-alignment.md](lyric-alignment.md).
 ## `POST|DELETE /api/v1/songs/{id}/lrclib-words` (API key)
 
 Looks the song up on LRCLIB and stores its word timing beside the lyrics (`{record_id, fit, lines, words}`; 404 when
-LRCLIB has none, 503 when online lookups are off) or discards it. See [lyric-alignment.md](lyric-alignment.md).
+LRCLIB has none, 503 when online lookups are off) or discards it. See [lyric-alignment.md](lyric-alignment.md). The player page's "Get word timing" button calls it,
+and `POST /api/v1/music/enrich` reports `lyrics.has_word_sync` when LRCLIB has word timing for a found song.
 
 ## `POST /api/v1/lyrics/backfill` and `GET /api/v1/lyrics/backfill/{job_id}` (API key)
 

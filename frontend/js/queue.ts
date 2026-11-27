@@ -2,6 +2,8 @@
 // who sings it; nobody named means open to anyone. Pure helpers for names and links, and a small API client with a
 // live subscription (server-sent events).
 
+import { responseDetail } from "./errors.js";
+
 export const MAX_SINGERS = 4;
 
 /** One turn in the queue (docs/api.md). */
@@ -79,8 +81,7 @@ export function createQueueClient({ base = "", fetchImpl = (input, init) => fetc
     });
     if (res.status === 503) throw new QueueUnavailable("The shared queue needs the catalog database");
     if (!res.ok) {
-      const detail: unknown = await res.json().then((j: { detail?: unknown }) => j.detail, () => null);
-      throw new Error(typeof detail === "string" ? detail : `Queue request failed (${res.status})`);
+      throw new Error((await responseDetail(res)) ?? `Queue request failed (${res.status})`);
     }
     return res.status === 204 ? null : ((await res.json()) as T);
   }
