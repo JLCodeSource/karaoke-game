@@ -10,8 +10,8 @@ import pytest
 
 from scripts import batch_runner
 from scripts.batch_runner import ConfigError, StateFile, main, read_api_key, read_list
+from tests.batch_support import listed
 from tests.fake_karaoke_api import API_KEY, FakeKaraokeApi
-from tests.test_batch_runner import listed
 
 HEADER = "artist\ttitle\tmatched_path\tconfidence\n"
 
