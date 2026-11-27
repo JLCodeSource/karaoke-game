@@ -153,3 +153,21 @@ def test_params_are_respected() -> None:
     t, f0, conf = build_track(spec)
     assert len(segment_notes(t, f0, conf)) == 1
     assert segment_notes(t, f0, conf, SegmenterParams(min_note_s=0.5)) == []
+
+
+def test_median_width_of_one_leaves_the_track_unsmoothed() -> None:
+    t, f0, conf = build_track([("note", 60, 0, 1.0)])
+    assert pitches(segment_notes(t, f0, conf, SegmenterParams(median_frames=1))) == [60]
+
+
+def test_a_single_voiced_frame_is_too_short_to_be_a_note() -> None:
+    t, f0, conf = build_track([("rest", 0, 0, 0.3), ("note", 65, 0, HOP), ("rest", 0, 0, 0.3)])
+    assert segment_notes(t, f0, conf) == []
+
+
+def test_drift_inside_one_semitone_splits_and_merges_back_into_one_note() -> None:
+    """A step of 0.4 st splits at a tight threshold, but both halves round to 60, so they are merged again."""
+    t, f0, conf = build_track([("note", 60.0, 0, 0.5), ("note", 60.4, 0, 0.5)])
+    notes = segment_notes(t, f0, conf, SegmenterParams(split_semitones=0.3, split_frames=2))
+    assert pitches(notes) == [60]
+    assert notes[0].duration == pytest.approx(1.0, abs=0.05)
