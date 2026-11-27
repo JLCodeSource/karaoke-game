@@ -6,10 +6,10 @@ graceful shutdown, and proper cleanup using real components where possible.
 """
 
 import asyncio
-import contextlib
 from unittest.mock import MagicMock, patch
 
 import pytest
+from conftest import cancel
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -196,6 +196,4 @@ class TestMainLifespanOnRealServers:
 
         # Shutting down does not stop the listener: the test has to.
         assert not task.done()
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
+        await cancel(task)
