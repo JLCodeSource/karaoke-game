@@ -1,18 +1,22 @@
 # Architecture
 
 The game is a small set of services joined by Redpanda (Kafka API) for commands and events and by MinIO (S3 API)
-for files. Nothing talks to another service directly except through those two.
+for files. Nothing talks to another service directly except through those two. `karaoke_app` alone also uses Postgres
+for the song catalog, the singing queue, player accounts and scores; the audio services never touch it. What lives in
+which store is in [data-model.md](data-model.md).
 
 ```mermaid
 sequenceDiagram
     participant C as Client (entry page or script)
     participant A as karaoke_app
     participant M as MinIO
+    participant P as Postgres
     participant R as Redpanda
     participant S as separation_service
     participant N as notes_service
     C->>A: POST /api/v1/songs (manifest, audio, lyrics?, stems?)
     A->>M: audio, manifest, lyrics (karaoke-source, karaoke-lyrics)
+    A->>P: song row (status queued, file hashes)
     A->>R: split on audio-commands
     A-->>C: 201 {song_id, status_url}
     R->>S: split
@@ -22,7 +26,7 @@ sequenceDiagram
     R->>N: extract_melody
     N->>M: read vocals, write notes (.json) and MIDI
     N->>R: melody-events (pending, processing, complete)
-    R->>A: events (status tracker records stage state in MinIO)
+    R->>A: events (status tracker records stage state in MinIO and the song's status in Postgres)
     C->>A: GET /songs/{id}/status ... then GET /songs/{id}
 ```
 
@@ -32,7 +36,7 @@ If the package already contains both stems, `karaoke_app` skips separation and p
 
 | Service | Stack | Consumes | Produces | GPU |
 |---|---|---|---|---|
-| `karaoke_app` | FastAPI, kafka-python, minio | `separated-events`, `melody-events` | `audio-commands`, `lyrics-events` | no |
+| `karaoke_app` | FastAPI, SQLAlchemy and asyncpg (Postgres), kafka-python, minio | `separated-events`, `melody-events` | `audio-commands`, `lyrics-events` | no |
 | `separation_service` | audio-separator (ONNX / PyTorch), FastAPI health endpoints | `audio-commands` (`split`) | `separated-events`, `audio-commands` (`extract_melody`) | yes (`FORCE_CPU_MODE=true` to disable) |
 | `notes_service` | SwiftF0 (ONNX), numpy, mido | `audio-commands` (`extract_melody`) | `melody-events` | no |
 
@@ -90,6 +94,11 @@ finds the singer's pitch in an AudioWorklet on the CPU, which also needs no GPU.
 * `score.js`: the scorer. `calibration.js`: latency estimate from taps. (`pitch.js` and `services/frame-capture.js`,
   the earlier main-thread YIN path, are kept as the baseline for the prototype's comparison page.)
 * `ingest.js`, `entry.js`: the entry page (upload with progress, status polling).
+* The rest of the player talks to the game server: `queue.js` (the shared singing queue), `account.js` and
+  `performances.js` (sign-in, scores), `recordings.js`, `library.js` and `music.js` (song list, your music folder),
+  `phone.js` and `phone-box.js` (the phone as microphone and camera over WebRTC, [api.md](api.md)), `melody-edit.js`
+  (correcting notes) and `pitch-trace.js` (the `?debug=pitch` capture, [testing.md](testing.md)). Pages: `index.html`,
+  `player.html`, `melody.html`, `music.html`, `account.html` and `phone.html`.
 
 Scoring: each pitch sample counts for the time since the previous one (at most 0.1 s). It is a hit when it is
 within one semitone of the note being sung; octaves are forgiven by default, because singers pick the octave that
@@ -98,8 +107,9 @@ score is hit time over the time elapsed so far, from 0 to 100. Calibration shift
 
 ## Testing layers
 
-1. Unit tests per service with in-memory fakes where possible; the MinIO and Redpanda client tests use the real
-   services (CI starts them; locally `docker compose up -d redpanda minio`).
+1. Unit tests per service with in-memory fakes where possible; anything that talks to MinIO, Redpanda or Postgres is
+   also tested on the real server. `shared/testing/servers.py` starts each server in Docker once per run (or reuses
+   the one a `TEST_*` variable names), and each test gets its own buckets, topics and rows ([testing.md](testing.md)).
 2. Frontend unit tests (`node --test`) for every pure module, plus a Playwright smoke test of the player in mock mode
    with a pretend singer.
 3. `tests/e2e`: the real stack on a synthesised clip, CPU only.
