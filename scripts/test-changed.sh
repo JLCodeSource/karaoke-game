@@ -151,6 +151,21 @@ for service in karaoke_app separation_service notes_service; do
   built+=("$(compose_name "$service")")
 done
 
+# shared/ and utils/ have no service of their own: the tests of that code run from the repo's own environment (pyproject.toml,
+# the dev group), under `coverage run` so the modules the test plugin imports early are measured too. --noconftest because
+# karaoke_app's conftest builds the game server, and these tests need only the test servers (shared/testing/servers.py).
+if wants shared || wants utils || echo "$files" | grep -qE '^(tests/(shared|utils)|karaoke_app/tests/shared)/'; then
+  section "shared and utils"
+  servers
+  uv run mypy
+  export COVERAGE_FILE="$covdir/shared.coverage"
+  uv run coverage run -m pytest -q --noconftest -p shared.testing.servers tests/shared tests/utils \
+    karaoke_app/tests/shared karaoke_app/tests/test_lyric_align.py karaoke_app/tests/test_schema_registry.py
+  uv run coverage json -q -o "$covdir/shared.json"
+  gate_areas+=("shared=coveragepy:$covdir/shared.json")
+  unset COVERAGE_FILE
+fi
+
 # The compose stack needs these; the values only live as long as the run.
 export MINIO_ROOT_USER=e2e MINIO_ROOT_PASSWORD=e2e-password-not-a-secret MINIO_ACCESS_KEY=e2e
 export MINIO_SECRET_KEY=e2e-password-not-a-secret MINIO_ENDPOINT=minio:9000 MINIO_BUCKET=e2e
