@@ -31,7 +31,7 @@ def test_saving_replaces_the_file_whole_and_leaves_no_temporary_file_behind(tmp_
     file.save({"a": entry("a")})
     file.save({"b": entry("b")})
     assert list(json.loads((tmp_path / "state.json").read_text())["songs"]) == ["b"]
-    assert [p.name for p in tmp_path.iterdir()] == ["state.json"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["state.json", "state.txt"]  # the report, no temporary file
 
 
 def test_ensure_adds_every_song_and_option_as_pending_without_touching_progress() -> None:
