@@ -88,7 +88,7 @@ async def test_lookups_switched_off_leave_the_song_without_lyrics(
 @pytest.mark.asyncio
 async def test_aligning_happens_when_separation_finishes(store: SongStore, storage: FakeStorage, song_id: str) -> None:
     await add_song(store, song_id, lyrics=[LyricItem(text=t, start=s - 1.7, duration=d) for t, s, d in SUNG])
-    await storage.put_bytes(VOCALS_BUCKET, f"{song_id}_vocals.mp3", wav_bytes(voice(SUNG)))
+    await storage.put_bytes(VOCALS_BUCKET, f"{song_id}_high_vocals.mp3", wav_bytes(voice(SUNG)))
     assert await store.get_aligned_lyrics(song_id) is None
     await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "status": "complete"})
     assert await store.get_aligned_lyrics(song_id) is not None
@@ -99,7 +99,7 @@ async def test_a_finished_separation_of_a_song_without_lyrics_is_fine(
     store: SongStore, storage: FakeStorage, song_id: str
 ) -> None:
     await add_song(store, song_id)
-    await storage.put_bytes(VOCALS_BUCKET, f"{song_id}_vocals.mp3", wav_bytes(voice(SUNG)))
+    await storage.put_bytes(VOCALS_BUCKET, f"{song_id}_high_vocals.mp3", wav_bytes(voice(SUNG)))
     assert await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "status": "complete"})
     assert await store.get_aligned_lyrics(song_id) is None
 
