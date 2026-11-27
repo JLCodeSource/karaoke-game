@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from scripts.batch_runner import Api, ListedSong, Runner, StateFile
-from shared.utils.synth_clip import write_wav
+from shared.utils.synth_clip import render_clip, write_wav
 from tests.fake_karaoke_api import API_KEY, FakeKaraokeApi, FakeSong
 
 OPTIONS = ("fast", "high")
@@ -44,7 +44,8 @@ def make_runner(fake: FakeKaraokeApi, tmp_path: Path, clock: Clock | None = None
 
 
 def listed(tmp_path: Path, title: str = "Open Strings", artist: str = "Test Ensemble") -> ListedSong:
-    audio = write_wav(tmp_path / f"{title}.wav")
+    pitches = tuple(40 + sum(map(ord, title)) % 20 + step for step in range(3))  # each title gets its own clip
+    audio = write_wav(tmp_path / f"{title}.wav", render_clip(pitches))
     return ListedSong(name=f"{artist} - {title}", title=title, artist=artist, path=str(audio))
 
 
