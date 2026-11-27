@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from models import MelodyNote
 from shared.schemas.lyric_alignment import TimedLyrics
+from shared.schemas.song_package import LyricItem
 
 VOWELS = re.compile(r"[aeiouy]+", re.IGNORECASE)
 
@@ -46,8 +47,12 @@ def _overlap(note: MelodyNote, start: float, duration: float) -> float:
     return min(note.start + note.duration, start + duration) - max(note.start, start)
 
 
-def map_words_to_notes(lyrics: TimedLyrics, notes: Sequence[MelodyNote], offset: float = 0.0) -> list[WordNotes]:  # noqa: ARG001 - used by the next commit
-    words = [(line_index, word) for line_index, line in enumerate(lyrics.lines) for word in line.words]
+def map_words_to_notes(lyrics: TimedLyrics, notes: Sequence[MelodyNote], offset: float = 0.0) -> list[WordNotes]:
+    words = [
+        (line_index, LyricItem(text=word.text, start=word.start + offset, duration=word.duration))
+        for line_index, line in enumerate(lyrics.lines)
+        for word in line.words
+    ]
     owned: dict[int, list[int]] = {i: [] for i in range(len(words))}
     for note_index in sorted(range(len(notes)), key=lambda i: notes[i].start):
         overlaps = [(_overlap(notes[note_index], word.start, word.duration), i) for i, (_, word) in enumerate(words)]
