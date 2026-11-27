@@ -188,7 +188,7 @@ def parse_lrc(text: str) -> tuple[LyricItem, ...]:
     for i, (start, words) in enumerate(stamped):
         if words:
             end = stamped[i + 1][0] if i + 1 < len(stamped) else start + LAST_LINE
-            lines.append(LyricItem(text=words, start=start, duration=round(end - start, 3)))
+            lines.append(LyricItem(text=words, start=start, duration=max(MIN_WORD, round(end - start, 3))))
     return tuple(lines)
 
 
