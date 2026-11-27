@@ -23,6 +23,25 @@ Needs `ENRICH_ONLINE` (503 when off); same User-Agent and `Retry-After` handling
 - Aligning a song that has them starts from LRCLIB's lines, and the words keep their uneven spacing inside each line
   (moved with it) instead of the letter-count spread below.
 
+## Words and notes (`GET /songs/{id}/lyric-notes`)
+
+Which note(s) each timed word is sung on, for per-note lyric display and word-level scoring.
+
+- **Not stored: derived on request** from what is already stored, so it always follows a melody correction, a new
+  alignment or a changed lyric offset, and there is no second copy to keep in step. The cost is a few hundred words
+  against a few hundred notes.
+- **Input:** the aligned words, else LRCLIB's (`source` says which); the corrected notes, else the extracted ones;
+  the song's lyric offset is added to the word times. 409 when the song has no word timing or no notes yet, 404 for
+  an unknown song.
+- **Rule:** a note belongs to the one word it overlaps most (the earlier word on a tie) and to none if it overlaps no
+  word, so a note is never sung twice. A word's notes are listed in time order; a word with no note has none.
+- **Syllable per note:** each word has one syllable per note. A word on several notes is cut at the gaps between its
+  vowel groups (`hello` on two notes is `hel`, `lo`); notes beyond the available pieces hold the last syllable and
+  carry empty text (`la` on three notes is `la`, ``, ``). This is a rough guess, not a hyphenation dictionary.
+- **Shape:** `{song_id, source, words: [{text, start, duration, line, notes: [note index], syllables: [{text, note}]}]}`.
+  `note` and `notes` index into `melody_notes` of `GET /songs/{id}`; `line` indexes its `lyrics`.
+- Code: `karaoke_app/word_notes.py`.
+
 ## Method (`shared/utils/lyric_align.py`, numpy only)
 
 1. Vocal activity envelope (10 ms frames, adaptive threshold between the stem's noise floor and peak).

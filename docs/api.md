@@ -92,6 +92,12 @@ across restarts); stems that already exist are kept. `KARAOKE_DISABLE_REQUEUE=1`
 
 Deletes the song: original, lyrics, stems, notes and catalog entry. `204`, or `404` when there is no such song.
 
+## `GET /songs/{id}/lyric-notes`
+
+Each timed word (aligned, else LRCLIB's) with the melody notes it overlaps and a syllable per note: `{song_id, source,
+words: [{text, start, duration, line, notes, syllables: [{text, note}]}]}`. Derived on request, not stored. `409`
+without word timing or notes, `404` for an unknown song. See [lyric-alignment.md](lyric-alignment.md).
+
 ## `POST|DELETE /api/v1/songs/{id}/align-lyrics` (API key)
 
 Aligns the lyrics to the vocal stem (`{offset, confidence, lines}`; 409 without lyrics or stem) or discards the
