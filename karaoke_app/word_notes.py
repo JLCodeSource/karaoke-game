@@ -1,11 +1,15 @@
 """Map each timed lyric word to the melody notes it overlaps (see docs/lyric-alignment.md)."""
 
+import re
 from collections.abc import Sequence
+from itertools import pairwise
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from models import MelodyNote
 from shared.schemas.lyric_alignment import TimedLyrics
+
+VOWELS = re.compile(r"[aeiouy]+", re.IGNORECASE)
 
 
 class Syllable(BaseModel):
@@ -19,7 +23,23 @@ class WordNotes(BaseModel):
     duration: float
     line: int  # index of the lyric line the word belongs to
     notes: list[int]  # indexes into the melody notes, in time order
-    syllables: list[Syllable] = Field(default_factory=list)  # one per note
+    syllables: list[Syllable]  # one per note
+
+
+def split_syllables(text: str, count: int) -> list[str]:
+    """``text`` cut into at most ``count`` pieces at the gaps between its vowel groups (a crude syllable guess)."""
+    if count < 1:
+        return []
+    groups = list(VOWELS.finditer(text))
+    cuts = [(a.end() + b.start()) // 2 for a, b in pairwise(groups)][: count - 1]
+    edges = [0, *cuts, len(text)]
+    return [text[a:b] for a, b in pairwise(edges)]
+
+
+def _syllables(text: str, note_indexes: list[int]) -> list[Syllable]:
+    pieces = split_syllables(text, len(note_indexes))
+    pieces += [""] * (len(note_indexes) - len(pieces))  # the notes left over hold the last syllable
+    return [Syllable(text=piece, note=note) for piece, note in zip(pieces, note_indexes, strict=True)]
 
 
 def _overlap(note: MelodyNote, start: float, duration: float) -> float:
@@ -35,6 +55,13 @@ def map_words_to_notes(lyrics: TimedLyrics, notes: Sequence[MelodyNote]) -> list
         if best > 0:
             owned[owner].append(note_index)
     return [
-        WordNotes(text=word.text, start=word.start, duration=word.duration, line=line_index, notes=owned[i])
+        WordNotes(
+            text=word.text,
+            start=word.start,
+            duration=word.duration,
+            line=line_index,
+            notes=owned[i],
+            syllables=_syllables(word.text, owned[i]),
+        )
         for i, (line_index, word) in enumerate(words)
     ]
