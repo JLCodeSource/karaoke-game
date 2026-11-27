@@ -8,7 +8,8 @@ import pytest
 import soundfile
 
 from separation_engine import QUALITY_FAST, SeparationEngine, preload_onnx_cuda_libraries
-from settings import DEFAULT_MODEL, DEFAULT_MODEL_HIGH, EXTRA_QUALITY_MODELS
+from settings import DEFAULT_MODEL, DEFAULT_MODEL_HIGH
+from shared.separation_options import SEPARATION_OPTIONS, SeparationOption, get_option
 
 
 def _fake_separator(*_args: object, **kwargs: object) -> MagicMock:
@@ -54,16 +55,39 @@ def test_fast_quality_reloads_with_small_model(tmp_path: Path, audio: str) -> No
     assert engine.loaded_model == DEFAULT_MODEL
 
 
-@pytest.mark.parametrize(("quality", "model"), sorted(EXTRA_QUALITY_MODELS.items()))
-def test_extra_qualities_load_their_own_model(tmp_path: Path, audio: str, quality: str, model: str) -> None:
+@pytest.mark.parametrize("quality", ["melband", "bsr368"])
+def test_extra_qualities_load_their_own_model(tmp_path: Path, audio: str, quality: str) -> None:
     engine = SeparationEngine(model_dir=str(tmp_path))
     with patch("separation_engine.Separator", side_effect=_fake_separator):
         engine.separate(audio, str(tmp_path / "out"), quality=quality)
-    assert engine.loaded_model == model
+    assert engine.loaded_model == get_option(quality).model
 
 
-def test_extra_qualities_are_the_listen_test_models() -> None:
-    assert set(EXTRA_QUALITY_MODELS) == {"melband", "bsr368"}
+def test_an_option_added_to_the_registry_runs_with_its_own_overlap(
+    tmp_path: Path, audio: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The engine reads model and overlap from the registry row, so a new row needs no engine change."""
+    monkeypatch.setitem(
+        SEPARATION_OPTIONS, "custom", SeparationOption("custom", "custom.ckpt", overlap=5, half_precision="false")
+    )
+    monkeypatch.delenv("SEPARATION_OVERLAP", raising=False)
+    monkeypatch.delenv("SEPARATION_HALF_PRECISION", raising=False)
+    engine = SeparationEngine(model_dir=str(tmp_path))
+    with patch("separation_engine.Separator", side_effect=_fake_separator) as separator_cls:
+        engine.separate(audio, str(tmp_path / "out"), quality="custom")
+    assert engine.loaded_model == "custom.ckpt"
+    kwargs = separator_cls.call_args.kwargs
+    assert kwargs["mdxc_params"]["overlap"] == 5
+    assert kwargs["use_autocast"] is False
+
+
+def test_the_overlap_environment_variable_still_overrides_every_option(
+    tmp_path: Path, audio: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SEPARATION_OVERLAP", "7")
+    with patch("separation_engine.Separator", side_effect=_fake_separator) as separator_cls:
+        SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"), quality="melband")
+    assert separator_cls.call_args.kwargs["mdxc_params"]["overlap"] == 7
 
 
 def test_backing_stem_is_named_whatever_the_model_calls_it(tmp_path: Path, audio: str) -> None:
