@@ -43,7 +43,7 @@ class FakeKaraokeApi:
         self.plan: dict[tuple[str, str], list[str]] = {}
         self.rejected_titles: set[str] = set()
         self.unreachable = False  # answer 503 to everything
-        self.calls: list[tuple[str, ...]] = []  # ("ingest", title, option) / ("reprocess", title, option)
+        self.calls: list[tuple[str, ...]] = []  # ("ingest" | "reprocess" | "activate", title, option)
 
     def outcome_for(self, title: str, option: str) -> str:
         plan = self.plan.get((title, option), ["complete"])
@@ -90,7 +90,7 @@ class FakeKaraokeApi:
         if request.method == "GET" and path == "/api/v1/songs":
             ref = request.url.params.get("source_ref")
             return httpx.Response(200, json=[self.summary(s) for s in self.songs.values() if s.ref == ref])
-        found = re.fullmatch(r"/(?:api/v1/)?songs/([^/]+)/(status|stems|reprocess)", path)
+        found = re.fullmatch(r"/(?:api/v1/)?songs/([^/]+)/(status|stems/active|stems|reprocess)", path)
         song = self.songs.get(found.group(1)) if found else None
         if found is None or song is None:
             return httpx.Response(404, text="Song not found")
@@ -99,12 +99,25 @@ class FakeKaraokeApi:
             self.calls.append(("reprocess", song.title, option))
             self.queue(song, option)
             return httpx.Response(202, json=self.summary(song))
+        if found.group(2) == "stems/active":
+            return self.activate(request, song)
         if found.group(2) == "stems":
             return httpx.Response(200, json={"active": song.active, "options": song.stems})
         self.advance(song)
         return httpx.Response(
             200, json={"song_id": song.song_id, "status": song.status, "progress": 0, "stages": {}, "error": song.error}
         )
+
+    def activate(self, request: httpx.Request, song: FakeSong) -> httpx.Response:
+        """PUT stems/active: 409 for an option the song has no stems for, else it becomes the active one."""
+        if request.method != "PUT":
+            return httpx.Response(405, text="Method Not Allowed")
+        option = json.loads(request.content)["option"]
+        if option not in song.stems:
+            return httpx.Response(409, text=f"The song has no stems made with {option!r}")
+        self.calls.append(("activate", song.title, option))
+        song.active = option
+        return httpx.Response(202, json={"song_id": song.song_id, "status": "queued", "command": "extract_melody"})
 
     def ingest(self, request: httpx.Request) -> httpx.Response:
         parts = BytesParser().parsebytes(
@@ -157,7 +170,7 @@ def serve(api: FakeKaraokeApi) -> Iterator[str]:
             self.end_headers()
             self.wfile.write(answer.content)
 
-        do_GET = do_POST = respond
+        do_GET = do_POST = do_PUT = respond
 
         def log_message(self, format: str, *args: object) -> None:  # noqa: A002 (the base class's signature)
             pass
