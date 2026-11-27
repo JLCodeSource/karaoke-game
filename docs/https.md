@@ -49,6 +49,10 @@ time; each phone has to trust it once:
    - **Android:** *Settings → Security → Encryption & credentials → Install a certificate → CA certificate*.
      Chrome trusts user-installed authorities.
 
+Setting `KARAOKE_HOST` to an IP address works: browsers send no server name (SNI) for an IP, so the Caddyfile's global
+`default_sni {$KARAOKE_HOST}` tells Caddy which certificate to serve. Without it, phones get a TLS "internal error".
+(`tests/test_caddyfile.py` checks this against the real Caddy image.)
+
 Keep the `caddy` data folder: if it is recreated, the authority changes and every phone has to install it again.
 Only install this certificate on your own devices.
 
