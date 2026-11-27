@@ -56,6 +56,7 @@ from shared.schemas.song_package import (
     audio_extension,
     parse_lyrics,
 )
+from shared.separation_options import SUPPLIED_OPTION
 from status import compute_status
 from store import SongStore
 
@@ -158,8 +159,8 @@ async def _record(
     """
     files = {"source": _stored_file(audio_key, package.audio)}
     if package.stems is not None:
-        files["vocals"] = _stored_file(store.vocals_key(song_id), package.stems[0])
-        files["accompaniment"] = _stored_file(store.accompaniment_key(song_id), package.stems[1])
+        files["vocals"] = _stored_file(store.vocals_key(song_id, SUPPLIED_OPTION), package.stems[0])
+        files["accompaniment"] = _stored_file(store.accompaniment_key(song_id, SUPPLIED_OPTION), package.stems[1])
     m = package.manifest
     doc = SongDoc(
         title=m.title,
