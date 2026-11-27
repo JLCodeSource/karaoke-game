@@ -14,6 +14,7 @@ from catalog import Catalog
 from db import make_engine, make_sessions, upgrade
 from deps import get_publisher, shutdown_publisher
 from difficulty import rate_unrated
+from lyrics_jobs import BackfillJobs
 from music_routes import router as music_router
 from passkeys_routes import router as passkeys_router
 from performances import Performances
@@ -73,6 +74,7 @@ async def catch_up(catalog: Catalog) -> None:
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = None
     app.state.catalog = None
+    app.state.backfill_jobs = BackfillJobs()
     app.state.queue = None
     app.state.accounts = None
     app.state.performances = None
@@ -100,6 +102,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        await app.state.backfill_jobs.stop()
         if tracker:
             await tracker.stop()
         await shutdown_publisher()
