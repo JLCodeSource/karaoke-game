@@ -107,8 +107,8 @@ def test_ingest_with_stems_skips_separation(
     assert response.status_code == 201
     song_id = response.json()["song_id"]
     assert response.json()["command"] == "extract_melody"
-    assert storage.objects[(VOCALS_BUCKET, f"{song_id}_vocals.mp3")] == b"vocals"
-    assert storage.objects[(ACCOMPANIMENT_BUCKET, f"{song_id}_accompaniment.mp3")] == b"backing"
+    assert storage.objects[(VOCALS_BUCKET, f"{song_id}_supplied_vocals.mp3")] == b"vocals"
+    assert storage.objects[(ACCOMPANIMENT_BUCKET, f"{song_id}_supplied_accompaniment.mp3")] == b"backing"
     assert publisher.commands()[0].command == "extract_melody"
 
 

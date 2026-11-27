@@ -86,7 +86,7 @@ async def test_uploaded_stems_are_never_replaced(store: SongStore, storage: Fake
     song_id = await stored_song(store, stems=True)
     done = await processing.reprocess(song_id, store, publisher, get_settings(), None)
     assert done.command.value == "extract_melody"
-    assert (VOCALS_BUCKET, store.vocals_key(song_id)) in storage.objects
+    assert (VOCALS_BUCKET, store.vocals_key(song_id, "supplied")) in storage.objects
 
 
 @pytest.mark.asyncio
