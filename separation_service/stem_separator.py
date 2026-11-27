@@ -106,9 +106,11 @@ class StemSeparator:
                 vocal_path, accompaniment_path = await self.perform_separation(song_id, local_audio_path, temp_dir, quality)
 
                 # Upload separated parts to MinIO
-                vocal_minio_path = await self.upload_separated_part(song_id, vocal_path, self.vocal_bucket, "vocals")
+                vocal_minio_path = await self.upload_separated_part(
+                    song_id, vocal_path, self.vocal_bucket, "vocals", option=quality
+                )
                 accompaniment_minio_path = await self.upload_separated_part(
-                    song_id, accompaniment_path, self.accompaniment_bucket, "accompaniment"
+                    song_id, accompaniment_path, self.accompaniment_bucket, "accompaniment", option=quality
                 )
 
             # Clean up temporary files
@@ -172,9 +174,12 @@ class StemSeparator:
         logger.info("Separation complete. Vocal: %s, Accompaniment: %s", vocal_temp_path, accompaniment_temp_path)
         return vocal_temp_path, accompaniment_temp_path
 
-    async def upload_separated_part(self, song_id: str, file_path: str, bucket: str, part_type: str) -> str:
-        """Upload a separated audio part to MinIO."""
-        object_key = f"{song_id}_{part_type}{os.path.splitext(file_path)[1]}"
+    async def upload_separated_part(
+        self, song_id: str, file_path: str, bucket: str, part_type: str, option: str | None = None
+    ) -> str:
+        """Upload a separated audio part to MinIO; with ``option``, under the key of that separation option's stems."""
+        object_key = f"{song_id}_{option}_{part_type}" if option else f"{song_id}_{part_type}"
+        object_key += os.path.splitext(file_path)[1]
         await self.minio_client.upload_file(
             bucket_name=bucket,
             object_key=object_key,
