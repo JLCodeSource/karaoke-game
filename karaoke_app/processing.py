@@ -55,6 +55,10 @@ class NotFoundError(LookupError):
     """No such song."""
 
 
+class NoStemsError(LookupError):
+    """The song has no stems for that option."""
+
+
 @dataclass(frozen=True)
 class Reprocessed:
     song_id: str
@@ -102,6 +106,19 @@ async def reprocess(
         await catalog.set_status(song_id, "queued")
     logger.info("reprocessing %s (%s, quality %s)", song_id, command.value, chosen)
     return Reprocessed(song_id, command)
+
+
+async def activate(
+    song_id: str, option: str, store: SongStore, publisher: Publisher, settings: Settings, catalog: CatalogStore | None
+) -> Reprocessed:
+    """Make ``option``'s stems the ones that play, and make the notes again from its vocals."""
+    stored = await store.get_song(song_id)
+    if stored is None:
+        raise NotFoundError(song_id)
+    if option not in await store.stem_options(song_id):
+        raise NoStemsError(option)
+    await store.set_active_option(song_id, option)
+    return await reprocess(song_id, store, publisher, settings, catalog, melody_only=True)
 
 
 async def reprocess_outdated(

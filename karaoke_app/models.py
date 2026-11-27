@@ -4,7 +4,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from shared.schemas.song_package import LyricItem
+from shared.schemas.song_package import LyricItem, SeparationQuality
 
 StageState = Literal["none", "pending", "processing", "complete", "error"]
 
@@ -38,6 +38,15 @@ class SongData(BaseModel):
     plain_lyrics: list[str] = Field(default_factory=list)  # untimed lines, until they are timed to the vocals
     lyrics_status: str | None = None  # what the lyrics lookup found ("not_found", "plain_only", ...), if it ran
     lyrics_reason: str | None = None  # in words, when the lookup found nothing usable
+
+
+class StemOptions(BaseModel):
+    active: str | None  # the separation option whose stems play (None: stems from before options were kept)
+    options: list[str]  # the options the song has stems for
+
+
+class ChooseStems(BaseModel):
+    option: SeparationQuality | Literal["supplied"]  # an option of the registry, or the stems uploaded with the song
 
 
 class MelodyEdit(BaseModel):
