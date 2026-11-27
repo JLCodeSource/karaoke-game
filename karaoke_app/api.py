@@ -11,7 +11,7 @@ import hashlib
 import json
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Annotated, Literal
 
 import httpx
@@ -28,16 +28,18 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import IntegrityError
 
 import processing
 from auth import require_api_key
 from catalog import MAX_PAGE_SIZE, Catalog, SongDoc, Sort, StoredFile
-from deps import get_catalog, get_lookup_client, get_publisher, get_store
+from deps import get_backfill_jobs, get_catalog, get_lookup_client, get_publisher, get_store
 from lookups import find_lyrics
 from lyric_alignment import AlignError, align_song
 from lyrics_fetch import BackfillSummary, LyricsOutcome, backfill_lyrics, fetch_in_background, fetch_lyrics, word_timed
+from lyrics_jobs import BackfillJob, BackfillJobs, BackfillRunning, Progress
 from models import IngestResponse, MelodyEdit, MelodyNote, MelodyVersions, SongData, SongStatus, SongStatusName, SongSummary
 from publisher import Publisher
 from ranged import ranged_response
@@ -66,6 +68,7 @@ Pub = Annotated[Publisher, Depends(get_publisher)]
 Config = Annotated[Settings, Depends(get_settings)]
 Cat = Annotated[Catalog | None, Depends(get_catalog)]
 Lookup = Annotated[httpx.AsyncClient, Depends(get_lookup_client)]
+Jobs = Annotated[BackfillJobs, Depends(get_backfill_jobs)]
 SOURCE_REF_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,199}$"
 
 
@@ -431,20 +434,69 @@ async def fetch_word_timing(
     return WordTimingSummary(record_id=found.record_id, fit=found.fit, lines=len(timed.lines), words=len(timed.word_items()))
 
 
-@router.post("/api/v1/lyrics/backfill", dependencies=[Depends(require_api_key)])
+class BackfillStatus(BaseModel):
+    job_id: str
+    state: Literal["running", "done", "failed"]
+    total: int
+    processed: int
+    found: int
+    not_found: int
+    plain_only: int
+    skipped: int
+    aligned: int
+    failed: int
+    error: str | None = None
+
+
+def _status(job: BackfillJob) -> BackfillStatus:
+    return BackfillStatus(
+        job_id=job.job_id, state=job.state, total=job.total, processed=job.processed, error=job.error, **asdict(job.counts)
+    )
+
+
+@router.post(
+    "/api/v1/lyrics/backfill",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=BackfillStatus,
+    dependencies=[Depends(require_api_key)],
+    responses={409: {"description": "a backfill is already running; its job_id is in the body"}},
+)
 async def backfill_all_lyrics(
     store: Store,
     catalog: Cat,
     settings: Config,
     client: Lookup,
+    jobs: Jobs,
+    response: Response,
     *,
     retry_missing: Annotated[bool, Query(description="ask again about songs LRCLIB had nothing for")] = False,
-) -> BackfillSummary:
-    """Look up lyrics for every catalog song that has none (idempotent: songs with lyrics are left alone)."""
+) -> BackfillStatus | JSONResponse:
+    """Start looking up lyrics for every catalog song that has none, and return the job at once (poll its status)."""
     if catalog is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "the song catalog is not configured")
     _require_online(settings)
-    return await backfill_lyrics(store, catalog, client, retry_missing=retry_missing)
+
+    def work(progress: Progress) -> Awaitable[BackfillSummary]:
+        return backfill_lyrics(store, catalog, client, retry_missing=retry_missing, on_progress=progress)
+
+    try:
+        job = jobs.start(work)
+    except BackfillRunning as running:
+        return JSONResponse(
+            {"detail": "a lyrics backfill is already running", **_status(running.job).model_dump()},
+            status_code=status.HTTP_409_CONFLICT,
+        )
+    response.headers["Location"] = f"/api/v1/lyrics/backfill/{job.job_id}"
+    return _status(job)
+
+
+@router.get("/api/v1/lyrics/backfill/{job_id}", dependencies=[Depends(require_api_key)])
+async def backfill_status(job_id: str, jobs: Jobs) -> BackfillStatus:
+    """How far a lyrics backfill has got (state, songs done of the total, and the counts so far or at the end)."""
+    job = jobs.get(job_id)
+    if job is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such lyrics backfill job")
+    return _status(job)
 
 
 @router.post("/api/v1/songs/{song_id}/lyrics", dependencies=[Depends(require_api_key)])
