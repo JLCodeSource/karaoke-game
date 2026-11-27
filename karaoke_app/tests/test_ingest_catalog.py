@@ -58,6 +58,11 @@ def test_stems_are_recorded_too(cat_client: TestClient, fake_catalog: FakeCatalo
     files = fake_catalog.songs[body["song_id"]].doc.files
     assert files["vocals"].sha256 == hashlib.sha256(b"vocals").hexdigest()
     assert files["accompaniment"].size == len(b"backing")
+    song_id = body["song_id"]
+    assert (files["vocals"].key, files["accompaniment"].key) == (
+        f"{song_id}_supplied_vocals.mp3",
+        f"{song_id}_supplied_accompaniment.mp3",
+    )
 
 
 def test_same_source_ref_returns_the_first_song(

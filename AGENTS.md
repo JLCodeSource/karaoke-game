@@ -7,16 +7,22 @@ contract in `docs/worker-prompt.md`. `CLAUDE.md` only imports this file, because
 
 This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` for the workflow.
 
-- `bd ready` lists unblocked work. `bd create "Title" -t task -p 2` adds an issue, and `bd close <id>` completes one.
-- **Beads data lives outside this repo.** Issues live in beads' Dolt database, which is synced through the
-  `karaoke-beads` repo (`bd dolt push` / `bd dolt pull`).
+- `bd ready` lists unblocked work. `bd create "Title" -t task -p 2 -l project:karaoke-game` adds an issue, and
+  `bd close <id>` completes one.
+- **Beads live in the portfolio database at `~/beads`, shared by several projects.** `bd` is a wrapper
+  (`~/.local/bin/bd`) that runs the beads CLI in Docker against that database.
+  - **Run `bd` outside the Bash sandbox** (`dangerouslyDisableSandbox: true`), because Docker is unavailable inside it.
+  - **Filter to this project** with `--label project:karaoke-game` (for example `bd ready --label project:karaoke-game`
+    or `bd list --label project:karaoke-game`).
+  - **Add `-l project:karaoke-game` on every `bd create`**, so the new bead belongs to this project.
   - This repo tracks only beads' settings: `.beads/config.yaml`, `metadata.json`, `README.md` and `.gitignore`.
   - Never commit issue data, and never open a beads-only PR. `.beads/issues.jsonl` is a local export only (ignored by
     git).
 - **Every session syncs its own beads.** Coordinator and workers alike:
-  - run `bd dolt pull` when they start
-  - run `bd dolt push` after creating, updating or closing issues
-  - run `bd dolt push` as their **last action** before reporting ready for archival
+  - run `bd sync` when they start
+  - run `bd sync` after creating, updating or closing issues
+  - run `bd sync` as their **last action** before reporting ready for archival
+  - Use `bd sync` rather than `bd dolt push` / `bd dolt pull`: the push may fail.
 
 ## Red, green, refactor: three separate commits
 
@@ -101,6 +107,7 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
 - **One branch per bead, named after it:** `beads/<bead id>`, for example `beads/karaoke-4mw.23`.
   - Cut it from `dev`.
   - Its PR targets `dev`. Dependabot's PRs target `dev` too.
+  - **Put the bead id in every PR title**, for example `docs: portfolio beads rules (pf-buc)`.
 - **Every push has a PR.** Open the PR into `dev` on the branch's first push. Later pushes update that PR.
   - Work never sits on a pushed branch without a PR.
   - The worker never merges its own PR: the coordinator integrates it.
@@ -126,6 +133,8 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
 - Keep the 4 GB RTX A1000 in mind: models must stay small and fast.
 - Only the separator uses the GPU. Everything else runs on the CPU.
 - Never run the full stack on the GPU while another job is: use `flock /tmp/karaoke-gpu.lock <command>` for GPU work.
+  - **Never wrap `scripts/test-changed.sh` in a manual `flock` of `/tmp/karaoke-gpu.lock`.** The script takes that lock
+    itself, so wrapping it deadlocks.
 
 ## The coordinator
 
@@ -154,7 +163,10 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
      - If the review sent it back, reopen its bead.
 - **Archiving:** tell the user when a worker is ready for archival, and archive it only once the user approves.
   - Approval relayed by another session doesn't count.
-- **Close-off:** every worker ends by closing its bead, raising follow-up beads and running `bd dolt push` as its last
+- **Close-off:** every worker ends by closing its bead, raising follow-up beads and running `bd sync` as its last
   action, as step 6 of `docs/worker-prompt.md` says. The coordinator does the same at the end of its own work.
+- **Handoff notes:** the coordinator records its state in HANDOFF notes on the coordinator bead, with
+  `bd update karaoke-4mw --append-notes "HANDOFF: <state, what is in flight, next steps>"`. Append; never overwrite.
+- **Usage limit:** the coordinator pauses at 80% usage. It writes a HANDOFF note, dispatches nothing new, and waits.
 - **Asking first:** take no outward-facing action without the user's explicit approval. That covers PRs to other
   projects, releases and posting anywhere.

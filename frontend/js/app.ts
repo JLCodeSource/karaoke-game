@@ -11,6 +11,7 @@ const queue = createQueueClient();
 import { mockRaw, synthWavBlobUrl, createFakeSinger } from "./mock.js";
 import { DEFAULTS as ROLL, drawRoll, pitchRange } from "./roll.js";
 import { createTrail, trailPath } from "./trail.js";
+import { createTraceSession, toTraceFrame, traceDownload, traceRequested, type TraceOutcome, type TraceSource } from "./pitch-trace.js";
 import { createRecorder, ghostRuns, loadGhost, saveIfBest } from "./ghost.js";
 import { breakdown, createLineJudge, type LineRow } from "./line-score.js";
 import { SPEEDS, createPractice, describeLoop, loopFor, playFrom, type PassResult } from "./practice.js";
@@ -46,6 +47,10 @@ interface Frame {
 }
 
 const debugPitch = params.has("debug"); // ?debug shows the raw pitch readings, for tuning the voicing gate
+// ?debug=pitch also keeps every pitch frame of a run and uploads it when the run stops (docs/testing.md); the detector
+// runs here on the player whichever microphone the sound came from, so this is the one place that traces.
+const trace = createTraceSession({ enabled: traceRequested(location.search) });
+let traceSource: TraceSource = fakeMic ? "fake" : "laptop";
 
 async function load(): Promise<Song> {
   if (useMock) {
@@ -244,9 +249,23 @@ function setup(song: Song): void {
     $("pitch").textContent = midi === null ? "-" : midiName(midi);
     if (audio.paused) return;
     const at = songTime() - micLatency;
-    trail.add(at - scorer.options.latency, midi, scorer.addSample(at, midi));
+    const result = scorer.addSample(at, midi);
+    trail.add(at - scorer.options.latency, midi, result);
     const sample = trail.last();
+    trace.record(toTraceFrame(frame, { t: Math.round(performance.now()), source: traceSource, songTime: songTime(), shownMidi: sample?.midi ?? null, targetMidi: result?.target ?? null }));
     if (sample) recorder.add(sample.t, sample.midi);
+  };
+  /** After a traced run: say whether it reached the server, and offer the file either way. */
+  const showTrace = (outcome: TraceOutcome | null): void => {
+    if (!outcome) return;
+    const { url, filename } = traceDownload(outcome.trace);
+    const link = $<HTMLAnchorElement>("pitch-trace-download");
+    link.href = url;
+    link.download = filename;
+    link.textContent = `Download pitch trace (${outcome.trace.rows.length} frames)`;
+    link.hidden = false;
+    $("pitch-trace-note").textContent = outcome.uploaded ? `Pitch trace uploaded (${outcome.traceId}).` : `Pitch trace not uploaded: ${outcome.error}.`;
+    $("pitch-trace-note").hidden = false;
   };
   // Key suggestion: your range (held lowest and highest notes, remembered), then the key that fits it.
   const holdNote = async (prompt: string): Promise<number | null> => {
@@ -298,6 +317,7 @@ function setup(song: Song): void {
         mic = createFakeSinger(song.notes, songTime, onFrame);
       } else {
         const started: MicHandle = await startMic(onFrame);
+        traceSource = "laptop";
         mic = started;
         micLatency = started.windowDelay;
         const mix = getMixer();
@@ -324,6 +344,7 @@ function setup(song: Song): void {
       takes.setStream(stream);
       await mic?.stop();
       const started = await startMic(onFrame, { stream });
+      traceSource = "phone";
       mic = started;
       micLatency = started.windowDelay + ((await link?.networkDelay()) ?? 0);
       $<HTMLButtonElement>("mic").disabled = true;
@@ -445,7 +466,10 @@ function setup(song: Song): void {
     $("play").textContent = "Pause";
     takes.begin(audio.currentTime); // a phone's stream is recorded from the start of a run
   });
-  audio.addEventListener("pause", () => ($("play").textContent = "Play"));
+  audio.addEventListener("pause", () => {
+    $("play").textContent = "Play";
+    void trace.finish().then(showTrace); // a trace is one stretch of playing: stopping uploads it
+  });
   audio.addEventListener("ended", () => {
     const loop = practice.loop();
     if (!loop) takes.finish().then((saved) => saved && ($("saved").textContent += " Your take was saved."));

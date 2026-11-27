@@ -33,8 +33,8 @@ async def stored_song(
     settings = get_settings()
     await store.storage.put_bytes(settings.melody_bucket, f"{song_id}.json", b"[]")
     if not stems:  # pretend separation already ran
-        await store.storage.put_bytes(settings.vocals_bucket, store.vocals_key(song_id), b"v")
-        await store.storage.put_bytes(settings.accompaniment_bucket, store.accompaniment_key(song_id), b"a")
+        await store.storage.put_bytes(settings.vocals_bucket, store.vocals_key(song_id, "fast"), b"v")
+        await store.storage.put_bytes(settings.accompaniment_bucket, store.accompaniment_key(song_id, "fast"), b"a")
     if catalog is not None:
         await catalog.add(song_id, SongDoc(title="Paper Lanterns", processing=processing or {}), status=status)
     return song_id
@@ -60,7 +60,7 @@ async def test_reprocess_removes_derived_files_and_queues_a_split(
     song_id = await stored_song(store, catalog, processing={"separation": "0/fast", "melody": "0"})
     done = await processing.reprocess(song_id, store, publisher, get_settings(), catalog, quality="high")
     assert done.command.value == "split"
-    assert (VOCALS_BUCKET, store.vocals_key(song_id)) not in storage.objects
+    assert (VOCALS_BUCKET, store.vocals_key(song_id, "fast")) in storage.objects  # another option: kept
     assert (MELODY_BUCKET, f"{song_id}.json") not in storage.objects
     assert await store.get_song(song_id) is not None  # the original stays
     assert commands(publisher) == [(song_id, "split")]
@@ -77,7 +77,7 @@ async def test_melody_only_keeps_the_stems(store: SongStore, storage: FakeStorag
     song_id = await stored_song(store, catalog, processing={"separation": "1/fast", "melody": "0"})
     done = await processing.reprocess(song_id, store, publisher, get_settings(), catalog, melody_only=True)
     assert done.command.value == "extract_melody"
-    assert (VOCALS_BUCKET, store.vocals_key(song_id)) in storage.objects
+    assert (VOCALS_BUCKET, store.vocals_key(song_id, "fast")) in storage.objects
     assert catalog.songs[song_id].doc.processing == {"separation": "1/fast", "melody": MELODY_VERSION}
 
 
@@ -86,7 +86,79 @@ async def test_uploaded_stems_are_never_replaced(store: SongStore, storage: Fake
     song_id = await stored_song(store, stems=True)
     done = await processing.reprocess(song_id, store, publisher, get_settings(), None)
     assert done.command.value == "extract_melody"
-    assert (VOCALS_BUCKET, store.vocals_key(song_id)) in storage.objects
+    assert (VOCALS_BUCKET, store.vocals_key(song_id, "supplied")) in storage.objects
+
+
+async def add_stems(store: SongStore, song_id: str, option: str) -> None:
+    s = store.settings
+    await store.storage.put_bytes(s.vocals_bucket, store.vocals_key(song_id, option), f"v-{option}".encode())
+    await store.storage.put_bytes(s.accompaniment_bucket, store.accompaniment_key(song_id, option), f"a-{option}".encode())
+
+
+@pytest.mark.asyncio
+async def test_reprocessing_with_another_option_keeps_the_stems_of_the_others_and_activates_it(
+    store: SongStore, publisher: FakePublisher
+) -> None:
+    catalog = FakeCatalog()
+    song_id = await stored_song(store, catalog)  # separated with "fast"
+    await add_stems(store, song_id, "high")
+    await processing.reprocess(song_id, store, publisher, get_settings(), catalog, quality="melband")
+    assert await store.stem_options(song_id) == ["fast", "high"]
+    stored = await store.get_song(song_id)
+    assert stored is not None
+    assert stored.active_option == "melband"
+    assert not await store.has_vocals(song_id)  # nothing plays until melband's stems exist
+    params = publisher.commands()[-1].params
+    assert params is not None
+    assert params["quality"] == "melband"
+    assert catalog.songs[song_id].doc.processing["separation"] == f"{SEPARATION_VERSION}/melband"
+
+
+@pytest.mark.asyncio
+async def test_reprocessing_an_option_replaces_only_its_own_stems(store: SongStore, publisher: FakePublisher) -> None:
+    song_id = await stored_song(store)
+    await add_stems(store, song_id, "high")
+    await processing.reprocess(song_id, store, publisher, get_settings(), None, quality="high")
+    assert await store.stem_options(song_id) == ["fast"]
+
+
+@pytest.mark.asyncio
+async def test_notes_are_made_from_the_active_options_vocals(store: SongStore, publisher: FakePublisher) -> None:
+    catalog = FakeCatalog()
+    song_id = await stored_song(store, catalog, processing={"separation": f"{SEPARATION_VERSION}/fast", "melody": "0"})
+    await add_stems(store, song_id, "melband")
+    await store.set_active_option(song_id, "melband")
+    done = await processing.reprocess(song_id, store, publisher, get_settings(), catalog, melody_only=True)
+    assert done.command.value == "extract_melody"
+    params = publisher.commands()[-1].params
+    assert params is not None
+    assert params["audio_path"] == f"minio://{VOCALS_BUCKET}/{song_id}_melband_vocals.mp3"
+    assert catalog.songs[song_id].doc.processing["separation"] == f"{SEPARATION_VERSION}/melband"
+
+
+@pytest.mark.asyncio
+async def test_a_song_with_uploaded_stems_can_be_separated_with_a_named_option(
+    store: SongStore, publisher: FakePublisher
+) -> None:
+    song_id = await stored_song(store, stems=True)
+    done = await processing.reprocess(song_id, store, publisher, get_settings(), None, quality="melband")
+    assert done.command.value == "split"
+    assert await store.stem_options(song_id) == ["supplied"]  # the upload is kept
+    stored = await store.get_song(song_id)
+    assert stored is not None
+    assert stored.active_option == "melband"
+
+
+@pytest.mark.asyncio
+async def test_a_song_waiting_for_an_option_is_queued_again_with_that_option(
+    store: SongStore, publisher: FakePublisher
+) -> None:
+    catalog = FakeCatalog()
+    song_id = await stored_song(store, catalog, status="processing")
+    await store.set_active_option(song_id, "bsr368")  # reprocessed with it; its stems are not there yet
+    await processing.requeue_stuck(store, publisher, get_settings(), catalog)
+    command = publisher.commands()[-1]
+    assert (command.command.value, (command.params or {})["quality"]) == ("split", "bsr368")
 
 
 @pytest.mark.asyncio

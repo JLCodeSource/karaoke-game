@@ -5,6 +5,7 @@ from shared.interfaces.base_consumer import BaseConsumer
 from shared.interfaces.base_producer import BaseProducer
 from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessingCommandType
 from shared.schemas.separated_event import SeparatedEvent, SeparatedEventStatus
+from shared.separation_options import DEFAULT_OPTION, stem_key
 from shared.utils.logger import logger
 from shared.utils.redpanda import Message, command_from_message
 from stem_separator import StemSeparator
@@ -72,13 +73,14 @@ class SeparationCommandHandler:
         user_id: str | None,
         request_id: str | None,
         version: str,
+        option: str,
     ) -> AudioProcessingCommand:
-        """Create an EXTRACT_MELODY command."""
+        """Create an EXTRACT_MELODY command for the vocals of the separation option that was run."""
         return AudioProcessingCommand(
             song_id=song_id,
             user_id=user_id,
             command=AudioProcessingCommandType.EXTRACT_MELODY,
-            params={},  # notes_service will determine audio_path and output_bucket
+            params={"audio_path": f"minio://{self.separator.vocal_bucket}/{stem_key(song_id, option, 'vocals')}"},
             request_id=request_id,  # Keep original request_id for traceability
             version=version,
         )
@@ -195,8 +197,8 @@ class SeparationCommandHandler:
             except (TimeoutError, asyncio.CancelledError):
                 logger.warning("Timeout waiting for background tasks to cancel")
 
-    async def check_separated_file_exists(self, song_id: str, part_type: str) -> bool:
-        """Check if a separated audio file exists in MinIO."""
+    async def check_separated_file_exists(self, song_id: str, part_type: str, option: str | None = None) -> bool:
+        """Check if a separated audio file exists in MinIO (an option's stems have the option in their key)."""
         if part_type == "vocals":
             bucket = self.separator.vocal_bucket
         elif part_type == "accompaniment":
@@ -205,7 +207,7 @@ class SeparationCommandHandler:
             logger.warning("Unknown part_type: %s", part_type)
             return False
         # Same key format as StemSeparator.upload_separated_part
-        return await self.separator.minio_client.object_exists(bucket, f"{song_id}_{part_type}.mp3")
+        return await self.separator.minio_client.object_exists(bucket, stem_key(song_id, option, part_type))
 
     async def process_command(self, command: AudioProcessingCommand) -> None:
         logger.info("Processing command: %s for request_id=%s", command.command, command.request_id)
@@ -233,14 +235,13 @@ class SeparationCommandHandler:
         logger.info("Handling SPLIT for song_id=%s, request_id=%s", command.song_id, command.request_id)
         try:
             # "high" is the default; params {"quality": "fast"} asks for the small, quicker model
-            requested_quality = (command.params or {}).get("quality")
-            quality = str(requested_quality or "high")
+            quality = str((command.params or {}).get("quality") or DEFAULT_OPTION)
 
-            # Check if separated files already exist (an explicit quality="high" request redoes them)
-            vocal_exists = await self.check_separated_file_exists(command.song_id, "vocals")
-            accompaniment_exists = await self.check_separated_file_exists(command.song_id, "accompaniment")
+            # Check if this option's stems already exist (the game server removes them first to have them redone)
+            vocal_exists = await self.check_separated_file_exists(command.song_id, "vocals", quality)
+            accompaniment_exists = await self.check_separated_file_exists(command.song_id, "accompaniment", quality)
 
-            if vocal_exists and accompaniment_exists and requested_quality != "high":
+            if vocal_exists and accompaniment_exists:
                 logger.info("Separated files already exist for song_id=%s, skipping processing", command.song_id)
                 # Emit complete event without processing
                 complete_event = self._create_event(
@@ -259,6 +260,7 @@ class SeparationCommandHandler:
                     user_id=command.user_id,
                     request_id=command.request_id,
                     version=command.version,
+                    option=quality,
                 )
                 await self._emit_message(self.command_topic, melody_command)
 
@@ -289,6 +291,7 @@ class SeparationCommandHandler:
                 user_id=command.user_id,
                 request_id=command.request_id,
                 version=command.version,
+                option=quality,
             )
             await self._emit_message(self.command_topic, melody_command)
 

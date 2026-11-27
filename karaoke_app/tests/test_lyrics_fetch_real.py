@@ -1,10 +1,22 @@
 """The lyrics fetch on a real MinIO and Postgres (the fakes are checked against them here)."""
 
+import asyncio
+import importlib
+import threading
+import time
+import uuid
+
 import httpx
 import pytest
+from conftest import API_KEY
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import text
 from test_lrclib_words import record
 
+import deps
 from catalog import Catalog, SongDoc
+from db import make_engine, make_sessions
 from lyrics_fetch import backfill_lyrics, fetch_lyrics
 from settings import get_settings
 from shared.schemas.song_package import SongManifest
@@ -16,12 +28,7 @@ from store import SongStore
 @pytest.mark.asyncio
 async def test_fetching_on_real_storage_and_catalog(minio_storage: MinioClient, catalog: Catalog) -> None:
     store = SongStore(minio_storage, get_settings())
-    ids: dict[str, str] = {}
-    for title in ("Test Tune", "Quiet Tune"):
-        manifest = SongManifest(title=title, artist="Nobody", duration=20.0)
-        made = await store.put_song(f"00000000-0000-4000-8000-00000000000{len(ids) + 1}", manifest, b"audio", ".wav")
-        await catalog.add(made.song_id, SongDoc(title=title, artist="Nobody", duration=20.0))
-        ids[title] = made.song_id
+    ids = dict(zip(("Test Tune", "Quiet Tune"), await _seed(store, catalog, ["Test Tune", "Quiet Tune"]), strict=True))
     # LRCLIB knows one of them (the fake answers by the title asked for)
     answers = {"Test Tune": [record()], "Quiet Tune": []}
 
@@ -67,12 +74,7 @@ async def test_plain_lyrics_on_real_storage(minio_storage: MinioClient) -> None:
 @pytest.mark.asyncio
 async def test_the_backfill_on_real_storage_and_catalog(minio_storage: MinioClient, catalog: Catalog) -> None:
     store = SongStore(minio_storage, get_settings())
-    ids: dict[str, str] = {}
-    for title in ("Test Tune", "Quiet Tune"):
-        manifest = SongManifest(title=title, artist="Nobody", duration=20.0)
-        made = await store.put_song(f"00000000-0000-4000-8000-00000000000{len(ids) + 1}", manifest, b"audio", ".wav")
-        await catalog.add(made.song_id, SongDoc(title=title, artist="Nobody", duration=20.0))
-        ids[title] = made.song_id
+    ids = dict(zip(("Test Tune", "Quiet Tune"), await _seed(store, catalog, ["Test Tune", "Quiet Tune"]), strict=True))
     # LRCLIB knows one of them (the fake answers by the title asked for)
     answers = {"Test Tune": [record()], "Quiet Tune": []}
 
@@ -98,3 +100,69 @@ async def test_the_backfill_on_real_storage_and_catalog(minio_storage: MinioClie
     assert (second.found, second.skipped) == (0, 2)
     third = await backfill_lyrics(store, catalog, client, interval=0, retry_missing=True)
     assert (third.not_found, third.skipped) == (1, 1)
+
+
+async def _seed(store: SongStore, catalog: Catalog, titles: list[str]) -> list[str]:
+    """Songs in real storage and in the real catalog, none with lyrics."""
+    ids = []
+    for title in titles:
+        song_id = str(uuid.uuid4())
+        await store.put_song(song_id, SongManifest(title=title, artist="Nobody", duration=20.0), b"audio", ".wav")
+        await catalog.add(uuid.UUID(song_id), SongDoc(title=title, artist="Nobody", duration=20.0))
+        ids.append(song_id)
+    return ids
+
+
+async def _seed_catalog(url: str, store: SongStore, titles: list[str]) -> list[str]:
+    engine = make_engine(url)
+    try:
+        async with engine.begin() as conn:  # the test database lives for the whole run: start from no songs
+            await conn.execute(text("TRUNCATE songs CASCADE"))
+        return await _seed(store, Catalog(make_sessions(engine)), titles)
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.integration
+def test_the_backfill_job_on_the_real_servers(
+    minio_storage: MinioClient, database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The app on a real Postgres and MinIO: the backfill returns a job id at once, shows progress, runs one at a time."""
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    store = SongStore(minio_storage, get_settings())
+    first, second = asyncio.run(_seed_catalog(database_url, store, ["Test Tune", "Quiet Tune"]))
+    asked, release = threading.Event(), threading.Event()
+    lookups: list[str] = []
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        title = request.url.params["track_name"]
+        lookups.append(title)
+        if len(lookups) == 2:
+            asked.set()
+            await asyncio.to_thread(release.wait, 30)
+        return httpx.Response(200, json=[record(word_sync=False)] if title == "Test Tune" else [])
+
+    app = importlib.import_module("main").app
+    assert isinstance(app, FastAPI)
+    app.dependency_overrides[deps.get_lookup_client] = lambda: httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    headers = {"X-API-Key": API_KEY}
+    try:
+        with TestClient(app) as client:
+            started = client.post("/api/v1/lyrics/backfill", headers=headers)
+            assert started.status_code == 202
+            job_id = started.json()["job_id"]
+            assert asked.wait(30)
+            midway = client.get(f"/api/v1/lyrics/backfill/{job_id}", headers=headers).json()
+            assert (midway["state"], midway["total"], midway["processed"]) == ("running", 2, 1)
+            assert client.post("/api/v1/lyrics/backfill", headers=headers).status_code == 409
+            release.set()
+            deadline = time.monotonic() + 30
+            while (done := client.get(f"/api/v1/lyrics/backfill/{job_id}", headers=headers).json())["state"] == "running":
+                assert time.monotonic() < deadline, "the job never ended"
+                time.sleep(0.1)
+    finally:
+        app.dependency_overrides.clear()
+    assert (done["state"], done["found"], done["not_found"], done["failed"]) == ("done", 1, 1, 0)
+    found = asyncio.run(store.get_song(first if lookups[0] == "Test Tune" else second))
+    assert found is not None
+    assert found.has_lyrics

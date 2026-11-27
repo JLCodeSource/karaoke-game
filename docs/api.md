@@ -28,7 +28,7 @@ Body: `multipart/form-data` with these parts:
 }
 ```
 
-Only `title` is required. `quality` is `high` (default) or `fast` and selects the separation model. Unknown fields
+Only `title` is required. `quality` is a separation option from `shared/separation_options.py` (`high` by default; also `fast`, `melband`, `bsr368`). Unknown fields
 are rejected (422). `notes` is free text for you; the game does not interpret it.
 
 ```bash
@@ -101,6 +101,15 @@ alignment. See [lyric-alignment.md](lyric-alignment.md).
 
 Looks the song up on LRCLIB and stores its word timing beside the lyrics (`{record_id, fit, lines, words}`; 404 when
 LRCLIB has none, 503 when online lookups are off) or discards it. See [lyric-alignment.md](lyric-alignment.md).
+
+## `POST /api/v1/lyrics/backfill` and `GET /api/v1/lyrics/backfill/{job_id}` (API key)
+
+Looks up lyrics on LRCLIB for every catalog song that has none, as a background job. The POST (`?retry_missing=true`
+asks again about earlier misses) answers `202` at once with the job and a `Location` header. The job is
+`{"job_id", "state", "total", "processed", "found", "not_found", "plain_only", "skipped", "aligned", "failed",
+"error"}`, where `state` is `running`, `done` or `failed` (`error` says why). The GET shows the counts so far, and
+the final summary once `state` is `done`. One backfill runs at a time: a POST while one runs answers `409` with that
+job's fields. Jobs are kept in memory (the last 20), so a restart forgets them. `503` without the catalog.
 
 ## `PUT /api/v1/songs/{id}/lyric-offset` (API key)
 

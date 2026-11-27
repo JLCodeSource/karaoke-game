@@ -36,7 +36,7 @@ async def song(store: SongStore, storage: FakeStorage, song_id: str, melody_note
     lyrics = [LyricItem(text=t, start=s - EARLY, duration=d) for t, s, d in SUNG]
     await add_song(store, song_id, lyrics=lyrics)
     await finish(storage, song_id, melody_notes)
-    await storage.put_bytes(VOCALS_BUCKET, f"{song_id}_vocals.mp3", wav_bytes(voice(SUNG)))  # ffmpeg sniffs the format
+    await storage.put_bytes(VOCALS_BUCKET, f"{song_id}_high_vocals.mp3", wav_bytes(voice(SUNG)))  # ffmpeg sniffs the format
     return song_id
 
 
