@@ -1,5 +1,6 @@
 """Tests for the quality tiers of SeparationEngine (the separator itself is mocked)."""
 
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Protocol
 from unittest.mock import MagicMock, patch
@@ -21,6 +22,8 @@ from separation_engine import (
 from settings import DEFAULT_MODEL, DEFAULT_MODEL_HIGH
 from shared.separation_options import SEPARATION_OPTIONS, SeparationOption, get_option
 from shared.utils.synth_clip import write_wav
+
+real_gpu_processes = separation_engine.gpu_processes  # the autouse fixture below replaces the module's
 
 
 def _fake_separator(*_args: object, **kwargs: object) -> MagicMock:
@@ -49,6 +52,13 @@ def _recording(created: list[MagicMock]) -> _SeparatorFactory:
         return created[-1]
 
     return make
+
+
+@pytest.fixture(autouse=True)
+def _no_nvidia_smi() -> Iterator[None]:
+    """Keep the tests from running nvidia-smi: they must give the same result on a machine with or without a GPU."""
+    with patch("separation_engine.gpu_processes", return_value=None):
+        yield
 
 
 @pytest.fixture
@@ -342,13 +352,13 @@ def test_a_run_over_three_times_slower_than_expected_warns_and_names_the_rates(t
 
 def test_other_gpu_processes_are_logged_when_a_run_is_slow(tmp_path: Path, clip: str) -> None:
     listing = "4242, python, 2048 MiB"
-    with patch("separation_engine.gpu_processes", create=True, return_value=listing):
+    with patch("separation_engine.gpu_processes", return_value=listing):
         _, log = _timed_run(tmp_path, clip, seconds=6.0)
     assert any(listing in message for message in _messages(log.warning))
 
 
 def test_gpu_processes_are_not_logged_when_a_run_is_on_pace(tmp_path: Path, clip: str) -> None:
-    with patch("separation_engine.gpu_processes", create=True, return_value="4242, python, 2048 MiB"):
+    with patch("separation_engine.gpu_processes", return_value="4242, python, 2048 MiB"):
         _, log = _timed_run(tmp_path, clip, seconds=1.5)
     log.warning.assert_not_called()
 
@@ -356,10 +366,10 @@ def test_gpu_processes_are_not_logged_when_a_run_is_on_pace(tmp_path: Path, clip
 def test_gpu_processes_come_from_nvidia_smi() -> None:
     done = MagicMock(stdout="4242, python, 2048 MiB\n")
     with patch("separation_engine.subprocess.run", return_value=done) as run:
-        assert separation_engine.gpu_processes() == "4242, python, 2048 MiB"
+        assert real_gpu_processes() == "4242, python, 2048 MiB"
     assert run.call_args.args[0][0] == "nvidia-smi"
 
 
 def test_gpu_processes_are_unknown_without_nvidia_smi() -> None:
     with patch("separation_engine.subprocess.run", side_effect=FileNotFoundError):
-        assert separation_engine.gpu_processes() is None
+        assert real_gpu_processes() is None
