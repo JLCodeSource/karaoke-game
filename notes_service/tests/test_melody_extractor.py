@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
+import soundfile as sf
 import urllib3
 from minio.error import MinioException
 
@@ -193,3 +194,21 @@ class TestMelodyExtractor:
                 await minio_client.delete_bucket(custom_bucket)
             except (MinioException, urllib3.exceptions.HTTPError) as e:
                 logger.warning("Failed to delete custom bucket %s: %s", custom_bucket, e)
+
+
+class TestMelodyExtractorOnUndecodableAudio:
+    """What the extractor does with an object in the vocals bucket that is not audio."""
+
+    @pytest.mark.asyncio
+    async def test_undecodable_vocals_raise_and_leave_nothing_in_the_melody_bucket(
+        self, melody_extractor: MelodyExtractor, minio_client: MinioClient, vocal_bucket: str, melody_bucket: str
+    ) -> None:
+        await minio_client.put_bytes(vocal_bucket, "broken_vocals.mp3", b"this is not audio")
+
+        try:
+            with pytest.raises(sf.LibsndfileError):
+                await melody_extractor.extract_melody("broken", f"minio://{vocal_bucket}/broken_vocals.mp3")
+
+            assert await minio_client.list_objects(melody_bucket) == []
+        finally:
+            await minio_client.delete_object(vocal_bucket, "broken_vocals.mp3")
