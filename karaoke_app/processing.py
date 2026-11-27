@@ -14,10 +14,18 @@ from publisher import Publisher
 from settings import Settings
 from shared.config import MELODY_VERSION, SEPARATION_VERSION
 from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessingCommandType
+from shared.schemas.song_package import StoredSong
+from shared.separation_options import SEPARATION_OPTIONS, SUPPLIED_OPTION, stem_key
 from shared.utils.logger import logger
 from store import SongStore
 
 SUPPLIED = "supplied"  # the separation "version" of stems that came with the upload
+
+
+def separating_option(stored: StoredSong) -> str:
+    """The option to separate a song with: its active one, unless that is the upload's stems (then the manifest's)."""
+    active = stored.active_option
+    return active if active in SEPARATION_OPTIONS else stored.manifest.quality
 
 
 def versions(quality: str, *, stems_supplied: bool) -> dict[str, str]:
@@ -27,11 +35,24 @@ def versions(quality: str, *, stems_supplied: bool) -> dict[str, str]:
 
 
 async def queue(
-    publisher: Publisher, settings: Settings, song_id: str, audio_key: str, *, quality: str, stems_supplied: bool
+    publisher: Publisher,
+    settings: Settings,
+    song_id: str,
+    audio_key: str,
+    *,
+    quality: str,
+    stems_supplied: bool,
+    active_option: str | None = None,
 ) -> AudioProcessingCommandType:
-    """Publish the command for a stored song: split it, or only extract notes when stems were supplied."""
+    """Publish the command for a stored song: split it, or only extract notes from the stems it has.
+
+    The notes are made from the vocals of ``active_option`` (a name of the registry or "supplied"), whichever
+    separation produced them.
+    """
     command_type = AudioProcessingCommandType.EXTRACT_MELODY if stems_supplied else AudioProcessingCommandType.SPLIT
     params: dict[str, str | float | int | bool] = {"source_key": audio_key, "quality": quality}
+    if stems_supplied:
+        params["audio_path"] = f"minio://{settings.vocals_bucket}/{stem_key(song_id, active_option, 'vocals')}"
     command = AudioProcessingCommand(song_id=song_id, command=command_type, params=params, request_id=f"req-{song_id}")
     await publisher.publish(settings.audio_commands_topic, command, key=song_id)
     return command_type
@@ -39,6 +60,10 @@ async def queue(
 
 class NotFoundError(LookupError):
     """No such song."""
+
+
+class NoStemsError(LookupError):
+    """The song has no stems for that option."""
 
 
 @dataclass(frozen=True)
@@ -60,19 +85,28 @@ async def reprocess(
     """
     Throw away what processing made and queue the song again from its original.
 
-    ``melody_only`` keeps the stems and redoes the notes (always the case for songs whose stems were uploaded).
-    ``quality`` picks the separation model; by default the one the song was uploaded with.
+    ``melody_only`` keeps the stems and redoes the notes (also the default for songs whose stems were uploaded).
+    ``quality`` picks the separation option: its stems are made again and become the active ones, and the stems
+    of the other options stay. By default it is the option the song was uploaded with.
     """
     stored = await store.get_song(song_id)
     if stored is None:
         raise NotFoundError(song_id)
-    keep_stems = melody_only or stored.has_stems
+    keep_stems = melody_only or (stored.has_stems and quality is None)  # uploaded stems stay unless an option is asked for
     chosen = quality or stored.manifest.quality
-    await store.delete_derived(song_id, keep_stems=keep_stems)
-    command = await queue(publisher, settings, song_id, stored.audio_key, quality=chosen, stems_supplied=keep_stems)
+    active = stored.active_option
+    await store.delete_derived(song_id, keep_stems=keep_stems, option=None if keep_stems else chosen)
+    if not keep_stems:  # the stems of the other options stay; this run's become the active ones
+        await store.set_active_option(song_id, chosen)
+        active = chosen
+    command = await queue(
+        publisher, settings, song_id, stored.audio_key, quality=chosen, stems_supplied=keep_stems, active_option=active
+    )
     if catalog is not None:
         current = versions(chosen, stems_supplied=keep_stems)
-        if keep_stems and not stored.has_stems:  # stems kept from an earlier separation: that version still applies
+        if keep_stems and active in SEPARATION_OPTIONS:
+            current["separation"] = f"{SEPARATION_VERSION}/{active}"
+        elif keep_stems and active != SUPPLIED_OPTION:  # stems from before options: that version still applies
             known = await catalog.get(song_id)
             if known is not None and "separation" in known.doc.processing:
                 current["separation"] = known.doc.processing["separation"]
@@ -80,6 +114,19 @@ async def reprocess(
         await catalog.set_status(song_id, "queued")
     logger.info("reprocessing %s (%s, quality %s)", song_id, command.value, chosen)
     return Reprocessed(song_id, command)
+
+
+async def activate(
+    song_id: str, option: str, store: SongStore, publisher: Publisher, settings: Settings, catalog: CatalogStore | None
+) -> Reprocessed:
+    """Make ``option``'s stems the ones that play, and make the notes again from its vocals."""
+    stored = await store.get_song(song_id)
+    if stored is None:
+        raise NotFoundError(song_id)
+    if option not in await store.stem_options(song_id):
+        raise NoStemsError(option)
+    await store.set_active_option(song_id, option)
+    return await reprocess(song_id, store, publisher, settings, catalog, melody_only=True)
 
 
 async def reprocess_outdated(
@@ -117,8 +164,17 @@ async def requeue_stuck(store: SongStore, publisher: Publisher, settings: Settin
         stored = await store.get_song(song_id)
         if stored is None:
             continue
-        stems = stored.has_stems or (await store.has_vocals(song_id) and await store.has_accompaniment(song_id))
-        await queue(publisher, settings, song_id, stored.audio_key, quality=stored.manifest.quality, stems_supplied=stems)
+        stems = await store.has_vocals(song_id) and await store.has_accompaniment(song_id)  # the active option's
+        active = stored.active_option
+        await queue(
+            publisher,
+            settings,
+            song_id,
+            stored.audio_key,
+            quality=separating_option(stored),
+            stems_supplied=stems,
+            active_option=active,
+        )
         queued.append(song_id)
     if queued:
         logger.info("queued %d unfinished songs again: %s", len(queued), ", ".join(queued))

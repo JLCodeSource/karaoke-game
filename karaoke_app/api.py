@@ -5,6 +5,8 @@
 * ``GET  /songs/{id}``     everything the player needs (lyrics, notes, audio urls)
 * ``GET  /songs/{id}/status`` per-stage progress
 * ``GET  /data/...``       the raw lyrics, melody and audio objects
+* ``GET  /api/v1/songs/{id}/stems`` the separation options a song has stems for, and the active one
+* ``PUT  /api/v1/songs/{id}/stems/active`` choose the active option (API key required)
 """
 
 import hashlib
@@ -40,7 +42,18 @@ from lookups import find_lyrics
 from lyric_alignment import AlignError, align_song
 from lyrics_fetch import BackfillSummary, LyricsOutcome, backfill_lyrics, fetch_in_background, fetch_lyrics, word_timed
 from lyrics_jobs import BackfillJob, BackfillJobs, BackfillRunning, JobState, Progress
-from models import IngestResponse, MelodyEdit, MelodyNote, MelodyVersions, SongData, SongStatus, SongStatusName, SongSummary
+from models import (
+    ChooseStems,
+    IngestResponse,
+    MelodyEdit,
+    MelodyNote,
+    MelodyVersions,
+    SongData,
+    SongStatus,
+    SongStatusName,
+    SongSummary,
+    StemOptions,
+)
 from publisher import Publisher
 from ranged import ranged_response
 from settings import Settings, get_settings
@@ -58,6 +71,7 @@ from shared.schemas.song_package import (
     audio_extension,
     parse_lyrics,
 )
+from shared.separation_options import SUPPLIED_OPTION, option_names
 from status import compute_status
 from store import SongStore
 
@@ -161,8 +175,8 @@ async def _record(
     """
     files = {"source": _stored_file(audio_key, package.audio)}
     if package.stems is not None:
-        files["vocals"] = _stored_file(store.vocals_key(song_id), package.stems[0])
-        files["accompaniment"] = _stored_file(store.accompaniment_key(song_id), package.stems[1])
+        files["vocals"] = _stored_file(store.vocals_key(song_id, SUPPLIED_OPTION), package.stems[0])
+        files["accompaniment"] = _stored_file(store.accompaniment_key(song_id, SUPPLIED_OPTION), package.stems[1])
     m = package.manifest
     doc = SongDoc(
         title=m.title,
@@ -234,6 +248,7 @@ async def ingest_song(
             stored.audio_key,
             quality=parsed_manifest.quality,
             stems_supplied=stems is not None,
+            active_option=stored.active_option,
         )
         if parsed_lyrics is not None:
             event = LyricsEvent(
@@ -592,14 +607,57 @@ async def get_melody_file(song_id: str, store: Store) -> Response:
     return Response(content=await _fetch(song_id, store.get_melody_bytes, "Melody"), media_type="application/json")
 
 
+def _stems_of(option: str | None, read: Callable[[str, str | None], Awaitable[bytes]]) -> Callable[[str], Awaitable[bytes]]:
+    """A reader of the stems of ``option`` (the active option when None); an option nobody has is not found."""
+    if option is not None and option not in (*option_names(), SUPPLIED_OPTION):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Stems not found")
+
+    async def read_stems(song_id: str) -> bytes:
+        return await read(song_id, option)
+
+    return read_stems
+
+
+OptionQuery = Annotated[str | None, Query(description="a separation option's stems instead of the active ones")]
+
+
 @router.get("/data/accompaniment/{song_id}")
-async def get_accompaniment_file(song_id: str, request: Request, store: Store) -> Response:
-    return ranged_response(request, await _fetch(song_id, store.get_accompaniment, "Accompaniment"), "audio/mpeg")
+async def get_accompaniment_file(song_id: str, request: Request, store: Store, option: OptionQuery = None) -> Response:
+    reader = _stems_of(option, store.get_accompaniment)
+    return ranged_response(request, await _fetch(song_id, reader, "Accompaniment"), "audio/mpeg")
 
 
 @router.get("/data/vocals/{song_id}")
-async def get_vocals_file(song_id: str, request: Request, store: Store) -> Response:
-    return ranged_response(request, await _fetch(song_id, store.get_vocals, "Vocals"), "audio/mpeg")
+async def get_vocals_file(song_id: str, request: Request, store: Store, option: OptionQuery = None) -> Response:
+    return ranged_response(request, await _fetch(song_id, _stems_of(option, store.get_vocals), "Vocals"), "audio/mpeg")
+
+
+@router.get("/api/v1/songs/{song_id}/stems")
+async def get_stem_options(song_id: str, store: Store) -> StemOptions:
+    """Which separation options the song has stems for, and which one is active."""
+    stored = await store.get_song(_song_id(song_id))
+    if stored is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
+    return StemOptions(active=stored.active_option, options=await store.stem_options(song_id))
+
+
+@router.put(
+    "/api/v1/songs/{song_id}/stems/active", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_api_key)]
+)
+async def choose_stems(
+    song_id: str, body: ChooseStems, store: Store, publisher: Pub, settings: Config, catalog: Cat
+) -> IngestResponse:
+    """Play another option's stems (one the song was separated with) and make the notes again from its vocals."""
+    song_id = _song_id(song_id)
+    try:
+        await processing.activate(song_id, body.option, store, publisher, settings, catalog)
+    except processing.NotFoundError as err:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found") from err
+    except processing.NoStemsError as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"The song has no stems made with {body.option!r}") from err
+    except Exception as err:  # the broker is away
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"Could not queue processing: {err}") from err
+    return IngestResponse(song_id=song_id, status="queued", command="extract_melody", status_url=f"/songs/{song_id}/status")
 
 
 class ReprocessRequest(BaseModel):

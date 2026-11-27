@@ -215,7 +215,7 @@ def test_word_timing_needs_the_key_and_a_song(client: TestClient, song_id: str) 
 async def test_the_alignment_starts_from_the_word_timing_and_keeps_its_words(
     client: TestClient, store: SongStore, storage: FakeStorage, song: str
 ) -> None:
-    await storage.put_bytes(VOCALS_BUCKET, f"{song}_vocals.mp3", wav_bytes(voice(SUNG)))
+    await storage.put_bytes(VOCALS_BUCKET, f"{song}_high_vocals.mp3", wav_bytes(voice(SUNG)))
     early = 1.7
     words = WordTimedLyrics(
         lines=[

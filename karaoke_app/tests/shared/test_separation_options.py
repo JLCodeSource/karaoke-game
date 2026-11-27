@@ -2,6 +2,7 @@
 
 import pytest
 
+from shared import separation_options
 from shared.separation_options import (
     DEFAULT_OPTION,
     SEPARATION_OPTIONS,
@@ -46,3 +47,18 @@ def test_an_unknown_option_is_rejected_with_the_choices() -> None:
         UnknownSeparationOptionError, match=r"Unknown separation quality: 'ultra'.*'fast', 'high', 'melband', 'bsr368'"
     ):
         get_option("ultra")
+
+
+def test_each_options_stems_have_their_own_object_keys() -> None:
+    assert separation_options.stem_key("song", "melband", "vocals") == "song_melband_vocals.mp3"
+    assert separation_options.stem_key("song", "high", "accompaniment") == "song_high_accompaniment.mp3"
+
+
+def test_stems_made_before_options_were_kept_have_the_plain_keys() -> None:
+    assert separation_options.stem_key("song", None, "vocals") == "song_vocals.mp3"
+    assert separation_options.stem_key("song", None, "accompaniment") == "song_accompaniment.mp3"
+
+
+def test_stems_that_came_with_the_upload_are_an_option_of_their_own() -> None:
+    assert separation_options.SUPPLIED_OPTION == "supplied"
+    assert separation_options.stem_key("song", separation_options.SUPPLIED_OPTION, "vocals") == "song_supplied_vocals.mp3"

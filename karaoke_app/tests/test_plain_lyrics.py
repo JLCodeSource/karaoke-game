@@ -42,7 +42,7 @@ async def bare_song(store: SongStore, catalog: FakeCatalog, song_id: str) -> str
 
 
 async def add_vocals(storage: FakeStorage, song_id: str) -> None:
-    await storage.put_bytes(VOCALS_BUCKET, f"{song_id}_vocals.mp3", wav_bytes(voice(SUNG)))
+    await storage.put_bytes(VOCALS_BUCKET, f"{song_id}_high_vocals.mp3", wav_bytes(voice(SUNG)))
 
 
 @pytest.mark.asyncio

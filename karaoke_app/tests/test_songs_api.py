@@ -25,8 +25,8 @@ async def test_status_follows_the_pipeline(
     assert queued["status"] == "queued"
     assert queued["stages"] == {"upload": "complete", "separation": "pending", "melody": "pending", "lyrics": "none"}
 
-    await storage.put_bytes(VOCALS_BUCKET, f"{song_id}_vocals.mp3", b"v")
-    await storage.put_bytes(ACCOMPANIMENT_BUCKET, f"{song_id}_accompaniment.mp3", b"a")
+    await storage.put_bytes(VOCALS_BUCKET, f"{song_id}_high_vocals.mp3", b"v")
+    await storage.put_bytes(ACCOMPANIMENT_BUCKET, f"{song_id}_high_accompaniment.mp3", b"a")
     mid = client.get(f"/songs/{song_id}/status").json()
     assert mid["status"] == "processing"
     assert mid["stages"]["separation"] == "complete"

@@ -77,6 +77,8 @@ def test_stored_song_requires_a_uuid() -> None:
     manifest = SongManifest(title="t")
     ok = StoredSong(song_id=SONG_ID, audio_key=f"{SONG_ID}.mp3", created_at=1.0, manifest=manifest)
     assert ok.has_lyrics is False
+    assert ok.active_option is None  # stems from before options were kept: the plain keys
+    assert StoredSong(**{**ok.model_dump(), "active_option": "melband"}).active_option == "melband"
     with pytest.raises(ValidationError):
         StoredSong(song_id="../etc/passwd", audio_key="x", created_at=1.0, manifest=manifest)
 
