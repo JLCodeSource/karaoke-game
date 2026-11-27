@@ -16,5 +16,14 @@ class WordNotes(BaseModel):
     notes: list[int]  # indexes into the melody notes, in time order
 
 
-def map_words_to_notes(lyrics: TimedLyrics, notes: Sequence[MelodyNote], offset: float = 0.0) -> list[WordNotes]:
-    raise NotImplementedError
+def map_words_to_notes(lyrics: TimedLyrics, notes: Sequence[MelodyNote]) -> list[WordNotes]:
+    ordered = sorted(range(len(notes)), key=lambda i: notes[i].start)
+    mapped = []
+    for line_index, line in enumerate(lyrics.lines):
+        for word in line.words:
+            end = word.start + word.duration
+            overlapping = [i for i in ordered if notes[i].start < end and notes[i].start + notes[i].duration > word.start]
+            mapped.append(
+                WordNotes(text=word.text, start=word.start, duration=word.duration, line=line_index, notes=overlapping)
+            )
+    return mapped
