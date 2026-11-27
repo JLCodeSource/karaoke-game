@@ -100,6 +100,7 @@ class FoundLyrics(BaseModel):
     matched: str
     lines: int
     preview: list[str]
+    has_word_sync: bool  # LRCLIB also has word timing: POST /songs/{id}/lrclib-words stores it
 
 
 class FoundArt(BaseModel):
@@ -145,6 +146,7 @@ async def enrich_file(
             matched=" - ".join(filter(None, (found.lyrics.artist, found.lyrics.title))),
             lines=len(lines),
             preview=lines[:4],
+            has_word_sync=bool(found.lyrics.word_lines),
         )
     art = None
     if found.art:
