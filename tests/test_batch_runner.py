@@ -18,12 +18,15 @@ class Clock:
 
     def __init__(self) -> None:
         self.now = 1000.0
+        self.sleeps = 0
 
     def time(self) -> float:
         return self.now
 
     def sleep(self, seconds: float) -> None:
         self.now += seconds
+        self.sleeps += 1
+        assert self.sleeps < 1000, "the runner never gave up waiting"
 
 
 def make_api(fake: FakeKaraokeApi) -> Api:
@@ -93,3 +96,74 @@ def test_a_limit_stops_the_run_after_that_many_songs(tmp_path: Path, limit: int)
     songs = [listed(tmp_path, title) for title in ("A", "B", "C")]
     make_runner(fake, tmp_path).run(songs, limit=limit)
     assert len(fake.songs) == limit
+
+
+class Crash(BaseException):
+    """Stands in for kill -9: not an Exception, so nothing in the runner can catch and tidy up."""
+
+
+def crash_when_waiting(fake: FakeKaraokeApi, tmp_path: Path, song: ListedSong) -> None:
+    """Run until the runner first has to wait for the second option, then drop it on the floor."""
+    clock = Clock()
+
+    def sleep(seconds: float) -> None:
+        if fake.songs["id-1"].job == "high":
+            raise Crash
+        clock.sleep(seconds)
+
+    runner = make_runner(fake, tmp_path, clock)
+    runner.sleep = sleep
+    with pytest.raises(Crash):
+        runner.run([song])
+
+
+def test_a_restart_resumes_the_option_that_was_running_without_queueing_it_again(tmp_path: Path) -> None:
+    fake = FakeKaraokeApi(polls_to_finish=3)
+    song = listed(tmp_path)
+    crash_when_waiting(fake, tmp_path, song)
+    assert StateFile(tmp_path / "state.json").load()[song.name].options["high"].state == "running"
+    make_runner(fake, tmp_path).run([song])  # a new process: only the state file is left
+    assert fake.calls == [("ingest", "Open Strings", "fast"), ("reprocess", "Open Strings", "high")]
+    states = StateFile(tmp_path / "state.json").load()[song.name].options
+    assert {name: o.state for name, o in states.items()} == {"fast": "done", "high": "done"}
+
+
+def test_a_restart_does_not_redo_options_that_finished(tmp_path: Path) -> None:
+    fake = FakeKaraokeApi(polls_to_finish=3)
+    song = listed(tmp_path)
+    crash_when_waiting(fake, tmp_path, song)
+    fake.calls.clear()
+    make_runner(fake, tmp_path).run([song])
+    assert fake.calls == []
+
+
+def test_a_song_stuck_past_the_timeout_is_queued_again_once(tmp_path: Path) -> None:
+    fake = FakeKaraokeApi()
+    fake.plan[("Open Strings", "high")] = ["stuck", "complete"]
+    song = listed(tmp_path)
+    make_runner(fake, tmp_path, timeout=100).run([song])
+    assert fake.calls.count(("reprocess", "Open Strings", "high")) == 2
+    high = StateFile(tmp_path / "state.json").load()[song.name].options["high"]
+    assert (high.state, high.requeues) == ("done", 1)
+
+
+def test_a_song_stuck_again_after_the_requeue_is_marked_failed_with_the_reason(tmp_path: Path) -> None:
+    fake = FakeKaraokeApi()
+    fake.plan[("Open Strings", "high")] = ["stuck"]
+    song = listed(tmp_path)
+    make_runner(fake, tmp_path, timeout=100).run([song])
+    assert fake.calls.count(("reprocess", "Open Strings", "high")) == 2  # the original request and one re-queue
+    options = StateFile(tmp_path / "state.json").load()[song.name].options
+    assert options["fast"].state == "done"
+    assert options["high"].state == "failed"
+    assert options["high"].reason == "stuck in processing for over 100s, queued again once and stuck again"
+
+
+def test_a_failed_option_is_not_tried_again_by_a_later_run(tmp_path: Path) -> None:
+    fake = FakeKaraokeApi()
+    fake.plan[("Open Strings", "high")] = ["stuck"]
+    song = listed(tmp_path)
+    make_runner(fake, tmp_path, timeout=100).run([song])
+    calls = list(fake.calls)
+    make_runner(fake, tmp_path, timeout=100).run([song])
+    assert fake.calls == calls
