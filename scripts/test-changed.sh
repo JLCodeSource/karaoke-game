@@ -196,6 +196,10 @@ if [ ${#gate_areas[@]} -gt 0 ] || wants scripts; then
   section coverage
   # The gate's own tests, then the gate: line and branch per area against coverage-baseline.json
   if wants scripts || wants tests; then uv run pytest -q tests/test_coverage_gate.py tests/test_test_changed_lib.py; fi
+  # The batch runner (scripts/batch_runner.py) is held to the 95-100% the services are, line and branch
+  if wants scripts || wants tests; then
+    uv run --with pytest-cov pytest -q tests/test_batch_*.py --cov=scripts.batch_runner --cov-branch --cov-fail-under=95
+  fi
   if [ ${#gate_areas[@]} -gt 0 ]; then
     # COVERAGE_UPDATE=1 raises the baseline to what this run measured (it never lowers it)
     python3 scripts/coverage_gate.py ${COVERAGE_UPDATE:+--update} --expect-ts frontend/js --expect-ts frontend/services \
