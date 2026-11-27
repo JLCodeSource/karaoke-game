@@ -11,6 +11,7 @@ from shared.schemas.song_package import (
     normalize_lyrics,
     parse_lyrics,
 )
+from shared.separation_options import SEPARATION_OPTIONS, SeparationOption
 
 SONG_ID = "3f6c1e0e-9a41-4b1c-8a60-2f4d8f0f3a11"
 
@@ -35,7 +36,7 @@ def test_manifest_limits() -> None:
     with pytest.raises(ValidationError):
         SongManifest(title="t", duration=0)
     with pytest.raises(ValidationError):
-        SongManifest(title="t", quality="ultra")  # type: ignore[arg-type]
+        SongManifest(title="t", quality="ultra")
     assert SongManifest(title="t", artist="a", language="en", duration=61.5, notes="own recording").duration == 61.5
 
 
@@ -83,3 +84,13 @@ def test_stored_song_requires_a_uuid() -> None:
 @pytest.mark.parametrize("quality", ["fast", "high", "melband", "bsr368"])
 def test_manifest_accepts_every_separation_quality(quality: str) -> None:
     assert SongManifest.model_validate({"title": "t", "quality": quality}).quality == quality
+
+
+def test_manifest_accepts_an_option_added_to_the_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The choices come from the registry, not from a fixed list in the schema."""
+    with pytest.raises(ValidationError):
+        SongManifest(title="t", quality="newmodel")
+    monkeypatch.setitem(
+        SEPARATION_OPTIONS, "newmodel", SeparationOption("newmodel", "new.ckpt", overlap=2, half_precision="auto")
+    )
+    assert SongManifest(title="t", quality="newmodel").quality == "newmodel"

@@ -9,6 +9,9 @@ import contextlib
 import os
 import tempfile
 import threading
+import time
+from collections import deque
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypedDict
 
@@ -17,7 +20,8 @@ import onnxruntime
 import soundfile
 from audio_separator.separator import Separator
 
-from settings import EXTRA_QUALITY_MODELS, get_settings
+from settings import get_settings
+from shared.separation_options import DEFAULT_OPTION, SeparationOption, get_option
 from shared.utils.logger import logger
 
 QUALITY_FAST = "fast"
@@ -29,8 +33,44 @@ VOCALS_NAME = "vocals"
 ACCOMPANIMENT_NAME = "accompaniment"
 
 
+MAX_RUNS = 100  # runs kept in memory; older ones are dropped
+BYTES_PER_MB = 1024 * 1024
+
+
 class SeparationError(Exception):
     """Raised when audio cannot be separated."""
+
+
+@dataclass(frozen=True)
+class SeparationRun:
+    """What one separation cost: the option it used, the wall-clock seconds and the peak GPU memory (None without CUDA)."""
+
+    quality: str
+    model: str
+    overlap: int
+    half_precision: str
+    seconds: float
+    peak_vram_mb: float | None
+
+
+def reset_gpu_peak() -> None:
+    """Start measuring peak GPU memory from now. Does nothing without CUDA."""
+    import torch
+
+    if torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats()
+
+
+def gpu_peak_mb() -> float | None:
+    """Peak GPU memory reserved by PyTorch since ``reset_gpu_peak``, in MB, or None without CUDA.
+
+    ONNX Runtime models (the "fast" option) allocate outside PyTorch, so for them this is only what PyTorch holds.
+    """
+    import torch
+
+    if not torch.cuda.is_available():
+        return None
+    return float(torch.cuda.max_memory_reserved()) / BYTES_PER_MB
 
 
 def preload_onnx_cuda_libraries() -> bool:
@@ -66,11 +106,20 @@ class SeparatorOptions(TypedDict):
     mdxc_params: MdxcParams
 
 
-def separator_options(env: dict[str, str] | None = None, *, cuda: bool | None = None) -> SeparatorOptions:
-    """Keyword arguments for audio-separator's Separator: overlap and half precision for the RoFormer model."""
+def separator_options(
+    env: dict[str, str] | None = None, *, cuda: bool | None = None, option: SeparationOption | None = None
+) -> SeparatorOptions:
+    """
+    Keyword arguments for audio-separator's Separator: overlap and half precision for the RoFormer model.
+
+    They come from the registry ``option`` (default: the default option), unless SEPARATION_OVERLAP or
+    SEPARATION_HALF_PRECISION is set, which overrides every option.
+    """
+    option = option or get_option(DEFAULT_OPTION)
+    environment = os.environ if env is None else env
     settings = get_settings(env)
-    overlap = settings.overlap
-    half = settings.half_precision
+    overlap = settings.overlap if "SEPARATION_OVERLAP" in environment else option.overlap
+    half = settings.half_precision if "SEPARATION_HALF_PRECISION" in environment else option.half_precision
     if half == "auto":
         if cuda is None:
             import torch
@@ -100,8 +149,10 @@ class SeparationEngine:
         self.model_filename: str = model_filename or get_settings().model
         self.high_model_filename: str = high_model_filename or get_settings().model_high
         self._loaded_filename: str | None = None
+        self._loaded_option: SeparationOption | None = None
         self.model_dir = model_dir or get_settings().model_dir
         self._separator: Separator | None = None
+        self._runs: deque[SeparationRun] = deque(maxlen=MAX_RUNS)
         # The loaded model and its output directory are shared state, so serialise separations.
         self._lock = threading.Lock()
 
@@ -110,20 +161,28 @@ class SeparationEngine:
         """The model file loaded now, or None before the first separation."""
         return self._loaded_filename
 
-    def _model_for(self, quality: str) -> str:
-        if quality == QUALITY_FAST:
-            return self.model_filename
-        if quality == QUALITY_HIGH:
-            return self.high_model_filename
-        if quality in EXTRA_QUALITY_MODELS:
-            return EXTRA_QUALITY_MODELS[quality]
-        choices = ", ".join(repr(name) for name in (QUALITY_FAST, QUALITY_HIGH, *EXTRA_QUALITY_MODELS))
-        msg = f"Unknown separation quality: {quality!r} (use one of {choices})"
-        raise ValueError(msg)
+    @property
+    def runs(self) -> list[SeparationRun]:
+        """The latest successful runs, oldest first."""
+        return list(self._runs)
 
-    def _load(self, output_dir: str, model_filename: str) -> Separator:
+    @property
+    def last_run(self) -> SeparationRun | None:
+        return self._runs[-1] if self._runs else None
+
+    def _option_for(self, quality: str) -> SeparationOption:
+        """The registry option for ``quality``; the model file of "fast" and "high" can be swapped by the settings."""
+        option = get_option(quality)
+        if quality == QUALITY_FAST:
+            return replace(option, model=self.model_filename)
+        if quality == QUALITY_HIGH:
+            return replace(option, model=self.high_model_filename)
+        return option
+
+    def _load(self, output_dir: str, option: SeparationOption) -> Separator:
+        model_filename = option.model
         # Only one model is kept in memory; switching quality reloads (the 4 GB GPU can't hold both).
-        if self._separator is None or self._loaded_filename != model_filename:
+        if self._separator is None or self._loaded_filename != model_filename or self._loaded_option != option:
             logger.info("Loading separation model %s (models cached in %s)", model_filename, self.model_dir)
             if model_filename.endswith(".onnx"):
                 preload_onnx_cuda_libraries()
@@ -131,16 +190,22 @@ class SeparationEngine:
                 output_dir=output_dir,
                 output_format=OUTPUT_FORMAT,
                 model_file_dir=self.model_dir,
-                **separator_options(),
+                **separator_options(option=option),
             )
             self._separator.load_model(model_filename=model_filename)
             self._loaded_filename = model_filename
+            self._loaded_option = option
         # The loaded model keeps its own copy of the output directory (set when the model was loaded),
         # so point both at this call's directory.
         self._separator.output_dir = output_dir
         if self._separator.model_instance is not None:
             self._separator.model_instance.output_dir = output_dir
         return self._separator
+
+    def _record(self, quality: str, option: SeparationOption, seconds: float) -> None:
+        run = SeparationRun(quality, option.model, option.overlap, option.half_precision, seconds, gpu_peak_mb())
+        self._runs.append(run)
+        logger.info("Separated with %s: %.1f s, peak GPU memory %s MB", quality, seconds, run.peak_vram_mb)
 
     @staticmethod
     def _padded_if_short(audio_path: str, pad_dir: str) -> str:
@@ -171,11 +236,13 @@ class SeparationEngine:
             msg = f"Audio file not found: {audio_path}"
             raise FileNotFoundError(msg)
 
-        model_filename = self._model_for(quality)
+        option = self._option_for(quality)
         os.makedirs(output_dir, exist_ok=True)
         try:
             with tempfile.TemporaryDirectory() as pad_dir, self._lock:
-                separator = self._load(output_dir, model_filename)
+                started = time.perf_counter()
+                reset_gpu_peak()
+                separator = self._load(output_dir, option)
                 separator.separate(
                     self._padded_if_short(audio_path, pad_dir),
                     # an instrumental model calls the backing "Instrumental", the Mel-Band model "Other"
@@ -185,6 +252,7 @@ class SeparationEngine:
                         "Other": ACCOMPANIMENT_NAME,
                     },
                 )
+                self._record(quality, option, time.perf_counter() - started)
         except Exception as err:
             logger.exception("Separation failed for %s", audio_path)
             msg = f"Failed to separate audio: {err}"
