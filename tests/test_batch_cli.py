@@ -10,8 +10,8 @@ import pytest
 
 from scripts import batch_runner
 from scripts.batch_runner import ConfigError, StateFile, main, read_api_key, read_list
-from tests.batch_support import listed
-from tests.fake_karaoke_api import API_KEY, FakeKaraokeApi
+from tests.batch_support import listed, ref_of
+from tests.fake_karaoke_api import API_KEY, FakeKaraokeApi, FakeSong
 
 HEADER = "artist\ttitle\tmatched_path\tconfidence\n"
 
@@ -67,6 +67,32 @@ def test_run_processes_the_list_and_exits_zero(tmp_path: Path) -> None:
     path = write_list(tmp_path, [(song.artist, song.title, song.path, "high")])
     assert run_main(tmp_path, fake, "run", "--list", str(path), "--options", "fast,high", "--poll", "0") == 0
     assert fake.songs["id-1"].stems == ["fast", "high"]
+
+
+def test_activate_names_the_option_every_song_is_left_on(tmp_path: Path) -> None:
+    fake = FakeKaraokeApi()
+    song = listed(tmp_path)
+    path = write_list(tmp_path, [(song.artist, song.title, song.path, "high")])
+    args = ("run", "--list", str(path), "--options", "high,fast", "--poll", "0", "--activate", "fast")
+    assert run_main(tmp_path, fake, *args) == 0
+    assert fake.songs["id-1"].active == "fast"
+    assert [call[0] for call in fake.calls] == ["ingest", "reprocess"]  # fast was made last: nothing to switch
+
+
+def test_activate_overrides_the_option_a_song_was_on_before(tmp_path: Path) -> None:
+    fake = FakeKaraokeApi()
+    song = listed(tmp_path)
+    fake.songs["id-9"] = FakeSong("id-9", song.title, ref_of(song), status="completed", stems=["high"], active="high")
+    path = write_list(tmp_path, [(song.artist, song.title, song.path, "high")])
+    assert run_main(tmp_path, fake, "run", "--list", str(path), "--options", "fast", "--poll", "0", "--activate", "fast") == 0
+    assert fake.calls == [("reprocess", song.title, "fast")]
+    assert fake.songs["id-9"].active == "fast"
+
+
+def test_an_unknown_activate_option_is_refused_before_anything_runs(tmp_path: Path) -> None:
+    path = write_list(tmp_path, [])
+    with pytest.raises(SystemExit, match="2"):
+        run_main(tmp_path, FakeKaraokeApi(), "run", "--list", str(path), "--activate", "bogus")
 
 
 def test_run_exits_one_when_the_server_left_songs_unfinished(tmp_path: Path) -> None:
