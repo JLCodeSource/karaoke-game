@@ -14,7 +14,7 @@ def test_buckets_and_topics_are_valid_names() -> None:
 
 def test_bucket_names_are_distinct_and_namespaced() -> None:
     buckets = list(names("_BUCKET").values())
-    assert len(buckets) == len(set(buckets)) == 6
+    assert len(buckets) == len(set(buckets)) == 7
     assert all(bucket.startswith("karaoke-") for bucket in buckets)
 
 

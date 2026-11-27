@@ -8,17 +8,19 @@ descriptive metadata only; unknown fields are rejected so that nothing but the d
 import json
 import re
 from pathlib import PurePosixPath
-from typing import Literal
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+
+from shared.separation_options import DEFAULT_OPTION, get_option
 
 AUDIO_EXTENSIONS = (".mp3", ".flac", ".wav", ".m4a", ".ogg")
 STEM_EXTENSION = ".mp3"
 SONG_ID_PATTERN = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
-# The separation choices (listen test, 23 Nov): the two original tiers plus two more models, kept while we compare.
-SeparationQuality = Literal["fast", "high", "melband", "bsr368"]
+# A separation quality is the name of an option in the registry (shared/separation_options.py), checked when validated.
+SeparationQuality = Annotated[str, AfterValidator(lambda name: get_option(name).name)]
 
 
 class SongManifest(BaseModel):
@@ -31,7 +33,7 @@ class SongManifest(BaseModel):
     language: str | None = Field(default=None, max_length=16)
     duration: float | None = Field(default=None, gt=0, le=3600 * 4)
     notes: str | None = Field(default=None, max_length=500, description="Free-form notes about the song")
-    quality: SeparationQuality = Field(default="high", description="Separation preset used when no stems are supplied")
+    quality: SeparationQuality = Field(default=DEFAULT_OPTION, description="Separation preset used when no stems are supplied")
 
 
 class LyricItem(BaseModel):
@@ -95,6 +97,7 @@ class StoredSong(BaseModel):
     audio_key: str
     has_lyrics: bool = False
     has_stems: bool = False
+    active_option: str | None = None  # the separation option whose stems play; None: stems with the plain keys
     created_at: float
     manifest: SongManifest
 

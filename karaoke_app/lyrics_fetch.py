@@ -1,12 +1,13 @@
 """Finding a song's lyrics on LRCLIB when it has none, and keeping the answer (or why there is none) on its record."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
 import httpx
 
-from catalog import CatalogStore
+from catalog import CatalogStore, Song
 from lookups import LyricsFound, RateLimiter, find_lyrics, parse_lrc, plain_lines
 from lyric_alignment import AlignError, align_song
 from processing import NotFoundError
@@ -135,33 +136,48 @@ async def backfill_lyrics(
     *,
     retry_missing: bool = False,
     interval: float = LRCLIB_INTERVAL,
+    on_progress: Callable[[BackfillSummary, int, int], None] | None = None,
 ) -> BackfillSummary:
     """
     Look up lyrics for every catalog song that has none. Safe to repeat: songs with lyrics are skipped, and so are
     songs an earlier lookup found nothing for, unless ``retry_missing`` asks again.
+
+    ``on_progress(counts so far, songs done, songs in all)`` is called up front and after each song.
     """
     limiter = RateLimiter(interval)
     counts = dict.fromkeys(("found", "not_found", "plain_only", "skipped", "aligned", "failed"), 0)
-    for row in await catalog.all_songs():
-        lookup = (row.doc.model_extra or {}).get("lyrics_lookup")
-        missed = isinstance(lookup, dict) and lookup.get("status") == "not_found"
-        if row.doc.has_lyrics:  # lyrics found before the vocal stem existed are timed now
-            counts["aligned" if await _align_pending(store, str(row.song_id)) else "skipped"] += 1
-            continue
-        if missed and not retry_missing:
-            counts["skipped"] += 1
-            continue
-        await limiter.wait()
-        try:
-            outcome = await fetch_lyrics(store, catalog, client, str(row.song_id))
-        except NotFoundError:  # in the catalog but not in storage
-            counts["failed"] += 1
-        except Exception:  # one song's trouble must not stop the rest
-            logger.exception("lyrics backfill: %s failed", row.song_id)
-            counts["failed"] += 1
-        else:
-            counts["skipped" if outcome.status == "already_has" else outcome.status] += 1
+    rows = await catalog.all_songs()
+
+    def report(done: int) -> None:
+        if on_progress:
+            on_progress(BackfillSummary(**counts), done, len(rows))
+
+    report(0)
+    for done, row in enumerate(rows, 1):
+        counts[await _backfill_one(store, catalog, client, limiter, row, retry_missing=retry_missing)] += 1
+        report(done)
     return BackfillSummary(**counts)
+
+
+async def _backfill_one(
+    store: SongStore, catalog: CatalogStore, client: httpx.AsyncClient, limiter: RateLimiter, row: Song, *, retry_missing: bool
+) -> str:
+    """What became of one catalog song, as the name of the count it adds to."""
+    lookup = (row.doc.model_extra or {}).get("lyrics_lookup")
+    missed = isinstance(lookup, dict) and lookup.get("status") == "not_found"
+    if row.doc.has_lyrics:  # lyrics found before the vocal stem existed are timed now
+        return "aligned" if await _align_pending(store, str(row.song_id)) else "skipped"
+    if missed and not retry_missing:
+        return "skipped"
+    await limiter.wait()
+    try:
+        outcome = await fetch_lyrics(store, catalog, client, str(row.song_id))
+    except NotFoundError:  # in the catalog but not in storage
+        return "failed"
+    except Exception:  # one song's trouble must not stop the rest
+        logger.exception("lyrics backfill: %s failed", row.song_id)
+        return "failed"
+    return "skipped" if outcome.status == "already_has" else outcome.status
 
 
 async def _align_pending(store: SongStore, song_id: str) -> bool:

@@ -34,8 +34,8 @@ async def test_a_fresh_song_is_queued(store: SongStore, song_id: str) -> None:
 @pytest.mark.asyncio
 async def test_objects_decide_what_is_complete(store: SongStore, storage: FakeStorage, song_id: str) -> None:
     await add(store, song_id, lyrics=[])
-    await storage.put_bytes(VOCALS_BUCKET, f"{song_id}_vocals.mp3", b"v")
-    await storage.put_bytes(ACCOMPANIMENT_BUCKET, f"{song_id}_accompaniment.mp3", b"a")
+    await storage.put_bytes(VOCALS_BUCKET, f"{song_id}_high_vocals.mp3", b"v")
+    await storage.put_bytes(ACCOMPANIMENT_BUCKET, f"{song_id}_high_accompaniment.mp3", b"a")
     status = await compute_status(store, song_id)
     assert status is not None
     assert (status.status, status.progress) == ("processing", 50)

@@ -125,7 +125,7 @@ class TestSeparationCommandHandler:
         melody_command = melody_call[0][1]
         assert melody_command.command == AudioProcessingCommandType.EXTRACT_MELODY
         assert melody_command.song_id == "test-song"
-        assert melody_command.params == {}  # Empty params - notes_service will determine paths
+        assert melody_command.params == {"audio_path": f"minio://{vocal_bucket}/{melody_command.song_id}_high_vocals.mp3"}
         assert melody_command.request_id == "test-request"  # Original request_id for traceability
 
     @pytest.mark.asyncio
@@ -223,7 +223,7 @@ class TestSeparationCommandHandler:
         melody_command = melody_call[0][1]
         assert melody_command.command == AudioProcessingCommandType.EXTRACT_MELODY
         assert melody_command.song_id == "test-song"
-        assert melody_command.params == {}  # Empty params - notes_service will determine paths
+        assert melody_command.params == {"audio_path": f"minio://{vocal_bucket}/{melody_command.song_id}_high_vocals.mp3"}
 
         # Verify separator was called with constructed audio path
         mock_separator.separate_audio.assert_called_once_with("test-song", f"minio://{source_bucket}/test-song.mp3", "high")
@@ -286,7 +286,7 @@ class TestSeparationCommandHandler:
         melody_command = melody_call[0][1]
         assert melody_command.command == AudioProcessingCommandType.EXTRACT_MELODY
         assert melody_command.song_id == "test-song"
-        assert melody_command.params == {}  # Empty params - notes_service will determine paths
+        assert melody_command.params == {"audio_path": f"minio://{vocal_bucket}/{melody_command.song_id}_high_vocals.mp3"}
 
         # Verify separator was called with constructed audio path
         mock_separator.separate_audio.assert_called_once_with("test-song", f"minio://{source_bucket}/test-song.mp3", "high")
@@ -383,24 +383,18 @@ class TestSeparationCommandHandler:
         assert error_call[0][1].status == SeparatedEventStatus.ERROR
 
     @pytest.mark.asyncio
-    async def test_handle_split_high_quality_redoes_existing_files(
+    async def test_handle_split_skips_an_option_whose_stems_exist_whatever_it_is(
         self, minio_client: MinioClient, vocal_bucket: str, accompaniment_bucket: str, source_bucket: str
     ) -> None:
-        """An explicit quality="high" request re-separates even when a split already exists."""
+        """The game server removes the stems of an option it wants redone, so existing ones are never redone."""
         mock_producer = AsyncMock(spec=BaseProducer)
 
         with patch("separation_command_handler.StemSeparator") as mock_separator_class:
             mock_separator = MagicMock()
-            mock_separator.minio_client.object_exists = AsyncMock(return_value=False)  # no stems yet
             mock_separator.vocal_bucket = vocal_bucket
             mock_separator.accompaniment_bucket = accompaniment_bucket
             mock_separator.minio_client = minio_client
-            mock_separator.separate_audio = AsyncMock(
-                return_value={
-                    "vocals": f"minio://{vocal_bucket}/test-song-high_vocals.mp3",
-                    "accompaniment": f"minio://{accompaniment_bucket}/test-song-high_accompaniment.mp3",
-                }
-            )
+            mock_separator.separate_audio = AsyncMock()
             mock_separator_class.return_value = mock_separator
 
             with patch.object(SeparationCommandHandler, "check_separated_file_exists", new_callable=AsyncMock) as mock_check:
@@ -423,8 +417,64 @@ class TestSeparationCommandHandler:
 
                 await handler.handle_split(command)
 
+        mock_separator.separate_audio.assert_not_called()
+        assert [call.args for call in mock_check.call_args_list] == [
+            ("test-song-high", "vocals", "high"),
+            ("test-song-high", "accompaniment", "high"),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_the_notes_are_made_from_the_vocals_of_the_option_that_was_run(
+        self, vocal_bucket: str, accompaniment_bucket: str, source_bucket: str
+    ) -> None:
+        mock_producer = AsyncMock(spec=BaseProducer)
+        with patch("separation_command_handler.StemSeparator") as mock_separator_class:
+            mock_separator = MagicMock()
+            mock_separator.vocal_bucket = vocal_bucket
+            mock_separator.accompaniment_bucket = accompaniment_bucket
+            mock_separator.minio_client.object_exists = AsyncMock(return_value=False)
+            mock_separator.separate_audio = AsyncMock(return_value={})
+            mock_separator_class.return_value = mock_separator
+            handler = SeparationCommandHandler(
+                producer=mock_producer,
+                consumer=AsyncMock(spec=BaseConsumer),
+                vocal_bucket=vocal_bucket,
+                accompaniment_bucket=accompaniment_bucket,
+                source_bucket=source_bucket,
+            )
+            command = AudioProcessingCommand(
+                song_id="test-song-mel",
+                command=AudioProcessingCommandType.SPLIT,
+                params={"quality": "melband"},
+                request_id="test-request-mel",
+            )
+            await handler.handle_split(command)
+
+        mock_separator.minio_client.object_exists.assert_any_await(vocal_bucket, "test-song-mel_melband_vocals.mp3")
         mock_separator.separate_audio.assert_called_once_with(
-            "test-song-high", f"minio://{source_bucket}/test-song-high.mp3", "high"
+            "test-song-mel", f"minio://{source_bucket}/test-song-mel.mp3", "melband"
+        )
+        melody_command = mock_producer.send.call_args_list[-1][0][1]
+        assert melody_command.command == AudioProcessingCommandType.EXTRACT_MELODY
+        assert melody_command.params == {"audio_path": f"minio://{vocal_bucket}/test-song-mel_melband_vocals.mp3"}
+
+    @pytest.mark.asyncio
+    async def test_check_separated_file_exists_looks_for_the_options_keys(
+        self, vocal_bucket: str, accompaniment_bucket: str
+    ) -> None:
+        handler = SeparationCommandHandler(
+            producer=AsyncMock(spec=BaseProducer),
+            consumer=AsyncMock(spec=BaseConsumer),
+            vocal_bucket=vocal_bucket,
+            accompaniment_bucket=accompaniment_bucket,
+        )
+        handler.separator = MagicMock()
+        handler.separator.vocal_bucket = vocal_bucket
+        handler.separator.accompaniment_bucket = accompaniment_bucket
+        handler.separator.minio_client.object_exists = AsyncMock(return_value=True)
+        assert await handler.check_separated_file_exists("song", "accompaniment", "fast")
+        handler.separator.minio_client.object_exists.assert_awaited_once_with(
+            accompaniment_bucket, "song_fast_accompaniment.mp3"
         )
 
     @pytest.mark.asyncio
@@ -481,7 +531,7 @@ class TestSeparationCommandHandler:
         melody_command = melody_call[0][1]
         assert melody_command.command == AudioProcessingCommandType.EXTRACT_MELODY
         assert melody_command.song_id == "test-song-existing"
-        assert melody_command.params == {}  # Empty params - notes_service will determine paths
+        assert melody_command.params == {"audio_path": f"minio://{vocal_bucket}/{melody_command.song_id}_high_vocals.mp3"}
         assert melody_command.request_id == "test-request-existing"  # Original request_id for traceability
 
     @pytest.mark.asyncio
@@ -928,7 +978,7 @@ class TestSeparationCommandHandler:
         melody_command = melody_call[0][1]
         assert melody_command.command == AudioProcessingCommandType.EXTRACT_MELODY
         assert melody_command.song_id == "test-song"
-        assert melody_command.params == {}  # Empty params - notes_service will determine paths
+        assert melody_command.params == {"audio_path": f"minio://{vocal_bucket}/{melody_command.song_id}_high_vocals.mp3"}
 
     @pytest.mark.asyncio
     async def test_process_command_unknown_type(
@@ -1015,7 +1065,7 @@ class TestSeparationCommandHandler:
         melody_command = melody_call[0][1]
         assert melody_command.command == AudioProcessingCommandType.EXTRACT_MELODY
         assert melody_command.song_id == "test-song"
-        assert melody_command.params == {}  # Empty params - notes_service will determine paths
+        assert melody_command.params == {"audio_path": f"minio://{vocal_bucket}/{melody_command.song_id}_high_vocals.mp3"}
 
         # Verify separator was called with constructed audio path
         mock_separator.separate_audio.assert_called_once_with("test-song", f"minio://{source_bucket}/test-song.mp3", "high")
@@ -1070,7 +1120,7 @@ class TestSeparationCommandHandler:
         melody_command = melody_call[0][1]
         assert melody_command.command == AudioProcessingCommandType.EXTRACT_MELODY
         assert melody_command.song_id == "test-song"
-        assert melody_command.params == {}  # Empty params - notes_service will determine paths
+        assert melody_command.params == {"audio_path": f"minio://{vocal_bucket}/{melody_command.song_id}_high_vocals.mp3"}
 
         # Verify separator was called with constructed audio path
         mock_separator.separate_audio.assert_called_once_with("test-song", f"minio://{source_bucket}/test-song.mp3", "high")

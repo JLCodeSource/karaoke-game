@@ -3,12 +3,15 @@
 Splits a song into vocals and accompaniment. The directory keeps the name of the project's first separator;
 the engine is now [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) running ONNX / PyTorch
 models: `quality="high"` (default, a BS-RoFormer model, cleaner but slow) or `"fast"` (a small MDX-Net model, the lightest but its vocals are the residual of an instrumental model). Two more
-are offered while we compare: `"melband"` (Kim Mel-Band RoFormer) and `"bsr368"` (another BS-RoFormer).
+are offered while we compare (the options are rows in `shared/separation_options.py`: model file, overlap, precision;
+each run's seconds and peak GPU memory are kept in `SeparationEngine.runs` and logged): `"melband"` (Kim Mel-Band RoFormer) and `"bsr368"` (another BS-RoFormer).
 
 It consumes `split` commands from the `audio-commands` topic, reads the song from the `karaoke-source` bucket
-(`params.source_key`, default `{song_id}.mp3`), writes `{song_id}_vocals.mp3` and `{song_id}_accompaniment.mp3`
+(`params.source_key`, default `{song_id}.mp3`), writes `{song_id}_{quality}_vocals.mp3` and `{song_id}_{quality}_accompaniment.mp3` (one pair per option, so
+several options coexist)
 to the `karaoke-vocals` and `karaoke-accompaniment` buckets, emits `separated-events`, and then publishes an
-`extract_melody` command for the notes service.
+`extract_melody` command for the notes service, with `audio_path` set to the vocals it made. A split whose
+option already has stems does nothing (the game server removes them to ask for a redo).
 
 This is the only service that reserves the GPU in `docker-compose.yml` (a 4 GB card is enough). The image comes in
 two builds, chosen with the `ACCEL` build argument: `gpu` (CUDA 13 PyTorch and onnxruntime-gpu, about 7 GB; what

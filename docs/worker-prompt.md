@@ -5,7 +5,9 @@ The coordinator fills in the task section below and starts the worker with it.
 
 ## Your task
 
-- **Bead:** `<bead id>`. Start by running `bd dolt pull`, then `bd show <bead id>`.
+- **Bead:** `<bead id>`. Start by running `bd sync`, then `bd show <bead id>`.
+  Run `bd` outside the Bash sandbox (it runs Docker). Beads live in the shared beads database: filter with
+  `--label project:karaoke-game`, and add `-l project:karaoke-game` on every `bd create`.
 - **Goal:** `<one sentence>`
 - **Acceptance criteria:**
   - `<testable criterion>`
@@ -28,9 +30,11 @@ The coordinator fills in the task section below and starts the worker with it.
 4. **Finish:**
    - Merge the latest `origin/dev` into your branch. Never rebase: merge commits only.
    - Run the full checks: `pre-commit run --all-files && TEST_EVERYTHING=1 scripts/test-changed.sh`.
-   - Push (`scripts/push.sh`), and open a PR into `dev` on the first push. Every later push updates that PR, so pushed
+   - Push (`scripts/push.sh`), and open a PR into `dev` on the first push, with the bead id in the PR title. Every later push updates that PR, so pushed
      work always has a PR.
    - Don't merge the PR: the coordinator reviews and integrates it.
+   - Never wrap `scripts/test-changed.sh` in a manual `flock` of `/tmp/karaoke-gpu.lock`: it takes the lock itself,
+     so wrapping it deadlocks.
 5. **When blocked:** write down why, then stop.
    - Don't guess, and don't work around the blocker.
    - Report `blocked` with what would unblock you.
@@ -42,7 +46,7 @@ The coordinator fills in the task section below and starts the worker with it.
      - gaps in test coverage
      - out-of-scope bugs
    - Give each follow-up bead a priority, labels, and a dependency where it needs another bead first.
-   - Your **last action** is `bd dolt push`, so the closed bead and your new beads reach everyone.
+   - Your **last action** is `bd sync`, so the closed bead and your new beads reach everyone.
    - Then send your report to the coordinator, and say that you are ready for archival.
    - Never archive yourself. The coordinator archives you once the user approves.
 

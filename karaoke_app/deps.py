@@ -8,6 +8,8 @@ import httpx
 from fastapi import Depends, Request
 
 from catalog import Catalog
+from lyrics_jobs import BackfillJobs
+from pitch_traces import PitchTraceStore
 from publisher import Publisher, RedpandaPublisher
 from recordings import RecordingStore
 from settings import Settings, get_settings
@@ -54,5 +56,15 @@ def get_catalog(request: Request) -> Catalog | None:
     return getattr(request.app.state, "catalog", None)
 
 
+def get_backfill_jobs(request: Request) -> BackfillJobs:
+    """The lyrics backfill jobs of this app (in memory: one process runs them)."""
+    jobs: BackfillJobs = request.app.state.backfill_jobs
+    return jobs
+
+
 def get_recordings(settings: Annotated[Settings, Depends(get_settings)]) -> RecordingStore:
     return RecordingStore(MinioClient(), settings.recordings_bucket, settings.max_upload_bytes)
+
+
+def get_pitch_traces(settings: Annotated[Settings, Depends(get_settings)]) -> PitchTraceStore:
+    return PitchTraceStore(MinioClient(), settings.pitch_traces_bucket)

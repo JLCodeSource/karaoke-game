@@ -174,7 +174,10 @@ def test_clip_is_separated_and_melody_extracted(minio_client: Minio, tmp_path: P
     assert melody_complete["json_minio_key"] == f"minio://{MELODY_BUCKET}/{song_id}.json"
 
     # Objects: both stems are non-empty audio, the MIDI file is a MIDI file, the JSON is a note list.
-    for bucket, key in ((VOCAL_BUCKET, f"{song_id}_vocals.mp3"), (ACCOMPANIMENT_BUCKET, f"{song_id}_accompaniment.mp3")):
+    for bucket, key in (
+        (VOCAL_BUCKET, f"{song_id}_fast_vocals.mp3"),
+        (ACCOMPANIMENT_BUCKET, f"{song_id}_fast_accompaniment.mp3"),
+    ):
         size = minio_client.stat_object(bucket, key).size
         assert size is not None, f"{bucket}/{key} has no size"
         assert size > 1000, f"{bucket}/{key} is empty or tiny"

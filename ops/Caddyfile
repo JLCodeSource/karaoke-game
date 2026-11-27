@@ -7,6 +7,9 @@
 #                 reaches this machine on port 80/443; see docs/https.md for LAN-only names)
 {
 	admin off
+	# Browsers send no SNI for an IP address, so without this Caddy has no certificate to pick and answers
+	# phones with a TLS internal error (alert 80). See docs/https.md.
+	default_sni {$KARAOKE_HOST:localhost}
 }
 
 {$KARAOKE_HOST:localhost} {

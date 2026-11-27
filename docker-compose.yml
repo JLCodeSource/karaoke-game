@@ -181,7 +181,7 @@ services:
 
   caddy:
     # Optional HTTPS for phones: `docker compose --profile https up -d`. See docs/https.md.
-    image: caddy:2.10.2-alpine
+    image: caddy:2.11.9-alpine
     profiles: ["https"]
     environment:
       - KARAOKE_HOST=${KARAOKE_HOST:-localhost}
