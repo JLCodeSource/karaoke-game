@@ -34,8 +34,9 @@ async def test_lyrics_and_stems_are_stored_in_their_buckets(store: SongStore, st
     assert stored.has_lyrics
     assert stored.has_stems
     assert json.loads(storage.objects[(LYRICS_BUCKET, f"{song_id}.json")]) == [{"text": "la", "start": 0.0, "duration": 1.0}]
-    assert storage.objects[(VOCALS_BUCKET, f"{song_id}_vocals.mp3")] == b"v"
-    assert storage.objects[(ACCOMPANIMENT_BUCKET, f"{song_id}_accompaniment.mp3")] == b"b"
+    assert storage.objects[(VOCALS_BUCKET, f"{song_id}_supplied_vocals.mp3")] == b"v"
+    assert storage.objects[(ACCOMPANIMENT_BUCKET, f"{song_id}_supplied_accompaniment.mp3")] == b"b"
+    assert stored.active_option == "supplied"
     assert await store.has_vocals(song_id)
     assert await store.has_accompaniment(song_id)
 
@@ -58,3 +59,84 @@ async def test_delete_song_removes_everything(store: SongStore, storage: FakeSto
     await store.delete_song(song_id)
     assert await store.get_song(song_id) is None
     assert [key for key in storage.objects if key[0] != MELODY_BUCKET] == []
+
+
+async def put_stems(storage: FakeStorage, song_id: str, option: str | None, tag: bytes) -> None:
+    infix = f"_{option}" if option else ""
+    await storage.put_bytes(VOCALS_BUCKET, f"{song_id}{infix}_vocals.mp3", b"v-" + tag)
+    await storage.put_bytes(ACCOMPANIMENT_BUCKET, f"{song_id}{infix}_accompaniment.mp3", b"a-" + tag)
+
+
+@pytest.mark.asyncio
+async def test_a_song_keeps_the_stems_of_every_option_and_reads_the_active_one(
+    store: SongStore, storage: FakeStorage, song_id: str
+) -> None:
+    await store.put_song(song_id, SongManifest(title="t"), b"a", ".mp3")
+    await put_stems(storage, song_id, "high", b"high")
+    await put_stems(storage, song_id, "melband", b"melband")
+    await store.set_active_option(song_id, "melband")
+    assert (await store.get_song(song_id)).active_option == "melband"  # type: ignore[union-attr]
+    assert await store.get_vocals(song_id) == b"v-melband"
+    assert await store.get_accompaniment(song_id) == b"a-melband"
+    assert await store.get_vocals(song_id, option="high") == b"v-high"
+    assert await store.get_accompaniment(song_id, option="high") == b"a-high"
+    assert await store.has_vocals(song_id, option="fast") is False
+
+
+@pytest.mark.asyncio
+async def test_the_options_a_song_has_are_the_ones_with_both_stems(
+    store: SongStore, storage: FakeStorage, song_id: str
+) -> None:
+    await store.put_song(song_id, SongManifest(title="t"), b"a", ".mp3")
+    assert await store.stem_options(song_id) == []
+    await put_stems(storage, song_id, "melband", b"m")
+    await put_stems(storage, song_id, "fast", b"f")
+    await storage.put_bytes(VOCALS_BUCKET, f"{song_id}_high_vocals.mp3", b"half")  # a separation that did not finish
+    assert await store.stem_options(song_id) == ["fast", "melband"]  # in the registry's order
+
+
+@pytest.mark.asyncio
+async def test_stems_from_before_options_are_read_through_the_plain_keys(
+    store: SongStore, storage: FakeStorage, song_id: str
+) -> None:
+    await store.put_song(song_id, SongManifest(title="t"), b"a", ".mp3")
+    await put_stems(storage, song_id, None, b"old")
+    assert (await store.get_song(song_id)).active_option is None  # type: ignore[union-attr]
+    assert await store.get_vocals(song_id) == b"v-old"
+    assert await store.has_accompaniment(song_id)
+
+
+@pytest.mark.asyncio
+async def test_choosing_an_active_option_for_an_unknown_song_fails(store: SongStore, song_id: str) -> None:
+    with pytest.raises(KeyError):
+        await store.set_active_option(song_id, "high")
+
+
+@pytest.mark.asyncio
+async def test_deleting_derived_files_keeps_the_stems_of_the_other_options(
+    store: SongStore, storage: FakeStorage, song_id: str
+) -> None:
+    await store.put_song(song_id, SongManifest(title="t"), b"a", ".mp3")
+    for option in ("high", "melband", None):
+        await put_stems(storage, song_id, option, b"x")
+    await store.delete_derived(song_id, option="melband")
+    assert await store.stem_options(song_id) == ["high"]
+    assert not await store.has_vocals(song_id, option="melband")
+    assert (VOCALS_BUCKET, f"{song_id}_vocals.mp3") not in storage.objects  # the plain keys are replaced by the new run
+
+
+@pytest.mark.asyncio
+async def test_deleting_derived_files_can_keep_every_stem(store: SongStore, storage: FakeStorage, song_id: str) -> None:
+    await store.put_song(song_id, SongManifest(title="t"), b"a", ".mp3")
+    await put_stems(storage, song_id, "melband", b"x")
+    await store.delete_derived(song_id, keep_stems=True, option="melband")
+    assert await store.stem_options(song_id) == ["melband"]
+
+
+@pytest.mark.asyncio
+async def test_deleting_a_song_removes_the_stems_of_every_option(store: SongStore, storage: FakeStorage, song_id: str) -> None:
+    await store.put_song(song_id, SongManifest(title="t"), b"a", ".mp3")
+    for option in ("fast", "high", "melband", "bsr368", "supplied", None):
+        await put_stems(storage, song_id, option, b"x")
+    await store.delete_song(song_id)
+    assert storage.objects == {}
