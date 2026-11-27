@@ -336,21 +336,22 @@ class SongStore:
             if await self.has_vocals(song_id, option=option) and await self.has_accompaniment(song_id, option=option)
         ]
 
+    async def _stem(self, song_id: str, part: str, option: str | None) -> tuple[str, str]:
+        """The (bucket, key) of one stem of ``option``, or of the active option when None."""
+        bucket = self.settings.vocals_bucket if part == "vocals" else self.settings.accompaniment_bucket
+        return bucket, stem_key(song_id, await self._stem_option(song_id, option), part)
+
     async def has_vocals(self, song_id: str, option: str | None = None) -> bool:
-        key = self.vocals_key(song_id, await self._stem_option(song_id, option))
-        return await self.storage.object_exists(self.settings.vocals_bucket, key)
+        return await self.storage.object_exists(*await self._stem(song_id, "vocals", option))
 
     async def has_accompaniment(self, song_id: str, option: str | None = None) -> bool:
-        key = self.accompaniment_key(song_id, await self._stem_option(song_id, option))
-        return await self.storage.object_exists(self.settings.accompaniment_bucket, key)
+        return await self.storage.object_exists(*await self._stem(song_id, "accompaniment", option))
 
     async def get_vocals(self, song_id: str, option: str | None = None) -> bytes:
-        key = self.vocals_key(song_id, await self._stem_option(song_id, option))
-        return await self.storage.get_object(self.settings.vocals_bucket, key)
+        return await self.storage.get_object(*await self._stem(song_id, "vocals", option))
 
     async def get_accompaniment(self, song_id: str, option: str | None = None) -> bytes:
-        key = self.accompaniment_key(song_id, await self._stem_option(song_id, option))
-        return await self.storage.get_object(self.settings.accompaniment_bucket, key)
+        return await self.storage.get_object(*await self._stem(song_id, "accompaniment", option))
 
     async def get_lyrics_bytes(self, song_id: str) -> bytes:
         return json.dumps([item.model_dump() for item in await self.get_lyrics(song_id)]).encode()

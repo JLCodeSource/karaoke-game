@@ -14,11 +14,18 @@ from publisher import Publisher
 from settings import Settings
 from shared.config import MELODY_VERSION, SEPARATION_VERSION
 from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessingCommandType
+from shared.schemas.song_package import StoredSong
 from shared.separation_options import SEPARATION_OPTIONS, SUPPLIED_OPTION, stem_key
 from shared.utils.logger import logger
 from store import SongStore
 
 SUPPLIED = "supplied"  # the separation "version" of stems that came with the upload
+
+
+def separating_option(stored: StoredSong) -> str:
+    """The option to separate a song with: its active one, unless that is the upload's stems (then the manifest's)."""
+    active = stored.active_option
+    return active if active in SEPARATION_OPTIONS else stored.manifest.quality
 
 
 def versions(quality: str, *, stems_supplied: bool) -> dict[str, str]:
@@ -78,8 +85,9 @@ async def reprocess(
     """
     Throw away what processing made and queue the song again from its original.
 
-    ``melody_only`` keeps the stems and redoes the notes (always the case for songs whose stems were uploaded).
-    ``quality`` picks the separation model; by default the one the song was uploaded with.
+    ``melody_only`` keeps the stems and redoes the notes (also the default for songs whose stems were uploaded).
+    ``quality`` picks the separation option: its stems are made again and become the active ones, and the stems
+    of the other options stay. By default it is the option the song was uploaded with.
     """
     stored = await store.get_song(song_id)
     if stored is None:
@@ -163,7 +171,7 @@ async def requeue_stuck(store: SongStore, publisher: Publisher, settings: Settin
             settings,
             song_id,
             stored.audio_key,
-            quality=active if active in SEPARATION_OPTIONS else stored.manifest.quality,
+            quality=separating_option(stored),
             stems_supplied=stems,
             active_option=active,
         )

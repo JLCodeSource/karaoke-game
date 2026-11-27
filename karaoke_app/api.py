@@ -5,6 +5,8 @@
 * ``GET  /songs/{id}``     everything the player needs (lyrics, notes, audio urls)
 * ``GET  /songs/{id}/status`` per-stage progress
 * ``GET  /data/...``       the raw lyrics, melody and audio objects
+* ``GET  /api/v1/songs/{id}/stems`` the separation options a song has stems for, and the active one
+* ``PUT  /api/v1/songs/{id}/stems/active`` choose the active option (API key required)
 """
 
 import hashlib
