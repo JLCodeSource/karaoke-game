@@ -32,6 +32,7 @@ logger = logging.getLogger("batch_runner")
 ACCEPTED_AUDIO = {".mp3", ".flac", ".wav", ".m4a", ".ogg"}  # what POST /api/v1/songs takes; anything else is converted
 DEFAULT_BASE_URL = "http://localhost:8000"
 DEFAULT_TIMEOUT = 45 * 60  # seconds one option may take before the song is queued again
+DEFAULT_ACTIVE = "high"  # the option a song is left on when it had no active one before the batch
 PENDING = "pending"
 RUNNING = "running"
 DONE = "done"
@@ -54,6 +55,8 @@ class SongState:
     path: str
     ref: str | None = None  # the song's source_ref in the catalog ("file:<sha256>")
     song_id: str | None = None
+    previous_active: str | None = None  # the song's active option before the batch touched it
+    activated: bool = False  # the song has been put on its wanted active option (or there was nothing to do)
     options: dict[str, OptionState] = field(default_factory=dict)
 
 
@@ -129,6 +132,12 @@ class ListedSong:
 
 
 @dataclass(frozen=True)
+class StemOptions:
+    active: str | None
+    options: list[str]
+
+
+@dataclass(frozen=True)
 class SongStatus:
     status: str  # queued, processing, completed or failed
     error: str | None
@@ -187,9 +196,18 @@ class Api:
         body = self._check(self.client.get(f"/songs/{song_id}/status")).json()
         return SongStatus(status=body["status"], error=body.get("error"))
 
+    def stem_options(self, song_id: str) -> StemOptions:
+        """The separation options the song has stems for, and the one that is active."""
+        body = self._check(self.client.get(f"/api/v1/songs/{song_id}/stems")).json()
+        return StemOptions(active=body.get("active"), options=[str(option) for option in body["options"]])
+
     def stems(self, song_id: str) -> list[str]:
         """The separation options the song has stems for."""
-        return [str(option) for option in self._check(self.client.get(f"/api/v1/songs/{song_id}/stems")).json()["options"]]
+        return self.stem_options(song_id).options
+
+    def activate(self, song_id: str, option: str) -> None:
+        """Make ``option`` the one played; the server makes the notes again from its vocals."""
+        self._check(self.client.put(f"/api/v1/songs/{song_id}/stems/active", json={"option": option}))
 
 
 class ConfigError(Exception):
@@ -257,6 +275,7 @@ class Runner:
         *,
         timeout: float,
         poll: float,
+        activate: str | None = None,
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -265,6 +284,7 @@ class Runner:
         self.options = options
         self.timeout = timeout
         self.poll = poll
+        self.activate = activate
         self.clock = clock
         self.sleep = sleep
         self.state = state_file.load()
@@ -278,7 +298,7 @@ class Runner:
             if limit is not None and worked >= limit:
                 break
             song = self.state[listed.name]
-            if all(song.options[o].state in (DONE, FAILED) for o in self.options):
+            if self.finished(song):
                 continue
             try:
                 self.process(listed, song)
@@ -287,6 +307,11 @@ class Runner:
                 errors += 1
             worked += 1
         return errors
+
+    def finished(self, song: SongState) -> bool:
+        """Every option is settled, and the song has been put on its wanted active option if any option was made."""
+        settled = all(song.options[o].state in (DONE, FAILED) for o in self.options)
+        return settled and (song.activated or not any(song.options[o].state == DONE for o in self.options))
 
     def process(self, listed: ListedSong, song: SongState) -> None:
         audio = Path(listed.path)
@@ -313,6 +338,24 @@ class Runner:
                     return
                 current.state, current.reason = FAILED, str(err)
                 self.save()
+        self.activate_wanted(song)
+
+    def activate_wanted(self, song: SongState) -> None:
+        """Last step for a song: make its wanted option active (the server then makes the notes again, once)."""
+        assert song.song_id is not None
+        wanted = self.activate or song.previous_active or DEFAULT_ACTIVE
+        stems = self.api.stem_options(song.song_id)
+        if wanted not in stems.options:
+            logger.warning("%s: no %s stems, so %s stays active", song.name, wanted, stems.active)
+        elif stems.active != wanted:
+            try:
+                self.api.activate(song.song_id, wanted)
+            except ApiError as err:
+                if not err.permanent:
+                    raise
+                logger.warning("%s: could not make %s active: %s", song.name, wanted, err)
+        song.activated = True
+        self.save()
 
     def fail_all(self, song: SongState, reason: str) -> None:
         for option in self.options:
@@ -334,6 +377,9 @@ class Runner:
         current = song.options[option]
         assert song.ref is not None
         song.song_id = song.song_id or self.api.lookup(song.ref)
+        if song.song_id is not None and song.previous_active is None and self.untouched(song):
+            song.previous_active = self.api.stem_options(song.song_id).active  # before the first reprocess moves it
+            self.save()
         if song.song_id is None:
             self.start(current)
             with prepared_audio(audio) as upload:
@@ -349,6 +395,11 @@ class Runner:
         else:
             self.start(current)
             self.api.reprocess(song.song_id, option)
+
+    @staticmethod
+    def untouched(song: SongState) -> bool:
+        """No option has been queued yet by the runner."""
+        return all(current.state == PENDING for current in song.options.values())
 
     def wait(self, song: SongState, option: str) -> None:
         """Poll until the option is done or failed, queueing it again (once) when it is stuck."""
