@@ -126,7 +126,7 @@ def _number(value: JSONValue, default: float = 0.0) -> float:
     return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else default
 
 
-MIN_WORD = 0.05  # seconds: a word's shortest duration
+MIN_DURATION = 0.05  # seconds: the shortest duration of a timed word or line
 LAST_LINE = 4.0  # seconds: the last LRC line has no next stamp to end at
 _LRC_STAMP = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\]")
 DEFAULT_WORD = 0.4  # seconds: a last word whose line has no end time
@@ -161,7 +161,7 @@ def parse_lyricsfile(document: str) -> tuple[TimedLine, ...]:
         for i, (text, start) in enumerate(timed):
             nxt = timed[i + 1][1] if i + 1 < len(timed) else line_end
             span = nxt - start if nxt is not None else DEFAULT_WORD
-            words.append(TimedWord(text, start, max(MIN_WORD, span)))
+            words.append(TimedWord(text, start, max(MIN_DURATION, span)))
         last = words[-1]
         end = max(line_end if line_end is not None else 0.0, last.start + last.duration)
         text = str(line.get("text") or " ".join(w.text for w in words)).strip()
@@ -188,7 +188,7 @@ def parse_lrc(text: str) -> tuple[LyricItem, ...]:
     for i, (start, words) in enumerate(stamped):
         if words:
             end = stamped[i + 1][0] if i + 1 < len(stamped) else start + LAST_LINE
-            lines.append(LyricItem(text=words, start=start, duration=round(end - start, 3)))
+            lines.append(LyricItem(text=words, start=start, duration=max(MIN_DURATION, round(end - start, 3))))
     return tuple(lines)
 
 
