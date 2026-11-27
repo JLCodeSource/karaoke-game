@@ -4,8 +4,8 @@
 ``serve`` puts it behind a real local HTTP server for the test that kills the runner process.
 
 Processing is simulated per (title, option): ``plan`` lists what happens each time that option is queued
-("complete", "stuck" for never finishing, "fail" for an error), and the last entry repeats. A job takes
-``polls_to_finish`` status requests to finish.
+("complete", "empty" for finishing without stems, "stuck" for never finishing, "fail" for an error), and the
+last entry repeats. A job takes ``polls_to_finish`` status requests to finish.
 """
 
 import json
@@ -75,7 +75,7 @@ class FakeKaraokeApi:
             song.status, song.error, song.job = "failed", f"separation of {song.job} failed", None
         else:
             song.status, song.active = "completed", song.job
-            if song.job not in song.stems:
+            if song.job not in song.stems and song.outcome != "empty":
                 song.stems.append(song.job)
             song.job = None
 

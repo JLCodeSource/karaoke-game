@@ -11,6 +11,7 @@ from shared.utils.synth_clip import render_clip, write_wav
 from tests.fake_karaoke_api import API_KEY, FakeKaraokeApi, FakeSong
 
 OPTIONS = ("fast", "high")
+CONNECTION_REFUSED = "connection refused"
 
 
 class Clock:
@@ -167,3 +168,76 @@ def test_a_failed_option_is_not_tried_again_by_a_later_run(tmp_path: Path) -> No
     calls = list(fake.calls)
     make_runner(fake, tmp_path, timeout=100).run([song])
     assert fake.calls == calls
+
+
+def load(tmp_path: Path, song: ListedSong) -> dict[str, tuple[str, str | None]]:
+    options = StateFile(tmp_path / "state.json").load()[song.name].options
+    return {name: (o.state, o.reason) for name, o in options.items()}
+
+
+def test_an_option_the_server_reports_failed_is_marked_failed_with_its_error_and_not_retried(tmp_path: Path) -> None:
+    fake = FakeKaraokeApi()
+    fake.plan[("Open Strings", "high")] = ["fail"]
+    song = listed(tmp_path)
+    make_runner(fake, tmp_path).run([song])
+    assert load(tmp_path, song) == {"fast": ("done", None), "high": ("failed", "separation of high failed")}
+    assert fake.calls.count(("reprocess", "Open Strings", "high")) == 1
+
+
+def test_an_option_that_finishes_without_its_stems_is_queued_again_once_then_failed(tmp_path: Path) -> None:
+    fake = FakeKaraokeApi()
+    fake.plan[("Open Strings", "high")] = ["empty"]
+    song = listed(tmp_path)
+    make_runner(fake, tmp_path).run([song])
+    assert load(tmp_path, song)["high"] == (
+        "failed",
+        "finished without the high stems, queued again once and again without them",
+    )
+    assert fake.calls.count(("reprocess", "Open Strings", "high")) == 2
+
+
+def test_a_song_the_server_rejects_fails_all_its_options_and_the_run_goes_on(tmp_path: Path) -> None:
+    fake = FakeKaraokeApi()
+    fake.rejected_titles.add("Bad")
+    bad, good = listed(tmp_path, "Bad"), listed(tmp_path, "Good")
+    assert make_runner(fake, tmp_path).run([bad, good]) == 0
+    assert load(tmp_path, bad) == dict.fromkeys(OPTIONS, ("failed", "HTTP 422: invalid manifest"))
+    assert load(tmp_path, good) == dict.fromkeys(OPTIONS, ("done", None))
+
+
+def test_a_missing_audio_file_fails_all_the_songs_options(tmp_path: Path) -> None:
+    song = ListedSong(name="Ghost - Gone", title="Gone", artist="Ghost", path=str(tmp_path / "gone.wav"))
+    make_runner(FakeKaraokeApi(), tmp_path).run([song])
+    assert load(tmp_path, song) == dict.fromkeys(OPTIONS, ("failed", f"audio file missing: {song.path}"))
+
+
+def test_an_unreachable_server_leaves_the_song_unfinished_for_the_next_run(tmp_path: Path) -> None:
+    fake = FakeKaraokeApi()
+    fake.unreachable = True
+    song = listed(tmp_path)
+    assert make_runner(fake, tmp_path).run([song]) == 1
+    assert {state for state, _ in load(tmp_path, song).values()} <= {"pending", "running"}
+    fake.unreachable = False
+    assert make_runner(fake, tmp_path).run([song]) == 0
+    assert load(tmp_path, song) == dict.fromkeys(OPTIONS, ("done", None))
+    assert fake.calls.count(("ingest", "Open Strings", "fast")) == 1
+
+
+def test_a_poll_that_cannot_connect_is_tried_again(tmp_path: Path) -> None:
+    fake = FakeKaraokeApi(polls_to_finish=2)
+    dropped = {"left": 3}
+
+    def flaky(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/status") and dropped["left"] > 0:
+            dropped["left"] -= 1
+            raise httpx.ConnectError(CONNECTION_REFUSED)
+        return fake.handle(request)
+
+    clock = Clock()
+    client = httpx.Client(base_url="http://fake", transport=httpx.MockTransport(flaky), headers={"X-API-Key": API_KEY})
+    runner = Runner(
+        Api(client), StateFile(tmp_path / "state.json"), OPTIONS, timeout=600, poll=10, clock=clock.time, sleep=clock.sleep
+    )
+    song = listed(tmp_path)
+    assert runner.run([song]) == 0
+    assert load(tmp_path, song) == dict.fromkeys(OPTIONS, ("done", None))
