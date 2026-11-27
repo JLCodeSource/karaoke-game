@@ -28,7 +28,7 @@ Body: `multipart/form-data` with these parts:
 }
 ```
 
-Only `title` is required. `quality` is `high` (default) or `fast` and selects the separation model. Unknown fields
+Only `title` is required. `quality` is a separation option from `shared/separation_options.py` (`high` by default; also `fast`, `melband`, `bsr368`). Unknown fields
 are rejected (422). `notes` is free text for you; the game does not interpret it.
 
 ```bash

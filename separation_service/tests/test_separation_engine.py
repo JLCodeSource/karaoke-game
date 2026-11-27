@@ -1,14 +1,24 @@
 """Tests for the quality tiers of SeparationEngine (the separator itself is mocked)."""
 
 from pathlib import Path
+from typing import Protocol
 from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
 import soundfile
 
-from separation_engine import QUALITY_FAST, SeparationEngine, preload_onnx_cuda_libraries
-from settings import DEFAULT_MODEL, DEFAULT_MODEL_HIGH, EXTRA_QUALITY_MODELS
+from separation_engine import (
+    MAX_RUNS,
+    QUALITY_FAST,
+    SeparationEngine,
+    SeparationError,
+    gpu_peak_mb,
+    preload_onnx_cuda_libraries,
+    reset_gpu_peak,
+)
+from settings import DEFAULT_MODEL, DEFAULT_MODEL_HIGH
+from shared.separation_options import SEPARATION_OPTIONS, SeparationOption, get_option
 
 
 def _fake_separator(*_args: object, **kwargs: object) -> MagicMock:
@@ -25,6 +35,20 @@ def _fake_separator(*_args: object, **kwargs: object) -> MagicMock:
     return separator
 
 
+class _SeparatorFactory(Protocol):
+    def __call__(self, *args: object, **kwargs: object) -> MagicMock: ...
+
+
+def _recording(created: list[MagicMock]) -> _SeparatorFactory:
+    """A Separator factory that keeps every fake it builds in ``created``."""
+
+    def make(*args: object, **kwargs: object) -> MagicMock:
+        created.append(_fake_separator(*args, **kwargs))
+        return created[-1]
+
+    return make
+
+
 @pytest.fixture
 def audio(tmp_path: Path) -> str:
     path = tmp_path / "in.mp3"
@@ -34,10 +58,7 @@ def audio(tmp_path: Path) -> str:
 
 def test_default_quality_uses_roformer(tmp_path: Path, audio: str) -> None:
     created: list[MagicMock] = []
-
-    def make(*args: object, **kwargs: object) -> MagicMock:
-        created.append(_fake_separator(*args, **kwargs))
-        return created[-1]
+    make = _recording(created)
 
     with patch("separation_engine.Separator", side_effect=make):
         SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"))
@@ -54,25 +75,45 @@ def test_fast_quality_reloads_with_small_model(tmp_path: Path, audio: str) -> No
     assert engine.loaded_model == DEFAULT_MODEL
 
 
-@pytest.mark.parametrize(("quality", "model"), sorted(EXTRA_QUALITY_MODELS.items()))
-def test_extra_qualities_load_their_own_model(tmp_path: Path, audio: str, quality: str, model: str) -> None:
+@pytest.mark.parametrize("quality", ["melband", "bsr368"])
+def test_extra_qualities_load_their_own_model(tmp_path: Path, audio: str, quality: str) -> None:
     engine = SeparationEngine(model_dir=str(tmp_path))
     with patch("separation_engine.Separator", side_effect=_fake_separator):
         engine.separate(audio, str(tmp_path / "out"), quality=quality)
-    assert engine.loaded_model == model
+    assert engine.loaded_model == get_option(quality).model
 
 
-def test_extra_qualities_are_the_listen_test_models() -> None:
-    assert set(EXTRA_QUALITY_MODELS) == {"melband", "bsr368"}
+def test_an_option_added_to_the_registry_runs_with_its_own_overlap(
+    tmp_path: Path, audio: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The engine reads model and overlap from the registry row, so a new row needs no engine change."""
+    monkeypatch.setitem(
+        SEPARATION_OPTIONS, "custom", SeparationOption("custom", "custom.ckpt", overlap=5, half_precision="false")
+    )
+    monkeypatch.delenv("SEPARATION_OVERLAP", raising=False)
+    monkeypatch.delenv("SEPARATION_HALF_PRECISION", raising=False)
+    engine = SeparationEngine(model_dir=str(tmp_path))
+    with patch("separation_engine.Separator", side_effect=_fake_separator) as separator_cls:
+        engine.separate(audio, str(tmp_path / "out"), quality="custom")
+    assert engine.loaded_model == "custom.ckpt"
+    kwargs = separator_cls.call_args.kwargs
+    assert kwargs["mdxc_params"]["overlap"] == 5
+    assert kwargs["use_autocast"] is False
+
+
+def test_the_overlap_environment_variable_still_overrides_every_option(
+    tmp_path: Path, audio: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SEPARATION_OVERLAP", "7")
+    with patch("separation_engine.Separator", side_effect=_fake_separator) as separator_cls:
+        SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"), quality="melband")
+    assert separator_cls.call_args.kwargs["mdxc_params"]["overlap"] == 7
 
 
 def test_backing_stem_is_named_whatever_the_model_calls_it(tmp_path: Path, audio: str) -> None:
     """Instrumental models call it "Instrumental", the Mel-Band model "Other": both become accompaniment."""
     created: list[MagicMock] = []
-
-    def make(*args: object, **kwargs: object) -> MagicMock:
-        created.append(_fake_separator(*args, **kwargs))
-        return created[-1]
+    make = _recording(created)
 
     with patch("separation_engine.Separator", side_effect=make):
         SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"), quality="melband")
@@ -186,3 +227,60 @@ def test_the_separator_is_built_with_those_options(tmp_path: Path, audio: str) -
         SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"))
     kwargs = separator_cls.call_args.kwargs
     assert (kwargs["use_autocast"], kwargs["mdxc_params"]) == (True, {"overlap": 3})
+
+
+def _separate_once(tmp_path: Path, audio: str, quality: str = "melband") -> SeparationEngine:
+    engine = SeparationEngine(model_dir=str(tmp_path))
+    with patch("separation_engine.Separator", side_effect=_fake_separator):
+        engine.separate(audio, str(tmp_path / "out"), quality=quality)
+    return engine
+
+
+def test_a_run_records_its_option_seconds_and_peak_gpu_memory(tmp_path: Path, audio: str) -> None:
+    with (
+        patch("separation_engine.time.perf_counter", side_effect=[10.0, 12.5]),
+        patch("separation_engine.reset_gpu_peak") as reset,
+        patch("separation_engine.gpu_peak_mb", return_value=812.0),
+    ):
+        engine = _separate_once(tmp_path, audio)
+    reset.assert_called_once_with()
+    run = engine.last_run
+    assert run is not None
+    assert (run.quality, run.model, run.seconds, run.peak_vram_mb) == ("melband", "vocals_mel_band_roformer.ckpt", 2.5, 812.0)
+    assert (run.overlap, run.half_precision) == (get_option("melband").overlap, get_option("melband").half_precision)
+    assert engine.runs == [run]
+
+
+def test_runs_accumulate_and_only_the_latest_are_kept(tmp_path: Path, audio: str) -> None:
+    engine = SeparationEngine(model_dir=str(tmp_path))
+    with patch("separation_engine.Separator", side_effect=_fake_separator):
+        for _ in range(MAX_RUNS + 3):
+            engine.separate(audio, str(tmp_path / "out"), quality="fast")
+        engine.separate(audio, str(tmp_path / "out"), quality="bsr368")
+    assert len(engine.runs) == MAX_RUNS
+    assert engine.runs[-1].quality == "bsr368"
+
+
+def test_a_failed_run_is_not_recorded(tmp_path: Path, audio: str) -> None:
+    engine = SeparationEngine(model_dir=str(tmp_path))
+    with patch("separation_engine.Separator", side_effect=RuntimeError("boom")), pytest.raises(SeparationError):
+        engine.separate(audio, str(tmp_path / "out"))
+    assert engine.last_run is None
+    assert engine.runs == []
+
+
+def test_peak_gpu_memory_is_unknown_without_cuda() -> None:
+    with patch("torch.cuda.is_available", return_value=False):
+        reset_gpu_peak()
+        assert gpu_peak_mb() is None
+
+
+def test_peak_gpu_memory_is_the_reserved_peak_in_megabytes() -> None:
+    with (
+        patch("torch.cuda.is_available", return_value=True),
+        patch("torch.cuda.reset_peak_memory_stats") as reset,
+        patch("torch.cuda.max_memory_reserved", return_value=3 * 1024 * 1024),
+    ):
+        reset_gpu_peak()
+        assert gpu_peak_mb() == 3.0
+    reset.assert_called_once_with()
