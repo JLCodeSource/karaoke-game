@@ -195,30 +195,72 @@ class Runner:
         audio = Path(listed.path)
         song.ref = song.ref or "file:" + sha256(audio)
         for option in self.options:
-            current = song.options[option]
-            if current.state in (DONE, FAILED):
+            if song.options[option].state in (DONE, FAILED):
                 continue
-            if song.song_id is None:
-                song.song_id = self.api.lookup(song.ref)
-            if song.song_id is None:
-                current.state, current.started = RUNNING, self.clock()
-                self.state_file.save(self.state)
-                song.song_id = self.api.ingest(listed, audio, option, song.ref)
-            elif option in self.api.stems(song.song_id) and self.api.status(song.song_id).status == "completed":
-                current.state = DONE
-            else:
-                current.state, current.started = RUNNING, self.clock()
-                self.state_file.save(self.state)
-                self.api.reprocess(song.song_id, option)
-            self.state_file.save(self.state)
-            self.wait(song, option)
+            self.begin(listed, audio, song, option)
+            if song.options[option].state == RUNNING:
+                self.wait(song, option)
+
+    def save(self) -> None:
+        self.state_file.save(self.state)
+
+    def start(self, current: OptionState) -> None:
+        """Record that the option is being made now. A resumed option keeps the time its attempt began."""
+        current.state = RUNNING
+        current.started = current.started if current.started is not None else self.clock()
+        self.save()
+
+    def begin(self, listed: ListedSong, audio: Path, song: SongState, option: str) -> None:
+        """Get the option queued (once, even across restarts), or see that it is already made or being made."""
+        current = song.options[option]
+        assert song.ref is not None
+        song.song_id = song.song_id or self.api.lookup(song.ref)
+        if song.song_id is None:
+            self.start(current)
+            song.song_id = self.api.ingest(listed, audio, option, song.ref)
+            self.save()
+            return
+        status = self.api.status(song.song_id).status
+        if status in ("queued", "processing"):
+            self.start(current)  # this attempt, or one begun before a restart, is under way
+        elif status == "completed" and option in self.api.stems(song.song_id):
+            current.state = DONE
+            self.save()
+        else:
+            self.start(current)
+            self.api.reprocess(song.song_id, option)
 
     def wait(self, song: SongState, option: str) -> None:
         current = song.options[option]
-        if current.state == DONE:
-            return
         assert song.song_id is not None
-        while self.api.status(song.song_id).status != "completed":
-            self.sleep(self.poll)
-        current.state = DONE
-        self.state_file.save(self.state)
+        while current.state == RUNNING:
+            status = self.api.status(song.song_id)
+            problem = self.problem_with(status, song.song_id, option, current)
+            if status.status == "completed" and problem is None:
+                current.state = DONE
+            elif status.status == "failed":
+                current.state, current.reason = FAILED, status.error or "processing failed"
+            elif problem is not None and current.requeues == 0:
+                logger.warning("%s [%s]: %s; queueing it again", song.name, option, problem[0])
+                current.requeues, current.started = 1, self.clock()
+                self.save()
+                self.api.reprocess(song.song_id, option)
+                continue
+            elif problem is not None:
+                current.state, current.reason = FAILED, problem[1]
+            else:
+                self.sleep(self.poll)
+                continue
+            self.save()
+
+    def problem_with(self, status: SongStatus, song_id: str, option: str, current: OptionState) -> tuple[str, str] | None:
+        """What is wrong with the attempt, as (the problem, the reason to record if it recurs), or None."""
+        if status.status == "completed" and option not in self.api.stems(song_id):
+            return (
+                f"finished without the {option} stems",
+                f"finished without the {option} stems, queued again once and again without them",
+            )
+        if status.status in ("queued", "processing") and self.clock() - (current.started or 0) > self.timeout:
+            stuck = f"stuck in {status.status} for over {self.timeout:g}s"
+            return stuck, f"{stuck}, queued again once and stuck again"
+        return None
