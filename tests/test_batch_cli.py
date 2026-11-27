@@ -122,6 +122,20 @@ def test_retry_puts_failed_options_back_to_pending(tmp_path: Path, capsys: pytes
     assert StateFile(tmp_path / "state.json").load()[song.name].options["fast"].state == "pending"
 
 
+def record_posts(fake: FakeKaraokeApi, monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
+    """The body of every POST the fake receives."""
+    bodies: list[bytes] = []
+    handle = fake.handle
+
+    def spy(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            bodies.append(request.content)
+        return handle(request)
+
+    monkeypatch.setattr(fake, "handle", spy)
+    return bodies
+
+
 class FakeFfmpeg:
     """Stands in for subprocess.run: ffprobe answers a duration, ffmpeg writes the converted file."""
 
@@ -140,16 +154,8 @@ def test_audio_in_a_format_the_api_refuses_is_converted_to_flac_and_the_duration
 ) -> None:
     ffmpeg = FakeFfmpeg()
     monkeypatch.setattr(subprocess, "run", ffmpeg)
-    sent: list[bytes] = []
     fake = FakeKaraokeApi()
-    handle = fake.handle
-
-    def spy(request: httpx.Request) -> httpx.Response:
-        if request.method == "POST":
-            sent.append(request.content)
-        return handle(request)
-
-    monkeypatch.setattr(fake, "handle", spy)
+    sent = record_posts(fake, monkeypatch)
     song = listed(tmp_path)
     wma = tmp_path / "song.wma"
     wma.write_bytes(Path(song.path).read_bytes())
@@ -170,3 +176,37 @@ def test_a_missing_ffprobe_just_leaves_the_duration_out(monkeypatch: pytest.Monk
 
     monkeypatch.setattr(subprocess, "run", absent)
     assert batch_runner.probe_duration(Path("audio.wav")) is None
+
+
+def test_an_env_file_without_the_key_is_a_config_error(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("OTHER=1\n")
+    with pytest.raises(ConfigError, match="KARAOKE_API_KEY"):
+        read_api_key({}, env_file)
+
+
+def test_audio_that_cannot_be_converted_fails_the_song_with_the_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        raise subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(subprocess, "run", broken)
+    song = listed(tmp_path)
+    wma = tmp_path / "song.wma"
+    wma.write_bytes(Path(song.path).read_bytes())
+    path = write_list(tmp_path, [(song.artist, song.title, str(wma), "high")])
+    assert run_main(tmp_path, FakeKaraokeApi(), "run", "--list", str(path), "--options", "fast", "--poll", "0") == 0
+    reason = StateFile(tmp_path / "state.json").load()[song.name].options["fast"].reason
+    assert reason is not None
+    assert reason.startswith("could not convert song.wma to flac")
+
+
+def test_a_song_without_a_known_duration_is_uploaded_without_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(batch_runner, "probe_duration", lambda _path: None)
+    fake = FakeKaraokeApi()
+    seen = record_posts(fake, monkeypatch)
+    song = listed(tmp_path)
+    path = write_list(tmp_path, [(song.artist, song.title, song.path, "high")])
+    run_main(tmp_path, fake, "run", "--list", str(path), "--options", "fast", "--poll", "0")
+    assert b"duration" not in next(body for body in seen if b'"title"' in body)

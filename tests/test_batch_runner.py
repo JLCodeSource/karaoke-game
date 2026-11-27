@@ -6,7 +6,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from scripts.batch_runner import Api, ListedSong, Runner, StateFile
+from scripts.batch_runner import Api, ListedSong, OptionState, Runner, SongState, StateFile
 from shared.utils.synth_clip import render_clip, write_wav
 from tests.fake_karaoke_api import API_KEY, FakeKaraokeApi, FakeSong
 
@@ -241,3 +241,21 @@ def test_a_poll_that_cannot_connect_is_tried_again(tmp_path: Path) -> None:
     song = listed(tmp_path)
     assert runner.run([song]) == 0
     assert load(tmp_path, song) == dict.fromkeys(OPTIONS, ("done", None))
+
+
+def prewritten(tmp_path: Path, song: SongState) -> None:
+    StateFile(tmp_path / "state.json").save({song.name: song})
+
+
+def test_a_song_the_server_no_longer_knows_fails_its_pending_options_with_the_reason(tmp_path: Path) -> None:
+    song = listed(tmp_path)
+    prewritten(tmp_path, SongState(song.name, song.path, ref=ref_of(song), song_id="gone"))
+    make_runner(FakeKaraokeApi(), tmp_path).run([song])
+    assert load(tmp_path, song) == dict.fromkeys(OPTIONS, ("failed", "HTTP 404: Song not found"))
+
+
+def test_a_missing_file_leaves_the_options_that_are_done_alone(tmp_path: Path) -> None:
+    song = ListedSong(name="Ghost - Gone", title="Gone", artist="Ghost", path=str(tmp_path / "gone.wav"))
+    prewritten(tmp_path, SongState(song.name, song.path, options={"fast": OptionState(state="done")}))
+    make_runner(FakeKaraokeApi(), tmp_path).run([song])
+    assert load(tmp_path, song) == {"fast": ("done", None), "high": ("failed", f"audio file missing: {song.path}")}

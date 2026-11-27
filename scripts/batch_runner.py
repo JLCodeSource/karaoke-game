@@ -480,5 +480,5 @@ def main(
         return 1 if runner.run(songs, args.limit) else 0
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # pragma: no cover (tests/test_batch_kill.py runs it in a process)
     sys.exit(main())
