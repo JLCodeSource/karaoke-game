@@ -7,20 +7,31 @@
 docs/batch-runner.md describes the state file, the timeout rule and the systemd unit.
 """
 
+import argparse
+import csv
 import hashlib
 import json
 import logging
 import os
+import shutil
+import subprocess
+import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import httpx
 
+from shared.separation_options import get_option, option_names
+
 logger = logging.getLogger("batch_runner")
 
+ACCEPTED_AUDIO = {".mp3", ".flac", ".wav", ".m4a", ".ogg"}  # what POST /api/v1/songs takes; anything else is converted
+DEFAULT_BASE_URL = "http://localhost:8000"
+DEFAULT_TIMEOUT = 45 * 60  # seconds one option may take before the song is queued again
 PENDING = "pending"
 RUNNING = "running"
 DONE = "done"
@@ -155,9 +166,11 @@ class Api:
         rows = self._check(self.client.get("/api/v1/songs", params={"source_ref": ref})).json()
         return str(rows[0]["song_id"]) if rows else None
 
-    def ingest(self, song: ListedSong, audio: Path, option: str, ref: str) -> str:
+    def ingest(self, song: ListedSong, audio: Path, option: str, ref: str, duration: float | None = None) -> str:
         """Upload the song, to be separated with ``option``; its id."""
-        manifest = {"title": song.title, "artist": song.artist, "quality": option}
+        manifest: dict[str, object] = {"title": song.title, "artist": song.artist, "quality": option}
+        if duration:
+            manifest["duration"] = duration
         with audio.open("rb") as upload:
             response = self.client.post(
                 "/api/v1/songs",
@@ -177,6 +190,52 @@ class Api:
     def stems(self, song_id: str) -> list[str]:
         """The separation options the song has stems for."""
         return [str(option) for option in self._check(self.client.get(f"/api/v1/songs/{song_id}/stems")).json()["options"]]
+
+
+class ConfigError(Exception):
+    """Something the user must fix before the runner can work: the list, the key, an option."""
+
+
+class ConversionError(Exception):
+    """ffmpeg could not turn the audio into a format the API takes."""
+
+
+def probe_duration(path: Path) -> float | None:
+    """The audio's length in seconds, or None when ffprobe is not there or cannot tell."""
+    try:
+        shown = subprocess.run(  # noqa: S603 (fixed command, the path is an argument)
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],  # noqa: S607
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        ).stdout.strip()
+        return round(float(shown), 1)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+@contextmanager
+def prepared_audio(path: Path) -> Iterator[Path]:
+    """The audio as the API takes it: the file itself, or a flac copy (removed afterwards) of any other format."""
+    if path.suffix.lower() in ACCEPTED_AUDIO:
+        yield path
+        return
+    folder = Path(tempfile.mkdtemp(prefix="karaoke-batch-"))
+    try:
+        converted = folder / "audio.flac"
+        try:
+            subprocess.run(  # noqa: S603 (fixed command, the path is an argument)
+                ["ffmpeg", "-v", "error", "-y", "-i", str(path), "-vn", str(converted)],  # noqa: S607
+                check=True,
+                timeout=600,
+            )
+        except (OSError, subprocess.SubprocessError) as err:
+            msg = f"could not convert {path.name} to flac: {err}"
+            raise ConversionError(msg) from err
+        yield converted
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def sha256(path: Path) -> str:
@@ -243,6 +302,9 @@ class Runner:
                 self.begin(listed, audio, song, option)
                 if current.state == RUNNING:
                     self.wait(song, option)
+            except ConversionError as err:
+                self.fail_all(song, str(err))
+                return
             except ApiError as err:
                 if not err.permanent:
                     raise
@@ -274,7 +336,8 @@ class Runner:
         song.song_id = song.song_id or self.api.lookup(song.ref)
         if song.song_id is None:
             self.start(current)
-            song.song_id = self.api.ingest(listed, audio, option, song.ref)
+            with prepared_audio(audio) as upload:
+                song.song_id = self.api.ingest(listed, upload, option, song.ref, probe_duration(upload))
             self.save()
             return
         status = self.api.status(song.song_id).status
@@ -326,3 +389,96 @@ class Runner:
             stuck = f"stuck in {status.status} for over {self.timeout:g}s"
             return stuck, f"{stuck}, queued again once and stuck again"
         return None
+
+
+def read_list(path: Path, confidence: str | None = None) -> list[ListedSong]:
+    """The songs of a tab-separated list with artist, title and matched_path columns (and optionally confidence)."""
+    with path.open(newline="") as rows:
+        reader = csv.DictReader(rows, delimiter="\t")
+        missing = {"artist", "title", "matched_path"} - set(reader.fieldnames or ())
+        if missing:
+            msg = f"{path} has no {', '.join(sorted(missing))} column"
+            raise ConfigError(msg)
+        return [
+            ListedSong(f"{row['artist']} - {row['title']}", row["title"], row["artist"], row["matched_path"])
+            for row in reader
+            if confidence is None or row.get("confidence") == confidence
+        ]
+
+
+def read_api_key(env: Mapping[str, str], env_file: Path) -> str:
+    """KARAOKE_API_KEY from the environment, else from the env file (the game's .env)."""
+    if env.get("KARAOKE_API_KEY"):
+        return env["KARAOKE_API_KEY"]
+    if env_file.exists():
+        for line in env_file.read_text().splitlines():
+            if line.startswith("KARAOKE_API_KEY="):
+                return line.split("=", 1)[1].strip().strip("'\"")
+    msg = f"no KARAOKE_API_KEY in the environment or in {env_file}"
+    raise ConfigError(msg)
+
+
+def option_list(text: str) -> tuple[str, ...]:
+    """A comma-separated list of separation options, each known to shared/separation_options.py."""
+    names = tuple(name.strip() for name in text.split(",") if name.strip())
+    for name in names:
+        try:
+            get_option(name)
+        except ValueError as err:
+            raise argparse.ArgumentTypeError(str(err)) from err
+    return names
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="batch_runner", description=__doc__.split("\n\n")[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, text in (
+        ("run", "ingest each listed song and make every option, resuming where the state file left off"),
+        ("status", "print done, pending and failed per option"),
+        ("retry", "put failed options back to pending"),
+    ):
+        command = commands.add_parser(name, help=text, description=text)
+        command.add_argument("--state", type=Path, default=Path("batch-state.json"), help="the state file")
+        command.add_argument("--options", type=option_list, default=option_names(), help="comma-separated; default all")
+        if name != "retry":
+            command.add_argument("--list", type=Path, required=name == "run", help="tab-separated song list")
+            command.add_argument("--confidence", help="only rows whose confidence column has this value")
+        if name == "run":
+            command.add_argument("--base-url", default=DEFAULT_BASE_URL)
+            command.add_argument("--env-file", type=Path, default=Path(".env"), help="where KARAOKE_API_KEY may be")
+            command.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="seconds before a re-queue")
+            command.add_argument("--poll", type=float, default=10, help="seconds between status checks")
+            command.add_argument("--limit", type=int, help="stop after this many songs")
+    return parser
+
+
+def main(
+    argv: list[str] | None = None, *, env: Mapping[str, str] | None = None, transport: httpx.BaseTransport | None = None
+) -> int:
+    args = build_parser().parse_args(argv)
+    state_file = StateFile(args.state)
+    if args.command == "retry":
+        state = state_file.load()
+        count = retry_failed(state)
+        state_file.save(state)
+        sys.stdout.write(f"{count} failed option{'' if count == 1 else 's'} back to pending\n")
+        return 0
+    songs = read_list(args.list, args.confidence) if args.list else []
+    if args.command == "status":
+        state = state_file.load()
+        StateFile.ensure(state, [(song.name, song.path) for song in songs], args.options)
+        sys.stdout.write(render_status(state, args.options))
+        return 0
+    try:
+        key = read_api_key(os.environ if env is None else env, args.env_file)
+    except ConfigError as err:
+        sys.stderr.write(f"batch_runner: {err}\n")
+        return 2
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    with httpx.Client(base_url=args.base_url, headers={"X-API-Key": key}, transport=transport, timeout=30) as client:
+        runner = Runner(Api(client), state_file, args.options, timeout=args.timeout, poll=args.poll)
+        return 1 if runner.run(songs, args.limit) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
