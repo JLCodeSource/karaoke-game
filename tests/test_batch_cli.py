@@ -1,9 +1,11 @@
 """The batch runner's command line: the song list, the API key, the three commands and the audio preparation."""
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
+import httpx
 import pytest
 
 from scripts import batch_runner
@@ -137,12 +139,12 @@ def test_audio_in_a_format_the_api_refuses_is_converted_to_flac_and_the_duration
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ffmpeg = FakeFfmpeg()
-    monkeypatch.setattr(batch_runner.subprocess, "run", ffmpeg)
+    monkeypatch.setattr(subprocess, "run", ffmpeg)
     sent: list[bytes] = []
     fake = FakeKaraokeApi()
     handle = fake.handle
 
-    def spy(request: batch_runner.httpx.Request) -> batch_runner.httpx.Response:
+    def spy(request: httpx.Request) -> httpx.Response:
         if request.method == "POST":
             sent.append(request.content)
         return handle(request)
@@ -156,7 +158,9 @@ def test_audio_in_a_format_the_api_refuses_is_converted_to_flac_and_the_duration
     assert [c[0] for c in ffmpeg.commands] == ["ffmpeg", "ffprobe"]
     upload = sent[0]
     assert b'filename="audio.flac"' in upload
-    assert json.loads(upload.split(b"\r\n\r\n")[1].split(b"\r\n")[0])["duration"] == 6.0
+    manifest = re.search(rb'\{"title".*?\}', upload)
+    assert manifest is not None
+    assert json.loads(manifest.group())["duration"] == 6.0
     assert not Path(ffmpeg.commands[0][-1]).exists()  # the converted copy is removed
 
 
@@ -164,5 +168,5 @@ def test_a_missing_ffprobe_just_leaves_the_duration_out(monkeypatch: pytest.Monk
     def absent(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         raise FileNotFoundError(command[0])
 
-    monkeypatch.setattr(batch_runner.subprocess, "run", absent)
+    monkeypatch.setattr(subprocess, "run", absent)
     assert batch_runner.probe_duration(Path("audio.wav")) is None
