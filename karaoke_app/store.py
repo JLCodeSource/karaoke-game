@@ -7,8 +7,10 @@ karaoke-source          ``{id}.{ext}`` the uploaded audio, ``{id}.manifest.json`
 karaoke-lyrics          ``{id}.json`` a list of ``{text, start, duration}``; ``{id}.aligned.json`` the same lines
                         aligned to the vocal stem, with word times (``shared/schemas/lyric_alignment.py``);
                         ``{id}.words.json`` word times as LRCLIB has them (kept when the song is reprocessed)
-karaoke-vocals          ``{id}_vocals.mp3`` (written by the separator, or uploaded as a stem)
-karaoke-accompaniment   ``{id}_accompaniment.mp3``
+karaoke-vocals          ``{id}_{option}_vocals.mp3``, one per separation option that was run (the separator writes
+                        them; ``supplied`` is the stem uploaded with the song). The manifest's ``active_option``
+                        says which one plays. Stems from before options were kept are ``{id}_vocals.mp3``.
+karaoke-accompaniment   ``{id}_{option}_accompaniment.mp3``, likewise
 karaoke-melody          ``{id}.json`` notes and ``{id}.mid``
 ======================  ====================================================
 """
@@ -21,9 +23,9 @@ import urllib3
 from minio.error import MinioException, S3Error
 
 from settings import Settings
-from shared.config import ACCOMPANIMENT_SUFFIX, VOCALS_SUFFIX
 from shared.schemas.lyric_alignment import AlignedLyrics, WordTimedLyrics
 from shared.schemas.song_package import LyricItem, SongManifest, StoredSong, normalize_lyrics
+from shared.separation_options import SUPPLIED_OPTION, option_names, stem_key
 from shared.utils.logger import logger
 
 
@@ -59,8 +61,9 @@ class SongStore:
     def status_key(self, song_id: str) -> str:
         return f"{song_id}.status.json"
 
-    def vocals_key(self, song_id: str) -> str:
-        return f"{song_id}{VOCALS_SUFFIX}"
+    @staticmethod
+    def vocals_key(song_id: str, option: str | None = None) -> str:
+        return stem_key(song_id, option, "vocals")
 
     @staticmethod
     def aligned_key(song_id: str) -> str:
@@ -74,8 +77,9 @@ class SongStore:
     def plain_key(song_id: str) -> str:
         return f"{song_id}.plain.json"
 
-    def accompaniment_key(self, song_id: str) -> str:
-        return f"{song_id}{ACCOMPANIMENT_SUFFIX}"
+    @staticmethod
+    def accompaniment_key(song_id: str, option: str | None = None) -> str:
+        return stem_key(song_id, option, "accompaniment")
 
     # writes ---------------------------------------------------------------------------------------------------
     async def put_song(
@@ -96,15 +100,21 @@ class SongStore:
             await self.storage.put_bytes(s.lyrics_bucket, f"{song_id}.json", payload, content_type="application/json")
         if stems is not None:
             vocals, accompaniment = stems
-            await self.storage.put_bytes(s.vocals_bucket, self.vocals_key(song_id), vocals, content_type="audio/mpeg")
             await self.storage.put_bytes(
-                s.accompaniment_bucket, self.accompaniment_key(song_id), accompaniment, content_type="audio/mpeg"
+                s.vocals_bucket, self.vocals_key(song_id, SUPPLIED_OPTION), vocals, content_type="audio/mpeg"
+            )
+            await self.storage.put_bytes(
+                s.accompaniment_bucket,
+                self.accompaniment_key(song_id, SUPPLIED_OPTION),
+                accompaniment,
+                content_type="audio/mpeg",
             )
         stored = StoredSong(
             song_id=song_id,
             audio_key=audio_key,
             has_lyrics=lyrics is not None,
             has_stems=stems is not None,
+            active_option=SUPPLIED_OPTION if stems is not None else None,
             created_at=time.time(),
             manifest=manifest,
         )
@@ -156,16 +166,32 @@ class SongStore:
             (s.lyrics_bucket, self.words_key(song_id)),
             (s.lyrics_bucket, self.plain_key(song_id)),
             *self._derived(song_id, keep_stems=False),
+            *self._stems_of(song_id, (*option_names(), SUPPLIED_OPTION)),
         ]
         if stored:
             targets.append((s.source_bucket, stored.audio_key))
         await self._remove(targets)
 
-    async def delete_derived(self, song_id: str, *, keep_stems: bool = False) -> None:
-        """Remove what processing made (stems unless kept, notes, recorded stage state); the original stays."""
-        await self._remove(self._derived(song_id, keep_stems=keep_stems))
+    async def delete_derived(self, song_id: str, *, keep_stems: bool = False, option: str | None = None) -> None:
+        """Remove what processing made (notes, recorded stage state, and the stems of ``option`` unless kept).
 
-    def _derived(self, song_id: str, *, keep_stems: bool) -> list[tuple[str, str]]:
+        The stems of the other options stay, so a song can be separated again with one more option. Stems from
+        before options were kept are replaced by the new run, so they go too. The original stays.
+        """
+        await self._remove(self._derived(song_id, keep_stems=keep_stems, option=option))
+
+    def _stems_of(self, song_id: str, options: tuple[str | None, ...]) -> list[tuple[str, str]]:
+        s = self.settings
+        return [
+            target
+            for option in options
+            for target in (
+                (s.vocals_bucket, self.vocals_key(song_id, option)),
+                (s.accompaniment_bucket, self.accompaniment_key(song_id, option)),
+            )
+        ]
+
+    def _derived(self, song_id: str, *, keep_stems: bool, option: str | None = None) -> list[tuple[str, str]]:
         s = self.settings
         targets = [
             (s.source_bucket, self.status_key(song_id)),
@@ -174,7 +200,7 @@ class SongStore:
             (s.lyrics_bucket, self.aligned_key(song_id)),  # made from the vocal stem, so reprocessing drops it
         ]
         if not keep_stems:
-            targets += [(s.vocals_bucket, self.vocals_key(song_id)), (s.accompaniment_bucket, self.accompaniment_key(song_id))]
+            targets += self._stems_of(song_id, (None, option) if option else (None,))
         return targets
 
     async def _remove(self, targets: list[tuple[str, str]]) -> None:
@@ -283,17 +309,48 @@ class SongStore:
         if await self.storage.object_exists(self.settings.melody_bucket, self.edited_melody_key(song_id)):
             await self.storage.delete_object(self.settings.melody_bucket, self.edited_melody_key(song_id))
 
-    async def has_vocals(self, song_id: str) -> bool:
-        return await self.storage.object_exists(self.settings.vocals_bucket, self.vocals_key(song_id))
+    async def _stem_option(self, song_id: str, option: str | None) -> str | None:
+        """``option``, or the song's active one (None: the stems with the plain keys)."""
+        if option is not None:
+            return option
+        stored = await self.get_song(song_id)
+        return stored.active_option if stored else None
 
-    async def has_accompaniment(self, song_id: str) -> bool:
-        return await self.storage.object_exists(self.settings.accompaniment_bucket, self.accompaniment_key(song_id))
+    async def set_active_option(self, song_id: str, option: str) -> None:
+        """Make ``option``'s stems the ones that play (the caller checks that they exist)."""
+        stored = await self.get_song(song_id)
+        if stored is None:
+            raise KeyError(song_id)
+        await self.storage.put_bytes(
+            self.settings.source_bucket,
+            self.manifest_key(song_id),
+            stored.model_copy(update={"active_option": option}).model_dump_json().encode(),
+            content_type="application/json",
+        )
 
-    async def get_vocals(self, song_id: str) -> bytes:
-        return await self.storage.get_object(self.settings.vocals_bucket, self.vocals_key(song_id))
+    async def stem_options(self, song_id: str) -> list[str]:
+        """The options with both stems stored, in the registry's order (uploaded stems last)."""
+        return [
+            option
+            for option in (*option_names(), SUPPLIED_OPTION)
+            if await self.has_vocals(song_id, option=option) and await self.has_accompaniment(song_id, option=option)
+        ]
 
-    async def get_accompaniment(self, song_id: str) -> bytes:
-        return await self.storage.get_object(self.settings.accompaniment_bucket, self.accompaniment_key(song_id))
+    async def has_vocals(self, song_id: str, option: str | None = None) -> bool:
+        key = self.vocals_key(song_id, await self._stem_option(song_id, option))
+        return await self.storage.object_exists(self.settings.vocals_bucket, key)
+
+    async def has_accompaniment(self, song_id: str, option: str | None = None) -> bool:
+        key = self.accompaniment_key(song_id, await self._stem_option(song_id, option))
+        return await self.storage.object_exists(self.settings.accompaniment_bucket, key)
+
+    async def get_vocals(self, song_id: str, option: str | None = None) -> bytes:
+        key = self.vocals_key(song_id, await self._stem_option(song_id, option))
+        return await self.storage.get_object(self.settings.vocals_bucket, key)
+
+    async def get_accompaniment(self, song_id: str, option: str | None = None) -> bytes:
+        key = self.accompaniment_key(song_id, await self._stem_option(song_id, option))
+        return await self.storage.get_object(self.settings.accompaniment_bucket, key)
 
     async def get_lyrics_bytes(self, song_id: str) -> bytes:
         return json.dumps([item.model_dump() for item in await self.get_lyrics(song_id)]).encode()
