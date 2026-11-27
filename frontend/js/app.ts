@@ -3,6 +3,7 @@ import { describeSaved, saveGuestResult, saveResult, songBoard } from "./perform
 import { whoAmI, type Player } from "./account.js";
 import { describeDifficulty, stars } from "./difficulty.js";
 import { listSongs } from "./ingest.js";
+import { wordTimingOutcome } from "./word-timing.js";
 import { SORTS, applyLibrary, debounce, describeSong, libraryParams, type SongSummary } from "./library.js";
 import { QueueUnavailable, createQueueClient, describeTurn, nextWaiting, parseSingers, turnUrl } from "./queue.js";
 
@@ -103,6 +104,7 @@ function setup(song: Song): void {
   $("lyrics-aligned").hidden = !song.lyricsAligned;
   $("lyrics-none").hidden = song.lyricsMissing === null;
   $("lyrics-none").textContent = song.lyricsMissing;
+  setupWordTiming(song.id);
   const singer = params.get("singer");
   const songTitle = song.artist ? `${song.title} - ${song.artist}` : song.title;
   $("title").textContent = singer ? `${singer} singing ${songTitle}` : songTitle;
@@ -631,6 +633,20 @@ async function showSongList(): Promise<void> {
   $<HTMLInputElement>("song-search").oninput = debounce(refresh, 250);
   sort.onchange = refresh;
   await refresh();
+}
+
+/** The "Get word timing" button under the lyrics: asks LRCLIB (through the server) and says what came back. */
+function setupWordTiming(songId: string): void {
+  $("word-timing").hidden = useMock;
+  const key = $<HTMLInputElement>("word-timing-key");
+  key.value = sessionStorage.getItem("apiKey") ?? "";
+  $<HTMLButtonElement>("word-timing-get").onclick = () => {
+    $("word-timing-result").textContent = "Looking…";
+    void wordTimingOutcome(songId, key.value).then(({ ok, message }) => {
+      if (ok) sessionStorage.setItem("apiKey", key.value.trim());
+      $("word-timing-result").textContent = message;
+    });
+  };
 }
 
 let signedIn: Player | null = null; // the player, once known: their results are saved on the server
