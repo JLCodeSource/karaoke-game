@@ -44,6 +44,13 @@ def handshake_without_sni(port: int) -> str:
         return tls.version() or ""
 
 
+def wait_until_serving(container: str, timeout: float = 30) -> None:
+    """Block until Caddy logs that it loaded its configuration (it logs to stderr)."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline and "serving initial configuration" not in docker("logs", container).stderr:
+        time.sleep(0.25)
+
+
 @pytest.fixture
 def caddy_on_ip() -> Iterator[int]:
     """Caddy started from ops/Caddyfile with KARAOKE_HOST set to an IP address; yields its HTTPS port."""
@@ -58,9 +65,7 @@ def caddy_on_ip() -> Iterator[int]:
     )
     assert started.returncode == 0, started.stderr
     try:
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline and "serving initial configuration" not in docker("logs", name).stderr:
-            time.sleep(0.25)
+        wait_until_serving(name)
         yield port
     finally:
         docker("rm", "-f", name)
