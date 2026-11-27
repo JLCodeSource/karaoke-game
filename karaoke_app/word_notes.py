@@ -54,26 +54,33 @@ def _overlap(note: MelodyNote, start: float, duration: float) -> float:
     return min(note.start + note.duration, start + duration) - max(note.start, start)
 
 
+def _owners(words: Sequence[LyricItem], notes: Sequence[MelodyNote]) -> list[list[int]]:
+    """For each word the indexes of the notes that belong to it: a note goes to the word it overlaps most (the earlier
+    one on a tie), and to none when it overlaps no word. Notes are listed in time order."""
+    owned: list[list[int]] = [[] for _ in words]
+    for note_index in sorted(range(len(notes)), key=lambda i: notes[i].start):
+        overlaps = [_overlap(notes[note_index], word.start, word.duration) for word in words]
+        if overlaps and (best := max(overlaps)) > 0:
+            owned[overlaps.index(best)].append(note_index)
+    return owned
+
+
 def map_words_to_notes(lyrics: TimedLyrics, notes: Sequence[MelodyNote], offset: float = 0.0) -> list[WordNotes]:
-    words = [
+    """Every word of the lyrics (its times moved by ``offset``) with its notes and a syllable on each."""
+    placed = [
         (line_index, LyricItem(text=word.text, start=word.start + offset, duration=word.duration))
         for line_index, line in enumerate(lyrics.lines)
         for word in line.words
     ]
-    owned: dict[int, list[int]] = {i: [] for i in range(len(words))}
-    for note_index in sorted(range(len(notes)), key=lambda i: notes[i].start):
-        overlaps = [(_overlap(notes[note_index], word.start, word.duration), i) for i, (_, word) in enumerate(words)]
-        best, owner = max(overlaps, default=(0.0, -1), key=lambda pair: pair[0])
-        if best > 0:
-            owned[owner].append(note_index)
+    owners = _owners([word for _, word in placed], notes)
     return [
         WordNotes(
             text=word.text,
             start=word.start,
             duration=word.duration,
             line=line_index,
-            notes=owned[i],
-            syllables=_syllables(word.text, owned[i]),
+            notes=owned,
+            syllables=_syllables(word.text, owned),
         )
-        for i, (line_index, word) in enumerate(words)
+        for (line_index, word), owned in zip(placed, owners, strict=True)
     ]
