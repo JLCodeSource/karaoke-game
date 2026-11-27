@@ -15,7 +15,7 @@ export interface MusicFile {
 
 /** What a lookup (POST /api/v1/music/enrich) found. */
 export interface EnrichResult {
-  lyrics?: { kind: string; source: string; lines: number; fit?: string; preview: string[] } | null;
+  lyrics?: { kind: string; source: string; lines: number; fit?: string; preview: string[]; has_word_sync?: boolean } | null;
   art?: { url: string; source: string } | null;
   looked_for: string[];
   [field: string]: unknown;
@@ -66,7 +66,8 @@ export function foundLyricsLabel(result: EnrichResult | null | undefined): strin
   if (!found) return null;
   const kind = found.kind === "synced" ? "Timed lyrics found" : "Lyrics found, not timed";
   const caution = found.fit === "approx" ? " - timing may be a little off" : "";
-  return `${kind} (${found.source}, ${found.lines} lines)${caution}`;
+  const words = found.has_word_sync ? ", with word timing" : "";
+  return `${kind} (${found.source}, ${found.lines} lines${words})${caution}`;
 }
 
 export async function enrichFile(path: string, { base = "", fetchImpl = defaultFetch }: FetchOptions = {}): Promise<EnrichResult> {
