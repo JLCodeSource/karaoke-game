@@ -95,6 +95,25 @@ async def test_without_a_vocal_stem_yet_nothing_is_aligned(store: SongStore, cat
 
 
 @pytest.mark.asyncio
+async def test_a_manifest_without_a_length_uses_the_catalog_rows_length(store: SongStore, catalog: FakeCatalog) -> None:
+    song_id = str(uuid.uuid4())
+    await store.put_song(song_id, SongManifest(title="Test Tune", artist="Nobody"), b"audio", ".wav")
+    await catalog.add(uuid.UUID(song_id), SongDoc(title="Test Tune", artist="Nobody", duration=20.0))
+    wrong_length, right_length = record(duration=300.0, rid=1), record(duration=20.0, rid=2)
+    outcome = await fetch_lyrics(store, catalog, lrclib([wrong_length, right_length])[0], song_id)
+    assert outcome.status == "found"
+    other = await fetch_lyrics(store, catalog, lrclib([wrong_length])[0], await bare_without_length(store, catalog))
+    assert other.status == "not_found"
+
+
+async def bare_without_length(store: SongStore, catalog: FakeCatalog) -> str:
+    song_id = str(uuid.uuid4())
+    await store.put_song(song_id, SongManifest(title="Test Tune", artist="Nobody"), b"audio", ".wav")
+    await catalog.add(uuid.UUID(song_id), SongDoc(title="Test Tune", artist="Nobody", duration=20.0))
+    return song_id
+
+
+@pytest.mark.asyncio
 async def test_no_match_leaves_the_song_as_it_was_and_says_why(store: SongStore, catalog: FakeCatalog, bare_song: str) -> None:
     outcome = await fetch_lyrics(store, catalog, lrclib([record(duration=300.0)])[0], bare_song)
     assert outcome.status == "not_found"
