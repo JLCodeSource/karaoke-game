@@ -40,7 +40,10 @@ player                 59.2%    84.4%           59.2%    84.4%
   `frontend/services` counts, whether a test loads it or not: one that no test loads shows as 0%, and the gate fails if
   a module is missing from the report altogether. A module that isn't loaded has no known branches, so it adds nothing
   to the **branch** figure until a test loads it. Read the branch figure together with the line figure.
-- Only the areas that ran are reported and gated. `TEST_EVERYTHING=1` reports all four.
+- **root:** every test directly under `tests/` (the gate, the script helpers, the batch runner, the commit hook, the ruff
+  and Caddy checks), measured for `scripts/`. It runs when `scripts/` or those tests change, and in CI's fast job too.
+  `tests/e2e` (needs the stack), `tests/shared` and `tests/utils` (the shared area) are not part of it.
+- Only the areas that ran are reported and gated. `TEST_EVERYTHING=1` reports all of them.
 
 ## The baseline
 
