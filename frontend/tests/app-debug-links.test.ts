@@ -32,3 +32,8 @@ await settle();
 test("a song-list link keeps ?debug=pitch", () => {
   assert.equal(page.el("song-list").children[0]?.querySelector("a")?.href, "?id=a%20b&debug=pitch");
 });
+test("opening the next turn keeps ?debug=pitch", async () => {
+  await page.el("queue-start").fire("click");
+  await settle();
+  assert.equal(player.location.href, "?id=s2&singer=Cy&queue=1&debug=pitch");
+});
