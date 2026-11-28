@@ -3,7 +3,6 @@
 from collections.abc import Iterator
 
 import pytest
-import torch
 from fastapi.testclient import TestClient
 
 from main import create_app
@@ -95,16 +94,15 @@ def test_a_failing_command_loop_is_retried_with_cleanup(monkeypatch: pytest.Monk
     assert len(cleanups) == 3  # after each of the two failures, and at shutdown
 
 
-def test_health_reports_the_cuda_device(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(torch.cuda, "get_device_name", lambda _index=0: "Fake RTX 9000")
+@pytest.mark.usefixtures("cuda_present")
+def test_health_reports_the_cuda_device(client: TestClient, gpu_name: str) -> None:
     body = client.get("/health").json()
     assert body["status"] == "ok"
-    assert (body["device"], body["cuda_available"], body["gpu_name"]) == ("cuda", "true", "Fake RTX 9000")
+    assert (body["device"], body["cuda_available"], body["gpu_name"]) == ("cuda", "true", gpu_name)
 
 
-def test_health_reports_the_cpu_when_cuda_is_missing(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+@pytest.mark.usefixtures("cuda_absent")
+def test_health_reports_the_cpu_when_cuda_is_missing(client: TestClient) -> None:
     body = client.get("/health").json()
     assert body["status"] == "ok"  # still healthy: the service works, only slowly
     assert (body["device"], body["cuda_available"], body["gpu_name"]) == ("cpu", "false", "")
