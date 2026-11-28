@@ -1,0 +1,215 @@
+// Characterisation: the player opened with no song (?): the song library, the shared queue, and the song-id form.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { manualTimers, setGlobal, settle } from "./fake-dom.ts";
+import { fetchStub, reply } from "./helpers.ts";
+import { installPlayer } from "./player-page.ts";
+
+const player = installPlayer("");
+const { page } = player;
+const timers = manualTimers();
+
+class FakeEventSource {
+  static last: FakeEventSource;
+  handlers: Record<string, (() => void)[]> = {};
+  url: string;
+  constructor(url: string) {
+    this.url = url;
+    FakeEventSource.last = this;
+  }
+  addEventListener(type: string, fn: () => void): void {
+    (this.handlers[type] ??= []).push(fn);
+  }
+  close(): void {}
+  emit(type: string): void {
+    this.handlers[type]?.forEach((fn) => fn());
+  }
+}
+setGlobal("EventSource", FakeEventSource);
+setGlobal("navigator", {});
+
+const calls: { url: string; method: string; body: string }[] = [];
+let queue: { status: number; turns: object[] } = { status: 200, turns: [] };
+let songs: { status: number; list: object[] } = { status: 200, list: [] };
+let queueWrite: { status: number } = { status: 200 };
+setGlobal(
+  "fetch",
+  fetchStub((url, init) => {
+    calls.push({ url, method: init?.method ?? "GET", body: String(init?.body ?? "") });
+    if (url === "/api/v1/me") return reply({}, { status: 401 });
+    if (url === "/api/v1/queue" && (init?.method ?? "GET") === "GET") return reply({ version: 1, turns: queue.turns }, { status: queue.status });
+    if (url.startsWith("/api/v1/queue")) return reply({ detail: "queue write failed" }, { status: queueWrite.status === 200 ? 204 : queueWrite.status });
+    if (url.startsWith("/api/v1/songs?")) return reply(songs.list, { status: songs.status });
+    if (url === "/songs/missing") return reply({}, { status: 404 });
+    return reply({}, { status: 404 });
+  }),
+);
+queue = { status: 503, turns: [] };
+await import("../js/app.js");
+await settle();
+
+const singing = { entry_id: "e1", song_id: "s1", title: "Alpha", singers: ["Ann"], status: "singing" };
+const waiting = { entry_id: "e2", song_id: "s2", title: "Beta", singers: [], status: "waiting" };
+const rows = (id: string) => page.el(id).children;
+
+test("with no song chosen the player shows the library and the queue, not the player", () => {
+  assert.equal(page.el("player").hidden, true);
+  assert.equal(page.el("song-form").hidden, false);
+  assert.equal(page.el("status").textContent, "");
+  assert.equal(page.el("account-link").title, "", "nobody is signed in");
+  assert.deepEqual(page.el("song-sort").options.map((o) => o.textContent), ["Newest", "Title", "Artist"]);
+  assert.equal(FakeEventSource.last.url, "/api/v1/queue/events");
+});
+
+test("without the catalog database the queue says so, while the (empty) library is still shown", () => {
+  assert.equal(page.el("queue-box").hidden, false);
+  assert.equal(page.el("queue-error").textContent, "The shared queue needs the catalog database.");
+  assert.equal(page.el("queue-error").hidden, false);
+  assert.equal(page.el("queue-start").disabled, true);
+  assert.equal(page.el("song-list-box").hidden, false);
+  assert.equal(page.el("song-empty").hidden, false);
+});
+
+test("another failure of the queue is shown as its own message", async () => {
+  queue = { status: 500, turns: [] };
+  FakeEventSource.last.emit("queue");
+  await settle();
+  assert.equal(page.el("queue-error").textContent, "Queue request failed (500)");
+});
+
+test("the queue lists turns: the singing one marked, the rest with move and remove buttons", async () => {
+  queue = { status: 200, turns: [singing, waiting] };
+  FakeEventSource.last.emit("queue");
+  await settle();
+  assert.equal(page.el("queue-error").hidden, true);
+  const [now, next] = rows("queue-list");
+  assert.equal(now?.className, "singing");
+  assert.equal(now?.textContent, "Now: Ann - Alpha");
+  assert.equal(now?.children.length, 0);
+  assert.deepEqual(next?.children.map((b) => b.textContent), ["\u2191", "\u2193", "\u2715"]);
+  assert.equal(next?.children[2]?.attributes["aria-label"], "Remove: Anyone - Beta");
+  assert.equal(page.el("queue-start").textContent, "Next turn");
+  assert.equal(page.el("queue-start").disabled, false);
+});
+
+test("the buttons move or remove a turn on the server; a refusal is shown", async () => {
+  const [, next] = rows("queue-list");
+  await next?.children[0]?.fire("click");
+  await next?.children[1]?.fire("click");
+  await next?.children[2]?.fire("click");
+  const writes = calls.filter((c) => c.url.startsWith("/api/v1/queue/e2"));
+  assert.deepEqual(writes.map((w) => [w.method, w.url, w.body]), [
+    ["POST", "/api/v1/queue/e2/move", '{"by":-1}'],
+    ["POST", "/api/v1/queue/e2/move", '{"by":1}'],
+    ["DELETE", "/api/v1/queue/e2", ""],
+  ]);
+  queueWrite = { status: 500 };
+  await next?.children[0]?.fire("click");
+  await settle();
+  assert.equal(page.el("status").textContent, "queue write failed");
+  queueWrite = { status: 200 };
+});
+
+test("with nobody singing the button starts the first turn, and is off when nobody waits", async () => {
+  queue = { status: 200, turns: [waiting] };
+  FakeEventSource.last.emit("queue");
+  await settle();
+  assert.equal(page.el("queue-start").textContent, "Start the first turn");
+  queue = { status: 200, turns: [] };
+  FakeEventSource.last.emit("queue");
+  await settle();
+  assert.equal(page.el("queue-start").disabled, true);
+});
+
+test("a burst of queue events is refreshed one after another", async () => {
+  queue = { status: 200, turns: [waiting] };
+  const before = calls.filter((c) => c.url === "/api/v1/queue" && c.method === "GET").length;
+  for (let i = 0; i < 3; i++) FakeEventSource.last.emit("queue");
+  await settle();
+  assert.equal(calls.filter((c) => c.url === "/api/v1/queue" && c.method === "GET").length, before + 3);
+});
+
+test("the library lists the songs: playable ones link and queue, others say why not", async () => {
+  songs = {
+    status: 200,
+    list: [
+      { song_id: "a b", title: "Alpha", artist: "Nobody", status: "completed", has_lyrics: true, created_at: 2, difficulty: { stars: 3, lowest: "C3", highest: "G4", range_semitones: 19 } },
+      { song_id: "s3", title: "Gamma", status: "processing", has_lyrics: false, created_at: 1 },
+    ],
+  };
+  page.el("song-sort").value = "title";
+  await page.el("song-sort").fire("change");
+  assert.ok(calls.some((c) => c.url === "/api/v1/songs?sort=title"));
+  assert.equal(page.el("song-list-box").hidden, false);
+  assert.equal(page.el("song-count").textContent, "(2)");
+  assert.equal(page.el("song-empty").hidden, true);
+  const [alpha, gamma] = rows("song-list");
+  assert.equal(alpha?.querySelector("a")?.href, "?id=a%20b");
+  assert.equal(alpha?.querySelector("a")?.textContent, "Alpha - Nobody");
+  assert.equal(alpha?.querySelector(".stars")?.textContent, "\u2605\u2605\u2605\u2606\u2606");
+  assert.match(alpha?.querySelector(".stars")?.title ?? "", /^Difficulty 3 of 5: C3 to G4/);
+  assert.deepEqual(alpha?.querySelectorAll(".badge").map((b) => b.textContent), ["lyrics"]);
+  assert.equal(gamma?.className, "unplayable");
+  assert.equal(gamma?.querySelector("button"), null);
+  assert.deepEqual(gamma?.querySelectorAll(".badge").map((b) => b.textContent), ["no lyrics", "being prepared"]);
+  assert.equal(gamma?.querySelector(".stars"), null);
+});
+
+test("Queue adds a turn for the named singers, fair or not; a refusal is shown", async () => {
+  page.el("queue-singer").value = "Ann and Bob";
+  page.el("queue-fair").checked = false;
+  const add = rows("song-list")[0]?.querySelector("button");
+  await add?.fire("click");
+  const post = calls.findLast((c) => c.url === "/api/v1/queue" && c.method === "POST");
+  assert.deepEqual(JSON.parse(post?.body ?? "{}"), { song_id: "a b", singers: ["Ann", "Bob"], fair: false });
+  queueWrite = { status: 500 };
+  await add?.fire("click");
+  await settle();
+  assert.equal(page.el("status").textContent, "queue write failed");
+  queueWrite = { status: 200 };
+});
+
+test("typing in the search box asks again once typing has paused, and an empty answer says so", async () => {
+  songs = { status: 200, list: [] };
+  const before = calls.filter((c) => c.url.startsWith("/api/v1/songs?")).length;
+  page.el("song-search").value = "zz";
+  await page.el("song-search").fire("input");
+  await page.el("song-search").fire("input");
+  assert.equal(calls.filter((c) => c.url.startsWith("/api/v1/songs?")).length, before, "not yet");
+  assert.equal(timers.pending.length, 1, "one wait, restarted by each key");
+  await timers.run();
+  await settle();
+  assert.ok(calls.some((c) => c.url === "/api/v1/songs?q=zz&sort=title"));
+  assert.equal(page.el("song-empty").hidden, false);
+  assert.equal(page.el("song-count").textContent, "");
+  assert.equal(rows("song-list").length, 0);
+});
+
+test("a library that cannot be listed leaves the page as it was", async () => {
+  songs = { status: 500, list: [{ song_id: "x", title: "X" }] };
+  page.el("song-empty").hidden = true;
+  await page.el("song-sort").fire("change");
+  assert.equal(page.el("song-empty").hidden, true);
+  assert.equal(page.el("status").textContent, "queue write failed", "no new message");
+});
+
+test("the song-id form: nothing typed, or a song that is missing, is explained; the form does not reload the page", async () => {
+  const event = await page.el("song-form").fire("submit");
+  await settle();
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(page.el("status").textContent, "Choose a song below, or open with ?mock=1.");
+  page.el("song-id").value = " missing ";
+  await page.el("song-form").fire("submit");
+  await settle();
+  assert.equal(page.el("status").textContent, "Song not found.");
+  assert.equal(page.el("player").hidden, true, "the player is shown only once a song loads");
+});
+
+test("the next-turn button opens the next turn, or says nobody waits", async () => {
+  queue = { status: 200, turns: [waiting] };
+  FakeEventSource.last.emit("queue");
+  await settle();
+  await page.el("queue-start").fire("click");
+  await settle();
+  assert.equal(page.el("status").textContent, "Nobody is waiting in the queue.", "the stub answers 204 for the next turn");
+});
