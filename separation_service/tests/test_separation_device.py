@@ -42,3 +42,34 @@ def test_model_load_logs_the_cuda_device(
     load_model(tmp_path)
     messages = [r.getMessage() for r in captured.records if r.levelno == logging.INFO]
     assert any("cuda" in m and GPU_NAME in m for m in messages)
+
+
+def warnings_logged(captured: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in captured.records if r.levelno == logging.WARNING]
+
+
+def test_model_load_warns_when_a_gpu_image_has_no_cuda(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, captured: pytest.LogCaptureFixture
+) -> None:
+    fake_cuda(monkeypatch, available=False)
+    monkeypatch.setenv("FORCE_CPU_MODE", "false")
+    load_model(tmp_path)
+    assert any("CUDA is not available" in m and "CPU" in m for m in warnings_logged(captured))
+
+
+def test_model_load_does_not_warn_when_cuda_is_available(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, captured: pytest.LogCaptureFixture
+) -> None:
+    fake_cuda(monkeypatch, available=True)
+    monkeypatch.setenv("FORCE_CPU_MODE", "false")
+    load_model(tmp_path)
+    assert not any("CUDA" in m for m in warnings_logged(captured))
+
+
+def test_model_load_does_not_warn_in_cpu_only_mode(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, captured: pytest.LogCaptureFixture
+) -> None:
+    fake_cuda(monkeypatch, available=False)
+    monkeypatch.setenv("FORCE_CPU_MODE", "true")  # the CPU image asks for the CPU, so there is nothing to warn about
+    load_model(tmp_path)
+    assert not any("CUDA" in m for m in warnings_logged(captured))
