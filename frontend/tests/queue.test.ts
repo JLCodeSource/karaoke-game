@@ -24,6 +24,11 @@ test("the player URL carries the singers, and none for an open turn", () => {
   assert.equal(turnUrl({ song_id: "s1", singers: [] }), "?id=s1&queue=1");
 });
 
+test("the player URL carries a debug flag along, and nothing when there is none", () => {
+  assert.equal(turnUrl({ song_id: "s1", singers: [] }, "pitch"), "?id=s1&queue=1&debug=pitch");
+  assert.equal(turnUrl({ song_id: "s1", singers: [] }, null), "?id=s1&queue=1");
+});
+
 test("the next waiting turn skips the one being sung", () => {
   const turn = (status: string, title: string): Turn => ({ entry_id: title, song_id: title, title, status });
   assert.equal(nextWaiting([turn("singing", "a"), turn("waiting", "b")])?.title, "b");
