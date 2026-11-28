@@ -102,6 +102,15 @@ def gpu_processes() -> str | None:
     return done.stdout.strip() or None
 
 
+def torch_device() -> tuple[str, str | None]:
+    """The device PyTorch will use, as ``("cuda", gpu name)`` or ``("cpu", None)``."""
+    import torch
+
+    if torch.cuda.is_available():
+        return "cuda", str(torch.cuda.get_device_name(0))
+    return "cpu", None
+
+
 def audio_length(audio_path: str) -> float | None:
     """The length of ``audio_path`` in seconds, or None if it cannot be read as audio."""
     try:
@@ -221,6 +230,8 @@ class SeparationEngine:
         # Only one model is kept in memory; switching quality reloads (the 4 GB GPU can't hold both).
         if self._separator is None or self._loaded_filename != model_filename or self._loaded_option != option:
             logger.info("Loading separation model %s (models cached in %s)", model_filename, self.model_dir)
+            device, gpu_name = torch_device()
+            logger.info("Separation device: %s%s", device, f" ({gpu_name})" if gpu_name else "")
             if model_filename.endswith(".onnx"):
                 preload_onnx_cuda_libraries()
             self._separator = Separator(
