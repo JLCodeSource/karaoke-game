@@ -133,7 +133,7 @@ test("the song ending shows the results, saves them for the signed-in player and
 
 test("Start on the next-up card opens the next turn; an empty or failing queue says so", async () => {
   await page.el("next-up-go").fire("click");
-  assert.equal(location.href, "?id=s2&singer=Cy&queue=1");
+  assert.equal(location.href, "?id=s2&singer=Cy&queue=1&debug=pitch");
   nextTurn = null;
   await page.el("next-up-go").fire("click");
   assert.equal(page.el("status").textContent, "Nobody is waiting in the queue.");
