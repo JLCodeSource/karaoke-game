@@ -48,7 +48,7 @@ export interface PlayerPage {
   /** Give every waiting animation frame its turn. */
   frame(): void;
   canvasCalls: string[];
-  location: { search: string; href: string };
+  location: { search: string; href: string; origin: string };
 }
 
 /** Install the page and the browser globals; `search` is the URL's query ("?mock=1"). */
@@ -64,7 +64,7 @@ export function installPlayer(search: string): PlayerPage {
   const session = memoryStorage();
   const windowHandlers: Record<string, (() => void)[]> = {};
   const frames: (() => void)[] = [];
-  const location = { search, href: `http://game.test/player.html${search}` };
+  const location = { search, href: `https://game.test:8443/player.html${search}`, origin: "https://game.test:8443" };
   setGlobal("location", location);
   setGlobal("localStorage", local);
   setGlobal("sessionStorage", session);
