@@ -251,10 +251,7 @@ def test_a_node_container_leaves_only_files_owned_by_the_caller(tmp_path: Path) 
     work = tmp_path / "frontend"
     work.mkdir()
     script = 'mkdir -p node_modules/pkg coverage && touch node_modules/pkg/x coverage/y && echo ok > "$HOME/home-is-writable"'
-    result = subprocess.run(  # noqa: S603
-        ["bash", "-c", f'source "{LIB}"; node_docker node:24 "{work}" bash -c \'{script}\''],  # noqa: S607
-        capture_output=True, text=True, env=clean_env(),
-    )  # fmt: skip
+    result = sh(work, f"node_docker node:24 \"{work}\" bash -c '{script}'")
     assert result.returncode == 0, result.stderr
     assert (work / "node_modules" / "pkg" / "x").exists()
     assert owners_under(work) == {os.getuid()}
