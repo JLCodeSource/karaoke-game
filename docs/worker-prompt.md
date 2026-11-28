@@ -6,8 +6,9 @@ The coordinator fills in the task section below and starts the worker with it.
 ## Your task
 
 - **Bead:** `<bead id>`. Start by running `bd sync`, then `bd show <bead id>`.
-  Run `bd` outside the Bash sandbox (it runs Docker). Beads live in the portfolio database: filter with
-  `--label project:karaoke-game`, and add `-l project:karaoke-game` on every `bd create`.
+  Run `bd` (and anything else that needs Docker) outside the Bash sandbox, with `dangerouslyDisableSandbox: true`.
+  Beads live in the portfolio database: filter with `--label project:karaoke-game`, and add
+  `-l project:karaoke-game` on every `bd create`. Run `bd sync` again after you create, update or close a bead.
 - **Goal:** `<one sentence>`
 - **Acceptance criteria:**
   - `<testable criterion>`
@@ -23,15 +24,17 @@ The coordinator fills in the task section below and starts the worker with it.
 2. **Work on your own branch, `beads/<bead id>`.** Cut it from `dev`, in your own worktree:
    `git worktree add -b beads/<bead id> ../karaoke-game-wt/<bead id> origin/dev`.
    - Never switch branches in the main checkout.
-3. **Commit in strict red → green → refactor order**, as `AGENTS.md` describes:
+3. **Commit in strict red → green → refactor order**, as `AGENTS.md` describes
+   (a docs-only, Markdown-only or beads-only task uses `docs:` or `chore:` commits instead):
    - A `test:` commit with the failure output in its body comes before every `feat:` or `fix:`.
    - At least one `refactor:` commit.
    - Several small cycles beat one big one.
 4. **Finish:**
    - Merge the latest `origin/dev` into your branch. Never rebase: merge commits only.
    - Run the full checks: `pre-commit run --all-files && TEST_EVERYTHING=1 scripts/test-changed.sh`.
-   - Push (`scripts/push.sh`), and open a PR into `dev` on the first push, with the bead id in the PR title. Every later push updates that PR, so pushed
-     work always has a PR.
+   - Push (`scripts/push.sh`), and open a PR into `dev` on the first push, with the bead id in the PR title (for
+     example `docs: portfolio beads rules (pf-buc)`). Every later push updates that PR, so pushed work always has a
+     PR.
    - Don't merge the PR: the coordinator reviews and integrates it.
    - Never wrap `scripts/test-changed.sh` in a manual `flock` of `/tmp/karaoke-gpu.lock`: it takes the lock itself,
      so wrapping it deadlocks.
