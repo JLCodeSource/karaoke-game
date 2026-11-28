@@ -145,19 +145,23 @@ class RedpandaMessageCLI:
 
         # Special handling for known dict fields
         if field_name == "params":
-            default_str = str(default_value) if default_value is not None else self._get_default_for_field(field_name, "dict")
+            default_str = self._default_text(field_name, "dict", default_value)
             value = self._ask_question(
                 f"Enter {field_name} (dict[str, str | float | int | bool] | None):", default=default_str
             )
             return self._convert_value(value, "dict")
 
         # Handle basic types
-        default_str = str(default_value) if default_value is not None else self._get_default_for_field(field_name, type_name)
+        default_str = self._default_text(field_name, type_name, default_value)
 
         value = self._ask_question(f"Enter {field_name} ({type_name}):", default=default_str)
 
         # Convert to appropriate type
         return self._convert_value(value, type_name)
+
+    def _default_text(self, field_name: str, type_name: str, default_value: object) -> str:
+        """Offer the field's own default when it has one, else a generated one."""
+        return str(default_value) if default_value is not None else self._get_default_for_field(field_name, type_name)
 
     def _get_default_for_field(self, field_name: str, type_name: str) -> str:
         """Get sensible defaults for common fields."""
