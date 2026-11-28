@@ -212,3 +212,38 @@ class TestMainLifespanOnRealServers:
         # Shutting down stops the listener and disconnects the clients.
         assert task.cancelled()
         assert disconnected == ["consumer", "producer"]
+
+
+class TestShutdownFailures:
+    """Shutdown finishes even when the listener already failed or a client will not disconnect."""
+
+    @pytest.mark.asyncio
+    async def test_a_failed_listener_and_a_failing_disconnect_do_not_stop_the_shutdown(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import main
+
+        disconnected: list[str] = []
+
+        async def fail() -> None:
+            msg = "broker gone"
+            raise RuntimeError(msg)
+
+        async def listener() -> None:
+            await fail()
+
+        task = asyncio.create_task(listener())
+        await asyncio.sleep(0)
+        handler = MagicMock()
+        handler.consumer.disconnect = fail
+        handler.producer.disconnect = _recorder("producer", disconnected, _noop)
+        monkeypatch.setattr(main, "background_task", task)
+        monkeypatch.setattr(main, "notes_handler", handler)
+
+        await main.shutdown()
+
+        assert disconnected == ["producer"]
+
+
+async def _noop() -> None:
+    """A disconnect that does nothing."""

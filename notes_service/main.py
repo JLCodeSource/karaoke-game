@@ -38,7 +38,7 @@ class NotesEndpoints(DefaultEndpoints):
             return {"status": "ok", "message": "Notes service is running"}
 
 
-async def _shutdown() -> None:
+async def shutdown() -> None:
     """Stop the background listener, then disconnect the handler's clients."""
     if background_task is not None:
         background_task.cancel()
@@ -72,7 +72,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         logger.exception("Failed to start Notes service")
         raise
     finally:
-        await _shutdown()
+        await shutdown()
         logger.info("Notes service shutdown complete")
 
 
