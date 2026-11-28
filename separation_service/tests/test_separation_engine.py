@@ -55,6 +55,12 @@ def _recording(created: list[MagicMock]) -> _SeparatorFactory:
 
 
 @pytest.fixture(autouse=True)
+def _cpu_only_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ask for the CPU, so a load on a machine without CUDA logs no "CUDA is not available" warning of its own."""
+    monkeypatch.setenv("FORCE_CPU_MODE", "true")
+
+
+@pytest.fixture(autouse=True)
 def _no_nvidia_smi() -> Iterator[None]:
     """Keep the tests from running nvidia-smi: they must give the same result on a machine with or without a GPU."""
     with patch("separation_engine.gpu_processes", return_value=None):
