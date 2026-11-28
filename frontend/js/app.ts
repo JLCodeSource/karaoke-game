@@ -521,7 +521,7 @@ function setup(song: Song): void {
 async function startNextTurn(): Promise<void> {
   try {
     const turn = await queue.next();
-    if (turn) location.href = turnUrl(turn);
+    if (turn) location.href = turnUrl(turn, debugParam);
     else $("status").textContent = "Nobody is waiting in the queue.";
   } catch (err) {
     $("status").textContent = describeError(err);
