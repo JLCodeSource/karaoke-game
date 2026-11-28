@@ -46,6 +46,24 @@ test("mock mode loads the invented song without a backend", () => {
   assert.equal(page.el("roll").dataset.time, "0.00");
 });
 
+test("a key change before the first Play only moves the notes", async () => {
+  await page.el("key-up").fire("click");
+  assert.equal(page.el("key-value").textContent, "+1");
+  assert.equal(page.el("status").textContent, "Mock data mode (no backend)");
+  await page.el("key-down").fire("click");
+  assert.equal(page.el("key-value").textContent, "Original key");
+});
+
+test("in the last seconds before a line the cue counts 3, 2, 1", async () => {
+  audio.currentTime = 0.5;
+  await audio.fire("seeked");
+  assert.equal(page.el("cue").hidden, false);
+  assert.match(page.el("cue-count").textContent, /^[123]$/);
+  assert.match(page.el("cue-text").textContent, /^Get ready: /);
+  audio.currentTime = 0;
+  await audio.fire("seeked");
+});
+
 test("the intro cue counts down before the first line", () => {
   const roll = page.el("roll");
   audio.currentTime = 0;
@@ -171,6 +189,19 @@ test("a saved range is used straight away to suggest a key", async () => {
   await page.el("key-suggest").fire("click");
   await settle();
   assert.match(page.el("status").textContent, /suits your range|is the closest|This browser cannot/);
+});
+
+test("a saved range that is lower, higher or too narrow gets its own wording", async () => {
+  for (const [range, wording] of [
+    [{ low: 40, high: 54 }, /^.* suits your range \(E2-F#3\), singing an octave lower\.$/],
+    [{ low: 75, high: 90 }, /singing an octave higher\.$/],
+    [{ low: 62, high: 64 }, /^Nothing fits all of your range \(D4-E4\); .* is the closest/],
+  ] as const) {
+    player.local.data.set("voiceRange", JSON.stringify(range));
+    await page.el("key-suggest").fire("click");
+    await settle();
+    assert.match(page.el("status").textContent, wording);
+  }
 });
 
 test("the singer's name is remembered, and the ghost box redraws", async () => {

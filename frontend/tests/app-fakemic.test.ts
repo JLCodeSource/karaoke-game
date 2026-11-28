@@ -142,6 +142,30 @@ test("Start on the next-up card opens the next turn; an empty or failing queue s
   assert.equal(page.el("status").textContent, "queue broke");
 });
 
+/** Play and sing the whole song, then let it end. */
+async function sungThrough(): Promise<void> {
+  await audio.fire("play");
+  for (let t = 1.0; t < 7.5; t += 0.1) sing(t);
+  sing(7.5);
+  await audio.fire("ended");
+}
+
+test("a score that tops a board of others is a new best, and one that beats only your own is your best yet", async () => {
+  page.el("singer").value = "Ann";
+  player.local.data.set("scores:s1", JSON.stringify([{ name: "Zed", score: 1, at: 1 }]));
+  await page.el("again").fire("click");
+  await sungThrough();
+  await settle();
+  assert.equal(page.el("result-badge").textContent, "New best for this song!");
+  assert.equal(page.el("leaderboard").querySelector(".mine")?.textContent?.startsWith("Ann"), true);
+  player.local.data.set("scores:s1", JSON.stringify([{ name: "Zed", score: 100, at: 1 }, { name: "Ann", score: 1, at: 2 }]));
+  await page.el("again").fire("click");
+  await sungThrough();
+  await settle();
+  assert.equal(page.el("result-badge").textContent, "Your best yet!");
+  player.local.data.delete("scores:s1");
+});
+
 test("a lower second score shows the board, is not a new ghost, and Practise loops that line and plays", async () => {
   page.el("singer").value = "Ann";
   await page.el("again").fire("click");
