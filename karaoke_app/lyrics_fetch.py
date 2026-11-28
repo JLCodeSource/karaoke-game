@@ -67,7 +67,11 @@ async def fetch_lyrics(
     if song.has_lyrics:
         return LyricsOutcome(song_id, "already_has")
     manifest = song.manifest
-    found = await find_lyrics(client, manifest.artist, manifest.title, manifest.duration)
+    duration = manifest.duration
+    if duration is None and catalog is not None:
+        row = await catalog.get(song_id)
+        duration = row.doc.duration if row else None
+    found = await find_lyrics(client, manifest.artist, manifest.title, duration)
     if found is None:
         await _record(catalog, song_id, "not_found", NOT_FOUND)
         return LyricsOutcome(song_id, "not_found", NOT_FOUND)
