@@ -10,6 +10,7 @@ import { installPlayer, manualIntervals, songPayload } from "./player-page.ts";
 
 const player = installPlayer("?id=s1&fakemic=1");
 const { page } = player;
+(globalThis.window as unknown as { devicePixelRatio: number }).devicePixelRatio = 0; // a browser that does not say: 1
 manualTimers();
 const singer = manualIntervals();
 installAudio(fakeStream(["audio"]));
@@ -26,7 +27,7 @@ setGlobal(
   "fetch",
   fetchStub((url, init) => {
     if (init?.method === "POST") posted.push({ url, body: String(init.body ?? "") });
-    if (url === "/songs/s1") return reply(songPayload({ vocal_audio_url: null }));
+    if (url === "/songs/s1") return reply(songPayload({ vocal_audio_url: null, lyrics: [{ text: "la la", start: 9, duration: 2 }] }));
     if (url === "/api/v1/guest-performances") return reply({ claim_token: "ct" }, { status: guestStatus });
     if (url === "/api/v1/queue") return reply({ version: 1, turns: [] });
     return reply({}, { status: 401 });
@@ -47,6 +48,15 @@ async function sing(): Promise<void> {
   await audio.fire("ended");
   await settle();
 }
+
+test("a long intro is counted down in seconds before the last three", async () => {
+  audio.currentTime = 1;
+  await audio.fire("seeked");
+  assert.equal(page.el("cue").hidden, false);
+  assert.match(page.el("cue-text").textContent, /^Next line in \d+ s: la la$/);
+  assert.equal(page.el("cue-count").textContent, "");
+  audio.currentTime = 0;
+});
 
 test("a key change the browser cannot make says so, on the key buttons and on Play", async () => {
   await page.el("play").fire("click");
@@ -72,6 +82,19 @@ test("a guest is asked for a name, and the score is kept under it", async () => 
   assert.equal(JSON.parse(saved?.body ?? "{}").name, "Cy");
   assert.equal(page.el("saved").textContent, "Saved as Cy: sign in later to claim your scores.");
   assert.equal(player.local.data.get("karaoke.guest-name"), "Cy");
+});
+
+test("a score too low for the kept board has no rank and no badge", async () => {
+  const full = Array.from({ length: 10 }, (_, i) => ({ name: `P${i}`, score: 100, at: i }));
+  player.local.data.set("scores:s1", JSON.stringify(full));
+  name = null;
+  await page.el("again").fire("click");
+  await sing();
+  assert.equal(page.el("leaderboard").children.length, 5);
+  assert.equal(page.el("leaderboard").querySelector(".mine"), null);
+  assert.equal(page.el("result-badge").textContent, "");
+  player.local.data.delete("scores:s1");
+  name = " Cy ";
 });
 
 test("the next time the name is offered again; a refusal by the server is shown", async () => {
