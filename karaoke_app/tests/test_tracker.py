@@ -120,3 +120,57 @@ async def test_a_finished_melody_rates_the_song(store: SongStore, storage: FakeS
     difficulty = catalog.songs[song_id].doc.difficulty
     assert difficulty is not None
     assert (difficulty["stars"], difficulty["highest"]) == (1, "E4")
+
+
+class Broken(NoEvents):
+    """An event source whose broker is away."""
+
+    @override
+    async def connect(self) -> None:
+        msg = "broker away"
+        raise ConnectionError(msg)
+
+
+@pytest.mark.asyncio
+async def test_a_lost_broker_is_retried_with_a_doubling_delay_capped_at_30s(
+    store: SongStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Characterisation: run() never raises on broker errors; it sleeps 1, 2, 4 ... 30 seconds between attempts."""
+    import asyncio
+
+    delays: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        delays.append(seconds)
+        if len(delays) == 8:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr("tracker.asyncio.sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        await StatusTracker(store, client=Broken()).run()
+    assert delays == [1.0, 2.0, 4.0, 8.0, 16.0, 30.0, 30.0, 30.0]
+
+
+@pytest.mark.asyncio
+async def test_stop_before_start_does_nothing(store: SongStore) -> None:
+    await StatusTracker(store, client=NoEvents()).stop()
+
+
+@pytest.mark.asyncio
+async def test_an_event_for_a_song_that_vanished_leaves_the_catalog_alone(
+    store: SongStore, monkeypatch: pytest.MonkeyPatch, song_id: str
+) -> None:
+    """Characterisation: if the song's status can no longer be computed after the event is stored, the catalog is untouched."""
+    from fakes import FakeCatalog
+
+    from catalog import SongDoc
+
+    async def gone(*_: object) -> None:
+        return None
+
+    catalog = FakeCatalog()
+    await add(store, song_id)
+    await catalog.add(song_id, SongDoc(title="t"))
+    monkeypatch.setattr("tracker.compute_status", gone)
+    assert await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "status": "processing"}, catalog)
+    assert catalog.songs[song_id].status == "queued"
