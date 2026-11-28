@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -37,6 +38,20 @@ class NotesEndpoints(DefaultEndpoints):
             return {"status": "ok", "message": "Notes service is running"}
 
 
+async def _shutdown() -> None:
+    """Stop the background listener, then disconnect the handler's clients."""
+    if background_task is not None:
+        background_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await background_task
+    if notes_handler is not None:
+        for client in (notes_handler.consumer, notes_handler.producer):
+            try:
+                await client.disconnect()
+            except Exception:
+                logger.exception("Failed to disconnect %s on shutdown", type(client).__name__)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     """Manage the lifespan of the Notes service."""
@@ -57,6 +72,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         logger.exception("Failed to start Notes service")
         raise
     finally:
+        await _shutdown()
         logger.info("Notes service shutdown complete")
 
 
