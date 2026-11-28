@@ -1,0 +1,193 @@
+"""Every Alembic migration, upgraded and downgraded one step at a time on the real Postgres (a database of its own).
+
+The schema is read back from the server after each step. A downgrade must restore exactly the schema the previous
+revision left, so a new migration whose ``downgrade`` is missing, empty or incomplete fails here without any change to
+this file.
+"""
+
+import asyncio
+import shutil
+import uuid
+from collections.abc import Iterator
+from pathlib import Path
+from typing import TypedDict
+
+import asyncpg
+import pytest
+from alembic import command
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from sqlalchemy.engine import make_url
+
+from db import MIGRATIONS, alembic_config
+
+
+class Schema(TypedDict):
+    columns: list[tuple[str, ...]]
+    indexes: list[tuple[str, ...]]
+    constraints: list[tuple[str, ...]]
+
+
+MIGRATION_TABLES = {
+    "0001": {"songs"},
+    "0002": {"songs", "queue_entries"},
+    "0003": {"songs", "queue_entries", "players", "credentials", "player_sessions"},
+    "0004": {"songs", "queue_entries", "players", "credentials", "player_sessions", "performances"},
+}
+MIGRATION_TABLES["0005"] = MIGRATION_TABLES["0004"]
+
+
+def _plain(url: str) -> str:
+    return make_url(url).set(drivername="postgresql").render_as_string(hide_password=False)
+
+
+def _run(url: str, sql: str) -> None:
+    async def go() -> None:
+        conn = await asyncpg.connect(_plain(url))
+        try:
+            await conn.execute(sql)
+        finally:
+            await conn.close()
+
+    asyncio.run(go())
+
+
+def read_schema(url: str) -> Schema:
+    """Tables, columns, indexes and constraints of the public schema (the alembic_version bookkeeping left out)."""
+
+    async def go() -> Schema:
+        conn = await asyncpg.connect(_plain(url))
+        try:
+            columns = await conn.fetch(
+                "SELECT table_name, column_name, data_type, character_maximum_length, is_nullable, column_default "
+                "FROM information_schema.columns WHERE table_schema = 'public' AND table_name <> 'alembic_version' "
+                "ORDER BY table_name, column_name"
+            )
+            indexes = await conn.fetch(
+                "SELECT tablename, indexname, indexdef FROM pg_indexes "
+                "WHERE schemaname = 'public' AND tablename <> 'alembic_version' ORDER BY indexname"
+            )
+            constraints = await conn.fetch(
+                "SELECT conrelid::regclass::text AS tbl, conname, pg_get_constraintdef(oid) AS def FROM pg_constraint "
+                "WHERE connamespace = 'public'::regnamespace AND conrelid::regclass::text <> 'alembic_version' "
+                "ORDER BY conname"
+            )
+        finally:
+            await conn.close()
+        return Schema(
+            columns=[tuple(r) for r in columns],
+            indexes=[tuple(r) for r in indexes],
+            constraints=[tuple(r) for r in constraints],
+        )
+
+    return asyncio.run(go())
+
+
+def tables(schema: Schema) -> set[str]:
+    return {row[0] for row in schema["columns"]}
+
+
+def revisions(config: Config) -> list[str]:
+    """Revision ids from the first to the head, failing on a branch (two heads)."""
+    script = ScriptDirectory.from_config(config)
+    assert len(script.get_heads()) == 1, "migrations must form one line"
+    return [r.revision for r in reversed(list(script.walk_revisions()))]
+
+
+def walk(url: str, config: Config) -> tuple[list[Schema], list[Schema]]:
+    """Upgrade one revision at a time (schema after each), then downgrade one at a time (schema after each)."""
+    ids = revisions(config)
+    up: list[Schema] = [read_schema(url)]
+    for rev in ids:
+        command.upgrade(config, rev)
+        up.append(read_schema(url))
+    down: list[Schema] = []
+    for _ in ids:
+        command.downgrade(config, "-1")
+        down.append(read_schema(url))
+    return up, down
+
+
+@pytest.fixture
+def fresh_database(postgres_admin_url: str) -> Iterator[str]:
+    name = f"migrations_test_{uuid.uuid4().hex[:12]}"
+    _run(postgres_admin_url, f'CREATE DATABASE "{name}"')
+    yield make_url(postgres_admin_url).set(database=name).render_as_string(hide_password=False)
+    _run(postgres_admin_url, f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+def test_each_migration_adds_the_expected_tables(fresh_database: str) -> None:
+    config = alembic_config(fresh_database)
+    ids = revisions(config)
+    assert ids == ["0001", "0002", "0003", "0004", "0005"]
+    up, _ = walk(fresh_database, config)
+    assert tables(up[0]) == set()
+    for rev, schema in zip(ids, up[1:], strict=True):
+        assert tables(schema) == MIGRATION_TABLES[rev], rev
+
+
+def test_upgrade_to_head_makes_the_catalog_schema(fresh_database: str) -> None:
+    command.upgrade(alembic_config(fresh_database), "head")
+    schema = read_schema(fresh_database)
+    columns = {(row[0], row[1]): row[4] for row in schema["columns"]}
+    index_names = {row[1] for row in schema["indexes"]}
+    assert columns[("performances", "player_id")] == "YES"  # 0005: a guest's score has no player yet
+    assert ("performances", "guest_name") in columns
+    assert ("performances", "claim_hash") in columns
+    assert {"ix_songs_status", "ix_songs_doc", "ix_songs_title_trgm", "ix_performances_claim_hash"} <= index_names
+
+
+def test_every_downgrade_restores_the_previous_schema(fresh_database: str) -> None:
+    config = alembic_config(fresh_database)
+    up, down = walk(fresh_database, config)
+    # up[0] is the empty database, up[n] the schema after revision n; down[i] is the schema after undoing revision n-i.
+    assert [*reversed(up[:-1])] == down
+    assert tables(down[-1]) == set()
+
+
+def test_a_second_upgrade_after_downgrading_to_base_works(fresh_database: str) -> None:
+    config = alembic_config(fresh_database)
+    command.upgrade(config, "head")
+    head = read_schema(fresh_database)
+    command.downgrade(config, "base")
+    command.upgrade(config, "head")
+    assert read_schema(fresh_database) == head
+
+
+def test_every_migration_defines_a_downgrade() -> None:
+    script = ScriptDirectory.from_config(alembic_config("postgresql+asyncpg://unused"))
+    for rev in script.walk_revisions():
+        assert callable(getattr(rev.module, "downgrade", None)), f"migration {rev.revision} has no downgrade()"
+
+
+def _scripts_with(tmp_path: Path, body: str) -> Config:
+    """A copy of the migrations plus a new 0006 whose downgrade is ``body``."""
+    copy = tmp_path / "migrations"
+    shutil.copytree(MIGRATIONS, copy, ignore=shutil.ignore_patterns("__pycache__"))
+    (copy / "versions" / "0006_new.py").write_text(
+        'revision = "0006"\ndown_revision = "0005"\nbranch_labels = None\ndepends_on = None\n\n'
+        "from alembic import op\n\n\n"
+        'def upgrade() -> None:\n    op.execute("CREATE TABLE extras (id integer PRIMARY KEY)")\n\n\n'
+        f"def downgrade() -> None:\n{body}\n"
+    )
+    config = alembic_config("postgresql+asyncpg://unused")
+    config.set_main_option("script_location", str(copy))
+    return config
+
+
+def _with_url(config: Config, url: str) -> Config:
+    config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
+    return config
+
+
+def test_a_new_migration_with_a_complete_downgrade_passes(fresh_database: str, tmp_path: Path) -> None:
+    config = _with_url(_scripts_with(tmp_path, '    op.execute("DROP TABLE extras")'), fresh_database)
+    up, down = walk(fresh_database, config)
+    assert [*reversed(up[:-1])] == down
+
+
+def test_a_new_migration_with_an_empty_downgrade_fails(fresh_database: str, tmp_path: Path) -> None:
+    config = _with_url(_scripts_with(tmp_path, "    pass"), fresh_database)
+    up, down = walk(fresh_database, config)
+    assert [*reversed(up[:-1])] != down
+    assert "extras" in tables(down[0])  # the table 0006 made is still there after "undoing" it
