@@ -57,6 +57,14 @@ async def _record(
     await catalog.update_doc(song_id, lyrics_lookup=lookup, **fields)
 
 
+async def _length(catalog: CatalogStore | None, song_id: str, manifest_length: float | None) -> float | None:
+    """The song's length for matching: the manifest's, else the catalog row's (None when neither knows)."""
+    if manifest_length is not None or catalog is None:
+        return manifest_length
+    row = await catalog.get(song_id)
+    return row.doc.duration if row else None
+
+
 async def fetch_lyrics(
     store: SongStore, catalog: CatalogStore | None, client: httpx.AsyncClient, song_id: str
 ) -> LyricsOutcome:
@@ -67,7 +75,7 @@ async def fetch_lyrics(
     if song.has_lyrics:
         return LyricsOutcome(song_id, "already_has")
     manifest = song.manifest
-    found = await find_lyrics(client, manifest.artist, manifest.title, manifest.duration)
+    found = await find_lyrics(client, manifest.artist, manifest.title, await _length(catalog, song_id, manifest.duration))
     if found is None:
         await _record(catalog, song_id, "not_found", NOT_FOUND)
         return LyricsOutcome(song_id, "not_found", NOT_FOUND)
