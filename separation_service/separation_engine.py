@@ -232,6 +232,11 @@ class SeparationEngine:
             logger.info("Loading separation model %s (models cached in %s)", model_filename, self.model_dir)
             device, gpu_name = torch_device()
             logger.info("Separation device: %s%s", device, f" ({gpu_name})" if gpu_name else "")
+            if device == "cpu" and not get_settings().force_cpu:
+                logger.warning(
+                    "CUDA is not available but the CPU-only mode is off: separating on the CPU, which is far slower "
+                    "(about 390 s per audio minute for melband). Check the container's GPU access."
+                )
             if model_filename.endswith(".onnx"):
                 preload_onnx_cuda_libraries()
             self._separator = Separator(
