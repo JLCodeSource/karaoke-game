@@ -102,10 +102,9 @@ def walk(url: str, config: Config) -> tuple[list[Schema], list[Schema]]:
         command.upgrade(config, rev)
         up.append(read_schema(url))
     down: list[Schema] = []
-    for rev in reversed(ids):
+    for _ in ids:
         command.downgrade(config, "-1")
         down.append(read_schema(url))
-        assert rev  # one step per revision
     return up, down
 
 
