@@ -108,9 +108,10 @@ jobs:
           KARAOKE_API_KEY: ci
           POSTGRES_PASSWORD: ci-password
 
-      # The coverage gate's own tests (scripts/coverage_gate.py); the gate runs in the full job, on every suite
-      - name: Coverage gate tests
-        run: uv run pytest -q tests/test_coverage_gate.py
+      # The root tests (tests/test_*.py: the coverage gate, the script helpers, the batch runner, the commit hook, the ruff
+      # and Caddy checks), in this job so no extra job is billed. The gate itself runs in the full job, on every suite.
+      - name: Root tests
+        run: uv run pytest -q tests --ignore=tests/e2e --ignore=tests/shared --ignore=tests/utils
 
       # The game server's unit tests run on in-memory fakes; the other services' tests all need real servers,
       # so they run at the full level.
