@@ -6,10 +6,10 @@ graceful shutdown, and proper cleanup using real components where possible.
 """
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from unittest.mock import MagicMock, patch
 
 import pytest
-from conftest import cancel
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -163,6 +163,16 @@ class TestMainLifespanIntegration:
         assert len(results) == 5
 
 
+def _recorder(name: str, calls: list[str], real: Callable[[], Awaitable[None]]) -> Callable[[], Awaitable[None]]:
+    """Wrap a client's disconnect so it records that it was called, then really disconnects."""
+
+    async def disconnect() -> None:
+        calls.append(name)
+        await real()
+
+    return disconnect
+
+
 class TestMainLifespanOnRealServers:
     """The lifespan starting the real service (real MinIO and Redpanda, a bucket and topic per test)."""
 
@@ -185,6 +195,7 @@ class TestMainLifespanOnRealServers:
         monkeypatch.setattr(main, "background_task", None)
         monkeypatch.setattr("notes_service.handler", None)
 
+        disconnected: list[str] = []
         async with main.lifespan(FastAPI()):
             assert main.notes_handler is not None
             assert main.notes_handler.command_topic == command_topic
@@ -193,7 +204,11 @@ class TestMainLifespanOnRealServers:
             await asyncio.sleep(0.5)
             assert not task.done()
             assert NotesEndpoints(service_name="notes").health_endpoint()["service_status"] == "ok"
+            handler = main.notes_handler
+            for name in ("consumer", "producer"):
+                client = getattr(handler, name)
+                monkeypatch.setattr(client, "disconnect", _recorder(name, disconnected, client.disconnect))
 
-        # Shutting down does not stop the listener: the test has to.
-        assert not task.done()
-        await cancel(task)
+        # Shutting down stops the listener and disconnects the clients.
+        assert task.cancelled()
+        assert disconnected == ["consumer", "producer"]
