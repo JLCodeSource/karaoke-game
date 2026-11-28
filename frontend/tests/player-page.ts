@@ -90,3 +90,34 @@ export function installPlayer(search: string): PlayerPage {
 }
 
 export type { FakeElement };
+
+/** A song as the server sends it: six short notes and three timed lines (invented). */
+export function songPayload(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  const pitches = [60, 64, 67, 72, 62, 65];
+  return {
+    song_id: "s1",
+    title: "Invented Song",
+    artist: "Nobody",
+    melody_notes: pitches.map((pitch, i) => ({ pitch, start: 1 + i, duration: 0.8 })),
+    lyrics: [0, 2, 4].map((i) => ({ text: `la ${i} la`, start: 1 + i, duration: 1.8 })),
+    vocal_audio_url: "minio://vocals/s1",
+    lyric_offset: 0.25,
+    lyrics_aligned: true,
+    ...extra,
+  };
+}
+
+/** setInterval/clearInterval that the test ticks by hand (`tick()` runs every live interval once). */
+export function manualIntervals(): { tick(): void; live(): number } {
+  const timers = new Map<number, () => void>();
+  let next = 1;
+  setGlobal("setInterval", (fn: () => void) => {
+    timers.set(next, fn);
+    return next++;
+  });
+  setGlobal("clearInterval", (id: number) => void timers.delete(id));
+  return {
+    tick: () => timers.forEach((fn) => fn()),
+    live: () => timers.size,
+  };
+}
