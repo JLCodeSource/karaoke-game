@@ -14,7 +14,7 @@ let traceStatus = 200;
 let queueTurns: object[] = [];
 let nextTurn: object | null = null;
 let nextFails = false;
-const location = player.location as { search: string; href: string };
+const { location } = player;
 setGlobal("navigator", {});
 setGlobal(
   "fetch",
