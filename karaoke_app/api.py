@@ -41,7 +41,15 @@ from catalog import MAX_PAGE_SIZE, Catalog, SongDoc, Sort, StoredFile
 from deps import get_backfill_jobs, get_catalog, get_lookup_client, get_publisher, get_store
 from lookups import find_lyrics
 from lyric_alignment import AlignError, align_song
-from lyrics_fetch import BackfillSummary, LyricsOutcome, backfill_lyrics, fetch_in_background, fetch_lyrics, word_timed
+from lyrics_fetch import (
+    BackfillSummary,
+    LyricsOutcome,
+    backfill_lyrics,
+    fetch_in_background,
+    fetch_lyrics,
+    song_length,
+    word_timed,
+)
 from lyrics_jobs import BackfillJob, BackfillJobs, BackfillRunning, JobState, Progress
 from models import (
     ChooseStems,
@@ -452,7 +460,7 @@ class WordTimingSummary(BaseModel):
 
 @router.post("/api/v1/songs/{song_id}/lrclib-words", dependencies=[Depends(require_api_key)])
 async def fetch_word_timing(
-    song_id: str, store: Store, settings: Annotated[Settings, Depends(get_settings)], client: Lookup
+    song_id: str, store: Store, catalog: Cat, settings: Annotated[Settings, Depends(get_settings)], client: Lookup
 ) -> WordTimingSummary:
     """Look the song up on LRCLIB and, if it has word timing, store that beside the lyrics (the original is kept)."""
     song_id = _song_id(song_id)
@@ -460,7 +468,8 @@ async def fetch_word_timing(
     if song is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
     _require_online(settings)
-    found = await find_lyrics(client, song.manifest.artist, song.manifest.title, song.manifest.duration)
+    length = await song_length(catalog, song_id, song.manifest.duration)
+    found = await find_lyrics(client, song.manifest.artist, song.manifest.title, length)
     if found is None or not found.word_lines:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "LRCLIB has no word-timed lyrics for this song")
     timed = word_timed(found)
