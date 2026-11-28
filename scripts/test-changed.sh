@@ -208,9 +208,7 @@ if wants frontend; then
   if command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 24 ]; then
     (cd frontend && npm ci --silent && npm run coverage)
   else
-    # Mounted at its own path, so the paths in c8's report are the ones the gate looks for
-    docker run --rm -v "$PWD/frontend:$PWD/frontend" -w "$PWD/frontend" node:24 \
-      bash -c "npm ci --silent && npm run coverage; rc=\$?; chmod -R a+rwX coverage; exit \$rc"
+    node_docker node:24 "$PWD/frontend" bash -c "npm ci --silent && npm run coverage"
   fi
   gate_areas+=("player=c8:$PWD/frontend/coverage/coverage-summary.json")
   if command -v google-chrome >/dev/null && command -v node >/dev/null; then
@@ -218,7 +216,7 @@ if wants frontend; then
     (cd frontend && npm ci --silent && npm run build && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 \
       && PLAYWRIGHT_CHANNEL=chrome node e2e/smoke.mjs)
   else
-    docker run --rm -v "$PWD/frontend":/app -w /app mcr.microsoft.com/playwright:v1.49.1-jammy \
+    node_docker mcr.microsoft.com/playwright:v1.49.1-jammy "$PWD/frontend" \
       bash -c "npm ci --silent && npm run build && npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 && node e2e/smoke.mjs"
   fi
 fi
