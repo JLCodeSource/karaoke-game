@@ -273,7 +273,8 @@ class RedpandaMessageCLI:
 
         for field_name, field_info in fields.items():
             field_type = field_info.annotation
-            default_value = getattr(field_info, "default", None)
+            # A required field has no default (field_info.default is PydanticUndefined): offer a generated one.
+            default_value = None if field_info.is_required() else field_info.get_default(call_default_factory=True)
 
             # Skip fields with defaults that we don't want to ask for
             if (
