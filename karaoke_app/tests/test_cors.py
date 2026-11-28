@@ -8,8 +8,6 @@ from main import app
 from settings import get_settings
 
 ORIGIN = get_settings().cors_origins[0]
-
-
 HTTP_METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 
 
@@ -20,6 +18,7 @@ def _route_methods() -> list[tuple[str, str]]:
 
 
 def _preflight(client: TestClient, path: str, method: str, origin: str = ORIGIN) -> httpx2.Response:
+    """The browser's OPTIONS check before a cross-origin ``method`` request to ``path``."""
     return client.options(
         path,
         headers={"Origin": origin, "Access-Control-Request-Method": method, "Access-Control-Request-Headers": "x-api-key"},
@@ -45,5 +44,5 @@ def test_preflight_from_an_unlisted_origin_is_refused() -> None:
 
 def test_methods_are_not_widened_beyond_the_routes() -> None:
     used = {method for _, method in _route_methods()}
-    allowed = _preflight(TestClient(app), "/health", "GET").headers["access-control-allow-methods"].split(", ")
-    assert set(allowed) == used
+    allowed = _preflight(TestClient(app), "/health", "GET").headers["access-control-allow-methods"]
+    assert set(allowed.split(", ")) == used
