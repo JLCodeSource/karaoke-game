@@ -1,5 +1,4 @@
 import asyncio
-import contextlib
 import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -42,8 +41,12 @@ async def shutdown() -> None:
     """Stop the background listener, then disconnect the handler's clients."""
     if background_task is not None:
         background_task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
+        try:
             await background_task
+        except asyncio.CancelledError:
+            logger.info("Notes listener stopped")
+        except Exception:
+            logger.exception("Notes listener had already failed")
     if notes_handler is not None:
         for client in (notes_handler.consumer, notes_handler.producer):
             try:
