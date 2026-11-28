@@ -28,3 +28,13 @@ record_pass() {
 passed_before() {
   tree_clean && [ -f "$(pass_stamp)" ] && grep -qxF "$(git rev-parse HEAD) $1" "$(pass_stamp)"
 }
+
+# node_docker IMAGE DIR COMMAND...: run COMMAND in IMAGE with DIR mounted at its own path (so the paths in c8's report are the
+# ones the gate looks for) and as the working directory. The container runs as the caller's UID and GID, so what it leaves in
+# DIR (node_modules, coverage) is the caller's to delete: a root-owned file would make `git worktree remove` fail. HOME is
+# /tmp, the one folder an arbitrary UID can write to, for npm's cache.
+node_docker() {
+  local image=$1 dir=$2
+  shift 2
+  docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$dir:$dir" -w "$dir" "$image" "$@"
+}

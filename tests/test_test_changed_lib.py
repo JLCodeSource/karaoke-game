@@ -240,3 +240,25 @@ def test_a_branch_that_leaves_the_root_tests_alone_does_not_run_them(repo: Path,
     calls = run_with_stubbed_tools(repo, tmp_path)
     assert root_pytest_calls(calls) == []
     assert not [c for c in calls if "root=coveragepy:" in c]
+
+
+def owners_under(root: Path) -> set[int]:
+    return {path.lstat().st_uid for path in [root, *root.rglob("*")]}
+
+
+def test_a_node_container_leaves_only_files_owned_by_the_caller(tmp_path: Path) -> None:
+    """The player step's container used to run as root, so `git worktree remove` failed on what it left behind."""
+    work = tmp_path / "frontend"
+    work.mkdir()
+    script = 'mkdir -p node_modules/pkg coverage && touch node_modules/pkg/x coverage/y && echo ok > "$HOME/home-is-writable"'
+    result = sh(work, f"node_docker node:24 \"{work}\" bash -c '{script}'")
+    assert result.returncode == 0, result.stderr
+    assert (work / "node_modules" / "pkg" / "x").exists()
+    assert owners_under(work) == {os.getuid()}
+
+
+def test_the_script_runs_its_node_containers_through_node_docker() -> None:
+    """A bare `docker run` of a node or playwright image would run as root again."""
+    script = (SCRIPTS / "test-changed.sh").read_text()
+    bare = [line for line in script.splitlines() if "docker run --rm" in line and ("node:" in line or "playwright" in line)]
+    assert bare == []
