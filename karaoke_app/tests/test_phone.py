@@ -109,9 +109,7 @@ def _join(client: TestClient, host: str, **headers: str) -> str:
 
 @pytest.fixture
 def lan(monkeypatch: pytest.MonkeyPatch) -> str:
-    """No configuration, and the machine's LAN address is known."""
-    for name in ("KARAOKE_HOST", "KARAOKE_HTTPS", "HTTPS_PORT"):
-        monkeypatch.delenv(name, raising=False)
+    """No configuration (the autouse _env fixture clears it), and the machine's LAN address is known."""
     monkeypatch.setattr(phone_routes, "lan_address", lambda: LAN)
     return LAN
 
@@ -203,6 +201,5 @@ def test_in_container_looks_for_dockerenv(monkeypatch: pytest.MonkeyPatch) -> No
     assert phone_routes._in_container() is True  # noqa: SLF001
 
 
-def test_an_ipv6_host_is_bracketed(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("KARAOKE_HOST", raising=False)
+def test_an_ipv6_host_is_bracketed(client: TestClient) -> None:
     assert urlsplit(_join(client, "[2001:db8::5]:8000")).netloc == "[2001:db8::5]:8000"
