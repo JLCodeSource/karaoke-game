@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What a branch's changes need, on real servers: lint; then the types (mypy --strict) and whole suite of every service
-# it changes; the player's unit and browser smoke tests when the player changed.
+# it changes; the player's unit and browser smoke tests when the player changed; the root tests (tests/ and scripts/).
 #
 #   scripts/test-changed.sh                  before every push (the pre-push hook; `make test-changed`)
 #   scripts/test-changed.sh --images --e2e   CI's full level (.github/workflows/ci.yml), in one job:
@@ -12,7 +12,7 @@
 # (shared/testing/servers.py). Each section prints how long it took.
 #
 # Every suite that runs is measured for line and branch coverage (the services with pytest-cov, the player with c8, which
-# counts modules no test loads as 0%). At the end scripts/coverage_gate.py prints one line per area and fails when an
+# counts modules no test loads as 0%; the root tests measure scripts/). At the end scripts/coverage_gate.py prints one line per area and fails when an
 # area is below coverage-baseline.json. docs/testing.md says how to read and raise the baseline (COVERAGE_UPDATE=1).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"

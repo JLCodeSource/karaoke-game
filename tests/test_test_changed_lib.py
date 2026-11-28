@@ -133,11 +133,15 @@ def plan(repo: Path, *args: str, **env: str) -> str:
     return result.stdout.strip().splitlines()[-1]
 
 
-def feature_branch(repo: Path) -> None:
-    """Cut `feat` from dev with one changed notes_service file, and the real scripts installed."""
+def branch_changing(repo: Path, changed_file: str) -> None:
+    """Cut `feat` from dev with one changed file, and the real scripts installed."""
     git(repo, "checkout", "-qb", "feat", "origin/dev")
-    commit(repo, "notes_service/x.py")
+    commit(repo, changed_file)
     install_scripts(repo)
+
+
+def feature_branch(repo: Path) -> None:
+    branch_changing(repo, "notes_service/x.py")
 
 
 def test_a_branch_cut_from_dev_with_one_changed_file_plans_only_that_area(repo: Path) -> None:
@@ -175,13 +179,6 @@ def test_two_runs_at_once_in_separate_worktrees_get_their_own_projects(repo: Pat
     assert len(projects) == 2
 
 
-def branch_changing(repo: Path, changed_file: str) -> None:
-    """Cut `feat` from dev with one changed file, and the real scripts installed."""
-    git(repo, "checkout", "-qb", "feat", "origin/dev")
-    commit(repo, changed_file)
-    install_scripts(repo)
-
-
 def areas_of(line: str) -> list[str]:
     return line.split("areas=")[1].split()
 
@@ -193,7 +190,7 @@ def test_a_changed_root_test_or_script_selects_the_root_tests(repo: Path, change
 
 
 def test_root_tests_are_selected_when_everything_is_tested(repo: Path) -> None:
-    branch_changing(repo, "notes_service/x.py")
+    feature_branch(repo)
     assert "root" not in areas_of(plan(repo))
     assert "root" in areas_of(plan(repo, TEST_EVERYTHING="1"))
 
