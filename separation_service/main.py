@@ -13,6 +13,7 @@ from collections.abc import AsyncIterator
 from fastapi import FastAPI
 
 import separation_service
+from separation_engine import torch_device
 from settings import get_settings
 from shared.utils.endpoints import DefaultEndpoints
 from shared.utils.logger import logger
@@ -22,6 +23,16 @@ SERVICE_NAME = "separation-service"
 
 class SeparationEndpoints(DefaultEndpoints):
     """/health, /metrics, /status and /ready; the last three say whether the command loop is running."""
+
+    def health_endpoint(self) -> dict[str, str]:
+        """Healthy, plus the device in use: a GPU image that fell back to the CPU shows as ``cpu`` here."""
+        device, gpu_name = torch_device()
+        return {
+            **super().health_endpoint(),
+            "device": device,
+            "cuda_available": "true" if device == "cuda" else "false",
+            "gpu_name": gpu_name or "",
+        }
 
     def metrics_endpoint(self) -> str:
         up = 1 if separation_service.handler is not None else 0
