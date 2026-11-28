@@ -27,11 +27,35 @@ os.environ["KARAOKE_DISABLE_REQUEUE"] = "1"  # likewise the startup requeue; req
 
 API_KEY = "test-key-not-a-secret"
 
+# Every variable settings.get_settings() reads. A developer's shell or the repo-root .env (loaded at import by
+# shared.utils.minio) may set any of them, so each test starts without them.
+SETTINGS_ENV = (
+    "MINIO_SOURCE_BUCKET",
+    "MINIO_LYRICS_BUCKET",
+    "MINIO_VOCALS_BUCKET",
+    "MINIO_ACCOMPANIMENT_BUCKET",
+    "MINIO_MELODY_BUCKET",
+    "MINIO_RECORDINGS_BUCKET",
+    "MINIO_PITCH_TRACES_BUCKET",
+    "AUDIO_COMMAND_TOPIC",
+    "LYRICS_EVENT_TOPIC",
+    "MAX_UPLOAD_MB",
+    "PITCH_TRACE_MAX_BYTES",
+    "DATABASE_URL",
+    "MUSIC_ROOT",
+    "ENRICH_ONLINE",
+    "KARAOKE_HOST",
+    "KARAOKE_HTTPS",
+    "HTTPS_PORT",
+    "CORS_ORIGINS",
+)
+
 
 @pytest.fixture(autouse=True)
 def _env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in SETTINGS_ENV:
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("KARAOKE_API_KEY", API_KEY)
-    monkeypatch.delenv("MAX_UPLOAD_MB", raising=False)
 
 
 @pytest.fixture
