@@ -405,18 +405,22 @@ async def get_lyric_notes(song_id: str, store: Store, catalog: Cat) -> LyricNote
     return LyricNotes(song_id=song_id, source="aligned" if aligned else "lrclib", words=words)
 
 
+async def _catalog_doc(catalog: Catalog | None, song_id: str) -> SongDoc | None:
+    """The song's catalog document, or None when there is no catalog or no row."""
+    known = await catalog.get(song_id) if catalog is not None else None
+    return known.doc if known is not None else None
+
+
 async def _lyrics_lookup(catalog: Catalog | None, song_id: str) -> JSONObject | None:
     """What the last LRCLIB lookup for the song recorded on its catalog row."""
-    known = await catalog.get(song_id) if catalog is not None else None
-    lookup = (known.doc.model_extra or {}).get("lyrics_lookup") if known is not None else None
+    doc = await _catalog_doc(catalog, song_id)
+    lookup = (doc.model_extra or {}).get("lyrics_lookup") if doc is not None else None
     return lookup if isinstance(lookup, dict) else None
 
 
 async def _lyric_offset(catalog: Catalog | None, song_id: str) -> float:
-    if catalog is None:
-        return 0.0
-    known = await catalog.get(song_id)
-    return known.doc.lyric_offset if known is not None else 0.0
+    doc = await _catalog_doc(catalog, song_id)
+    return doc.lyric_offset if doc is not None else 0.0
 
 
 class AlignmentSummary(BaseModel):
