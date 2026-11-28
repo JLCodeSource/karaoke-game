@@ -111,15 +111,17 @@ test("cancelling the name keeps nothing", async () => {
   assert.equal(posted.length, before);
 });
 
-test("a run in which nothing was sung is still offered for saving (pinned as it is today: see the bug bead)", async () => {
+test("a run in which nothing was sung is not offered for saving", async () => {
   name = "Cy";
   guestStatus = 200;
   const before = prompts.length;
+  const postsBefore = posted.length;
   await page.el("again").fire("click");
   await audio.fire("play");
   audio.currentTime = 0.5;
   await audio.fire("ended");
   await settle();
   assert.equal(page.el("results").hidden, false);
-  assert.equal(prompts.length, before + 1, "notesDone counts every note once the whole song is summed, sung or not");
+  assert.equal(prompts.length, before, "nobody voiced a note: no name is asked for");
+  assert.equal(posted.length, postsBefore, "and no score is posted");
 });
