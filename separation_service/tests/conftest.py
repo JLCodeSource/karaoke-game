@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
+import torch
 
 from separation_command_consumer import SeparationCommandConsumer
 from separation_command_handler import SeparationCommandHandler
@@ -27,6 +28,25 @@ pytest_plugins = ("shared.testing.servers",)
 @pytest.fixture(scope="session", autouse=True)
 def _real_servers(service_env: None) -> None:
     """Every test here runs with MINIO_* and REDPANDA_BROKERS pointing at the test servers."""
+
+
+@pytest.fixture
+def gpu_name() -> str:
+    """The name the faked GPU reports."""
+    return "Fake RTX 9000"
+
+
+@pytest.fixture
+def cuda_present(monkeypatch: pytest.MonkeyPatch, gpu_name: str) -> None:
+    """torch.cuda reports a GPU, whatever hardware the test runs on."""
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda _index=0: gpu_name)
+
+
+@pytest.fixture
+def cuda_absent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """torch.cuda reports no GPU, whatever hardware the test runs on."""
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
 
 
 @pytest.fixture

@@ -17,7 +17,7 @@ def client() -> Iterator[TestClient]:
 def test_health_endpoint(client: TestClient) -> None:
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "separation-service"}
+    assert response.json().items() >= {"status": "ok", "service": "separation-service"}.items()  # plus the device fields
 
 
 def test_metrics_endpoint(client: TestClient) -> None:
@@ -92,3 +92,17 @@ def test_a_failing_command_loop_is_retried_with_cleanup(monkeypatch: pytest.Monk
         assert client.get("/health").status_code == 200  # up throughout
     assert len(attempts) == 3
     assert len(cleanups) == 3  # after each of the two failures, and at shutdown
+
+
+@pytest.mark.usefixtures("cuda_present")
+def test_health_reports_the_cuda_device(client: TestClient, gpu_name: str) -> None:
+    body = client.get("/health").json()
+    assert body["status"] == "ok"
+    assert (body["device"], body["cuda_available"], body["gpu_name"]) == ("cuda", "true", gpu_name)
+
+
+@pytest.mark.usefixtures("cuda_absent")
+def test_health_reports_the_cpu_when_cuda_is_missing(client: TestClient) -> None:
+    body = client.get("/health").json()
+    assert body["status"] == "ok"  # still healthy: the service works, only slowly
+    assert (body["device"], body["cuda_available"], body["gpu_name"]) == ("cpu", "false", "")
