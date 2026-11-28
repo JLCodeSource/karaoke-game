@@ -49,7 +49,7 @@ interface Frame {
 
 const debugParam = params.get("debug"); // carried through song choices so the flag survives the page change
 const debugSuffix = debugParam === null ? "" : `&debug=${encodeURIComponent(debugParam)}`;
-const debugPitch = params.has("debug"); // ?debug shows the raw pitch readings, for tuning the voicing gate
+const debugPitch = debugParam !== null; // ?debug shows the raw pitch readings, for tuning the voicing gate
 // ?debug=pitch also keeps every pitch frame of a run and uploads it when the run stops (docs/testing.md); the detector
 // runs here on the player whichever microphone the sound came from, so this is the one place that traces.
 const trace = createTraceSession({ enabled: traceRequested(location.search) });
