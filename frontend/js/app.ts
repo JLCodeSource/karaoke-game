@@ -392,6 +392,8 @@ function setup(song: Song): void {
       list.append(li);
     }
   };
+  /** Whether the singer voiced any note this run (the summary counts unsung notes as done, so it cannot say). */
+  const singerVoiced = (): boolean => song.notes.some((_, i) => scorer.noteResult(i).meanError !== null);
   const showResults = () => {
     if (!mic) return;
     const r = scorer.summary();
@@ -410,8 +412,7 @@ function setup(song: Song): void {
     }
     renderBreakdown(breakdown(song.lines, song.notes, scorer));
     $("results").hidden = false;
-    const sung = song.notes.some((_, i) => scorer.noteResult(i).meanError !== null); // a note the singer voiced
-    if (!useMock && sung) { // nothing sung: nothing to keep
+    if (!useMock && singerVoiced()) { // nothing sung: nothing to keep
       if (signedIn) saveAndShowBoard(song.id, r);
       else saveAsGuest(song.id, r);
     }
