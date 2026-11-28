@@ -185,8 +185,10 @@ test("a score the server refuses is reported where the result was to be", async 
   saveStatus = 500;
   await page.el("again").fire("click");
   await audio.fire("play");
-  audio.currentTime = 3;
-  FakeWorkletNode.pitch.hear(67);
+  for (const t of [3.2, 3.3, 3.4, 3.5, 3.6]) { // sung through the third note (3 s to 3.8 s), not one instant of it
+    audio.currentTime = t;
+    FakeWorkletNode.pitch.hear(67);
+  }
   await audio.fire("ended");
   await settle();
   assert.match(page.el("saved").textContent, /^Could not save the score \(500\)/);
