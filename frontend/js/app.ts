@@ -47,6 +47,8 @@ interface Frame {
   rms?: number;
 }
 
+const debugParam = params.get("debug"); // carried through song choices so the flag survives the page change
+const debugSuffix = debugParam === null ? "" : `&debug=${encodeURIComponent(debugParam)}`;
 const debugPitch = params.has("debug"); // ?debug shows the raw pitch readings, for tuning the voicing gate
 // ?debug=pitch also keeps every pitch frame of a run and uploads it when the run stops (docs/testing.md); the detector
 // runs here on the player whichever microphone the sound came from, so this is the one place that traces.
@@ -581,7 +583,7 @@ function renderSongList(songs: SongSummary[]): void {
     const li = document.createElement("li");
     if (playable) {
       const a = document.createElement("a");
-      a.href = `?id=${encodeURIComponent(song.song_id)}`;
+      a.href = `?id=${encodeURIComponent(song.song_id)}${debugSuffix}`;
       a.textContent = label;
       const add = document.createElement("button");
       add.textContent = "Queue";
