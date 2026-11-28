@@ -9,6 +9,7 @@ import asyncio
 import builtins
 import importlib.util
 import json
+import re
 import sys
 import uuid
 from collections.abc import Callable
@@ -337,11 +338,13 @@ def test_collecting_asks_for_every_field_and_offers_the_defaults_of_timestamp_an
     assert "Use default value for timestamp? [Y/n]: " in answers.prompts
 
 
-def test_a_required_field_offers_pydantics_undefined_marker_as_its_default(cli: RedpandaMessageCLI, typed: Script) -> None:
-    """Pinned as it is today: a required field's default is str(PydanticUndefined), not a generated one (a bug)."""
+def test_a_required_field_offers_a_generated_default_not_pydantics_undefined_marker(
+    cli: RedpandaMessageCLI, typed: Script
+) -> None:
     answers = typed("", "", "1", "", "", "y", "y")
     cli.collect_message_data("AudioProcessingCommand")
-    assert answers.prompts[0].endswith("[PydanticUndefined]: ")
+    assert re.search(r"\[song-[0-9a-f]{8}\]: $", answers.prompts[0])
+    assert all("PydanticUndefined" not in prompt for prompt in answers.prompts)
     assert answers.prompts[1].startswith("Enter user_id")
     assert "[None]" not in answers.prompts[1]
 
