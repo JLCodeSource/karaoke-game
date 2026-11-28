@@ -60,10 +60,11 @@ export function describeSingers(singers: readonly string[] | null | undefined): 
 export const describeTurn = (turn: Pick<Turn, "singers" | "title">): string => `${describeSingers(turn.singers)} - ${turn.title}`;
 
 /** The player URL for a turn; the singers travel along so the player can show them. */
-export function turnUrl(turn: Pick<Turn, "song_id" | "singers">): string {
+export function turnUrl(turn: Pick<Turn, "song_id" | "singers">, debug: string | null = null): string {
   const params = new URLSearchParams({ id: turn.song_id });
   if (turn.singers?.length) params.set("singer", describeSingers(turn.singers));
   params.set("queue", "1");
+  if (debug !== null) params.set("debug", debug);
   return `?${params}`;
 }
 
