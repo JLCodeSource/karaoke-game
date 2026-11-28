@@ -410,7 +410,8 @@ function setup(song: Song): void {
     }
     renderBreakdown(breakdown(song.lines, song.notes, scorer));
     $("results").hidden = false;
-    if (!useMock && r.notesDone > 0) { // nothing sung: nothing to keep
+    const sung = song.notes.some((_, i) => scorer.noteResult(i).meanError !== null); // a note the singer voiced
+    if (!useMock && sung) { // nothing sung: nothing to keep
       if (signedIn) saveAndShowBoard(song.id, r);
       else saveAsGuest(song.id, r);
     }
