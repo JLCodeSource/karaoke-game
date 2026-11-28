@@ -133,11 +133,15 @@ def plan(repo: Path, *args: str, **env: str) -> str:
     return result.stdout.strip().splitlines()[-1]
 
 
-def feature_branch(repo: Path) -> None:
-    """Cut `feat` from dev with one changed notes_service file, and the real scripts installed."""
+def branch_changing(repo: Path, changed_file: str) -> None:
+    """Cut `feat` from dev with one changed file, and the real scripts installed."""
     git(repo, "checkout", "-qb", "feat", "origin/dev")
-    commit(repo, "notes_service/x.py")
+    commit(repo, changed_file)
     install_scripts(repo)
+
+
+def feature_branch(repo: Path) -> None:
+    branch_changing(repo, "notes_service/x.py")
 
 
 def test_a_branch_cut_from_dev_with_one_changed_file_plans_only_that_area(repo: Path) -> None:
@@ -173,3 +177,66 @@ def test_two_runs_at_once_in_separate_worktrees_get_their_own_projects(repo: Pat
     assert [run.returncode for run in runs] == [0, 0]
     projects = {line.split("project=")[1].split()[0] for line in outputs}
     assert len(projects) == 2
+
+
+def areas_of(line: str) -> list[str]:
+    return line.split("areas=")[1].split()
+
+
+@pytest.mark.parametrize("changed_file", ["tests/test_new_thing.py", "scripts/helper.py", "tests/batch_support.py"])
+def test_a_changed_root_test_or_script_selects_the_root_tests(repo: Path, changed_file: str) -> None:
+    branch_changing(repo, changed_file)
+    assert "root" in areas_of(plan(repo))
+
+
+def test_root_tests_are_selected_when_everything_is_tested(repo: Path) -> None:
+    feature_branch(repo)
+    assert "root" not in areas_of(plan(repo))
+    assert "root" in areas_of(plan(repo, TEST_EVERYTHING="1"))
+
+
+@pytest.mark.parametrize("changed_file", ["frontend/js/app.ts", "karaoke_app/main.py", "tests/e2e/test_pipeline.py"])
+def test_a_change_elsewhere_does_not_select_the_root_tests(repo: Path, changed_file: str) -> None:
+    branch_changing(repo, changed_file)
+    assert "root" not in areas_of(plan(repo))
+
+
+STUBS = ("uv", "uvx", "python3")
+
+
+def run_with_stubbed_tools(repo: Path, tmp_path: Path) -> list[str]:
+    """Run the real script with uv, uvx and python3 replaced by stubs that only log their command line; return the log."""
+    bin_dir, log = tmp_path / "stub-bin", tmp_path / "calls.log"
+    bin_dir.mkdir()
+    for name in STUBS:
+        stub = bin_dir / name
+        stub.write_text(f'#!/bin/sh\necho "{name} $*" >> "{log}"\n')
+        stub.chmod(0o755)
+    subprocess.run(
+        ["bash", "scripts/test-changed.sh"],  # noqa: S607
+        cwd=repo, capture_output=True, text=True, check=True,
+        env=clean_env(PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}"),
+    )  # fmt: skip
+    return log.read_text().splitlines()
+
+
+def root_pytest_calls(calls: list[str]) -> list[str]:
+    return [c for c in calls if "pytest" in c and " tests " in f"{c} " and "--ignore=tests/e2e" in c]
+
+
+def test_the_root_tests_run_under_coverage_and_reach_the_gate(repo: Path, tmp_path: Path) -> None:
+    branch_changing(repo, "tests/test_new_thing.py")
+    calls = run_with_stubbed_tools(repo, tmp_path)
+    (root_run,) = root_pytest_calls(calls)
+    assert "coverage run --source=scripts" in root_run
+    assert "--ignore=tests/shared" in root_run
+    assert "--ignore=tests/utils" in root_run
+    (gate,) = [c for c in calls if "coverage_gate.py" in c]
+    assert "root=coveragepy:" in gate
+
+
+def test_a_branch_that_leaves_the_root_tests_alone_does_not_run_them(repo: Path, tmp_path: Path) -> None:
+    branch_changing(repo, ".github/workflows/wasm-pitch.yml")
+    calls = run_with_stubbed_tools(repo, tmp_path)
+    assert root_pytest_calls(calls) == []
+    assert not [c for c in calls if "root=coveragepy:" in c]

@@ -134,3 +134,23 @@ async def test_all_songs_and_songs_with_status(catalog: Catalog) -> None:
         await catalog.add(uuid.uuid4(), doc(f"Song {age}"), status=status, created_at=now - timedelta(minutes=age))
     assert [s.doc.title for s in await catalog.all_songs()] == ["Song 2", "Song 1", "Song 0"]  # oldest first
     assert [s.status for s in await catalog.songs_with_status("queued", "processing")] == ["processing", "queued"]
+
+
+@pytest.mark.asyncio
+async def test_title_filter_delete_and_null_documents(catalog: Catalog, database_url: str) -> None:
+    """Characterisation: the title filter is a case-insensitive substring, deleting a missing song is a no-op, and the
+    JSONB column type passes NULL through both ways."""
+    from catalog import PydanticJSONB
+    from db import make_engine
+
+    keep, drop = uuid.uuid4(), uuid.uuid4()
+    await catalog.add(keep, doc("Open Strings"))
+    await catalog.add(drop, doc("Other Tune"))
+    songs, total = await catalog.search(title="STRINGS")
+    assert ([s.song_id for s in songs], total) == ([keep], 1)
+    await catalog.delete(uuid.uuid4())  # no such song: nothing happens
+    await catalog.delete(drop)
+    assert await catalog.get(drop) is None
+    column, dialect = PydanticJSONB(), make_engine(database_url).dialect  # no connection is opened
+    assert column.process_bind_param(None, dialect) is None
+    assert column.process_result_value(None, dialect) is None
