@@ -1,19 +1,21 @@
 """Word timing from LRCLIB: reading the lyricsfile, storing it beside the lyrics, and using it (no network)."""
 
 import json
+import uuid
 from collections.abc import Callable
 
 import httpx
 import pytest
 import pytest_asyncio
 from conftest import API_KEY
-from fakes import FakeStorage
+from fakes import FakeCatalog, FakeStorage
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from helpers import add_song, finish
+from helpers import add_song, finish, use_catalog
 from test_lyric_align import SUNG, voice
 from test_lyric_alignment_api import wav_bytes
 
+from catalog import SongDoc
 from lookups import find_lyrics, parse_lyricsfile
 from shared.config import VOCALS_BUCKET
 from shared.schemas.lyric_alignment import AlignedLine, WordTimedLyrics
@@ -185,6 +187,20 @@ async def test_word_timing_is_stored_beside_the_lyrics_and_used_by_the_player(
     plain = client.get(f"/songs/{song}?aligned=false").json()
     assert plain["lyric_words"] is None
     assert plain["lyrics"][0]["start"] == pytest.approx(SUNG[0][1] - 1.7)
+
+
+@pytest.mark.asyncio
+async def test_the_catalog_length_is_used_when_the_manifest_has_none(
+    client: TestClient, song: str, lookup: Callable[[list[dict[str, object]]], list[httpx.Request]]
+) -> None:
+    catalog = FakeCatalog()
+    await catalog.add(uuid.UUID(song), SongDoc(title="Test Tune", artist="Nobody", duration=20.0))
+    use_catalog(client, catalog)
+    lookup([record(60.0, rid=7), record(20.0, rid=8)])
+    response = client.post(f"/api/v1/songs/{song}/lrclib-words", headers=HEADERS)
+    assert response.status_code == 200
+    assert response.json()["record_id"] == 8
+    assert response.json()["fit"] == "synced"  # a 60 s record would be taken as "approx" if the length were ignored
 
 
 @pytest.mark.asyncio
