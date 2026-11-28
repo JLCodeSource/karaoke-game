@@ -121,3 +121,18 @@ export function manualIntervals(): { tick(): void; live(): number } {
     live: () => timers.size,
   };
 }
+
+/**
+ * Sing a whole song (notes from 1 s to 7.5 s) with the pretend singer: play, report every 0.1 s, then let it end.
+ * `tick` runs the singer's intervals; `audio` is the page's audio element.
+ */
+export async function singThrough(audio: FakeElement, tick: () => void): Promise<void> {
+  await audio.fire("play");
+  for (let t = 1; t < 7.5; t += 0.1) {
+    audio.currentTime = t;
+    tick();
+  }
+  audio.currentTime = 7.5;
+  tick();
+  await audio.fire("ended");
+}

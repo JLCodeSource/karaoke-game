@@ -6,7 +6,7 @@ import { manualTimers, setGlobal, settle } from "./fake-dom.ts";
 import { FakeAudioContext, FakeWorkletNode, installAudio } from "./fake-audio.ts";
 import { fakeStream } from "./fake-rtc.ts";
 import { fetchStub, reply } from "./helpers.ts";
-import { installPlayer, manualIntervals, songPayload } from "./player-page.ts";
+import { installPlayer, manualIntervals, singThrough, songPayload } from "./player-page.ts";
 
 const player = installPlayer("?id=s1&fakemic=1");
 const { page } = player;
@@ -39,13 +39,7 @@ const audio = page.el("audio");
 
 /** Sing the whole song with the pretend singer, then let it end. */
 async function sing(): Promise<void> {
-  await audio.fire("play");
-  for (let t = 1; t < 7.5; t += 0.1) {
-    audio.currentTime = t;
-    singer.tick();
-  }
-  audio.currentTime = 7.5;
-  await audio.fire("ended");
+  await singThrough(audio, singer.tick);
   await settle();
 }
 
