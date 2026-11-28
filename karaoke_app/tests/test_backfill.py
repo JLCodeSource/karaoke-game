@@ -57,3 +57,31 @@ def test_one_bad_song_does_not_stop_the_rest(database_url: str, storage: FakeSto
             await engine.dispose()
 
     asyncio.run(run())
+
+
+def test_a_song_added_by_a_concurrent_run_counts_as_skipped(database_url: str, storage: FakeStorage) -> None:
+    """Characterisation: a row inserted by another run after the lookup is refused by Postgres, and the song is skipped."""
+    from catalog import Song
+
+    store = SongStore(storage, get_settings())
+
+    class Blind(Catalog):
+        """A catalog whose lookup never finds the row, so ``add`` meets the real unique constraint."""
+
+        async def get(self, song_id: str | uuid.UUID) -> Song | None:  # noqa: ARG002  # keeps the base signature
+            return None
+
+    async def run() -> None:
+        song_id = str(uuid.uuid4())
+        await store.put_song(song_id, SongManifest(title="Twice"), b"a", ".mp3")
+        engine = make_engine(database_url)
+        catalog = Blind(make_sessions(engine))
+        try:
+            assert (await backfill(store, catalog)).added == 1
+            again = await backfill(store, catalog)
+            assert (again.added, again.skipped, again.failed) == (0, 1, 0)
+            await catalog.delete(song_id)
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
