@@ -10,6 +10,7 @@ export interface FakeEvent {
   metaKey?: boolean;
   clientX?: number;
   clientY?: number;
+  target?: unknown;
   preventDefault(): void;
   defaultPrevented: boolean;
 }
@@ -98,6 +99,12 @@ export class FakeElement {
   onclick: Handler | null = null;
   onsubmit: Handler | null = null;
   oninput: Handler | null = null;
+  onchange: Handler | null = null;
+  checked = true;
+  download = "";
+  playbackRate = 1;
+  preservesPitch = false;
+  attributes: Record<string, string> = {};
   scrolled: unknown[] = [];
   focused = 0;
   played = 0;
@@ -126,7 +133,23 @@ export class FakeElement {
       this.nodes.push(node);
     }
   }
-  replaceChildren(...nodes: FakeElement[]): void {
+  prepend(...nodes: (FakeElement | string)[]): void {
+    for (const node of nodes) if (typeof node !== "string") node.parent = this;
+    this.nodes.unshift(...nodes);
+  }
+  setAttribute(name: string, value: string): void {
+    this.attributes[name] = value;
+  }
+  /** The select's options, as `<option>` children. */
+  get options(): FakeElement[] {
+    return this.children;
+  }
+  /** This element or its nearest ancestor that matches the selector. */
+  closest(selector: string): FakeElement | null {
+    for (let el: FakeElement | null = this; el; el = el.parent) if (matchesSimple(el, selector)) return el;
+    return null;
+  }
+  replaceChildren(...nodes: (FakeElement | string)[]): void {
     this.nodes = [];
     this.append(...nodes);
   }
@@ -136,7 +159,7 @@ export class FakeElement {
   /** Run what the page attached for this event (as the browser would). */
   async fire(type: string, fields: Partial<FakeEvent> = {}): Promise<FakeEvent> {
     const event = fakeEvent(type, fields);
-    const direct = { click: this.onclick, submit: this.onsubmit, input: this.oninput }[type];
+    const direct = { click: this.onclick, submit: this.onsubmit, input: this.oninput, change: this.onchange }[type];
     if (direct) await direct.call(this, event);
     for (const handler of this.handlers[type] ?? []) await handler(event);
     return event;
@@ -302,4 +325,13 @@ export function manualTimers(): { pending: { fn: () => void; ms: number }[]; run
       await new Promise((resolve) => setImmediate(resolve));
     },
   };
+}
+
+/** `new Option(text, value)`: an `<option>` element. */
+export class FakeOption extends FakeElement {
+  constructor(text = "", value = "") {
+    super("option");
+    this.textContent = text;
+    this.value = value;
+  }
 }
