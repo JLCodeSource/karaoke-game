@@ -16,6 +16,7 @@ from collections.abc import Callable
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from settings import DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_COUNT
 from store import ObjectStorage, list_names
 
 #: The columns of every row, in order. The page writes them, the replay helper (frontend/js/pitch-trace.ts) reads them.
@@ -33,8 +34,6 @@ FIELDS = [
     "song_time",  # seconds into the song
 ]
 SOURCE_COLUMN = FIELDS.index("source")
-DEFAULT_MAX_COUNT = 200  # traces kept; saving another drops the oldest
-DEFAULT_MAX_AGE_S = 7 * 24 * 3600.0  # a week
 
 
 class PitchTrace(BaseModel):
@@ -72,13 +71,13 @@ class PitchTraceStore:
         bucket: str,
         *,
         max_count: int = DEFAULT_MAX_COUNT,
-        max_age_s: float = DEFAULT_MAX_AGE_S,
+        max_age_days: float = DEFAULT_MAX_AGE_DAYS,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.storage = storage
         self.bucket = bucket
         self.max_count = max_count
-        self.max_age_s = max_age_s
+        self.max_age_s = max_age_days * 24 * 3600
         self.clock = clock
 
     @staticmethod
@@ -115,18 +114,20 @@ class PitchTraceStore:
         """Remove a trace and its info; False when there is no such trace."""
         if not trace_id.isalnum() or not await self.storage.object_exists(self.bucket, self.info_key(trace_id)):
             return False
-        await self.storage.delete_object(self.bucket, self.info_key(trace_id))
-        await self.storage.delete_object(self.bucket, self.trace_key(trace_id))
+        await self._remove(trace_id)
         return True
 
     async def _prune(self) -> None:
         """Drop traces beyond the count cap (the oldest) and any older than the age cap."""
-        newest_first = await self.list()
         too_old = self.clock() - self.max_age_s
-        stale_ones = newest_first[self.max_count :] + [i for i in newest_first[: self.max_count] if i.created_at < too_old]
-        for stale in stale_ones:
-            await self.storage.delete_object(self.bucket, self.info_key(stale.trace_id))
-            await self.storage.delete_object(self.bucket, self.trace_key(stale.trace_id))
+        for rank, trace in enumerate(await self.list()):
+            if rank >= self.max_count or trace.created_at < too_old:
+                await self._remove(trace.trace_id)
+
+    async def _remove(self, trace_id: str) -> None:
+        """The info goes first: a trace without info does not exist."""
+        for key in (self.info_key(trace_id), self.trace_key(trace_id)):
+            await self.storage.delete_object(self.bucket, key)
 
     async def list(self) -> list[TraceInfo]:
         """Every trace, newest first."""

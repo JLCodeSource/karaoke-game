@@ -71,5 +71,5 @@ def get_pitch_traces(settings: Annotated[Settings, Depends(get_settings)]) -> Pi
         MinioClient(),
         settings.pitch_traces_bucket,
         max_count=settings.pitch_trace_max_count,
-        max_age_s=settings.pitch_trace_max_age_days * 24 * 3600,
+        max_age_days=settings.pitch_trace_max_age_days,
     )
