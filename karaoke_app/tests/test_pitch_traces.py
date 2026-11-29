@@ -117,3 +117,16 @@ async def test_saving_past_the_count_cap_drops_the_oldest() -> None:
     assert {key for _, key in storage.objects} == {
         key for i in saved[2:] for key in (store.trace_key(i.trace_id), store.info_key(i.trace_id))
     }, "the dropped traces leave no objects behind"
+
+
+@pytest.mark.asyncio
+async def test_saving_drops_traces_older_than_the_age_cap() -> None:
+    now = [1000.0]
+    store = PitchTraceStore(FakeStorage(), "traces", max_age_s=100.0, clock=lambda: now[0])
+    old = await store.save(*trace_body())
+    now[0] = 1090.0
+    middling = await store.save(*trace_body())
+    now[0] = 1101.0  # the first is now 101 s old, the second 11 s
+    fresh = await store.save(*trace_body())
+    assert [i.trace_id for i in await store.list()] == [fresh.trace_id, middling.trace_id]
+    assert await store.get(old.trace_id) is None
