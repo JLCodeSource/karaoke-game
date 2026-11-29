@@ -21,9 +21,9 @@ ARTIST = "The Invented Band feat. Someone Else"
 TITLE = "Paper Lanterns (Live at the Imaginary Hall, 2019 Remaster)"
 
 
-def rating(song_id: str, **changes: object) -> dict[str, object]:
+def rating(song: str, **changes: object) -> dict[str, object]:
     body: dict[str, object] = {
-        "song_id": song_id,
+        "song_id": song,
         "artist": ARTIST,
         "title": TITLE,
         "excerpt_start": 62.5,
