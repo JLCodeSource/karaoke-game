@@ -31,6 +31,7 @@ import urllib.request
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from typing import Generic, TypeVar
 
 import pytest
 from kafka import KafkaAdminClient
@@ -42,6 +43,7 @@ from shared.utils.minio import MinioClient
 
 MINIO_IMAGE = "pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329"  # as docker-compose.yml
 REDPANDA_IMAGE = "docker.redpanda.com/redpandadata/redpanda:v25.3.18"
+T = TypeVar("T")
 LABEL = "karaoke-test"
 STARTUP_SECONDS = 90
 SERVER_FIXTURES = {"minio", "redpanda", "schema_registry_url", "postgres_admin_url", "service_env"}
@@ -95,36 +97,54 @@ def free_port() -> int:
         return port
 
 
-def _start(what: str, args: list[str]) -> str:
+@dataclass(frozen=True)
+class Spec(Generic[T]):
+    """One attempt at a container: its ``docker run`` arguments, how to tell it is ready, and what the test is given."""
+
+    args: list[str]
+    ready: Callable[[], bool]
+    value: T
+
+
+def _start(what: str, build: Callable[[], Spec[T]]) -> tuple[str, Spec[T]]:
     """``docker run`` the container and return its name. A failed start (a port or name race with another run) is
-    tried once more under a fresh name; docker's stderr goes into the failure, and a container that a failed start
-    left in the Created state is removed."""
+    tried once more with a fresh name and a newly built spec (so a new port); docker's stderr goes into the failure,
+    and a container that a failed start left in the Created state is removed."""
     errors = []
     for _attempt in range(2):
+        spec = build()
         name = f"{LABEL}-{what}-{uuid.uuid4().hex[:8]}"
-        started = _docker("run", "-d", "--rm", "--name", name, "--label", LABEL, *args)
+        started = _docker("run", "-d", "--rm", "--name", name, "--label", LABEL, *spec.args)
         if started.returncode == 0:
-            return name
+            return name, spec
         _docker("rm", "-f", name)  # --rm does not remove a container that never started
         errors.append(started.stderr.strip())
     pytest.fail(f"{what} did not start (docker run failed twice):\n" + "\n".join(errors))
 
 
 @contextlib.contextmanager
-def container(what: str, args: list[str], ready: Callable[[], bool]) -> Iterator[None]:
-    """Run a container until the block ends; ``ready`` is polled until it returns True."""
+def served(what: str, build: Callable[[int], Spec[T]]) -> Iterator[T]:
+    """Run a container on a free host port until the block ends, yielding what its spec says. ``build`` gets the port
+    and is called again with a new one if the first start fails. ``ready`` is polled until it returns True."""
     _docker_or_skip(what)
-    name = _start(what, args)
+    name, spec = _start(what, lambda: build(free_port()))
     try:
         deadline = time.monotonic() + STARTUP_SECONDS
-        while not _quietly(ready):
+        while not _quietly(spec.ready):
             if time.monotonic() > deadline:
                 logs = _docker("logs", name)
                 pytest.fail(f"{what} did not start in {STARTUP_SECONDS}s:\n{logs.stdout[-2000:]}{logs.stderr[-2000:]}")
             time.sleep(0.5)
-        yield
+        yield spec.value
     finally:
         _docker("rm", "-f", name)
+
+
+@contextlib.contextmanager
+def container(what: str, args: list[str], ready: Callable[[], bool]) -> Iterator[None]:
+    """Run a container with fixed arguments until the block ends (see ``served`` for one that needs a fresh port)."""
+    with served(what, lambda _port: Spec(args, ready, None)):
+        yield
 
 
 def _quietly(check: Callable[[], bool]) -> bool:
