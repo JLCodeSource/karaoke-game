@@ -3,21 +3,14 @@
 The e2e step of scripts/test-changed.sh starts its own stack beside the live one, so it must be able to publish on other ports.
 """
 
-import json
-import os
 import re
 import subprocess
-from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parent.parent
+from tests.compose_support import ROOT, SECRETS, e2e_config, environ_without
+
 LIB = ROOT / "scripts" / "test-changed-lib.sh"
-SECRETS = {
-    "MINIO_ROOT_USER": "u", "MINIO_ROOT_PASSWORD": "p", "MINIO_ACCESS_KEY": "u", "MINIO_SECRET_KEY": "p",
-    "MINIO_ENDPOINT": "minio:9000", "MINIO_BUCKET": "b", "REDPANDA_BROKERS": "redpanda:9092",
-    "KARAOKE_API_KEY": "k", "POSTGRES_PASSWORD": "p",
-}  # fmt: skip
 LIVE_PORTS = {
     "redpanda": {18081, 18082, 19092, 19644},
     "console": {8080},
@@ -30,16 +23,11 @@ LIVE_PORTS = {
 
 
 def env_without_ports(**extra: str) -> dict[str, str]:
-    kept = {k: v for k, v in os.environ.items() if not k.startswith("HOST_PORT_")}
-    return {**kept, **SECRETS, **extra}
+    return environ_without("HOST_PORT_") | SECRETS | extra
 
 
 def compose_config(**env: str) -> dict[str, dict[str, object]]:
-    result = subprocess.run(
-        ["docker", "compose", "-f", "docker-compose.yml", "-f", "docker-compose.e2e.yml", "config", "--format", "json"],  # noqa: S607
-        cwd=ROOT, capture_output=True, text=True, check=True, env=env_without_ports(**env),
-    )  # fmt: skip
-    services: dict[str, dict[str, object]] = json.loads(result.stdout)["services"]
+    services: dict[str, dict[str, object]] = e2e_config(environ_without("HOST_PORT_") | env)  # type: ignore[assignment]
     return services
 
 
