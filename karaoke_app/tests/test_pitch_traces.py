@@ -167,3 +167,12 @@ def test_only_a_signed_in_player_uploads(api: TestClient) -> None:
     res = api.post(URL, json=synthetic_trace())
     assert (res.status_code, res.json()) == (401, {"detail": "Not signed in"})
     assert api.get(URL, headers=KEY).json() == {"traces": []}, "nothing was stored"
+
+
+def test_the_caps_come_from_the_environment(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PITCH_TRACE_MAX_COUNT", "2")
+    ids = [api.post(URL, json=synthetic_trace()).json()["trace_id"] for _ in range(3)]
+    assert [t["trace_id"] for t in api.get(URL, headers=KEY).json()["traces"]] == ids[:0:-1]
+    monkeypatch.setenv("PITCH_TRACE_MAX_AGE_DAYS", "0")
+    api.post(URL, json=synthetic_trace())
+    assert [t["trace_id"] for t in api.get(URL, headers=KEY).json()["traces"]] == [], "everything is already too old"
