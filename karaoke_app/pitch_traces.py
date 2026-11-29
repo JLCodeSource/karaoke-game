@@ -111,6 +111,14 @@ class PitchTraceStore:
             return None
         return await self.storage.get_object(self.bucket, self.trace_key(trace_id))
 
+    async def delete(self, trace_id: str) -> bool:
+        """Remove a trace and its info; False when there is no such trace."""
+        if not trace_id.isalnum() or not await self.storage.object_exists(self.bucket, self.info_key(trace_id)):
+            return False
+        await self.storage.delete_object(self.bucket, self.info_key(trace_id))
+        await self.storage.delete_object(self.bucket, self.trace_key(trace_id))
+        return True
+
     async def _prune(self) -> None:
         """Drop traces beyond the count cap (the oldest) and any older than the age cap."""
         newest_first = await self.list()
