@@ -32,4 +32,20 @@ export function describeOption(name: string): string {
   return name === "supplied" ? "Supplied with the song" : name.charAt(0).toUpperCase() + name.slice(1);
 }
 
-export function switchStems(_elements: { music: HTMLMediaElement; guide: HTMLMediaElement | null }, _urls: { music: string; guide: string }): void {}
+/**
+ * Play other stems from the same moment: a new source starts at 0, so the position is put back once the music knows its
+ * length, and the music carries on if it was playing (the guide follows the music's clock).
+ */
+export function switchStems(elements: { music: HTMLMediaElement; guide: HTMLMediaElement | null }, urls: { music: string; guide: string }): void {
+  const { music, guide } = elements;
+  const position = music.currentTime;
+  const wasPlaying = !music.paused;
+  const restore = (): void => {
+    music.removeEventListener("loadedmetadata", restore);
+    music.currentTime = position;
+    if (wasPlaying) music.play().catch(() => {}); // a refusal to autoplay only costs the resume
+  };
+  music.addEventListener("loadedmetadata", restore);
+  music.src = urls.music;
+  if (guide) guide.src = urls.guide;
+}
