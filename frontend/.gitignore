@@ -51,3 +51,5 @@ js/number-storage.js
 js/word-timing.js
 js/wake-lock.js
 js/pitch-trace.js
+js/lab.js
+js/lab-page.js
