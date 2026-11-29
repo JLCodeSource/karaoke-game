@@ -204,14 +204,19 @@ def test_a_change_elsewhere_does_not_select_the_root_tests(repo: Path, changed_f
 STUBS = ("uv", "uvx", "python3")
 
 
+def stub_tool(bin_dir: Path, name: str, body: str) -> None:
+    """An executable `name` in bin_dir whose whole behaviour is the shell snippet `body`."""
+    stub = bin_dir / name
+    stub.write_text(f"#!/bin/sh\n{body}\n")
+    stub.chmod(0o755)
+
+
 def run_with_stubbed_tools(repo: Path, tmp_path: Path) -> list[str]:
     """Run the real script with uv, uvx and python3 replaced by stubs that only log their command line; return the log."""
     bin_dir, log = tmp_path / "stub-bin", tmp_path / "calls.log"
     bin_dir.mkdir()
     for name in STUBS:
-        stub = bin_dir / name
-        stub.write_text(f'#!/bin/sh\necho "{name} $*" >> "{log}"\n')
-        stub.chmod(0o755)
+        stub_tool(bin_dir, name, f'echo "{name} $*" >> "{log}"')
     subprocess.run(
         ["bash", "scripts/test-changed.sh"],  # noqa: S607
         cwd=repo, capture_output=True, text=True, check=True,
@@ -268,9 +273,7 @@ def stub_docker(tmp_path: Path) -> tuple[dict[str, str], Path]:
     """A `docker` on PATH that logs the HOME each container is given; returns the environment to use and the log."""
     bin_dir, log = tmp_path / "docker-bin", tmp_path / "docker.log"
     bin_dir.mkdir()
-    stub = bin_dir / "docker"
-    stub.write_text(f'#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -e ] && echo "$2" >> "{log}"; shift; done\n')
-    stub.chmod(0o755)
+    stub_tool(bin_dir, "docker", f'while [ $# -gt 0 ]; do [ "$1" = -e ] && echo "$2" >> "{log}"; shift; done')
     return {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}, log
 
 
@@ -291,9 +294,7 @@ def test_a_failing_step_names_itself_even_when_the_tool_prints_nothing(repo: Pat
     branch_changing(repo, "notes_service/x.py")
     bin_dir = tmp_path / "failing-bin"
     bin_dir.mkdir()
-    stub = bin_dir / "uvx"
-    stub.write_text("#!/bin/sh\nexit 243\n")
-    stub.chmod(0o755)
+    stub_tool(bin_dir, "uvx", "exit 243")
     result = subprocess.run(
         ["bash", "scripts/test-changed.sh"],  # noqa: S607
         cwd=repo, capture_output=True, text=True,
