@@ -95,7 +95,8 @@ or `laptop`), `detector` (`mpm`), `hz` (raw), `clarity`, `rms`, `voiced`, `smoot
 given), `shown_midi` (what the trail drew, folded into the target's octave), `target_midi` and `song_time`.
 
 The server keeps traces in its own private bucket (`MINIO_PITCH_TRACES_BUCKET`, default `karaoke-pitch-traces`), takes at
-most `PITCH_TRACE_MAX_BYTES` (2 MB) per upload, refuses other sites' pages, and lets only the API key read them back.
+most `PITCH_TRACE_MAX_BYTES` (2 MB) per upload, refuses other sites' pages and signed-out clients, and lets only the API key read or delete them (`DELETE` the same URL). It keeps the
+newest `PITCH_TRACE_MAX_COUNT` (200) traces from the last `PITCH_TRACE_MAX_AGE_DAYS` (7) days and drops the rest on each upload.
 The singer's voice is not in a trace, only the numbers the detector made from it.
 
 **Replaying one in a test.** `replayTrace(trace, smooth)` in `frontend/js/pitch-trace.ts` runs a trace's raw
