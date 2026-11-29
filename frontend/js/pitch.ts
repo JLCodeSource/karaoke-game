@@ -53,15 +53,17 @@ export function detectPitch(frame: Float32Array, sampleRate: number, options: Pa
     cmnd[tau] = running > 0 ? ((d[tau] ?? 0) * tau) / running : 1;
   }
 
+  // Search from the shortest lag: a tone above maxHz dips at a lag below minLag, and must not be read as the
+  // subharmonic that dips at a multiple of it.
   let tau = -1;
-  for (let t = minLag; t <= maxLag; t++) {
+  for (let t = 2; t <= maxLag; t++) {
     if ((cmnd[t] ?? 1) < threshold) {
       while (t + 1 <= maxLag && (cmnd[t + 1] ?? 1) < (cmnd[t] ?? 1)) t++;
       tau = t;
       break;
     }
   }
-  if (tau < 0) return null;
+  if (tau < minLag) return null;
 
   // parabolic interpolation around the minimum for sub-sample precision
   let better = tau;
