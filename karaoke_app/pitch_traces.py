@@ -12,6 +12,7 @@ The info goes last: a trace without info does not exist.
 
 import time
 import uuid
+from collections.abc import Callable
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
@@ -33,6 +34,7 @@ FIELDS = [
 ]
 SOURCE_COLUMN = FIELDS.index("source")
 DEFAULT_MAX_COUNT = 200  # traces kept; saving another drops the oldest
+DEFAULT_MAX_AGE_S = 7 * 24 * 3600.0  # a week
 
 
 class PitchTrace(BaseModel):
@@ -64,10 +66,20 @@ class TraceInfo(BaseModel):
 
 
 class PitchTraceStore:
-    def __init__(self, storage: ObjectStorage, bucket: str, *, max_count: int = DEFAULT_MAX_COUNT) -> None:
+    def __init__(
+        self,
+        storage: ObjectStorage,
+        bucket: str,
+        *,
+        max_count: int = DEFAULT_MAX_COUNT,
+        max_age_s: float = DEFAULT_MAX_AGE_S,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
         self.storage = storage
         self.bucket = bucket
         self.max_count = max_count
+        self.max_age_s = max_age_s
+        self.clock = clock
 
     @staticmethod
     def trace_key(trace_id: str) -> str:
@@ -81,7 +93,7 @@ class PitchTraceStore:
         sources = sorted({str(row[SOURCE_COLUMN]) for row in trace.rows})
         info = TraceInfo(
             trace_id=uuid.uuid4().hex,
-            created_at=time.time(),
+            created_at=self.clock(),
             size=len(body),
             frames=len(trace.rows),
             sources=sources,
@@ -100,8 +112,11 @@ class PitchTraceStore:
         return await self.storage.get_object(self.bucket, self.trace_key(trace_id))
 
     async def _prune(self) -> None:
-        """Drop the oldest traces beyond the count cap."""
-        for stale in (await self.list())[self.max_count :]:
+        """Drop traces beyond the count cap (the oldest) and any older than the age cap."""
+        newest_first = await self.list()
+        too_old = self.clock() - self.max_age_s
+        stale_ones = newest_first[self.max_count :] + [i for i in newest_first[: self.max_count] if i.created_at < too_old]
+        for stale in stale_ones:
             await self.storage.delete_object(self.bucket, self.info_key(stale.trace_id))
             await self.storage.delete_object(self.bucket, self.trace_key(stale.trace_id))
 
