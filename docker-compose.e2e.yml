@@ -33,7 +33,16 @@ services:
       - REDPANDA_BROKERS=redpanda:9092
       - SCHEMA_REGISTRY_URL=http://redpanda:8081
 
+  # The base file bind-mounts these from ./data, which docker creates as root when missing and then blocks
+  # `git worktree remove`. Named volumes leave nothing in the worktree.
+  postgres-backup:
+    volumes: !override
+      - ./ops/pg-backup.sh:/ops/pg-backup.sh:ro
+      - backups-e2e:/backups
+
   karaoke-app:
+    volumes: !override
+      - music-e2e:/music:ro
     build:
       args:
         RUN_TESTS: "0"
@@ -45,3 +54,5 @@ services:
 volumes:
   minio-e2e:
   postgres-e2e:
+  music-e2e:
+  backups-e2e:
