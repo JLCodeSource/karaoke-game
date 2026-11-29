@@ -12,9 +12,11 @@ The info goes last: a trace without info does not exist.
 
 import time
 import uuid
+from collections.abc import Callable
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from settings import DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_COUNT
 from store import ObjectStorage, list_names
 
 #: The columns of every row, in order. The page writes them, the replay helper (frontend/js/pitch-trace.ts) reads them.
@@ -63,9 +65,20 @@ class TraceInfo(BaseModel):
 
 
 class PitchTraceStore:
-    def __init__(self, storage: ObjectStorage, bucket: str) -> None:
+    def __init__(
+        self,
+        storage: ObjectStorage,
+        bucket: str,
+        *,
+        max_count: int = DEFAULT_MAX_COUNT,
+        max_age_days: float = DEFAULT_MAX_AGE_DAYS,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
         self.storage = storage
         self.bucket = bucket
+        self.max_count = max_count
+        self.max_age_s = max_age_days * 24 * 3600
+        self.clock = clock
 
     @staticmethod
     def trace_key(trace_id: str) -> str:
@@ -79,7 +92,7 @@ class PitchTraceStore:
         sources = sorted({str(row[SOURCE_COLUMN]) for row in trace.rows})
         info = TraceInfo(
             trace_id=uuid.uuid4().hex,
-            created_at=time.time(),
+            created_at=self.clock(),
             size=len(body),
             frames=len(trace.rows),
             sources=sources,
@@ -89,12 +102,32 @@ class PitchTraceStore:
         await self.storage.put_bytes(
             self.bucket, self.info_key(info.trace_id), info.model_dump_json().encode(), content_type="application/json"
         )
+        await self._prune()
         return info
 
     async def get(self, trace_id: str) -> bytes | None:
         if not trace_id.isalnum() or not await self.storage.object_exists(self.bucket, self.info_key(trace_id)):
             return None
         return await self.storage.get_object(self.bucket, self.trace_key(trace_id))
+
+    async def delete(self, trace_id: str) -> bool:
+        """Remove a trace and its info; False when there is no such trace."""
+        if not trace_id.isalnum() or not await self.storage.object_exists(self.bucket, self.info_key(trace_id)):
+            return False
+        await self._remove(trace_id)
+        return True
+
+    async def _prune(self) -> None:
+        """Drop traces beyond the count cap (the oldest) and any older than the age cap."""
+        too_old = self.clock() - self.max_age_s
+        for rank, trace in enumerate(await self.list()):
+            if rank >= self.max_count or trace.created_at < too_old:
+                await self._remove(trace.trace_id)
+
+    async def _remove(self, trace_id: str) -> None:
+        """The info goes first: a trace without info does not exist."""
+        for key in (self.info_key(trace_id), self.trace_key(trace_id)):
+            await self.storage.delete_object(self.bucket, key)
 
     async def list(self) -> list[TraceInfo]:
         """Every trace, newest first."""

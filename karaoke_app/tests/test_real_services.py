@@ -268,3 +268,20 @@ async def test_pitch_traces_in_a_real_private_bucket(minio_storage: MinioClient,
     except S3Error as err:
         policy_error = err.code
     assert policy_error == "NoSuchBucketPolicy", "no public access policy: only the API reads the bucket"
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_pitch_trace_caps_and_delete_on_a_real_bucket(minio_storage: MinioClient) -> None:
+    from pitch_traces import FIELDS, PitchTrace, PitchTraceStore
+
+    row = [0.0, "phone", "mpm", 220.0, 0.9, 0.05, True, 220.0, 57.0, 57, 0.0]
+    body = json.dumps({"version": 1, "started_at": "2026-11-25T10:00:00Z", "fields": FIELDS, "rows": [row]}).encode()
+    trace = PitchTrace.model_validate_json(body)
+    store = PitchTraceStore(minio_storage, get_settings().pitch_traces_bucket, max_count=2)
+    saved = [await store.save(body, trace) for _ in range(3)]
+    assert [i.trace_id for i in await store.list()] == [saved[2].trace_id, saved[1].trace_id]
+    assert await store.get(saved[0].trace_id) is None
+    assert await store.delete(saved[1].trace_id)
+    assert not await store.delete(saved[1].trace_id)
+    assert [i.trace_id for i in await store.list()] == [saved[2].trace_id]
