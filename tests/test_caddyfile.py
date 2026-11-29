@@ -1,12 +1,14 @@
 """ops/Caddyfile: HTTPS must work for a phone opening the game by a LAN IP address (browsers send no SNI for those)."""
 
 import re
+import shutil
 import socket
 import ssl
 import subprocess
+import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -32,7 +34,7 @@ def docker(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["docker", *args], capture_output=True, text=True, check=False)  # noqa: S603, S607
 
 
-def handshake_without_sni(port: int) -> str:
+def handshake_without_sni(port: int, timeout: float = 0) -> str:  # noqa: ARG001  # retry arrives in the fix
     """Complete a TLS handshake the way a browser does for an IP literal (no SNI); returns the negotiated version."""
     context = ssl.create_default_context()
     context.check_hostname = False
@@ -73,3 +75,64 @@ def caddy_on_ip() -> Iterator[int]:
 
 def test_https_handshake_without_sni_succeeds_on_an_ip_host(caddy_on_ip: int) -> None:
     assert handshake_without_sni(caddy_on_ip).startswith("TLSv1")
+
+
+TLS_INTERNAL_ERROR_ALERT = bytes([21, 3, 3, 0, 2, 2, 80])  # fatal alert 80, what Caddy sends before it has a cert
+
+
+@pytest.fixture
+def flaky_tls_server(tmp_path: Path) -> Iterator[Callable[[int], int]]:
+    """Start a TLS server that answers its first N connections with an internal_error alert; returns its port."""
+    cert, key = tmp_path / "cert.pem", tmp_path / "key.pem"
+    openssl = shutil.which("openssl")
+    assert openssl
+    paths = ["-keyout", str(key), "-out", str(cert)]
+    subprocess.run(  # noqa: S603
+        [openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=test", *paths],
+        capture_output=True,
+        check=True,
+    )
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    listener = socket.socket()
+    listener.bind((IP_HOST, 0))
+    listener.listen()
+    stop = threading.Event()
+
+    def serve(alerts: int) -> None:
+        while not stop.is_set():
+            try:
+                conn, _ = listener.accept()
+            except OSError:
+                return
+            with conn:
+                if alerts > 0:
+                    alerts -= 1
+                    conn.recv(4096)
+                    conn.sendall(TLS_INTERNAL_ERROR_ALERT)
+                    continue
+                try:
+                    context.wrap_socket(conn, server_side=True).close()
+                except (ssl.SSLError, OSError):
+                    continue
+
+    def start(alerts: int) -> int:
+        threading.Thread(target=serve, args=(alerts,), daemon=True).start()
+        return int(listener.getsockname()[1])
+
+    yield start
+    stop.set()
+    listener.close()
+
+
+def test_handshake_retries_until_the_server_has_its_certificate(flaky_tls_server: Callable[[int], int]) -> None:
+    port = flaky_tls_server(2)
+    assert handshake_without_sni(port, timeout=10).startswith("TLSv1")
+
+
+def test_handshake_gives_up_after_the_timeout_when_the_server_never_becomes_ready(
+    flaky_tls_server: Callable[[int], int],
+) -> None:
+    port = flaky_tls_server(10_000)
+    with pytest.raises(ssl.SSLError):
+        handshake_without_sni(port, timeout=1)
