@@ -3,6 +3,7 @@
 * ``POST /api/v1/debug/pitch-traces``       the page uploads its trace as a JSON body (same origin, size capped; 201)
 * ``GET  /api/v1/debug/pitch-traces``       the coordinator lists them, newest first (``X-API-Key``)
 * ``GET  /api/v1/debug/pitch-traces/{id}``  the coordinator fetches one trace's JSON (``X-API-Key``)
+* ``DELETE /api/v1/debug/pitch-traces/{id}``  the coordinator deletes one (``X-API-Key``; 204)
 """
 
 from typing import Annotated
@@ -52,3 +53,10 @@ async def fetch(trace_id: str, store: StoreDep) -> Response:
     if body is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Pitch trace not found")
     return Response(body, media_type="application/json")
+
+
+@router.delete(BASE + "/{trace_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_api_key)])
+async def remove(trace_id: str, store: StoreDep) -> Response:
+    if not await store.delete(trace_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Pitch trace not found")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
