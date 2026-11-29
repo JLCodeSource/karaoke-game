@@ -27,7 +27,7 @@ import { createTakeKeeper } from "./recordings.js";
 import { detectOnsets, estimateLatency, loadLatency, saveLatency } from "./calibration.js";
 import { followClock } from "./guide.js";
 import { describeOption, fetchStemOptions, stemUrls, switchStems } from "./stem-options.js";
-import { createElementMixer, createMixer, loadLevels, saveLevels, type Channel, type Mixer } from "./mix.js";
+import { createElementMixer, createMixer, loadLevels, mixModeOf, saveLevels, withMixMode, type Channel, type Mixer } from "./mix.js";
 import { applyShift, clampShift, describeShift, loadKey, saveKey } from "./key.js";
 import { heldNote, loadRange, saveRange, suggestShift, type VoiceRange } from "./voice-range.js";
 import { SHOW, loadSingerName, recordScore, saveSingerName, type BoardEntry } from "./scores.js";
@@ -129,7 +129,7 @@ function setup(song: Song): void {
   }
   const guideAudio = song.vocalUrl ? $<HTMLAudioElement>("guide-audio") : null;
   if (guideAudio && song.vocalUrl) guideAudio.src = song.vocalUrl;
-  const levels = loadLevels();
+  const levels = loadLevels(undefined, song.id);
   const follower = guideAudio ? followClock(audio, guideAudio, levels.guide > 0) : null;
   // The mixer is made on the first press of Play (browsers only start audio after a click), once per page.
   let mixer: Mixer | null = null;
@@ -143,6 +143,8 @@ function setup(song: Song): void {
     }
     return mixer;
   };
+  const remember = (): void => saveLevels(levels, undefined, song.id);
+  const mixMode = $<HTMLSelectElement>("mix-mode");
   const bindLevel = (id: string, name: Channel, after?: (level: number) => void): void => {
     const slider = $<HTMLInputElement>(id);
     slider.value = String(levels[name]);
@@ -150,12 +152,26 @@ function setup(song: Song): void {
     slider.oninput = () => {
       levels[name] = Number(slider.value);
       mixer?.setLevel(name, levels[name]);
-      saveLevels(levels);
+      remember();
+      mixMode.value = mixModeOf(levels);
       after?.(levels[name]);
     };
   };
   bindLevel("music-level", "music");
   bindLevel("guide", "guide", (v) => follower?.setActive(v > 0));
+  mixMode.value = mixModeOf(levels);
+  mixMode.onchange = () => {
+    if (mixMode.value === "custom") return;
+    const chosen = withMixMode(levels, mixMode.value as "backing" | "vocals" | "both");
+    for (const [name, id] of [["music", "music-level"], ["guide", "guide"]] as const) {
+      levels[name] = chosen[name];
+      $<HTMLInputElement>(id).value = String(chosen[name]);
+      mixer?.setLevel(name, chosen[name]);
+    }
+    remember();
+    follower?.setActive(levels.guide > 0);
+  };
+  $("mix-mode-box").hidden = !guideAudio;
   bindLevel("monitor-level", "monitor", (v) => ($("headphones").hidden = v === 0 || $("monitor-box").hidden));
   $("guide-box").hidden = !guideAudio;
   if (!useMock) void setupStems(song.id, audio, guideAudio);
