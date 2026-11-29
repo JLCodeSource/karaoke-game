@@ -1,2 +1,127 @@
-// The listening lab page (see lab.ts).
-export {};
+// The listening lab page: pick a song and an excerpt, play the separation options blind as letters, rate what you hear.
+import { byId as $ } from "./dom.js";
+import { describeError } from "./errors.js";
+import { blindCandidates, clampExcerpt, describeExcerpt, loopExcerpt, ratingBody, saveRating, stemUrl, type Candidate, type Excerpt, type LabSong, type Stem } from "./lab.js";
+import { describeSong, type SongSummary } from "./library.js";
+import { describeOption, fetchStemOptions, switchStems } from "./stem-options.js";
+
+const songSelect = $<HTMLSelectElement>("song");
+const startInput = $<HTMLInputElement>("start");
+const durationInput = $<HTMLInputElement>("duration");
+const stemSelect = $<HTMLSelectElement>("stem");
+const scoreSelect = $<HTMLSelectElement>("score");
+const status = $("status");
+const audio = $<HTMLAudioElement>("audio");
+const rate = $("rate");
+
+const summaries = new Map<string, SongSummary>();
+let song: LabSong | null = null;
+let candidates: Candidate[] = [];
+let buttons: HTMLButtonElement[] = [];
+let excerpt: Excerpt = { start: 0, duration: 30 };
+let current: Candidate | null = null;
+let started = false;
+let stopLoop: (() => void) | null = null;
+
+const say = (text: string): void => {
+  status.textContent = text;
+};
+
+function readExcerpt(): Excerpt {
+  return clampExcerpt(Number(startInput.value), Number(durationInput.value), null);
+}
+
+function showExcerpt(): void {
+  if (!song) return;
+  excerpt = readExcerpt();
+  $("excerpt").textContent = describeExcerpt(song, excerpt);
+}
+
+/** Stop listening: the next letter pressed starts from the excerpt's start. */
+function reset(): void {
+  stopLoop?.();
+  stopLoop = null;
+  audio.pause();
+  started = false;
+  current = null;
+  rate.hidden = true;
+  showExcerpt();
+}
+
+function play(candidate: Candidate): void {
+  const stem = stemSelect.value as Stem;
+  const url = stemUrl(song!.id, candidate.option, stem);
+  if (started) {
+    // the same position in the other option's stem
+    switchStems({ music: audio, guide: null }, { music: url, guide: "" });
+  } else {
+    started = true;
+    const begin = (): void => {
+      audio.removeEventListener("loadedmetadata", begin);
+      audio.currentTime = excerpt.start;
+      audio.play().catch(() => {});
+    };
+    audio.addEventListener("loadedmetadata", begin);
+    audio.src = url;
+    stopLoop = loopExcerpt(audio, excerpt);
+  }
+  current = candidate;
+  rate.hidden = false;
+  say("");
+}
+
+async function chooseSong(): Promise<void> {
+  const summary = summaries.get(songSelect.value);
+  candidates = [];
+  buttons = [];
+  $("choices").replaceChildren();
+  song = summary ? { id: summary.song_id, artist: summary.artist || "Unknown artist", title: summary.title } : null;
+  if (!song) return reset();
+  const stems = await fetchStemOptions(song.id);
+  if (!stems || stems.options.length < 2) {
+    song = null;
+    reset();
+    return say("This song needs at least two options to compare.");
+  }
+  candidates = blindCandidates(stems.options);
+  buttons = candidates.map((candidate) => {
+    const button = document.createElement("button");
+    button.textContent = candidate.label;
+    button.onclick = () => play(candidate);
+    return button;
+  });
+  $("choices").append(...buttons);
+  reset();
+  say("Press a letter to listen, press another to switch at the same spot.");
+}
+
+async function save(): Promise<void> {
+  if (!song || !current) return say("Play one of the letters first");
+  const heard = current;
+  const result = await saveRating(ratingBody(song, excerpt, heard.option, stemSelect.value as Stem, Number(scoreSelect.value)));
+  if (!result.ok) return say(result.message);
+  say("Saved");
+  const button = buttons[candidates.indexOf(heard)];
+  if (button) button.textContent = `${heard.label} · ${describeOption(heard.option)}`;
+}
+
+async function load(): Promise<void> {
+  try {
+    const res = await fetch("/api/v1/songs?sort=title");
+    if (!res.ok) throw new Error(`the library answered ${res.status}`);
+    const ready = ((await res.json()) as SongSummary[]).filter((s) => describeSong(s).playable);
+    const options = [new Option("Choose a song", "")];
+    for (const s of ready) {
+      summaries.set(s.song_id, s);
+      options.push(new Option(describeSong(s).label, s.song_id));
+    }
+    songSelect.replaceChildren(...options);
+  } catch (error) {
+    say(`Could not load the library: ${describeError(error)}`);
+  }
+}
+
+songSelect.onchange = chooseSong;
+for (const input of [startInput, durationInput, stemSelect]) input.onchange = reset;
+$("save").onclick = save;
+await load();
