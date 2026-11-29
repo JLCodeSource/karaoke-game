@@ -31,10 +31,37 @@ passed_before() {
 
 # node_docker IMAGE DIR COMMAND...: run COMMAND in IMAGE with DIR mounted at its own path (so the paths in c8's report are the
 # ones the gate looks for) and as the working directory. The container runs as the caller's UID and GID, so what it leaves in
-# DIR (node_modules, coverage) is the caller's to delete: a root-owned file would make `git worktree remove` fail. HOME is
-# /tmp, the one folder an arbitrary UID can write to, for npm's cache.
+# DIR (node_modules, coverage) is the caller's to delete: a root-owned file would make `git worktree remove` fail. HOME is a
+# fresh folder under /tmp (the one place an arbitrary UID can write) for npm's cache: a shared /tmp/.npm made runs at once
+# race on it, and npm then died with -errno (exit 243) and, under --silent, no message.
 node_docker() {
-  local image=$1 dir=$2
+  local image=$1 dir=$2 home status=0
   shift 2
-  docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$dir:$dir" -w "$dir" "$image" "$@"
+  home=$(mktemp -d /tmp/karaoke-npm-home.XXXXXX)
+  docker run --rm --user "$(id -u):$(id -g)" -e "HOME=$home" -v "$home:$home" -v "$dir:$dir" -w "$dir" "$image" "$@" || status=$?
+  rm -rf "$home"
+  return "$status"
+}
+
+# on_error STATUS COMMAND LINE: the ERR trap's report. set -e alone ends a run with the failing tool's exit code and nothing else
+# when the tool is silent (npm ci --silent), so name the section and command.
+on_error() {
+  echo "test-changed: FAILED (exit $1) in section '${current:-start}': $2 (line $3)" >&2
+}
+
+# e2e_ports: export HOST_PORT_* (the host ports docker-compose.yml publishes) as free, distinct ports, and E2E_* (where tests/e2e
+# looks for the stack) to match. The e2e stack then runs beside the live one, whatever ports that holds.
+e2e_ports() {
+  local names=(KAFKA SCHEMA PROXY ADMIN CONSOLE MINIO MINIO_CONSOLE SEPARATION NOTES API) ports i
+  # Every socket is held open until all are chosen, so no two get the same port
+  mapfile -t ports < <(python3 -c '
+import socket, sys
+socks = [socket.socket() for _ in range(int(sys.argv[1]))]
+for s in socks:
+    s.bind(("127.0.0.1", 0))
+    print(s.getsockname()[1])
+' "${#names[@]}")
+  for i in "${!names[@]}"; do export "HOST_PORT_${names[$i]}=${ports[$i]}"; done
+  export E2E_API_URL="http://localhost:$HOST_PORT_API" E2E_BROKER="localhost:$HOST_PORT_KAFKA"
+  export E2E_MINIO_ENDPOINT="localhost:$HOST_PORT_MINIO" E2E_SEPARATION_PORT=$HOST_PORT_SEPARATION E2E_NOTES_PORT=$HOST_PORT_NOTES
 }

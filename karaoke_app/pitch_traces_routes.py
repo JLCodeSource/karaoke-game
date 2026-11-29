@@ -1,8 +1,9 @@
 """HTTP API for pitch debug traces (see pitch_traces.py).
 
-* ``POST /api/v1/debug/pitch-traces``       the page uploads its trace as a JSON body (same origin, size capped; 201)
+* ``POST /api/v1/debug/pitch-traces``       a signed-in player uploads a trace as a JSON body (same origin, size capped; 201)
 * ``GET  /api/v1/debug/pitch-traces``       the coordinator lists them, newest first (``X-API-Key``)
 * ``GET  /api/v1/debug/pitch-traces/{id}``  the coordinator fetches one trace's JSON (``X-API-Key``)
+* ``DELETE /api/v1/debug/pitch-traces/{id}``  the coordinator deletes one (``X-API-Key``; 204)
 """
 
 from typing import Annotated
@@ -13,7 +14,7 @@ from pydantic import ValidationError
 from auth import require_api_key
 from deps import get_pitch_traces
 from pitch_traces import PitchTrace, PitchTraceStore, TraceInfo
-from players_routes import same_origin
+from players_routes import PlayerDep, same_origin
 from settings import get_settings
 
 router = APIRouter()
@@ -22,7 +23,7 @@ BASE = "/api/v1/debug/pitch-traces"
 
 
 @router.post(BASE, status_code=status.HTTP_201_CREATED, dependencies=[Depends(same_origin)])
-async def upload(request: Request, store: StoreDep) -> TraceInfo:
+async def upload(request: Request, store: StoreDep, _player: PlayerDep) -> TraceInfo:
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Send application/json")
     limit = get_settings().pitch_trace_max_bytes
@@ -52,3 +53,10 @@ async def fetch(trace_id: str, store: StoreDep) -> Response:
     if body is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Pitch trace not found")
     return Response(body, media_type="application/json")
+
+
+@router.delete(BASE + "/{trace_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_api_key)])
+async def remove(trace_id: str, store: StoreDep) -> Response:
+    if not await store.delete(trace_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Pitch trace not found")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
