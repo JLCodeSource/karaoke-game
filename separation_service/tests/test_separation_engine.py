@@ -1,5 +1,6 @@
 """Tests for the quality tiers of SeparationEngine (the separator itself is mocked)."""
 
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Protocol
 from unittest.mock import MagicMock, patch
@@ -8,6 +9,7 @@ import numpy as np
 import pytest
 import soundfile
 
+import separation_engine
 from separation_engine import (
     MAX_RUNS,
     QUALITY_FAST,
@@ -19,6 +21,9 @@ from separation_engine import (
 )
 from settings import DEFAULT_MODEL, DEFAULT_MODEL_HIGH
 from shared.separation_options import SEPARATION_OPTIONS, SeparationOption, get_option
+from shared.utils.synth_clip import write_wav
+
+real_gpu_processes = separation_engine.gpu_processes  # the autouse fixture below replaces the module's
 
 
 def _fake_separator(*_args: object, **kwargs: object) -> MagicMock:
@@ -47,6 +52,19 @@ def _recording(created: list[MagicMock]) -> _SeparatorFactory:
         return created[-1]
 
     return make
+
+
+@pytest.fixture(autouse=True)
+def _cpu_only_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ask for the CPU, so a load on a machine without CUDA logs no "CUDA is not available" warning of its own."""
+    monkeypatch.setenv("FORCE_CPU_MODE", "true")
+
+
+@pytest.fixture(autouse=True)
+def _no_nvidia_smi() -> Iterator[None]:
+    """Keep the tests from running nvidia-smi: they must give the same result on a machine with or without a GPU."""
+    with patch("separation_engine.gpu_processes", return_value=None):
+        yield
 
 
 @pytest.fixture
@@ -284,3 +302,80 @@ def test_peak_gpu_memory_is_the_reserved_peak_in_megabytes() -> None:
         reset_gpu_peak()
         assert gpu_peak_mb() == 3.0
     reset.assert_called_once_with()
+
+
+@pytest.fixture
+def clip(tmp_path: Path) -> str:
+    """A synthesised 6 second clip."""
+    return str(write_wav(tmp_path / "clip.wav"))
+
+
+def _timed_run(tmp_path: Path, audio: str, seconds: float, quality: str = "melband") -> tuple[SeparationEngine, MagicMock]:
+    """One separation that takes ``seconds``; returns the engine and the mocked logger."""
+    with patch("separation_engine.time.perf_counter", side_effect=[0.0, seconds]), patch("separation_engine.logger") as log:
+        engine = _separate_once(tmp_path, audio, quality)
+    return engine, log
+
+
+def _messages(log_method: MagicMock) -> list[str]:
+    """The formatted messages a mocked logger method was called with."""
+    return [call.args[0] % call.args[1:] for call in log_method.call_args_list]
+
+
+def test_a_run_records_the_audio_length_and_seconds_per_audio_minute(tmp_path: Path, clip: str) -> None:
+    engine, _ = _timed_run(tmp_path, clip, seconds=1.5)
+    run = engine.last_run
+    assert run is not None
+    assert run.audio_seconds == pytest.approx(6.0, abs=0.01)
+    assert run.seconds_per_audio_minute == pytest.approx(15.0, abs=0.1)
+
+
+def test_the_audio_length_is_unknown_when_the_file_cannot_be_read(tmp_path: Path, audio: str) -> None:
+    run = _timed_run(tmp_path, audio, seconds=1.5)[0].last_run
+    assert run is not None
+    assert (run.audio_seconds, run.seconds_per_audio_minute) == (None, None)
+
+
+def test_the_log_line_shows_the_audio_length_and_rate(tmp_path: Path, clip: str) -> None:
+    _, log = _timed_run(tmp_path, clip, seconds=1.5)
+    line = _messages(log.info)[-1]
+    assert "6.0 s of audio" in line
+    assert "15.0 s per audio minute" in line
+
+
+def test_a_run_at_the_expected_rate_does_not_warn(tmp_path: Path, clip: str) -> None:
+    _, log = _timed_run(tmp_path, clip, seconds=1.6)  # 16 s per minute, the melband's expected rate
+    log.warning.assert_not_called()
+
+
+def test_a_run_over_three_times_slower_than_expected_warns_and_names_the_rates(tmp_path: Path, clip: str) -> None:
+    _, log = _timed_run(tmp_path, clip, seconds=6.0)  # 60 s per minute against 16 expected
+    log.warning.assert_called_once()
+    message = _messages(log.warning)[0]
+    assert "60.0 s per audio minute" in message
+    assert "16.0" in message
+
+
+def test_other_gpu_processes_are_logged_when_a_run_is_slow(tmp_path: Path, clip: str) -> None:
+    listing = "4242, python, 2048 MiB"
+    with patch("separation_engine.gpu_processes", return_value=listing):
+        _, log = _timed_run(tmp_path, clip, seconds=6.0)
+    assert any(listing in message for message in _messages(log.warning))
+
+
+def test_gpu_processes_are_not_logged_when_a_run_is_on_pace(tmp_path: Path, clip: str) -> None:
+    with patch("separation_engine.gpu_processes", return_value="4242, python, 2048 MiB"):
+        _, log = _timed_run(tmp_path, clip, seconds=1.5)
+    log.warning.assert_not_called()
+
+
+def test_gpu_processes_come_from_nvidia_smi() -> None:
+    done = MagicMock(stdout="4242, python, 2048 MiB\n")
+    with patch("separation_engine.subprocess.run", return_value=done) as run:
+        assert real_gpu_processes() == "4242, python, 2048 MiB"
+    assert run.call_args.args[0][0] == "nvidia-smi"
+
+
+def test_gpu_processes_are_unknown_without_nvidia_smi() -> None:
+    with patch("separation_engine.subprocess.run", side_effect=FileNotFoundError):
+        assert real_gpu_processes() is None

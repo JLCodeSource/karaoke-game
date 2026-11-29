@@ -14,11 +14,16 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "fastapi>=0.115",  # shared/ tests (scripts/test-changed.sh measures shared/ and utils/ from this environment)
     "httpx>=0.28.1",
+    "mido>=1.3.3",
     "minio>=7.2.20",
     "numpy>=2.5.5",
     "pyrefly>=1.5.0",
     "pytest>=9.2.0",
+    "pytest-asyncio>=1.1.0",
+    "pytest-cov>=6.2.1",
+    "python-dotenv>=1.1.1",
     "ruff>=0.17.6",
 ]
 
@@ -27,7 +32,7 @@ dev = [
 # own settings in its own pyproject.toml.
 [tool.mypy]
 strict = true
-files = ["utils", "prototypes", "tests/e2e", "tests/test_coverage_gate.py", "tests/test_caddyfile.py", "scripts"]
+files = ["utils", "prototypes", "tests/e2e", "tests/shared", "tests/utils", "tests/test_coverage_gate.py", "tests/test_test_changed_lib.py", "tests/test_caddyfile.py", "tests/test_batch_state.py", "tests/test_batch_runner.py", "tests/batch_support.py", "tests/test_batch_status.py", "tests/test_batch_cli.py", "tests/test_batch_kill.py", "tests/fake_karaoke_api.py", "scripts"]
 explicit_package_bases = true
 mypy_path = "$MYPY_CONFIG_FILE_DIR"
 exclude = ["\\.venv/"]
@@ -40,5 +45,15 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 # Tests say what they handle: no Any (AGENTS.md)
-module = ["tests.e2e.*"]
+module = ["tests.e2e.*", "tests.shared.*", "tests.utils.*"]
 disallow_any_explicit = true
+
+# Line and branch coverage of shared/ and utils/, measured by scripts/test-changed.sh (docs/testing.md): `coverage run -m
+# pytest` over every test of that code. Test code and the test-server plugin (shared/testing) aren't counted.
+[tool.coverage.run]
+branch = true
+source = ["shared", "utils"]
+omit = ["*/testing/*", "*/tests/*", "*/test_*.py", "conftest.py", ".venv/*"]
+
+[tool.coverage.report]
+exclude_also = ["if TYPE_CHECKING:", "if __name__ == .__main__.:"]

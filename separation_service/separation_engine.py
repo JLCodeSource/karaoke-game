@@ -7,6 +7,7 @@ which replaces Spleeter and its TensorFlow 2.12 / Python < 3.12 pins.
 
 import contextlib
 import os
+import subprocess
 import tempfile
 import threading
 import time
@@ -35,6 +36,12 @@ ACCOMPANIMENT_NAME = "accompaniment"
 
 MAX_RUNS = 100  # runs kept in memory; older ones are dropped
 BYTES_PER_MB = 1024 * 1024
+SECONDS_PER_MINUTE = 60.0
+SLOW_FACTOR = 3.0  # a run this many times slower than the expected rate is logged as a warning
+# Seconds of work per minute of audio on the 4 GB RTX A1000, as measured (pf-dzv: 15-17 s for melband, 3 runs of 7 min).
+# Qualities not listed have no measured rate yet, so their runs are never called slow.
+EXPECTED_SECONDS_PER_AUDIO_MINUTE = {"melband": 16.0}
+NVIDIA_SMI_TIMEOUT_SECONDS = 5
 
 
 class SeparationError(Exception):
@@ -43,7 +50,12 @@ class SeparationError(Exception):
 
 @dataclass(frozen=True)
 class SeparationRun:
-    """What one separation cost: the option it used, the wall-clock seconds and the peak GPU memory (None without CUDA)."""
+    """
+    What one separation cost: the option it used, the wall-clock seconds and the peak GPU memory (None without CUDA).
+
+    ``audio_seconds`` is the length of the input and ``seconds_per_audio_minute`` the cost per minute of it, so runs of
+    different songs can be compared; both are None when the input's length cannot be read.
+    """
 
     quality: str
     model: str
@@ -51,6 +63,8 @@ class SeparationRun:
     half_precision: str
     seconds: float
     peak_vram_mb: float | None
+    audio_seconds: float | None = None
+    seconds_per_audio_minute: float | None = None
 
 
 def reset_gpu_peak() -> None:
@@ -71,6 +85,38 @@ def gpu_peak_mb() -> float | None:
     if not torch.cuda.is_available():
         return None
     return float(torch.cuda.max_memory_reserved()) / BYTES_PER_MB
+
+
+def gpu_processes() -> str | None:
+    """The processes using the GPU now, one ``pid, name, memory`` per line, or None if nvidia-smi cannot say."""
+    try:
+        done = subprocess.run(
+            ["nvidia-smi", "--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader"],  # noqa: S607 - on the PATH of the GPU image
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=NVIDIA_SMI_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.SubprocessError):  # no nvidia-smi or no driver: nothing to report
+        return None
+    return done.stdout.strip() or None
+
+
+def torch_device() -> tuple[str, str | None]:
+    """The device PyTorch will use, as ``("cuda", gpu name)`` or ``("cpu", None)``."""
+    import torch
+
+    if torch.cuda.is_available():
+        return "cuda", str(torch.cuda.get_device_name(0))
+    return "cpu", None
+
+
+def audio_length(audio_path: str) -> float | None:
+    """The length of ``audio_path`` in seconds, or None if it cannot be read as audio."""
+    try:
+        return float(soundfile.info(audio_path).duration)
+    except (soundfile.LibsndfileError, RuntimeError):
+        return None
 
 
 def preload_onnx_cuda_libraries() -> bool:
@@ -184,6 +230,13 @@ class SeparationEngine:
         # Only one model is kept in memory; switching quality reloads (the 4 GB GPU can't hold both).
         if self._separator is None or self._loaded_filename != model_filename or self._loaded_option != option:
             logger.info("Loading separation model %s (models cached in %s)", model_filename, self.model_dir)
+            device, gpu_name = torch_device()
+            logger.info("Separation device: %s%s", device, f" ({gpu_name})" if gpu_name else "")
+            if device == "cpu" and not get_settings().force_cpu:
+                logger.warning(
+                    "CUDA is not available but the CPU-only mode is off: separating on the CPU, which is far slower "
+                    "(about 390 s per audio minute for melband). Check the container's GPU access."
+                )
             if model_filename.endswith(".onnx"):
                 preload_onnx_cuda_libraries()
             self._separator = Separator(
@@ -202,10 +255,36 @@ class SeparationEngine:
             self._separator.model_instance.output_dir = output_dir
         return self._separator
 
-    def _record(self, quality: str, option: SeparationOption, seconds: float) -> None:
-        run = SeparationRun(quality, option.model, option.overlap, option.half_precision, seconds, gpu_peak_mb())
+    def _record(
+        self,
+        quality: str,
+        option: SeparationOption,
+        seconds: float,
+        audio_seconds: float | None,
+        other_gpu_processes: str | None,
+    ) -> None:
+        rate = seconds / audio_seconds * SECONDS_PER_MINUTE if audio_seconds else None
+        run = SeparationRun(
+            quality, option.model, option.overlap, option.half_precision, seconds, gpu_peak_mb(), audio_seconds, rate
+        )
         self._runs.append(run)
-        logger.info("Separated with %s: %.1f s, peak GPU memory %s MB", quality, seconds, run.peak_vram_mb)
+        logger.info(
+            "Separated with %s: %.1f s, %s s of audio, %s s per audio minute, peak GPU memory %s MB",
+            quality,
+            seconds,
+            None if audio_seconds is None else f"{audio_seconds:.1f}",
+            None if rate is None else f"{rate:.1f}",
+            run.peak_vram_mb,
+        )
+        expected = EXPECTED_SECONDS_PER_AUDIO_MINUTE.get(quality)
+        if rate is not None and expected is not None and rate > SLOW_FACTOR * expected:
+            logger.warning(
+                "Slow separation with %s: %.1f s per audio minute, expected about %.1f. GPU processes at its start: %s",
+                quality,
+                rate,
+                expected,
+                other_gpu_processes or "none found",
+            )
 
     @staticmethod
     def _padded_if_short(audio_path: str, pad_dir: str) -> str:
@@ -240,6 +319,7 @@ class SeparationEngine:
         os.makedirs(output_dir, exist_ok=True)
         try:
             with tempfile.TemporaryDirectory() as pad_dir, self._lock:
+                other_gpu_processes = gpu_processes()  # only logged if the run turns out slow, but must be taken now
                 started = time.perf_counter()
                 reset_gpu_peak()
                 separator = self._load(output_dir, option)
@@ -252,7 +332,7 @@ class SeparationEngine:
                         "Other": ACCOMPANIMENT_NAME,
                     },
                 )
-                self._record(quality, option, time.perf_counter() - started)
+                self._record(quality, option, time.perf_counter() - started, audio_length(audio_path), other_gpu_processes)
         except Exception as err:
             logger.exception("Separation failed for %s", audio_path)
             msg = f"Failed to separate audio: {err}"

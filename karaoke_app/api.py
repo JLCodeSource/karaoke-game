@@ -4,6 +4,7 @@
 * ``GET  /api/v1/songs``   list songs
 * ``GET  /songs/{id}``     everything the player needs (lyrics, notes, audio urls)
 * ``GET  /songs/{id}/status`` per-stage progress
+* ``GET  /songs/{id}/lyric-notes`` each timed word with the melody notes it overlaps
 * ``GET  /data/...``       the raw lyrics, melody and audio objects
 * ``GET  /api/v1/songs/{id}/stems`` the separation options a song has stems for, and the active one
 * ``PUT  /api/v1/songs/{id}/stems/active`` choose the active option (API key required)
@@ -40,7 +41,15 @@ from catalog import MAX_PAGE_SIZE, Catalog, SongDoc, Sort, StoredFile
 from deps import get_backfill_jobs, get_catalog, get_lookup_client, get_publisher, get_store
 from lookups import find_lyrics
 from lyric_alignment import AlignError, align_song
-from lyrics_fetch import BackfillSummary, LyricsOutcome, backfill_lyrics, fetch_in_background, fetch_lyrics, word_timed
+from lyrics_fetch import (
+    BackfillSummary,
+    LyricsOutcome,
+    backfill_lyrics,
+    fetch_in_background,
+    fetch_lyrics,
+    song_length,
+    word_timed,
+)
 from lyrics_jobs import BackfillJob, BackfillJobs, BackfillRunning, JobState, Progress
 from models import (
     ChooseStems,
@@ -74,6 +83,7 @@ from shared.schemas.song_package import (
 from shared.separation_options import SUPPLIED_OPTION, option_names
 from status import compute_status
 from store import SongStore
+from word_notes import LyricNotes, map_words_to_notes
 
 router = APIRouter()
 
@@ -378,18 +388,39 @@ async def get_song(
     )
 
 
+@router.get("/songs/{song_id}/lyric-notes")
+async def get_lyric_notes(song_id: str, store: Store, catalog: Cat) -> LyricNotes:
+    """Each timed word with the melody notes it overlaps and a syllable per note (derived, never stored)."""
+    song_id = _song_id(song_id)
+    if await store.get_song(song_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
+    aligned = await store.get_aligned_lyrics(song_id)
+    timed = aligned or await store.get_word_lyrics(song_id)
+    if timed is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Song has no word timing yet")
+    notes = await store.get_melody(song_id)
+    if notes is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Song has no notes yet")
+    words = map_words_to_notes(timed, [MelodyNote(**note) for note in notes], await _lyric_offset(catalog, song_id))
+    return LyricNotes(song_id=song_id, source="aligned" if aligned else "lrclib", words=words)
+
+
+async def _catalog_doc(catalog: Catalog | None, song_id: str) -> SongDoc | None:
+    """The song's catalog document, or None when there is no catalog or no row."""
+    known = await catalog.get(song_id) if catalog is not None else None
+    return known.doc if known is not None else None
+
+
 async def _lyrics_lookup(catalog: Catalog | None, song_id: str) -> JSONObject | None:
     """What the last LRCLIB lookup for the song recorded on its catalog row."""
-    known = await catalog.get(song_id) if catalog is not None else None
-    lookup = (known.doc.model_extra or {}).get("lyrics_lookup") if known is not None else None
+    doc = await _catalog_doc(catalog, song_id)
+    lookup = (doc.model_extra or {}).get("lyrics_lookup") if doc is not None else None
     return lookup if isinstance(lookup, dict) else None
 
 
 async def _lyric_offset(catalog: Catalog | None, song_id: str) -> float:
-    if catalog is None:
-        return 0.0
-    known = await catalog.get(song_id)
-    return known.doc.lyric_offset if known is not None else 0.0
+    doc = await _catalog_doc(catalog, song_id)
+    return doc.lyric_offset if doc is not None else 0.0
 
 
 class AlignmentSummary(BaseModel):
@@ -433,7 +464,7 @@ class WordTimingSummary(BaseModel):
 
 @router.post("/api/v1/songs/{song_id}/lrclib-words", dependencies=[Depends(require_api_key)])
 async def fetch_word_timing(
-    song_id: str, store: Store, settings: Annotated[Settings, Depends(get_settings)], client: Lookup
+    song_id: str, store: Store, catalog: Cat, settings: Annotated[Settings, Depends(get_settings)], client: Lookup
 ) -> WordTimingSummary:
     """Look the song up on LRCLIB and, if it has word timing, store that beside the lyrics (the original is kept)."""
     song_id = _song_id(song_id)
@@ -441,7 +472,8 @@ async def fetch_word_timing(
     if song is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
     _require_online(settings)
-    found = await find_lyrics(client, song.manifest.artist, song.manifest.title, song.manifest.duration)
+    length = await song_length(catalog, song_id, song.manifest.duration)
+    found = await find_lyrics(client, song.manifest.artist, song.manifest.title, length)
     if found is None or not found.word_lines:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "LRCLIB has no word-timed lyrics for this song")
     timed = word_timed(found)
