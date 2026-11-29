@@ -29,15 +29,40 @@ const KEY = "mixLevels";
 const OLD_GUIDE_KEY = "guideVolume"; // the guide slider's level before the mixer
 export const LEVELS: Readonly<Levels> = Object.freeze({ music: 1, guide: 0, monitor: 0 });
 
+/** What is heard: the backing alone, the vocals alone, both together (the original mix), or levels set by hand. */
+export type MixMode = "backing" | "vocals" | "both" | "custom";
+
+const MODE_LEVELS = {
+  backing: { music: 1, guide: 0 },
+  vocals: { music: 0, guide: 1 },
+  both: { music: 1, guide: 1 },
+} as const;
+
+/** The levels for a mode; the microphone monitor is not part of it. */
+export function withMixMode(levels: Levels, mode: Exclude<MixMode, "custom">): Levels {
+  return { ...levels, ...MODE_LEVELS[mode] };
+}
+
+export function mixModeOf(levels: Levels): MixMode {
+  for (const mode of ["backing", "vocals", "both"] as const) {
+    if (levels.music === MODE_LEVELS[mode].music && levels.guide === MODE_LEVELS[mode].guide) return mode;
+  }
+  return "custom";
+}
+
 const clamp = (v: number): number => Math.min(1, Math.max(0, v));
 
 const CHANNELS: readonly Channel[] = ["music", "guide", "monitor"];
 
-/** The remembered levels, defaults for anything missing or broken. */
-export function loadLevels(storage: KeyValueStorage | undefined = globalThis.localStorage): Levels {
+/** The storage key for a song's levels; without a song, the levels last used for any song. */
+const keyFor = (songId?: string): string => (songId ? `${KEY}:${songId}` : KEY);
+
+/** The remembered levels for a song (else the last used), defaults for anything missing or broken. */
+export function loadLevels(storage: KeyValueStorage | undefined = globalThis.localStorage, songId?: string): Levels {
   const levels: Levels = { ...LEVELS };
   try {
-    const saved = JSON.parse(storage?.getItem(KEY) ?? "null") as Partial<Record<Channel, unknown>> | null;
+    const raw = storage?.getItem(keyFor(songId)) ?? storage?.getItem(KEY);
+    const saved = JSON.parse(raw ?? "null") as Partial<Record<Channel, unknown>> | null;
     const old = storage?.getItem(OLD_GUIDE_KEY);
     if (saved === null && old !== null && old !== undefined && Number.isFinite(Number(old))) levels.guide = clamp(Number(old));
     if (saved && typeof saved === "object") {
@@ -52,11 +77,16 @@ export function loadLevels(storage: KeyValueStorage | undefined = globalThis.loc
   return levels;
 }
 
-export function saveLevels(levels: Partial<Levels>, storage: KeyValueStorage | undefined = globalThis.localStorage): void {
+export function saveLevels(
+  levels: Partial<Levels>,
+  storage: KeyValueStorage | undefined = globalThis.localStorage,
+  songId?: string,
+): void {
   const tidy: Levels = { ...LEVELS };
   for (const name of CHANNELS) tidy[name] = clamp(Number(levels[name] ?? LEVELS[name]));
   try {
     storage?.setItem(KEY, JSON.stringify(tidy));
+    if (songId) storage?.setItem(keyFor(songId), JSON.stringify(tidy));
   } catch {
     // storage unavailable: the levels last for this page
   }

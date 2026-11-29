@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { brokenStorage, memoryStorage, must } from "./helpers.ts";
-import { LEVELS, createElementMixer, createMixer, loadLevels, saveLevels } from "../js/mix.js";
+import { LEVELS, createElementMixer, createMixer, loadLevels, mixModeOf, saveLevels, withMixMode } from "../js/mix.js";
 
 /** A stand-in audio node that remembers what it was connected to. */
 class FakeNode {
@@ -77,6 +77,29 @@ test("levels are remembered and kept in range; junk and broken storage fall back
 
 test("an older guide volume is carried over", () => {
   assert.equal(loadLevels(memoryStorage({ guideVolume: "0.3" })).guide, 0.3);
+});
+
+test("levels are remembered per song, and a new song starts from the last ones used", () => {
+  const s = memoryStorage();
+  saveLevels({ music: 0.2, guide: 1, monitor: 0 }, s, "a");
+  saveLevels({ music: 1, guide: 0.4, monitor: 0 }, s, "b");
+  assert.deepEqual(loadLevels(s, "a"), { music: 0.2, guide: 1, monitor: 0 });
+  assert.deepEqual(loadLevels(s, "b"), { music: 1, guide: 0.4, monitor: 0 });
+  assert.deepEqual(loadLevels(s, "c"), { music: 1, guide: 0.4, monitor: 0 }, "last saved, as the default");
+  assert.deepEqual(loadLevels(s), { music: 1, guide: 0.4, monitor: 0 });
+  assert.deepEqual(loadLevels(memoryStorage(), "c"), LEVELS);
+});
+
+test("the mix is the backing alone, the vocals alone, or both together as the original", () => {
+  const start = { music: 0.3, guide: 0.6, monitor: 0.5 };
+  assert.deepEqual(withMixMode(start, "backing"), { music: 1, guide: 0, monitor: 0.5 });
+  assert.deepEqual(withMixMode(start, "vocals"), { music: 0, guide: 1, monitor: 0.5 });
+  assert.deepEqual(withMixMode(start, "both"), { music: 1, guide: 1, monitor: 0.5 });
+  assert.equal(mixModeOf({ music: 1, guide: 0, monitor: 0 }), "backing");
+  assert.equal(mixModeOf({ music: 0, guide: 1, monitor: 0 }), "vocals");
+  assert.equal(mixModeOf({ music: 1, guide: 1, monitor: 0 }), "both");
+  assert.equal(mixModeOf({ music: 0.5, guide: 0.2, monitor: 0 }), "custom", "sliders set by hand fit none");
+  assert.equal(mixModeOf({ music: 0, guide: 0, monitor: 0 }), "custom");
 });
 
 test("music and guide each go through their own gain to the speakers", () => {
