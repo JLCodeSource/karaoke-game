@@ -15,6 +15,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 IP_HOST = "127.0.0.1"
+RETRY_INTERVAL = 0.25
 
 
 def caddy_image() -> str:
@@ -54,14 +55,15 @@ def handshake_without_sni(port: int, timeout: float = 0) -> str:
         except ssl.SSLError:
             if time.monotonic() >= deadline:
                 raise
-            time.sleep(0.25)
+            time.sleep(RETRY_INTERVAL)
 
 
 def wait_until_serving(container: str, timeout: float = 30) -> None:
     """Block until Caddy logs that it loaded its configuration (it logs to stderr)."""
     deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline and "serving initial configuration" not in docker("logs", container).stderr:
-        time.sleep(0.25)
+    while "serving initial configuration" not in docker("logs", container).stderr:
+        assert time.monotonic() < deadline, f"{container} never logged its configuration"
+        time.sleep(RETRY_INTERVAL)
 
 
 @pytest.fixture
