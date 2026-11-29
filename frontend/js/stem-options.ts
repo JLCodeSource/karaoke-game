@@ -31,3 +31,5 @@ export function stemUrls(songId: string, option: string, base = ""): { music: st
 export function describeOption(name: string): string {
   return name === "supplied" ? "Supplied with the song" : name.charAt(0).toUpperCase() + name.slice(1);
 }
+
+export function switchStems(_elements: { music: HTMLMediaElement; guide: HTMLMediaElement | null }, _urls: { music: string; guide: string }): void {}

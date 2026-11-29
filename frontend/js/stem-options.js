@@ -19,3 +19,4 @@ export function stemUrls(songId, option, base = "") {
 export function describeOption(name) {
     return name === "supplied" ? "Supplied with the song" : name.charAt(0).toUpperCase() + name.slice(1);
 }
+export function switchStems(_elements, _urls) { }

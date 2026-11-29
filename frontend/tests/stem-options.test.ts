@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { describeOption, fetchStemOptions, stemUrls } from "../js/stem-options.js";
-import { fetchStub, reply } from "./helpers.ts";
+import { describeOption, fetchStemOptions, stemUrls, switchStems } from "../js/stem-options.js";
+import { FakeMedia, fetchStub, reply } from "./helpers.ts";
 
 test("asks for the options a song has stems for", async () => {
   const urls: string[] = [];
@@ -34,4 +34,31 @@ test("option names in words", () => {
   assert.equal(describeOption("high"), "High");
   assert.equal(describeOption("supplied"), "Supplied with the song");
   assert.equal(describeOption("bsr368"), "Bsr368");
+});
+
+test("switching keeps the playback position and carries on playing", () => {
+  const music = new FakeMedia() as FakeMedia & { src: string };
+  const guide = new FakeMedia() as FakeMedia & { src: string };
+  music.currentTime = 42.5;
+  music.paused = false;
+  switchStems({ music: music.element, guide: guide.element }, { music: "/m?option=fast", guide: "/g?option=fast" });
+  assert.equal(music.src, "/m?option=fast");
+  assert.equal(guide.src, "/g?option=fast");
+  music.currentTime = 0; // a new source starts at 0 until its length is known
+  music.emit("loadedmetadata");
+  assert.equal(music.currentTime, 42.5);
+  assert.equal(music.paused, false);
+  assert.equal(music.plays, 1);
+  music.emit("loadedmetadata"); // only the first time
+  assert.equal(music.plays, 1);
+});
+
+test("switching while paused stays paused, and a song without a guide switches the music only", () => {
+  const music = new FakeMedia() as FakeMedia & { src: string };
+  music.currentTime = 7;
+  switchStems({ music: music.element, guide: null }, { music: "/m", guide: "/g" });
+  music.currentTime = 0;
+  music.emit("loadedmetadata");
+  assert.equal(music.currentTime, 7);
+  assert.equal(music.plays, 0);
 });
