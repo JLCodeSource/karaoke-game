@@ -48,3 +48,20 @@ node_docker() {
 on_error() {
   echo "test-changed: FAILED (exit $1) in section '${current:-start}': $2 (line $3)" >&2
 }
+
+# e2e_ports: export HOST_PORT_* (the host ports docker-compose.yml publishes) as free, distinct ports, and E2E_* (where tests/e2e
+# looks for the stack) to match. The e2e stack then runs beside the live one, whatever ports that holds.
+e2e_ports() {
+  local names=(KAFKA SCHEMA PROXY ADMIN CONSOLE MINIO MINIO_CONSOLE SEPARATION NOTES API) ports i
+  # Every socket is held open until all are chosen, so no two get the same port
+  mapfile -t ports < <(python3 -c '
+import socket, sys
+socks = [socket.socket() for _ in range(int(sys.argv[1]))]
+for s in socks:
+    s.bind(("127.0.0.1", 0))
+    print(s.getsockname()[1])
+' "${#names[@]}")
+  for i in "${!names[@]}"; do export "HOST_PORT_${names[$i]}=${ports[$i]}"; done
+  export E2E_API_URL="http://localhost:$HOST_PORT_API" E2E_BROKER="localhost:$HOST_PORT_KAFKA"
+  export E2E_MINIO_ENDPOINT="localhost:$HOST_PORT_MINIO" E2E_SEPARATION_PORT=$HOST_PORT_SEPARATION E2E_NOTES_PORT=$HOST_PORT_NOTES
+}
