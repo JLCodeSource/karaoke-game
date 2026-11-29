@@ -130,3 +130,17 @@ async def test_saving_drops_traces_older_than_the_age_cap() -> None:
     fresh = await store.save(*trace_body())
     assert [i.trace_id for i in await store.list()] == [fresh.trace_id, middling.trace_id]
     assert await store.get(old.trace_id) is None
+
+
+def test_the_coordinator_deletes_a_trace(api: TestClient, storage: FakeStorage) -> None:
+    keep = api.post(URL, json=synthetic_trace()).json()["trace_id"]
+    gone = api.post(URL, json=synthetic_trace()).json()["trace_id"]
+    assert api.delete(f"{URL}/{gone}").status_code == 401
+    assert api.delete(f"{URL}/{gone}", headers={"X-API-Key": "wrong"}).status_code == 401
+    assert api.delete(f"{URL}/{gone}", headers=KEY).status_code == 204
+    assert [t["trace_id"] for t in api.get(URL, headers=KEY).json()["traces"]] == [keep]
+    assert api.get(f"{URL}/{gone}", headers=KEY).status_code == 404
+    assert not any(gone in key for _, key in storage.objects), "both objects are gone"
+    for name in (gone, "not-an-id"):
+        res = api.delete(f"{URL}/{name}", headers=KEY)
+        assert (res.status_code, res.json()) == (404, {"detail": "Pitch trace not found"})
