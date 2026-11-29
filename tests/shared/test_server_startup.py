@@ -82,3 +82,19 @@ def test_a_start_that_works_first_time_is_not_retried(monkeypatch: pytest.Monkey
     with servers.container("postgres", ["image"], lambda: True):
         pass
     assert len(fake.names("run")) == 1
+
+
+def test_a_retry_builds_the_container_again_on_a_fresh_port(docker: FakeDocker, monkeypatch: pytest.MonkeyPatch) -> None:
+    offered = iter([5001, 5002])
+    monkeypatch.setattr(servers, "free_port", lambda: next(offered))
+    ports: list[int] = []
+
+    def build(port: int) -> servers.Spec[str]:
+        ports.append(port)
+        return servers.Spec(["-p", f"127.0.0.1:{port}:5432", "image"], lambda: True, f"url-on-{port}")
+
+    with servers.served("postgres", build) as url:
+        pass
+    assert ports == [5001, 5002]
+    assert url == "url-on-5002"  # what the test gets belongs to the attempt that ran
+    assert docker.calls[-1][0] == "rm"
