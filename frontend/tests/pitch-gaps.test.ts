@@ -21,11 +21,10 @@ test("YIN: samples missing from the frame count as silence, and a clear tone sti
   assert.ok(found === null || Math.abs(found.hz - 220) < 20);
 });
 
-test("YIN: the lowest pitch allowed is honoured; a tone above the highest reads as its subharmonic", () => {
+test("YIN: the lowest pitch allowed is honoured, and a tone above the highest has no pitch", () => {
   assert.equal(detectPitch(Float32Array.from(sine(100, 48000, 2048)), 48000, { minHz: 150 }), null);
-  // today's behaviour: 2 kHz is outside maxHz, but its period also fits 3 times over, so 666 Hz is reported
-  const high = detectPitch(Float32Array.from(sine(2000, 48000, 2048)), 48000, { maxHz: 900 });
-  assert.ok(high && Math.abs(high.hz - 2000 / 3) < 1);
+  // 2 kHz is outside maxHz; its period also fits 3 times over, but 666 Hz is a subharmonic, not the pitch
+  assert.equal(detectPitch(Float32Array.from(sine(2000, 48000, 2048)), 48000, { maxHz: 900 }), null);
 });
 
 test("MPM: missing samples count as silence", () => {
