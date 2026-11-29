@@ -143,6 +143,7 @@ function setup(song: Song): void {
     }
     return mixer;
   };
+  const remember = (): void => saveLevels(levels, undefined, song.id);
   const mixMode = $<HTMLSelectElement>("mix-mode");
   const bindLevel = (id: string, name: Channel, after?: (level: number) => void): void => {
     const slider = $<HTMLInputElement>(id);
@@ -151,7 +152,7 @@ function setup(song: Song): void {
     slider.oninput = () => {
       levels[name] = Number(slider.value);
       mixer?.setLevel(name, levels[name]);
-      saveLevels(levels, undefined, song.id);
+      remember();
       mixMode.value = mixModeOf(levels);
       after?.(levels[name]);
     };
@@ -167,7 +168,7 @@ function setup(song: Song): void {
       $<HTMLInputElement>(id).value = String(chosen[name]);
       mixer?.setLevel(name, chosen[name]);
     }
-    saveLevels(levels, undefined, song.id);
+    remember();
     follower?.setActive(levels.guide > 0);
   };
   $("mix-mode-box").hidden = !guideAudio;
