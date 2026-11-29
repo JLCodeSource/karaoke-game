@@ -31,10 +31,20 @@ passed_before() {
 
 # node_docker IMAGE DIR COMMAND...: run COMMAND in IMAGE with DIR mounted at its own path (so the paths in c8's report are the
 # ones the gate looks for) and as the working directory. The container runs as the caller's UID and GID, so what it leaves in
-# DIR (node_modules, coverage) is the caller's to delete: a root-owned file would make `git worktree remove` fail. HOME is
-# /tmp, the one folder an arbitrary UID can write to, for npm's cache.
+# DIR (node_modules, coverage) is the caller's to delete: a root-owned file would make `git worktree remove` fail. HOME is a
+# fresh folder under /tmp (the one place an arbitrary UID can write) for npm's cache: a shared /tmp/.npm made runs at once
+# race on it, and npm then died with -errno (exit 243) and, under --silent, no message.
 node_docker() {
-  local image=$1 dir=$2
+  local image=$1 dir=$2 home status=0
   shift 2
-  docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$dir:$dir" -w "$dir" "$image" "$@"
+  home=$(mktemp -d /tmp/karaoke-npm-home.XXXXXX)
+  docker run --rm --user "$(id -u):$(id -g)" -e "HOME=$home" -v "$home:$home" -v "$dir:$dir" -w "$dir" "$image" "$@" || status=$?
+  rm -rf "$home"
+  return "$status"
+}
+
+# on_error STATUS COMMAND LINE: the ERR trap's report. set -e alone ends a run with the failing tool's exit code and nothing else
+# when the tool is silent (npm ci --silent), so name the section and command.
+on_error() {
+  echo "test-changed: FAILED (exit $1) in section '${current:-start}': $2 (line $3)" >&2
 }
