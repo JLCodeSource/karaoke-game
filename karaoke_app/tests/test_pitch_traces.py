@@ -160,3 +160,10 @@ def test_the_coordinator_deletes_a_trace(api: TestClient, storage: FakeStorage) 
     for name in (gone, "not-an-id"):
         res = api.delete(f"{URL}/{name}", headers=KEY)
         assert (res.status_code, res.json()) == (404, {"detail": "Pitch trace not found"})
+
+
+def test_only_a_signed_in_player_uploads(api: TestClient) -> None:
+    api.cookies.clear()
+    res = api.post(URL, json=synthetic_trace())
+    assert (res.status_code, res.json()) == (401, {"detail": "Not signed in"})
+    assert api.get(URL, headers=KEY).json() == {"traces": []}, "nothing was stored"
