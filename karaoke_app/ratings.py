@@ -78,20 +78,9 @@ class RatingOut(NewRating):
 
 
 def _out(row: Rating) -> RatingOut:
+    fields = {name: getattr(row, name) for name in NewRating.model_fields}
     return RatingOut.model_validate(
-        {
-            "rating_id": str(row.rating_id),
-            "song_id": str(row.song_id),
-            "artist": row.artist,
-            "title": row.title,
-            "excerpt_start": row.excerpt_start,
-            "excerpt_duration": row.excerpt_duration,
-            "option": row.option,
-            "stem": row.stem,
-            "score": row.score,
-            "note": row.note,
-            "created_at": row.created_at.isoformat(),
-        }
+        fields | {"rating_id": str(row.rating_id), "song_id": str(row.song_id), "created_at": row.created_at.isoformat()}
     )
 
 
@@ -110,13 +99,15 @@ class Ratings:
         self, *, song_id: str | None = None, option: str | None = None, stem: Stem | None = None, limit: int = MAX_PAGE
     ) -> list[RatingOut]:
         """Judgements, newest first, narrowed by song, option and/or stem."""
+        wanted = {
+            Rating.song_id: uuid.UUID(song_id) if song_id else None,
+            Rating.option: option,
+            Rating.stem: stem,
+        }
         query = select(Rating).order_by(Rating.created_at.desc(), Rating.rating_id).limit(limit)
-        if song_id is not None:
-            query = query.where(Rating.song_id == uuid.UUID(song_id))
-        if option is not None:
-            query = query.where(Rating.option == option)
-        if stem is not None:
-            query = query.where(Rating.stem == stem)
+        for column, value in wanted.items():
+            if value is not None:
+                query = query.where(column == value)
         async with self.sessions() as session:
             rows = (await session.execute(query)).scalars().all()
         return [_out(row) for row in rows]
