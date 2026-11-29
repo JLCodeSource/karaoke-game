@@ -262,3 +262,43 @@ def test_the_script_runs_its_node_containers_through_node_docker() -> None:
     script = (SCRIPTS / "test-changed.sh").read_text()
     bare = [line for line in script.splitlines() if "docker run --rm" in line and ("node:" in line or "playwright" in line)]
     assert bare == []
+
+
+def stub_docker(tmp_path: Path) -> tuple[dict[str, str], Path]:
+    """A `docker` on PATH that logs the HOME each container is given; returns the environment to use and the log."""
+    bin_dir, log = tmp_path / "docker-bin", tmp_path / "docker.log"
+    bin_dir.mkdir()
+    stub = bin_dir / "docker"
+    stub.write_text(f'#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -e ] && echo "$2" >> "{log}"; shift; done\n')
+    stub.chmod(0o755)
+    return {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}, log
+
+
+def test_concurrent_node_containers_do_not_share_an_npm_cache(repo: Path, tmp_path: Path) -> None:
+    """HOME=/tmp made every run's npm cache /tmp/.npm: two runs at once raced on it (npm exits with -errno, e.g. 243)."""
+    env, log = stub_docker(tmp_path)
+    work = tmp_path / "frontend"
+    work.mkdir()
+    sh(repo, f'node_docker node:24 "{work}" true; node_docker node:24 "{work}" true', **env)
+    homes = log.read_text().split()
+    assert len(homes) == 2
+    assert len(set(homes)) == 2
+    assert "HOME=/tmp" not in homes
+
+
+def test_a_failing_step_names_itself_even_when_the_tool_prints_nothing(repo: Path, tmp_path: Path) -> None:
+    """The player step once exited 243 with no output at all: the script now says which section and command failed."""
+    branch_changing(repo, "notes_service/x.py")
+    bin_dir = tmp_path / "failing-bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "uvx"
+    stub.write_text("#!/bin/sh\nexit 243\n")
+    stub.chmod(0o755)
+    result = subprocess.run(
+        ["bash", "scripts/test-changed.sh"],  # noqa: S607
+        cwd=repo, capture_output=True, text=True,
+        env=clean_env(PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}"),
+    )  # fmt: skip
+    assert result.returncode == 243
+    assert "test-changed: FAILED (exit 243) in section 'lint'" in result.stderr
+    assert "uvx" in result.stderr
