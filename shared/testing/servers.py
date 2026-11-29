@@ -159,17 +159,20 @@ def minio() -> Iterator[MinioServer]:
     if endpoint := os.getenv("TEST_MINIO_ENDPOINT"):
         yield MinioServer(endpoint, os.environ["TEST_MINIO_ACCESS_KEY"], os.environ["TEST_MINIO_SECRET_KEY"])
         return
-    port = free_port()
-    server = MinioServer(f"127.0.0.1:{port}", "test-user", "test-password-not-a-secret")
 
-    def ready() -> bool:
-        with urllib.request.urlopen(f"http://{server.endpoint}/minio/health/live", timeout=2) as reply:
-            healthy: bool = reply.status == 200
-            return healthy
+    def build(port: int) -> Spec[MinioServer]:
+        server = MinioServer(f"127.0.0.1:{port}", "test-user", "test-password-not-a-secret")
 
-    args = ["-p", f"127.0.0.1:{port}:9000", "-e", f"MINIO_ROOT_USER={server.access_key}"]
-    args += ["-e", f"MINIO_ROOT_PASSWORD={server.secret_key}", MINIO_IMAGE, "server", "/data"]
-    with container("minio", args, ready):
+        def ready() -> bool:
+            with urllib.request.urlopen(f"http://{server.endpoint}/minio/health/live", timeout=2) as reply:
+                healthy: bool = reply.status == 200
+                return healthy
+
+        args = ["-p", f"127.0.0.1:{port}:9000", "-e", f"MINIO_ROOT_USER={server.access_key}"]
+        args += ["-e", f"MINIO_ROOT_PASSWORD={server.secret_key}", MINIO_IMAGE, "server", "/data"]
+        return Spec(args, ready, server)
+
+    with served("minio", build) as server:
         yield server
 
 
@@ -184,27 +187,29 @@ def redpanda_server() -> Iterator[RedpandaServer]:
     if brokers := os.getenv("TEST_REDPANDA_BROKERS"):
         yield RedpandaServer(brokers, os.getenv("TEST_SCHEMA_REGISTRY_URL"))
         return
-    port = free_port()
-    registry_port = free_port()
-    brokers = f"127.0.0.1:{port}"
-    registry_url = f"http://127.0.0.1:{registry_port}"
 
-    def ready() -> bool:
-        admin = KafkaAdminClient(bootstrap_servers=[brokers], request_timeout_ms=3000)
-        try:
-            admin.list_topics()
-        finally:
-            admin.close()
-        with urllib.request.urlopen(f"http://127.0.0.1:{registry_port}/subjects", timeout=2) as reply:
-            healthy: bool = reply.status == 200
-            return healthy
+    def build(port: int) -> Spec[RedpandaServer]:
+        registry_port = free_port()
+        server = RedpandaServer(f"127.0.0.1:{port}", f"http://127.0.0.1:{registry_port}")
 
-    args = ["-p", f"127.0.0.1:{port}:{port}", "-p", f"127.0.0.1:{registry_port}:{registry_port}"]
-    args += [REDPANDA_IMAGE, "redpanda", "start", "--mode", "dev-container", "--smp", "1"]
-    args += ["--kafka-addr", f"0.0.0.0:{port}", "--advertise-kafka-addr", brokers]
-    args += ["--schema-registry-addr", f"0.0.0.0:{registry_port}"]
-    with container("redpanda", args, ready):
-        yield RedpandaServer(brokers, registry_url)
+        def ready() -> bool:
+            admin = KafkaAdminClient(bootstrap_servers=[server.brokers], request_timeout_ms=3000)
+            try:
+                admin.list_topics()
+            finally:
+                admin.close()
+            with urllib.request.urlopen(f"http://127.0.0.1:{registry_port}/subjects", timeout=2) as reply:
+                healthy: bool = reply.status == 200
+                return healthy
+
+        args = ["-p", f"127.0.0.1:{port}:{port}", "-p", f"127.0.0.1:{registry_port}:{registry_port}"]
+        args += [REDPANDA_IMAGE, "redpanda", "start", "--mode", "dev-container", "--smp", "1"]
+        args += ["--kafka-addr", f"0.0.0.0:{port}", "--advertise-kafka-addr", server.brokers]
+        args += ["--schema-registry-addr", f"0.0.0.0:{registry_port}"]
+        return Spec(args, ready, server)
+
+    with served("redpanda", build) as server:
+        yield server
 
 
 @pytest.fixture(scope="session")
