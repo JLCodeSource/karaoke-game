@@ -25,6 +25,8 @@ from players import Accounts
 from players_routes import router as players_router
 from processing import requeue_stuck
 from queue_routes import router as queue_router
+from ratings import Ratings
+from ratings_routes import router as ratings_router
 from recordings_routes import router as recordings_router
 from settings import get_settings
 from shared.utils.endpoints import DefaultEndpoints
@@ -78,6 +80,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.queue = None
     app.state.accounts = None
     app.state.performances = None
+    app.state.ratings = None
     url = get_settings().database_url
     if url:
         await asyncio.to_thread(upgrade, url)  # Alembic runs its own event loop, so off this one
@@ -86,6 +89,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.queue = SingingQueue(make_sessions(engine))
         app.state.accounts = Accounts(make_sessions(engine))
         app.state.performances = Performances(make_sessions(engine))
+        app.state.ratings = Ratings(make_sessions(engine))
         logger.info("Song catalog ready")
         await catch_up(app.state.catalog)
     else:
@@ -124,6 +128,7 @@ DefaultEndpoints(service_name="karaoke-app").register_endpoints(app)
 app.include_router(api_router)
 app.include_router(music_router)
 app.include_router(queue_router)
+app.include_router(ratings_router)
 app.include_router(players_router)
 app.include_router(passkeys_router)
 app.include_router(performances_router)
