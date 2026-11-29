@@ -66,6 +66,7 @@ if ! echo "$files" | grep -qvE '^(\.beads/|docs/)|\.md$'; then
 fi
 
 section_start=$SECONDS
+trap 'on_error "$?" "$BASH_COMMAND" "$LINENO"' ERR
 section() {  # section NAME: ends the previous section (printing its time) and starts the next
   if [ -n "${current:-}" ]; then echo "-- $current took $((SECONDS - section_start))s"; fi
   current=$1
