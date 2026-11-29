@@ -48,9 +48,9 @@ function reset(): void {
   showExcerpt();
 }
 
-function play(candidate: Candidate): void {
+function play(listening: LabSong, candidate: Candidate): void {
   const stem = stemSelect.value as Stem;
-  const url = stemUrl(song!.id, candidate.option, stem);
+  const url = stemUrl(listening.id, candidate.option, stem);
   if (started) {
     // the same position in the other option's stem
     switchStems({ music: audio, guide: null }, { music: url, guide: "" });
@@ -75,9 +75,10 @@ async function chooseSong(): Promise<void> {
   candidates = [];
   buttons = [];
   $("choices").replaceChildren();
-  song = summary ? { id: summary.song_id, artist: summary.artist || "Unknown artist", title: summary.title } : null;
-  if (!song) return reset();
-  const stems = await fetchStemOptions(song.id);
+  const chosen: LabSong | null = summary ? { id: summary.song_id, artist: summary.artist || "Unknown artist", title: summary.title } : null;
+  song = chosen;
+  if (!chosen) return reset();
+  const stems = await fetchStemOptions(chosen.id);
   if (!stems || stems.options.length < 2) {
     song = null;
     reset();
@@ -87,7 +88,7 @@ async function chooseSong(): Promise<void> {
   buttons = candidates.map((candidate) => {
     const button = document.createElement("button");
     button.textContent = candidate.label;
-    button.onclick = () => play(candidate);
+    button.onclick = () => play(chosen, candidate);
     return button;
   });
   $("choices").append(...buttons);
