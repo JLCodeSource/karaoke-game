@@ -8,6 +8,7 @@ from collections.abc import Iterator
 
 import asyncpg
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
@@ -178,3 +179,12 @@ def test_the_database_itself_refuses_nonsense(api: TestClient, database_url: str
 
     with pytest.raises(asyncpg.CheckViolationError):
         asyncio.run(insert())
+
+
+def test_without_the_database_ratings_are_unavailable() -> None:
+    app = FastAPI()
+    app.include_router(importlib.import_module("ratings_routes").router)
+    app.dependency_overrides[importlib.import_module("players_routes").current_player] = lambda: None
+    refused = TestClient(app).get(URL)
+    assert refused.status_code == 503
+    assert "catalog database" in refused.json()["detail"]
