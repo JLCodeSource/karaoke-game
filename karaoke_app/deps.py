@@ -67,4 +67,9 @@ def get_recordings(settings: Annotated[Settings, Depends(get_settings)]) -> Reco
 
 
 def get_pitch_traces(settings: Annotated[Settings, Depends(get_settings)]) -> PitchTraceStore:
-    return PitchTraceStore(MinioClient(), settings.pitch_traces_bucket)
+    return PitchTraceStore(
+        MinioClient(),
+        settings.pitch_traces_bucket,
+        max_count=settings.pitch_trace_max_count,
+        max_age_days=settings.pitch_trace_max_age_days,
+    )
