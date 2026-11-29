@@ -1,19 +1,24 @@
 """Pitch debug traces: a player page uploads what its detector saw; the coordinator lists and fetches them."""
 
+import asyncio
 import importlib
 import json
+import secrets
 from collections.abc import Iterator
 
 import pytest
 from fakes import FakeStorage
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
+from db import make_engine
 from pitch_traces import PitchTrace, PitchTraceStore
 from settings import get_settings
 
 FIELDS = ["t", "source", "detector", "hz", "clarity", "rms", "voiced", "smoothed_hz", "shown_midi", "target_midi", "song_time"]
 KEY = {"X-API-Key": "test-key-not-a-secret"}
 URL = "/api/v1/debug/pitch-traces"
+PASSWORD = secrets.token_urlsafe(16)
 
 
 def synthetic_trace(frames: int = 5, source: str = "phone") -> dict[str, object]:
@@ -35,11 +40,22 @@ def storage(monkeypatch: pytest.MonkeyPatch) -> FakeStorage:
     return fake
 
 
+async def wipe_players(database_url: str) -> None:
+    engine = make_engine(database_url)
+    async with engine.begin() as conn:
+        await conn.execute(text("TRUNCATE players CASCADE"))
+    await engine.dispose()
+
+
 @pytest.fixture
-def api(storage: FakeStorage) -> Iterator[TestClient]:
+def api(storage: FakeStorage, database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    """The app on a real catalog database, with a player signed in (the uploader)."""
     del storage  # only here so the fake is patched in before the app is used
+    monkeypatch.setenv("DATABASE_URL", database_url)
     app = importlib.import_module("main").app
+    asyncio.run(wipe_players(database_url))
     with TestClient(app, base_url="http://game.test") as client:
+        assert client.post("/api/v1/players", json={"name": "ann", "password": PASSWORD}).status_code == 201
         yield client
 
 
