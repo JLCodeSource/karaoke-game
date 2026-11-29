@@ -11,8 +11,8 @@ real servers (one MinIO, one Redpanda, and karaoke_app's own Postgres).
   diffs against `origin/main`. `scripts/test-changed.sh --plan` prints the base, the compose project and the areas
   without running anything.
 - **Parallel worktrees.** Each run gets its own compose project (`karaoke-ci-<worktree>-<pid>-<n>`) and its own throwaway
-  MinIO and Redpanda on free ports. The e2e stack publishes fixed host ports, so e2e runs take turns on
-  `/tmp/karaoke-e2e.lock`; the GPU suites already take turns on `/tmp/karaoke-gpu.lock`.
+  MinIO and Redpanda on free ports. The e2e stack publishes free host ports (`HOST_PORT_*` in `docker-compose.yml`, chosen by `e2e_ports`), so it runs beside
+  the live stack; e2e runs still take turns on `/tmp/karaoke-e2e.lock`; the GPU suites already take turns on `/tmp/karaoke-gpu.lock`.
 
 ## Pushing when the checks are slow
 
@@ -95,7 +95,8 @@ or `laptop`), `detector` (`mpm`), `hz` (raw), `clarity`, `rms`, `voiced`, `smoot
 given), `shown_midi` (what the trail drew, folded into the target's octave), `target_midi` and `song_time`.
 
 The server keeps traces in its own private bucket (`MINIO_PITCH_TRACES_BUCKET`, default `karaoke-pitch-traces`), takes at
-most `PITCH_TRACE_MAX_BYTES` (2 MB) per upload, refuses other sites' pages, and lets only the API key read them back.
+most `PITCH_TRACE_MAX_BYTES` (2 MB) per upload, refuses other sites' pages and signed-out clients, and lets only the API key read or delete them (`DELETE` the same URL). It keeps the
+newest `PITCH_TRACE_MAX_COUNT` (200) traces from the last `PITCH_TRACE_MAX_AGE_DAYS` (7) days and drops the rest on each upload.
 The singer's voice is not in a trace, only the numbers the detector made from it.
 
 **Replaying one in a test.** `replayTrace(trace, smooth)` in `frontend/js/pitch-trace.ts` runs a trace's raw

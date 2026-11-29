@@ -260,9 +260,11 @@ When `MUSIC_ROOT` is set (compose mounts `MUSIC_DIR` there, read-only), the "You
 
 ## Pitch traces (debug)
 
-`POST /api/v1/debug/pitch-traces` (`application/json`, at most `PITCH_TRACE_MAX_BYTES`, default 2 MB; `413`, `415`,
+`POST /api/v1/debug/pitch-traces` (signed-in player, `application/json`, at most `PITCH_TRACE_MAX_BYTES`, default 2 MB; `413`, `415`,
 `422`) stores a trace from the player's `?debug=pitch` mode and answers its info. `GET /api/v1/debug/pitch-traces`
-(newest first) and `GET /api/v1/debug/pitch-traces/{trace_id}` need the API key. See [testing.md](testing.md).
+(newest first), `GET /api/v1/debug/pitch-traces/{trace_id}` and `DELETE` of the same (`204`, `404`) need the API key.
+Only the newest `PITCH_TRACE_MAX_COUNT` (200) traces younger than `PITCH_TRACE_MAX_AGE_DAYS` (7) are kept; saving drops
+the rest. See [testing.md](testing.md).
 
 ## Phone as microphone and camera
 

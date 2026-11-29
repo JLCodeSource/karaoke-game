@@ -94,7 +94,14 @@ def _statuses(events: list[dict[str, object]]) -> list[str]:
     return [str(event["status"]) for event in events]
 
 
-@pytest.mark.parametrize(("name", "port"), [("separation-service", 5002), ("notes-service", 5003), ("karaoke-app", 8000)])
+SERVICE_PORTS = {
+    "separation-service": int(os.getenv("E2E_SEPARATION_PORT", "5002")),
+    "notes-service": int(os.getenv("E2E_NOTES_PORT", "5003")),
+    "karaoke-app": int(os.getenv("E2E_API_URL", "http://localhost:8000").rsplit(":", 1)[1]),
+}
+
+
+@pytest.mark.parametrize(("name", "port"), list(SERVICE_PORTS.items()))
 def test_service_images_run_and_report_healthy(name: str, port: int) -> None:
     """Smoke test of the final (runtime-stage) images: they start under compose and answer /health."""
     deadline = time.time() + 120

@@ -66,6 +66,7 @@ if ! echo "$files" | grep -qvE '^(\.beads/|docs/)|\.md$'; then
 fi
 
 section_start=$SECONDS
+trap 'on_error "$?" "$BASH_COMMAND" "$LINENO"' ERR
 section() {  # section NAME: ends the previous section (printing its time) and starts the next
   if [ -n "${current:-}" ]; then echo "-- $current took $((SECONDS - section_start))s"; fi
   current=$1
@@ -189,12 +190,14 @@ export POSTGRES_PASSWORD=e2e-postgres-password-not-a-secret
 
 if [ -n "$e2e" ] && pipeline_changed; then
   section "e2e pipeline (builds the images)"
-  # The stack publishes fixed host ports (8000, 9000, ...): runs in other worktrees take turns, each on its own project
+  # The stack publishes host ports (8000, 9000, ...) that the live stack may hold, so it publishes free ones instead
+  # (docker-compose.yml reads HOST_PORT_*). Runs in other worktrees still take turns, each on its own project.
   exec 8>/tmp/karaoke-e2e.lock
   flock 8
+  e2e_ports
   stack_up=1
   "${COMPOSE[@]}" up -d --build redpanda minio separation-service notes-service karaoke-app
-  wait_for "the API" 120 curl -sf http://localhost:8000/health
+  wait_for "the API" 120 curl -sf "$E2E_API_URL/health"
   FORCE_CPU_MODE=1 timeout 1200 flock /tmp/karaoke-gpu.lock \
     uv run --no-project --with pytest --with httpx --with kafka-python --with minio --with numpy \
     pytest -m e2e tests/e2e -ra -p no:cacheprovider
