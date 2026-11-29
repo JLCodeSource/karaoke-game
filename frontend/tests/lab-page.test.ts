@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { installPage, setGlobal, settle } from "./fake-dom.ts";
+import { FakeOption, installPage, setGlobal, settle } from "./fake-dom.ts";
 import { reply } from "./helpers.ts";
 
 const page = installPage(["song", "start", "duration", "stem", "score", "save", "status", "excerpt", "choices", "rate", "audio"], {
@@ -12,6 +12,7 @@ const page = installPage(["song", "start", "duration", "stem", "score", "save", 
   save: "button",
   audio: "audio",
 });
+setGlobal("Option", FakeOption);
 Math.random = () => 0; // options come out in a known order
 
 const songs = [
