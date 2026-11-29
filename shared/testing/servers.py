@@ -95,12 +95,26 @@ def free_port() -> int:
         return port
 
 
+def _start(what: str, args: list[str]) -> str:
+    """``docker run`` the container and return its name. A failed start (a port or name race with another run) is
+    tried once more under a fresh name; docker's stderr goes into the failure, and a container that a failed start
+    left in the Created state is removed."""
+    errors = []
+    for _attempt in range(2):
+        name = f"{LABEL}-{what}-{uuid.uuid4().hex[:8]}"
+        started = _docker("run", "-d", "--rm", "--name", name, "--label", LABEL, *args)
+        if started.returncode == 0:
+            return name
+        _docker("rm", "-f", name)  # --rm does not remove a container that never started
+        errors.append(started.stderr.strip())
+    pytest.fail(f"{what} did not start (docker run failed twice):\n" + "\n".join(errors))
+
+
 @contextlib.contextmanager
 def container(what: str, args: list[str], ready: Callable[[], bool]) -> Iterator[None]:
     """Run a container until the block ends; ``ready`` is polled until it returns True."""
     _docker_or_skip(what)
-    name = f"{LABEL}-{what}-{uuid.uuid4().hex[:8]}"
-    _docker("run", "-d", "--rm", "--name", name, "--label", LABEL, *args, check=True)
+    name = _start(what, args)
     try:
         deadline = time.monotonic() + STARTUP_SECONDS
         while not _quietly(ready):
