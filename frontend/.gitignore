@@ -48,5 +48,6 @@ js/account-page.js
 coverage/
 js/audio-delay.js
 js/number-storage.js
+js/word-timing.js
 js/wake-lock.js
 js/pitch-trace.js

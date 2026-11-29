@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What a branch's changes need, on real servers: lint; then the types (mypy --strict) and whole suite of every service
-# it changes; the player's unit and browser smoke tests when the player changed.
+# it changes; the player's unit and browser smoke tests when the player changed; the root tests (tests/ and scripts/).
 #
 #   scripts/test-changed.sh                  before every push (the pre-push hook; `make test-changed`)
 #   scripts/test-changed.sh --images --e2e   CI's full level (.github/workflows/ci.yml), in one job:
@@ -12,7 +12,7 @@
 # (shared/testing/servers.py). Each section prints how long it took.
 #
 # Every suite that runs is measured for line and branch coverage (the services with pytest-cov, the player with c8, which
-# counts modules no test loads as 0%). At the end scripts/coverage_gate.py prints one line per area and fails when an
+# counts modules no test loads as 0%; the root tests measure scripts/). At the end scripts/coverage_gate.py prints one line per area and fails when an
 # area is below coverage-baseline.json. docs/testing.md says how to read and raise the baseline (COVERAGE_UPDATE=1).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -48,11 +48,14 @@ if echo "$files" | grep -qE '^(shared/|\.github/workflows/ci\.yml$|scripts/(test
   everything=1
 fi
 wants() { [ -n "$everything" ] || echo "$files" | grep -q "^$1/"; }
+# The root tests: tests/ outside its e2e, shared and utils folders (those run in the pipeline and shared sections), and scripts/
+root_wanted() { [ -n "$everything" ] || echo "$files" | grep -qE '^(scripts/|tests/[^/]+$)'; }
 pipeline_changed() { [ -n "$everything" ] || echo "$files" | grep -qE '^(karaoke_app|separation_service|notes_service|tests/e2e)/'; }
 
 if [ -n "$plan" ]; then
   areas=()
-  for area in shared karaoke_app separation_service notes_service frontend scripts tests; do wants "$area" && areas+=("$area"); done
+  for area in shared karaoke_app separation_service notes_service frontend; do wants "$area" && areas+=("$area"); done
+  if root_wanted; then areas+=(root); fi
   echo "base=$base project=$(run_name) areas=${areas[*]:-none}"
   exit 0
 fi
@@ -151,6 +154,33 @@ for service in karaoke_app separation_service notes_service; do
   built+=("$(compose_name "$service")")
 done
 
+# shared/ and utils/ have no service of their own: the tests of that code run from the repo's own environment (pyproject.toml,
+# the dev group), under `coverage run` so the modules the test plugin imports early are measured too. --noconftest because
+# karaoke_app's conftest builds the game server, and these tests need only the test servers (shared/testing/servers.py).
+if wants shared || wants utils || echo "$files" | grep -qE '^(tests/(shared|utils)|karaoke_app/tests/shared)/'; then
+  section "shared and utils"
+  servers
+  uv run mypy
+  export COVERAGE_FILE="$covdir/shared.coverage"
+  uv run coverage run -m pytest -q --noconftest -p shared.testing.servers tests/shared tests/utils \
+    karaoke_app/tests/shared karaoke_app/tests/test_lyric_align.py karaoke_app/tests/test_schema_registry.py
+  uv run coverage json -q -o "$covdir/shared.json"
+  gate_areas+=("shared=coveragepy:$covdir/shared.json")
+  unset COVERAGE_FILE
+fi
+
+# The root tests (tests/test_*.py: the coverage gate, this script's helpers, the batch runner, the commit-message hook, the
+# ruff and Caddy config checks) are the tests of scripts/. They run from the repo's own environment, measured for line and
+# branch coverage of scripts/ like every other area. tests/e2e needs the compose stack, tests/shared and tests/utils run above.
+if root_wanted; then
+  section "root tests (scripts/)"
+  export COVERAGE_FILE="$covdir/root.coverage"
+  uv run coverage run --source=scripts -m pytest -q tests --ignore=tests/e2e --ignore=tests/shared --ignore=tests/utils
+  uv run coverage json -q --include='scripts/*' -o "$covdir/root.json"
+  gate_areas+=("root=coveragepy:$covdir/root.json")
+  unset COVERAGE_FILE
+fi
+
 # The compose stack needs these; the values only live as long as the run.
 export MINIO_ROOT_USER=e2e MINIO_ROOT_PASSWORD=e2e-password-not-a-secret MINIO_ACCESS_KEY=e2e
 export MINIO_SECRET_KEY=e2e-password-not-a-secret MINIO_ENDPOINT=minio:9000 MINIO_BUCKET=e2e
@@ -178,9 +208,7 @@ if wants frontend; then
   if command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 24 ]; then
     (cd frontend && npm ci --silent && npm run coverage)
   else
-    # Mounted at its own path, so the paths in c8's report are the ones the gate looks for
-    docker run --rm -v "$PWD/frontend:$PWD/frontend" -w "$PWD/frontend" node:24 \
-      bash -c "npm ci --silent && npm run coverage; rc=\$?; chmod -R a+rwX coverage; exit \$rc"
+    node_docker node:24 "$PWD/frontend" bash -c "npm ci --silent && npm run coverage"
   fi
   gate_areas+=("player=c8:$PWD/frontend/coverage/coverage-summary.json")
   if command -v google-chrome >/dev/null && command -v node >/dev/null; then
@@ -188,19 +216,20 @@ if wants frontend; then
     (cd frontend && npm ci --silent && npm run build && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 \
       && PLAYWRIGHT_CHANNEL=chrome node e2e/smoke.mjs)
   else
-    docker run --rm -v "$PWD/frontend":/app -w /app mcr.microsoft.com/playwright:v1.49.1-jammy \
+    node_docker mcr.microsoft.com/playwright:v1.49.1-jammy "$PWD/frontend" \
       bash -c "npm ci --silent && npm run build && npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 && node e2e/smoke.mjs"
   fi
 fi
-if [ ${#gate_areas[@]} -gt 0 ] || wants scripts; then
+if [ ${#gate_areas[@]} -gt 0 ]; then
   section coverage
-  # The gate's own tests, then the gate: line and branch per area against coverage-baseline.json
-  if wants scripts || wants tests; then uv run pytest -q tests/test_coverage_gate.py tests/test_test_changed_lib.py; fi
-  if [ ${#gate_areas[@]} -gt 0 ]; then
-    # COVERAGE_UPDATE=1 raises the baseline to what this run measured (it never lowers it)
-    python3 scripts/coverage_gate.py ${COVERAGE_UPDATE:+--update} --expect-ts frontend/js --expect-ts frontend/services \
-      "${gate_areas[@]}"
+  # The batch runner (scripts/batch_runner.py) is held to the 95-100% the services are, line and branch
+  if root_wanted; then
+    uv run --with pytest-cov pytest -q tests/test_batch_*.py --cov=scripts.batch_runner --cov-branch --cov-fail-under=95
   fi
+  # Line and branch per area against coverage-baseline.json.
+  # COVERAGE_UPDATE=1 raises the baseline to what this run measured (it never lowers it)
+  python3 scripts/coverage_gate.py ${COVERAGE_UPDATE:+--update} --expect-ts frontend/js --expect-ts frontend/services \
+    "${gate_areas[@]}"
 fi
 section ""
 record_pass "$level"

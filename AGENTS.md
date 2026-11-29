@@ -12,6 +12,7 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
 - **Beads live in the portfolio database at `~/beads`, shared by several projects.** `bd` is a wrapper
   (`~/.local/bin/bd`) that runs the beads CLI in Docker against that database.
   - **Run `bd` outside the Bash sandbox** (`dangerouslyDisableSandbox: true`), because Docker is unavailable inside it.
+    The same goes for any other command that needs Docker.
   - **Filter to this project** with `--label project:karaoke-game` (for example `bd ready --label project:karaoke-game`
     or `bd list --label project:karaoke-game`).
   - **Add `-l project:karaoke-game` on every `bd create`**, so the new bead belongs to this project.

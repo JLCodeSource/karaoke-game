@@ -3,6 +3,7 @@ import { describeSaved, saveGuestResult, saveResult, songBoard } from "./perform
 import { whoAmI, type Player } from "./account.js";
 import { describeDifficulty, stars } from "./difficulty.js";
 import { listSongs } from "./ingest.js";
+import { wordTimingOutcome } from "./word-timing.js";
 import { SORTS, applyLibrary, debounce, describeSong, libraryParams, type SongSummary } from "./library.js";
 import { QueueUnavailable, createQueueClient, describeTurn, nextWaiting, parseSingers, turnUrl } from "./queue.js";
 
@@ -46,7 +47,9 @@ interface Frame {
   rms?: number;
 }
 
-const debugPitch = params.has("debug"); // ?debug shows the raw pitch readings, for tuning the voicing gate
+const debugParam = params.get("debug"); // carried through song choices so the flag survives the page change
+const debugSuffix = debugParam === null ? "" : `&debug=${encodeURIComponent(debugParam)}`;
+const debugPitch = debugParam !== null; // ?debug shows the raw pitch readings, for tuning the voicing gate
 // ?debug=pitch also keeps every pitch frame of a run and uploads it when the run stops (docs/testing.md); the detector
 // runs here on the player whichever microphone the sound came from, so this is the one place that traces.
 const trace = createTraceSession({ enabled: traceRequested(location.search) });
@@ -103,6 +106,7 @@ function setup(song: Song): void {
   $("lyrics-aligned").hidden = !song.lyricsAligned;
   $("lyrics-none").hidden = song.lyricsMissing === null;
   $("lyrics-none").textContent = song.lyricsMissing;
+  setupWordTiming(song.id);
   const singer = params.get("singer");
   const songTitle = song.artist ? `${song.title} - ${song.artist}` : song.title;
   $("title").textContent = singer ? `${singer} singing ${songTitle}` : songTitle;
@@ -390,6 +394,8 @@ function setup(song: Song): void {
       list.append(li);
     }
   };
+  /** Whether the singer voiced any note this run (the summary counts unsung notes as done, so it cannot say). */
+  const singerVoiced = (): boolean => song.notes.some((_, i) => scorer.noteResult(i).meanError !== null);
   const showResults = () => {
     if (!mic) return;
     const r = scorer.summary();
@@ -408,7 +414,7 @@ function setup(song: Song): void {
     }
     renderBreakdown(breakdown(song.lines, song.notes, scorer));
     $("results").hidden = false;
-    if (!useMock && r.notesDone > 0) { // nothing sung: nothing to keep
+    if (!useMock && singerVoiced()) { // nothing sung: nothing to keep
       if (signedIn) saveAndShowBoard(song.id, r);
       else saveAsGuest(song.id, r);
     }
@@ -515,7 +521,7 @@ function setup(song: Song): void {
 async function startNextTurn(): Promise<void> {
   try {
     const turn = await queue.next();
-    if (turn) location.href = turnUrl(turn);
+    if (turn) location.href = turnUrl(turn, debugParam);
     else $("status").textContent = "Nobody is waiting in the queue.";
   } catch (err) {
     $("status").textContent = describeError(err);
@@ -577,7 +583,7 @@ function renderSongList(songs: SongSummary[]): void {
     const li = document.createElement("li");
     if (playable) {
       const a = document.createElement("a");
-      a.href = `?id=${encodeURIComponent(song.song_id)}`;
+      a.href = `?id=${encodeURIComponent(song.song_id)}${debugSuffix}`;
       a.textContent = label;
       const add = document.createElement("button");
       add.textContent = "Queue";
@@ -631,6 +637,20 @@ async function showSongList(): Promise<void> {
   $<HTMLInputElement>("song-search").oninput = debounce(refresh, 250);
   sort.onchange = refresh;
   await refresh();
+}
+
+/** The "Get word timing" button under the lyrics: asks LRCLIB (through the server) and says what came back. */
+function setupWordTiming(songId: string): void {
+  $("word-timing").hidden = useMock;
+  const key = $<HTMLInputElement>("word-timing-key");
+  key.value = sessionStorage.getItem("apiKey") ?? "";
+  $<HTMLButtonElement>("word-timing-get").onclick = () => {
+    $("word-timing-result").textContent = "Looking…";
+    void wordTimingOutcome(songId, key.value).then(({ ok, message }) => {
+      if (ok) sessionStorage.setItem("apiKey", key.value.trim());
+      $("word-timing-result").textContent = message;
+    });
+  };
 }
 
 let signedIn: Player | null = null; // the player, once known: their results are saved on the server

@@ -1,5 +1,7 @@
 // Your music folder (pure helpers and a fetch wrapper; music-page.js draws the page).
 
+import { responseDetail } from "./errors.js";
+
 /** One file of the music folder, as GET /api/v1/music lists it. */
 export interface MusicFile {
   path: string;
@@ -15,7 +17,7 @@ export interface MusicFile {
 
 /** What a lookup (POST /api/v1/music/enrich) found. */
 export interface EnrichResult {
-  lyrics?: { kind: string; source: string; lines: number; fit?: string; preview: string[] } | null;
+  lyrics?: { kind: string; source: string; lines: number; fit?: string; preview: string[]; has_word_sync?: boolean } | null;
   art?: { url: string; source: string } | null;
   looked_for: string[];
   [field: string]: unknown;
@@ -66,7 +68,8 @@ export function foundLyricsLabel(result: EnrichResult | null | undefined): strin
   if (!found) return null;
   const kind = found.kind === "synced" ? "Timed lyrics found" : "Lyrics found, not timed";
   const caution = found.fit === "approx" ? " - timing may be a little off" : "";
-  return `${kind} (${found.source}, ${found.lines} lines)${caution}`;
+  const words = found.has_word_sync ? ", with word timing" : "";
+  return `${kind} (${found.source}, ${found.lines} lines${words})${caution}`;
 }
 
 export async function enrichFile(path: string, { base = "", fetchImpl = defaultFetch }: FetchOptions = {}): Promise<EnrichResult> {
@@ -76,8 +79,7 @@ export async function enrichFile(path: string, { base = "", fetchImpl = defaultF
     body: JSON.stringify({ path }),
   });
   if (!res.ok) {
-    const detail: unknown = await res.json().then((j: { detail?: unknown }) => j.detail, () => null);
-    throw new Error(typeof detail === "string" ? detail : `Lookup failed (${res.status})`);
+    throw new Error((await responseDetail(res)) ?? `Lookup failed (${res.status})`);
   }
   return (await res.json()) as EnrichResult;
 }

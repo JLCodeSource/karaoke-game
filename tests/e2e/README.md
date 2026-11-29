@@ -12,14 +12,15 @@ Two tests drive the real stack with synthesised audio (`shared/utils/synth_clip.
 
 ```bash
 export MINIO_ROOT_USER=e2e MINIO_ROOT_PASSWORD=e2e-password MINIO_ENDPOINT=minio:9000 \
-       MINIO_ACCESS_KEY=e2e MINIO_SECRET_KEY=e2e-password MINIO_BUCKET=e2e REDPANDA_BROKERS=redpanda:9092
+       MINIO_ACCESS_KEY=e2e MINIO_SECRET_KEY=e2e-password MINIO_BUCKET=e2e REDPANDA_BROKERS=redpanda:9092 \
+       KARAOKE_API_KEY=e2e-api-key POSTGRES_PASSWORD=e2e-postgres-password
 docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build \
     redpanda minio separation-service notes-service karaoke-app
-uv run --no-project --with pytest --with kafka-python --with minio --with numpy pytest -m e2e tests/e2e
+uv run --no-project --with pytest --with httpx --with kafka-python --with minio --with numpy pytest -m e2e tests/e2e
 docker compose -f docker-compose.yml -f docker-compose.e2e.yml down -v
 ```
 
-The override file builds without the GPU reservation, so this also runs on a CPU-only machine (about a minute of
+Compose also starts Postgres for `karaoke-app` (hence `POSTGRES_PASSWORD`), on a throwaway volume like MinIO's. The override file builds without the GPU reservation, so this also runs on a CPU-only machine (about a minute of
 separation for the clip on CPU with the `fast` model). Normal `pytest` runs skip these tests (`-m "not e2e"` in
 `pytest.ini`). The first run fetches the 64 MB MDX-Net model inside `separation-service`.
 The `E2E_TIMEOUT` environment variable (seconds, default 900) bounds the wait for the pipeline.
