@@ -16,7 +16,7 @@ from sqlalchemy.engine import make_url
 
 from catalog import Catalog
 from db import make_engine, make_sessions, upgrade
-from shared.testing.servers import container, free_port
+from shared.testing.servers import Spec, served
 
 POSTGRES_IMAGE = "postgres:18-alpine"
 
@@ -26,22 +26,23 @@ def postgres_admin_url() -> Iterator[str]:
     if url := os.getenv("TEST_DATABASE_URL"):
         yield url
         return
-    port = free_port()
-    url = f"postgresql+asyncpg://test:test@127.0.0.1:{port}/postgres"
 
-    def ready() -> bool:  # TCP only answers once the image's init step has finished and the real server is up
-        async def connect() -> None:
-            conn = await asyncpg.connect(f"postgresql://test:test@127.0.0.1:{port}/postgres", timeout=2)
-            await conn.close()
+    def build(port: int) -> Spec[str]:
+        def ready() -> bool:  # TCP only answers once the image's init step has finished and the real server is up
+            async def connect() -> None:
+                conn = await asyncpg.connect(f"postgresql://test:test@127.0.0.1:{port}/postgres", timeout=2)
+                await conn.close()
 
-        try:
-            asyncio.run(connect())
-        except asyncpg.PostgresError:  # still starting up
-            return False
-        return True
+            try:
+                asyncio.run(connect())
+            except asyncpg.PostgresError:  # still starting up
+                return False
+            return True
 
-    args = ["-p", f"127.0.0.1:{port}:5432", "-e", "POSTGRES_USER=test", "-e", "POSTGRES_PASSWORD=test", POSTGRES_IMAGE]
-    with container("postgres", args, ready):
+        args = ["-p", f"127.0.0.1:{port}:5432", "-e", "POSTGRES_USER=test", "-e", "POSTGRES_PASSWORD=test", POSTGRES_IMAGE]
+        return Spec(args, ready, f"postgresql+asyncpg://test:test@127.0.0.1:{port}/postgres")
+
+    with served("postgres", build) as url:
         yield url
 
 
