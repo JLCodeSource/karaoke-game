@@ -7,6 +7,8 @@ from shared import config
 
 DEFAULT_MAX_UPLOAD_MB = 100
 DEFAULT_PITCH_TRACE_MAX_BYTES = 2 * 1024 * 1024  # two minutes of 100 frames a second is about 1 MB
+DEFAULT_PITCH_TRACE_MAX_COUNT = 200
+DEFAULT_PITCH_TRACE_MAX_AGE_DAYS = 7.0
 
 
 @dataclass(frozen=True)
@@ -23,6 +25,8 @@ class Settings:
     api_key: str | None
     max_upload_bytes: int
     pitch_trace_max_bytes: int  # the largest pitch debug trace the API accepts
+    pitch_trace_max_count: int  # how many pitch traces are kept (the oldest go first)
+    pitch_trace_max_age_days: float  # how long a pitch trace is kept
     cors_origins: list[str]
     database_url: str | None
     music_root: str | None  # the music folder as the app sees it (docker-compose mounts MUSIC_DIR there)
@@ -46,6 +50,8 @@ def get_settings() -> Settings:
         api_key=os.getenv("KARAOKE_API_KEY") or None,
         max_upload_bytes=int(float(os.getenv("MAX_UPLOAD_MB", str(DEFAULT_MAX_UPLOAD_MB))) * 1024 * 1024),
         pitch_trace_max_bytes=int(os.getenv("PITCH_TRACE_MAX_BYTES", str(DEFAULT_PITCH_TRACE_MAX_BYTES))),
+        pitch_trace_max_count=int(os.getenv("PITCH_TRACE_MAX_COUNT", str(DEFAULT_PITCH_TRACE_MAX_COUNT))),
+        pitch_trace_max_age_days=float(os.getenv("PITCH_TRACE_MAX_AGE_DAYS", str(DEFAULT_PITCH_TRACE_MAX_AGE_DAYS))),
         database_url=os.getenv("DATABASE_URL") or None,
         music_root=os.getenv("MUSIC_ROOT") or None,
         enrich_online=os.getenv("ENRICH_ONLINE", "1") != "0",
