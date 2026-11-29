@@ -11,8 +11,8 @@ real servers (one MinIO, one Redpanda, and karaoke_app's own Postgres).
   diffs against `origin/main`. `scripts/test-changed.sh --plan` prints the base, the compose project and the areas
   without running anything.
 - **Parallel worktrees.** Each run gets its own compose project (`karaoke-ci-<worktree>-<pid>-<n>`) and its own throwaway
-  MinIO and Redpanda on free ports. The e2e stack publishes fixed host ports, so e2e runs take turns on
-  `/tmp/karaoke-e2e.lock`; the GPU suites already take turns on `/tmp/karaoke-gpu.lock`.
+  MinIO and Redpanda on free ports. The e2e stack publishes free host ports (`HOST_PORT_*` in `docker-compose.yml`, chosen by `e2e_ports`), so it runs beside
+  the live stack; e2e runs still take turns on `/tmp/karaoke-e2e.lock`; the GPU suites already take turns on `/tmp/karaoke-gpu.lock`.
 
 ## Pushing when the checks are slow
 
