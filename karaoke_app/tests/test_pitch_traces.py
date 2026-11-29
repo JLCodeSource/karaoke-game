@@ -138,7 +138,7 @@ async def test_saving_past_the_count_cap_drops_the_oldest() -> None:
 @pytest.mark.asyncio
 async def test_saving_drops_traces_older_than_the_age_cap() -> None:
     now = [1000.0]
-    store = PitchTraceStore(FakeStorage(), "traces", max_age_s=100.0, clock=lambda: now[0])
+    store = PitchTraceStore(FakeStorage(), "traces", max_age_days=100 / 86400, clock=lambda: now[0])
     old = await store.save(*trace_body())
     now[0] = 1090.0
     middling = await store.save(*trace_body())
