@@ -8,6 +8,7 @@ import pytest
 from fakes import FakeStorage
 from fastapi.testclient import TestClient
 
+from pitch_traces import PitchTrace, PitchTraceStore
 from settings import get_settings
 
 FIELDS = ["t", "source", "detector", "hz", "clarity", "rms", "voiced", "smoothed_hz", "shown_midi", "target_midi", "song_time"]
@@ -97,3 +98,22 @@ def test_missing_trace_is_404(api: TestClient) -> None:
     for name in ("0" * 32, "not-an-id"):
         res = api.get(f"{URL}/{name}", headers=KEY)
         assert (res.status_code, res.json()) == (404, {"detail": "Pitch trace not found"})
+
+
+# retention: a count cap, an age cap, and a delete -------------------------------------------------------------
+
+
+def trace_body(frames: int = 2) -> tuple[bytes, PitchTrace]:
+    body = json.dumps(synthetic_trace(frames)).encode()
+    return body, PitchTrace.model_validate_json(body)
+
+
+@pytest.mark.asyncio
+async def test_saving_past_the_count_cap_drops_the_oldest() -> None:
+    storage = FakeStorage()
+    store = PitchTraceStore(storage, "traces", max_count=3)
+    saved = [await store.save(*trace_body()) for _ in range(5)]
+    assert [i.trace_id for i in await store.list()] == [i.trace_id for i in reversed(saved[2:])]
+    assert {key for _, key in storage.objects} == {
+        key for i in saved[2:] for key in (store.trace_key(i.trace_id), store.info_key(i.trace_id))
+    }, "the dropped traces leave no objects behind"
