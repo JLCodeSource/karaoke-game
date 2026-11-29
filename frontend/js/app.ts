@@ -129,7 +129,7 @@ function setup(song: Song): void {
   }
   const guideAudio = song.vocalUrl ? $<HTMLAudioElement>("guide-audio") : null;
   if (guideAudio && song.vocalUrl) guideAudio.src = song.vocalUrl;
-  const levels = loadLevels();
+  const levels = loadLevels(undefined, song.id);
   const follower = guideAudio ? followClock(audio, guideAudio, levels.guide > 0) : null;
   // The mixer is made on the first press of Play (browsers only start audio after a click), once per page.
   let mixer: Mixer | null = null;
@@ -150,7 +150,7 @@ function setup(song: Song): void {
     slider.oninput = () => {
       levels[name] = Number(slider.value);
       mixer?.setLevel(name, levels[name]);
-      saveLevels(levels);
+      saveLevels(levels, undefined, song.id);
       after?.(levels[name]);
     };
   };
