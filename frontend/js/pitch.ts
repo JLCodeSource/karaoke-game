@@ -22,20 +22,8 @@ export function rms(frame: ArrayLike<number>): number {
   return Math.sqrt(sum / frame.length);
 }
 
-/**
- * Detect the fundamental of `frame` (Float32Array). Returns { hz, midi, clarity } or null when the frame is too
- * quiet or has no clear period. The frame must hold at least two periods of the lowest pitch wanted
- * (2048 samples at 48 kHz cover down to about 47 Hz).
- */
-export function detectPitch(frame: Float32Array, sampleRate: number, options: Partial<PitchOptions> = {}): PitchResult | null {
-  const { minHz, maxHz, threshold, minRms } = { ...DEFAULTS, ...options };
-  if (rms(frame) < minRms) return null;
-  const half = frame.length >> 1;
-  const maxLag = Math.min(half - 1, Math.floor(sampleRate / minHz));
-  const minLag = Math.max(2, Math.floor(sampleRate / maxHz));
-  if (maxLag <= minLag) return null;
-
-  // d(tau) for tau in [0, maxLag], then the cumulative mean normalised difference
+/** The cumulative mean normalised difference d'(tau) of the first `half` samples, for tau in [0, maxLag]. */
+function cumulativeMeanNormalisedDifference(frame: Float32Array, half: number, maxLag: number): Float32Array {
   const d = new Float32Array(maxLag + 1);
   for (let tau = 1; tau <= maxLag; tau++) {
     let sum = 0;
@@ -52,6 +40,23 @@ export function detectPitch(frame: Float32Array, sampleRate: number, options: Pa
     running += d[tau] ?? 0;
     cmnd[tau] = running > 0 ? ((d[tau] ?? 0) * tau) / running : 1;
   }
+  return cmnd;
+}
+
+/**
+ * Detect the fundamental of `frame` (Float32Array). Returns { hz, midi, clarity } or null when the frame is too
+ * quiet or has no clear period. The frame must hold at least two periods of the lowest pitch wanted
+ * (2048 samples at 48 kHz cover down to about 47 Hz).
+ */
+export function detectPitch(frame: Float32Array, sampleRate: number, options: Partial<PitchOptions> = {}): PitchResult | null {
+  const { minHz, maxHz, threshold, minRms } = { ...DEFAULTS, ...options };
+  if (rms(frame) < minRms) return null;
+  const half = frame.length >> 1;
+  const maxLag = Math.min(half - 1, Math.floor(sampleRate / minHz));
+  const minLag = Math.max(2, Math.floor(sampleRate / maxHz));
+  if (maxLag <= minLag) return null;
+
+  const cmnd = cumulativeMeanNormalisedDifference(frame, half, maxLag);
 
   // Search from the shortest lag: a tone above maxHz dips at a lag below minLag, and must not be read as the
   // subharmonic that dips at a multiple of it.
