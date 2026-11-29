@@ -98,7 +98,7 @@ finds the singer's pitch in an AudioWorklet on the CPU, which also needs no GPU.
   `performances.js` (sign-in, scores), `recordings.js`, `library.js` and `music.js` (song list, your music folder),
   `phone.js` and `phone-box.js` (the phone as microphone and camera over WebRTC, [api.md](api.md)), `melody-edit.js`
   (correcting notes) and `pitch-trace.js` (the `?debug=pitch` capture, [testing.md](testing.md)). Pages: `index.html`,
-  `player.html`, `melody.html`, `music.html`, `account.html` and `phone.html`.
+  `player.html`, `melody.html`, `music.html`, `lab.html` (blind A/B listening lab), `account.html` and `phone.html`.
 
 Scoring: each pitch sample counts for the time since the previous one (at most 0.1 s). It is a hit when it is
 within one semitone of the note being sung; octaves are forgiven by default, because singers pick the octave that
