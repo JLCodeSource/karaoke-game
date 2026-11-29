@@ -26,6 +26,7 @@ import { setupPhoneBox } from "./phone-box.js";
 import { createTakeKeeper } from "./recordings.js";
 import { detectOnsets, estimateLatency, loadLatency, saveLatency } from "./calibration.js";
 import { followClock } from "./guide.js";
+import { describeOption, fetchStemOptions, stemUrls, switchStems } from "./stem-options.js";
 import { createElementMixer, createMixer, loadLevels, saveLevels, type Channel, type Mixer } from "./mix.js";
 import { applyShift, clampShift, describeShift, loadKey, saveKey } from "./key.js";
 import { heldNote, loadRange, saveRange, suggestShift, type VoiceRange } from "./voice-range.js";
@@ -64,6 +65,17 @@ async function load(): Promise<Song> {
   const id = params.get("id") ?? $<HTMLInputElement>("song-id").value.trim();
   if (!id) throw new Error("Choose a song below, or open with ?mock=1.");
   return fetchSong(id);
+}
+
+/** The separation selector: shown when the song has several options; choosing one plays its stems from the same moment. */
+async function setupStems(songId: string, music: HTMLAudioElement, guide: HTMLAudioElement | null): Promise<void> {
+  const found = await fetchStemOptions(songId);
+  if (!found || found.options.length < 2) return;
+  const select = $<HTMLSelectElement>("stems");
+  for (const name of found.options) select.append(new Option(describeOption(name), name));
+  select.value = found.active ?? found.options[0] ?? "";
+  select.onchange = () => switchStems({ music, guide }, stemUrls(songId, select.value));
+  $("stems-box").hidden = false;
 }
 
 function setup(song: Song): void {
@@ -146,6 +158,7 @@ function setup(song: Song): void {
   bindLevel("guide", "guide", (v) => follower?.setActive(v > 0));
   bindLevel("monitor-level", "monitor", (v) => ($("headphones").hidden = v === 0 || $("monitor-box").hidden));
   $("guide-box").hidden = !guideAudio;
+  if (!useMock) void setupStems(song.id, audio, guideAudio);
 
   let stretchReady: Promise<StretchNode> | null = null; // one shifter per page, loaded the first time it is needed
   let keyJob = 0; // only the latest key change may touch the audio: clicks can overtake a slow load
