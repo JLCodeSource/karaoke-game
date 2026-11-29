@@ -79,6 +79,17 @@ test("an older guide volume is carried over", () => {
   assert.equal(loadLevels(memoryStorage({ guideVolume: "0.3" })).guide, 0.3);
 });
 
+test("levels are remembered per song, and a new song starts from the last ones used", () => {
+  const s = memoryStorage();
+  saveLevels({ music: 0.2, guide: 1, monitor: 0 }, s, "a");
+  saveLevels({ music: 1, guide: 0.4, monitor: 0 }, s, "b");
+  assert.deepEqual(loadLevels(s, "a"), { music: 0.2, guide: 1, monitor: 0 });
+  assert.deepEqual(loadLevels(s, "b"), { music: 1, guide: 0.4, monitor: 0 });
+  assert.deepEqual(loadLevels(s, "c"), { music: 1, guide: 0.4, monitor: 0 }, "last saved, as the default");
+  assert.deepEqual(loadLevels(s), { music: 1, guide: 0.4, monitor: 0 });
+  assert.deepEqual(loadLevels(memoryStorage(), "c"), LEVELS);
+});
+
 test("music and guide each go through their own gain to the speakers", () => {
   const ctx = new FakeContext();
   const music = element();
