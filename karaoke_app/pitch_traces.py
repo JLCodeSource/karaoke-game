@@ -32,6 +32,7 @@ FIELDS = [
     "song_time",  # seconds into the song
 ]
 SOURCE_COLUMN = FIELDS.index("source")
+DEFAULT_MAX_COUNT = 200  # traces kept; saving another drops the oldest
 
 
 class PitchTrace(BaseModel):
@@ -63,9 +64,10 @@ class TraceInfo(BaseModel):
 
 
 class PitchTraceStore:
-    def __init__(self, storage: ObjectStorage, bucket: str) -> None:
+    def __init__(self, storage: ObjectStorage, bucket: str, *, max_count: int = DEFAULT_MAX_COUNT) -> None:
         self.storage = storage
         self.bucket = bucket
+        self.max_count = max_count
 
     @staticmethod
     def trace_key(trace_id: str) -> str:
@@ -89,12 +91,19 @@ class PitchTraceStore:
         await self.storage.put_bytes(
             self.bucket, self.info_key(info.trace_id), info.model_dump_json().encode(), content_type="application/json"
         )
+        await self._prune()
         return info
 
     async def get(self, trace_id: str) -> bytes | None:
         if not trace_id.isalnum() or not await self.storage.object_exists(self.bucket, self.info_key(trace_id)):
             return None
         return await self.storage.get_object(self.bucket, self.trace_key(trace_id))
+
+    async def _prune(self) -> None:
+        """Drop the oldest traces beyond the count cap."""
+        for stale in (await self.list())[self.max_count :]:
+            await self.storage.delete_object(self.bucket, self.info_key(stale.trace_id))
+            await self.storage.delete_object(self.bucket, self.trace_key(stale.trace_id))
 
     async def list(self) -> list[TraceInfo]:
         """Every trace, newest first."""
