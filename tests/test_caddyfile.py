@@ -34,16 +34,27 @@ def docker(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["docker", *args], capture_output=True, text=True, check=False)  # noqa: S603, S607
 
 
-def handshake_without_sni(port: int, timeout: float = 0) -> str:  # noqa: ARG001  # retry arrives in the fix
-    """Complete a TLS handshake the way a browser does for an IP literal (no SNI); returns the negotiated version."""
+def handshake_without_sni(port: int, timeout: float = 0) -> str:
+    """Complete a TLS handshake the way a browser does for an IP literal (no SNI); returns the negotiated version.
+
+    Caddy accepts connections before it has issued its internal certificate for the IP and answers those with an
+    internal_error alert, so a failed handshake is retried until `timeout` seconds have passed, then re-raised.
+    """
     context = ssl.create_default_context()
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE  # Caddy's own CA is not trusted here; only the handshake is under test
-    with (
-        socket.create_connection((IP_HOST, port), timeout=5) as raw,
-        context.wrap_socket(raw, server_hostname=None) as tls,
-    ):
-        return tls.version() or ""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            with (
+                socket.create_connection((IP_HOST, port), timeout=5) as raw,
+                context.wrap_socket(raw, server_hostname=None) as tls,
+            ):
+                return tls.version() or ""
+        except ssl.SSLError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.25)
 
 
 def wait_until_serving(container: str, timeout: float = 30) -> None:
@@ -74,7 +85,7 @@ def caddy_on_ip() -> Iterator[int]:
 
 
 def test_https_handshake_without_sni_succeeds_on_an_ip_host(caddy_on_ip: int) -> None:
-    assert handshake_without_sni(caddy_on_ip).startswith("TLSv1")
+    assert handshake_without_sni(caddy_on_ip, timeout=30).startswith("TLSv1")
 
 
 TLS_INTERNAL_ERROR_ALERT = bytes([21, 3, 3, 0, 2, 2, 80])  # fatal alert 80, what Caddy sends before it has a cert
