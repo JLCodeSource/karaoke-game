@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { describeOption, fetchStemOptions, stemUrls, switchStems } from "../js/stem-options.js";
 import { FakeMedia, fetchStub, reply } from "./helpers.ts";
 
+/** A fake media element that also keeps the source it is given. */
+const media = (): FakeMedia & { src: string } => Object.assign(new FakeMedia(), { src: "" });
+
 test("asks for the options a song has stems for", async () => {
   const urls: string[] = [];
   const fetchImpl = fetchStub((url) => (urls.push(url), reply({ active: "high", options: ["fast", "high"] })));
@@ -37,8 +40,8 @@ test("option names in words", () => {
 });
 
 test("switching keeps the playback position and carries on playing", () => {
-  const music = new FakeMedia() as FakeMedia & { src: string };
-  const guide = new FakeMedia() as FakeMedia & { src: string };
+  const music = media();
+  const guide = media();
   music.currentTime = 42.5;
   music.paused = false;
   switchStems({ music: music.element, guide: guide.element }, { music: "/m?option=fast", guide: "/g?option=fast" });
@@ -54,7 +57,7 @@ test("switching keeps the playback position and carries on playing", () => {
 });
 
 test("switching while paused stays paused, and a song without a guide switches the music only", () => {
-  const music = new FakeMedia() as FakeMedia & { src: string };
+  const music = media();
   music.currentTime = 7;
   switchStems({ music: music.element, guide: null }, { music: "/m", guide: "/g" });
   music.currentTime = 0;
