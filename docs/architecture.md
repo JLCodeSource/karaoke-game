@@ -72,7 +72,7 @@ Listen test, 23 Nov (4 songs, blind, 1-5, vocals / backing; the GPU alone, 60 s 
 11 s, 3.2 GB peak) 4.25 / 4.0; BS-RoFormer ep_317 at overlap 8 fp32 4.25 / 4.0 (313 s); `high` (ep_317, overlap 2,
 fp16, 25 s, 2.5 GB) 4.0 / 4.0; ep_368 (`bsr368`, 33 s) 4.0 / 4.0; htdemucs_ft (28 s, 1.4 GB) 3.75 / 3.75; Spleeter
 (CPU) 3.5 / 3.0; `fast` 2.75 / 2.5. So Spleeter is not cleaner than the RoFormers, overlap 8 fp32 buys about 0.25 for
-twelve times the time, and `fast` is the weak one. All of `fast`, `high`, `melband` and `bsr368` are offered for now.
+twelve times the time, and `fast` is the weak one. All of `fast`, `high`, `melband`, `bsr368` and `htdemucs_ft` (its drums, bass and other stems are mixed into the accompaniment) are offered for now.
 
 So a four-minute song takes about two minutes with `fast` and about eleven with `high`. `SEPARATION_OVERLAP` and
 `SEPARATION_HALF_PRECISION` (auto, true, false) change the high model's settings; more overlap is a little
