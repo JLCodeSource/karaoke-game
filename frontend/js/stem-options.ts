@@ -1,6 +1,8 @@
 // The separation options a song has, for the player's selector (GET /api/v1/songs/{id}/stems, docs/api.md). The stems of
 // any option can be played without making it the song's active one: the data routes take ?option=.
 
+import { KEPT_STEMS } from "./stem-mixer.js";
+
 export interface StemOptions {
   active: string | null;
   options: string[];
@@ -35,8 +37,9 @@ export function keptStemUrl(songId: string, option: string, stem: string, base =
 }
 
 /** The stems `option` kept apart, in the mixer's order. */
-export function keptStemsOf(_found: StemOptions | null, _option: string): string[] {
-  return [];
+export function keptStemsOf(found: StemOptions | null, option: string): string[] {
+  const kept = found?.stems?.[option] ?? [];
+  return KEPT_STEMS.filter((name) => kept.includes(name));
 }
 
 /** An option's name as the selector shows it. */
