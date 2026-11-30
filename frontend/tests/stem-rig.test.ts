@@ -1,9 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FakeElement } from "./fake-dom.ts";
+import { FakeElement, setGlobal } from "./fake-dom.ts";
 import { FakeMedia } from "./helpers.ts";
 import { createStemRig } from "../js/stem-rig.js";
 import type { Levels, Mixer } from "../js/mix.js";
+
+setGlobal("document", { createElement: (tag: string) => new FakeElement(tag) }); // the rig makes its rows with it
 
 const asElement = (el: FakeElement): HTMLElement => el as unknown as HTMLElement;
 const asMedia = (el: FakeMedia): HTMLMediaElement => el.element;
@@ -81,8 +83,9 @@ test("muting a stem silences the backing track and plays the other stems and the
   const { rig, button, clock, made, changes } = setup();
   rig.setStems("s1", "stems6", ["drums", "bass"]);
   clock.paused = false;
+  const before = changes(); // choosing the stems told the page too
   await button("drums", "mute").fire("click");
-  assert.equal(changes(), 1);
+  assert.equal(changes(), before + 1);
   assert.deepEqual(rig.state(), { muted: ["drums"], solo: [] });
   assert.deepEqual(rig.effective(levels), { music: 0, guide: 1, monitor: 0.2 });
   assert.equal(made[0]?.paused, true, "the muted drums are paused");
