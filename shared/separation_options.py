@@ -24,6 +24,8 @@ class SeparationOption:
     # Empty: the model writes the accompaniment itself. Otherwise the model's own names for the stems (as
     # audio-separator labels them) that are mixed into it, as for a 4-stem Demucs model.
     accompaniment_stems: tuple[str, ...] = ()
+    # Keep each of ``accompaniment_stems`` as a file of its own too (stored beside the accompaniment), for a stem mixer.
+    keep_stems: bool = False
 
 
 DEFAULT_OPTION = "high"
@@ -38,6 +40,14 @@ SEPARATION_OPTIONS: dict[str, SeparationOption] = {
         SeparationOption("bsr368", "model_bs_roformer_ep_368_sdr_12.9628.ckpt", overlap=2, half_precision="auto"),
         SeparationOption(
             "htdemucs_ft", "htdemucs_ft.yaml", overlap=2, half_precision="auto", accompaniment_stems=("Drums", "Bass", "Other")
+        ),
+        SeparationOption(
+            "stems6",
+            "htdemucs_6s.yaml",
+            overlap=2,
+            half_precision="auto",
+            accompaniment_stems=("Drums", "Bass", "Guitar", "Piano", "Other"),
+            keep_stems=True,
         ),
     )
 }

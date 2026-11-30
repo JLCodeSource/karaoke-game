@@ -285,3 +285,25 @@ async def test_pitch_trace_caps_and_delete_on_a_real_bucket(minio_storage: Minio
     assert await store.delete(saved[1].trace_id)
     assert not await store.delete(saved[1].trace_id)
     assert [i.trace_id for i in await store.list()] == [saved[2].trace_id]
+
+
+@pytest.mark.asyncio
+async def test_the_stems_an_option_kept_are_listed_and_removed_with_it(any_storage: FakeStorage | MinioClient) -> None:
+    store = SongStore(any_storage, get_settings())
+    song_id = str(uuid.uuid4())
+    await store.put_song(song_id, SongManifest(title="Paper Lanterns"), b"audio", ".mp3")
+    s = store.settings
+    await any_storage.put_bytes(s.vocals_bucket, f"{song_id}_stems6_vocals.mp3", b"v")
+    await any_storage.put_bytes(s.accompaniment_bucket, f"{song_id}_stems6_accompaniment.mp3", b"a")
+    for name in ("piano", "bass"):
+        await any_storage.put_bytes(s.accompaniment_bucket, f"{song_id}_stems6_{name}.mp3", name.encode())
+    assert await store.kept_stems(song_id, "stems6") == ["bass", "piano"]  # the registry's order
+    assert await store.kept_stems(song_id, "high") == []  # an option that keeps none
+
+    await store.delete_derived(song_id, option="stems6")
+    assert await store.kept_stems(song_id, "stems6") == []
+    assert await any_storage.list_objects(s.accompaniment_bucket) == []
+
+    await any_storage.put_bytes(s.accompaniment_bucket, f"{song_id}_stems6_drums.mp3", b"d")
+    await store.delete_song(song_id)
+    assert await any_storage.list_objects(s.accompaniment_bucket) == []

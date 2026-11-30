@@ -670,7 +670,9 @@ async def get_stem_options(song_id: str, store: Store) -> StemOptions:
     stored = await store.get_song(_song_id(song_id))
     if stored is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
-    return StemOptions(active=stored.active_option, options=await store.stem_options(song_id))
+    return StemOptions(
+        active=stored.active_option, options=await store.stem_options(song_id), stems=await store.kept_stems_by_option(song_id)
+    )
 
 
 @router.put(

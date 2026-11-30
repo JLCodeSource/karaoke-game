@@ -32,13 +32,25 @@ async def two_options(store: SongStore, storage: FakeStorage, song_id: str) -> s
 @pytest.mark.asyncio
 async def test_the_api_says_which_options_exist_and_which_is_active(client: TestClient, two_options: str) -> None:
     body = client.get(f"/api/v1/songs/{two_options}/stems").json()
-    assert body == {"active": "high", "options": ["high", "melband"]}
+    assert body == {"active": "high", "options": ["high", "melband"], "stems": {}}
 
 
 @pytest.mark.asyncio
 async def test_a_song_without_stems_has_no_options(client: TestClient, store: SongStore, song_id: str) -> None:
     await add_song(store, song_id)
-    assert client.get(f"/api/v1/songs/{song_id}/stems").json() == {"active": "high", "options": []}
+    assert client.get(f"/api/v1/songs/{song_id}/stems").json() == {"active": "high", "options": [], "stems": {}}
+
+
+@pytest.mark.asyncio
+async def test_the_api_lists_the_stems_an_option_kept_beside_its_pair(
+    client: TestClient, two_options: str, storage: FakeStorage
+) -> None:
+    await separated(storage, two_options, "stems6")
+    for name in ("piano", "drums"):
+        await storage.put_bytes(ACCOMPANIMENT_BUCKET, f"{two_options}_stems6_{name}.mp3", name.encode())
+    body = client.get(f"/api/v1/songs/{two_options}/stems").json()
+    assert body["options"] == ["high", "melband", "stems6"]
+    assert body["stems"] == {"stems6": ["drums", "piano"]}  # the ones that exist, in the registry's order
 
 
 def test_stems_of_an_unknown_song_are_404(client: TestClient) -> None:
@@ -66,7 +78,11 @@ async def test_choosing_an_option_makes_it_active_and_redoes_the_notes(
     assert client.put(url, json={"option": "melband"}).status_code == 401
     response = client.put(url, json={"option": "melband"}, headers=HEADERS)
     assert (response.status_code, response.json()["command"]) == (202, "extract_melody")
-    assert client.get(f"/api/v1/songs/{two_options}/stems").json() == {"active": "melband", "options": ["high", "melband"]}
+    assert client.get(f"/api/v1/songs/{two_options}/stems").json() == {
+        "active": "melband",
+        "options": ["high", "melband"],
+        "stems": {},
+    }
     assert client.get(f"/data/vocals/{two_options}").content == b"voice-melband"
     params = publisher.commands()[-1].params
     assert params is not None
