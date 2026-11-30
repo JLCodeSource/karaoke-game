@@ -50,6 +50,13 @@ test("the library's ready songs can be picked", () => {
   );
 });
 
+test("the excerpt starts as 60 s from 0:45, which the user can change", async () => {
+  assert.equal(page.el("start").value, "45");
+  assert.equal(page.el("duration").value, "60");
+  await pick("s1");
+  assert.equal(page.el("excerpt").textContent, "Invented Band - A Very Long Invented Title (Live) · from 0:45 · 60 s");
+});
+
 test("a song with one option has nothing to compare", async () => {
   await pick("s3");
   assert.equal(buttons().length, 0);

@@ -33,7 +33,8 @@ export interface RatingBody {
 
 export type Saved = { ok: true } | { ok: false; message: string };
 
-const DEFAULT_SECONDS = 30;
+/** What the lab plays until the user picks another start and length: a minute from 0:45, past most intros. */
+export const DEFAULT_EXCERPT: Excerpt = { start: 45, duration: 60 };
 const MIN_SECONDS = 1;
 
 /** The options under letters in a random order, so the listener cannot tell which is which. */
@@ -48,8 +49,8 @@ export function blindCandidates(options: readonly string[], random: () => number
 
 /** An excerpt that lies inside the song: it starts at 0 or later and ends by the song's length (when known). */
 export function clampExcerpt(start: number, duration_: number, songLength: number | null): Excerpt {
-  const duration = Number.isFinite(duration_) ? Math.max(duration_, MIN_SECONDS) : DEFAULT_SECONDS;
-  const from = Number.isFinite(start) ? Math.max(start, 0) : 0;
+  const duration = Number.isFinite(duration_) ? Math.max(duration_, MIN_SECONDS) : DEFAULT_EXCERPT.duration;
+  const from = Number.isFinite(start) ? Math.max(start, 0) : DEFAULT_EXCERPT.start;
   if (songLength === null) return { start: from, duration };
   const begin = from < songLength ? from : Math.max(songLength - duration, 0);
   return { start: begin, duration: Math.min(duration, songLength - begin) };
