@@ -150,3 +150,37 @@ test("a song without an artist is rated as Unknown artist (the store needs one)"
   await settle(3);
   assert.equal(JSON.parse(String(calls.at(-1)?.init?.body)).artist, "Unknown artist");
 });
+
+test("an excerpt running past the end of the song is cut to the audio's real duration", async () => {
+  ratingStatus = 201;
+  page.el("start").value = "95";
+  page.el("duration").value = "30";
+  await pick("s1");
+  await buttons()[0]?.fire("click");
+  audio.duration = 100; // the file's own length, whatever the catalog says
+  await audio.fire("loadedmetadata");
+  assert.equal(audio.currentTime, 95);
+  assert.equal(page.el("excerpt").textContent, "Invented Band - A Very Long Invented Title (Live) · from 1:35 · 5 s");
+  audio.currentTime = 100;
+  await audio.fire("timeupdate");
+  assert.equal(audio.currentTime, 95); // loops at the song's end, not 125 s
+  await page.el("save").fire("click");
+  await settle(3);
+  const body = JSON.parse(String(calls.at(-1)?.init?.body));
+  assert.equal(body.excerpt_start, 95);
+  assert.equal(body.excerpt_duration, 5);
+});
+
+test("a song shorter than the excerpt plays whole, from its start", async () => {
+  page.el("start").value = "65";
+  page.el("duration").value = "30";
+  await pick("s1");
+  await buttons()[0]?.fire("click");
+  audio.duration = 20;
+  await audio.fire("loadedmetadata");
+  assert.equal(audio.currentTime, 0);
+  assert.equal(page.el("excerpt").textContent, "Invented Band - A Very Long Invented Title (Live) · from 0:00 · 20 s");
+  audio.currentTime = 20;
+  await audio.fire("timeupdate");
+  assert.equal(audio.currentTime, 0);
+});

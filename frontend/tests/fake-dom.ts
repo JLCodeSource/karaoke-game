@@ -91,6 +91,8 @@ export class FakeElement {
   style: Record<string, string> = {};
   paused = true;
   currentTime = 0;
+  /** A media element's length: NaN until its metadata has loaded. */
+  duration = Number.NaN;
   clientWidth = 600;
   clientHeight = 240;
   width = 0;
