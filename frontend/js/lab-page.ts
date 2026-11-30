@@ -79,6 +79,8 @@ async function chooseSong(): Promise<void> {
   $("choices").replaceChildren();
   const chosen: LabSong | null = summary ? { id: summary.song_id, artist: summary.artist || "Unknown artist", title: summary.title } : null;
   song = chosen;
+  audio.removeAttribute("src"); // the last song's length is not this one's
+  audio.load();
   if (!chosen) return reset();
   const stems = await fetchStemOptions(chosen.id);
   if (!stems || stems.options.length < 2) {

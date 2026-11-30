@@ -183,6 +183,14 @@ export class FakeElement {
   pause(): void {
     this.paused = true;
   }
+  /** Like a media element: a source taken away and the element reloaded has no length until new metadata loads. */
+  removeAttribute(name: string): void {
+    delete this.attributes[name];
+    if (name === "src") this.src = "";
+  }
+  load(): void {
+    this.duration = Number.NaN;
+  }
   getBoundingClientRect(): { left: number; top: number } {
     return { left: 0, top: 0 };
   }
