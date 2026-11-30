@@ -184,3 +184,11 @@ test("a song shorter than the excerpt plays whole, from its start", async () => 
   await audio.fire("timeupdate");
   assert.equal(audio.currentTime, 0);
 });
+
+test("choosing another song forgets the previous song's length", async () => {
+  // the audio still holds the 20 s song above; the new song's length is not known yet
+  page.el("start").value = "65";
+  page.el("duration").value = "30";
+  await pick("s3");
+  assert.equal(page.el("excerpt").textContent, "Unknown artist - No Artist Here · from 1:05 · 30 s");
+});
