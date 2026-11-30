@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import TypedDict
 
 import numpy as np
-import numpy.typing as npt
 import onnxruntime
 import soundfile
 from audio_separator.separator import Separator
@@ -319,17 +318,10 @@ class SeparationEngine:
         if missing:
             msg = f"Expected stems not found after separation: {', '.join(missing)}"
             raise SeparationError(msg)
-        mix: npt.NDArray[np.float32] | None = None
-        rate = 0
-        for path in paths:
-            data, rate = soundfile.read(path, dtype="float32", always_2d=True)
-            if mix is None:
-                mix = data
-            else:
-                length = min(len(mix), len(data))
-                mix = mix[:length] + data[:length]
-        if mix is None:  # unreachable: paths is not empty
-            return
+        stems = [soundfile.read(path, dtype="float32", always_2d=True) for path in paths]
+        rate = stems[0][1]
+        length = min(len(data) for data, _ in stems)
+        mix = sum((data[:length] for data, _ in stems), start=np.zeros((length, stems[0][0].shape[1]), dtype="float32"))
         soundfile.write(output_dir / f"{ACCOMPANIMENT_NAME}.{extension}", np.clip(mix, -1.0, 1.0), rate)
         for path in paths:
             path.unlink()
