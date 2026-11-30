@@ -1,6 +1,9 @@
 // The stem mixer: mute or solo any stem of a separation option (vocals, and the drums, bass, guitar, piano and other
 // that the option kept apart). The choice is plain data here; the player page turns it into levels.
 
+/** The stems an option can keep apart, in the order the mixer shows them (the vocals are the guide track). */
+export const KEPT_STEMS: readonly string[] = ["drums", "bass", "guitar", "piano", "other"];
+
 /** Which stems are muted and which soloed. */
 export interface StemState {
   muted: readonly string[];
