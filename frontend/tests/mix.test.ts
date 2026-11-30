@@ -177,3 +177,26 @@ test("a pitch shifter goes between the song bus and the speakers, and comes out 
   assert.equal(mixer.context, ctx.audio);
   assert.equal(createElementMixer({ music: element() }).canShift, false);
 });
+
+test("another source (a stem) goes through its own gain onto the song's bus, so the key change reaches it too", () => {
+  const ctx = new FakeContext();
+  const music = element();
+  const stem = element();
+  const mixer = createMixer(ctx.audio, { music });
+  const setStem = mixer.addSource(stem, 0.4);
+  assert.equal(gainFor(ctx, stem).gain.value, 0.4);
+  assert.equal(gainFor(ctx, stem).outputs[0], gainFor(ctx, music).outputs[0], "the same bus");
+  setStem(1);
+  assert.equal(gainFor(ctx, stem).gain.value, 1);
+  setStem(-3);
+  assert.equal(gainFor(ctx, stem).gain.value, 0, "kept in range");
+});
+
+test("without Web Audio another source is the element's own volume", () => {
+  const stem = element(1);
+  const mixer = createElementMixer({ music: element() });
+  const setStem = mixer.addSource(stem, 0.3);
+  assert.equal(stem.volume, 0.3);
+  setStem(2);
+  assert.equal(stem.volume, 1);
+});
