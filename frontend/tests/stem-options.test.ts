@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { describeOption, fetchStemOptions, stemUrls, switchStems } from "../js/stem-options.js";
+import { describeOption, fetchStemOptions, keptStemUrl, keptStemsOf, stemUrls, switchStems } from "../js/stem-options.js";
 import { FakeMedia, fetchStub, reply } from "./helpers.ts";
 
 /** A fake media element that also keeps the source it is given. */
@@ -64,4 +64,17 @@ test("switching while paused stays paused, and a song without a guide switches t
   music.emit("loadedmetadata");
   assert.equal(music.currentTime, 7);
   assert.equal(music.plays, 0);
+});
+
+test("one kept stem is the stems route of its option", () => {
+  assert.equal(keptStemUrl("song/1", "stems6", "drums"), "/data/stems/song%2F1/stems6/drums");
+  assert.equal(keptStemUrl("s", "a b", "bass", "http://api"), "http://api/data/stems/s/a%20b/bass");
+});
+
+test("the stems an option kept are listed in the mixer's order, whatever the server says", () => {
+  const found = { active: "stems6", options: ["high", "stems6"], stems: { stems6: ["piano", "bass", "banjo", "drums"] } };
+  assert.deepEqual(keptStemsOf(found, "stems6"), ["drums", "bass", "piano"]);
+  assert.deepEqual(keptStemsOf(found, "high"), []);
+  assert.deepEqual(keptStemsOf({ active: null, options: [] }, "high"), []); // a server from before kept stems
+  assert.deepEqual(keptStemsOf(null, "high"), []);
 });
