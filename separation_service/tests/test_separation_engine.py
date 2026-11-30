@@ -6,6 +6,7 @@ from typing import Protocol
 from unittest.mock import MagicMock, patch
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 import soundfile
 
@@ -137,6 +138,85 @@ def test_backing_stem_is_named_whatever_the_model_calls_it(tmp_path: Path, audio
         SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"), quality="melband")
     names = created[0].separate.call_args.kwargs["custom_output_names"]
     assert names == {"Vocals": "vocals", "Instrumental": "accompaniment", "Other": "accompaniment"}
+
+
+STEM_RATE = 44100
+STEM_TONES = {"vocals": 220.0, "drums": 330.0, "bass": 110.0, "other": 440.0}
+
+
+def _tone(hz: float, amplitude: float = 0.2) -> npt.NDArray[np.float32]:
+    t = np.arange(STEM_RATE) / STEM_RATE
+    wave = (amplitude * np.sin(2 * np.pi * hz * t)).astype("float32")
+    return np.stack([wave, wave], axis=1)
+
+
+def _four_stem_separator(*_args: object, **kwargs: object) -> MagicMock:
+    """A fake Demucs model: it writes a real tone for each stem it was asked to name, as audio-separator does."""
+    separator = _fake_separator(**kwargs)
+
+    def separate(_path: str, custom_output_names: dict[str, str]) -> None:
+        for stem in ("Vocals", "Drums", "Bass", "Other"):
+            tone = _tone(STEM_TONES[stem.lower()])
+            soundfile.write(Path(separator.output_dir) / f"{custom_output_names[stem]}.mp3", tone, STEM_RATE)
+
+    separator.separate.side_effect = separate
+    return separator
+
+
+def _separate_with_demucs(tmp_path: Path, audio: str) -> tuple[Path, Path, Path]:
+    out = tmp_path / "out"
+    with patch("separation_engine.Separator", side_effect=_four_stem_separator):
+        vocals, accompaniment = SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(out), quality="htdemucs_ft")
+    return out, Path(vocals), Path(accompaniment)
+
+
+def test_a_four_stem_model_is_asked_for_each_stem_under_its_own_name(tmp_path: Path, audio: str) -> None:
+    created: list[MagicMock] = []
+
+    def make(*args: object, **kwargs: object) -> MagicMock:
+        created.append(_four_stem_separator(*args, **kwargs))
+        return created[-1]
+
+    with patch("separation_engine.Separator", side_effect=make):
+        SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"), quality="htdemucs_ft")
+    names = created[0].separate.call_args.kwargs["custom_output_names"]
+    assert names == {"Vocals": "vocals", "Drums": "drums", "Bass": "bass", "Other": "other"}
+
+
+def test_the_accompaniment_is_the_three_non_vocal_stems_mixed(tmp_path: Path, audio: str) -> None:
+    _, vocals, accompaniment = _separate_with_demucs(tmp_path, audio)
+
+    assert (vocals.name, accompaniment.name) == ("vocals.mp3", "accompaniment.mp3")
+    mixed, rate = soundfile.read(accompaniment, always_2d=True)
+    assert rate == STEM_RATE
+    expected = _tone(STEM_TONES["drums"]) + _tone(STEM_TONES["bass"]) + _tone(STEM_TONES["other"])
+    mixed = mixed[: len(expected)]
+    # MP3 is lossy and adds a little padding, so compare by the frequencies present rather than sample by sample
+    spectrum = np.abs(np.fft.rfft(mixed[:STEM_RATE, 0]))
+    peaks = {hz for hz in STEM_TONES.values() if spectrum[int(hz)] > 0.5 * spectrum.max()}
+    assert peaks == {110.0, 330.0, 440.0}  # bass, drums and other are in; the vocals' 220 Hz is not
+    assert np.abs(mixed).max() == pytest.approx(np.abs(expected).max(), rel=0.2)
+
+
+def test_the_stems_that_were_mixed_are_not_left_in_the_output_directory(tmp_path: Path, audio: str) -> None:
+    out, _, _ = _separate_with_demucs(tmp_path, audio)
+    assert sorted(path.name for path in out.iterdir()) == ["accompaniment.mp3", "vocals.mp3"]
+
+
+def test_a_missing_stem_fails_the_separation(tmp_path: Path, audio: str) -> None:
+    def without_bass(*args: object, **kwargs: object) -> MagicMock:
+        separator = _four_stem_separator(*args, **kwargs)
+        write_all = separator.separate.side_effect
+
+        def separate(path: str, custom_output_names: dict[str, str]) -> None:
+            write_all(path, custom_output_names)
+            (Path(separator.output_dir) / "bass.mp3").unlink()
+
+        separator.separate.side_effect = separate
+        return separator
+
+    with patch("separation_engine.Separator", side_effect=without_bass), pytest.raises(SeparationError, match="bass"):
+        SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"), quality="htdemucs_ft")
 
 
 def test_unknown_quality_is_rejected(tmp_path: Path, audio: str) -> None:
