@@ -149,10 +149,10 @@ function setup(song: Song): void {
     createAudio: () => document.createElement("audio"),
     onChange: () => applyLevels(),
   });
-  const heard = (name: Channel): number => rig.effective(levels)[name];
   const applyLevels = (): void => {
-    for (const name of ["music", "guide"] as const) mixer?.setLevel(name, heard(name));
-    follower?.setActive(heard("guide") > 0);
+    const heard = rig.effective(levels);
+    for (const name of ["music", "guide"] as const) mixer?.setLevel(name, heard[name]);
+    follower?.setActive(heard.guide > 0);
   };
   // The mixer is made on the first press of Play (browsers only start audio after a click), once per page.
   let mixer: Mixer | null = null;
@@ -175,14 +175,15 @@ function setup(song: Song): void {
     after?.(levels[name]);
     slider.oninput = () => {
       levels[name] = Number(slider.value);
-      mixer?.setLevel(name, heard(name));
+      if (name === "monitor") mixer?.setLevel(name, levels[name]);
+      else applyLevels();
       remember();
       mixMode.value = mixModeOf(levels);
       after?.(levels[name]);
     };
   };
   bindLevel("music-level", "music");
-  bindLevel("guide", "guide", () => follower?.setActive(heard("guide") > 0));
+  bindLevel("guide", "guide");
   mixMode.value = mixModeOf(levels);
   mixMode.onchange = () => {
     if (mixMode.value === "custom") return;
@@ -190,10 +191,9 @@ function setup(song: Song): void {
     for (const [name, id] of [["music", "music-level"], ["guide", "guide"]] as const) {
       levels[name] = chosen[name];
       $<HTMLInputElement>(id).value = String(chosen[name]);
-      mixer?.setLevel(name, heard(name));
     }
     remember();
-    follower?.setActive(heard("guide") > 0);
+    applyLevels();
   };
   $("mix-mode-box").hidden = !guideAudio;
   bindLevel("monitor-level", "monitor", (v) => ($("headphones").hidden = v === 0 || $("monitor-box").hidden));
