@@ -144,7 +144,12 @@ export function createMixer(context: AudioContext, elements: MixerElements, init
         routeMonitor();
       } else if (gain) gain.gain.value = levels[name];
     },
-    addSource: (_element: HTMLMediaElement, _level: number) => () => {},
+    addSource(element: HTMLMediaElement, level: number) {
+      const gain = context.createGain();
+      gain.gain.value = clamp(level);
+      context.createMediaElementSource(element).connect(gain).connect(bus);
+      return (next: number) => void (gain.gain.value = clamp(next));
+    },
     attachMic(stream: MediaStream) {
       micSource?.disconnect();
       micSource = context.createMediaStreamSource(stream);
@@ -178,7 +183,11 @@ export function createElementMixer(elements: MixerElements, initial: Partial<Lev
       levels[name] = clamp(value);
       apply(name);
     },
-    addSource: (_element: HTMLMediaElement, _level: number) => () => {},
+    addSource(element: HTMLMediaElement, level: number) {
+      const set = (next: number): void => void (element.volume = clamp(next));
+      set(level);
+      return set;
+    },
     attachMic() {},
     detachMic() {},
     async resume() {},
