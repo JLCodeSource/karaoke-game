@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FakeElement, setGlobal } from "./fake-dom.ts";
-import { FakeMedia } from "./helpers.ts";
+import { type FakeMedia, mediaWithSrc } from "./helpers.ts";
 import { createStemRig } from "../js/stem-rig.js";
 import type { Levels, Mixer } from "../js/mix.js";
 
@@ -15,7 +15,7 @@ function setup(hasVocals = true) {
   const rows = new FakeElement("span");
   const box = new FakeElement("fieldset");
   box.hidden = true;
-  const clock = Object.assign(new FakeMedia(), { src: "" });
+  const clock = mediaWithSrc();
   const made: (FakeMedia & { src: string })[] = [];
   let changes = 0;
   const rig = createStemRig({
@@ -24,7 +24,7 @@ function setup(hasVocals = true) {
     clock: asMedia(clock),
     hasVocals,
     createAudio: () => {
-      const el = Object.assign(new FakeMedia(), { src: "" });
+      const el = mediaWithSrc();
       made.push(el);
       return asMedia(el);
     },
