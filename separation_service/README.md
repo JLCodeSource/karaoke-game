@@ -4,7 +4,7 @@ Splits a song into vocals and accompaniment. The directory keeps the name of the
 the engine is now [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) running ONNX / PyTorch
 models: `quality="high"` (default, a BS-RoFormer model, cleaner but slow) or `"fast"` (a small MDX-Net model, the lightest but its vocals are the residual of an instrumental model). Two more
 are offered while we compare (the options are rows in `shared/separation_options.py`: model file, overlap, precision;
-each run's seconds and peak GPU memory are kept in `SeparationEngine.runs` and logged): `"melband"` (Kim Mel-Band RoFormer) and `"bsr368"` (another BS-RoFormer).
+each run's seconds and peak GPU memory are kept in `SeparationEngine.runs` and logged): `"melband"` (Kim Mel-Band RoFormer) `"bsr368"` (another BS-RoFormer) and `"htdemucs_ft"` (Demucs; its drums, bass and other stems are mixed into the accompaniment).
 
 It consumes `split` commands from the `audio-commands` topic, reads the song from the `karaoke-source` bucket
 (`params.source_key`, default `{song_id}.mp3`), writes `{song_id}_{quality}_vocals.mp3` and `{song_id}_{quality}_accompaniment.mp3` (one pair per option, so
