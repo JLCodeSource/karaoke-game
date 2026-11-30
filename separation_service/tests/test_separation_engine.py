@@ -94,7 +94,7 @@ def test_fast_quality_reloads_with_small_model(tmp_path: Path, audio: str) -> No
     assert engine.loaded_model == DEFAULT_MODEL
 
 
-@pytest.mark.parametrize("quality", ["melband", "bsr368"])
+@pytest.mark.parametrize("quality", ["melband", "bsr368", "karaoke"])
 def test_extra_qualities_load_their_own_model(tmp_path: Path, audio: str, quality: str) -> None:
     engine = SeparationEngine(model_dir=str(tmp_path))
     with patch("separation_engine.Separator", side_effect=_fake_separator):
