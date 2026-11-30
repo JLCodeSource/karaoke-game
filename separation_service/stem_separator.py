@@ -13,6 +13,7 @@ from minio.error import MinioException
 
 from separation_engine import SeparationEngine, SeparationError
 from settings import get_settings
+from shared.separation_options import get_option
 from shared.utils.logger import logger
 from shared.utils.minio import MinioClient
 
@@ -112,14 +113,19 @@ class StemSeparator:
                 accompaniment_minio_path = await self.upload_separated_part(
                     song_id, accompaniment_path, self.accompaniment_bucket, "accompaniment", option=quality
                 )
+                result = {
+                    "vocals": vocal_minio_path,
+                    "accompaniment": accompaniment_minio_path,
+                }
+                if get_option(quality).keep_stems:  # still in temp_dir: perform_separation moved only the pair out
+                    for stem in get_option(quality).accompaniment_stems:
+                        name = stem.lower()
+                        result[name] = await self.upload_separated_part(
+                            song_id, os.path.join(temp_dir, f"{name}.mp3"), self.accompaniment_bucket, name, option=quality
+                        )
 
             # Clean up temporary files
             await self.cleanup_temp_files([local_audio_path, vocal_path, accompaniment_path])
-
-            result = {
-                "vocals": vocal_minio_path,
-                "accompaniment": accompaniment_minio_path,
-            }
 
         except Exception as err:  # any failure becomes this service's own error, with its cause attached
             logger.exception("Error separating audio for %s", song_id)
