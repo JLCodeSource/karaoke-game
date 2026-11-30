@@ -55,6 +55,11 @@ export function clampExcerpt(start: number, duration_: number, songLength: numbe
   return { start: begin, duration: Math.min(duration, songLength - begin) };
 }
 
+/** The song's real length: the audio element's duration, or null while it is not known (NaN, 0 or endless). */
+export function songLength(media: HTMLMediaElement): number | null {
+  return Number.isFinite(media.duration) && media.duration > 0 ? media.duration : null;
+}
+
 /** Where the audio of this option's stem is. */
 export function stemUrl(songId: string, option: string, stem: Stem): string {
   const { music, guide } = stemUrls(songId, option);

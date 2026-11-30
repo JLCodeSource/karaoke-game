@@ -1,7 +1,7 @@
 // The listening lab page: pick a song and an excerpt, play the separation options blind as letters, rate what you hear.
 import { byId as $ } from "./dom.js";
 import { describeError } from "./errors.js";
-import { blindCandidates, clampExcerpt, describeExcerpt, loopExcerpt, ratingBody, saveRating, stemUrl, type Candidate, type Excerpt, type LabSong, type Stem } from "./lab.js";
+import { blindCandidates, clampExcerpt, describeExcerpt, loopExcerpt, ratingBody, saveRating, songLength, stemUrl, type Candidate, type Excerpt, type LabSong, type Stem } from "./lab.js";
 import { describeSong, type SongSummary } from "./library.js";
 import { describeOption, fetchStemOptions, switchStems } from "./stem-options.js";
 
@@ -28,7 +28,7 @@ const say = (text: string): void => {
 };
 
 function readExcerpt(): Excerpt {
-  return clampExcerpt(Number(startInput.value), Number(durationInput.value), null);
+  return clampExcerpt(Number(startInput.value), Number(durationInput.value), songLength(audio));
 }
 
 function showExcerpt(): void {
@@ -37,10 +37,15 @@ function showExcerpt(): void {
   $("excerpt").textContent = describeExcerpt(song, excerpt);
 }
 
+/** Loop playback inside the current excerpt, replacing any earlier loop; `false` just stops looping. */
+function loopCurrentExcerpt(on: boolean): void {
+  stopLoop?.();
+  stopLoop = on ? loopExcerpt(audio, excerpt) : null;
+}
+
 /** Stop listening: the next letter pressed starts from the excerpt's start. */
 function reset(): void {
-  stopLoop?.();
-  stopLoop = null;
+  loopCurrentExcerpt(false);
   audio.pause();
   started = false;
   current = null;
@@ -58,12 +63,13 @@ function play(listening: LabSong, candidate: Candidate): void {
     started = true;
     const begin = (): void => {
       audio.removeEventListener("loadedmetadata", begin);
+      showExcerpt(); // now the real length is known, the excerpt is cut to fit it
+      loopCurrentExcerpt(true);
       audio.currentTime = excerpt.start;
       audio.play().catch(() => {});
     };
     audio.addEventListener("loadedmetadata", begin);
     audio.src = url;
-    stopLoop = loopExcerpt(audio, excerpt);
   }
   current = candidate;
   rate.hidden = false;
@@ -77,6 +83,8 @@ async function chooseSong(): Promise<void> {
   $("choices").replaceChildren();
   const chosen: LabSong | null = summary ? { id: summary.song_id, artist: summary.artist || "Unknown artist", title: summary.title } : null;
   song = chosen;
+  audio.removeAttribute("src"); // the last song's length is not this one's
+  audio.load();
   if (!chosen) return reset();
   const stems = await fetchStemOptions(chosen.id);
   if (!stems || stems.options.length < 2) {

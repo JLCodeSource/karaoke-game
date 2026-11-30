@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blindCandidates, clampExcerpt, describeExcerpt, loopExcerpt, ratingBody, saveRating, stemUrl, type LabSong } from "../js/lab.js";
+import { blindCandidates, clampExcerpt, describeExcerpt, loopExcerpt, ratingBody, songLength, saveRating, stemUrl, type LabSong } from "../js/lab.js";
 import { FakeMedia, fetchStub, reply } from "./helpers.ts";
 
 const song: LabSong = { id: "song/1", artist: "Invented Band", title: "A Very Long Invented Title (Live)" };
@@ -86,4 +86,22 @@ test("playback that reaches the end of the excerpt goes back to its start, until
   media.currentTime = 99;
   media.emit("timeupdate");
   assert.equal(media.currentTime, 99);
+});
+
+test("characterisation: a song's length is the audio duration only when it is a real, finite length", () => {
+  const media = new FakeMedia();
+  assert.equal(songLength(media.element), null); // metadata not loaded: NaN
+  media.duration = Number.POSITIVE_INFINITY;
+  assert.equal(songLength(media.element), null); // a stream with no end
+  media.duration = 0;
+  assert.equal(songLength(media.element), null);
+  media.duration = 187.4;
+  assert.equal(songLength(media.element), 187.4);
+});
+
+test("characterisation: an excerpt as long as the song, or longer than it, stays inside it", () => {
+  assert.deepEqual(clampExcerpt(0, 30, 30), { start: 0, duration: 30 });
+  assert.deepEqual(clampExcerpt(0, 30, 20), { start: 0, duration: 20 });
+  assert.deepEqual(clampExcerpt(5, 30, 20), { start: 5, duration: 15 }); // starts inside, too long: cut at the end
+  assert.deepEqual(clampExcerpt(20, 10, 20), { start: 10, duration: 10 }); // starts at the very end
 });
