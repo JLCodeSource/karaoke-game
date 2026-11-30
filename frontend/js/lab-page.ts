@@ -1,7 +1,7 @@
 // The listening lab page: pick a song and an excerpt, play the separation options blind as letters, rate what you hear.
 import { byId as $ } from "./dom.js";
 import { describeError } from "./errors.js";
-import { blindCandidates, clampExcerpt, describeExcerpt, loopExcerpt, ratingBody, saveRating, stemUrl, type Candidate, type Excerpt, type LabSong, type Stem } from "./lab.js";
+import { blindCandidates, clampExcerpt, describeExcerpt, loopExcerpt, ratingBody, saveRating, songLength, stemUrl, type Candidate, type Excerpt, type LabSong, type Stem } from "./lab.js";
 import { describeSong, type SongSummary } from "./library.js";
 import { describeOption, fetchStemOptions, switchStems } from "./stem-options.js";
 
@@ -28,7 +28,7 @@ const say = (text: string): void => {
 };
 
 function readExcerpt(): Excerpt {
-  return clampExcerpt(Number(startInput.value), Number(durationInput.value), null);
+  return clampExcerpt(Number(startInput.value), Number(durationInput.value), songLength(audio));
 }
 
 function showExcerpt(): void {
@@ -58,12 +58,14 @@ function play(listening: LabSong, candidate: Candidate): void {
     started = true;
     const begin = (): void => {
       audio.removeEventListener("loadedmetadata", begin);
+      stopLoop?.();
+      showExcerpt(); // now the real length is known, the excerpt is cut to fit it
+      stopLoop = loopExcerpt(audio, excerpt);
       audio.currentTime = excerpt.start;
       audio.play().catch(() => {});
     };
     audio.addEventListener("loadedmetadata", begin);
     audio.src = url;
-    stopLoop = loopExcerpt(audio, excerpt);
   }
   current = candidate;
   rate.hidden = false;
