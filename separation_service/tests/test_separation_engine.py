@@ -518,6 +518,35 @@ def test_a_run_over_three_times_slower_than_expected_warns_and_names_the_rates(t
     assert "16.0" in message
 
 
+BENCHMARKED_QUALITIES = ("fast", "high", "melband", "bsr368", "htdemucs_ft")  # measured on the RTX A1000
+
+
+def _expected_rate(quality: str) -> float:
+    rate = get_option(quality).expected_seconds_per_audio_minute
+    assert rate is not None
+    return rate
+
+
+@pytest.mark.parametrize("quality", BENCHMARKED_QUALITIES)
+def test_a_benchmarked_option_carries_its_expected_rate(quality: str) -> None:
+    assert _expected_rate(quality) > 0
+
+
+@pytest.mark.parametrize("quality", BENCHMARKED_QUALITIES)
+def test_every_benchmarked_quality_warns_when_far_slower_than_its_option_expects(
+    tmp_path: Path, clip: str, quality: str
+) -> None:
+    _, log = _timed_run(tmp_path, clip, seconds=12.0, quality=quality)  # 120 s per audio minute: slower than any quality here
+    log.warning.assert_called_once()
+
+
+@pytest.mark.parametrize("quality", BENCHMARKED_QUALITIES)
+def test_every_benchmarked_quality_is_quiet_at_its_expected_rate(tmp_path: Path, clip: str, quality: str) -> None:
+    seconds = _expected_rate(quality) / 10.0  # the 6 s clip is a tenth of a minute
+    _, log = _timed_run(tmp_path, clip, seconds=seconds, quality=quality)
+    log.warning.assert_not_called()
+
+
 def test_other_gpu_processes_are_logged_when_a_run_is_slow(tmp_path: Path, clip: str) -> None:
     listing = "4242, python, 2048 MiB"
     with patch("separation_engine.gpu_processes", return_value=listing):
