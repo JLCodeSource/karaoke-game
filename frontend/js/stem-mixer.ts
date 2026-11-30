@@ -9,20 +9,23 @@ export interface StemState {
 
 export const NO_STEM_CHOICE: StemState = { muted: [], solo: [] };
 
-export function toggleMute(state: StemState, _name: string): StemState {
-  return state;
+const flip = (names: readonly string[], name: string): string[] =>
+  names.includes(name) ? names.filter((n) => n !== name) : [...names, name];
+
+export function toggleMute(state: StemState, name: string): StemState {
+  return { ...state, muted: flip(state.muted, name) };
 }
 
-export function toggleSolo(state: StemState, _name: string): StemState {
-  return state;
+export function toggleSolo(state: StemState, name: string): StemState {
+  return { ...state, solo: flip(state.solo, name) };
 }
 
 /** Whether the stem is heard: with any solo only the soloed stems, otherwise all but the muted ones. */
-export function isAudible(_state: StemState, _name: string): boolean {
-  return true;
+export function isAudible(state: StemState, name: string): boolean {
+  return state.solo.length > 0 ? state.solo.includes(name) : !state.muted.includes(name);
 }
 
 /** Whether the stems are being mixed by hand, in place of the backing track playing whole. */
-export function isMixing(_state: StemState): boolean {
-  return false;
+export function isMixing(state: StemState): boolean {
+  return state.muted.length > 0 || state.solo.length > 0;
 }
