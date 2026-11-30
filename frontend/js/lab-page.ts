@@ -1,7 +1,7 @@
 // The listening lab page: pick a song and an excerpt, play the separation options blind as letters, rate what you hear.
 import { byId as $ } from "./dom.js";
 import { describeError } from "./errors.js";
-import { blindCandidates, clampExcerpt, describeExcerpt, loopExcerpt, ratingBody, saveRating, songLength, stemUrl, type Candidate, type Excerpt, type LabSong, type Stem } from "./lab.js";
+import { DEFAULT_EXCERPT, blindCandidates, clampExcerpt, describeExcerpt, loopExcerpt, ratingBody, saveRating, songLength, stemUrl, type Candidate, type Excerpt, type LabSong, type Stem } from "./lab.js";
 import { describeSong, type SongSummary } from "./library.js";
 import { describeOption, fetchStemOptions, switchStems } from "./stem-options.js";
 
@@ -18,7 +18,7 @@ const summaries = new Map<string, SongSummary>();
 let song: LabSong | null = null;
 let candidates: Candidate[] = [];
 let buttons: HTMLButtonElement[] = [];
-let excerpt: Excerpt = { start: 0, duration: 30 };
+let excerpt: Excerpt = DEFAULT_EXCERPT;
 let current: Candidate | null = null;
 let started = false;
 let stopLoop: (() => void) | null = null;
@@ -130,6 +130,8 @@ async function load(): Promise<void> {
   }
 }
 
+startInput.value = String(DEFAULT_EXCERPT.start);
+durationInput.value = String(DEFAULT_EXCERPT.duration);
 songSelect.onchange = chooseSong;
 for (const input of [startInput, durationInput, stemSelect]) input.onchange = reset;
 $("save").onclick = save;
