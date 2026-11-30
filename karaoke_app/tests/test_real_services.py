@@ -299,6 +299,11 @@ async def test_the_stems_an_option_kept_are_listed_and_removed_with_it(any_stora
         await any_storage.put_bytes(s.accompaniment_bucket, f"{song_id}_stems6_{name}.mp3", name.encode())
     assert await store.kept_stems(song_id, "stems6") == ["bass", "piano"]  # the registry's order
     assert await store.kept_stems(song_id, "high") == []  # an option that keeps none
+    assert await store.get_kept_stem(song_id, "stems6", "piano") == b"piano"
+    with pytest.raises(KeyError):
+        await store.get_kept_stem(song_id, "stems6", "guitar")  # not one the option keeps
+    with pytest.raises(KeyError):
+        await store.get_kept_stem(song_id, "high", "drums")
 
     await store.delete_derived(song_id, option="stems6")
     assert await store.kept_stems(song_id, "stems6") == []

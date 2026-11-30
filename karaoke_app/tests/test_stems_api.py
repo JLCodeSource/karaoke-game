@@ -112,3 +112,39 @@ async def test_choosing_while_the_broker_is_away_is_503(
     publisher.fail = True
     response = client.put(f"/api/v1/songs/{two_options}/stems/active", json={"option": "melband"}, headers=HEADERS)
     assert response.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_a_kept_stem_of_an_option_is_served_as_audio(client: TestClient, two_options: str, storage: FakeStorage) -> None:
+    await separated(storage, two_options, "stems6")
+    for name in ("piano", "drums"):
+        await storage.put_bytes(ACCOMPANIMENT_BUCKET, f"{two_options}_stems6_{name}.mp3", name.encode())
+    response = client.get(f"/data/stems/{two_options}/stems6/drums")
+    assert (response.status_code, response.content, response.headers["content-type"]) == (200, b"drums", "audio/mpeg")
+    assert client.get(f"/data/stems/{two_options}/stems6/piano", headers={"Range": "bytes=0-1"}).content == b"pi"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("option", "stem"),
+    [
+        ("stems6", "guitar"),  # not stored for this song
+        ("stems6", "bass"),  # a stem the option keeps, but this song has none
+        ("stems6", "../x"),
+        ("high", "drums"),  # an option that keeps no stems
+        ("fast", "drums"),  # an option the song was not separated with
+        ("ultra", "drums"),  # not an option at all
+        ("../x", "drums"),
+    ],
+)
+async def test_an_unknown_option_or_stem_is_404(
+    client: TestClient, two_options: str, storage: FakeStorage, option: str, stem: str
+) -> None:
+    await separated(storage, two_options, "stems6")
+    await storage.put_bytes(ACCOMPANIMENT_BUCKET, f"{two_options}_stems6_drums.mp3", b"drums")
+    assert client.get(f"/data/stems/{two_options}/{option}/{stem}").status_code == 404
+
+
+def test_a_kept_stem_of_an_unknown_song_is_404(client: TestClient) -> None:
+    assert client.get(f"/data/stems/{uuid.uuid4()}/stems6/drums").status_code == 404
+    assert client.get("/data/stems/not-a-uuid/stems6/drums").status_code == 404
