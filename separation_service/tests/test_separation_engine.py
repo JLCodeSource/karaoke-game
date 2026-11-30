@@ -519,6 +519,7 @@ def test_a_run_over_three_times_slower_than_expected_warns_and_names_the_rates(t
 
 
 BENCHMARKED_QUALITIES = ("fast", "high", "melband", "bsr368", "htdemucs_ft")  # measured on the RTX A1000
+TWO_STEM_QUALITIES = BENCHMARKED_QUALITIES[:4]  # the fake separator writes only vocals and accompaniment, no 4-stem files
 
 
 def _expected_rate(quality: str) -> float:
@@ -532,7 +533,7 @@ def test_a_benchmarked_option_carries_its_expected_rate(quality: str) -> None:
     assert _expected_rate(quality) > 0
 
 
-@pytest.mark.parametrize("quality", BENCHMARKED_QUALITIES)
+@pytest.mark.parametrize("quality", TWO_STEM_QUALITIES)
 def test_every_benchmarked_quality_warns_when_far_slower_than_its_option_expects(
     tmp_path: Path, clip: str, quality: str
 ) -> None:
@@ -540,7 +541,7 @@ def test_every_benchmarked_quality_warns_when_far_slower_than_its_option_expects
     log.warning.assert_called_once()
 
 
-@pytest.mark.parametrize("quality", BENCHMARKED_QUALITIES)
+@pytest.mark.parametrize("quality", TWO_STEM_QUALITIES)
 def test_every_benchmarked_quality_is_quiet_at_its_expected_rate(tmp_path: Path, clip: str, quality: str) -> None:
     seconds = _expected_rate(quality) / 10.0  # the 6 s clip is a tenth of a minute
     _, log = _timed_run(tmp_path, clip, seconds=seconds, quality=quality)
