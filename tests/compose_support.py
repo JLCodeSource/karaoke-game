@@ -1,0 +1,27 @@
+"""Helpers for the tests that read the resolved docker-compose files."""
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SECRETS = {
+    "MINIO_ROOT_USER": "u", "MINIO_ROOT_PASSWORD": "p", "MINIO_ACCESS_KEY": "u", "MINIO_SECRET_KEY": "p",
+    "MINIO_ENDPOINT": "minio:9000", "MINIO_BUCKET": "b", "REDPANDA_BROKERS": "redpanda:9092",
+    "KARAOKE_API_KEY": "k", "POSTGRES_PASSWORD": "p",
+}  # fmt: skip
+
+
+def e2e_config(env: dict[str, str]) -> dict[str, dict[str, list[dict[str, str]]]]:
+    """The services of the base file plus the e2e override, as compose resolves them under ENV."""
+    result = subprocess.run(
+        ["docker", "compose", "-f", "docker-compose.yml", "-f", "docker-compose.e2e.yml", "config", "--format", "json"],  # noqa: S607
+        cwd=ROOT, capture_output=True, text=True, check=True, env=env | SECRETS,
+    )  # fmt: skip
+    services: dict[str, dict[str, list[dict[str, str]]]] = json.loads(result.stdout)["services"]
+    return services
+
+
+def environ_without(*prefixes_or_names: str) -> dict[str, str]:
+    return {k: v for k, v in os.environ.items() if not k.startswith(prefixes_or_names)}

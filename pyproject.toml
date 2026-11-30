@@ -32,7 +32,7 @@ dev = [
 # own settings in its own pyproject.toml.
 [tool.mypy]
 strict = true
-files = ["utils", "prototypes", "tests/e2e", "tests/shared", "tests/utils", "tests/test_coverage_gate.py", "tests/test_test_changed_lib.py", "tests/test_caddyfile.py", "tests/test_batch_state.py", "tests/test_batch_runner.py", "tests/batch_support.py", "tests/test_batch_status.py", "tests/test_batch_cli.py", "tests/test_batch_kill.py", "tests/fake_karaoke_api.py", "scripts"]
+files = ["utils", "prototypes", "tests/e2e", "tests/shared", "tests/utils", "tests/test_coverage_gate.py", "tests/test_check_commit_msg.py", "tests/test_test_changed_lib.py", "tests/test_caddyfile.py", "tests/test_precommit_config.py", "tests/test_batch_state.py", "tests/test_batch_runner.py", "tests/batch_support.py", "tests/test_batch_status.py", "tests/test_batch_cli.py", "tests/test_batch_kill.py", "tests/fake_karaoke_api.py", "scripts"]
 explicit_package_bases = true
 mypy_path = "$MYPY_CONFIG_FILE_DIR"
 exclude = ["\\.venv/"]
@@ -40,7 +40,7 @@ exclude = ["\\.venv/"]
 [[tool.mypy.overrides]]
 # No type stubs or py.typed published (kafka, mido), or not installed here: the prototypes run in their own
 # containers or virtualenvs.
-module = ["kafka", "kafka.*", "mido", "soxr", "onnxruntime", "soundfile", "basic_pitch", "basic_pitch.*", "swift_f0", "rmvpe_onnx"]
+module = ["kafka", "kafka.*", "mido", "yaml", "soxr", "onnxruntime", "soundfile", "basic_pitch", "basic_pitch.*", "swift_f0", "rmvpe_onnx"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
