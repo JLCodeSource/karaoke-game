@@ -7,6 +7,7 @@
 * ``GET  /songs/{id}/lyric-notes`` each timed word with the melody notes it overlaps
 * ``GET  /data/...``       the raw lyrics, melody and audio objects
 * ``GET  /api/v1/songs/{id}/stems`` the separation options a song has stems for, and the active one
+* ``GET  /data/stems/{id}/{option}/{stem}`` one stem (drums, bass, ...) the option kept apart
 * ``PUT  /api/v1/songs/{id}/stems/active`` choose the active option (API key required)
 """
 
