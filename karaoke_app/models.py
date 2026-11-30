@@ -43,6 +43,7 @@ class SongData(BaseModel):
 class StemOptions(BaseModel):
     active: str | None  # the separation option whose stems play (None: stems from before options were kept)
     options: list[str]  # the options the song has stems for
+    stems: dict[str, list[str]] = Field(default_factory=dict)  # option -> the stems it kept apart (drums, bass, ...)
 
 
 class ChooseStems(BaseModel):

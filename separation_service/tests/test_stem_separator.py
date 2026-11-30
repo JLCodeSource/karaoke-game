@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
+from separation_engine import SeparationEngine
 from shared.utils.minio import MinioClient
 from stem_separator import StemSeparationError, StemSeparator
 
@@ -355,3 +356,52 @@ class TestStemSeparator:
         assert separator.vocal_bucket is not None
         assert separator.accompaniment_bucket is not None
         assert separator.vocal_bucket != separator.accompaniment_bucket
+
+
+class _SixStemEngine(SeparationEngine):
+    """Stands in for SeparationEngine: writes the files a stems6 run leaves in the output directory."""
+
+    def separate(self, audio_path: str, output_dir: str, quality: str = "high") -> tuple[str, str]:  # noqa: ARG002 - the signature of the real one
+        for name in ("vocals", "accompaniment", "drums", "bass", "guitar", "piano", "other"):
+            (Path(output_dir) / f"{name}.mp3").write_bytes(name.encode())
+        return str(Path(output_dir) / "vocals.mp3"), str(Path(output_dir) / "accompaniment.mp3")
+
+
+async def _separate_with_six_stems(separator: StemSeparator, tmp_path: Path) -> dict[str, str]:
+    audio = tmp_path / "in.mp3"
+    audio.write_bytes(b"x")
+    separator.separator = _SixStemEngine()
+    return await separator.separate_audio("song-1", str(audio), "stems6")
+
+
+@pytest.mark.asyncio
+async def test_the_kept_stems_are_stored_beside_the_accompaniment(stem_separator: StemSeparator, tmp_path: Path) -> None:
+    result = await _separate_with_six_stems(stem_separator, tmp_path)
+
+    bucket = stem_separator.accompaniment_bucket
+    for name in ("drums", "bass", "guitar", "piano", "other"):
+        key = f"song-1_stems6_{name}.mp3"
+        assert result[name] == f"minio://{bucket}/{key}"
+        assert await stem_separator.minio_client.object_exists(bucket, key)
+
+
+@pytest.mark.asyncio
+async def test_stems6_still_stores_the_vocals_and_accompaniment_pair(stem_separator: StemSeparator, tmp_path: Path) -> None:
+    result = await _separate_with_six_stems(stem_separator, tmp_path)
+
+    assert await stem_separator.minio_client.object_exists(stem_separator.vocal_bucket, "song-1_stems6_vocals.mp3")
+    assert await stem_separator.minio_client.object_exists(
+        stem_separator.accompaniment_bucket, "song-1_stems6_accompaniment.mp3"
+    )
+    assert result["vocals"].endswith("song-1_stems6_vocals.mp3")
+
+
+@pytest.mark.asyncio
+async def test_an_option_that_keeps_no_stems_stores_only_the_pair(stem_separator: StemSeparator, tmp_path: Path) -> None:
+    audio = tmp_path / "in.mp3"
+    audio.write_bytes(b"x")
+    stem_separator.separator = _SixStemEngine()
+    result = await stem_separator.separate_audio("song-2", str(audio), "high")
+
+    assert sorted(result) == ["accompaniment", "vocals"]
+    assert not await stem_separator.minio_client.object_exists(stem_separator.accompaniment_bucket, "song-2_high_drums.mp3")
