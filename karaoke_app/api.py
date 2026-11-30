@@ -7,6 +7,7 @@
 * ``GET  /songs/{id}/lyric-notes`` each timed word with the melody notes it overlaps
 * ``GET  /data/...``       the raw lyrics, melody and audio objects
 * ``GET  /api/v1/songs/{id}/stems`` the separation options a song has stems for, and the active one
+* ``GET  /data/stems/{id}/{option}/{stem}`` one stem (drums, bass, ...) the option kept apart
 * ``PUT  /api/v1/songs/{id}/stems/active`` choose the active option (API key required)
 """
 
@@ -662,6 +663,16 @@ async def get_accompaniment_file(song_id: str, request: Request, store: Store, o
 @router.get("/data/vocals/{song_id}")
 async def get_vocals_file(song_id: str, request: Request, store: Store, option: OptionQuery = None) -> Response:
     return ranged_response(request, await _fetch(song_id, _stems_of(option, store.get_vocals), "Vocals"), "audio/mpeg")
+
+
+@router.get("/data/stems/{song_id}/{option}/{stem}")
+async def get_kept_stem_file(song_id: str, option: str, stem: str, request: Request, store: Store) -> Response:
+    """One stem (drums, bass, ...) that a separation option kept beside its accompaniment."""
+
+    async def read(sid: str) -> bytes:
+        return await store.get_kept_stem(sid, option, stem)
+
+    return ranged_response(request, await _fetch(song_id, read, "Stem"), "audio/mpeg")
 
 
 @router.get("/api/v1/songs/{song_id}/stems")

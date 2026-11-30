@@ -196,6 +196,11 @@ beside its vocals and accompaniment as `{song}_{option}_{name}.mp3` in the accom
 again from its vocals (`202`, same body as an upload with `"command": "extract_melody"`; `404` unknown song, `409`
 no stems for that option, `503` broker unreachable).
 
+## `GET /data/stems/{id}/{option}/{stem}`
+
+One stem an option kept apart (`drums`, `bass`, ... as `stems` above lists them) as `audio/mpeg`, with `Range`
+support. `404` for an unknown song, an option that does not keep that stem, or a stem the song does not have.
+
 ## Singing queue (Postgres)
 
 One queue shared by every screen, no sign-in needed. A turn is `{entry_id, song_id, title, artist, singers, status}`
