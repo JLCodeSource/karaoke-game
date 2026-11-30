@@ -39,6 +39,7 @@ export function must<T>(value: T | null | undefined): T {
 /** A fake media element: the bits of HTMLMediaElement the player's clock and guide code use. */
 export class FakeMedia {
   currentTime = 0;
+  duration = Number.NaN;
   paused = true;
   playbackRate = 1;
   volume = 1;
