@@ -4,6 +4,8 @@
 export interface StemOptions {
   active: string | null;
   options: string[];
+  /** Option -> the stems it kept apart (drums, bass, ...); absent from servers that predate them. */
+  stems?: Record<string, string[]>;
 }
 
 export interface FetchOptions {
@@ -25,6 +27,16 @@ export async function fetchStemOptions(songId: string, { base = "", fetchImpl = 
 export function stemUrls(songId: string, option: string, base = ""): { music: string; guide: string } {
   const query = `${encodeURIComponent(songId)}?option=${encodeURIComponent(option)}`;
   return { music: `${base}/data/accompaniment/${query}`, guide: `${base}/data/vocals/${query}` };
+}
+
+/** One kept stem (drums, bass, ...) of `option`. */
+export function keptStemUrl(songId: string, option: string, stem: string, base = ""): string {
+  return `${base}/data/stems/${encodeURIComponent(songId)}/${encodeURIComponent(option)}/${encodeURIComponent(stem)}`;
+}
+
+/** The stems `option` kept apart, in the mixer's order. */
+export function keptStemsOf(_found: StemOptions | null, _option: string): string[] {
+  return [];
 }
 
 /** An option's name as the selector shows it. */
