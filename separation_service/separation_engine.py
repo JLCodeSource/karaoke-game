@@ -309,7 +309,7 @@ class SeparationEngine:
 
     @staticmethod
     def _mix_accompaniment(option: SeparationOption, output_dir: Path) -> None:
-        """Sum the option's non-vocal stems into ``accompaniment.mp3`` and delete them. Does nothing for other options."""
+        """Sum the option's non-vocal stems into ``accompaniment.mp3``, deleting them unless the option keeps them."""
         extension = OUTPUT_FORMAT.lower()
         paths = [output_dir / f"{stem.lower()}.{extension}" for stem in option.accompaniment_stems]
         if not paths:
@@ -323,8 +323,9 @@ class SeparationEngine:
         length = min(len(data) for data, _ in stems)
         mix = sum((data[:length] for data, _ in stems), start=np.zeros((length, stems[0][0].shape[1]), dtype="float32"))
         soundfile.write(output_dir / f"{ACCOMPANIMENT_NAME}.{extension}", np.clip(mix, -1.0, 1.0), rate)
-        for path in paths:
-            path.unlink()
+        if not option.keep_stems:
+            for path in paths:
+                path.unlink()
 
     def separate(self, audio_path: str, output_dir: str, quality: str = QUALITY_HIGH) -> tuple[str, str]:
         """
