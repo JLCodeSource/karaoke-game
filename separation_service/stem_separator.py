@@ -87,10 +87,10 @@ class StemSeparator:
         Args:
             song_id: Song ID for the audio file
             audio_path: Path to the input audio file (can be local or MinIO path)
-            quality: "high" (default, cleaner split) or "fast" (small, quicker model)
+            quality: a separation option of shared/separation_options.py ("high" by default)
 
         Returns:
-            Dictionary with paths to separated vocal and accompaniment files
+            Dictionary with paths to the separated vocals and accompaniment, and to each stem the option keeps
 
         Raises:
             StemSeparationError: For separation-specific errors
@@ -117,12 +117,7 @@ class StemSeparator:
                     "vocals": vocal_minio_path,
                     "accompaniment": accompaniment_minio_path,
                 }
-                if get_option(quality).keep_stems:  # still in temp_dir: perform_separation moved only the pair out
-                    for stem in get_option(quality).accompaniment_stems:
-                        name = stem.lower()
-                        result[name] = await self.upload_separated_part(
-                            song_id, os.path.join(temp_dir, f"{name}.mp3"), self.accompaniment_bucket, name, option=quality
-                        )
+                result |= await self.upload_kept_stems(song_id, temp_dir, quality)
 
             # Clean up temporary files
             await self.cleanup_temp_files([local_audio_path, vocal_path, accompaniment_path])
@@ -134,6 +129,19 @@ class StemSeparator:
         else:
             logger.info("Successfully separated audio for %s: %s", song_id, result)
             return result
+
+    async def upload_kept_stems(self, song_id: str, directory: str, option: str) -> dict[str, str]:
+        """Upload the stems ``option`` keeps (they are left in ``directory``) beside the accompaniment; name -> path."""
+        chosen = get_option(option)
+        if not chosen.keep_stems:
+            return {}
+        names = [stem.lower() for stem in chosen.accompaniment_stems]
+        return {
+            name: await self.upload_separated_part(
+                song_id, os.path.join(directory, f"{name}.mp3"), self.accompaniment_bucket, name, option=option
+            )
+            for name in names
+        }
 
     async def get_local_audio_path(self, audio_path: str) -> str:
         """Get local path to audio file, fetching from MinIO if necessary."""
