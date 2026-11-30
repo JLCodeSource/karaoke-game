@@ -130,6 +130,7 @@ async function load(): Promise<void> {
   }
 }
 
+// the defaults live in lab.ts only, so the page and the clamp cannot disagree
 startInput.value = String(DEFAULT_EXCERPT.start);
 durationInput.value = String(DEFAULT_EXCERPT.duration);
 songSelect.onchange = chooseSong;
