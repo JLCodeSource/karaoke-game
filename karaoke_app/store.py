@@ -25,7 +25,7 @@ from minio.error import MinioException, S3Error
 from settings import Settings
 from shared.schemas.lyric_alignment import AlignedLyrics, WordTimedLyrics
 from shared.schemas.song_package import LyricItem, SongManifest, StoredSong, normalize_lyrics
-from shared.separation_options import SUPPLIED_OPTION, option_names, stem_key
+from shared.separation_options import SEPARATION_OPTIONS, SUPPLIED_OPTION, option_names, stem_key
 from shared.utils.logger import logger
 
 
@@ -180,6 +180,21 @@ class SongStore:
         """
         await self._remove(self._derived(song_id, keep_stems=keep_stems, option=option))
 
+    @staticmethod
+    def kept_stem_names(option: str | None) -> list[str]:
+        """The names of the stems ``option`` keeps as files of their own, in the registry's order (none for most)."""
+        chosen = SEPARATION_OPTIONS.get(option) if option else None
+        return [stem.lower() for stem in chosen.accompaniment_stems] if chosen and chosen.keep_stems else []
+
+    async def kept_stems(self, song_id: str, option: str) -> list[str]:
+        """The names of the stems ``option`` kept for the song that are stored (beside its accompaniment)."""
+        bucket = self.settings.accompaniment_bucket
+        return [
+            name
+            for name in self.kept_stem_names(option)
+            if await self.storage.object_exists(bucket, stem_key(song_id, option, name))
+        ]
+
     def _stems_of(self, song_id: str, options: tuple[str | None, ...]) -> list[tuple[str, str]]:
         s = self.settings
         return [
@@ -188,6 +203,7 @@ class SongStore:
             for target in (
                 (s.vocals_bucket, self.vocals_key(song_id, option)),
                 (s.accompaniment_bucket, self.accompaniment_key(song_id, option)),
+                *((s.accompaniment_bucket, stem_key(song_id, option, name)) for name in self.kept_stem_names(option)),
             )
         ]
 
