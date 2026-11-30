@@ -49,6 +49,11 @@ SEPARATION_OPTIONS: dict[str, SeparationOption] = {
             accompaniment_stems=("Drums", "Bass", "Guitar", "Piano", "Other"),
             keep_stems=True,
         ),
+        # Lead versus backing: "Vocals" is the lead voice alone and "Instrumental" is the music plus the backing vocals
+        # and covers, so the accompaniment keeps the harmonies for a sing-along.
+        SeparationOption(
+            "karaoke", "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt", overlap=2, half_precision="auto"
+        ),
     )
 }
 
