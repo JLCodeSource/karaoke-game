@@ -273,15 +273,21 @@ class SeparationEngine:
             None if rate is None else f"{rate:.1f}",
             run.peak_vram_mb,
         )
+        self._warn_if_slow(quality, option, rate, other_gpu_processes)
+
+    @staticmethod
+    def _warn_if_slow(quality: str, option: SeparationOption, rate: float | None, other_gpu_processes: str | None) -> None:
+        """Log a warning when ``rate`` is over SLOW_FACTOR times the option's expected rate (if it has one)."""
         expected = option.expected_seconds_per_audio_minute
-        if rate is not None and expected is not None and rate > SLOW_FACTOR * expected:
-            logger.warning(
-                "Slow separation with %s: %.1f s per audio minute, expected about %.1f. GPU processes at its start: %s",
-                quality,
-                rate,
-                expected,
-                other_gpu_processes or "none found",
-            )
+        if rate is None or expected is None or rate <= SLOW_FACTOR * expected:
+            return
+        logger.warning(
+            "Slow separation with %s: %.1f s per audio minute, expected about %.1f. GPU processes at its start: %s",
+            quality,
+            rate,
+            expected,
+            other_gpu_processes or "none found",
+        )
 
     @staticmethod
     def _padded_if_short(audio_path: str, pad_dir: str) -> str:
