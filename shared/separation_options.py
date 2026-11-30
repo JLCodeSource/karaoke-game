@@ -26,6 +26,9 @@ class SeparationOption:
     accompaniment_stems: tuple[str, ...] = ()
     # Keep each of ``accompaniment_stems`` as a file of its own too (stored beside the accompaniment), for a stem mixer.
     keep_stems: bool = False
+    # Seconds of work per minute of audio on the 4 GB RTX A1000, as benchmarked. A run more than SLOW_FACTOR times
+    # slower is logged as a warning. None: no measured rate yet, so the option's runs are never called slow.
+    expected_seconds_per_audio_minute: float | None = None
 
 
 DEFAULT_OPTION = "high"
