@@ -13,7 +13,7 @@ from shared.separation_options import (
 
 
 def test_the_registry_holds_the_listen_test_choices_in_order() -> None:
-    assert option_names() == ("fast", "high", "melband", "bsr368", "htdemucs_ft", "stems6")
+    assert option_names() == ("fast", "high", "melband", "bsr368", "htdemucs_ft", "stems6", "karaoke")
 
 
 def test_high_is_the_default_option() -> None:
@@ -29,6 +29,7 @@ def test_high_is_the_default_option() -> None:
         ("bsr368", "model_bs_roformer_ep_368_sdr_12.9628.ckpt"),
         ("htdemucs_ft", "htdemucs_ft.yaml"),
         ("stems6", "htdemucs_6s.yaml"),
+        ("karaoke", "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt"),
     ],
 )
 def test_each_option_names_its_model_file(name: str, model: str) -> None:
@@ -54,12 +55,12 @@ def test_stems6_mixes_five_stems_into_its_accompaniment_and_keeps_each_of_them()
     assert option.keep_stems is True
 
 
-@pytest.mark.parametrize("name", ["fast", "high", "melband", "bsr368", "htdemucs_ft"])
+@pytest.mark.parametrize("name", ["fast", "high", "melband", "bsr368", "htdemucs_ft", "karaoke"])
 def test_the_other_options_keep_no_separate_stems(name: str) -> None:
     assert get_option(name).keep_stems is False
 
 
-@pytest.mark.parametrize("name", ["fast", "high", "melband", "bsr368"])
+@pytest.mark.parametrize("name", ["fast", "high", "melband", "bsr368", "karaoke"])
 def test_models_with_an_accompaniment_stem_of_their_own_sum_nothing(name: str) -> None:
     assert get_option(name).accompaniment_stems == ()
 
@@ -67,7 +68,7 @@ def test_models_with_an_accompaniment_stem_of_their_own_sum_nothing(name: str) -
 def test_an_unknown_option_is_rejected_with_the_choices() -> None:
     with pytest.raises(
         UnknownSeparationOptionError,
-        match=r"Unknown separation quality: 'ultra'.*'fast', 'high', 'melband', 'bsr368', 'htdemucs_ft', 'stems6'",
+        match=r"Unknown separation quality: 'ultra'.*'fast', 'high', 'melband', 'bsr368', 'htdemucs_ft', 'stems6', 'karaoke'",
     ):
         get_option("ultra")
 
