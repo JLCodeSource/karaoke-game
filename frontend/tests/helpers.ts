@@ -68,6 +68,9 @@ export class FakeMedia {
   }
 }
 
+/** A fake media element that also keeps the source it is given. */
+export const mediaWithSrc = (): FakeMedia & { src: string } => Object.assign(new FakeMedia(), { src: "" });
+
 /** A fetch answer: enough of a Response for the code under test (`ok`, `status`, `json()`). */
 export function reply(body: unknown = {}, { status = 200 }: { status?: number } = {}): Response {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as unknown as Response;
