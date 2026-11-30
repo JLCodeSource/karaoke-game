@@ -37,10 +37,15 @@ function showExcerpt(): void {
   $("excerpt").textContent = describeExcerpt(song, excerpt);
 }
 
+/** Loop playback inside the current excerpt, replacing any earlier loop; `false` just stops looping. */
+function loopCurrentExcerpt(on: boolean): void {
+  stopLoop?.();
+  stopLoop = on ? loopExcerpt(audio, excerpt) : null;
+}
+
 /** Stop listening: the next letter pressed starts from the excerpt's start. */
 function reset(): void {
-  stopLoop?.();
-  stopLoop = null;
+  loopCurrentExcerpt(false);
   audio.pause();
   started = false;
   current = null;
@@ -58,9 +63,8 @@ function play(listening: LabSong, candidate: Candidate): void {
     started = true;
     const begin = (): void => {
       audio.removeEventListener("loadedmetadata", begin);
-      stopLoop?.();
       showExcerpt(); // now the real length is known, the excerpt is cut to fit it
-      stopLoop = loopExcerpt(audio, excerpt);
+      loopCurrentExcerpt(true);
       audio.currentTime = excerpt.start;
       audio.play().catch(() => {});
     };
