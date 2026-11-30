@@ -55,12 +55,12 @@ def test_stems6_mixes_five_stems_into_its_accompaniment_and_keeps_each_of_them()
     assert option.keep_stems is True
 
 
-@pytest.mark.parametrize("name", ["fast", "high", "melband", "bsr368", "htdemucs_ft", "karaoke"])
+@pytest.mark.parametrize("name", [name for name in option_names() if name != "stems6"])
 def test_the_other_options_keep_no_separate_stems(name: str) -> None:
     assert get_option(name).keep_stems is False
 
 
-@pytest.mark.parametrize("name", ["fast", "high", "melband", "bsr368", "karaoke"])
+@pytest.mark.parametrize("name", [name for name in option_names() if name not in {"htdemucs_ft", "stems6"}])
 def test_models_with_an_accompaniment_stem_of_their_own_sum_nothing(name: str) -> None:
     assert get_option(name).accompaniment_stems == ()
 
