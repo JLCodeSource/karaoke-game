@@ -10,6 +10,11 @@ lightest option).
 ``overlap`` is the number of passes per chunk of a RoFormer model (audio-separator's own default of 8 took 755 s per
 minute of audio on the RTX A1000, 2 took 163 s). ``half_precision`` is "auto" (on when CUDA is available), "true" or
 "false".
+
+``expected_seconds_per_audio_minute`` is the benchmarked rate on the RTX A1000 (3 minutes of synthesised audio, 3 runs,
+under the GPU lock, 30 Nov 2026): high 26.3-28.1 s (peak 2.0 GB), bsr368 28.2-28.7 s (2.0 GB), fast 7.5-7.8 s warm
+(0.1 GB), melband 15-17 s (pf-dzv), htdemucs_ft 28 s (listen test). The separation engine warns when a run is more than
+three times slower. An option without a rate (stems6) is never called slow.
 """
 
 from dataclasses import dataclass
@@ -26,6 +31,9 @@ class SeparationOption:
     accompaniment_stems: tuple[str, ...] = ()
     # Keep each of ``accompaniment_stems`` as a file of its own too (stored beside the accompaniment), for a stem mixer.
     keep_stems: bool = False
+    # Seconds of work per minute of audio on the 4 GB RTX A1000, as benchmarked. A run more than SLOW_FACTOR times
+    # slower is logged as a warning. None: no measured rate yet, so the option's runs are never called slow.
+    expected_seconds_per_audio_minute: float | None = None
 
 
 DEFAULT_OPTION = "high"
@@ -34,12 +42,21 @@ SUPPLIED_OPTION = "supplied"  # not a model: the stems that came with the upload
 SEPARATION_OPTIONS: dict[str, SeparationOption] = {
     option.name: option
     for option in (
-        SeparationOption("fast", "UVR-MDX-NET-Inst_HQ_3.onnx", overlap=2, half_precision="auto"),
-        SeparationOption("high", "model_bs_roformer_ep_317_sdr_12.9755.ckpt", overlap=2, half_precision="auto"),
-        SeparationOption("melband", "vocals_mel_band_roformer.ckpt", overlap=2, half_precision="auto"),
-        SeparationOption("bsr368", "model_bs_roformer_ep_368_sdr_12.9628.ckpt", overlap=2, half_precision="auto"),
+        SeparationOption("fast", "UVR-MDX-NET-Inst_HQ_3.onnx", 2, "auto", expected_seconds_per_audio_minute=7.7),
         SeparationOption(
-            "htdemucs_ft", "htdemucs_ft.yaml", overlap=2, half_precision="auto", accompaniment_stems=("Drums", "Bass", "Other")
+            "high", "model_bs_roformer_ep_317_sdr_12.9755.ckpt", 2, "auto", expected_seconds_per_audio_minute=27.0
+        ),
+        SeparationOption("melband", "vocals_mel_band_roformer.ckpt", 2, "auto", expected_seconds_per_audio_minute=16.0),
+        SeparationOption(
+            "bsr368", "model_bs_roformer_ep_368_sdr_12.9628.ckpt", 2, "auto", expected_seconds_per_audio_minute=28.5
+        ),
+        SeparationOption(
+            "htdemucs_ft",
+            "htdemucs_ft.yaml",
+            overlap=2,
+            half_precision="auto",
+            accompaniment_stems=("Drums", "Bass", "Other"),
+            expected_seconds_per_audio_minute=28.0,
         ),
         SeparationOption(
             "stems6",
