@@ -670,10 +670,8 @@ async def get_stem_options(song_id: str, store: Store) -> StemOptions:
     stored = await store.get_song(_song_id(song_id))
     if stored is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
-    options = await store.stem_options(song_id)
-    kept = {option: await store.kept_stems(song_id, option) for option in options}
     return StemOptions(
-        active=stored.active_option, options=options, stems={option: names for option, names in kept.items() if names}
+        active=stored.active_option, options=await store.stem_options(song_id), stems=await store.kept_stems_by_option(song_id)
     )
 
 

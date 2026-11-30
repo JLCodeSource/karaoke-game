@@ -195,6 +195,11 @@ class SongStore:
             if await self.storage.object_exists(bucket, stem_key(song_id, option, name))
         ]
 
+    async def kept_stems_by_option(self, song_id: str) -> dict[str, list[str]]:
+        """Each option the song has stems for that kept some apart -> the names of those stems."""
+        kept = {option: await self.kept_stems(song_id, option) for option in await self.stem_options(song_id)}
+        return {option: names for option, names in kept.items() if names}
+
     def _stems_of(self, song_id: str, options: tuple[str | None, ...]) -> list[tuple[str, str]]:
         s = self.settings
         return [
