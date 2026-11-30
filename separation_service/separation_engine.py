@@ -38,9 +38,6 @@ MAX_RUNS = 100  # runs kept in memory; older ones are dropped
 BYTES_PER_MB = 1024 * 1024
 SECONDS_PER_MINUTE = 60.0
 SLOW_FACTOR = 3.0  # a run this many times slower than the expected rate is logged as a warning
-# Seconds of work per minute of audio on the 4 GB RTX A1000, as measured (pf-dzv: 15-17 s for melband, 3 runs of 7 min).
-# Qualities not listed have no measured rate yet, so their runs are never called slow.
-EXPECTED_SECONDS_PER_AUDIO_MINUTE = {"melband": 16.0}
 NVIDIA_SMI_TIMEOUT_SECONDS = 5
 
 
@@ -276,15 +273,21 @@ class SeparationEngine:
             None if rate is None else f"{rate:.1f}",
             run.peak_vram_mb,
         )
-        expected = EXPECTED_SECONDS_PER_AUDIO_MINUTE.get(quality)
-        if rate is not None and expected is not None and rate > SLOW_FACTOR * expected:
-            logger.warning(
-                "Slow separation with %s: %.1f s per audio minute, expected about %.1f. GPU processes at its start: %s",
-                quality,
-                rate,
-                expected,
-                other_gpu_processes or "none found",
-            )
+        self._warn_if_slow(quality, option, rate, other_gpu_processes)
+
+    @staticmethod
+    def _warn_if_slow(quality: str, option: SeparationOption, rate: float | None, other_gpu_processes: str | None) -> None:
+        """Log a warning when ``rate`` is over SLOW_FACTOR times the option's expected rate (if it has one)."""
+        expected = option.expected_seconds_per_audio_minute
+        if rate is None or expected is None or rate <= SLOW_FACTOR * expected:
+            return
+        logger.warning(
+            "Slow separation with %s: %.1f s per audio minute, expected about %.1f. GPU processes at its start: %s",
+            quality,
+            rate,
+            expected,
+            other_gpu_processes or "none found",
+        )
 
     @staticmethod
     def _padded_if_short(audio_path: str, pad_dir: str) -> str:
@@ -298,6 +301,34 @@ class SeparationEngine:
                 soundfile.write(padded, np.pad(data, ((0, minimum - len(data)), (0, 0))), rate)
                 return str(padded)
         return audio_path
+
+    @staticmethod
+    def _output_names(option: SeparationOption) -> dict[str, str]:
+        """The file name (without extension) each stem of the model is written under."""
+        if option.accompaniment_stems:  # a 4-stem model: keep each stem, they are mixed afterwards
+            return {"Vocals": VOCALS_NAME, **{stem: stem.lower() for stem in option.accompaniment_stems}}
+        # an instrumental model calls the backing "Instrumental", the Mel-Band model "Other"
+        return {"Vocals": VOCALS_NAME, "Instrumental": ACCOMPANIMENT_NAME, "Other": ACCOMPANIMENT_NAME}
+
+    @staticmethod
+    def _mix_accompaniment(option: SeparationOption, output_dir: Path) -> None:
+        """Sum the option's non-vocal stems into ``accompaniment.mp3``, deleting them unless the option keeps them."""
+        extension = OUTPUT_FORMAT.lower()
+        paths = [output_dir / f"{stem.lower()}.{extension}" for stem in option.accompaniment_stems]
+        if not paths:
+            return
+        missing = [path.name for path in paths if not path.exists()]
+        if missing:
+            msg = f"Expected stems not found after separation: {', '.join(missing)}"
+            raise SeparationError(msg)
+        stems = [soundfile.read(path, dtype="float32", always_2d=True) for path in paths]
+        rate = stems[0][1]
+        length = min(len(data) for data, _ in stems)
+        mix = sum((data[:length] for data, _ in stems), start=np.zeros((length, stems[0][0].shape[1]), dtype="float32"))
+        soundfile.write(output_dir / f"{ACCOMPANIMENT_NAME}.{extension}", np.clip(mix, -1.0, 1.0), rate)
+        if not option.keep_stems:
+            for path in paths:
+                path.unlink()
 
     def separate(self, audio_path: str, output_dir: str, quality: str = QUALITY_HIGH) -> tuple[str, str]:
         """
@@ -325,13 +356,9 @@ class SeparationEngine:
                 separator = self._load(output_dir, option)
                 separator.separate(
                     self._padded_if_short(audio_path, pad_dir),
-                    # an instrumental model calls the backing "Instrumental", the Mel-Band model "Other"
-                    custom_output_names={
-                        "Vocals": VOCALS_NAME,
-                        "Instrumental": ACCOMPANIMENT_NAME,
-                        "Other": ACCOMPANIMENT_NAME,
-                    },
+                    custom_output_names=self._output_names(option),
                 )
+                self._mix_accompaniment(option, Path(output_dir))
                 self._record(quality, option, time.perf_counter() - started, audio_length(audio_path), other_gpu_processes)
         except Exception as err:
             logger.exception("Separation failed for %s", audio_path)

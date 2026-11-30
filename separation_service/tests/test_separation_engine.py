@@ -6,6 +6,7 @@ from typing import Protocol
 from unittest.mock import MagicMock, patch
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 import soundfile
 
@@ -93,7 +94,7 @@ def test_fast_quality_reloads_with_small_model(tmp_path: Path, audio: str) -> No
     assert engine.loaded_model == DEFAULT_MODEL
 
 
-@pytest.mark.parametrize("quality", ["melband", "bsr368"])
+@pytest.mark.parametrize("quality", ["melband", "bsr368", "karaoke"])
 def test_extra_qualities_load_their_own_model(tmp_path: Path, audio: str, quality: str) -> None:
     engine = SeparationEngine(model_dir=str(tmp_path))
     with patch("separation_engine.Separator", side_effect=_fake_separator):
@@ -137,6 +138,167 @@ def test_backing_stem_is_named_whatever_the_model_calls_it(tmp_path: Path, audio
         SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"), quality="melband")
     names = created[0].separate.call_args.kwargs["custom_output_names"]
     assert names == {"Vocals": "vocals", "Instrumental": "accompaniment", "Other": "accompaniment"}
+
+
+STEM_RATE = 44100
+STEM_TONES = {"vocals": 220.0, "drums": 330.0, "bass": 110.0, "other": 440.0, "guitar": 550.0, "piano": 660.0}
+
+
+def _tone(hz: float, amplitude: float = 0.2) -> npt.NDArray[np.float32]:
+    t = np.arange(STEM_RATE) / STEM_RATE
+    wave = (amplitude * np.sin(2 * np.pi * hz * t)).astype("float32")
+    return np.stack([wave, wave], axis=1)
+
+
+def _demucs_separator(stems: tuple[str, ...]) -> _SeparatorFactory:
+    """A fake Demucs model: it writes a real tone for each stem it was asked to name, as audio-separator does."""
+
+    def make(*_args: object, **kwargs: object) -> MagicMock:
+        return _stem_writing_separator(stems, **kwargs)
+
+    return make
+
+
+_four_stem_separator = _demucs_separator(("Vocals", "Drums", "Bass", "Other"))
+_six_stem_separator = _demucs_separator(("Vocals", "Drums", "Bass", "Guitar", "Piano", "Other"))
+
+
+def _stem_writing_separator(stems: tuple[str, ...], **kwargs: object) -> MagicMock:
+    separator = _fake_separator(**kwargs)
+
+    def separate(_path: str, custom_output_names: dict[str, str]) -> None:
+        for stem in stems:
+            tone = _tone(STEM_TONES[stem.lower()])
+            soundfile.write(Path(separator.output_dir) / f"{custom_output_names[stem]}.mp3", tone, STEM_RATE)
+
+    separator.separate.side_effect = separate
+    return separator
+
+
+def _separate_with_demucs(tmp_path: Path, audio: str) -> tuple[Path, Path, Path]:
+    out = tmp_path / "out"
+    with patch("separation_engine.Separator", side_effect=_four_stem_separator):
+        vocals, accompaniment = SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(out), quality="htdemucs_ft")
+    return out, Path(vocals), Path(accompaniment)
+
+
+def test_a_four_stem_model_is_asked_for_each_stem_under_its_own_name(tmp_path: Path, audio: str) -> None:
+    created: list[MagicMock] = []
+
+    def make(*args: object, **kwargs: object) -> MagicMock:
+        created.append(_four_stem_separator(*args, **kwargs))
+        return created[-1]
+
+    with patch("separation_engine.Separator", side_effect=make):
+        SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"), quality="htdemucs_ft")
+    names = created[0].separate.call_args.kwargs["custom_output_names"]
+    assert names == {"Vocals": "vocals", "Drums": "drums", "Bass": "bass", "Other": "other"}
+
+
+def test_the_accompaniment_is_the_three_non_vocal_stems_mixed(tmp_path: Path, audio: str) -> None:
+    _, vocals, accompaniment = _separate_with_demucs(tmp_path, audio)
+
+    assert (vocals.name, accompaniment.name) == ("vocals.mp3", "accompaniment.mp3")
+    mixed, rate = soundfile.read(accompaniment, always_2d=True)
+    assert rate == STEM_RATE
+    expected = _tone(STEM_TONES["drums"]) + _tone(STEM_TONES["bass"]) + _tone(STEM_TONES["other"])
+    mixed = mixed[: len(expected)]
+    # MP3 is lossy and adds a little padding, so compare by the frequencies present rather than sample by sample
+    spectrum = np.abs(np.fft.rfft(mixed[:STEM_RATE, 0]))
+    peaks = {hz for hz in STEM_TONES.values() if spectrum[int(hz)] > 0.5 * spectrum.max()}
+    assert peaks == {110.0, 330.0, 440.0}  # bass, drums and other are in; the vocals' 220 Hz is not
+    assert np.abs(mixed).max() == pytest.approx(np.abs(expected).max(), rel=0.2)
+
+
+def test_the_stems_that_were_mixed_are_not_left_in_the_output_directory(tmp_path: Path, audio: str) -> None:
+    out, _, _ = _separate_with_demucs(tmp_path, audio)
+    assert sorted(path.name for path in out.iterdir()) == ["accompaniment.mp3", "vocals.mp3"]
+
+
+def test_a_missing_stem_fails_the_separation(tmp_path: Path, audio: str) -> None:
+    def without_bass(*args: object, **kwargs: object) -> MagicMock:
+        separator = _four_stem_separator(*args, **kwargs)
+        write_all = separator.separate.side_effect
+
+        def separate(path: str, custom_output_names: dict[str, str]) -> None:
+            write_all(path, custom_output_names)
+            (Path(separator.output_dir) / "bass.mp3").unlink()
+
+        separator.separate.side_effect = separate
+        return separator
+
+    with patch("separation_engine.Separator", side_effect=without_bass), pytest.raises(SeparationError, match="bass"):
+        SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"), quality="htdemucs_ft")
+
+
+def _separate_with_six_stems(tmp_path: Path, audio: str) -> tuple[Path, Path, Path]:
+    out = tmp_path / "out"
+    with patch("separation_engine.Separator", side_effect=_six_stem_separator):
+        vocals, accompaniment = SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(out), quality="stems6")
+    return out, Path(vocals), Path(accompaniment)
+
+
+def test_a_six_stem_model_is_asked_for_each_stem_under_its_own_name(tmp_path: Path, audio: str) -> None:
+    created: list[MagicMock] = []
+
+    def make(*args: object, **kwargs: object) -> MagicMock:
+        created.append(_six_stem_separator(*args, **kwargs))
+        return created[-1]
+
+    with patch("separation_engine.Separator", side_effect=make):
+        SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"), quality="stems6")
+    names = created[0].separate.call_args.kwargs["custom_output_names"]
+    assert names == {
+        "Vocals": "vocals",
+        "Drums": "drums",
+        "Bass": "bass",
+        "Guitar": "guitar",
+        "Piano": "piano",
+        "Other": "other",
+    }
+
+
+def test_the_option_that_keeps_its_stems_leaves_each_one_beside_the_pair(tmp_path: Path, audio: str) -> None:
+    out, vocals, accompaniment = _separate_with_six_stems(tmp_path, audio)
+
+    assert (vocals.name, accompaniment.name) == ("vocals.mp3", "accompaniment.mp3")
+    assert sorted(path.name for path in out.iterdir()) == [
+        "accompaniment.mp3",
+        "bass.mp3",
+        "drums.mp3",
+        "guitar.mp3",
+        "other.mp3",
+        "piano.mp3",
+        "vocals.mp3",
+    ]
+
+
+def test_a_kept_stem_is_that_stem_alone_and_the_accompaniment_is_all_five(tmp_path: Path, audio: str) -> None:
+    out, _, accompaniment = _separate_with_six_stems(tmp_path, audio)
+
+    def peaks(path: Path) -> set[float]:
+        spectrum = np.abs(np.fft.rfft(soundfile.read(path, always_2d=True)[0][:STEM_RATE, 0]))
+        return {hz for hz in STEM_TONES.values() if spectrum[int(hz)] > 0.5 * spectrum.max()}
+
+    assert peaks(out / "guitar.mp3") == {550.0}
+    assert peaks(out / "piano.mp3") == {660.0}
+    assert peaks(accompaniment) == {110.0, 330.0, 440.0, 550.0, 660.0}  # not the vocals' 220 Hz
+
+
+def test_a_missing_kept_stem_fails_the_separation(tmp_path: Path, audio: str) -> None:
+    def without_piano(*args: object, **kwargs: object) -> MagicMock:
+        separator = _six_stem_separator(*args, **kwargs)
+        write_all = separator.separate.side_effect
+
+        def separate(path: str, custom_output_names: dict[str, str]) -> None:
+            write_all(path, custom_output_names)
+            (Path(separator.output_dir) / "piano.mp3").unlink()
+
+        separator.separate.side_effect = separate
+        return separator
+
+    with patch("separation_engine.Separator", side_effect=without_piano), pytest.raises(SeparationError, match="piano"):
+        SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"), quality="stems6")
 
 
 def test_unknown_quality_is_rejected(tmp_path: Path, audio: str) -> None:
@@ -354,6 +516,36 @@ def test_a_run_over_three_times_slower_than_expected_warns_and_names_the_rates(t
     message = _messages(log.warning)[0]
     assert "60.0 s per audio minute" in message
     assert "16.0" in message
+
+
+BENCHMARKED_QUALITIES = ("fast", "high", "melband", "bsr368", "htdemucs_ft")  # measured on the RTX A1000
+TWO_STEM_QUALITIES = BENCHMARKED_QUALITIES[:4]  # the fake separator writes only vocals and accompaniment, no 4-stem files
+
+
+def _expected_rate(quality: str) -> float:
+    rate = get_option(quality).expected_seconds_per_audio_minute
+    assert rate is not None
+    return rate
+
+
+@pytest.mark.parametrize("quality", BENCHMARKED_QUALITIES)
+def test_a_benchmarked_option_carries_its_expected_rate(quality: str) -> None:
+    assert _expected_rate(quality) > 0
+
+
+@pytest.mark.parametrize("quality", TWO_STEM_QUALITIES)
+def test_every_benchmarked_quality_warns_when_far_slower_than_its_option_expects(
+    tmp_path: Path, clip: str, quality: str
+) -> None:
+    _, log = _timed_run(tmp_path, clip, seconds=12.0, quality=quality)  # 120 s per audio minute: slower than any quality here
+    log.warning.assert_called_once()
+
+
+@pytest.mark.parametrize("quality", TWO_STEM_QUALITIES)
+def test_every_benchmarked_quality_is_quiet_at_its_expected_rate(tmp_path: Path, clip: str, quality: str) -> None:
+    seconds = _expected_rate(quality) / 10.0  # the 6 s clip is a tenth of a minute
+    _, log = _timed_run(tmp_path, clip, seconds=seconds, quality=quality)
+    log.warning.assert_not_called()
 
 
 def test_other_gpu_processes_are_logged_when_a_run_is_slow(tmp_path: Path, clip: str) -> None:

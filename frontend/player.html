@@ -129,11 +129,22 @@
       </span>
     </div>
     <div class="controls mix" aria-label="Mix">
+      <label id="mix-mode-box" hidden title="Hear the backing and the original singer together, or either alone">
+        Hear <select id="mix-mode" aria-label="What to hear">
+          <option value="backing">Backing only</option>
+          <option value="vocals">Vocals only</option>
+          <option value="both">Both (original mix)</option>
+          <option value="custom" hidden>Custom</option>
+        </select>
+      </label>
       <label title="The backing track">
         Music <input id="music-level" type="range" min="0" max="1" step="0.05" aria-label="Music volume">
       </label>
       <label id="guide-box" hidden title="Mix the original singer back in, to help learn the song">
         Guide vocals <input id="guide" type="range" min="0" max="1" step="0.05" aria-label="Guide vocals volume">
+      </label>
+      <label id="stems-box" hidden title="Play the song as separated by another option; it carries on from where it was">
+        Separation <select id="stems" aria-label="Separation option"></select>
       </label>
       <label id="monitor-box" hidden title="Hear your own microphone through the speakers">
         Your mic <input id="monitor-level" type="range" min="0" max="1" step="0.05" aria-label="Your microphone volume">

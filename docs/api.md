@@ -38,7 +38,7 @@ Body: `multipart/form-data` with these parts:
 }
 ```
 
-Only `title` is required. `quality` is a separation option from `shared/separation_options.py` (`high` by default; also `fast`, `melband`, `bsr368`). Unknown fields
+Only `title` is required. `quality` is a separation option from `shared/separation_options.py` (`high` by default; also `fast`, `melband`, `bsr368`, `htdemucs_ft`, `stems6`, `karaoke`). Unknown fields
 are rejected (422). `notes` is free text for you; the game does not interpret it.
 
 ```bash
@@ -87,7 +87,7 @@ Without a database the list comes from storage, the parameters are ignored and `
 ## `POST /api/v1/songs/{id}/reprocess` (API key)
 
 Deletes the song's stems and notes and queues it again from its stored original. Optional JSON body:
-`{"quality": "fast" | "high" | "melband" | "bsr368", "melody_only": false}`. `quality` defaults to the one the song was uploaded with;
+`{"quality": "fast" | "high" | "melband" | "bsr368" | "htdemucs_ft" | "stems6" | "karaoke", "melody_only": false}`. `quality` defaults to the one the song was uploaded with;
 `melody_only` keeps the stems and redoes the notes (always the case when the stems were uploaded). `202` with the
 same body as an upload, `404` unknown song, `503` broker unreachable.
 
@@ -189,10 +189,17 @@ for an option the server does not know).
 
 ## `GET /api/v1/songs/{id}/stems` and `PUT /api/v1/songs/{id}/stems/active` (API key)
 
-`GET` answers `{"active": option | null, "options": [options the song has stems for]}`. `PUT` with `{"option":
-"fast" | "high" | "melband" | "bsr368" | "supplied"}` makes that option's stems the ones that play and queues the notes
+`GET` answers `{"active": option | null, "options": [options the song has stems for], "stems": {option: [names]}}`.
+`stems` lists, for an option that keeps its stems apart (`stems6`: `drums`, `bass`, `guitar`, `piano`, `other`), which of them are stored
+beside its vocals and accompaniment as `{song}_{option}_{name}.mp3` in the accompaniment bucket; it is `{}` when no option kept any. `PUT` with `{"option":
+"fast" | "high" | "melband" | "bsr368" | "htdemucs_ft" | "stems6" | "karaoke" | "supplied"}` makes that option's stems the ones that play and queues the notes
 again from its vocals (`202`, same body as an upload with `"command": "extract_melody"`; `404` unknown song, `409`
 no stems for that option, `503` broker unreachable).
+
+## `GET /data/stems/{id}/{option}/{stem}`
+
+One stem an option kept apart (`drums`, `bass`, ... as `stems` above lists them) as `audio/mpeg`, with `Range`
+support. `404` for an unknown song, an option that does not keep that stem, or a stem the song does not have.
 
 ## Singing queue (Postgres)
 

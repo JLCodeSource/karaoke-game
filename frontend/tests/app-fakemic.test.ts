@@ -213,3 +213,19 @@ test("when too little was sung to hear two notes, it says so and keeps the old r
   assert.equal(page.el("status").textContent, "Could not hear two steady notes - try again, a little louder.");
   assert.equal(player.local.data.has("voiceRange"), false);
 });
+
+test("one choice hears the vocals, the backing or both, moves the sliders, and is remembered for this song", async () => {
+  const mode = page.el("mix-mode");
+  assert.equal(mode.value, "backing", "the default mix is the backing alone");
+  mode.value = "vocals";
+  await mode.fire("change");
+  assert.equal(page.el("music-level").value, "0");
+  assert.equal(page.el("guide").value, "1");
+  assert.deepEqual(JSON.parse(player.local.data.get("mixLevels:s1") ?? "null"), { music: 0, guide: 1, monitor: 0 });
+  mode.value = "both";
+  await mode.fire("change");
+  assert.deepEqual(JSON.parse(player.local.data.get("mixLevels:s1") ?? "null"), { music: 1, guide: 1, monitor: 0 });
+  page.el("guide").value = "0.4";
+  await page.el("guide").fire("input");
+  assert.equal(mode.value, "custom", "a slider moved by hand fits no mode");
+});
