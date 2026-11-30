@@ -20,6 +20,8 @@ export interface Mixer {
   setShifter(node: AudioNode | null): void;
   levels(): Levels;
   setLevel(name: Channel, value: number): void;
+  /** Add another element to the song's bus (a stem of the stem mixer); returns the setter of its level. */
+  addSource(element: HTMLMediaElement, level: number): (level: number) => void;
   attachMic(stream: MediaStream): void;
   detachMic(): void;
   resume(): Promise<void>;
@@ -142,6 +144,12 @@ export function createMixer(context: AudioContext, elements: MixerElements, init
         routeMonitor();
       } else if (gain) gain.gain.value = levels[name];
     },
+    addSource(element: HTMLMediaElement, level: number) {
+      const gain = context.createGain();
+      gain.gain.value = clamp(level);
+      context.createMediaElementSource(element).connect(gain).connect(bus);
+      return (next: number) => void (gain.gain.value = clamp(next));
+    },
     attachMic(stream: MediaStream) {
       micSource?.disconnect();
       micSource = context.createMediaStreamSource(stream);
@@ -174,6 +182,11 @@ export function createElementMixer(elements: MixerElements, initial: Partial<Lev
     setLevel(name: Channel, value: number) {
       levels[name] = clamp(value);
       apply(name);
+    },
+    addSource(element: HTMLMediaElement, level: number) {
+      const set = (next: number): void => void (element.volume = clamp(next));
+      set(level);
+      return set;
     },
     attachMic() {},
     detachMic() {},
