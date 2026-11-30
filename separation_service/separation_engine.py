@@ -38,9 +38,6 @@ MAX_RUNS = 100  # runs kept in memory; older ones are dropped
 BYTES_PER_MB = 1024 * 1024
 SECONDS_PER_MINUTE = 60.0
 SLOW_FACTOR = 3.0  # a run this many times slower than the expected rate is logged as a warning
-# Seconds of work per minute of audio on the 4 GB RTX A1000, as measured (pf-dzv: 15-17 s for melband, 3 runs of 7 min).
-# Qualities not listed have no measured rate yet, so their runs are never called slow.
-EXPECTED_SECONDS_PER_AUDIO_MINUTE = {"melband": 16.0}
 NVIDIA_SMI_TIMEOUT_SECONDS = 5
 
 
@@ -276,7 +273,7 @@ class SeparationEngine:
             None if rate is None else f"{rate:.1f}",
             run.peak_vram_mb,
         )
-        expected = EXPECTED_SECONDS_PER_AUDIO_MINUTE.get(quality)
+        expected = option.expected_seconds_per_audio_minute
         if rate is not None and expected is not None and rate > SLOW_FACTOR * expected:
             logger.warning(
                 "Slow separation with %s: %.1f s per audio minute, expected about %.1f. GPU processes at its start: %s",
