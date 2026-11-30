@@ -195,6 +195,12 @@ class SongStore:
             if await self.storage.object_exists(bucket, stem_key(song_id, option, name))
         ]
 
+    async def get_kept_stem(self, song_id: str, option: str, name: str) -> bytes:
+        """The audio of one stem ``option`` kept for the song; KeyError when it did not keep one of that name."""
+        if name not in await self.kept_stems(song_id, option):
+            raise KeyError(name)
+        return await self.storage.get_object(self.settings.accompaniment_bucket, stem_key(song_id, option, name))
+
     async def kept_stems_by_option(self, song_id: str) -> dict[str, list[str]]:
         """Each option the song has stems for that kept some apart -> the names of those stems."""
         kept = {option: await self.kept_stems(song_id, option) for option in await self.stem_options(song_id)}
