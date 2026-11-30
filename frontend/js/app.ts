@@ -26,7 +26,8 @@ import { setupPhoneBox } from "./phone-box.js";
 import { createTakeKeeper } from "./recordings.js";
 import { detectOnsets, estimateLatency, loadLatency, saveLatency } from "./calibration.js";
 import { followClock } from "./guide.js";
-import { describeOption, fetchStemOptions, stemUrls, switchStems } from "./stem-options.js";
+import { describeOption, fetchStemOptions, keptStemsOf, stemUrls, switchStems } from "./stem-options.js";
+import { createStemRig, type StemRig } from "./stem-rig.js";
 import { createElementMixer, createMixer, loadLevels, mixModeOf, saveLevels, withMixMode, type Channel, type Mixer } from "./mix.js";
 import { applyShift, clampShift, describeShift, loadKey, saveKey } from "./key.js";
 import { heldNote, loadRange, saveRange, suggestShift, type VoiceRange } from "./voice-range.js";
@@ -67,14 +68,22 @@ async function load(): Promise<Song> {
   return fetchSong(id);
 }
 
-/** The separation selector: shown when the song has several options; choosing one plays its stems from the same moment. */
-async function setupStems(songId: string, music: HTMLAudioElement, guide: HTMLAudioElement | null): Promise<void> {
+/**
+ * The separation selector: shown when the song has several options; choosing one plays its stems from the same moment.
+ * The stem mixer follows the option: its kept stems (drums, bass, ...) can be muted or soloed.
+ */
+async function setupStems(songId: string, music: HTMLAudioElement, guide: HTMLAudioElement | null, rig: StemRig): Promise<void> {
   const found = await fetchStemOptions(songId);
+  const active = found?.active ?? found?.options[0];
+  if (found && active) rig.setStems(songId, active, keptStemsOf(found, active));
   if (!found || found.options.length < 2) return;
   const select = $<HTMLSelectElement>("stems");
   for (const name of found.options) select.append(new Option(describeOption(name), name));
-  select.value = found.active ?? found.options[0] ?? "";
-  select.onchange = () => switchStems({ music, guide }, stemUrls(songId, select.value));
+  select.value = active ?? "";
+  select.onchange = () => {
+    switchStems({ music, guide }, stemUrls(songId, select.value));
+    rig.setStems(songId, select.value, keptStemsOf(found, select.value));
+  };
   $("stems-box").hidden = false;
 }
 
@@ -131,16 +140,31 @@ function setup(song: Song): void {
   if (guideAudio && song.vocalUrl) guideAudio.src = song.vocalUrl;
   const levels = loadLevels(undefined, song.id);
   const follower = guideAudio ? followClock(audio, guideAudio, levels.guide > 0) : null;
+  // The stem mixer: while stems are muted or soloed the backing goes quiet, whatever the sliders say.
+  const rig = createStemRig({
+    rows: $("stem-mixer"),
+    box: $("stem-mixer-box"),
+    clock: audio,
+    hasVocals: guideAudio !== null,
+    createAudio: () => document.createElement("audio"),
+    onChange: () => applyLevels(),
+  });
+  const heard = (name: Channel): number => rig.effective(levels)[name];
+  const applyLevels = (): void => {
+    for (const name of ["music", "guide"] as const) mixer?.setLevel(name, heard(name));
+    follower?.setActive(heard("guide") > 0);
+  };
   // The mixer is made on the first press of Play (browsers only start audio after a click), once per page.
   let mixer: Mixer | null = null;
   const getMixer = (): Mixer => {
     if (mixer) return mixer;
     const elements = { music: audio, guide: guideAudio };
     try {
-      mixer = createMixer(new AudioContext({ latencyHint: "interactive" }), elements, levels);
+      mixer = createMixer(new AudioContext({ latencyHint: "interactive" }), elements, rig.effective(levels));
     } catch {
-      mixer = createElementMixer(elements, levels);
+      mixer = createElementMixer(elements, rig.effective(levels));
     }
+    rig.attach(mixer);
     return mixer;
   };
   const remember = (): void => saveLevels(levels, undefined, song.id);
@@ -151,14 +175,14 @@ function setup(song: Song): void {
     after?.(levels[name]);
     slider.oninput = () => {
       levels[name] = Number(slider.value);
-      mixer?.setLevel(name, levels[name]);
+      mixer?.setLevel(name, heard(name));
       remember();
       mixMode.value = mixModeOf(levels);
       after?.(levels[name]);
     };
   };
   bindLevel("music-level", "music");
-  bindLevel("guide", "guide", (v) => follower?.setActive(v > 0));
+  bindLevel("guide", "guide", () => follower?.setActive(heard("guide") > 0));
   mixMode.value = mixModeOf(levels);
   mixMode.onchange = () => {
     if (mixMode.value === "custom") return;
@@ -166,15 +190,15 @@ function setup(song: Song): void {
     for (const [name, id] of [["music", "music-level"], ["guide", "guide"]] as const) {
       levels[name] = chosen[name];
       $<HTMLInputElement>(id).value = String(chosen[name]);
-      mixer?.setLevel(name, chosen[name]);
+      mixer?.setLevel(name, heard(name));
     }
     remember();
-    follower?.setActive(levels.guide > 0);
+    follower?.setActive(heard("guide") > 0);
   };
   $("mix-mode-box").hidden = !guideAudio;
   bindLevel("monitor-level", "monitor", (v) => ($("headphones").hidden = v === 0 || $("monitor-box").hidden));
   $("guide-box").hidden = !guideAudio;
-  if (!useMock) void setupStems(song.id, audio, guideAudio);
+  if (!useMock) void setupStems(song.id, audio, guideAudio, rig);
 
   let stretchReady: Promise<StretchNode> | null = null; // one shifter per page, loaded the first time it is needed
   let keyJob = 0; // only the latest key change may touch the audio: clicks can overtake a slow load
