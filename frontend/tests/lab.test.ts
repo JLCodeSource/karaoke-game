@@ -27,8 +27,10 @@ test("an excerpt stays inside the song", () => {
   assert.deepEqual(clampExcerpt(250, 20, 200), { start: 180, duration: 20 }); // starts too late: moved back so it fits
   assert.deepEqual(clampExcerpt(10, 20, null), { start: 10, duration: 20 }); // length unknown
   assert.deepEqual(clampExcerpt(10, 0, null), { start: 10, duration: 1 }); // never empty
-  assert.deepEqual(clampExcerpt(10, Number.NaN, null), { start: 10, duration: 30 }); // not a number: a default
+  assert.deepEqual(clampExcerpt(10, Number.NaN, null), { start: 10, duration: 60 }); // not a number: a default
+  assert.deepEqual(clampExcerpt(Number.NaN, 20, null), { start: 45, duration: 20 }); // no start: the default one
 });
+
 
 test("a stem's audio is the data route with ?option=", () => {
   assert.equal(stemUrl("song/1", "melband", "backing"), "/data/accompaniment/song%2F1?option=melband");
