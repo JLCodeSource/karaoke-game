@@ -11,8 +11,9 @@ _SUBJECT = re.compile(rf"^(?:{'|'.join(TYPES)})(?:\([^()\s]+\))?!?: \S")
 _VAGUE = re.compile(r"^(?:\w+(?:\([^()\s]+\))?!?: )?(?:wip\b|fix stuff$)", re.IGNORECASE)
 
 
-def check(message: str) -> list[str]:
-    """Return what is wrong with a commit message (empty when it is fine)."""
+def check(message: str, *, empty: bool = False) -> list[str]:
+    """Return what is wrong with a commit message (empty when it is fine). EMPTY: the commit changes no file."""
+    del empty  # stub: the next commit uses it
     lines = [line for line in message.splitlines() if not line.startswith("#")]
     subject = lines[0].rstrip() if lines else ""
     if subject.startswith("Merge "):
