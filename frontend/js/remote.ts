@@ -3,7 +3,7 @@
 
 import { describeError } from "./errors.js";
 import { applyLibrary, describeSong, libraryParams, type SongSummary } from "./library.js";
-import { describeQueueError, describeSingers, parseSingers, type QueueClient, type Turn } from "./queue.js";
+import { describeQueueError, describeSingers, inOrder, parseSingers, type QueueClient, type Turn } from "./queue.js";
 
 /** How many songs the search lists at most (a phone screen is small). */
 export const RESULT_LIMIT = 30;
@@ -103,8 +103,7 @@ export function createRemote({ queue, screen, listSongs, setTimer = (fn, ms) => 
     screen.problem(null);
     screen.show(view);
   };
-  let busy: Promise<void> = Promise.resolve(); // bursts of events do not overlap
-  const refreshInOrder = (): Promise<void> => (busy = busy.then(refresh));
+  const refreshInOrder = inOrder(refresh);
   return {
     refresh: refreshInOrder,
     start() {

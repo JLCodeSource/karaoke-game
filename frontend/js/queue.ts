@@ -73,6 +73,12 @@ export const nextWaiting = (turns: readonly Turn[]): Turn | null => turns.find((
 
 export class QueueUnavailable extends Error {}
 
+/** `task`, run so that a call made while it is still running waits for it: bursts of queue events do not overlap. */
+export function inOrder(task: () => Promise<void>): () => Promise<void> {
+  let last: Promise<void> = Promise.resolve();
+  return () => (last = last.then(task, task));
+}
+
 /** What to tell people when a queue request failed. */
 export const describeQueueError = (err: unknown): string => (err instanceof QueueUnavailable ? "The shared queue needs the catalog database." : describeError(err));
 
