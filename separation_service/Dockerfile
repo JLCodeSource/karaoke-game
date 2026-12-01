@@ -65,6 +65,9 @@ EXPOSE 5000
 # under /tmp (a volume in docker-compose.yml). Set here, in the image, so every way of running it gets it.
 ENV NUMBA_CACHE_DIR=/tmp/numba-cache
 
+# ~/.cache is on the read-only root: pooch, torch.hub and platformdirs cache under /tmp instead
+ENV XDG_CACHE_HOME=/tmp/.cache
+
 # CPU-only unless the container is started with FORCE_CPU_MODE=false (docker-compose.yml does, for ACCEL=gpu).
 ENV FORCE_CPU_MODE=true
 
