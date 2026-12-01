@@ -495,9 +495,7 @@ async def get_song(
 @router.get("/songs/{song_id}/lyric-notes")
 async def get_lyric_notes(song_id: str, store: Store, catalog: Cat) -> LyricNotes:
     """Each timed word with the melody notes it overlaps and a syllable per note (derived, never stored)."""
-    song_id = _song_id(song_id)
-    if await store.get_song(song_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
+    await _known_song(song_id, store)
     aligned = await store.get_aligned_lyrics(song_id)
     timed = aligned or await store.get_word_lyrics(song_id)
     if timed is None:
@@ -535,9 +533,7 @@ class AlignmentSummary(BaseModel):
 @router.post("/api/v1/songs/{song_id}/align-lyrics", dependencies=[Depends(require_api_key)])
 async def align_lyrics(song_id: str, store: Store) -> AlignmentSummary:
     """Align the lyrics to the vocal stem and store the result beside them (the original lyrics are kept)."""
-    song_id = _song_id(song_id)
-    if await store.get_song(song_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
+    await _known_song(song_id, store)
     try:
         result = await align_song(store, song_id)
     except AlignError as err:
