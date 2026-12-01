@@ -8,7 +8,7 @@ import subprocess
 
 import pytest
 
-from tests.compose_support import ROOT, SECRETS, e2e_config, environ_without
+from tests.compose_support import ROOT, e2e_config, environ_without, stack_environment
 
 LIB = ROOT / "scripts" / "test-changed-lib.sh"
 LIVE_PORTS = {
@@ -20,10 +20,6 @@ LIVE_PORTS = {
     "karaoke-app": {8000},
 }  # fmt: skip
 # caddy is a profile service, already moved by HTTPS_PORT and HTTP_PORT
-
-
-def env_without_ports(**extra: str) -> dict[str, str]:
-    return environ_without("HOST_PORT_") | SECRETS | extra
 
 
 def compose_config(**env: str) -> dict[str, dict[str, object]]:
@@ -44,7 +40,7 @@ def published(services: dict[str, dict[str, object]]) -> dict[str, set[int]]:
 def sh(script: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603
         ["bash", "-c", f'source "{LIB}"; {script}'],  # noqa: S607
-        cwd=ROOT, capture_output=True, text=True, env=env_without_ports(), check=True,
+        cwd=ROOT, capture_output=True, text=True, env=stack_environment(), check=True,
     )  # fmt: skip
 
 
