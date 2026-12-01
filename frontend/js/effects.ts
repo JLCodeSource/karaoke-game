@@ -121,10 +121,13 @@ export const CHIME_RATIOS: readonly number[] = [1, 5 / 4, 3 / 2, 2, 5 / 2];
 /** Seconds between chime notes, and how long each rings. */
 export const CHIME_GAP = 0.07;
 export const CHIME_RING = 0.25;
+/** How loud each note starts (0-1): quiet, under the singer's own voice. */
+export const CHIME_GAIN = 0.12;
 
 /** The pitches (Hz) of the chime for a milestone: more notes the longer the combo, up to all CHIME_RATIOS. */
-export function chimeNotes(_combo: number): number[] {
-  return [];
+export function chimeNotes(combo: number): number[] {
+  const count = Math.min(CHIME_RATIOS.length, 2 + Math.floor(combo / MILESTONE_EVERY));
+  return CHIME_RATIOS.slice(0, count).map((ratio) => CHIME_BASE_HZ * ratio);
 }
 
 /** The slice of an AudioContext the chime uses. */
@@ -145,4 +148,19 @@ export interface ChimeContext {
 }
 
 /** Play the milestone chime, synthesised: no audio files. */
-export function playChime(_audio: ChimeContext | undefined, _combo: number): void {}
+export function playChime(audio: ChimeContext | undefined, combo: number): void {
+  if (!audio) return;
+  chimeNotes(combo).forEach((hz, i) => {
+    const start = audio.currentTime + i * CHIME_GAP;
+    const osc = audio.createOscillator();
+    const gain = audio.createGain();
+    osc.type = "sine";
+    osc.frequency.value = hz;
+    gain.gain.setValueAtTime(CHIME_GAIN, start);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + CHIME_RING); // fade out, so there is no click
+    osc.connect(gain);
+    gain.connect(audio.destination);
+    osc.start(start);
+    osc.stop(start + CHIME_RING);
+  });
+}
