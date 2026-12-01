@@ -18,6 +18,7 @@ from sqlalchemy import text
 import deps
 from db import make_engine
 from settings import get_settings
+from shared.schemas.lyrics_event import LyricsEvent, LyricsEventStatus
 from shared.utils.minio import MinioClient
 from store import SongStore
 
@@ -125,3 +126,34 @@ def test_importing_twice_on_real_postgres_and_minio(
     assert catalog_rows() == 1
     assert len(asyncio.run(minio_storage.list_objects(get_settings().source_bucket))) == 3  # audio, manifest, cover
     assert len(publisher.commands()) == 1
+
+
+@pytest.mark.asyncio
+async def test_timed_lyrics_beside_the_file_go_in_with_the_song(
+    client: TestClient, music: Path, catalog: FakeCatalog, store: SongStore, publisher: FakePublisher
+) -> None:
+    (music / LANTERNS).with_suffix(".lrc").write_text("[00:01.00]paper lanterns\n[00:02.50]drifting home\n")
+    song_id = client.post(URL, json={"paths": [LANTERNS]}).json()["results"][0]["song_id"]
+    assert [(i.text, i.start) for i in await store.get_lyrics(song_id)] == [("paper lanterns", 1.0), ("drifting home", 2.5)]
+    assert catalog.songs[song_id].doc.has_lyrics
+    events = [m for t, m, _ in publisher.sent if t == get_settings().lyrics_events_topic]
+    assert [(e.song_id, e.status) for e in events if isinstance(e, LyricsEvent)] == [(song_id, LyricsEventStatus.COMPLETE)]
+
+
+@pytest.mark.asyncio
+async def test_untimed_lyrics_in_the_tags_are_kept_as_plain_lyrics(
+    client: TestClient, music: Path, catalog: FakeCatalog, store: SongStore
+) -> None:
+    make_wav(
+        music / "quiet.wav",
+        title="Quiet Orbit",
+        artist="Night Choir",
+        plain_lyrics="round and round\n\nand round",
+        sound=SOUND,
+    )
+    song_id = client.post(URL, json={"paths": ["quiet.wav"]}).json()["results"][0]["song_id"]
+    assert await store.get_plain_lyrics(song_id) == ["round and round", "and round"]
+    assert catalog.songs[song_id].doc.has_lyrics
+    stored = await store.get_song(song_id)
+    assert stored is not None
+    assert stored.has_lyrics
