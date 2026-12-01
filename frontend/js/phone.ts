@@ -124,25 +124,25 @@ export async function openPhoneLink({
   const socket = openSocket(roomSocketUrl(origin, room, "player", token), {
     WebSocketImpl: impls.WebSocketImpl,
     onPeer: (state) => {
-      if (state === "left") {
-        closePc();
-        onState("left");
-      } else onState("waiting");
+      closePc(); // a phone that left, or came back (a reloaded page), is a new connection
+      onState(state === "left" ? "left" : "waiting");
     },
     onMessage: async (message) => {
       if (message.type === "offer") {
-        closePc();
-        const peer = new RTC(RTC_CONFIG);
-        pc = peer;
-        peer.ontrack = ({ streams }) => {
-          const stream = streams[0];
-          if (stream) onStream(stream);
-        };
-        peer.onicecandidate = ({ candidate }) => candidate && socket.send({ type: "candidate", candidate });
-        peer.onconnectionstatechange = () => peer.connectionState === "connected" && onState("connected");
-        await peer.setRemoteDescription(message.description);
-        await peer.setLocalDescription(await peer.createAnswer());
-        socket.send({ type: "answer", description: peer.localDescription });
+        // the first offer starts the connection; later ones (the camera switched on or off) renegotiate it
+        if (!pc) {
+          const peer = new RTC(RTC_CONFIG);
+          pc = peer;
+          peer.ontrack = ({ streams }) => {
+            const stream = streams[0];
+            if (stream) onStream(stream);
+          };
+          peer.onicecandidate = ({ candidate }) => candidate && socket.send({ type: "candidate", candidate });
+          peer.onconnectionstatechange = () => peer.connectionState === "connected" && onState("connected");
+        }
+        await pc.setRemoteDescription(message.description);
+        await pc.setLocalDescription(await pc.createAnswer());
+        socket.send({ type: "answer", description: pc.localDescription });
       } else if (message.type === "candidate" && pc) {
         await pc.addIceCandidate(message.candidate);
       }
@@ -189,15 +189,34 @@ export async function joinAsPhone({
   });
   const RTC = impls.RTCPeerConnectionImpl ?? RTCPeerConnection;
   let pc: RTCPeerConnection | null = null;
+  let camera: MediaStreamTrack | null = stream.getVideoTracks()[0] ?? null;
+  let cameraSender: RTCRtpSender | null = null;
+  const sendOffer = async (peer: RTCPeerConnection): Promise<void> => {
+    await peer.setLocalDescription(await peer.createOffer());
+    socket.send({ type: "offer", description: peer.localDescription });
+  };
   const offer = async (): Promise<void> => {
     pc?.close();
     const peer = new RTC(RTC_CONFIG);
     pc = peer;
-    stream.getTracks().forEach((track) => peer.addTrack(track, stream));
+    cameraSender = null;
+    stream.getTracks().forEach((track) => {
+      const sender = peer.addTrack(track, stream);
+      if (track === camera) cameraSender = sender;
+    });
     peer.onicecandidate = ({ candidate }) => candidate && socket.send({ type: "candidate", candidate });
     peer.onconnectionstatechange = () => peer.connectionState === "connected" && onState("connected");
-    await peer.setLocalDescription(await peer.createOffer());
-    socket.send({ type: "offer", description: peer.localDescription });
+    await sendOffer(peer);
+  };
+  /** Stop the camera and take it out of the stream and the connection; whether there was one. */
+  const dropCamera = (): boolean => {
+    if (!camera) return false;
+    camera.stop();
+    stream.removeTrack(camera);
+    if (pc && cameraSender) pc.removeTrack(cameraSender);
+    camera = null;
+    cameraSender = null;
+    return true;
   };
   const socket = openSocket(roomSocketUrl(origin, room, "phone", token), {
     WebSocketImpl: impls.WebSocketImpl,
@@ -214,7 +233,22 @@ export async function joinAsPhone({
   onState("waiting");
   return {
     stream,
-    setCamera: () => Promise.reject(new Error("not implemented")),
+    async setCamera(on, facing = "user") {
+      if (!on) {
+        if (dropCamera() && pc) await sendOffer(pc);
+        return;
+      }
+      const media = await mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 640 } } });
+      const track = media.getVideoTracks()[0];
+      if (!track) throw new Error("No camera");
+      dropCamera();
+      stream.addTrack(track);
+      camera = track;
+      if (pc) {
+        cameraSender = pc.addTrack(track, stream);
+        await sendOffer(pc);
+      }
+    },
     stop() {
       pc?.close();
       socket.close();

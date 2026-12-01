@@ -34,9 +34,10 @@ test("the camera is off until the singer turns it on: only the microphone is sen
 test("turning the camera on asks for a front or back camera, adds it to the same connection and offers again", async () => {
   const cam = fakeStream(["video"]);
   const { phone, mic, asked, pc, socket } = await joined(async () => cam);
+  const connections = FakePc.all.length;
   await phone.setCamera(true, "environment");
   assert.deepEqual(asked[1], { audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 640 } } });
-  assert.equal(FakePc.all.length, 1, "no new connection: the microphone is not interrupted");
+  assert.equal(FakePc.all.length, connections, "no new connection: the microphone is not interrupted");
   assert.equal(pc.tracks.length, 2);
   assert.equal(mic.getVideoTracks().length, 1);
   assert.equal(offers(socket).length, 2);

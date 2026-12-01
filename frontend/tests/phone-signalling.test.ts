@@ -29,7 +29,7 @@ test("player: messages that are not text are ignored, and a candidate before any
   assert.deepEqual(states, ["waiting"]);
 });
 
-test("player: an offer is answered, candidates flow both ways, and a new offer replaces the old connection", async () => {
+test("player: an offer is answered, candidates flow both ways, a new offer renegotiates it, and a returning phone replaces it", async () => {
   const { socket, offer, streams, states } = await player();
   const first = await offer();
   assert.deepEqual(socket.sent.at(-1), { type: "answer", description: { type: "answer", sdp: "a" } });
@@ -48,11 +48,13 @@ test("player: an offer is answered, candidates flow both ways, and a new offer r
   assert.deepEqual(states, ["waiting"]);
   first.connect();
   assert.deepEqual(states, ["waiting", "connected"]);
-  const second = await offer();
-  assert.equal(first.closed, true);
-  assert.notEqual(first, second);
+  assert.equal((await offer()), first, "a second offer (the camera switched on) is answered on the same connection");
+  assert.equal(first.closed, false);
   socket.receive({ type: "peer", state: "joined" });
   assert.deepEqual(states.at(-1), "waiting");
+  assert.equal(first.closed, true);
+  const second = await offer();
+  assert.notEqual(first, second);
 });
 
 test("player: the network delay is half the round trip, zero with no connection; stop closes everything", async () => {
