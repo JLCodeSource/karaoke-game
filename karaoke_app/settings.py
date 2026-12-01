@@ -54,6 +54,7 @@ class Settings:
     rate_limit_queue: int  # queue changes one address may make per window (RATE_LIMIT_QUEUE)
     rate_limit_guest_scores: int  # guest scores one address may post per window (RATE_LIMIT_GUEST_SCORES)
     rate_limit_phone_rooms: int  # phone rooms one address may open per window (RATE_LIMIT_PHONE_ROOMS)
+    rate_limit_sign_up: int  # accounts one address may create per window
     enrich_online: bool  # look up missing lyrics and cover art on LRCLIB / MusicBrainz (ENRICH_ONLINE=0 to stop)
 
 
@@ -81,6 +82,7 @@ def get_settings() -> Settings:
         rate_limit_queue=_int_env("RATE_LIMIT_QUEUE", DEFAULT_RATE_LIMIT_QUEUE),
         rate_limit_guest_scores=_int_env("RATE_LIMIT_GUEST_SCORES", DEFAULT_RATE_LIMIT_GUEST_SCORES),
         rate_limit_phone_rooms=_int_env("RATE_LIMIT_PHONE_ROOMS", DEFAULT_RATE_LIMIT_PHONE_ROOMS),
+        rate_limit_sign_up=0,
         enrich_online=os.getenv("ENRICH_ONLINE", "1") != "0",
         karaoke_host=os.getenv("KARAOKE_HOST", "").strip() or None,
         https=os.getenv("KARAOKE_HTTPS", "") not in ("", "0"),
