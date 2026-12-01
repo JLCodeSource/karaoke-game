@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fetchStub, reply } from "./helpers.ts";
-import { artUrl, describeFile, enrichFile, formatDuration, foundLyricsLabel, listMusic, lyricsLabel, needsLookup } from "../js/music.js";
+import { artUrl, describeFile, enrichFile, formatDuration, foundLyricsLabel, importLabel, importSongs, importSummary, KeyRefusedError, listMusic, lyricsLabel, needsLookup } from "../js/music.js";
 
 test("durations", () => {
   assert.equal(formatDuration(187.4), "3:07");
@@ -67,4 +67,56 @@ test("enrich posts the path and passes the server's refusal on", async () => {
   assert.deepEqual(calls, [["/api/v1/music/enrich", "POST", { path: "a.wav" }]]);
   const off = fetchStub(() => reply({ detail: "Online lookups are switched off (ENRICH_ONLINE=0)" }, { status: 503 }));
   await assert.rejects(enrichFile("a.wav", { fetchImpl: off }), /switched off/);
+});
+
+test("import posts the chosen paths and returns one result each", async () => {
+  const calls: unknown[] = [];
+  const results = [
+    { path: "a.wav", status: "imported", song_id: "s1", reason: null },
+    { path: "b.wav", status: "already_there", song_id: "s0", reason: null },
+  ];
+  const ok = fetchStub((url, init) => (calls.push([url, init?.method, JSON.parse(String(init?.body))]), reply({ results })));
+  assert.deepEqual(await importSongs(["a.wav", "b.wav"], { apiKey: "k", fetchImpl: ok }), results);
+  assert.deepEqual(calls, [["/api/v1/music/import", "POST", { paths: ["a.wav", "b.wav"] }]]);
+});
+
+test("import passes the server's refusal on, and says so when it gives none", async () => {
+  const refused = fetchStub(() => reply({ detail: "the song catalog is not configured" }, { status: 503 }));
+  await assert.rejects(importSongs(["a.wav"], { apiKey: "k", fetchImpl: refused }), /catalog is not configured/);
+  await assert.rejects(importSongs(["a.wav"], { apiKey: "k", fetchImpl: fetchStub(() => new Response("", { status: 502 })) }), /Import failed \(502\)/);
+});
+
+test("each result in words", () => {
+  assert.equal(importLabel({ path: "a.wav", status: "imported", song_id: "s1" }), "Imported: getting it ready to sing");
+  assert.equal(importLabel({ path: "a.wav", status: "already_there", song_id: "s1" }), "Already in your library");
+  assert.equal(importLabel({ path: "a.wav", status: "failed", reason: "Not readable audio" }), "Failed: Not readable audio");
+  assert.equal(importLabel({ path: "a.wav", status: "failed" }), "Failed");
+});
+
+test("the outcome of a run in one line", () => {
+  const result = (status: "imported" | "already_there" | "failed") => ({ path: "x", status });
+  assert.equal(importSummary([result("imported"), result("imported"), result("already_there"), result("failed")]), "2 imported, 1 already there, 1 failed");
+  assert.equal(importSummary([result("imported")]), "1 imported");
+  assert.equal(importSummary([]), "Nothing imported");
+});
+
+test("an import sends the API key, trimmed, in the header an upload uses", async () => {
+  const keys: (string | undefined)[] = [];
+  const ok = fetchStub((_url, init) => (keys.push(new Headers(init?.headers).get("X-API-Key") ?? undefined), reply({ results: [] })));
+  await importSongs(["a.wav"], { apiKey: "  secret  ", fetchImpl: ok });
+  assert.deepEqual(keys, ["secret"]);
+});
+
+test("without a key nothing is sent, and the error says what to do", async () => {
+  let sent = 0;
+  const fetchImpl = fetchStub(() => (sent++, reply({ results: [] })));
+  for (const apiKey of [undefined, "", "   "]) {
+    await assert.rejects(importSongs(["a.wav"], { apiKey, fetchImpl }), (err: unknown) => err instanceof KeyRefusedError && /Enter the game's API key/.test(err.message));
+  }
+  assert.equal(sent, 0);
+});
+
+test("a key the server refuses is a KeyRefusedError that says so", async () => {
+  const refused = fetchStub(() => reply({ detail: "Missing or invalid API key" }, { status: 401 }));
+  await assert.rejects(importSongs(["a.wav"], { apiKey: "wrong", fetchImpl: refused }), (err: unknown) => err instanceof KeyRefusedError && err.message === "That API key was not accepted.");
 });
