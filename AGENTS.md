@@ -34,15 +34,25 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
   - run `bd sync` as their **last action** before reporting ready for archival
   - Use `bd sync` rather than `bd dolt push` / `bd dolt pull`: the push may fail.
 
-## Red, green, refactor: three separate commits
+## Red, green, refactor: three separate commits, every cycle
+
+Every cycle is exactly `test:` → `feat:`/`fix:` → `refactor:`, in that order, and the next cycle starts only after
+its `refactor:`. A branch reads test, feat, refactor, test, feat, refactor, … and never starts a cycle with a
+refactor.
 
 1. **`test: <what>`.** Add a failing test, run it, and paste the failure output into the commit body.
    - It must fail for the right reason: the behaviour is missing, not a typo or a missing import.
+   - If the code under test doesn't exist yet, the same commit adds the smallest stub that lets the test load (an
+     empty function, a type, a module that returns nothing), so the test fails on its assertion. The body names
+     the stub. Never put a stub in a `refactor:` commit of its own before the test.
 2. **`feat: <what>` or `fix: <what>`.** Make the smallest change that makes the test pass.
    - The whole suite must be green.
-3. **`refactor: <what>`.** Clean up while the tests stay green. Never skip this step.
+3. **`refactor: <what>`.** Clean up while the tests stay green. Never skip this step, in any cycle.
    - If the code you just touched needs nothing, look wider: neighbouring modules, shared helpers, duplicated test
      setup. Make that broader refactor in its own commit.
+   - If there is truly nothing to clean up, still close the cycle with `git commit --allow-empty` and a
+     `refactor:` subject. Its body says what you looked at and why it needs nothing.
+   - `refactor:` commits only clean up code that already works. They never prepare for the next test.
 
 ## Tests
 
@@ -155,9 +165,12 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
 - **Integrating PRs:** the coordinator integrates workers' PRs into `dev` one at a time, as an expert coder and
   code reviewer. For each PR:
   1. **Process:** read `git log` on its branch.
-     - Each `feat:`/`fix:` must come after a `test:` commit that has failure output (or a characterisation test).
-     - A `refactor:` commit must exist.
-     - If either is wrong, send it back with specific feedback. Don't fix it yourself.
+     - Walk the commits cycle by cycle. Each cycle is `test:` (with failure output, or a characterisation test)
+       → `feat:`/`fix:` → `refactor:`.
+     - Send back a cycle with no `refactor:` at its end, and a `refactor:` that adds a stub or skeleton before a
+       test (the stub belongs in the `test:` commit).
+     - A follow-up `test:` that corrects the previous test is fine inside a cycle, before its `feat:`/`fix:`.
+     - If any of this is wrong, send it back with specific feedback. Don't fix it yourself.
   2. **Tests:** read the diff of any later `test:` commit that changes an assertion. Confirm it corrects the test with
      evidence rather than loosening it.
   3. **Code:** review the diff itself for correctness, design, naming, error handling and test quality. Check that the
