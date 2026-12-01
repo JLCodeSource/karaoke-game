@@ -132,3 +132,24 @@ def test_cross_site_guest_scores_do_not_use_up_the_allowance(monkeypatch: pytest
     client = _from("10.0.0.1")
     assert _guest_score(client, EVIL).status_code == 403
     assert _guest_score(client).status_code == 503
+
+
+def _open_room(client: TestClient) -> httpx2.Response:
+    return client.post("/api/v1/phone/rooms")
+
+
+def test_phone_rooms_are_refused_over_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RATE_LIMIT_PHONE_ROOMS", "3")
+    client = _from("10.0.0.1")
+    assert [_open_room(client).status_code for _ in range(3)] == [201, 201, 201]
+    over = _open_room(client)
+    assert over.status_code == 429
+    assert int(over.headers["Retry-After"]) >= 1
+
+
+def test_two_addresses_have_separate_phone_room_allowances(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RATE_LIMIT_PHONE_ROOMS", "1")
+    first, second = _from("10.0.0.1"), _from("10.0.0.2")
+    _open_room(first)
+    assert _open_room(first).status_code == 429
+    assert _open_room(second).status_code == 201
