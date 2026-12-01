@@ -33,6 +33,7 @@ from settings import get_settings
 
 router = APIRouter()
 ROOM_HOURS = 6
+IDLE_MINUTES = 30
 MAX_ROOMS = 200
 Role = Literal["player", "phone"]
 MAX_FRAME_BYTES = 256 * 1024
