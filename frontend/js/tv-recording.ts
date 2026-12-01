@@ -199,6 +199,7 @@ export function createPerformanceKeeper({ signedIn, backing, overlay, onState, c
   let consent: RecordingRequest | null = null;
   let state: ConsentState = "off";
   let recorder: PerformanceRecorder | null = null;
+  let songPlaying = false; // the song of this turn has begun (the singer may join, and agree, after that)
   const set = (next: ConsentState): void => {
     if (next === state) return;
     state = next;
@@ -214,10 +215,12 @@ export function createPerformanceKeeper({ signedIn, backing, overlay, onState, c
   return {
     turn(next) {
       abandon();
+      songPlaying = false;
       songId = next;
     },
     singer(next) {
       stream = next;
+      if (next && consent && songPlaying) void this.playing(); // the camera came after the say-so
     },
     async request(request) {
       if (!request.on) {
@@ -225,6 +228,7 @@ export function createPerformanceKeeper({ signedIn, backing, overlay, onState, c
       } else if (await signedIn()) {
         consent = request;
         set("on");
+        if (songPlaying) await this.playing(); // agreed once the song was going: from now on
       } else {
         consent = null;
         set("needs-account");
@@ -232,6 +236,7 @@ export function createPerformanceKeeper({ signedIn, backing, overlay, onState, c
       return state;
     },
     async playing() {
+      songPlaying = true;
       if (!consent || !stream || recorder || songId === null || stream.getVideoTracks().length === 0) return;
       const made = compose({ singer: stream, backing: backing(), overlay: consent.overlay ? overlay : null });
       recorder = made;
@@ -245,6 +250,7 @@ export function createPerformanceKeeper({ signedIn, backing, overlay, onState, c
     async ended() {
       const made = recorder;
       const song = songId;
+      songPlaying = false;
       recorder = null;
       consent = null;
       set("off");
