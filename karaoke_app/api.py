@@ -155,7 +155,7 @@ def _existing(song_id: object, song_status: SongStatusName) -> IngestResponse:
 
 def _song_id(song_id: str) -> str:
     """Song ids are UUIDs; anything else cannot name a song (and never reaches an object key)."""
-    if not SONG_ID_PATTERN.match(song_id):
+    if not SONG_ID_PATTERN.fullmatch(song_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
     return song_id
 
