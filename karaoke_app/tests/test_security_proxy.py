@@ -31,8 +31,7 @@ def served(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestC
     monkeypatch.setenv("DATABASE_URL", database_url)
     monkeypatch.delenv("TRUSTED_PROXIES", raising=False)
     limiter = LoginLimiter(limit=LIMIT)
-    for module in ("players_routes", "passkeys_routes"):  # passkeys_routes imported the limiter by name
-        monkeypatch.setattr(importlib.import_module(module), "limiter", limiter)
+    monkeypatch.setattr(importlib.import_module("players_routes"), "limiter", limiter)
     main = importlib.import_module("main")
     config = uvicorn.Config(main.app, **main.uvicorn_options())
     config.load()
