@@ -62,10 +62,22 @@ export interface VideoSink {
 
 export const VIDEO_SINK = "karaokeTvVideo";
 
-export function installVideoSink(_target: object, _sink: VideoSink): void {
-  throw new Error("not implemented");
+export function installVideoSink(target: object, sink: VideoSink): void {
+  (target as Record<string, unknown>)[VIDEO_SINK] = sink;
 }
 
-export function tvVideoPublisher(_search: string, _parent: object | null): ((stream: MediaStream | null) => void) | undefined {
-  throw new Error("not implemented");
+/**
+ * The player's way to the TV page: a function that publishes a stream (null: none) to the page that frames it, only when
+ * this is a TV player (`?tv=1`) in a frame. A MediaStream cannot be posted, so the page offers its sink on its window and
+ * the (same-origin) player calls it. A page without a sink, or one that refuses, never reaches the song.
+ */
+export function tvVideoPublisher(search: string, parent: object | null): ((stream: MediaStream | null) => void) | undefined {
+  if (!new URLSearchParams(search).has("tv") || parent === null) return undefined;
+  return (stream) => {
+    try {
+      (parent as { [VIDEO_SINK]?: VideoSink })[VIDEO_SINK]?.show(stream);
+    } catch {
+      /* the TV page is not there, or not ours: the singer is heard all the same */
+    }
+  };
 }
