@@ -659,10 +659,11 @@ function renderSongList(songs: SongSummary[]): void {
       li.className = "unplayable";
       li.append(label);
     }
-    if (stars(song.difficulty)) {
+    const starText = stars(song.difficulty);
+    if (starText) {
       const rating = document.createElement("span");
       rating.className = "stars";
-      rating.textContent = stars(song.difficulty);
+      rating.textContent = starText;
       rating.title = describeDifficulty(song.difficulty);
       rating.setAttribute("aria-label", rating.title);
       li.append(" ", rating);
