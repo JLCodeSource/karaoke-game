@@ -72,17 +72,17 @@ export function foundLyricsLabel(result: EnrichResult | null | undefined): strin
   return `${kind} (${found.source}, ${found.lines} lines${words})${caution}`;
 }
 
-export async function enrichFile(path: string, { base = "", fetchImpl = defaultFetch }: FetchOptions = {}): Promise<EnrichResult> {
-  const res = await fetchImpl(`${base}/api/v1/music/enrich`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path }),
-  });
+/** POST a JSON body to the music API and read its JSON answer; the server's own reason when it refuses. */
+async function postJson<T>(path: string, body: unknown, failure: string, { base = "", fetchImpl = defaultFetch }: FetchOptions): Promise<T> {
+  const res = await fetchImpl(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!res.ok) {
-    throw new Error((await responseDetail(res)) ?? `Lookup failed (${res.status})`);
+    throw new Error((await responseDetail(res)) ?? `${failure} (${res.status})`);
   }
-  return (await res.json()) as EnrichResult;
+  return (await res.json()) as T;
 }
+
+export const enrichFile = (path: string, options: FetchOptions = {}): Promise<EnrichResult> =>
+  postJson("/api/v1/music/enrich", { path }, "Lookup failed", options);
 
 /** What an import (POST /api/v1/music/import) did with one path. */
 export interface ImportResult {
@@ -92,16 +92,8 @@ export interface ImportResult {
   reason?: string | null;
 }
 
-export async function importSongs(paths: string[], { base = "", fetchImpl = defaultFetch }: FetchOptions = {}): Promise<ImportResult[]> {
-  const res = await fetchImpl(`${base}/api/v1/music/import`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ paths }),
-  });
-  if (!res.ok) {
-    throw new Error((await responseDetail(res)) ?? `Import failed (${res.status})`);
-  }
-  return ((await res.json()) as { results: ImportResult[] }).results;
+export async function importSongs(paths: string[], options: FetchOptions = {}): Promise<ImportResult[]> {
+  return (await postJson<{ results: ImportResult[] }>("/api/v1/music/import", { paths }, "Import failed", options)).results;
 }
 
 /** What happened to one song, in words. */
