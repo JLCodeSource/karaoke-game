@@ -48,11 +48,13 @@ refactor.
 2. **`feat: <what>` or `fix: <what>`.** Make the smallest change that makes the test pass.
    - The whole suite must be green.
 3. **`refactor: <what>`.** Clean up while the tests stay green. Never skip this step, in any cycle.
-   - If the code you just touched needs nothing, look wider: neighbouring modules, shared helpers, duplicated test
-     setup. Make that broader refactor in its own commit.
-   - **Never make an empty commit.** A `refactor:` commit always changes code; `git commit --allow-empty` is not
-     allowed. If both your change and its neighbours are clean, look wider still (the tests' own setup, shared
-     helpers, naming, long functions) and make a real improvement, not churn.
+   - **Every `refactor:` fixes something real.** It need not relate to your change: if the code you just touched
+     is clean, look wider (neighbouring modules, shared helpers, duplicated test setup, naming, long functions) and fix
+     something there. Never an empty commit (`--allow-empty` is not allowed), and never churn for its own sake.
+   - **Hand a deep refactor up to the Opus coordinator.** If the refactor the code really needs is deeper than this
+     cycle should take on (a design change, several modules, shared code other work depends on), don't attempt it.
+     Describe it in the PR under "Refactor handed up": what needs changing, where, and why. The coordinator reviews it
+     in depth at integration and does it on the branch before merging; that commit closes the cycle.
    - `refactor:` commits only clean up code that already works. They never prepare for the next test.
 
 ## Tests
@@ -168,8 +170,8 @@ refactor.
   1. **Process:** read `git log` on its branch.
      - Walk the commits cycle by cycle. Each cycle is `test:` (with failure output, or a characterisation test)
        → `feat:`/`fix:` → `refactor:`.
-     - Send back a cycle with no `refactor:` at its end, and a `refactor:` that adds a stub or skeleton before a
-       test (the stub belongs in the `test:` commit).
+     - Send back a cycle with no `refactor:` at its end (unless its refactor was handed up: see below), and a
+       `refactor:` that adds a stub or skeleton before a test (the stub belongs in the `test:` commit).
      - A follow-up `test:` that corrects the previous test is fine inside a cycle, before its `feat:`/`fix:`.
      - If any of this is wrong, send it back with specific feedback. Don't fix it yourself.
   2. **Tests:** read the diff of any later `test:` commit that changes an assertion. Confirm it corrects the test with
@@ -181,6 +183,9 @@ refactor.
      - Look for duplication with other work, clashing designs, and shared code it should have reused.
      - If integrating it needs a wider refactoring, decide whether to send it back, or to raise its own bead and run
        that refactoring through the same branch-and-PR flow.
+   - **Refactors handed up:** read the PR's "Refactor handed up" section, review that code in depth, and do the refactor
+     on the branch yourself before merging (tests stay green; same commit rules). If it is too large for this PR, raise
+     its own bead and send the cycle back for a smaller real refactor, so no merged cycle ends without one.
   5. **Checks:** merge the latest `dev` into the branch and run the full checks yourself on that merged result. Don't
      take the worker's word for it.
   6. **Merge:** merge with a merge commit, delete the branch, and move on to the next PR.

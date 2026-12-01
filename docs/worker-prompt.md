@@ -31,8 +31,11 @@ The coordinator fills in the task section below and starts the worker with it.
      refactor, …
    - The `test:` commit has the failure output in its body, and carries any stub the test needs to load.
      Never commit a stub or skeleton as a `refactor:` before its test.
-   - Every cycle ends with its own `refactor:` that changes code. Never use `--allow-empty`: if your change needs
-     nothing, refactor more widely (`AGENTS.md`, red, green, refactor).
+   - Every cycle ends with a `refactor:` that fixes something real, even if it is unrelated to your change (look
+     wider when your code is clean). Never use `--allow-empty`, and never churn.
+   - If the refactor the code needs is deeper than this task should take on, hand it up instead: describe it in the PR
+     under "Refactor handed up" (what, where and why). The Opus coordinator reviews it in depth and does it on the
+     branch before merging.
    - Several small cycles beat one big one.
 4. **Finish:**
    - Merge the latest `origin/dev` into your branch. Never rebase: merge commits only.
@@ -72,6 +75,7 @@ Commits:   <short hash> <subject>, one per line, oldest first
 Tests:     <test file::test name>, one per line
 Coverage:  <the area you changed: coverage before -> after>
 New beads: <id> <title — why it matters>, one per line, or "none"
+Refactor handed up: <what, where and why>, or "none"
 Closed off: <bead closed, beads pushed, scratch and servers cleaned up>
 Ready for archival: yes | no (<what is left>)
 ```
