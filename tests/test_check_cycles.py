@@ -174,3 +174,79 @@ def test_an_empty_docs_commit_is_not_checked(repo: Path) -> None:
     refactor(repo)
     commit(repo, "docs: note")
     assert problems(repo) == []
+
+
+def test_a_fix_that_changes_only_a_test_file_fails(repo: Path) -> None:
+    red(repo)
+    sha = commit(repo, "fix: loosen the test", {"tests/test_case1.py": "# looser\n"})
+    refactor(repo)
+    (found,) = problems(repo)
+    assert sha[:7] in found
+    assert "changes only test files" in found
+
+
+def test_a_refactor_that_changes_only_a_test_file_fails(repo: Path) -> None:
+    red(repo)
+    green(repo)
+    sha = commit(repo, "refactor: reshuffle the test", {"tests/test_case1.py": "# reshuffled\n"})
+    (found,) = problems(repo)
+    assert sha[:7] in found
+    assert "changes only test files" in found
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"case1.py": "x = 3\n", "tests/test_case1.py": "# reshuffled\n"},
+        {"tests/support.py": "def helper() -> None: ...\n"},
+    ],
+)
+def test_a_refactor_with_code_or_a_test_helper_is_fine(repo: Path, files: dict[str, str]) -> None:
+    red(repo)
+    green(repo)
+    commit(repo, "refactor: share setup", files)
+    assert problems(repo) == []
+
+
+def _add_target(repo: Path, extra: dict[str, str] | None = None, body: str = FAILURE) -> None:
+    """A repo whose case1.py exists, then a test: for it (and EXTRA files, such as a stub it names)."""
+    commit(repo, "chore: add case1", {"case1.py": "x = 1\n"})
+    commit(repo, f"test: case 1\n\n{body}", {"tests/test_case1.py": "# case 1\n", **(extra or {})})
+
+
+def test_a_refactor_that_adds_code_to_the_file_a_test_targets_fails(repo: Path) -> None:
+    """The #207 case: the feature went in under a refactor: label, so the cycle has no feat:."""
+    _add_target(repo)
+    sha = commit(repo, "refactor: tidy", {"case1.py": "x = 1\ny = 2\n"})
+    (found,) = problems(repo)
+    assert sha[:7] in found
+    assert "adds code to case1.py" in found
+    assert "no feat:/fix: in the cycle" in found
+
+
+def test_a_refactor_that_adds_code_to_a_stub_the_test_names_fails(repo: Path) -> None:
+    _add_target(repo, {"pkg/stubbed.py": "def run() -> None: ...\n"})
+    sha = commit(repo, "refactor: tidy", {"pkg/stubbed.py": "def run() -> None:\n    print(1)\n"})
+    (found,) = problems(repo)
+    assert sha[:7] in found
+    assert "adds code to pkg/stubbed.py" in found
+
+
+def test_a_refactor_that_adds_code_after_a_feat_is_fine(repo: Path) -> None:
+    _add_target(repo)
+    commit(repo, "feat: case 1", {"case1.py": "x = 1\ny = 2\n"})
+    commit(repo, "refactor: tidy", {"case1.py": "x = 1\ny = 2\nz = 3\n"})
+    assert problems(repo) == []
+
+
+def test_a_refactor_that_adds_a_seam_after_a_characterisation_test_is_fine(repo: Path) -> None:
+    _add_target(repo, body="Characterisation of case1.")
+    commit(repo, "refactor: add the seam the test needs", {"case1.py": "x = 1\ny = 2\n"})
+    assert problems(repo) == []
+
+
+def test_a_refactor_that_only_removes_code_from_the_target_is_fine(repo: Path) -> None:
+    commit(repo, "chore: add case1", {"case1.py": "x = 1\ny = 2\n"})
+    commit(repo, f"test: case 1\n\n{FAILURE}", {"tests/test_case1.py": "# case 1\n"})
+    commit(repo, "refactor: drop y", {"case1.py": "x = 1\n"})
+    assert problems(repo) == []
