@@ -11,12 +11,8 @@ _SUBJECT = re.compile(rf"^(?:{'|'.join(TYPES)})(?:\([^()\s]+\))?!?: \S")
 _VAGUE = re.compile(r"^(?:\w+(?:\([^()\s]+\))?!?: )?(?:wip\b|fix stuff$)", re.IGNORECASE)
 
 
-def check(message: str, *, empty: bool = False) -> list[str]:
-    """Return what is wrong with a commit message (empty when it is fine). EMPTY: the commit changes no file."""
-    lines = [line for line in message.splitlines() if not line.startswith("#")]
-    subject = lines[0].rstrip() if lines else ""
-    if subject.startswith("Merge "):
-        return []
+def _subject_problems(subject: str) -> list[str]:
+    """What is wrong with a subject line on its own."""
     problems: list[str] = []
     if _SUBJECT.match(subject) is None:
         problems.append(f"subject must be '<type>[(scope)]: <what>' with type one of {', '.join(TYPES)}")
@@ -24,6 +20,16 @@ def check(message: str, *, empty: bool = False) -> list[str]:
         problems.append("subject is vague (WIP, fix stuff): say what changed")
     if len(subject) > MAX_SUBJECT:
         problems.append(f"subject is {len(subject)} characters; at most {MAX_SUBJECT}")
+    return problems
+
+
+def check(message: str, *, empty: bool = False) -> list[str]:
+    """Return what is wrong with a commit message (empty when it is fine). EMPTY: the commit changes no file."""
+    lines = [line for line in message.splitlines() if not line.startswith("#")]
+    subject = lines[0].rstrip() if lines else ""
+    if subject.startswith("Merge "):
+        return []
+    problems = _subject_problems(subject)
     if empty:
         what = "an empty refactor: commit" if subject.startswith("refactor") else "an empty commit"
         problems.append(f"{what} (no file changes): a refactor fixes something real, never --allow-empty")
