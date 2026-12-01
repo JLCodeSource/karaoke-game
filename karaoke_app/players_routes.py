@@ -224,16 +224,31 @@ async def totp_start(player: PlayerDep, accounts: AccountsDep) -> TotpSetup:
     return TotpSetup(secret=secret, uri=uri, qr_svg=qr)
 
 
+def account_change_key(player: PlayerInfo) -> str:
+    """The limiter key for the wrong proofs behind an account change (an authenticator code, a passkey to remove)."""
+    return f"change:{player.player_id}"
+
+
+def refuse_if_too_many_changes(player: PlayerInfo) -> None:
+    wait = limiter.retry_after(account_change_key(player))
+    if wait is not None:
+        refuse_too_many_requests("Too many failed attempts: try again later", wait)
+
+
 @router.post("/api/v1/me/totp/confirm", dependencies=[Depends(same_origin)])
 async def totp_confirm(body: Code, player: PlayerDep, accounts: AccountsDep) -> TotpState:
+    refuse_if_too_many_changes(player)
     if not await accounts.confirm_totp(player.player_id, body.code):
+        limiter.failed(account_change_key(player))
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "That code is not right: check the app and try the next one")
     return TotpState(state="on")
 
 
 @router.post("/api/v1/me/totp/remove", dependencies=[Depends(same_origin)])
 async def totp_remove(body: Code, player: PlayerDep, accounts: AccountsDep) -> TotpState:
+    refuse_if_too_many_changes(player)
     if not await accounts.remove_totp(player.player_id, body.code):
+        limiter.failed(account_change_key(player))
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "That code is not right")
     return TotpState(state="off")
 
