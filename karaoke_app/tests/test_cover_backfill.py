@@ -10,7 +10,7 @@ from audio_fixtures import synth_wav
 from fakes import FakeCatalog
 from music_files import PNG, make_wav
 
-from catalog import SongDoc, StoredFile
+from catalog import CatalogStore, SongDoc, StoredFile
 from cover_backfill import CoverSummary, backfill_covers
 from music_scan import MusicScanner
 from shared.schemas.song_package import SongManifest
@@ -46,7 +46,7 @@ class Internet:
 
 async def add(
     store: SongStore,
-    catalog: FakeCatalog,
+    catalog: CatalogStore,
     audio: bytes,
     title: str,
     *,
