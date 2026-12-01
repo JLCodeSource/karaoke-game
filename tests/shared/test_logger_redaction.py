@@ -3,6 +3,7 @@
 import io
 import logging
 from collections.abc import Iterator
+from contextlib import contextmanager
 
 import pytest
 
@@ -11,15 +12,27 @@ from shared.utils.logger import RedactingFilter, logger, redact, redact_uvicorn_
 SECRET = "s3cr3t-Value_abc123"  # noqa: S105 - a made-up value the log must not repeat
 
 
-@pytest.fixture
-def written() -> Iterator[io.StringIO]:
-    """What the shared logger writes, as its handlers would format it."""
+@contextmanager
+def _capture(target: logging.Logger) -> Iterator[io.StringIO]:
+    """What ``target`` writes through a plain handler, at INFO (an unconfigured logger inherits WARNING and drops it)."""
     stream = io.StringIO()
     handler = logging.StreamHandler(stream)
     handler.setFormatter(logging.Formatter("%(levelname)s %(message)s"))
-    logger.addHandler(handler)
-    yield stream
-    logger.removeHandler(handler)
+    previous_level = target.level
+    target.setLevel(logging.INFO)
+    target.addHandler(handler)
+    try:
+        yield stream
+    finally:
+        target.removeHandler(handler)
+        target.setLevel(previous_level)
+
+
+@pytest.fixture
+def written() -> Iterator[io.StringIO]:
+    """What the shared logger writes, as its handlers would format it."""
+    with _capture(logger) as stream:
+        yield stream
 
 
 @pytest.mark.parametrize(
@@ -83,14 +96,8 @@ def test_redact_cleans_a_plain_string() -> None:
 
 def test_uvicorns_access_log_does_not_carry_the_phone_token() -> None:
     redact_uvicorn_logs()
-    access = logging.getLogger("uvicorn.access")
-    stream = io.StringIO()
-    handler = logging.StreamHandler(stream)
-    access.addHandler(handler)
-    previous_level = access.level
-    access.setLevel(logging.INFO)  # unconfigured, the logger inherits WARNING and drops the line
-    try:
-        access.info(
+    with _capture(logging.getLogger("uvicorn.access")) as stream:
+        logging.getLogger("uvicorn.access").info(
             '%s - "%s %s HTTP/%s" %d',
             "198.51.100.7:4242",
             "GET",
@@ -98,9 +105,6 @@ def test_uvicorns_access_log_does_not_carry_the_phone_token() -> None:
             "1.1",
             101,
         )
-    finally:
-        access.setLevel(previous_level)
-        access.removeHandler(handler)
     assert SECRET not in stream.getvalue()
     assert "198.51.100.7" not in stream.getvalue()
     assert "/api/v1/phone/rooms/ab/ws" in stream.getvalue()
