@@ -31,9 +31,18 @@ APPROX_SECONDS = 20.0
 MIN_SCORE = 90  # MusicBrainz search score (0-100) a recording needs
 MAX_RELEASES = 4  # releases tried for a cover, per lookup
 TIMEOUT = httpx.Timeout(15.0)
+MAX_REDIRECTS = 3
 MAX_RETRY_WAIT = 5.0  # seconds; longer Retry-After asks are capped
 
 Fit = Literal["synced", "approx"]
+
+
+class OutboundBlocked(httpx.HTTPError):
+    """An outbound fetch the rules refuse: a host off the allow-list, a private address, too many redirects."""
+
+
+async def safe_get(client: httpx.AsyncClient, url: str, params: dict[str, str] | None = None) -> httpx.Response:
+    return await client.get(url, params=params)
 
 
 def user_agent() -> str:
