@@ -13,7 +13,6 @@ _VAGUE = re.compile(r"^(?:\w+(?:\([^()\s]+\))?!?: )?(?:wip\b|fix stuff$)", re.IG
 
 def check(message: str, *, empty: bool = False) -> list[str]:
     """Return what is wrong with a commit message (empty when it is fine). EMPTY: the commit changes no file."""
-    del empty  # stub: the next commit uses it
     lines = [line for line in message.splitlines() if not line.startswith("#")]
     subject = lines[0].rstrip() if lines else ""
     if subject.startswith("Merge "):
@@ -25,6 +24,9 @@ def check(message: str, *, empty: bool = False) -> list[str]:
         problems.append("subject is vague (WIP, fix stuff): say what changed")
     if len(subject) > MAX_SUBJECT:
         problems.append(f"subject is {len(subject)} characters; at most {MAX_SUBJECT}")
+    if empty:
+        what = "an empty refactor: commit" if subject.startswith("refactor") else "an empty commit"
+        problems.append(f"{what} (no file changes): a refactor fixes something real, never --allow-empty")
     return problems
 
 
