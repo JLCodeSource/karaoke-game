@@ -76,7 +76,9 @@ class MusicListing(BaseModel):
 def scanner_for(settings: Annotated[Settings, Depends(get_settings)]) -> MusicScanner | None:
     if not settings.music_root:
         return None
-    return _scanners.setdefault(settings.music_root, MusicScanner(Path(settings.music_root)))
+    if settings.music_root not in _scanners:  # setdefault would build a scanner for every request and throw it away
+        _scanners[settings.music_root] = MusicScanner(Path(settings.music_root))
+    return _scanners[settings.music_root]
 
 
 Scanner = Annotated[MusicScanner | None, Depends(scanner_for)]
