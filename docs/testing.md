@@ -14,6 +14,22 @@ real servers (one MinIO, one Redpanda, and karaoke_app's own Postgres).
   MinIO and Redpanda on free ports. The e2e stack publishes free host ports (`HOST_PORT_*` in `docker-compose.yml`, chosen by `e2e_ports`), so it runs beside
   the live stack; e2e runs still take turns on `/tmp/karaoke-e2e.lock`; the GPU suites already take turns on `/tmp/karaoke-gpu.lock`.
 
+## Container changes run the e2e pipeline
+
+A change to the containers runs the whole pipeline on the compose stack (real servers, real images, audio through the
+services), because nothing cheaper can tell whether a container still works. The fast level and an images build
+both passed a change that made the service containers read-only and broke separation (numba could no longer write its
+cache); only the release check, which runs audio through the real containers, caught it.
+
+- **What counts:** `docker-compose*.yml`, any `*/Dockerfile`, `ops/`, `.env.example` and `tests/e2e/`. The rule lives in
+  one place, `container_changed` in `scripts/test-changed-lib.sh`, and `tests/test_test_changed_lib.py` pins it.
+- **Locally:** `scripts/test-changed.sh` with no flags runs the e2e section itself when the branch changes those paths,
+  so it can't be skipped by accident. `--e2e` adds it for code changes too (CI's full level). `--plan` prints
+  `e2e=run` or `e2e=skip`.
+- **In CI:** a pull request into `dev` that changes those paths gets the full job (`--images --e2e`) as well as the fast
+  level; the fast job asks `scripts/test-changed.sh --plan`, so CI and the script can't disagree. Every other pull
+  request into `dev` stays on the fast level, because CI minutes cost money. A draft pull request runs the fast level only.
+
 ## Pushing when the checks are slow
 
 git runs the pre-push hook with its connection to GitHub open, and GitHub drops an idle connection, so a hook that runs
