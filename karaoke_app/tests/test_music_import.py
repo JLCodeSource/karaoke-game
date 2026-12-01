@@ -17,6 +17,9 @@ from sqlalchemy import text
 
 import deps
 from db import make_engine
+from enrich import Enricher
+from lookups import RateLimiter
+from music_scan import MusicScanner
 from settings import get_settings
 from shared.schemas.lyrics_event import LyricsEvent, LyricsEventStatus
 from shared.utils.minio import MinioClient
@@ -157,3 +160,51 @@ async def test_untimed_lyrics_in_the_tags_are_kept_as_plain_lyrics(
     stored = await store.get_song(song_id)
     assert stored is not None
     assert stored.has_lyrics
+
+
+@pytest.fixture
+def found_online(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every enricher gets a fake internet: LRCLIB has timed lyrics for Quiet Orbit, and its cover is a PNG."""
+    import httpx
+
+    import music_routes
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "lrclib.net":
+            record = {"trackName": "Quiet Orbit", "artistName": "Night Choir", "duration": 1.0, "plainLyrics": "x"}
+            return httpx.Response(200, json=[{**record, "syncedLyrics": "[00:00.20]round\n[00:00.60]and round"}])
+        if request.url.host == "musicbrainz.org":
+            return httpx.Response(
+                200, json={"recordings": [{"score": 100, "length": 1000, "releases": [{"id": "r", "title": "x"}]}]}
+            )
+        return httpx.Response(200, content=PNG, headers={"content-type": "image/png"})
+
+    monkeypatch.setattr(music_routes, "_enrichers", {})
+
+    def fake(scanner: MusicScanner, _client: httpx.AsyncClient, _limiter: RateLimiter | None = None) -> Enricher:
+        return Enricher(scanner, httpx.AsyncClient(transport=httpx.MockTransport(handle)), RateLimiter(0))
+
+    monkeypatch.setattr(music_routes, "Enricher", fake)
+
+
+@pytest.mark.usefixtures("found_online")
+@pytest.mark.asyncio
+async def test_what_enrichment_found_goes_in_with_the_song(
+    client: TestClient, music: Path, catalog: FakeCatalog, store: SongStore
+) -> None:
+    make_wav(music / "orbit.wav", title="Quiet Orbit", artist="Night Choir", sound=SOUND)  # no lyrics, no cover
+    assert client.post("/api/v1/music/enrich", json={"path": "orbit.wav"}).status_code == 200
+    song_id = client.post(URL, json={"paths": ["orbit.wav"]}).json()["results"][0]["song_id"]
+    assert [i.text for i in await store.get_lyrics(song_id)] == ["round", "and round"]
+    assert await store.get_cover(song_id) == (PNG, "image/png")
+    assert (catalog.songs[song_id].doc.has_lyrics, catalog.songs[song_id].doc.has_cover) == (True, True)
+
+
+@pytest.mark.usefixtures("found_online", "catalog")
+@pytest.mark.asyncio
+async def test_a_file_without_a_lookup_is_imported_as_it_is(client: TestClient, music: Path, store: SongStore) -> None:
+    """Importing never goes to the internet itself: only what an earlier lookup found is used."""
+    make_wav(music / "orbit.wav", title="Quiet Orbit", artist="Night Choir", sound=SOUND)
+    song_id = client.post(URL, json={"paths": ["orbit.wav"]}).json()["results"][0]["song_id"]
+    assert await store.get_lyrics(song_id) == []
+    assert await store.get_cover(song_id) is None
