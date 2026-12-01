@@ -1,6 +1,7 @@
 """Request bodies have a cap per route, enforced before the route or the multipart parser reads them."""
 
 import tempfile
+import uuid
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -324,3 +325,22 @@ async def test_an_app_that_already_began_its_response_is_not_given_a_second_one(
 
     sent = await overrun(inner)
     assert [m["status"] for m in sent if m["type"] == "http.response.start"] == [200]
+
+
+@pytest.mark.asyncio
+async def test_a_stray_file_in_the_system_temp_folder_does_not_fail_the_no_temp_file_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Other processes write to /tmp while a run is going; only files this upload spooled may fail the check."""
+    spool = SpoolCounter()
+    monkeypatch.setattr(formparsers, "SpooledTemporaryFile", spool)
+    stray = Path(tempfile.gettempdir()) / f"body-limit-stray-{uuid.uuid4().hex}"
+    body, content_type = multipart_body(body_cap(*SONGS) * 2)
+    before = set(Path(tempfile.gettempdir()).iterdir())
+    try:
+        stray.write_text("another process was here")  # lands mid-run, as another worker's temp file would
+        status = await Drive(form_app()).send(SONGS, chunked(body), content_length=None, content_type=content_type)
+        assert status == 413
+        assert set(Path(tempfile.gettempdir()).iterdir()) <= before
+    finally:
+        stray.unlink(missing_ok=True)
