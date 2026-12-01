@@ -16,7 +16,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from test_recordings import synthetic_take
 
-from db import make_engine
+from catalog import Catalog, SongDoc
+from db import make_engine, make_sessions
 from pitch_traces import PitchTraceStore
 from recordings import RecordingStore
 
@@ -80,6 +81,7 @@ async def test_a_recording_id_that_is_not_lower_case_hex_never_reaches_storage(b
 # two singers on the real servers ----------------------------------------------------------------------------------
 
 HOST = "game.test"
+SONG = str(uuid.uuid4())
 PASSWORD = secrets.token_urlsafe(16)
 KEY = {"X-API-Key": "test-key-not-a-secret"}
 TRACES = "/api/v1/debug/pitch-traces"
@@ -126,13 +128,14 @@ def singers(database_url: str, minio_storage: object, monkeypatch: pytest.Monkey
     del minio_storage  # MINIO_* point at the test server, with this test's own buckets
     monkeypatch.setenv("DATABASE_URL", database_url)
 
-    async def wipe() -> None:
+    async def wipe_and_seed() -> None:
         engine = make_engine(database_url)
         async with engine.begin() as conn:
-            await conn.execute(text("TRUNCATE players CASCADE"))
+            await conn.execute(text("TRUNCATE players, songs CASCADE"))
+        await Catalog(make_sessions(engine)).add(SONG, SongDoc(title="Paper Lanterns"), status="completed")
         await engine.dispose()
 
-    asyncio.run(wipe())
+    asyncio.run(wipe_and_seed())
     with TestClient(importlib.import_module("main").app, base_url=f"http://{HOST}") as client:
         found = Singers(client)
         for singer, name in (("ann", "Ann"), ("bob", "Bob")):
@@ -203,7 +206,6 @@ def test_own_trace_routes_need_a_sign_in_and_the_same_origin(singers: Singers) -
 # recordings ------------------------------------------------------------------------------------------------------
 
 RECORDINGS = "/api/v1/recordings"
-SONG = str(uuid.uuid4())
 
 
 def upload_take(client: TestClient) -> str:
@@ -259,3 +261,31 @@ def test_deleting_all_recordings_needs_a_sign_in_and_the_same_origin(singers: Si
     assert singers.nobody.delete("/api/v1/me/recordings").status_code == 401
     assert singers.ann.delete("/api/v1/me/recordings", headers={"Origin": "https://evil.example"}).status_code == 403
     assert singers.ann.get(f"{RECORDINGS}/{take}").status_code == 200
+
+
+# performances ----------------------------------------------------------------------------------------------------
+
+
+def sing(client: TestClient, score: int) -> str:
+    res = client.post("/api/v1/performances", json={"song_id": SONG, "score": score, "details": {"streak": 3}})
+    assert res.status_code == 201
+    return str(res.json()["performance_id"])
+
+
+def test_a_singers_history_is_their_own(singers: Singers) -> None:
+    ann_score = sing(singers.ann, 80)
+    bob_score = sing(singers.bob, 60)
+    ann = singers.ann.get("/api/v1/me/performances").json()["performances"]
+    bob = singers.bob.get("/api/v1/me/performances").json()["performances"]
+    assert [p["performance_id"] for p in ann] == [ann_score]
+    assert [p["performance_id"] for p in bob] == [bob_score]
+    assert singers.nobody.get("/api/v1/me/performances").status_code == 401
+
+
+def test_the_leaderboard_is_public_and_shows_only_name_and_best_score(singers: Singers) -> None:
+    sing(singers.ann, 80)
+    sing(singers.ann, 50)
+    sing(singers.bob, 60)
+    entries = singers.nobody.get(f"/api/v1/songs/{SONG}/leaderboard").json()["entries"]
+    assert [(e["name"], e["score"]) for e in entries] == [("Ann", 80), ("Bob", 60)]
+    assert {key for e in entries for key in e} == {"player_id", "name", "score", "at"}, "no details, no other scores"
