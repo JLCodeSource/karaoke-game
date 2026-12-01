@@ -28,11 +28,12 @@ services:
     volumes:
       - redpanda-data:/var/lib/redpanda/data
     ports:
+      # Only this machine reaches these (127.0.0.1): the LAN has no use for the broker or its admin APIs.
       # The external listeners are advertised to clients, so host and container ports are the same number
-      - "${HOST_PORT_SCHEMA:-18081}:${HOST_PORT_SCHEMA:-18081}"
-      - "${HOST_PORT_PROXY:-18082}:${HOST_PORT_PROXY:-18082}"
-      - "${HOST_PORT_KAFKA:-19092}:${HOST_PORT_KAFKA:-19092}"
-      - "${HOST_PORT_ADMIN:-19644}:9644"
+      - "127.0.0.1:${HOST_PORT_SCHEMA:-18081}:${HOST_PORT_SCHEMA:-18081}"
+      - "127.0.0.1:${HOST_PORT_PROXY:-18082}:${HOST_PORT_PROXY:-18082}"
+      - "127.0.0.1:${HOST_PORT_KAFKA:-19092}:${HOST_PORT_KAFKA:-19092}"
+      - "127.0.0.1:${HOST_PORT_ADMIN:-19644}:9644"
 
   console:
     image: docker.redpanda.com/redpandadata/console:latest
@@ -51,7 +52,7 @@ services:
             enabled: true
             urls: ["http://redpanda:9644"]
     ports:
-      - "${HOST_PORT_CONSOLE:-8080}:8080"
+      - "127.0.0.1:${HOST_PORT_CONSOLE:-8080}:8080"
     depends_on:
       - redpanda
 
@@ -60,8 +61,8 @@ services:
     image: pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
     command: server --console-address ":9001" /data
     ports:
-      - "${HOST_PORT_MINIO:-9000}:9000"
-      - "${HOST_PORT_MINIO_CONSOLE:-9001}:9001"  # MinIO Console
+      - "127.0.0.1:${HOST_PORT_MINIO:-9000}:9000"
+      - "127.0.0.1:${HOST_PORT_MINIO_CONSOLE:-9001}:9001"  # MinIO Console
     environment:
       - MINIO_ROOT_USER=${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env (3+ characters)}
       - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env (8+ characters; MinIO refuses to start with less)}
@@ -123,7 +124,7 @@ services:
       - redpanda
       - minio
     ports:
-      - "${HOST_PORT_SEPARATION:-5002}:5000"  # host:container healthcheck
+      - "127.0.0.1:${HOST_PORT_SEPARATION:-5002}:5000"  # host:container healthcheck
     deploy:
       resources:
         reservations:
@@ -146,7 +147,7 @@ services:
       - redpanda
       - minio
     ports:
-      - "${HOST_PORT_NOTES:-5003}:5000"  # host:container healthcheck
+      - "127.0.0.1:${HOST_PORT_NOTES:-5003}:5000"  # host:container healthcheck
 
   karaoke-app:
     build:
