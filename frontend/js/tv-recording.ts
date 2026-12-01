@@ -1,7 +1,7 @@
 // Keeping a performance as one video, made on the TV page: the singer's camera, their voice and the backing track, with
 // the lyrics and score on top when the singer asked. See tv-recording.test.ts for how the parts come together.
 
-import type { TakeResult } from "./recordings.js";
+import { createRecorder, type TakeResult } from "./recordings.js";
 
 /** What goes into a performance's video. */
 export interface PerformanceParts {
@@ -60,6 +60,104 @@ export const FRAME_HEIGHT = 540;
 export const FRAME_RATE = 24;
 export const VIDEO_BITS_PER_SECOND = 1_500_000;
 
-export function createPerformanceRecorder(_parts: PerformanceParts, _env: ComposerEnv = {}): PerformanceRecorder {
-  return { start: async () => {}, stop: async () => ({ blob: new Blob(), offsetMs: 0 }) };
+function defaultAudio(): ComposeAudio {
+  const context = new AudioContext();
+  return {
+    createMediaStreamSource(stream) {
+      const source = context.createMediaStreamSource(stream);
+      return { connect: (to) => void source.connect(to as AudioNode) };
+    },
+    createMediaStreamDestination: () => context.createMediaStreamDestination(),
+    close: () => context.close(),
+  };
+}
+
+const OVERLAY_SHARE = 0.4; // the most of the picture the lyrics and score may cover, from the bottom
+
+const defaultCanvas = (): ComposeCanvas => document.createElement("canvas");
+
+function defaultVideo(stream: MediaStream): ComposeVideo {
+  const video = document.createElement("video");
+  video.muted = true; // the voice reaches the recording through the audio graph, never through this element
+  video.playsInline = true;
+  video.srcObject = stream;
+  return video;
+}
+
+/** Draw `image` over the frame's whole width at the bottom, as tall as its own shape asks but no more than the share. */
+function drawOverlay(ctx: ComposeContext2D, image: CanvasImageSource): void {
+  const { width = 0, height = 0 } = image as { width?: number; height?: number };
+  const tall = width > 0 && height > 0 ? Math.min(FRAME_HEIGHT * OVERLAY_SHARE, (FRAME_WIDTH * height) / width) : FRAME_HEIGHT * OVERLAY_SHARE;
+  ctx.drawImage(image, 0, FRAME_HEIGHT - tall, FRAME_WIDTH, tall);
+}
+
+/** The camera fills the frame (cropped, never stretched). */
+function drawCamera(ctx: ComposeContext2D, video: ComposeVideo): void {
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, FRAME_WIDTH, FRAME_HEIGHT);
+  if (video.videoWidth === 0 || video.videoHeight === 0) return; // no picture yet
+  const scale = Math.max(FRAME_WIDTH / video.videoWidth, FRAME_HEIGHT / video.videoHeight);
+  const w = video.videoWidth * scale;
+  const h = video.videoHeight * scale;
+  ctx.drawImage(video as unknown as CanvasImageSource, (FRAME_WIDTH - w) / 2, (FRAME_HEIGHT - h) / 2, w, h);
+}
+
+/**
+ * One video of a performance, made in the browser with nothing for the server to re-encode. The singer's camera is drawn
+ * on a canvas (with the player's lyrics and score over it when asked); the canvas's picture and one mix of the singer's
+ * voice and the backing go to a single MediaRecorder. Canvas and Web Audio mixing work the same in Chrome and Firefox,
+ * which recording the separate streams would not (a stream's tracks cannot be burned into one picture, and a recorder
+ * given two audio tracks keeps only the first).
+ */
+export function createPerformanceRecorder(parts: PerformanceParts, env: ComposerEnv = {}): PerformanceRecorder {
+  const {
+    RecorderImpl,
+    makeCanvas = defaultCanvas,
+    makeVideo = defaultVideo,
+    makeAudio = defaultAudio,
+    makeStream = (tracks) => new MediaStream(tracks),
+    setTimer = (fn, ms) => setInterval(fn, ms),
+    clearTimer = (handle) => clearInterval(handle as ReturnType<typeof setInterval>),
+  } = env;
+  let stop: () => Promise<TakeResult> = async () => {
+    throw new Error("The recording has not started");
+  };
+  return {
+    async start() {
+      const canvas = makeCanvas();
+      canvas.width = FRAME_WIDTH;
+      canvas.height = FRAME_HEIGHT;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("This browser cannot draw the recording (no 2D canvas).");
+      const camera = makeVideo(makeStream(parts.singer.getVideoTracks()));
+      await camera.play();
+      const audio = makeAudio();
+      const mix = audio.createMediaStreamDestination();
+      for (const stream of [parts.singer, parts.backing]) {
+        if (stream && stream.getAudioTracks().length > 0) audio.createMediaStreamSource(stream).connect(mix);
+      }
+      const picture = canvas.captureStream(FRAME_RATE);
+      const recorder = createRecorder(makeStream([...picture.getVideoTracks(), ...mix.stream.getAudioTracks()]), {
+        video: true,
+        videoBitsPerSecond: VIDEO_BITS_PER_SECOND,
+        ...(RecorderImpl ? { RecorderImpl } : {}),
+      });
+      const draw = (): void => {
+        drawCamera(ctx, camera);
+        const overlay = parts.overlay?.();
+        if (overlay) drawOverlay(ctx, overlay);
+      };
+      const timer = setTimer(draw, Math.round(1000 / FRAME_RATE));
+      recorder.start();
+      stop = async () => {
+        clearTimer(timer);
+        const take = await recorder.stop();
+        picture.getTracks().forEach((track) => track.stop());
+        camera.pause();
+        await audio.close();
+        return { blob: take.blob, offsetMs: 0 }; // the backing is in the video itself: nothing to line up
+      };
+    },
+    stop: () => stop(),
+  };
 }

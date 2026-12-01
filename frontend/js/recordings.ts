@@ -14,6 +14,7 @@ export interface TakeRecorder {
 
 export interface RecorderOptions {
   video?: boolean;
+  videoBitsPerSecond?: number;
   backingStartedAt?: number | null;
   RecorderImpl?: typeof MediaRecorder;
   now?: () => number;
@@ -38,9 +39,9 @@ export function pickMimeType(video: boolean, isSupported: (type: string) => bool
  * Record a stream. `start()` begins; `stop()` resolves with `{blob, offsetMs}` where offsetMs is how long after
  * `backingStartedAt` (a performance.now() time) the take began, so playback can line the two up.
  */
-export function createRecorder(stream: MediaStream, { video = false, backingStartedAt = null, RecorderImpl = globalThis.MediaRecorder, now = () => performance.now() }: RecorderOptions = {}): TakeRecorder {
+export function createRecorder(stream: MediaStream, { video = false, videoBitsPerSecond, backingStartedAt = null, RecorderImpl = globalThis.MediaRecorder, now = () => performance.now() }: RecorderOptions = {}): TakeRecorder {
   const mimeType = pickMimeType(video, RecorderImpl?.isTypeSupported?.bind(RecorderImpl));
-  const recorder = new RecorderImpl(stream, mimeType ? { mimeType } : undefined);
+  const recorder = new RecorderImpl(stream, mimeType || videoBitsPerSecond ? { ...(mimeType ? { mimeType } : {}), ...(videoBitsPerSecond ? { videoBitsPerSecond } : {}) } : undefined);
   const chunks: Blob[] = [];
   let startedAt = 0;
   recorder.ondataavailable = (e) => {
