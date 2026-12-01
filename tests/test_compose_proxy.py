@@ -10,35 +10,35 @@ DEFAULT_SUBNET = "172.28.0.0/16"
 SETTINGS_DEFAULT = ipaddress.ip_network("172.16.0.0/12")
 
 
-def trusted_proxies(resolved: dict[str, dict[str, object]]) -> str:
-    environment = resolved["services"]["karaoke-app"]["environment"]  # type: ignore[index]
+def trusted_proxies(**env: str) -> str:
+    """What the base file gives karaoke-app as TRUSTED_PROXIES under ENV."""
+    environment = base_resolved(stack_environment(**env))["services"]["karaoke-app"]["environment"]  # type: ignore[index]
     return str(environment["TRUSTED_PROXIES"])  # type: ignore[index]
 
 
-def subnet(resolved: dict[str, dict[str, object]]) -> str:
-    return str(resolved["networks"]["default"]["ipam"]["config"][0]["subnet"])  # type: ignore[index]
+def subnet(**env: str) -> str:
+    """The subnet the base file pins for the compose network under ENV."""
+    return str(base_resolved(stack_environment(**env))["networks"]["default"]["ipam"]["config"][0]["subnet"])  # type: ignore[index]
 
 
 def test_the_compose_network_is_pinned_inside_dockers_bridge_range() -> None:
-    pinned = ipaddress.ip_network(subnet(base_resolved(stack_environment())))
+    pinned = ipaddress.ip_network(subnet())
     assert pinned.subnet_of(SETTINGS_DEFAULT)
     assert str(pinned) == DEFAULT_SUBNET
 
 
 def test_by_default_the_app_trusts_the_pinned_subnet_and_nothing_wider() -> None:
-    assert trusted_proxies(base_resolved(stack_environment())) == DEFAULT_SUBNET
+    assert trusted_proxies() == DEFAULT_SUBNET
 
 
 def test_trusted_proxies_in_env_reaches_the_app() -> None:
-    resolved = base_resolved(stack_environment(TRUSTED_PROXIES="10.9.0.1, 10.8.0.0/16"))
-    assert trusted_proxies(resolved) == "10.9.0.1, 10.8.0.0/16"
+    assert trusted_proxies(TRUSTED_PROXIES="10.9.0.1, 10.8.0.0/16") == "10.9.0.1, 10.8.0.0/16"
 
 
 def test_moving_the_subnet_moves_the_default_trust_with_it() -> None:
     """A user whose Docker bridge range clashes sets COMPOSE_SUBNET once, and the app still trusts only that network."""
-    resolved = base_resolved(stack_environment(COMPOSE_SUBNET="10.77.0.0/24"))
-    assert subnet(resolved) == "10.77.0.0/24"
-    assert trusted_proxies(resolved) == "10.77.0.0/24"
+    assert subnet(COMPOSE_SUBNET="10.77.0.0/24") == "10.77.0.0/24"
+    assert trusted_proxies(COMPOSE_SUBNET="10.77.0.0/24") == "10.77.0.0/24"
 
 
 def test_the_e2e_stack_does_not_pin_a_subnet_so_it_can_run_beside_the_live_stack() -> None:
