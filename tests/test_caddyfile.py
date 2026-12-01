@@ -227,6 +227,10 @@ def test_responses_carry_the_security_headers_and_hide_the_server(caddy_on_ip: i
 CSP_FILE = ROOT / "frontend" / "e2e" / "csp.txt"  # the policy the browser tests serve the pages under
 
 
+def csp_policy() -> str:
+    return CSP_FILE.read_text().strip()
+
+
 def csp_directives(policy: str) -> dict[str, list[str]]:
     """``a 'self'; b x y`` as ``{"a": ["'self'"], "b": ["x", "y"]}``."""
     parts = [part.split() for part in policy.split(";") if part.strip()]
@@ -234,7 +238,7 @@ def csp_directives(policy: str) -> dict[str, list[str]]:
 
 
 def test_the_policy_allows_no_inline_or_eval_script() -> None:
-    directives = csp_directives(CSP_FILE.read_text())
+    directives = csp_directives(csp_policy())
     scripts = directives["script-src"]
     assert "'self'" in scripts
     assert not {"'unsafe-inline'", "'unsafe-eval'", "*", "https:", "http:", "data:"} & set(scripts)
@@ -244,7 +248,7 @@ def test_the_policy_allows_no_inline_or_eval_script() -> None:
 
 def test_the_policy_lets_only_the_same_origin_frame_the_player() -> None:
     """TV mode frames the player on the same origin, so 'self'; any other site is refused."""
-    assert csp_directives(CSP_FILE.read_text())["frame-ancestors"] == ["'self'"]
+    assert csp_directives(csp_policy())["frame-ancestors"] == ["'self'"]
 
 
 def test_the_pages_have_no_inline_script_or_event_handler_attribute() -> None:
@@ -259,7 +263,7 @@ def test_the_pages_have_no_inline_script_or_event_handler_attribute() -> None:
 
 def test_responses_carry_the_content_security_policy_and_forbid_framing(caddy_on_ip: int) -> None:
     headers = https_headers(caddy_on_ip)
-    assert headers["content-security-policy"] == CSP_FILE.read_text().strip()
+    assert headers["content-security-policy"] == csp_policy()
     assert headers["x-frame-options"] == "SAMEORIGIN"
 
 
