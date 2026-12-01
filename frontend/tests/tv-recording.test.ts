@@ -246,3 +246,34 @@ test("withdrawing, skipping to the next turn, or a failed save keeps nothing and
   assert.equal(await b.keeper.ended(), null, "the score is saved either way; a missing video is not worth an error");
   assert.equal(b.keeper.state(), "off");
 });
+
+test("a singer who agrees after the song began, or whose camera arrives after, is recorded from then on", async () => {
+  const b = keeperBench();
+  b.keeper.turn("s1");
+  b.keeper.singer(null);
+  await b.keeper.playing(); // the TV player starts by itself: the song is already going when the phone joins
+  b.keeper.singer(fakeStream(["audio"]));
+  assert.equal(await b.keeper.request({ on: true, overlay: false }), "on");
+  assert.equal(b.composed.length, 0, "no camera yet");
+  b.keeper.singer(fakeStream(["video", "audio"]));
+  await Promise.resolve();
+  assert.equal(b.composed.length, 1, "the camera arrived: the recording begins");
+  b.keeper.singer(fakeStream(["video", "audio"])); // the stream is renewed: it carries on
+  await Promise.resolve();
+  assert.equal(b.composed.length, 1);
+  await b.keeper.ended();
+  b.keeper.turn("s2");
+  b.keeper.singer(fakeStream(["video", "audio"]));
+  await b.keeper.request({ on: true, overlay: false });
+  assert.equal(b.composed.length, 1, "the next song has not begun: nothing starts before it does");
+});
+
+test("a singer who agrees once the song is playing starts the video at once", async () => {
+  const b = keeperBench();
+  b.keeper.turn("s1");
+  b.keeper.singer(fakeStream(["video", "audio"]));
+  await b.keeper.playing();
+  await b.keeper.request({ on: true, overlay: false });
+  assert.equal(b.composed.length, 1);
+  assert.equal(b.composed[0]?.started, 1);
+});
