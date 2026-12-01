@@ -1,6 +1,7 @@
 // The TV page (tv.html) runs the existing player (player.html?tv=1) in a frame and hears from it here: the player
 // reports its live score and when the song has ended, as window messages to the page that frames it.
 
+import type { RecordingRequest, RecordingState } from "./phone.js";
 import { turnUrl, type Turn } from "./queue.js";
 
 export const REPORT_SOURCE = "karaoke-player";
@@ -58,6 +59,8 @@ export function tvPlayerUrl(turn: Pick<Turn, "song_id" | "singers">, { debug = n
 /** What the TV page offers the player in its frame: somewhere to put the singer's video. */
 export interface VideoSink {
   show(stream: MediaStream | null): void;
+  /** The singer asks for the performance to be recorded (or not); where it stands after that. */
+  record?(request: RecordingRequest): Promise<RecordingState>;
 }
 
 export const VIDEO_SINK = "karaokeTvVideo";
@@ -97,4 +100,28 @@ export function backingOf(frame: object | null): MediaStream | null {
   } catch {
     return null; // the frame is not a player of ours, or it failed: the video is made without the backing
   }
+}
+
+/**
+ * The player's way to ask the TV page to record: a function (only for a TV player in a frame, like `tvVideoPublisher`)
+ * that answers where recording stands. A TV page that cannot, or fails, answers "off": nothing is being recorded.
+ */
+export function tvRecordingRequester(search: string, parent: object | null): ((request: RecordingRequest) => Promise<RecordingState>) | undefined {
+  void search;
+  void parent;
+  return undefined;
+}
+
+/** What the player offers the TV page for telling the phone where recording stands (the TV keeper's state changes). */
+export const RECORDING_STATE_HOOK = "karaokeRecordingState";
+
+export function installRecordingStateHook(target: object, send: (state: RecordingState) => void): void {
+  void target;
+  void send;
+}
+
+/** The TV page's side: tell the player in `frame` where recording stands, for it to pass on to the phone. */
+export function pushRecordingState(frame: object | null, state: RecordingState): void {
+  void frame;
+  void state;
 }

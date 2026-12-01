@@ -99,3 +99,35 @@ test("the TV page can ask the player for the song's sound, and gets nothing when
   };
   assert.equal(backingOf(player), null, "a player that fails never reaches the recording");
 });
+
+test("a TV player asks the TV page to record, and any failure there means nothing is recorded", async () => {
+  const { tvRecordingRequester, VIDEO_SINK } = await import("../js/tv-bridge.js");
+  const asked: unknown[] = [];
+  const page = { [VIDEO_SINK]: { show() {}, record: async (r: unknown) => (asked.push(r), "on" as const) } };
+  assert.equal(tvRecordingRequester("?id=s1", page), undefined, "not a TV player: there is no one to ask");
+  assert.equal(tvRecordingRequester("?tv=1", null), undefined, "not in a frame");
+  const request = tvRecordingRequester("?id=s1&tv=1", page);
+  assert.equal(await request?.({ on: true, overlay: true }), "on");
+  assert.deepEqual(asked, [{ on: true, overlay: true }]);
+  assert.equal(await tvRecordingRequester("?tv=1", { [VIDEO_SINK]: { show() {} } })?.({ on: true, overlay: false }), "off", "a page that cannot record");
+  assert.equal(await tvRecordingRequester("?tv=1", {})?.({ on: true, overlay: false }), "off", "a page without a sink");
+  const broken = { [VIDEO_SINK]: { show() {}, record: async () => Promise.reject(new Error("no")) } };
+  assert.equal(await tvRecordingRequester("?tv=1", broken)?.({ on: true, overlay: false }), "off");
+});
+
+test("the TV page tells the player where recording stands, for the phone", async () => {
+  const { RECORDING_STATE_HOOK, installRecordingStateHook, pushRecordingState } = await import("../js/tv-bridge.js");
+  const heard: string[] = [];
+  const player = {};
+  pushRecordingState(player, "on"); // nothing installed yet: nothing happens
+  pushRecordingState(null, "on");
+  installRecordingStateHook(player, (state) => void heard.push(state));
+  assert.equal(typeof (player as Record<string, unknown>)[RECORDING_STATE_HOOK], "function");
+  pushRecordingState(player, "on");
+  pushRecordingState(player, "off");
+  assert.deepEqual(heard, ["on", "off"]);
+  (player as Record<string, unknown>)[RECORDING_STATE_HOOK] = () => {
+    throw new Error("gone");
+  };
+  pushRecordingState(player, "on"); // a player that fails never breaks the TV page
+});
