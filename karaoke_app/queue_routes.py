@@ -19,14 +19,12 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from deps import get_queue
-from players_routes import same_origin
-from rate_limit import limit_by_address
+from rate_limit import same_origin_and_limited
 from shared.schemas.song_package import SONG_ID_PATTERN
 from singing_queue import SingingQueue, SongNotReadyError, Turn, UnknownSongError
 
 router = APIRouter()
-# Cross-site requests are refused first, so they don't use up the allowance
-queue_changes = [Depends(same_origin), Depends(limit_by_address("queue", lambda settings: settings.rate_limit_queue))]
+queue_changes = same_origin_and_limited("queue", lambda settings: settings.rate_limit_queue)
 KEEPALIVE_SECONDS = 15.0
 
 

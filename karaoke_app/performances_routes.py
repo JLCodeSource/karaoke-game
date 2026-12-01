@@ -18,15 +18,11 @@ from pydantic import BaseModel, Field
 
 from performances import Performances, UnknownSongError
 from players_routes import PlayerDep, same_origin
-from rate_limit import limit_by_address
+from rate_limit import same_origin_and_limited
 from shared.schemas.song_package import SONG_ID_PATTERN
 
 router = APIRouter()
-# Cross-site requests are refused first, so they don't use up the allowance
-guest_score_guards = [
-    Depends(same_origin),
-    Depends(limit_by_address("guest-scores", lambda settings: settings.rate_limit_guest_scores)),
-]
+guest_score_guards = same_origin_and_limited("guest-scores", lambda settings: settings.rate_limit_guest_scores)
 
 
 class Result(BaseModel):

@@ -5,9 +5,10 @@ import time
 from collections import deque
 from collections.abc import Callable
 
-from fastapi import HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.params import Depends as DependsParam
 
-from players_routes import address_key
+from players_routes import address_key, same_origin
 from settings import Settings, get_settings
 
 Clock = Callable[[], float]
@@ -68,3 +69,8 @@ def limit_by_address(bucket: str, limit_of: Callable[[Settings], int]) -> Callab
             )
 
     return check
+
+
+def same_origin_and_limited(bucket: str, limit_of: Callable[[Settings], int]) -> list[DependsParam]:
+    """The guards of an open write route: cross-site requests are refused first, so they don't use up the allowance."""
+    return [Depends(same_origin), Depends(limit_by_address(bucket, limit_of))]
