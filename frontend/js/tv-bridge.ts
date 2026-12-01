@@ -54,3 +54,18 @@ export function tvPlayerUrl(turn: Pick<Turn, "song_id" | "singers">, { debug = n
   if (fakemic) params.set("fakemic", "1");
   return `player.html?${params}`;
 }
+
+/** What the TV page offers the player in its frame: somewhere to put the singer's video. */
+export interface VideoSink {
+  show(stream: MediaStream | null): void;
+}
+
+export const VIDEO_SINK = "karaokeTvVideo";
+
+export function installVideoSink(_target: object, _sink: VideoSink): void {
+  throw new Error("not implemented");
+}
+
+export function tvVideoPublisher(_search: string, _parent: object | null): ((stream: MediaStream | null) => void) | undefined {
+  throw new Error("not implemented");
+}

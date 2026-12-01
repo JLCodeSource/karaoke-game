@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { REPORT_SOURCE, createReporter, parseReport, tvPlayerUrl } from "../js/tv-bridge.js";
+import { REPORT_SOURCE, VIDEO_SINK, installVideoSink, tvVideoPublisher, createReporter, parseReport, tvPlayerUrl } from "../js/tv-bridge.js";
 
 function target(): { posted: { message: unknown; origin: string }[]; postMessage(message: unknown, origin: string): void } {
   const posted: { message: unknown; origin: string }[] = [];
@@ -53,4 +53,29 @@ test("the TV opens the player on a turn, in TV mode", () => {
   assert.equal(tvPlayerUrl({ song_id: "s1", singers: ["Ann", "Bob"] }), "player.html?id=s1&singer=Ann+%26+Bob&queue=1&tv=1");
   assert.equal(tvPlayerUrl({ song_id: "s1", singers: [] }), "player.html?id=s1&queue=1&tv=1");
   assert.equal(tvPlayerUrl({ song_id: "s1", singers: [] }, { debug: "pitch", fakemic: true }), "player.html?id=s1&queue=1&debug=pitch&tv=1&fakemic=1");
+});
+
+test("the player publishes video to the page that frames it, and only in TV mode", () => {
+  const shown: unknown[] = [];
+  const parent = { [VIDEO_SINK]: { show: (stream: unknown) => void shown.push(stream) } };
+  assert.equal(tvVideoPublisher("?song=1", parent), undefined, "not on a TV");
+  assert.equal(tvVideoPublisher("?tv=1", null), undefined, "not in a frame");
+  const publish = tvVideoPublisher("?tv=1&fakemic=1", parent);
+  publish?.("stream" as unknown as MediaStream);
+  publish?.(null);
+  assert.deepEqual(shown, ["stream", null]);
+});
+
+test("a TV page that cannot take video, or whose frame is on another origin, does not break the player", () => {
+  const none = tvVideoPublisher("?tv=1", {});
+  assert.doesNotThrow(() => none?.(null));
+  const hostile = tvVideoPublisher("?tv=1", { get [VIDEO_SINK](): never { throw new Error("cross-origin"); } });
+  assert.doesNotThrow(() => hostile?.(null));
+});
+
+test("the TV page offers its sink to the player in the frame", () => {
+  const win: Record<string, unknown> = {};
+  const sink = { show() {} };
+  installVideoSink(win, sink);
+  assert.equal(win[VIDEO_SINK], sink);
 });
