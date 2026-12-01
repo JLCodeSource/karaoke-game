@@ -176,3 +176,36 @@ def test_our_images_start_without_uv_which_needs_a_writable_cache(path: str) -> 
     command = next(line for line in final_stage(path) if line.startswith("CMD "))
     assert "uv run" not in command
     assert "/app/.venv/bin/" in command
+
+
+def image_environment(path: str) -> dict[str, str]:
+    """The `ENV NAME=value` / `ENV NAME value` pairs the image's last stage sets."""
+    pairs = {}
+    for line in final_stage(path):
+        match = re.match(r"ENV\s+(\w+)[=\s]\s*(\S+)", line)
+        if match:
+            pairs[match[1]] = match[2]
+    return pairs
+
+
+def locked_packages(path: str) -> set[str]:
+    """Every package in the uv.lock next to the Dockerfile."""
+    lock = (ROOT / path).parent / "uv.lock"
+    return set(re.findall(r'^name = "([^"]+)"', lock.read_text(), re.MULTILINE))
+
+
+def writable_mounts(service: dict[str, object]) -> list[str]:
+    volumes = [str(volume["target"]) for volume in service.get("volumes", [])]  # type: ignore[attr-defined]
+    tmpfs = [str(path).split(":")[0] for path in service.get("tmpfs", [])]  # type: ignore[attr-defined]
+    return volumes + tmpfs
+
+
+@pytest.mark.parametrize("path", DOCKERFILES)
+def test_numba_caches_compiled_code_inside_a_writable_mount(path: str) -> None:
+    """numba (through librosa) writes its cache beside the library unless told where: on a read-only root it fails."""
+    if not {"numba", "librosa"} & locked_packages(path):
+        pytest.skip("this image does not use numba")
+    service = compose_services()[Path(path).parent.name.replace("_", "-")]
+    cache = (image_environment(path) | environment_of(service)).get("NUMBA_CACHE_DIR")
+    assert cache, f"{path}: numba has no NUMBA_CACHE_DIR"
+    assert any(cache.startswith(mount.rstrip("/") + "/") for mount in writable_mounts(service)), cache
