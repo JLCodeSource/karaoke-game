@@ -1,6 +1,7 @@
 // Keeping a performance as one video, made on the TV page: the singer's camera, their voice and the backing track, with
 // the lyrics and score on top when the singer asked. See tv-recording.test.ts for how the parts come together.
 
+import type { RecordingRequest, RecordingState } from "./phone.js";
 import { createRecorder, uploadRecording, type Recording, type TakeResult } from "./recordings.js";
 
 /** What goes into a performance's video. */
@@ -162,16 +163,8 @@ export function createPerformanceRecorder(parts: PerformanceParts, env: Composer
   };
 }
 
-/** Where the singer's say-so stands: "on" (this performance is kept), "off" (it is not: the way every one starts), or
- * "needs-account" (they asked, but nobody is signed in on the TV, so there is nobody to keep it for). */
-export type ConsentState = "off" | "on" | "needs-account";
-
-/** What the singer's phone asks for. */
-export interface RecordingRequest {
-  on: boolean;
-  /** Put the lyrics and score on the picture. */
-  overlay: boolean;
-}
+/** Where the singer's say-so stands (see phone.ts): "off" is the way every performance starts. */
+export type ConsentState = RecordingState;
 
 export interface PerformanceKeeperOptions {
   /** Whether someone is signed in on this TV (a guest's performance is never kept). */
