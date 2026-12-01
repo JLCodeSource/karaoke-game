@@ -78,8 +78,9 @@ class Room:
         self.code = secrets.token_urlsafe(6)
         self.tokens: dict[Role, str] = {"player": secrets.token_urlsafe(24), "phone": secrets.token_urlsafe(24)}
         self.sockets: dict[Role, WebSocket] = {}
-        self.expires = time.monotonic() + ROOM_HOURS * 3600
-        self.last_active = time.monotonic()
+        now = time.monotonic()
+        self.expires = now + ROOM_HOURS * 3600
+        self.last_active = now
 
     def alive(self) -> bool:
         """Not past its hours, and not idle: nobody in it for ``IDLE_MINUTES``."""
