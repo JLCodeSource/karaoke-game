@@ -35,7 +35,7 @@ class Settings:
     https: bool  # the Caddy https profile is on (KARAOKE_HTTPS): phone links are https on https_port
     https_port: int
     trusted_proxies: list[str]  # addresses or networks whose X-Forwarded-For uvicorn believes (TRUSTED_PROXIES)
-    api_docs: bool  # stub
+    api_docs: bool  # serve /docs, /redoc and /openapi.json (API_DOCS=1; development only, off by default)
     enrich_online: bool  # look up missing lyrics and cover art on LRCLIB / MusicBrainz (ENRICH_ONLINE=0 to stop)
 
 
@@ -58,7 +58,7 @@ def get_settings() -> Settings:
         database_url=os.getenv("DATABASE_URL") or None,
         music_root=os.getenv("MUSIC_ROOT") or None,
         trusted_proxies=[p.strip() for p in os.getenv("TRUSTED_PROXIES", DEFAULT_TRUSTED_PROXIES).split(",") if p.strip()],
-        api_docs=False,
+        api_docs=os.getenv("API_DOCS", "").strip().casefold() in ("1", "true", "yes", "on"),
         enrich_online=os.getenv("ENRICH_ONLINE", "1") != "0",
         karaoke_host=os.getenv("KARAOKE_HOST", "").strip() or None,
         https=os.getenv("KARAOKE_HTTPS", "") not in ("", "0"),
