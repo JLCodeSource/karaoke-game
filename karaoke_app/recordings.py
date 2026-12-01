@@ -19,6 +19,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, Field
 
+from ids import is_hex_id
 from store import ObjectStorage, list_names
 
 ALLOWED_KINDS = ("audio", "video")
@@ -101,7 +102,7 @@ class RecordingStore:
 
     async def get_info(self, player_id: str, recording_id: str) -> RecordingInfo | None:
         key = self.info_key(player_id, recording_id)
-        if not await self.storage.object_exists(self.bucket, key):
+        if not is_hex_id(recording_id) or not await self.storage.object_exists(self.bucket, key):
             return None
         return RecordingInfo.model_validate_json(await self.storage.get_object(self.bucket, key))
 

@@ -16,6 +16,7 @@ from collections.abc import Callable
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from ids import is_hex_id
 from settings import DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_COUNT
 from store import ObjectStorage, list_names
 
@@ -106,13 +107,13 @@ class PitchTraceStore:
         return info
 
     async def get(self, trace_id: str) -> bytes | None:
-        if not trace_id.isalnum() or not await self.storage.object_exists(self.bucket, self.info_key(trace_id)):
+        if not is_hex_id(trace_id) or not await self.storage.object_exists(self.bucket, self.info_key(trace_id)):
             return None
         return await self.storage.get_object(self.bucket, self.trace_key(trace_id))
 
     async def delete(self, trace_id: str) -> bool:
         """Remove a trace and its info; False when there is no such trace."""
-        if not trace_id.isalnum() or not await self.storage.object_exists(self.bucket, self.info_key(trace_id)):
+        if not is_hex_id(trace_id) or not await self.storage.object_exists(self.bucket, self.info_key(trace_id)):
             return False
         await self._remove(trace_id)
         return True
