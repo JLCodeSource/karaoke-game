@@ -1,9 +1,13 @@
 """Outbound fetches are confined to known hosts, capped in redirects, size and time (mock transport: no network)."""
 
+import asyncio
+from collections.abc import AsyncIterator
+
 import httpx
 import pytest
 
-from lookups import MAX_REDIRECTS, OutboundBlocked, safe_get
+import lookups
+from lookups import MAX_REDIRECTS, OutboundBlocked, find_lyrics, safe_get
 
 OK = httpx.Response(200, content=b"ok")
 
@@ -119,3 +123,66 @@ async def test_a_chain_of_exactly_the_cap_still_arrives() -> None:
     routes[hops[-1]] = OK
     client, _ = client_for(routes)
     assert (await safe_get(client, hops[0])).content == b"ok"
+
+
+URL = "https://lrclib.net/api/search"
+
+
+class Chunks(httpx.AsyncByteStream):
+    """A body of ``count`` chunks, ``pause`` seconds apart, with no Content-Length; ``sent`` counts what was read."""
+
+    def __init__(self, count: int, size: int = 1024, pause: float = 0.0) -> None:
+        self.count, self.size, self.pause, self.sent = count, size, pause, 0
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        for _ in range(self.count):
+            await asyncio.sleep(self.pause)
+            self.sent += 1
+            yield b"x" * self.size
+
+
+def client_streaming(stream: httpx.AsyncByteStream) -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200, stream=stream)))
+
+
+@pytest.mark.asyncio
+async def test_a_body_over_the_cap_is_cut_off_without_reading_the_rest(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lookups, "MAX_BODY_BYTES", 10 * 1024)
+    stream = Chunks(count=1000)
+    with pytest.raises(OutboundBlocked):
+        await safe_get(client_streaming(stream), URL)
+    assert stream.sent < 20  # stopped near the cap, not after a megabyte
+
+
+@pytest.mark.asyncio
+async def test_a_declared_length_over_the_cap_is_refused_up_front(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lookups, "MAX_BODY_BYTES", 10)
+    client, _ = client_for({URL: httpx.Response(200, content=b"x" * 11)})
+    with pytest.raises(OutboundBlocked):
+        await safe_get(client, URL)
+
+
+@pytest.mark.asyncio
+async def test_a_body_exactly_at_the_cap_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lookups, "MAX_BODY_BYTES", 10)
+    client, _ = client_for({URL: httpx.Response(200, content=b"x" * 10)})
+    assert len((await safe_get(client, URL)).content) == 10
+
+
+@pytest.mark.asyncio
+async def test_a_slow_body_is_cut_off_at_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lookups, "DEADLINE_SECONDS", 0.2)
+    stream = Chunks(count=100, size=1, pause=0.1)
+    with pytest.raises(OutboundBlocked):
+        await safe_get(client_streaming(stream), URL)
+    assert stream.sent < 10
+
+
+@pytest.mark.asyncio
+async def test_a_lookup_whose_answer_is_over_the_cap_finds_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    record = {"trackName": "Paper Lanterns", "artistName": "The Invented Band", "duration": 200, "plainLyrics": "la " * 500}
+    client, _ = client_for({URL + "?track_name=Paper+Lanterns": httpx.Response(200, json=[record])})
+    found = await find_lyrics(client, None, "Paper Lanterns", 200.0)
+    assert found is not None  # within the cap it is found
+    monkeypatch.setattr(lookups, "MAX_BODY_BYTES", 100)
+    assert await find_lyrics(client, None, "Paper Lanterns", 200.0) is None
