@@ -179,6 +179,11 @@ export class FakeElement {
   focus(): void {
     this.focused++;
   }
+  fullscreenRequests = 0;
+  requestFullscreen(): Promise<void> {
+    this.fullscreenRequests++;
+    return Promise.resolve();
+  }
   play(): Promise<void> {
     this.played++;
     this.paused = false;
