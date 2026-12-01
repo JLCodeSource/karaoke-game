@@ -96,6 +96,12 @@ function openSocket(url: string, { onPeer, onMessage, onClose, WebSocketImpl = W
   return { send: (object: unknown) => socket.send(JSON.stringify(object)), close: () => socket.close() };
 }
 
+/** Both sides' peer connection handlers: our ICE candidates go to the other page, and "connected" is announced. */
+function wirePeer(peer: RTCPeerConnection, socket: { send(object: unknown): void }, onState: (state: "connected") => void): void {
+  peer.onicecandidate = ({ candidate }) => candidate && socket.send({ type: "candidate", candidate });
+  peer.onconnectionstatechange = () => peer.connectionState === "connected" && onState("connected");
+}
+
 /**
  * Player side. Opens a room and resolves to `{ joinUrl, qrSvg, stop, networkDelay }` at once; `onStream(stream)` runs
  * when a phone's media arrives (again after a reconnect), `onState("waiting"|"connected"|"left")` as it changes.
@@ -137,8 +143,7 @@ export async function openPhoneLink({
             const stream = streams[0];
             if (stream) onStream(stream);
           };
-          peer.onicecandidate = ({ candidate }) => candidate && socket.send({ type: "candidate", candidate });
-          peer.onconnectionstatechange = () => peer.connectionState === "connected" && onState("connected");
+          wirePeer(peer, socket, onState);
         }
         await pc.setRemoteDescription(message.description);
         await pc.setLocalDescription(await pc.createAnswer());
@@ -204,8 +209,7 @@ export async function joinAsPhone({
       const sender = peer.addTrack(track, stream);
       if (track === camera) cameraSender = sender;
     });
-    peer.onicecandidate = ({ candidate }) => candidate && socket.send({ type: "candidate", candidate });
-    peer.onconnectionstatechange = () => peer.connectionState === "connected" && onState("connected");
+    wirePeer(peer, socket, onState);
     await sendOffer(peer);
   };
   /** Stop the camera and take it out of the stream and the connection; whether there was one. */
