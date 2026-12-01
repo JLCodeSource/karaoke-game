@@ -537,11 +537,13 @@ function setup(song: Song): void {
   });
   audio.addEventListener("ended", () => {
     const loop = practice.loop();
-    if (!loop) takes.finish().then((saved) => saved && ($("saved").textContent += " Your take was saved."));
-    if (!loop) report.ended(mic ? scorer.summary().score : 0);
-    if (!loop) return showResults();
-    transport.seek(playFrom(loop)); // the loop ran to the end of the song: go round again
-    return audio.play();
+    if (loop) {
+      transport.seek(playFrom(loop)); // the loop ran to the end of the song: go round again
+      return audio.play();
+    }
+    takes.finish().then((saved) => saved && ($("saved").textContent += " Your take was saved."));
+    report.ended(mic ? scorer.summary().score : 0);
+    return showResults();
   });
   audio.addEventListener("ended", async () => {
     if (useMock || tvMode || practice.loop()) return; // a practice loop goes round again; on the TV, its page runs the queue
