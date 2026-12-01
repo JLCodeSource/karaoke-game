@@ -45,6 +45,7 @@ from store import SongStore, image_type
 router = APIRouter()
 MAX_LISTED = 2000
 MAX_IMPORT = 50  # paths in one request
+NOT_INSIDE = "Not a path inside the music folder"
 
 _scanners: dict[str, MusicScanner] = {}
 _enrichers: dict[str, Enricher] = {}
@@ -77,6 +78,13 @@ def scanner_for(settings: Annotated[Settings, Depends(get_settings)]) -> MusicSc
 Scanner = Annotated[MusicScanner | None, Depends(scanner_for)]
 
 
+def _folder(scanner: MusicScanner | None) -> MusicScanner:
+    """The music folder's scanner; 404 when no folder is set."""
+    if scanner is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No music folder is set")
+    return scanner
+
+
 def _matches(item: MusicFile, words: list[str]) -> bool:
     text = " ".join(filter(None, (item.title, item.artist, item.album, item.path))).casefold()
     return all(word in text for word in words)
@@ -96,12 +104,11 @@ async def list_music(scanner: Scanner, q: Annotated[str | None, Query(max_length
 
 @router.get("/api/v1/music/art")
 async def music_art(scanner: Scanner, path: Annotated[str, Query(min_length=1, max_length=1000)]) -> Response:
-    if scanner is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No music folder is set")
+    folder = _folder(scanner)
     try:
-        found = await asyncio.to_thread(scanner.art, path)
+        found = await asyncio.to_thread(folder.art, path)
     except OutsideFolderError as err:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Not a path inside the music folder") from err
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, NOT_INSIDE) from err
     if found is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No cover art")
     data, media_type = found
@@ -145,14 +152,13 @@ def _enricher(scanner: MusicScanner) -> Enricher:
 async def enrich_file(
     body: EnrichRequest, scanner: Scanner, settings: Annotated[Settings, Depends(get_settings)]
 ) -> EnrichResult:
-    if scanner is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No music folder is set")
+    folder = _folder(scanner)
     if not settings.enrich_online:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Online lookups are switched off (ENRICH_ONLINE=0)")
     try:
-        found = await _enricher(scanner).enrich(body.path)
+        found = await _enricher(folder).enrich(body.path)
     except OutsideFolderError as err:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Not a path inside the music folder") from err
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, NOT_INSIDE) from err
     if found is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such audio file")
     lyrics = None
@@ -236,7 +242,7 @@ async def _import_one(
             catalog=catalog,
         )
     except OutsideFolderError:
-        return ImportResult(path=path, status="failed", reason="Not a path inside the music folder")
+        return ImportResult(path=path, status="failed", reason=NOT_INSIDE)
     except HTTPException as err:
         return ImportResult(path=path, status="failed", reason=str(err.detail))
     song_id = ingested.response.song_id
@@ -250,10 +256,9 @@ async def import_songs(
     body: ImportRequest, scanner: Scanner, store: Store, publisher: Pub, settings: Config, catalog: Cat
 ) -> ImportResults:
     """Put the chosen songs of the music folder in the catalog, one result per path (the files are only read)."""
-    if scanner is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No music folder is set")
+    folder = _folder(scanner)
     if catalog is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "the song catalog is not configured")
     return ImportResults(
-        results=[await _import_one(path, scanner, store, publisher, settings, catalog) for path in dict.fromkeys(body.paths)]
+        results=[await _import_one(path, folder, store, publisher, settings, catalog) for path in dict.fromkeys(body.paths)]
     )
