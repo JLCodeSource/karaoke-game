@@ -36,7 +36,8 @@ class FileChange:
 
     @property
     def is_test_file(self) -> bool:
-        return self.tested_name is not None
+        """A test by its name (test_*.py, *_test.py, *.test.*, *.spec.*) or by its folder (e2e/)."""
+        return self.tested_name is not None or "e2e" in PurePosixPath(self.path).parts[:-1]
 
     @property
     def tested_name(self) -> str | None:
