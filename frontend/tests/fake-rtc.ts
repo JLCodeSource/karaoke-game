@@ -102,8 +102,9 @@ export function fakeTrack(kind: "audio" | "video"): MediaStreamTrack & { stops: 
 }
 
 /** A MediaStream with these kinds of tracks; tracks can be added and removed, and `stopped` counts every stop() so far. */
-export function fakeStream(kinds: readonly ("audio" | "video")[] = ["audio"]): MediaStream & { stopped: number } {
+export function fakeStream(kinds: readonly ("audio" | "video")[] = ["audio"]): MediaStream & { stopped: number; emit(type: string): void } {
   let tracks: MediaStreamTrack[] = kinds.map(fakeTrack);
+  const listeners: Record<string, (() => void)[]> = {};
   const all = [...(tracks as (MediaStreamTrack & { stops: number })[])];
   const stream = {
     get stopped() {
@@ -119,6 +120,20 @@ export function fakeStream(kinds: readonly ("audio" | "video")[] = ["audio"]): M
     removeTrack(track: MediaStreamTrack) {
       tracks = tracks.filter((t) => t !== track);
     },
+    addEventListener(type: string, fn: () => void) {
+      (listeners[type] ??= []).push(fn);
+    },
+    /** What the browser does when the other side adds or removes a track: run the "addtrack" / "removetrack" listeners. */
+    emit(type: string) {
+      (listeners[type] ?? []).forEach((fn) => fn());
+    },
   };
-  return stream as unknown as MediaStream & { stopped: number };
+  return stream as unknown as MediaStream & { stopped: number; emit(type: string): void };
+}
+
+/** What `new MediaStream(tracks)` makes in the tests: a fake stream holding exactly these tracks. */
+export function streamOf(tracks: readonly MediaStreamTrack[]): MediaStream {
+  const stream = fakeStream([]);
+  tracks.forEach((track) => stream.addTrack(track));
+  return stream;
 }

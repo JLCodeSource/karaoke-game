@@ -9,7 +9,14 @@ const STATES: Record<LinkState, string> = {
   left: "Phone disconnected. Scan again to reconnect.",
 };
 
-export function setupPhoneBox(onStream: (stream: MediaStream, link: PhoneLink | null) => void): void {
+export interface PhoneBoxOptions {
+  /** Where the phone's video goes (the TV page); null withdraws it. Default: the TV page that frames this player, if any. */
+  publishVideo?: (stream: MediaStream | null) => void;
+  /** A stream of just these tracks (default `new MediaStream(tracks)`). */
+  makeStream?: (tracks: MediaStreamTrack[]) => MediaStream;
+}
+
+export function setupPhoneBox(onStream: (stream: MediaStream, link: PhoneLink | null) => void, _options: PhoneBoxOptions = {}): void {
   let link: PhoneLink | null = null;
   const button = $<HTMLButtonElement>("phone");
   button.onclick = async () => {
