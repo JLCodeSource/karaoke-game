@@ -112,3 +112,14 @@ export async function remoteUrl({ fetchImpl = (input, init) => fetch(input, init
   }
   return `${origin}/remote.html`;
 }
+
+/** What the TV shows phones: where the remote is, whether that is https, and its QR code (an inline SVG). */
+export interface RemoteLink {
+  url: string;
+  https: boolean;
+  qrSvg: string;
+}
+
+export async function remoteLink(_options: { fetchImpl?: typeof fetch; origin?: string } = {}): Promise<RemoteLink> {
+  return { url: "", https: false, qrSvg: "" };
+}
