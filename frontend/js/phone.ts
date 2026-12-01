@@ -127,6 +127,16 @@ export async function openPhoneLink({
     pc?.close();
     pc = null;
   };
+  /** The player's end of a new connection: its tracks go to `onStream`, "connected" to `onState`. */
+  const startPeer = (): RTCPeerConnection => {
+    const peer = new RTC(RTC_CONFIG);
+    peer.ontrack = ({ streams }) => {
+      const stream = streams[0];
+      if (stream) onStream(stream);
+    };
+    wirePeer(peer, socket, onState);
+    return peer;
+  };
   const socket = openSocket(roomSocketUrl(origin, room, "player", token), {
     WebSocketImpl: impls.WebSocketImpl,
     onPeer: (state) => {
@@ -136,15 +146,7 @@ export async function openPhoneLink({
     onMessage: async (message) => {
       if (message.type === "offer") {
         // the first offer starts the connection; later ones (the camera switched on or off) renegotiate it
-        if (!pc) {
-          const peer = new RTC(RTC_CONFIG);
-          pc = peer;
-          peer.ontrack = ({ streams }) => {
-            const stream = streams[0];
-            if (stream) onStream(stream);
-          };
-          wirePeer(peer, socket, onState);
-        }
+        pc ??= startPeer();
         await pc.setRemoteDescription(message.description);
         await pc.setLocalDescription(await pc.createAnswer());
         socket.send({ type: "answer", description: pc.localDescription });
