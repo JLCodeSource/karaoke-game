@@ -102,17 +102,6 @@ export function createDirector({ queue, screen, resultsMs = RESULTS_MS, setTimer
   };
 }
 
-/** The address phones open for the remote: this server, by the name phones can reach it by. */
-export async function remoteUrl({ fetchImpl = (input, init) => fetch(input, init), origin = "" }: { fetchImpl?: typeof fetch; origin?: string } = {}): Promise<string> {
-  try {
-    const res = await fetchImpl(`${origin}/api/v1/phone/rooms`, { method: "POST" });
-    if (res.ok) return `${new URL(((await res.json()) as { join_url: string }).join_url).origin}/remote.html`;
-  } catch {
-    /* no phone rooms (or no network): this page's own address is the best there is */
-  }
-  return `${origin}/remote.html`;
-}
-
 /** What the TV shows phones: where the remote is, whether that is https, and its QR code (an inline SVG). */
 export interface RemoteLink {
   url: string;
@@ -120,6 +109,22 @@ export interface RemoteLink {
   qrSvg: string;
 }
 
-export async function remoteLink(_options: { fetchImpl?: typeof fetch; origin?: string } = {}): Promise<RemoteLink> {
-  return { url: "", https: false, qrSvg: "" };
+/** The note the TV shows beside a link that is not https: the browser only lets a page use the microphone and camera over https. */
+export const HTTPS_NOTE = "Phones need HTTPS to use the microphone and camera. This link still opens the remote.";
+
+/**
+ * Where phones open the remote, from the server: it knows what is really served (the https port only when Caddy
+ * runs). If it cannot say, this page's own address is the best there is, with no QR code to draw.
+ */
+export async function remoteLink({ fetchImpl = (input, init) => fetch(input, init), origin = "" }: { fetchImpl?: typeof fetch; origin?: string } = {}): Promise<RemoteLink> {
+  try {
+    const res = await fetchImpl(`${origin}/api/v1/phone/remote`);
+    if (res.ok) {
+      const body = (await res.json()) as { url?: unknown; https?: unknown; qr_svg?: unknown };
+      if (typeof body.url === "string" && typeof body.qr_svg === "string") return { url: body.url, https: body.https === true, qrSvg: body.qr_svg };
+    }
+  } catch {
+    /* no network, or the server is older than this page */
+  }
+  return { url: `${origin}/remote.html`, https: origin.startsWith("https:"), qrSvg: "" };
 }
