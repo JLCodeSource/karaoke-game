@@ -79,7 +79,7 @@ async def remove(recording_id: str, player: PlayerDep, store: StoreDep) -> Respo
 
 
 async def _owned(store: RecordingStore, player_id: object, recording_id: str) -> RecordingInfo:
-    info = await store.get_info(str(player_id), recording_id) if recording_id.isalnum() else None
+    info = await store.get_info(str(player_id), recording_id)
     if info is None:  # someone else's take is 404 too: its existence is not revealed
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Recording not found")
     return info
