@@ -12,7 +12,7 @@ opens an HTTP connection: the other clients (MinIO, Redpanda, Postgres) are not 
 
 | Call | Host | Triggered by | URL parts from a caller | URL parts from a third party |
 | --- | --- | --- | --- | --- |
-| LRCLIB search (`find_lyrics`, `https://lrclib.net/api/search`) | `lrclib.net` | `POST /api/v1/songs` with no lyrics file (background); `POST /api/v1/songs/{id}/lrclib-words` (API key); lyrics backfill job; `POST /api/v1/music/enrich` | query string only: `track_name`, `artist_name`, taken from the song's manifest or the music file's tags, URL-encoded by httpx | none |
+| LRCLIB search (`find_lyrics`, `https://lrclib.net/api/search`) | `lrclib.net` | `POST /api/v1/songs` with no lyrics file (background); `POST /api/v1/songs/{id}/lrclib-words` (API key); `POST /api/v1/lyrics/backfill` (API key); `POST /api/v1/music/enrich` | query string only: `track_name`, `artist_name`, taken from the song's manifest or the music file's tags, URL-encoded by httpx | none |
 | MusicBrainz recording search (`find_cover`, `https://musicbrainz.org/ws/2/recording`) | `musicbrainz.org` | `POST /api/v1/music/enrich` (a file with no cover art) | query string only: a quoted, escaped Lucene phrase of the file's title, artist and album | none |
 | Cover Art Archive (`find_cover`, `https://coverartarchive.org/release/{release}/front-250`) | `coverartarchive.org`, then wherever it redirects (in practice `archive.org` and `*.archive.org`) | the same enrich call | `{release}` is a release id taken from the MusicBrainz **response**, not from the caller | the release id, and every redirect `Location` |
 | "found art" (`GET /api/v1/music/found-art`) | none | the browser | none: it serves the bytes an earlier enrich call kept in memory, and fetches nothing | none |
@@ -53,5 +53,6 @@ the search text, and only third-party responses (a release id, a redirect) influ
 - **`karaoke_app/music_routes.py` builds its own `httpx.AsyncClient(follow_redirects=True)`** for the enricher. `safe_get`
   overrides it per request, so it is safe, but the file belongs to another worker; the default should be set to `False`
   there too (follow-up).
-- Services other than `karaoke_app` (`separation_service`, `notes_service`) were not part of this audit; they make no
-  HTTP calls to the internet.
+- Services other than `karaoke_app` (`separation_service`, `notes_service`) were not part of this audit; the only HTTP
+  client outside `karaoke_app` is `shared/utils/schema_registry.py`, which talks to the Redpanda schema registry named in
+  configuration, not to a caller-chosen URL.
