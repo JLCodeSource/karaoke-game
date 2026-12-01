@@ -160,7 +160,15 @@ export const removePasskey = (id: string, options?: CallOptions) =>
 // --- deleting the account -----------------------------------------------------------------------------------------
 
 /** Delete the account and all its data, proving it with the password (and the app's code, when the player has one). */
-export const deleteAccount = async (_password: string, _options: CallOptions & { code?: string } = {}): Promise<null> => null;
+export const deleteAccount = (password: string, options: CallOptions & { code?: string } = {}) => {
+  const { code, ...rest } = options;
+  return call<null>("/api/v1/me", { method: "DELETE", body: code ? { password, code } : { password }, ...rest });
+};
 
 /** Delete the account and all its data, proving it with one of the player's passkeys. */
-export const deleteAccountWithPasskey = async (_options: CallOptions & { credentials?: CredentialsContainer } = {}): Promise<null> => null;
+export async function deleteAccountWithPasskey({ credentials = globalThis.navigator?.credentials, ...options }: CallOptions & { credentials?: CredentialsContainer } = {}) {
+  const json = await call<PublicKeyCredentialRequestOptionsJSON>("/api/v1/me/delete/options", { method: "POST", ...options });
+  const credential = await credentials?.get({ publicKey: requestOptions(json) });
+  if (!credential) throw new AccountError("This browser cannot confirm with a passkey.");
+  return call<null>("/api/v1/me/delete/passkey", { method: "POST", body: { credential: credentialJson(credential as PublicKeyCredential) }, ...options });
+}
