@@ -7,6 +7,8 @@
 <style>
   body { font-family: system-ui, sans-serif; margin: 0; padding: 1.5rem; background: #111827; color: #f9fafb; text-align: center; }
   button { font-size: 1.2rem; padding: .8rem 1.4rem; margin: .5rem; border-radius: .6rem; border: 0; background: #6366f1; color: white; }
+  .hint { color: #9ca3af; max-width: 24rem; margin: 1rem auto; font-size: .9rem; }
+  #camera-note { color: #fca5a5; max-width: 24rem; margin: 1rem auto; }
   #wake-note { color: #fcd34d; max-width: 24rem; margin: 1rem auto; }
   video { max-width: 100%; border-radius: .6rem; }
   #level { height: .6rem; background: #374151; border-radius: .3rem; overflow: hidden; margin: 1rem auto; max-width: 20rem; }
@@ -18,8 +20,13 @@
 <p id="status">Open this page from the QR code on the player.</p>
 <p id="start-box" hidden>
   <button id="start-mic">Start microphone</button>
-  <button id="start-cam">Microphone and camera</button>
 </p>
+<p id="camera-box" hidden>
+  <button id="camera-toggle">Turn camera on</button>
+  <button id="camera-flip">Use back camera</button>
+</p>
+<p id="camera-note" hidden></p>
+<p id="camera-hint" class="hint">The camera is off. If you turn it on, your video goes only to the TV on this network, and is not recorded.</p>
 <div id="level" hidden><div></div></div>
 <video id="preview" muted playsinline hidden></video>
 <p id="wake-note" hidden></p>

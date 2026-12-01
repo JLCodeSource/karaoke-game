@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { installPage, setGlobal, settle } from "./fake-dom.ts";
-import { FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
+import { FakePc, FakeSocket, fakeStream, streamOf } from "./fake-rtc.ts";
 import { fetchStub, reply } from "./helpers.ts";
 import { setupPhoneBox } from "../js/phone-box.js";
 
@@ -13,7 +13,7 @@ let roomReply = () => reply({ room: "r1", player_token: "tk", join_url: "https:/
 setGlobal("fetch", fetchStub(() => roomReply()));
 
 const streams: { stream: MediaStream; link: unknown }[] = [];
-setupPhoneBox((stream, link) => streams.push({ stream, link }));
+setupPhoneBox((stream, link) => streams.push({ stream, link }), { makeStream: streamOf });
 
 test("a failed link shows the error, lets the button be pressed again", async () => {
   roomReply = () => reply({}, { status: 500 });
