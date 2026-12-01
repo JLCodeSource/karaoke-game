@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from audio_fixtures import synth_wav
+from audio_fixtures import synth_wav, wav_declaring
 from fakes import FakeCatalog, FakePublisher
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -185,3 +185,53 @@ async def test_a_file_without_a_lookup_is_imported_as_it_is(client: TestClient, 
     song_id = client.post(URL, json={"paths": ["orbit.wav"]}).json()["results"][0]["song_id"]
     assert await store.get_lyrics(song_id) == []
     assert await store.get_cover(song_id) is None
+
+
+@pytest.mark.usefixtures("catalog")
+def test_each_path_has_its_own_result_and_a_bad_one_stops_nothing(
+    client: TestClient, music: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "secret.wav").write_bytes(SOUND)
+    (music / "link.wav").symlink_to(tmp_path / "secret.wav")  # a link that leads out of the folder
+    (music / "notes.txt").write_text("not audio")
+    (music / "broken.wav").write_bytes(b"RIFF not really a wave file")
+    (music / "long.wav").write_bytes(wav_declaring(31 * 60))
+    monkeypatch.setenv("MAX_UPLOAD_MB", "0.1")  # the upload limit applies to every imported file
+    paths = ["../secret.wav", "link.wav", "/etc/passwd", "missing.wav", "notes.txt", "broken.wav", "long.wav", LANTERNS]
+    results = client.post(URL, json={"paths": paths}).json()["results"]
+    assert [(r["path"], r["status"]) for r in results] == [(p, "failed") for p in paths[:-1]] + [(LANTERNS, "imported")]
+    reasons = {r["path"]: r["reason"] for r in results}
+    assert reasons["../secret.wav"] == reasons["link.wav"] == reasons["/etc/passwd"] == "Not a path inside the music folder"
+    assert reasons["missing.wav"] == reasons["notes.txt"] == "Not readable audio"
+    assert "not readable wav audio" in reasons["broken.wav"]
+    assert "longer than the 30 minute limit" in reasons["long.wav"]
+
+
+@pytest.mark.usefixtures("music", "catalog")
+def test_a_file_over_the_upload_limit_is_refused(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MAX_UPLOAD_MB", "0.0001")
+    [result] = client.post(URL, json={"paths": [LANTERNS]}).json()["results"]
+    assert (result["status"], result["song_id"]) == ("failed", None)
+    assert "larger than the" in result["reason"]
+
+
+@pytest.mark.usefixtures("music", "catalog")
+def test_the_same_path_twice_in_a_request_is_imported_once(client: TestClient) -> None:
+    results = client.post(URL, json={"paths": [LANTERNS, LANTERNS]}).json()["results"]
+    assert [r["status"] for r in results] == ["imported"]
+
+
+@pytest.mark.usefixtures("music", "catalog")
+@pytest.mark.parametrize("body", [{}, {"paths": []}, {"paths": [""]}, {"paths": ["a.wav"] * 51}, {"paths": "a.wav"}])
+def test_a_request_needs_one_to_fifty_paths(client: TestClient, body: dict[str, object]) -> None:
+    assert client.post(URL, json=body).status_code == 422
+
+
+@pytest.mark.usefixtures("music")
+def test_without_a_catalog_there_is_nothing_to_import_into(client: TestClient) -> None:
+    assert client.post(URL, json={"paths": [LANTERNS]}).status_code == 503
+
+
+def test_without_a_music_folder(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MUSIC_ROOT", raising=False)
+    assert client.post(URL, json={"paths": [LANTERNS]}).status_code == 404
