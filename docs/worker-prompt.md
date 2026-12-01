@@ -23,7 +23,8 @@ The coordinator fills in the task section below and starts the worker with it.
 1. **Own exactly this task.** Don't widen its scope.
    - Anything you find outside it goes into your report as a new issue. Don't fix it.
 2. **Work on your own branch, `beads/<bead id>`.** Cut it from `dev`, in your own worktree:
-   `git worktree add -b beads/<bead id> ../karaoke-game-wt/<bead id> origin/dev`.
+   `git worktree add --no-track -b beads/<bead id> ../karaoke-game-wt/<bead id> origin/dev`.
+   - Always `--no-track`: without it the branch's upstream is `origin/dev`, and a bare push would go to `dev`.
    - Never switch branches in the main checkout.
 3. **Commit in strict red → green → refactor order**, as `AGENTS.md` describes
    (a docs-only, Markdown-only or beads-only task uses `docs:` or `chore:` commits instead):
@@ -37,10 +38,25 @@ The coordinator fills in the task section below and starts the worker with it.
      under "Refactor handed up" (what, where and why). The Opus coordinator reviews it in depth and does it on the
      branch before merging.
    - Several small cycles beat one big one.
+   - **Confirm every commit landed.** After each `git commit`, run `git log -1 --format=%s`: it must show your subject.
+     A failed pre-commit or commit-msg hook means there is no commit, and the next `git commit` would sweep the
+     failed change in under the wrong label (that is how a feature once went in as a `refactor:`). Read the hook's
+     whole output, not its tail. Never report a hash you didn't see in `git log`.
+   - **Commit checks that catch slips before you push:**
+     - The commit-msg hook rejects an empty commit and an empty `refactor:`, and warns on a whitespace-only one.
+     - The pre-push hook runs `python3 scripts/check_cycles.py` (CI runs it on PRs into `dev`). It fails a `feat:`/`fix:`
+       with no `test:` before it, a cycle with no `refactor:`, a `test:` with no failure output (or "Characterisation"),
+       an empty commit, a `fix:`/`feat:` that changes only test files (a `refactor:` of test setup is fine), and a `refactor:` that adds code to the file its cycle's
+       `test:` targets when the cycle has no `feat:`/`fix:`. Run it yourself any time: `python3 scripts/check_cycles.py`.
+     - History you pushed is never rewritten, so run it before the first push.
+   - **A new route keeps its inventory test in the same cycle.** The `test:` that demands a route also updates the
+     route inventory (`INVENTORY` in `karaoke_app/tests/test_security_api_auth.py`), so the inventory test fails
+     for the new route in that `test:` and goes green with the `feat:`. Never add the entry in a later commit.
 4. **Finish:**
    - Merge the latest `origin/dev` into your branch. Never rebase: merge commits only.
-   - Run the full checks: `pre-commit run --all-files && TEST_EVERYTHING=1 scripts/test-changed.sh`.
-   - Push (`scripts/push.sh`), and open a PR into `dev` on the first push, with the bead id in the PR title (for
+   - Run the full checks: `pre-commit run --all-files && TEST_EVERYTHING=1 scripts/test-changed.sh`, with a private
+     `TMPDIR` that you delete afterwards: `TMPDIR=$(mktemp -d); trap 'rm -rf "$TMPDIR"' EXIT`.
+   - Push (`scripts/push.sh`; the first push is `scripts/push.sh -u origin beads/<bead id>`), and open a PR into `dev` on the first push, with the bead id in the PR title (for
      example `docs: shared beads rules (pf-buc)`). Every later push updates that PR, so pushed work always has a
      PR.
    - Don't merge the PR: the coordinator reviews and integrates it.
@@ -57,7 +73,8 @@ The coordinator fills in the task section below and starts the worker with it.
    - Don't guess, and don't work around the blocker.
    - Report `blocked` with what would unblock you.
 6. **Close off before you report.**
-   - Finish or close anything you opened: the bead (`bd close`), scratch files, test servers and background jobs.
+   - Finish or close anything you opened: the bead (`bd close`), scratch files (your private `TMPDIR`), test servers
+     and background jobs.
    - Raise follow-up beads for anything worth doing later:
      - improvements to the system or the platform
      - wider refactorings you spotted that warrant a bigger change
