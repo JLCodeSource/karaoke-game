@@ -34,8 +34,23 @@ The singer's voice reaches the TV the way it does for the player: the TV's song 
 ("Use phone"; scan it, tap Start microphone). The microphone needs HTTPS on the phone: see [https.md](https.md).
 The score is shown big on the TV while the singer sings, and the final score stays up before the next turn.
 
+## The singer's camera on the TV
+
+The singer can also put their face on the TV. Once the phone is connected its page offers **Turn camera on** and
+**Use back camera** (or front). The camera is off until the singer turns it on, and they can turn it off or flip it
+at any time without the microphone dropping.
+
+- The video goes from the phone straight to the TV over the same phone link as the voice, on your own network. Nothing
+  is sent anywhere else, and nothing is recorded: the player (scoring and the recorded take) only ever gets the audio.
+- The TV has a **Singer's video** setting: *in a box beside the song* (the default, so it never covers the lyrics or
+  the notes), *dimmed behind the song*, or *off*. On a keyboard, press **V** to cycle through them. The choice is
+  remembered in that browser.
+- If the camera cannot start (the phone says why), or the video cannot play, the TV carries on with the voice only and
+  the song is not interrupted. Each new turn starts without the last singer's video.
+
 ## Options on the TV address
 
 - `?results=N`: seconds the final score stays up before the next turn (default 8).
+- `?video=box|background|off`: where the singer's video shows (it overrides the remembered choice).
 - `?fakemic=1`: a pretend singer instead of a microphone, to try the night out alone.
 - `?debug=pitch`: passed on to the player (see [testing.md](testing.md)).
