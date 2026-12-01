@@ -79,7 +79,19 @@ volumes:
   redpanda-data:
     driver_opts:
       o: size=2g,uid=101,gid=101
+  # The unprivileged containers (MinIO, the backup) cannot write to a new named volume, which is root's: these are
+  # RAM-backed like redpanda-data, owned by their user, and gone with `down -v`.
   minio-e2e:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=1g,uid=${DATA_UID:-10001},gid=${DATA_GID:-10001}
   postgres-e2e:
   music-e2e:
   backups-e2e:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=256m,uid=${DATA_UID:-10001},gid=${DATA_GID:-10001}

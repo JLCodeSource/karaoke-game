@@ -7,6 +7,13 @@ x-hardened: &hardened
   security_opt: ["no-new-privileges:true"]
   read_only: true
 
+# The images we do not build (MinIO, Caddy, the backup) run as one unprivileged user, DATA_UID:DATA_GID, which owns
+# their data folders: ops/migrate-data-ownership.sh hands an existing install over once (docs/security/).
+x-unprivileged: &unprivileged
+  user: "${DATA_UID:-10001}:${DATA_GID:-10001}"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 services:
   redpanda:
     command:
@@ -80,6 +87,7 @@ services:
       - redpanda
 
   minio:
+    <<: *unprivileged
     # minio/minio is no longer published; pgsty/silo is the community fork (RELEASE.2026-10-26T00-00-00Z)
     image: pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
     command: server --console-address ":9001" /data
@@ -110,6 +118,7 @@ services:
       retries: 20
 
   postgres-backup:
+    <<: *unprivileged
     # Nightly pg_dump of the catalog into BACKUP_DATA_DIR (ops/pg-backup.sh; restoring: docs/storage.md).
     image: postgres:18-alpine
     entrypoint: ["/bin/sh", "/ops/pg-backup.sh"]
@@ -223,6 +232,12 @@ services:
     # Optional HTTPS for phones: `docker compose --profile https up -d`. See docs/https.md.
     image: caddy:2.11.9-alpine
     profiles: ["https"]
+    <<: *unprivileged
+    # Ports 80 and 443 for a process with no capabilities (no-new-privileges rules out a file capability on the binary)
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    # The image's /config is root's; Caddy keeps its autosaved config there, and loses nothing when it is re-created
+    tmpfs: ["/config:uid=${DATA_UID:-10001},gid=${DATA_GID:-10001}"]
     environment:
       - KARAOKE_HOST=${KARAOKE_HOST:-localhost}
       - CADDY_TLS=${CADDY_TLS:-internal}
