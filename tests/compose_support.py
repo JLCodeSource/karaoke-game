@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SECRETS = {
     "MINIO_ROOT_USER": "u", "MINIO_ROOT_PASSWORD": "p", "MINIO_ACCESS_KEY": "u", "MINIO_SECRET_KEY": "p",
     "MINIO_ENDPOINT": "minio:9000", "MINIO_BUCKET": "b", "REDPANDA_BROKERS": "redpanda:9092",
-    "KARAOKE_API_KEY": "k", "POSTGRES_PASSWORD": "p",
+    "KARAOKE_API_KEY": "k", "POSTGRES_PASSWORD": "p", "REDPANDA_SASL_USER": "rp-user", "REDPANDA_SASL_PASSWORD": "rp-pw",
 }  # fmt: skip
 
 
