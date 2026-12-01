@@ -9,6 +9,8 @@ import { claimGuestScores } from "./performances.js";
 
 /** The browser's own "the person dismissed the passkey dialog". */
 const isCancel = (err: unknown): boolean => err instanceof Error && err.name === "NotAllowedError";
+/** What to tell the person: "Cancelled." when they dismissed the passkey dialog, otherwise the reason. */
+const whatWentWrong = (err: unknown): string => (isCancel(err) ? "Cancelled." : describeError(err));
 
 async function show(): Promise<void> {
   const me = await whoAmI();
@@ -45,7 +47,7 @@ $("passkey-add").onclick = async () => {
     const { passkeys } = await addPasskey();
     await showPasskeys("Added: next time you can sign in with it.", passkeys);
   } catch (err: unknown) {
-    $("passkey-message").textContent = isCancel(err) ? "Cancelled." : describeError(err);
+    $("passkey-message").textContent = whatWentWrong(err);
   }
 };
 $("passkey-sign-in").hidden = !passkeysAvailable();
@@ -55,7 +57,7 @@ $("passkey-sign-in").onclick = async () => {
     await signInWithPasskey();
     await show();
   } catch (err: unknown) {
-    $("error").textContent = isCancel(err) ? "Cancelled." : describeError(err);
+    $("error").textContent = whatWentWrong(err);
   }
 };
 async function showTotp(message = ""): Promise<void> {
@@ -144,7 +146,7 @@ async function tryDelete(proof: () => Promise<unknown>): Promise<void> {
       $("delete-code-box").hidden = false;
       $<HTMLInputElement>("delete-code").focus();
     }
-    $("delete-message").textContent = isCancel(err) ? "Cancelled." : describeError(err);
+    $("delete-message").textContent = whatWentWrong(err);
   }
 }
 $("delete-start").onclick = () => {
