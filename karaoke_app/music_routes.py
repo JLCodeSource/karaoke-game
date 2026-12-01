@@ -11,19 +11,25 @@ The folder is MUSIC_ROOT inside the app (docker-compose mounts the host's MUSIC_
 """
 
 import asyncio
+import hashlib
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlencode
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
+from api import Cat, Config, Package, Pub, Store, audio_ext_or_415, check_content, check_size, ingest_package
+from catalog import Catalog
 from enrich import Enricher
 from lookups import plain_lines
-from music_scan import MusicFile, MusicScanner, OutsideFolderError
+from music_scan import MAX_COVER_BYTES, MusicFile, MusicScanner, OutsideFolderError, inside
 from players_routes import same_origin
+from publisher import Publisher
 from settings import Settings, get_settings
+from shared.schemas.song_package import SongManifest
+from store import SongStore, image_type
 
 router = APIRouter()
 MAX_LISTED = 2000
@@ -170,7 +176,7 @@ class ImportRequest(BaseModel):
 
 class ImportResult(BaseModel):
     path: str
-    status: str
+    status: Literal["imported", "failed"]
     song_id: str | None = None
     reason: str | None = None
 
@@ -179,6 +185,53 @@ class ImportResults(BaseModel):
     results: list[ImportResult]
 
 
+async def _package_of(file: MusicFile, scanner: MusicScanner, max_bytes: int) -> Package:
+    """The checked package for one music file; HTTPException (the upload's own checks) when it is not acceptable."""
+    ext = audio_ext_or_415(file.path)
+    path = inside(scanner.root, file.path)
+    check_size((await asyncio.to_thread(path.stat)).st_size, max_bytes, "audio")
+    audio = await asyncio.to_thread(path.read_bytes)
+    await check_content(audio, ext, "audio")
+    found = await asyncio.to_thread(scanner.art, file.path)
+    cover = found[0] if found and len(found[0]) <= MAX_COVER_BYTES and image_type(found[0]) else None
+    manifest = SongManifest(
+        title=file.title[:200], artist=file.artist[:200] if file.artist else None, duration=file.duration or None
+    )
+    return Package(manifest, ext, audio, None, None, cover)
+
+
+async def _import_one(
+    path: str, scanner: MusicScanner, store: SongStore, publisher: Publisher, settings: Settings, catalog: Catalog
+) -> ImportResult:
+    try:
+        file = await asyncio.to_thread(scanner.get, path)
+        if file is None:
+            return ImportResult(path=path, status="failed", reason="Not readable audio")
+        package = await _package_of(file, scanner, settings.max_upload_bytes)
+        ingested = await ingest_package(
+            package,
+            f"file:{hashlib.sha256(package.audio).hexdigest()}",
+            store=store,
+            publisher=publisher,
+            settings=settings,
+            catalog=catalog,
+        )
+    except OutsideFolderError:
+        return ImportResult(path=path, status="failed", reason="Not a path inside the music folder")
+    except HTTPException as err:
+        return ImportResult(path=path, status="failed", reason=str(err.detail))
+    return ImportResult(path=path, status="imported", song_id=ingested.response.song_id)
+
+
 @router.post("/api/v1/music/import", dependencies=[Depends(same_origin)])
-async def import_songs(body: ImportRequest) -> ImportResults:  # noqa: ARG001 - stub until the feat commit
-    return ImportResults(results=[])
+async def import_songs(
+    body: ImportRequest, scanner: Scanner, store: Store, publisher: Pub, settings: Config, catalog: Cat
+) -> ImportResults:
+    """Put the chosen songs of the music folder in the catalog, one result per path (the files are only read)."""
+    if scanner is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No music folder is set")
+    if catalog is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "the song catalog is not configured")
+    return ImportResults(
+        results=[await _import_one(path, scanner, store, publisher, settings, catalog) for path in dict.fromkeys(body.paths)]
+    )
