@@ -14,10 +14,11 @@ SECRETS = {
 
 
 def e2e_resolved(env: dict[str, str]) -> dict[str, dict[str, object]]:
-    """`docker compose config` of the base file plus the e2e override, as compose resolves them under ENV."""
+    """`docker compose config` of the base file plus the e2e override, as compose resolves them under ENV (the stack's
+    required secrets are filled in unless ENV sets them)."""
     result = subprocess.run(
         ["docker", "compose", "-f", "docker-compose.yml", "-f", "docker-compose.e2e.yml", "config", "--format", "json"],  # noqa: S607
-        cwd=ROOT, capture_output=True, text=True, check=True, env=env | SECRETS,
+        cwd=ROOT, capture_output=True, text=True, check=True, env=SECRETS | env,
     )  # fmt: skip
     resolved: dict[str, dict[str, object]] = json.loads(result.stdout)
     return resolved
