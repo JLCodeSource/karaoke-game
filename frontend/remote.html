@@ -22,7 +22,8 @@
   #remote-next:disabled { background: #3a4170; color: var(--ink); }
   ol, ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
   li { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
-  li .turn, li .song { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+  #remote-queue li { flex-wrap: nowrap; }
+  li .turn, li .song { flex: 1 1 6rem; min-width: 0; overflow-wrap: anywhere; }
   li.unplayable { color: var(--dim); }
   .badge { font-size: .75rem; padding: .1rem .5rem; border-radius: 1rem; background: #1e2646; color: var(--dim); }
   input[type=search], input[type=text] { width: 100%; min-height: 3rem; padding: .4rem .8rem; border-radius: .7rem; border: 1px solid var(--line); background: #0e1430; color: var(--ink); margin-bottom: .6rem; }
