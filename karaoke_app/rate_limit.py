@@ -5,6 +5,11 @@ import time
 from collections import deque
 from collections.abc import Callable
 
+from fastapi import HTTPException, Request, status
+
+from players_routes import address_key
+from settings import Settings, get_settings
+
 Clock = Callable[[], float]
 
 
@@ -43,4 +48,23 @@ class SlidingWindow:
                 del self._hits[key]
 
 
-windows = SlidingWindow()  # stub position: the one limiter the routes share
+windows = SlidingWindow()  # the one limiter every open write route shares
+
+
+def limit_by_address(bucket: str, limit_of: Callable[[Settings], int]) -> Callable[[Request], None]:
+    """A route dependency: 429 with Retry-After once the caller's address is over ``limit_of(settings)`` in the window.
+
+    Routes with the same ``bucket`` share one allowance per address. The address is the real client's, as uvicorn
+    resolved it from Caddy (``address_key``, the same key sign-in uses). The settings are read per request.
+    """
+
+    def check(request: Request) -> None:
+        settings = get_settings()
+        key = f"{bucket}:{address_key(request)}"
+        wait = windows.hit(key, limit_of(settings), settings.rate_limit_window_seconds)
+        if wait is not None:
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS, "Too many requests: try again shortly", headers={"Retry-After": str(wait)}
+            )
+
+    return check
