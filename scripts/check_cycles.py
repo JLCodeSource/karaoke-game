@@ -48,16 +48,18 @@ def _git(repo: Path, *args: str) -> str:
     return done.stdout
 
 
+def _commit_of(record: str, repo: Path) -> Commit:
+    """The Commit that one record of `git log` (hash, subject and body, split by _FIELD) describes."""
+    sha, subject, body = record.split(_FIELD)
+    changed = _git(repo, "diff-tree", "--no-commit-id", "--name-only", "-r", sha).split()
+    return Commit(sha, subject, body, tuple(changed))
+
+
 def _commits(rev_range: str, repo: Path) -> list[Commit]:
     """The commits of REV_RANGE, oldest first, without merges."""
     log = _git(repo, "log", "--reverse", "--topo-order", "--no-merges", f"--format=%H{_FIELD}%s{_FIELD}%b{_END}", rev_range)
-    commits = []
-    for record in log.split(_END):
-        if record.strip("\n"):  # not strip(): the field separator counts as whitespace, and an empty body ends in one
-            sha, subject, body = record.strip("\n").split(_FIELD)
-            changed = _git(repo, "diff-tree", "--no-commit-id", "--name-only", "-r", sha).split()
-            commits.append(Commit(sha, subject, body, tuple(changed)))
-    return commits
+    # Not strip(): the field separator counts as whitespace, and an empty body ends in one
+    return [_commit_of(record.strip("\n"), repo) for record in log.split(_END) if record.strip("\n")]
 
 
 def _own_problems(commit: Commit) -> list[str]:
