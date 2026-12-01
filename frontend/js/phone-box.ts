@@ -2,7 +2,7 @@
 import { byId as $ } from "./dom.js";
 import { describeError } from "./errors.js";
 import { tvVideoPublisher } from "./tv-bridge.js";
-import { openPhoneLink, type LinkState, type PhoneLink } from "./phone.js";
+import { openPhoneLink, type LinkState, type PhoneLink, type RecordingRequest, type RecordingState } from "./phone.js";
 
 const STATES: Record<LinkState, string> = {
   waiting: "Scan with your phone's camera, then tap Start microphone.",
@@ -15,6 +15,8 @@ const framingTvPage = (): PhoneBoxOptions["publishVideo"] =>
   typeof window === "undefined" ? undefined : tvVideoPublisher(location.search, window.parent !== window ? window.parent : null);
 
 export interface PhoneBoxOptions {
+  /** Ask the TV page to record the performance; where recording stands after that. Default: the TV page that frames this player. */
+  requestRecording?: (request: RecordingRequest) => Promise<RecordingState>;
   /** Where the phone's video goes (the TV page); null withdraws it. Default: the TV page that frames this player, if any. */
   publishVideo?: (stream: MediaStream | null) => void;
   /** A stream of just these tracks (default `new MediaStream(tracks)`). */
