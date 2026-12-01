@@ -5,11 +5,18 @@ See docs/security/uploads-and-paths.md for the entry points and what each one en
 
 import io
 import json
+import uuid
+from pathlib import Path
 
 import pytest
 from audio_fixtures import MP3, WAV
 from fakes import FakePublisher, FakeStorage
 from fastapi.testclient import TestClient
+from helpers import add_song
+from music_files import PNG, make_wav
+
+from music_scan import MAX_COVER_BYTES, MAX_SIDECAR_BYTES, MusicScanner
+from store import SongStore
 
 URL = "/api/v1/songs"
 Upload = tuple[str, io.BytesIO]
@@ -70,6 +77,14 @@ TINY_CAP_MB = "0.01"  # 10485 bytes: MAX_UPLOAD_MB caps each audio part
 TINY_CAP = int(float(TINY_CAP_MB) * 1024 * 1024)
 
 
+@pytest.fixture
+def music(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / "music"
+    make_wav(root / "tune.wav", title="Invented Tune")
+    monkeypatch.setenv("MUSIC_ROOT", str(root))
+    return root
+
+
 def padded_json(document: object, size: int) -> bytes:
     """``document`` as JSON followed by spaces, exactly ``size`` bytes long."""
     body = json.dumps(document).encode()
@@ -113,3 +128,61 @@ def test_the_lyrics_over_their_cap_are_refused_by_one_byte(client: TestClient, a
 
     assert post(MAX_LYRICS_BYTES) == 201
     assert post(MAX_LYRICS_BYTES + 1) == 413
+
+
+# melody upload and music folder routes -----------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_melody_edit_one_note_over_its_cap_is_refused(
+    client: TestClient, auth: dict[str, str], store: SongStore
+) -> None:
+    from models import MelodyEdit
+
+    cap = MelodyEdit.model_fields["notes"].metadata[0].max_length
+    song_id = str(uuid.uuid4())
+    await add_song(store, song_id)
+    note = {"pitch": 60, "start": 0, "duration": 1}
+    url = f"/api/v1/songs/{song_id}/melody"
+    assert client.put(url, json={"notes": [note] * cap}, headers=auth).status_code == 200
+    assert client.put(url, json={"notes": [note] * (cap + 1)}, headers=auth).status_code == 422
+
+
+MUSIC_PATH_ROUTES = ["/api/v1/music/art", "/api/v1/music/found-art"]
+
+
+@pytest.mark.usefixtures("music")
+@pytest.mark.parametrize("route", MUSIC_PATH_ROUTES)
+def test_a_music_path_one_character_over_its_cap_is_refused(client: TestClient, route: str) -> None:
+    assert client.get(route, params={"path": "a" * 1000}).status_code == 404
+    assert client.get(route, params={"path": "a" * 1001}).status_code == 422
+
+
+@pytest.mark.usefixtures("music")
+def test_an_enrich_path_one_character_over_its_cap_is_refused(client: TestClient) -> None:
+    assert client.post("/api/v1/music/enrich", json={"path": "a" * 1001}).status_code == 422
+
+
+def test_a_lyrics_sidecar_over_its_cap_is_ignored(tmp_path: Path) -> None:
+    song = make_wav(tmp_path / "tune.wav", title="Invented Tune")
+    sidecar = song.with_suffix(".lrc")
+    line = "[00:01.00]la\n"
+
+    def lyrics_from() -> str | None:
+        return MusicScanner(tmp_path).scan()[0].lyrics_from
+
+    sidecar.write_text(line + " " * (MAX_SIDECAR_BYTES - len(line)))
+    assert lyrics_from() == "lrc file"
+    sidecar.write_text(line + " " * (MAX_SIDECAR_BYTES + 1 - len(line)))
+    assert lyrics_from() is None
+
+
+def test_a_folder_cover_over_its_cap_is_not_served(tmp_path: Path) -> None:
+    make_wav(tmp_path / "tune.wav", title="Invented Tune")
+    cover = tmp_path / "cover.png"
+    cover.write_bytes(PNG + bytes(MAX_COVER_BYTES - len(PNG)))
+    scanner = MusicScanner(tmp_path)
+    assert scanner.art("tune.wav") is not None
+    cover.write_bytes(PNG + bytes(MAX_COVER_BYTES + 1 - len(PNG)))
+    assert scanner.art("tune.wav") is None
+    assert scanner.scan()[0].art_from is None

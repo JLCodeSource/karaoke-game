@@ -24,6 +24,8 @@ AUDIO_EXTENSIONS = frozenset({".mp3", ".flac", ".m4a", ".mp4", ".aac", ".ogg", "
 COVER_STEMS = ("cover", "folder", "front", "album")
 IMAGE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 MAX_FILES = 20000
+MAX_SIDECAR_BYTES = 1024 * 1024  # stub: not enforced yet
+MAX_COVER_BYTES = 10 * 1024 * 1024  # stub: not enforced yet
 _TIMESTAMP = re.compile(r"\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]")
 
 Lyrics = Literal["synced", "plain"] | None
