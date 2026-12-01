@@ -64,6 +64,44 @@ sign-ins by anyone locked every player out. Now:
 - Connections that do not come through Caddy (the player on `http://host:8000`) are limited by their own address as
   before.
 
+## Sign-up rate limit (`karaoke-security-signup-rate-limit`)
+
+`POST /api/v1/players` is open by design (nobody has an account yet), so it is limited per client address with the shared
+limiter (`rate_limit.py`, bucket `sign-up`), behind `same_origin` so a cross-site request does not use up the allowance.
+
+- The setting is `RATE_LIMIT_SIGN_UP`, default 10 accounts per address per `RATE_LIMIT_WINDOW_SECONDS` (60 s): a table of
+  friends signing up on their phones, not a script filling the database with names.
+- Past it the answer is 429 with `Retry-After`. The address is the real client's behind Caddy (see below).
+- Tests (`test_rate_limit_routes.py`): just under and one over, two addresses limited separately, the default and the
+  environment variable, cross-site sign-ups not counted.
+- To keep the module graph acyclic (`rate_limit` needs `address_key` and `same_origin`, and `players_routes` now needs
+  `rate_limit`), those two moved to `client_guards.py`; `players_routes` still re-exports them.
+
+## Deleting an account (`karaoke-security-account-deletion`)
+
+A signed-in player can delete their own account, from the account page ("Delete my account", with a plain warning, a
+password field and a tick box) or the API. Every route needs a session and `same_origin`, and is in the route inventory
+(`test_security_api_auth.py`).
+
+| Route | Proof it asks for |
+| --- | --- |
+| `DELETE /api/v1/me` `{password, code?}` | The password again, plus the authenticator code when the app is on (403 `code_required` without it, as sign-in answers 401) |
+| `POST /api/v1/me/delete/options`, then `POST /api/v1/me/delete/passkey` `{credential}` | A fresh passkey answer: the challenge is single-use, made for deleting (a sign-in answer cannot be reused), names only the player's own passkeys and asks for user verification |
+
+- A wrong password or code (and a wrong passkey answer) counts against the same failure limiter as sign-in, by name and
+  address, so a borrowed signed-in screen cannot be used to guess the password: over the limit the answer is 429 with
+  `Retry-After`, even for the right password.
+- What goes, in this order: recordings (`RecordingStore.delete_all`), pitch traces (`PitchTraceStore.delete_all_for`),
+  scores (`Performances.delete_all`), then the account row, whose foreign keys remove the sessions, the passkeys and the
+  authenticator. The account goes last so a failing store leaves the player able to try again. The response is 204 and
+  clears the session cookie.
+- Tests (`test_account_deletion.py`, real Postgres and MinIO): nothing of the player's is left in any table or either
+  private bucket and another player's rows and objects are untouched; wrong or missing proof deletes nothing; the
+  authenticator code, the rate limit, a passkey (and another player's passkey or a sign-in challenge being refused) and
+  the session/same-origin guards. Page tests: `frontend/tests/account-page-delete.test.ts`, `account.test.ts`.
+- Not covered: nothing of the player is kept in the catalog (songs are shared), and a copy of the data in a backup of
+  the database or MinIO outlives the deletion until that backup is rotated.
+
 ## Gaps outside the files I own (beads, not fixes)
 
 - `karaoke-security-totp-attempt-limit` (P3): authenticator-code confirm/remove attempts for a signed-in player are
