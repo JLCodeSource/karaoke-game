@@ -372,4 +372,4 @@ def test_the_e2e_flag_still_runs_the_pipeline_when_the_code_changed(repo: Path) 
 
 def test_the_e2e_flag_skips_the_pipeline_when_nothing_it_covers_changed(repo: Path) -> None:
     branch_changing(repo, "frontend/js/app.ts")
-    assert e2e_of(plan(repo, "--e2e")) == "skip"
+    assert e2e_of(plan(repo, "--e2e", BASE="origin/dev")) == "skip"
