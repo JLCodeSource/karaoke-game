@@ -1,7 +1,10 @@
 """Pre-push and CI check: the commits of a branch follow test -> feat/fix -> refactor (AGENTS.md)."""
 
+import argparse
+import os
 import re
 import subprocess
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
@@ -175,12 +178,36 @@ def check_history(rev_range: str, repo: Path) -> list[str]:
 
 
 def pick_base(repo: Path, environ: Mapping[str, str]) -> str:
-    """The ref a branch is compared with, as scripts/test-changed-lib.sh's pick_base does."""
-    del repo, environ  # stub: the next commit picks the base
-    return ""
+    """The ref a branch is compared with: BASE, else origin/dev, else origin/main (test-changed-lib.sh does the same)."""
+    if environ.get("BASE"):
+        return environ["BASE"]
+    has_dev = subprocess.run(  # noqa: S603 -- git from PATH
+        ["git", "-C", str(repo), "rev-parse", "--verify", "-q", "refs/remotes/origin/dev"],  # noqa: S607
+        check=False,
+        capture_output=True,
+    )
+    return "origin/dev" if has_dev.returncode == 0 else "origin/main"
 
 
 def main(argv: list[str]) -> int:
     """Entry point: print what is wrong with the branch's commits and return the exit status."""
-    del argv  # stub: the next commit reads the arguments
-    return 0
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", help="compare HEAD with this ref (default: as scripts/test-changed.sh)")
+    parser.add_argument("--range", dest="rev_range", help="check this git revision range instead of BASE..HEAD")
+    args = parser.parse_args(argv)
+    repo = Path.cwd()
+    rev_range = args.rev_range or f"{args.base or pick_base(repo, os.environ)}..HEAD"
+    try:
+        problems = check_history(rev_range, repo)
+    except subprocess.CalledProcessError as error:
+        print(f"check_cycles: cannot read {rev_range}: {error.stderr.strip()}", file=sys.stderr)
+        return 2
+    for problem in problems:
+        print(f"cycle check: {problem}", file=sys.stderr)
+    if not problems:
+        print(f"cycles ok ({rev_range})")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
