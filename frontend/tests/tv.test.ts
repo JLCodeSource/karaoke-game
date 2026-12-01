@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fetchStub, reply } from "./helpers.ts";
 import { QueueUnavailable, type QueueClient, type Turn } from "../js/queue.js";
-import { RESULTS_MS, UPCOMING_SHOWN, createDirector, headline, remoteUrl, tvView, type TvScreen, type TvView } from "../js/tv.js";
+import { RESULTS_MS, UPCOMING_SHOWN, createDirector, headline, remoteLink, tvView, type TvScreen, type TvView } from "../js/tv.js";
 
 const turn = (id: string, status: string, singers: string[] = [], artist: string | null = null): Turn => ({ entry_id: id, song_id: `s-${id}`, title: `Song ${id}`, artist, singers, status });
 
@@ -179,13 +179,21 @@ test("following the queue: refresh now and on every event, and stop when told", 
   assert.equal(t.stopped(), 1);
 });
 
-test("the remote's link uses the address the server gives phones, and falls back to this page's own", async () => {
-  const ok = fetchStub(() => reply({ join_url: "http://192.168.1.20:8080/phone.html#room=r&token=t" }));
-  assert.equal(await remoteUrl({ fetchImpl: ok, origin: "http://localhost:8080" }), "http://192.168.1.20:8080/remote.html");
-  const bad = fetchStub(() => reply({}, { status: 500 }));
-  assert.equal(await remoteUrl({ fetchImpl: bad, origin: "http://localhost:8080" }), "http://localhost:8080/remote.html");
-  const down: typeof fetch = async () => Promise.reject(new Error("offline"));
-  assert.equal(await remoteUrl({ fetchImpl: down, origin: "http://tv.test" }), "http://tv.test/remote.html");
-  const odd = fetchStub(() => reply({ join_url: "not a url" }));
-  assert.equal(await remoteUrl({ fetchImpl: odd, origin: "http://tv.test" }), "http://tv.test/remote.html");
+const QR = '<svg viewBox="0 0 33 33"><path d="M0 0"/></svg>';
+
+test("the remote's link is the address and QR code the server serves phones", async () => {
+  const served = fetchStub((url) => (url === "http://localhost:8080/api/v1/phone/remote" ? reply({ url: "https://192.168.1.20:8443/remote.html", https: true, qr_svg: QR }) : reply({}, { status: 404 })));
+  assert.deepEqual(await remoteLink({ fetchImpl: served, origin: "http://localhost:8080" }), { url: "https://192.168.1.20:8443/remote.html", https: true, qrSvg: QR });
+});
+
+test("the remote's link falls back to this page's own address, with no QR code and no claim of https", async () => {
+  const failing = [
+    fetchStub(() => reply({}, { status: 500 })),
+    async (): Promise<Response> => Promise.reject(new Error("offline")),
+    fetchStub(() => reply({ url: 42 })),
+  ];
+  for (const fetchImpl of failing) {
+    assert.deepEqual(await remoteLink({ fetchImpl, origin: "http://tv.test" }), { url: "http://tv.test/remote.html", https: false, qrSvg: "" });
+  }
+  assert.equal((await remoteLink({ fetchImpl: failing[0]!, origin: "https://tv.test" })).https, true);
 });
