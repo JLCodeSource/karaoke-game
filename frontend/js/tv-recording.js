@@ -108,19 +108,16 @@ export function createPerformanceKeeper({ signedIn, backing, overlay, onState, c
         state = next;
         onState(next);
     };
-    /** Stop a recording in progress and throw it away. */
-    const drop = () => {
+    /** Stop a recording in progress and throw it away, and take the singer's say-so back. */
+    const abandon = () => {
         recorder?.stop().catch(() => { });
         recorder = null;
-    };
-    const reset = () => {
         consent = null;
         set("off");
     };
     return {
         turn(next) {
-            drop();
-            reset();
+            abandon();
             songId = next;
         },
         singer(next) {
@@ -128,8 +125,7 @@ export function createPerformanceKeeper({ signedIn, backing, overlay, onState, c
         },
         async request(request) {
             if (!request.on) {
-                drop();
-                reset();
+                abandon();
             }
             else if (await signedIn()) {
                 consent = request;
@@ -152,14 +148,15 @@ export function createPerformanceKeeper({ signedIn, backing, overlay, onState, c
             catch {
                 if (recorder === made)
                     recorder = null;
-                reset(); // it did not start: the phone must not go on saying it is recording
+                abandon(); // it did not start: the phone must not go on saying it is recording
             }
         },
         async ended() {
             const made = recorder;
             const song = songId;
             recorder = null;
-            reset();
+            consent = null;
+            set("off");
             if (!made || song === null)
                 return null;
             try {
