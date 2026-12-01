@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from scripts.batch_runner import StateFile
-from tests.batch_support import listed
+from tests.batch_support import listed, make_runner
 from tests.fake_karaoke_api import API_KEY, FakeKaraokeApi, serve
 
 REPO = Path(__file__).resolve().parent.parent
@@ -71,6 +71,26 @@ def report(tmp_path: Path) -> str:
     """What the runners printed, for the message of an assertion that fails because a process was slow or died."""
     logs = {log.name: log.read_text(errors="replace") for log in sorted(tmp_path.glob("*.log"))}
     return f"runner output: {logs}"
+
+
+def test_the_state_file_says_running_before_the_server_has_been_asked_to_make_the_option(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Characterisation: the runner records an option as running, then asks the server (so a crash between the two
+    leaves a running option the server knows nothing about). A test that kills the runner on seeing `running` can
+    therefore kill it before the request: the server then has no job for the test to release (pf-2c4)."""
+    song = listed(tmp_path)
+    fake = FakeKaraokeApi()
+    runner = make_runner(fake, tmp_path)
+
+    def killed_before_the_server_hears(*_: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(runner.api, "reprocess", killed_before_the_server_hears)
+    with pytest.raises(KeyboardInterrupt):
+        runner.run([song])
+    assert StateFile(tmp_path / "state.json").load()[song.name].options["high"].state == "running"
+    assert ("reprocess", song.title, "high") not in fake.calls
 
 
 def test_kill_9_while_an_option_runs_then_a_new_process_finishes_without_queueing_it_again(
