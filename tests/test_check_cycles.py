@@ -180,13 +180,23 @@ def test_a_fix_that_changes_only_a_test_file_fails(repo: Path) -> None:
     assert "changes only test files" in found
 
 
-def test_a_refactor_that_changes_only_a_test_file_fails(repo: Path) -> None:
+def test_a_feat_that_changes_only_a_test_file_fails(repo: Path) -> None:
     red(repo)
-    green(repo)
-    sha = commit(repo, "refactor: reshuffle the test", {"tests/test_case1.py": "# reshuffled\n"})
+    sha = commit(repo, "feat: nothing but a test", {"tests/test_case1.py": "# more\n"})
+    refactor(repo)
     (found,) = problems(repo)
     assert sha[:7] in found
     assert "changes only test files" in found
+
+
+def test_a_refactor_that_changes_only_test_files_is_fine(repo: Path) -> None:
+    """AGENTS.md lets a refactor tidy duplicated test setup: it is real code even when no production file changes."""
+    red(repo)
+    green(repo)
+    commit(
+        repo, "refactor: tests use the shared fakes", {"tests/test_case1.py": "# reshuffled\n", "tests/test_other.py": "# x\n"}
+    )
+    assert problems(repo) == []
 
 
 @pytest.mark.parametrize(
@@ -313,7 +323,8 @@ def test_a_file_in_an_e2e_folder_is_a_test_file(repo: Path) -> None:
     """frontend/e2e/night.mjs is a browser test, though its name says nothing."""
     red(repo)
     green(repo)
-    sha = commit(repo, "refactor: tidy the browser test", {"frontend/e2e/night.mjs": "// tidier\n"})
+    sha = commit(repo, "fix: loosen the browser test", {"frontend/e2e/night.mjs": "// looser\n"})
+    refactor(repo)
     (found,) = problems(repo)
     assert sha[:7] in found
     assert "changes only test files" in found
@@ -327,12 +338,39 @@ def test_a_refactor_that_extends_the_e2e_test_a_test_commit_changed_is_not_a_fea
     assert problems(repo) == []
 
 
-def test_a_refactor_that_only_extends_the_e2e_test_in_a_cycle_without_a_feat_changes_only_tests(repo: Path) -> None:
+def test_a_refactor_that_only_extends_the_e2e_test_in_a_cycle_without_a_feat_is_fine(repo: Path) -> None:
     commit(repo, "chore: add the browser test", {"frontend/e2e/night.mjs": "// a\n"})
     commit(repo, f"test: browser test\n\n{FAILURE}", {"frontend/e2e/night.mjs": "// a\n// b\n"})
     commit(repo, "refactor: tidy", {"frontend/e2e/night.mjs": "// a\n// b\n// c\n"})
-    (found,) = problems(repo)
-    assert "changes only test files" in found
+    assert problems(repo) == []
+
+
+def test_a_refactor_that_adds_the_feature_to_a_stubbed_typescript_module_fails(repo: Path) -> None:
+    """The #207 shape: a test: stubs tv.ts and tests it in tv.test.ts; a refactor: then adds many lines, with no feat:."""
+    commit(repo, "chore: add the tv page", {"frontend/js/tv.ts": "export const a = 1;\n", "frontend/tv.html": "<p></p>\n"})
+    commit(
+        repo,
+        f"test: the TV shows the remote as a QR code\n\nStub: remoteLink in tv.ts.\n\n{FAILURE}",
+        {
+            "frontend/js/tv.ts": "export const a = 1;\nexport function remoteLink(): string { return ''; }\n",
+            "frontend/tests/tv.test.ts": "// t\n",
+        },
+    )
+    sha = commit(
+        repo,
+        "refactor: the TV page reads its setting through one helper",
+        {
+            "frontend/js/tv.ts": "export const a = 1;\n" + "export const b = 2;\n" * 18,
+            "frontend/tv.html": "<p></p>\n" * 14,
+            "frontend/js/tv-page.ts": "// page\n" * 18,
+        },
+    )
+    found = problems(repo)
+    assert found
+    assert all(sha[:7] in line and "adds code to" in line for line in found)
+    joined = "\n".join(found)
+    assert "adds code to frontend/js/tv.ts," in joined
+    assert "adds code to frontend/tv.html," in joined
 
 
 def _yaml(name: str) -> dict[str, object]:
