@@ -3,7 +3,7 @@ import { byId as $ } from "./dom.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
 import { whoAmI } from "./account.js";
 import { backingOf, installVideoSink, parseReport, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
-import { createDirector, headline, remoteUrl, type TvScreen } from "./tv.js";
+import { createDirector, headline, HTTPS_NOTE, remoteLink, type RemoteLink, type TvScreen } from "./tv.js";
 import { createPerformanceKeeper } from "./tv-recording.js";
 import { createVideoController, nextVideoMode, parseVideoMode, videoStore } from "./tv-video.js";
 
@@ -36,7 +36,10 @@ const video = createVideoController({
   store: videoStore(),
   initial: params.get("video"),
 });
-videoSelect.value = video.mode();
+const showMode = (): void => {
+  videoSelect.value = video.mode();
+};
+showMode();
 videoSelect.onchange = () => {
   const mode = parseVideoMode(videoSelect.value);
   if (mode) video.setMode(mode);
@@ -45,7 +48,7 @@ videoElement.addEventListener("error", () => video.failed());
 window.addEventListener("keydown", (event) => {
   if ((event as KeyboardEvent).key !== "v") return;
   video.setMode(nextVideoMode(video.mode()));
-  videoSelect.value = video.mode();
+  showMode();
 });
 
 /** The performance on video: only when the singer's phone asks, and only for someone signed in on this TV. */
@@ -125,9 +128,16 @@ window.addEventListener("message", (event: MessageEvent) => {
   else void keeper.ended();
 });
 
-void remoteUrl({ origin: location.origin }).then((url) => {
-  const link = $<HTMLAnchorElement>("tv-remote-link");
-  link.textContent = url;
-  link.href = url;
-});
+/** The remote's address, QR code and (when it is not https) the note: on the page and on the start screen. */
+function showRemote(link: RemoteLink): void {
+  for (const [qr, anchor, note] of [["tv-qr", "tv-remote-link", "tv-remote-note"], ["tv-start-qr", "tv-start-link", "tv-start-note"]] as const) {
+    $(qr).innerHTML = link.qrSvg; // drawn by our own server (segno), never page text
+    const address = $<HTMLAnchorElement>(anchor);
+    address.textContent = link.url;
+    address.href = link.url;
+    $(note).textContent = link.https ? "" : HTTPS_NOTE;
+    $(note).hidden = link.https;
+  }
+}
+void remoteLink({ origin: location.origin }).then(showRemote);
 director.start();

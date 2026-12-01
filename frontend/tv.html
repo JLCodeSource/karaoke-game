@@ -34,7 +34,14 @@
   #tv-upnext li { margin-bottom: .5vw; }
   #tv-more { color: var(--dim); font-size: clamp(1rem, 1.6vw, 2rem); margin: .4vw 0 0; }
   .join { margin-top: auto; }
-  #tv-remote-link { display: block; font-size: clamp(1.1rem, 1.9vw, 2.4rem); color: var(--ink); word-break: break-all; font-weight: 600; }
+  .qr { width: clamp(9rem, 15vw, 20rem); background: #fff; padding: .6vw; border-radius: .8vw; }
+  .qr svg { display: block; width: 100%; height: auto; shape-rendering: crispEdges; }
+  .qr:empty { display: none; }
+  .note { color: #fbbf24; font-size: clamp(1rem, 1.5vw, 2rem); margin: .4vw 0 0; }
+  #tv-remote-link, #tv-start-link { display: block; font-size: clamp(1.1rem, 1.9vw, 2.4rem); color: var(--ink); word-break: break-all; font-weight: 600; }
+  #tv-start-link { font-size: clamp(1.6rem, 3vw, 4rem); }
+  #tv-start-box .qr { width: min(36vh, 30vw); justify-self: center; }
+  #tv-start-box .note { font-size: clamp(1.2rem, 2vw, 2.6rem); }
   #tv-problem { color: #fbbf24; font-size: clamp(1rem, 1.6vw, 2rem); margin: 0; }
   #tv-start-box { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; gap: 2vw; background: rgba(6, 9, 19, .94); z-index: 5; }
   #tv-start-box p { font-size: clamp(1.4rem, 3vw, 4rem); margin: 0; }
@@ -74,8 +81,10 @@
       </select>
     </div>
     <div class="card join">
-      <h2>Add songs from your phone</h2>
+      <h2>Scan to add songs from your phone</h2>
+      <div id="tv-qr" class="qr" role="img" aria-label="QR code for the phone remote"></div>
       <a id="tv-remote-link"></a>
+      <p id="tv-remote-note" class="note" role="note" hidden></p>
       <p id="tv-problem" role="status" hidden></p>
     </div>
   </aside>
@@ -83,6 +92,9 @@
 <div id="tv-start-box" hidden>
   <p>The browser needs one press before it lets the TV make sound.</p>
   <button id="tv-start">Start the night</button>
+  <div id="tv-start-qr" class="qr" role="img" aria-label="QR code for the phone remote"></div>
+  <a id="tv-start-link"></a>
+  <p id="tv-start-note" class="note" role="note" hidden></p>
 </div>
 <script type="module" src="js/tv-page.js"></script>
 </body>
