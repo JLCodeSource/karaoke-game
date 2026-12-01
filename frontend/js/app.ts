@@ -16,6 +16,7 @@ import { createTrail, trailPath } from "./trail.js";
 import { createTraceSession, toTraceFrame, traceDownload, traceRequested, type TraceOutcome, type TraceSource } from "./pitch-trace.js";
 import { createRecorder, ghostRuns, loadGhost, saveIfBest } from "./ghost.js";
 import { COMBO_SHOW_AT, comboOf, formatCombo, formatComboResult, type ComboResult } from "./combo.js";
+import { createEffects, loadEffects, prefersReducedMotion, loadEffectsSound, saveEffects, saveEffectsSound } from "./effects.js";
 import { JUDGEMENT_LABELS, createJudgementTracker, formatTally, judgementsUpTo, tallyJudgements, type Judgement, type Tally } from "./judgement.js";
 import { breakdown, createLineJudge, type LineRow } from "./line-score.js";
 import { SPEEDS, createPractice, describeLoop, loopFor, playFrom, type PassResult } from "./practice.js";
@@ -44,6 +45,8 @@ import type { Song } from "./types.js";
 const params = new URLSearchParams(location.search);
 const useMock = params.has("mock");
 const fakeMic = params.has("fakemic");
+/** How much bigger the hit effects are on the TV, seen from across a room. */
+const TV_EFFECTS_SCALE = 2;
 const tvMode = params.has("tv"); // inside the TV page's frame (tv.html): starts by itself and reports to that page
 const report = createReporter(tvMode && window.parent !== window ? window.parent : null, location.origin);
 /** One report of what the singer is doing: the microphone's, or the pretend singer's (which has no pitch details). */
@@ -130,11 +133,12 @@ function setup(song: Song): void {
   const noteJudge = createJudgementTracker(song.notes, scorer);
   const flashNote = (judgement: Judgement): void => showNote(JUDGEMENT_LABELS[judgement], `judgement-${judgement}`);
   /** The running combo, shown once it reaches COMBO_SHOW_AT and hidden when it breaks. */
-  const showCombo = (t: number): void => {
+  const showCombo = (t: number): number => {
     const { combo } = comboOf(judgementsUpTo(song.notes, scorer, t));
     const el = $("combo-flash");
     el.textContent = formatCombo(combo);
     el.className = combo >= COMBO_SHOW_AT ? "show" : "";
+    return combo;
   };
   let lastComboTime = 0;
   const trail = createTrail({ tolerance: scorer.options.tolerance, octaveForgiving: scorer.options.octaveForgiving });
@@ -270,8 +274,31 @@ function setup(song: Song): void {
     canvas.width = w * dpr;
     canvas.height = h * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    fxCanvas.width = w * dpr;
+    fxCanvas.height = h * dpr;
+    fxCtx?.setTransform(dpr, 0, 0, dpr, 0, 0);
     return { width: w, height: h };
   };
+  // Hit effects: particles on a canvas over the roll, drawn only while some are alive (see effects.ts)
+  const fxCanvas = $<HTMLCanvasElement>("fx");
+  const fxCtx = fxCanvas.getContext("2d");
+  const effectsBox = $<HTMLInputElement>("effects");
+  const soundBox = $<HTMLInputElement>("effects-sound");
+  effectsBox.checked = loadEffects();
+  soundBox.checked = loadEffectsSound();
+  effectsBox.onchange = () => saveEffects(effectsBox.checked);
+  soundBox.onchange = () => saveEffectsSound(soundBox.checked);
+  let fxAudio: AudioContext | undefined; // made at the first chime, long after the player's first click
+  const effects = createEffects({
+    ctx: fxCtx,
+    size: () => dims,
+    wanted: () => effectsBox.checked,
+    reducedMotion: () => prefersReducedMotion(),
+    sound: () => soundBox.checked,
+    audio: () => (typeof AudioContext === "undefined" ? undefined : (fxAudio ??= new AudioContext())),
+    scale: tvMode ? TV_EFFECTS_SCALE : 1,
+  });
+  let lastFxMs = performance.now();
   let dims = size();
   const practice = createPractice(scorer, song.notes, song.lines);
   const render = (t: number): void => {
@@ -309,9 +336,15 @@ function setup(song: Song): void {
       const ended = noteJudge.update(t);
       const lastEnded = ended.at(-1);
       if (lastEnded) flashNote(lastEnded.judgement);
-      if (lastEnded || t < lastComboTime) showCombo(t); // a note ended, or a seek back undid some
+      if (lastEnded || t < lastComboTime) {
+        const combo = showCombo(t); // a note ended, or a seek back undid some
+        if (lastEnded) effects.judged(lastEnded.judgement, combo);
+      }
       lastComboTime = t;
     }
+    const nowMs = performance.now();
+    effects.frame((nowMs - lastFxMs) / 1000);
+    lastFxMs = nowMs;
     if (mic) {
       const { score } = scorer.summary(t);
       $("score").textContent = String(score);
@@ -547,7 +580,18 @@ function setup(song: Song): void {
   };
   practiseLine = (index: number) => loopLines(index, { play: true });
 
-  const restart = () => { takes.discard(); scorer.reset(); trail.reset(); judge.reset(); noteJudge.reset(); recorder.reset(); $("combo-flash").className = ""; $("results").hidden = true; transport.seek(0); };
+  const restart = () => {
+    takes.discard();
+    scorer.reset();
+    trail.reset();
+    judge.reset();
+    noteJudge.reset();
+    recorder.reset();
+    effects.reset();
+    $("combo-flash").className = "";
+    $("results").hidden = true;
+    transport.seek(0);
+  };
 
   const togglePlay = async (): Promise<void> => {
     if (!audio.paused) return audio.pause();

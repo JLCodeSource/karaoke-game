@@ -18,11 +18,11 @@ export type Judgement = "perfect" | "great" | "good" | "miss";
 /** Best first. */
 export const JUDGEMENTS: readonly Judgement[] = ["perfect", "great", "good", "miss"];
 
+/** The judgements that count as a hit, best first (everything but Miss). */
+const HITS = ["perfect", "great", "good"] as const;
+
 /** What the player shows for each judgement. */
 export const JUDGEMENT_LABELS: Readonly<Record<Judgement, string>> = { perfect: "Perfect", great: "Great", good: "Good", miss: "Miss" };
-
-/** "Perfect 3 · Great 2 · Good 1 · Miss 0". */
-export const formatTally = (tally: Tally): string => JUDGEMENTS.map((j) => `${JUDGEMENT_LABELS[j]} ${tally[j]}`).join(" · ");
 
 /** The most a judgement tolerates of the mean pitch error, as a fraction of the scorer's tolerance. */
 export const PITCH_WINDOWS: Readonly<Record<Exclude<Judgement, "miss">, number>> = {
@@ -53,7 +53,7 @@ export interface NoteMeasure {
 /** The judgement for a note; a note the singer never voiced (no mean error) is a Miss. */
 export function judgeNote({ coverage, meanError }: NoteMeasure, { tolerance, grades }: JudgementOptions): Judgement {
   if (meanError === null) return "miss";
-  for (const judgement of ["perfect", "great", "good"] as const) {
+  for (const judgement of HITS) {
     if (meanError <= PITCH_WINDOWS[judgement] * tolerance && coverage >= grades[COVERAGE_GRADE[judgement]]) return judgement;
   }
   return "miss";
@@ -74,6 +74,9 @@ export interface JudgementTracker {
 }
 
 export const emptyTally = (): Tally => ({ perfect: 0, great: 0, good: 0, miss: 0 });
+
+/** "Perfect 3 · Great 2 · Good 1 · Miss 0". */
+export const formatTally = (tally: Tally): string => JUDGEMENTS.map((j) => `${JUDGEMENT_LABELS[j]} ${tally[j]}`).join(" · ");
 
 /** Song time t as the scorer hears it: the singer's own latency is taken off. */
 const heardAt = (t: number, scorer: Scorer): number => t - scorer.options.latency;
