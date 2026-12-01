@@ -35,6 +35,7 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
+from client_guards import refuse_too_many_requests
 from players_routes import AccountsDep, Me, PlayerDep, _me, _secure, address_key, limiter, same_origin, sign_in_as
 
 router = APIRouter()
@@ -167,7 +168,7 @@ async def passkey_sign_in(body: CredentialBody, request: Request, response: Resp
     address = address_key(request)
     wait = limiter.retry_after(address)
     if wait is not None:
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many failed attempts", headers={"Retry-After": str(wait)})
+        refuse_too_many_requests("Too many failed attempts", wait)
     refused = HTTPException(status.HTTP_401_UNAUTHORIZED, "That passkey was not accepted")
     expected = challenges.take(_challenge_in(body.credential), "sign-in")
     found = await accounts.find_passkey(str(body.credential.get("rawId") or body.credential.get("id") or ""))

@@ -1,5 +1,6 @@
 """What a request says about its caller, for the routes that guard on it: the caller's address and the site it came from."""
 
+from typing import NoReturn
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request, status
@@ -20,3 +21,8 @@ def same_origin(request: Request) -> None:
     cross_origin = origin is not None and (origin == "null" or urlsplit(origin).netloc != request.headers.get("host"))
     if cross_origin or request.headers.get("sec-fetch-site") == "cross-site":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Requests from other sites are not accepted")
+
+
+def refuse_too_many_requests(message: str, wait: int) -> NoReturn:
+    """Answer 429 as every limiter does: ``wait`` is the whole seconds until the caller may try again."""
+    raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, message, headers={"Retry-After": str(wait)})
