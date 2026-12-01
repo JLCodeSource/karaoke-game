@@ -24,6 +24,16 @@ def e2e_resolved(env: dict[str, str]) -> dict[str, dict[str, object]]:
     return resolved
 
 
+def base_resolved(env: dict[str, str]) -> dict[str, dict[str, object]]:
+    """`docker compose config` of the base file alone, as compose resolves it under ENV."""
+    result = subprocess.run(
+        ["docker", "compose", "-f", "docker-compose.yml", "config", "--format", "json"],  # noqa: S607
+        cwd=ROOT, capture_output=True, text=True, check=True, env=SECRETS | env,
+    )  # fmt: skip
+    resolved: dict[str, dict[str, object]] = json.loads(result.stdout)
+    return resolved
+
+
 def e2e_config(env: dict[str, str]) -> dict[str, dict[str, list[dict[str, str]]]]:
     """The services of the base file plus the e2e override, as compose resolves them under ENV."""
     services: dict[str, dict[str, list[dict[str, str]]]] = e2e_resolved(env)["services"]  # type: ignore[assignment]
