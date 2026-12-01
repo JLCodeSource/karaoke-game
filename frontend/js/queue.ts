@@ -40,7 +40,7 @@ export interface QueueClientOptions {
 export function parseSingers(text: unknown): string[] {
   const seen = new Set<string>();
   const names: string[] = [];
-  for (const raw of String((text as string | null | undefined) ?? "").split(/,|&|\band\b/i)) {
+  for (const raw of String(text ?? "").split(/,|&|\band\b/i)) {
     const name = raw.trim().replace(/\s+/g, " ").slice(0, 24);
     if (name && !seen.has(name.toLowerCase())) {
       seen.add(name.toLowerCase());
