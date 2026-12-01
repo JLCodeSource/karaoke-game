@@ -13,8 +13,22 @@
 }
 
 {$KARAOKE_HOST:localhost} {
-	tls {$CADDY_TLS:internal}
+	tls {$CADDY_TLS:internal} {
+		# Caddy's default already, stated so a change of default cannot loosen it
+		protocols tls1.2 tls1.3
+	}
 	encode gzip
+	header {
+		Strict-Transport-Security "max-age=15552000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		-Server
+	}
+	# 3 x MAX_UPLOAD_MB (default 100) + 2 MiB: the song upload's three audio parts and the form around them, the same
+	# total the app enforces itself (docs/security/containers-and-network.md). Nothing larger reaches the app.
+	request_body {
+		max_size 302MiB
+	}
 	reverse_proxy {$KARAOKE_UPSTREAM:karaoke-app:5000} {
 		# the queue's live updates are a long-lived stream: pass it through as it comes
 		flush_interval -1

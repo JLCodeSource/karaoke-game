@@ -1,6 +1,7 @@
 # Test overrides for the end-to-end tests (tests/e2e). Use with the base file:
 #   docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build \
 #       redpanda minio separation-service notes-service karaoke-app
+# The API key comes from the environment like the live stack (scripts/test-changed.sh exports one).
 # Only the services the pipeline needs are started (no console), the images are built without running their
 # own unit tests (the docker CI job does that), and the GPU reservation is dropped so the stack runs on
 # CPU-only hosts such as CI runners.
@@ -49,7 +50,6 @@ services:
     environment:
       - REDPANDA_BROKERS=redpanda:9092
       - SCHEMA_REGISTRY_URL=http://redpanda:8081
-      - KARAOKE_API_KEY=${KARAOKE_API_KEY:-e2e-api-key}
 
 volumes:
   minio-e2e:

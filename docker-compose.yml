@@ -1,5 +1,12 @@
 # The game's stack. Copy .env.example to .env and set the secrets first.
 # Only the separator reserves the GPU (a 4 GB card is enough); the notes model is tiny and runs on the CPU.
+# Least privilege for the services we build: no capabilities, no setuid gains, and a read-only root
+# (docs/security/containers-and-network.md). Each one adds its own writable /tmp.
+x-hardened: &hardened
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+
 services:
   redpanda:
     command:
@@ -28,11 +35,12 @@ services:
     volumes:
       - redpanda-data:/var/lib/redpanda/data
     ports:
+      # Only this machine reaches these (127.0.0.1): the LAN has no use for the broker or its admin APIs.
       # The external listeners are advertised to clients, so host and container ports are the same number
-      - "${HOST_PORT_SCHEMA:-18081}:${HOST_PORT_SCHEMA:-18081}"
-      - "${HOST_PORT_PROXY:-18082}:${HOST_PORT_PROXY:-18082}"
-      - "${HOST_PORT_KAFKA:-19092}:${HOST_PORT_KAFKA:-19092}"
-      - "${HOST_PORT_ADMIN:-19644}:9644"
+      - "127.0.0.1:${HOST_PORT_SCHEMA:-18081}:${HOST_PORT_SCHEMA:-18081}"
+      - "127.0.0.1:${HOST_PORT_PROXY:-18082}:${HOST_PORT_PROXY:-18082}"
+      - "127.0.0.1:${HOST_PORT_KAFKA:-19092}:${HOST_PORT_KAFKA:-19092}"
+      - "127.0.0.1:${HOST_PORT_ADMIN:-19644}:9644"
 
   console:
     image: docker.redpanda.com/redpandadata/console:latest
@@ -51,7 +59,7 @@ services:
             enabled: true
             urls: ["http://redpanda:9644"]
     ports:
-      - "${HOST_PORT_CONSOLE:-8080}:8080"
+      - "127.0.0.1:${HOST_PORT_CONSOLE:-8080}:8080"
     depends_on:
       - redpanda
 
@@ -60,8 +68,8 @@ services:
     image: pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
     command: server --console-address ":9001" /data
     ports:
-      - "${HOST_PORT_MINIO:-9000}:9000"
-      - "${HOST_PORT_MINIO_CONSOLE:-9001}:9001"  # MinIO Console
+      - "127.0.0.1:${HOST_PORT_MINIO:-9000}:9000"
+      - "127.0.0.1:${HOST_PORT_MINIO_CONSOLE:-9001}:9001"  # MinIO Console
     environment:
       - MINIO_ROOT_USER=${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env (3+ characters)}
       - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env (8+ characters; MinIO refuses to start with less)}
@@ -104,6 +112,10 @@ services:
         condition: service_healthy
 
   separation-service:
+    <<: *hardened
+    volumes:
+      # The model download cache (/tmp/audio-separator-models) and scratch audio: disk, not RAM, since models are large
+      - separation-tmp:/tmp
     build:
       context: .
       dockerfile: ./separation_service/Dockerfile
@@ -123,7 +135,7 @@ services:
       - redpanda
       - minio
     ports:
-      - "${HOST_PORT_SEPARATION:-5002}:5000"  # host:container healthcheck
+      - "127.0.0.1:${HOST_PORT_SEPARATION:-5002}:5000"  # host:container healthcheck
     deploy:
       resources:
         reservations:
@@ -133,6 +145,8 @@ services:
               capabilities: [gpu]
 
   notes-service:
+    <<: *hardened
+    tmpfs: ["/tmp:size=256m"]
     build:
       context: .
       dockerfile: ./notes_service/Dockerfile
@@ -146,9 +160,11 @@ services:
       - redpanda
       - minio
     ports:
-      - "${HOST_PORT_NOTES:-5003}:5000"  # host:container healthcheck
+      - "127.0.0.1:${HOST_PORT_NOTES:-5003}:5000"  # host:container healthcheck
 
   karaoke-app:
+    <<: *hardened
+    tmpfs: ["/tmp:size=256m"]
     build:
       context: .
       dockerfile: ./karaoke_app/Dockerfile
@@ -199,6 +215,7 @@ services:
         condition: service_started
 
 volumes:
+  separation-tmp:
   # RAM-backed and ephemeral: topics are transient, and Redpanda v26 asserts on
   # filesystems with 128K records (ZFS default), where it needs 4K DMA alignment.
   redpanda-data:
