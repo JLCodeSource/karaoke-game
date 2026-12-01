@@ -9,6 +9,7 @@ DEFAULT_MAX_UPLOAD_MB = 100
 DEFAULT_PITCH_TRACE_MAX_BYTES = 2 * 1024 * 1024  # two minutes of 100 frames a second is about 1 MB
 DEFAULT_MAX_COUNT = 200  # pitch traces kept; saving another drops the oldest
 DEFAULT_MAX_AGE_DAYS = 7.0  # pitch traces older than this are dropped
+DEFAULT_TRUSTED_PROXIES = "172.16.0.0/12"  # Docker's bridge networks, where Caddy reaches the app; not a home LAN's 192.168
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,7 @@ class Settings:
     karaoke_host: str | None  # the name or LAN address phones use (KARAOKE_HOST); None or loopback: find it
     https: bool  # the Caddy https profile is on (KARAOKE_HTTPS): phone links are https on https_port
     https_port: int
+    trusted_proxies: list[str]  # addresses or networks whose X-Forwarded-For uvicorn believes (TRUSTED_PROXIES)
     enrich_online: bool  # look up missing lyrics and cover art on LRCLIB / MusicBrainz (ENRICH_ONLINE=0 to stop)
 
 
@@ -54,6 +56,7 @@ def get_settings() -> Settings:
         pitch_trace_max_age_days=float(os.getenv("PITCH_TRACE_MAX_AGE_DAYS", str(DEFAULT_MAX_AGE_DAYS))),
         database_url=os.getenv("DATABASE_URL") or None,
         music_root=os.getenv("MUSIC_ROOT") or None,
+        trusted_proxies=[p.strip() for p in os.getenv("TRUSTED_PROXIES", DEFAULT_TRUSTED_PROXIES).split(",") if p.strip()],
         enrich_online=os.getenv("ENRICH_ONLINE", "1") != "0",
         karaoke_host=os.getenv("KARAOKE_HOST", "").strip() or None,
         https=os.getenv("KARAOKE_HTTPS", "") not in ("", "0"),

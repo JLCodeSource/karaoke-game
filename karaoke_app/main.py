@@ -152,16 +152,20 @@ class UvicornOptions(TypedDict):
 
 
 def uvicorn_options() -> UvicornOptions:
-    """How uvicorn serves the app."""
+    """How uvicorn serves the app: it believes X-Forwarded-For only from the proxies in TRUSTED_PROXIES, never from anyone."""
+    proxies = get_settings().trusted_proxies
+    if not proxies or "*" in proxies:
+        message = "TRUSTED_PROXIES must list the proxy's address or network (not empty, not *)"
+        raise ValueError(message)
     return {
         "host": os.getenv("HOST", "127.0.0.1"),  # image: 0.0.0.0
         "port": int(os.getenv("PORT", "5000")),
         "proxy_headers": True,
-        "forwarded_allow_ips": "127.0.0.1",
+        "forwarded_allow_ips": ",".join(proxies),
     }
 
 
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("main:app", host=os.getenv("HOST", "127.0.0.1"), port=int(os.getenv("PORT", "5000")))  # image: 0.0.0.0
+    uvicorn.run("main:app", **uvicorn_options())
