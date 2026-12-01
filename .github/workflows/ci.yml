@@ -123,6 +123,8 @@ jobs:
           MINIO_SECRET_KEY: ci-password
           MINIO_ENDPOINT: minio:9000
           REDPANDA_BROKERS: redpanda:9092
+          REDPANDA_SASL_USER: ci-user
+          REDPANDA_SASL_PASSWORD: ci-password
           KARAOKE_API_KEY: ci
           POSTGRES_PASSWORD: ci-password
 
@@ -224,6 +226,8 @@ jobs:
           MINIO_SECRET_KEY: ci-password
           MINIO_ENDPOINT: minio:9000
           REDPANDA_BROKERS: redpanda:9092
+          REDPANDA_SASL_USER: ci-user
+          REDPANDA_SASL_PASSWORD: ci-password
           KARAOKE_API_KEY: ci
           POSTGRES_PASSWORD: ci-password
         run: |

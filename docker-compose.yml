@@ -31,7 +31,17 @@ services:
       # Tells Seastar (the framework Redpanda uses under the hood) to use 1 core on the system.
       - --smp 1
       - --default-log-level=info
-    image: docker.redpanda.com/redpandadata/redpanda:latest
+      # SASL (SCRAM) on the Kafka API: every client logs in as the one superuser that RP_BOOTSTRAP_USER creates at start
+      - --set
+      - redpanda.enable_sasl=true
+      - --set
+      - redpanda.superusers=['${REDPANDA_SASL_USER:?set REDPANDA_SASL_USER in .env}']
+    # v25.3.18, pinned by digest (as shared/testing/servers.py): a new release is a change to this file
+    image: docker.redpanda.com/redpandadata/redpanda@sha256:f932b4ebedf5711d4c19d3f38c428ee10208a162f232a313aa741e0271212f8a
+    environment:
+      # The first user, created at startup (a superuser, see --set above). Redpanda's data is a tmpfs, so a changed
+      # password in .env takes effect on the next start. Split at the first ":": use hex, no ":" in the password.
+      - RP_BOOTSTRAP_USER=${REDPANDA_SASL_USER}:${REDPANDA_SASL_PASSWORD:?set REDPANDA_SASL_PASSWORD in .env (openssl rand -hex 24)}
     volumes:
       - redpanda-data:/var/lib/redpanda/data
     ports:
@@ -43,7 +53,8 @@ services:
       - "127.0.0.1:${HOST_PORT_ADMIN:-19644}:9644"
 
   console:
-    image: docker.redpanda.com/redpandadata/console:latest
+    # Pinned by digest: the :latest published on 2026-12-01
+    image: docker.redpanda.com/redpandadata/console@sha256:aa055a971965606f89c00cc2367e38c95f93f0cb3a4ff96701cbb117af8e23f8
     entrypoint: /bin/sh
     command: -c 'echo "$$CONSOLE_CONFIG_FILE" > /tmp/config.yml; /app/console'
     environment:
@@ -51,6 +62,11 @@ services:
       CONSOLE_CONFIG_FILE: |
         kafka:
           brokers: ["redpanda:9092"]
+          sasl:
+            enabled: true
+            username: "${REDPANDA_SASL_USER}"
+            password: "${REDPANDA_SASL_PASSWORD}"
+            mechanism: SCRAM-SHA-256
         schemaRegistry:
           enabled: true
           urls: ["http://redpanda:8081"]
@@ -127,6 +143,8 @@ services:
       - SEPARATION_OVERLAP=${SEPARATION_OVERLAP:-2}
       - SEPARATION_HALF_PRECISION=${SEPARATION_HALF_PRECISION:-auto}
       - REDPANDA_BROKERS=${REDPANDA_BROKERS}
+      - REDPANDA_SASL_USER=${REDPANDA_SASL_USER:?set REDPANDA_SASL_USER in .env}
+      - REDPANDA_SASL_PASSWORD=${REDPANDA_SASL_PASSWORD:?set REDPANDA_SASL_PASSWORD in .env (openssl rand -hex 24)}
       - SCHEMA_REGISTRY_URL=${SCHEMA_REGISTRY_URL:-http://redpanda:8081}
       - MINIO_ENDPOINT=${MINIO_ENDPOINT}
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
@@ -152,6 +170,8 @@ services:
       dockerfile: ./notes_service/Dockerfile
     environment:
       - REDPANDA_BROKERS=${REDPANDA_BROKERS}
+      - REDPANDA_SASL_USER=${REDPANDA_SASL_USER:?set REDPANDA_SASL_USER in .env}
+      - REDPANDA_SASL_PASSWORD=${REDPANDA_SASL_PASSWORD:?set REDPANDA_SASL_PASSWORD in .env (openssl rand -hex 24)}
       - SCHEMA_REGISTRY_URL=${SCHEMA_REGISTRY_URL:-http://redpanda:8081}
       - MINIO_ENDPOINT=${MINIO_ENDPOINT}
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
@@ -170,6 +190,8 @@ services:
       dockerfile: ./karaoke_app/Dockerfile
     environment:
       - REDPANDA_BROKERS=${REDPANDA_BROKERS}
+      - REDPANDA_SASL_USER=${REDPANDA_SASL_USER:?set REDPANDA_SASL_USER in .env}
+      - REDPANDA_SASL_PASSWORD=${REDPANDA_SASL_PASSWORD:?set REDPANDA_SASL_PASSWORD in .env (openssl rand -hex 24)}
       - SCHEMA_REGISTRY_URL=${SCHEMA_REGISTRY_URL:-http://redpanda:8081}
       - MINIO_ENDPOINT=${MINIO_ENDPOINT}
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}

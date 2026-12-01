@@ -199,6 +199,7 @@ fi
 export MINIO_ROOT_USER=e2e MINIO_ROOT_PASSWORD=e2e-password-not-a-secret MINIO_ACCESS_KEY=e2e
 export MINIO_SECRET_KEY=e2e-password-not-a-secret MINIO_ENDPOINT=minio:9000 MINIO_BUCKET=e2e
 export REDPANDA_BROKERS=redpanda:9092 KARAOKE_API_KEY=e2e-api-key
+export REDPANDA_SASL_USER=e2e REDPANDA_SASL_PASSWORD=e2e-redpanda-password-not-a-secret
 export POSTGRES_PASSWORD=e2e-postgres-password-not-a-secret
 
 if [ -n "$e2e" ] && pipeline_changed; then
