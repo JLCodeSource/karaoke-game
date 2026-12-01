@@ -111,7 +111,8 @@ async def _folder_cover(row: Song, scanner: MusicScanner | None) -> bytes | None
     """The cover of the folder file whose audio is this song's (the stored audio, or the file it was made from)."""
     if scanner is None:
         return None
-    hashes = {file.sha256 for role, file in row.doc.files.items() if role == "source"}
+    source = row.doc.files.get("source")
+    hashes = {source.sha256} if source else set()
     if row.source_ref and row.source_ref.startswith("file:"):
         hashes.add(row.source_ref.removeprefix("file:"))
     art = await asyncio.to_thread(scanner.art_for_hashes, hashes) if hashes else None
@@ -127,4 +128,5 @@ async def _online_cover(row: Song, client: httpx.AsyncClient | None, limiter: Ra
     found = await find_cover(client, limiter, row.doc.artist, row.doc.title, None, row.doc.duration)
     if found is None:
         return None, "no cover found online"
-    return _usable(found.data), "the answer was not an image"
+    cover = _usable(found.data)
+    return cover, "" if cover else "the answer was not an image"
