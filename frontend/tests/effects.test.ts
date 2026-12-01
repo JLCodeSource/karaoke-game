@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { memoryStorage, storageWith } from "./helpers.ts";
 import { BURST_SIZE, MAX_PARTICLES, MILESTONE_EVERY, PARTICLE_LIFE, createParticles, effectFor, effectsActive, loadEffects, loadEffectsSound, saveEffects, saveEffectsSound } from "../js/effects.js";
 
 test("a Miss gets no effect, even at a milestone number", () => {
@@ -61,14 +62,13 @@ test("particles move and fade as time steps, and are gone after their life", () 
   assert.equal(particles.count(), 0);
 });
 
-const store = (): Storage => {
-  const data = new Map<string, string>();
-  return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), removeItem: (k: string) => void data.delete(k) } as Storage;
+const blocked = (): never => {
+  throw new Error("blocked");
 };
-const broken = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); }, removeItem: () => {} } as unknown as Storage;
+const broken = storageWith({ getItem: blocked, setItem: blocked });
 
 test("effects are on by default and the player's choice is remembered", () => {
-  const storage = store();
+  const storage = memoryStorage();
   assert.equal(loadEffects(storage), true);
   saveEffects(false, storage);
   assert.equal(loadEffects(storage), false);
@@ -77,7 +77,7 @@ test("effects are on by default and the player's choice is remembered", () => {
 });
 
 test("the milestone sounds are off by default and the choice is remembered", () => {
-  const storage = store();
+  const storage = memoryStorage();
   assert.equal(loadEffectsSound(storage), false);
   saveEffectsSound(true, storage);
   assert.equal(loadEffectsSound(storage), true);
