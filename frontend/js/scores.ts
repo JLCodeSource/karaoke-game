@@ -46,28 +46,24 @@ function write(storage: KeyValueStorage | undefined, key: string, value: unknown
 export function loadBoard(songId: string, storage: KeyValueStorage | undefined = globalThis.localStorage): BoardEntry[] {
   const board = read<unknown>(storage, boardKey(songId), []);
   return Array.isArray(board)
-    ? (board as BoardEntry[]).filter((e) => e && typeof e.name === "string" && Number.isFinite(e.score)).map(withValidTally).map(withValidCombo).sort(byScore)
+    ? (board as BoardEntry[]).filter((e) => e && typeof e.name === "string" && Number.isFinite(e.score)).map(withValidExtras).sort(byScore)
     : [];
 }
 
 const isTally = (value: unknown): value is Tally =>
   typeof value === "object" && value !== null && JUDGEMENTS.every((j) => Number.isFinite((value as Record<string, unknown>)[j]));
 
-/** The entry as it is, minus a `judgements` field that is not a full tally. */
-function withValidTally(entry: BoardEntry): BoardEntry {
-  if (entry.judgements === undefined || isTally(entry.judgements)) return entry;
-  const { judgements: _dropped, ...rest } = entry;
-  return rest;
-}
-
 const isCombo = (value: unknown): value is ComboResult =>
   typeof value === "object" && value !== null && Number.isFinite((value as ComboResult).best) && Number.isFinite((value as ComboResult).score);
 
-/** The entry as it is, minus a `combo` field that is not a best and a score. */
-function withValidCombo(entry: BoardEntry): BoardEntry {
-  if (entry.combo === undefined || isCombo(entry.combo)) return entry;
-  const { combo: _dropped, ...rest } = entry;
-  return rest;
+/** The entry as it is, minus its `judgements` and `combo` fields when they are not well formed. */
+function withValidExtras(entry: BoardEntry): BoardEntry {
+  const { judgements, combo, ...rest } = entry;
+  return {
+    ...rest,
+    ...(judgements !== undefined && isTally(judgements) && { judgements }),
+    ...(combo !== undefined && isCombo(combo) && { combo }),
+  };
 }
 
 function byScore(a: BoardEntry, b: BoardEntry): number {
