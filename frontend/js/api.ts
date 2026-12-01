@@ -45,7 +45,7 @@ export function normalizeSong(raw: RawSong, { base = "" }: { base?: string } = {
     lines: withWordTimes(groupWordsIntoLines(words), raw.lyric_words),
     audioUrl: raw.audioBlobUrl ?? `${base}/data/accompaniment/${id}`,
     vocalUrl: raw.vocal_audio_url ? `${base}/data/vocals/${id}` : null,
-    coverUrl: null, // stub until the feat commit
+    coverUrl: raw.cover_url ? `${base}${raw.cover_url}` : null,
     lyricsAligned: raw.lyrics_aligned === true,
     lyricsMissing: words.length === 0 && raw.lyrics_status === "not_found" ? (raw.lyrics_reason ?? "No lyrics were found for this song.") : null,
     lyricOffset: typeof raw.lyric_offset === "number" && Number.isFinite(raw.lyric_offset) ? raw.lyric_offset : 0,

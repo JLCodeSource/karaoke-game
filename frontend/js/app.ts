@@ -131,6 +131,10 @@ function setup(song: Song): void {
   const singer = params.get("singer");
   const songTitle = song.artist ? `${song.title} - ${song.artist}` : song.title;
   $("title").textContent = singer ? `${singer} singing ${songTitle}` : songTitle;
+  const cover = $<HTMLImageElement>("cover");
+  if (song.coverUrl) cover.src = song.coverUrl;
+  else cover.removeAttribute("src"); // an empty src would ask for the page itself
+  cover.hidden = song.coverUrl === null;
   audio.src = song.audioUrl;
   if (!useMock) {
     $<HTMLAnchorElement>("check-notes").href = `melody.html?id=${encodeURIComponent(song.id)}`;
