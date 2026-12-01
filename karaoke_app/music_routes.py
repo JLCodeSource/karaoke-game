@@ -34,12 +34,12 @@ from api import (
 )
 from catalog import Catalog
 from enrich import Enricher
-from lookups import plain_lines
+from lookups import parse_lrc, plain_lines
 from music_scan import MAX_COVER_BYTES, MusicFile, MusicScanner, OutsideFolderError, inside
 from players_routes import same_origin
 from publisher import Publisher
 from settings import Settings, get_settings
-from shared.schemas.song_package import SongManifest
+from shared.schemas.song_package import LyricItem, SongManifest
 from store import SongStore, image_type
 
 router = APIRouter()
@@ -202,6 +202,16 @@ class ImportResults(BaseModel):
     results: list[ImportResult]
 
 
+def _lyrics_of(text: str | None) -> tuple[list[LyricItem] | None, list[str] | None]:
+    """Lyrics text as (timed lines, None) when it has timestamps, else (None, untimed lines); (None, None) if empty."""
+    if not text:
+        return None, None
+    timed = list(parse_lrc(text))
+    if timed:
+        return timed, None
+    return None, plain_lines(text) or None
+
+
 async def _package_of(file: MusicFile, audio: bytes, scanner: MusicScanner) -> Package:
     """The checked package for one music file's audio; HTTPException (the upload's own checks) if not acceptable."""
     ext = audio_ext_or_415(file.path)
@@ -211,7 +221,8 @@ async def _package_of(file: MusicFile, audio: bytes, scanner: MusicScanner) -> P
     manifest = SongManifest(
         title=file.title[:200], artist=file.artist[:200] if file.artist else None, duration=file.duration or None
     )
-    return Package(manifest, ext, audio, None, None, cover)
+    timed, plain = _lyrics_of(await asyncio.to_thread(scanner.lyrics_text, file.path))
+    return Package(manifest, ext, audio, timed, None, cover, plain)
 
 
 async def _read_audio(file: MusicFile, scanner: MusicScanner, max_bytes: int) -> bytes:

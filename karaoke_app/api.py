@@ -197,6 +197,7 @@ class Package:
     lyrics: list[LyricItem] | None
     stems: tuple[bytes, bytes] | None
     cover: bytes | None = None  # a PNG, JPEG or WebP image: set when the song is imported from the music folder
+    plain_lyrics: list[str] | None = None  # untimed lines, when there are no timed ones (an import)
 
 
 async def _read_package(
@@ -259,7 +260,7 @@ async def _record(
         language=m.language,
         duration=m.duration,
         notes=m.notes,
-        has_lyrics=package.lyrics is not None,
+        has_lyrics=package.lyrics is not None or bool(package.plain_lyrics),
         has_cover=package.cover is not None,
         files=files,
         processing=processing.versions(m.quality, stems_supplied=package.stems is not None),
@@ -340,6 +341,8 @@ async def ingest_package(
     stored = await store.put_song(song_id, parsed_manifest, package.audio, package.ext, lyrics=parsed_lyrics, stems=stems)
     if package.cover is not None:
         await store.put_cover(song_id, package.cover)
+    if package.plain_lyrics:
+        await store.put_plain_lyrics(song_id, package.plain_lyrics)
     if catalog is not None:
         known_id = await _record(catalog, store, song_id, stored.audio_key, package, source_ref)
         if known_id is not None:
