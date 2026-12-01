@@ -33,7 +33,7 @@ from api import (
     ingest_package,
 )
 from catalog import Catalog
-from enrich import Enricher
+from enrich import Enricher, Enrichment
 from lookups import parse_lrc, plain_lines
 from music_scan import MAX_COVER_BYTES, MusicFile, MusicScanner, OutsideFolderError, inside
 from players_routes import same_origin
@@ -202,26 +202,38 @@ class ImportResults(BaseModel):
     results: list[ImportResult]
 
 
-def _lyrics_of(text: str | None) -> tuple[list[LyricItem] | None, list[str] | None]:
-    """Lyrics text as (timed lines, None) when it has timestamps, else (None, untimed lines); (None, None) if empty."""
-    if not text:
-        return None, None
-    timed = list(parse_lrc(text))
-    if timed:
+def _lyrics_of(text: str | None, found: Enrichment | None) -> tuple[list[LyricItem] | None, list[str] | None]:
+    """
+    The lyrics to import as (timed lines, untimed lines), at most one of them set.
+
+    Timed lyrics win (the file's own, then LRCLIB's from a lookup); then untimed ones (the file's, then LRCLIB's).
+    """
+    own = list(parse_lrc(text)) if text else []
+    if own:
+        return own, None
+    online = found.lyrics if found and found.lyrics else None
+    if online and online.kind == "synced" and (timed := list(parse_lrc(online.text))):
         return timed, None
-    return None, plain_lines(text) or None
+    if text and (plain := plain_lines(text)):
+        return None, plain
+    return None, (plain_lines(online.text) or None) if online else None
+
+
+def _usable_cover(data: bytes | None) -> bytes | None:
+    return data if data and len(data) <= MAX_COVER_BYTES and image_type(data) else None
 
 
 async def _package_of(file: MusicFile, audio: bytes, scanner: MusicScanner) -> Package:
     """The checked package for one music file's audio; HTTPException (the upload's own checks) if not acceptable."""
     ext = audio_ext_or_415(file.path)
     await check_content(audio, ext, "audio")
-    found = await asyncio.to_thread(scanner.art, file.path)
-    cover = found[0] if found and len(found[0]) <= MAX_COVER_BYTES and image_type(found[0]) else None
+    found = _enricher(scanner).cached(file)
+    art = await asyncio.to_thread(scanner.art, file.path)
+    cover = _usable_cover(art[0] if art else found.art.data if found and found.art else None)
     manifest = SongManifest(
         title=file.title[:200], artist=file.artist[:200] if file.artist else None, duration=file.duration or None
     )
-    timed, plain = _lyrics_of(await asyncio.to_thread(scanner.lyrics_text, file.path))
+    timed, plain = _lyrics_of(await asyncio.to_thread(scanner.lyrics_text, file.path), found)
     return Package(manifest, ext, audio, timed, None, cover, plain)
 
 
