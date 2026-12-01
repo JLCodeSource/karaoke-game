@@ -176,6 +176,12 @@ def existing_response(song_id: object, song_status: SongStatusName) -> IngestRes
     )
 
 
+async def existing_song(catalog: Catalog | None, source_ref: str | None) -> IngestResponse | None:
+    """The answer for a song the catalog already holds under ``source_ref``, or None."""
+    known = await catalog.get_by_source_ref(source_ref) if catalog is not None and source_ref else None
+    return existing_response(known.song_id, known.status) if known is not None else None
+
+
 def _song_id(song_id: str) -> str:
     """Song ids are UUIDs; anything else cannot name a song (and never reaches an object key)."""
     if not SONG_ID_PATTERN.fullmatch(song_id):
@@ -294,11 +300,10 @@ async def ingest_song(
     With ``source_ref``, a song that is already in the catalog is not stored again: the answer is 200 with that
     song's id and ``existing: true``.
     """
-    if catalog is not None and source_ref:
-        known = await catalog.get_by_source_ref(source_ref)
-        if known is not None:
-            response.status_code = status.HTTP_200_OK
-            return existing_response(known.song_id, known.status)
+    known = await existing_song(catalog, source_ref)
+    if known is not None:
+        response.status_code = status.HTTP_200_OK
+        return known
     package = await _read_package(manifest, audio, lyrics, vocals, accompaniment, settings.max_upload_bytes)
     ingested = await ingest_package(
         package, source_ref, store=store, publisher=publisher, settings=settings, catalog=catalog, lookup=(background, client)

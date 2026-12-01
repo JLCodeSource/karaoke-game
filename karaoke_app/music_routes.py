@@ -20,7 +20,18 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
-from api import Cat, Config, Package, Pub, Store, audio_ext_or_415, check_content, check_size, ingest_package
+from api import (
+    Cat,
+    Config,
+    Package,
+    Pub,
+    Store,
+    audio_ext_or_415,
+    check_content,
+    check_size,
+    existing_song,
+    ingest_package,
+)
 from catalog import Catalog
 from enrich import Enricher
 from lookups import plain_lines
@@ -176,7 +187,7 @@ class ImportRequest(BaseModel):
 
 class ImportResult(BaseModel):
     path: str
-    status: Literal["imported", "failed"]
+    status: Literal["imported", "already_there", "failed"]
     song_id: str | None = None
     reason: str | None = None
 
@@ -185,12 +196,9 @@ class ImportResults(BaseModel):
     results: list[ImportResult]
 
 
-async def _package_of(file: MusicFile, scanner: MusicScanner, max_bytes: int) -> Package:
-    """The checked package for one music file; HTTPException (the upload's own checks) when it is not acceptable."""
+async def _package_of(file: MusicFile, audio: bytes, scanner: MusicScanner) -> Package:
+    """The checked package for one music file's audio; HTTPException (the upload's own checks) if not acceptable."""
     ext = audio_ext_or_415(file.path)
-    path = inside(scanner.root, file.path)
-    check_size((await asyncio.to_thread(path.stat)).st_size, max_bytes, "audio")
-    audio = await asyncio.to_thread(path.read_bytes)
     await check_content(audio, ext, "audio")
     found = await asyncio.to_thread(scanner.art, file.path)
     cover = found[0] if found and len(found[0]) <= MAX_COVER_BYTES and image_type(found[0]) else None
@@ -200,6 +208,12 @@ async def _package_of(file: MusicFile, scanner: MusicScanner, max_bytes: int) ->
     return Package(manifest, ext, audio, None, None, cover)
 
 
+async def _read_audio(file: MusicFile, scanner: MusicScanner, max_bytes: int) -> bytes:
+    path = inside(scanner.root, file.path)
+    check_size((await asyncio.to_thread(path.stat)).st_size, max_bytes, "audio")
+    return await asyncio.to_thread(path.read_bytes)
+
+
 async def _import_one(
     path: str, scanner: MusicScanner, store: SongStore, publisher: Publisher, settings: Settings, catalog: Catalog
 ) -> ImportResult:
@@ -207,10 +221,15 @@ async def _import_one(
         file = await asyncio.to_thread(scanner.get, path)
         if file is None:
             return ImportResult(path=path, status="failed", reason="Not readable audio")
-        package = await _package_of(file, scanner, settings.max_upload_bytes)
+        audio_ext_or_415(file.path)
+        audio = await _read_audio(file, scanner, settings.max_upload_bytes)
+        source_ref = f"file:{hashlib.sha256(audio).hexdigest()}"
+        known = await existing_song(catalog, source_ref)
+        if known is not None:
+            return ImportResult(path=path, status="already_there", song_id=known.song_id)
         ingested = await ingest_package(
-            package,
-            f"file:{hashlib.sha256(package.audio).hexdigest()}",
+            await _package_of(file, audio, scanner),
+            source_ref,
             store=store,
             publisher=publisher,
             settings=settings,
@@ -220,7 +239,10 @@ async def _import_one(
         return ImportResult(path=path, status="failed", reason="Not a path inside the music folder")
     except HTTPException as err:
         return ImportResult(path=path, status="failed", reason=str(err.detail))
-    return ImportResult(path=path, status="imported", song_id=ingested.response.song_id)
+    song_id = ingested.response.song_id
+    if not ingested.created:  # another import of the same file got there first
+        return ImportResult(path=path, status="already_there", song_id=song_id)
+    return ImportResult(path=path, status="imported", song_id=song_id)
 
 
 @router.post("/api/v1/music/import", dependencies=[Depends(same_origin)])
