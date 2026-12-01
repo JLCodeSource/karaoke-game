@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { manualTimers, setGlobal, settle } from "./fake-dom.ts";
-import { fetchStub, reply } from "./helpers.ts";
+import { fetchStub, memoryStorage, reply } from "./helpers.ts";
+import { fakeStream } from "./fake-rtc.ts";
 import { installTvPage, tvPageIds } from "./tv-page-fake.ts";
 
 const page = installTvPage();
@@ -34,8 +35,11 @@ class FakeSource {
 }
 setGlobal("EventSource", FakeSource);
 const windowHandlers: Record<string, ((event: unknown) => void)[]> = {};
-setGlobal("window", { addEventListener: (type: string, fn: (event: unknown) => void) => void (windowHandlers[type] ??= []).push(fn) });
-setGlobal("location", { search: "?fakemic=1&debug=pitch&results=2", origin: "http://localhost:8080" });
+const tvWindow: Record<string, unknown> = { addEventListener: (type: string, fn: (event: unknown) => void) => void (windowHandlers[type] ??= []).push(fn) };
+setGlobal("window", tvWindow);
+const storage = memoryStorage();
+setGlobal("localStorage", storage);
+setGlobal("location", { search: "?fakemic=1&debug=pitch&results=2&video=background", origin: "http://localhost:8080" });
 setGlobal("navigator", {}); // no autoplay policy: the browser may refuse sound until someone presses something
 
 await import("../js/tv-page.js");
@@ -91,6 +95,42 @@ test("messages from other pages, or about other things, are ignored", () => {
   assert.equal(page.el("tv-score").textContent, "74");
 });
 
+const sink = () => tvWindow["karaokeTvVideo"] as { show(stream: MediaStream | null): void };
+const layout = () => (page.el("tv-video-box").hidden ? "hidden" : page.el("tv-video-box").dataset["layout"]);
+
+test("the singer's video from the phone shows where the setting says, and the setting can be changed", async () => {
+  assert.equal(page.el("tv-video-mode").value, "background", "?video=background chooses it");
+  assert.equal(layout(), "hidden", "no video, no box");
+  const stream = fakeStream(["audio", "video"]);
+  sink().show(stream);
+  assert.equal(page.el("tv-video").srcObject, stream);
+  assert.equal(page.el("tv-video").played, 1);
+  assert.equal(layout(), "background");
+  page.el("tv-video-mode").value = "box";
+  await page.el("tv-video-mode").fire("change");
+  assert.equal(layout(), "box");
+  assert.equal(storage.getItem("karaoke.tv.video"), "box", "remembered for the next night");
+  page.el("tv-video-mode").value = "off";
+  await page.el("tv-video-mode").fire("change");
+  assert.equal(layout(), "hidden");
+  assert.equal(page.el("tv-video").srcObject, null);
+  windowHandlers["keydown"]?.forEach((fn) => fn({ key: "v", target: page.el("tv-root") })); // a keyboard on the TV cycles it
+  assert.equal(layout(), "box");
+  assert.equal(page.el("tv-video-mode").value, "box");
+});
+
+test("a video that fails falls back to audio only, and the song carries on", async () => {
+  sink().show(fakeStream(["audio", "video"]));
+  assert.equal(layout(), "box");
+  await page.el("tv-video").fire("error");
+  assert.equal(layout(), "hidden");
+  assert.equal(frame.hidden, false, "the song is still on");
+  sink().show(fakeStream(["audio", "video"]));
+  assert.equal(layout(), "box", "the next stream gets a fresh try");
+  sink().show(null);
+  assert.equal(layout(), "hidden");
+});
+
 test("a change in the queue (a phone's skip) puts the next turn on at once", async () => {
   queue = turns(["b", "singing", []], ["c", "waiting", ["Cat"]]);
   FakeSource.last.listeners["queue"]?.();
@@ -99,6 +139,16 @@ test("a change in the queue (a phone's skip) puts the next turn on at once", asy
   assert.match(frame.src, /^player\.html\?id=s-b&queue=1/);
   assert.equal(page.el("tv-score-box").hidden, true, "the new turn starts without a score");
   assert.deepEqual(page.el("tv-upnext").children.map((li) => li.textContent), ["Cat - Song c"]);
+});
+
+test("the singer's video does not outstay the singer: the next turn starts without it", async () => {
+  sink().show(fakeStream(["audio", "video"]));
+  assert.equal(layout(), "box");
+  queue = turns(["c", "singing", ["Cat"]]);
+  FakeSource.last.listeners["queue"]?.();
+  await settle();
+  assert.equal(layout(), "hidden");
+  assert.equal(page.el("tv-video").srcObject, null);
 });
 
 test("an empty queue shows the idle screen with the way to add songs", async () => {
