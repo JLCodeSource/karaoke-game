@@ -41,15 +41,21 @@ def require_docker() -> None:
         pytest.skip("docker is not available")
 
 
+def untrusting_context() -> ssl.SSLContext:
+    """A client context that accepts any certificate: Caddy's own CA is not trusted here, only its answers are under test."""
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    return context
+
+
 def handshake_without_sni(port: int, timeout: float = 0) -> str:
     """Complete a TLS handshake the way a browser does for an IP literal (no SNI); returns the negotiated version.
 
     Caddy accepts connections before it has issued its internal certificate for the IP and answers those with an
     internal_error alert, so a failed handshake is retried until `timeout` seconds have passed, then re-raised.
     """
-    context = ssl.create_default_context()
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_NONE  # Caddy's own CA is not trusted here; only the handshake is under test
+    context = untrusting_context()
     deadline = time.monotonic() + timeout
     while True:
         try:
@@ -208,9 +214,7 @@ def test_caddy_accepts_the_caddyfile() -> None:
 
 def https_headers(port: int) -> dict[str, str]:
     """Response headers of GET / over HTTPS (Caddy's own CA is not trusted here)."""
-    context = ssl.create_default_context()
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_NONE
+    context = untrusting_context()
     deadline = time.monotonic() + 30
     while True:
         try:
@@ -231,3 +235,10 @@ def test_responses_carry_the_security_headers_and_hide_the_server(caddy_on_ip: i
     assert headers["referrer-policy"] == "same-origin"
     assert headers["strict-transport-security"].startswith("max-age=")
     assert "server" not in headers
+
+
+def test_caddy_tells_the_app_the_client_address_in_x_forwarded_for() -> None:
+    """uvicorn (trusting only Caddy) reads the player's own address from here; the header is set, never passed on."""
+    block = re.search(r"reverse_proxy\s+\S+\s*\{(?P<body>.*?)\n\t\}", caddyfile(), re.DOTALL)
+    assert block, "no reverse_proxy block in ops/Caddyfile"
+    assert re.search(r"^\s*header_up\s+X-Forwarded-For\s+\{remote_host\}\s*$", block["body"], re.MULTILINE)

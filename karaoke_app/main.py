@@ -3,6 +3,7 @@ import contextlib
 import os
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import TypedDict
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -143,7 +144,28 @@ if _frontend is not None:
     app.mount("/", StaticFiles(directory=_frontend, html=True), name="frontend")
 
 
+class UvicornOptions(TypedDict):
+    host: str
+    port: int
+    proxy_headers: bool
+    forwarded_allow_ips: str
+
+
+def uvicorn_options() -> UvicornOptions:
+    """How uvicorn serves the app: it believes X-Forwarded-For only from the proxies in TRUSTED_PROXIES, never from anyone."""
+    proxies = get_settings().trusted_proxies
+    if not proxies or "*" in proxies:
+        message = "TRUSTED_PROXIES must list the proxy's address or network (not empty, not *)"
+        raise ValueError(message)
+    return {
+        "host": os.getenv("HOST", "127.0.0.1"),  # image: 0.0.0.0
+        "port": int(os.getenv("PORT", "5000")),
+        "proxy_headers": True,
+        "forwarded_allow_ips": ",".join(proxies),
+    }
+
+
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("main:app", host=os.getenv("HOST", "127.0.0.1"), port=int(os.getenv("PORT", "5000")))  # image: 0.0.0.0
+    uvicorn.run("main:app", **uvicorn_options())
