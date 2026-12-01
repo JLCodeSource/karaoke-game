@@ -145,12 +145,18 @@ export async function addPasskey({ credentials = globalThis.navigator?.credentia
   return call<{ passkeys: PasskeyInfo[] }>("/api/v1/me/passkeys", { method: "POST", body: { credential: credentialJson(credential as PublicKeyCredential) }, ...options });
 }
 
+/** Fetch the server's request options from `path`, have the device answer them, and return the answer as JSON. */
+async function answerChallenge(path: string, credentials: CredentialsContainer | undefined, options: CallOptions, cannot: string): Promise<CredentialJson> {
+  const json = await call<PublicKeyCredentialRequestOptionsJSON>(path, { method: "POST", ...options });
+  const credential = await credentials?.get({ publicKey: requestOptions(json) });
+  if (!credential) throw new AccountError(cannot);
+  return credentialJson(credential as PublicKeyCredential);
+}
+
 /** Sign in with a passkey on this device; no name needed. */
 export async function signInWithPasskey({ credentials = globalThis.navigator?.credentials, ...options }: CallOptions & { credentials?: CredentialsContainer } = {}) {
-  const json = await call<PublicKeyCredentialRequestOptionsJSON>("/api/v1/passkeys/options", { method: "POST", ...options });
-  const credential = await credentials?.get({ publicKey: requestOptions(json) });
-  if (!credential) throw new AccountError("This browser cannot sign in with a passkey.");
-  return call<Player>("/api/v1/passkeys/sign-in", { method: "POST", body: { credential: credentialJson(credential as PublicKeyCredential) }, ...options });
+  const credential = await answerChallenge("/api/v1/passkeys/options", credentials, options, "This browser cannot sign in with a passkey.");
+  return call<Player>("/api/v1/passkeys/sign-in", { method: "POST", body: { credential }, ...options });
 }
 
 export const listPasskeys = (options?: CallOptions) => call<{ passkeys: PasskeyInfo[] }>("/api/v1/me/passkeys", options).then((r) => r.passkeys);
@@ -167,8 +173,6 @@ export const deleteAccount = (password: string, options: CallOptions & { code?: 
 
 /** Delete the account and all its data, proving it with one of the player's passkeys. */
 export async function deleteAccountWithPasskey({ credentials = globalThis.navigator?.credentials, ...options }: CallOptions & { credentials?: CredentialsContainer } = {}) {
-  const json = await call<PublicKeyCredentialRequestOptionsJSON>("/api/v1/me/delete/options", { method: "POST", ...options });
-  const credential = await credentials?.get({ publicKey: requestOptions(json) });
-  if (!credential) throw new AccountError("This browser cannot confirm with a passkey.");
-  return call<null>("/api/v1/me/delete/passkey", { method: "POST", body: { credential: credentialJson(credential as PublicKeyCredential) }, ...options });
+  const credential = await answerChallenge("/api/v1/me/delete/options", credentials, options, "This browser cannot confirm with a passkey.");
+  return call<null>("/api/v1/me/delete/passkey", { method: "POST", body: { credential }, ...options });
 }
