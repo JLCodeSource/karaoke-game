@@ -98,7 +98,7 @@ async def list_music(scanner: Scanner, q: Annotated[str | None, Query(max_length
         files = await asyncio.to_thread(scanner.scan)
     words = (q or "").casefold().split()
     matching = [f for f in files if _matches(f, words)]
-    items = [MusicItem(**{k: v for k, v in f.__dict__.items() if k != "size"}) for f in matching[:MAX_LISTED]]
+    items = [MusicItem.model_validate(f, from_attributes=True) for f in matching[:MAX_LISTED]]  # without its size
     return MusicListing(configured=True, total=len(matching), files=items)
 
 
