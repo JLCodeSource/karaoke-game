@@ -2,14 +2,16 @@
 
 * ``POST /api/v1/phone/rooms``                   open a room: ``{room, player_token, join_url, qr_svg}``. The join URL
   carries the phone's token in its ``#`` fragment, so it never reaches a server log or a Referer header.
-* ``WS   /api/v1/phone/rooms/{room}/ws``         ``?role=player|phone&token=...``; closes with 4401 for a wrong token
-  and 4404 for an unknown or expired room.
+* ``WS   /api/v1/phone/rooms/{room}/ws``         ``?role=player|phone&token=...``; closes with 4401 for a wrong token,
+  4404 for an unknown or ended room, 4403 for a page on another site, 4429 for too many joins or frames, 4400 for a
+  frame its side does not send and 1009 for one that is too big. docs/security/phone-rooms.md says why.
 
 The server only relays. Text frames (JSON: WebRTC ``offer``/``answer``/``candidate``) and binary frames (audio chunks,
 the WebSocket fallback when WebRTC cannot connect) from the phone go to the player, and text frames from the player
 go to the phone. It tells each side when the other joins or leaves: ``{"type": "peer", "state": "joined"|"left"}``.
 One phone per room: a phone that joins again (a reconnect) replaces the old connection. Rooms live in memory and
-expire after ``ROOM_HOURS``; the room code is 8 characters and each side has its own random token.
+end after ``ROOM_HOURS``, or ``IDLE_MINUTES`` with nobody in them; the room code is 8 characters and each side has
+its own random token.
 """
 
 import contextlib
