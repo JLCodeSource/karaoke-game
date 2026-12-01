@@ -93,10 +93,35 @@ export interface ImportResult {
 }
 
 export async function importSongs(paths: string[], { base = "", fetchImpl = defaultFetch }: FetchOptions = {}): Promise<ImportResult[]> {
-  void paths, base, fetchImpl; // stub until the feat commit
-  return [];
+  const res = await fetchImpl(`${base}/api/v1/music/import`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ paths }),
+  });
+  if (!res.ok) {
+    throw new Error((await responseDetail(res)) ?? `Import failed (${res.status})`);
+  }
+  return ((await res.json()) as { results: ImportResult[] }).results;
 }
 
-export const importLabel = (result: ImportResult): string => (void result, "");
+/** What happened to one song, in words. */
+export function importLabel(result: ImportResult): string {
+  if (result.status === "imported") return "Imported: getting it ready to sing";
+  if (result.status === "already_there") return "Already in your library";
+  return result.reason ? `Failed: ${result.reason}` : "Failed";
+}
 
-export const importSummary = (results: readonly ImportResult[]): string => (void results, "");
+/** A whole run in one line: "2 imported, 1 already there, 1 failed". */
+export function importSummary(results: readonly ImportResult[]): string {
+  const count = (status: ImportResult["status"]) => results.filter((r) => r.status === status).length;
+  const parts = (
+    [
+      [count("imported"), "imported"],
+      [count("already_there"), "already there"],
+      [count("failed"), "failed"],
+    ] as const
+  )
+    .filter(([n]) => n > 0)
+    .map(([n, words]) => `${n} ${words}`);
+  return parts.length ? parts.join(", ") : "Nothing imported";
+}
