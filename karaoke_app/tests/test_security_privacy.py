@@ -289,3 +289,33 @@ def test_the_leaderboard_is_public_and_shows_only_name_and_best_score(singers: S
     entries = singers.nobody.get(f"/api/v1/songs/{SONG}/leaderboard").json()["entries"]
     assert [(e["name"], e["score"]) for e in entries] == [("Ann", 80), ("Bob", 60)]
     assert {key for e in entries for key in e} == {"player_id", "name", "score", "at"}, "no details, no other scores"
+
+
+def test_a_singer_deletes_one_of_their_scores_and_never_anothers(singers: Singers) -> None:
+    ann_score = sing(singers.ann, 80)
+    bob_score = sing(singers.bob, 60)
+    mine = "/api/v1/me/performances"
+    assert singers.bob.delete(f"{mine}/{ann_score}").status_code == 404
+    assert singers.bob.delete(f"{mine}/not-a-uuid").status_code == 404
+    assert singers.nobody.delete(f"{mine}/{ann_score}").status_code == 401
+    assert singers.ann.delete(f"{mine}/{ann_score}", headers={"Origin": "https://evil.example"}).status_code == 403
+    assert [p["performance_id"] for p in singers.ann.get(mine).json()["performances"]] == [ann_score]
+
+    assert singers.ann.delete(f"{mine}/{ann_score}").status_code == 204
+    assert singers.ann.get(mine).json() == {"performances": []}
+    assert singers.ann.delete(f"{mine}/{ann_score}").status_code == 404
+    assert [p["performance_id"] for p in singers.bob.get(mine).json()["performances"]] == [bob_score]
+
+
+def test_a_singer_deletes_all_their_scores_and_only_theirs(singers: Singers) -> None:
+    sing(singers.ann, 80)
+    sing(singers.ann, 50)
+    bob_score = sing(singers.bob, 60)
+    assert singers.nobody.delete("/api/v1/me/performances").status_code == 401
+    assert singers.ann.delete("/api/v1/me/performances", headers={"Origin": "https://evil.example"}).status_code == 403
+    res = singers.ann.delete("/api/v1/me/performances")
+    assert (res.status_code, res.json()) == (200, {"deleted": 2})
+    assert singers.ann.get("/api/v1/me/performances").json() == {"performances": []}
+    assert [p["performance_id"] for p in singers.bob.get("/api/v1/me/performances").json()["performances"]] == [bob_score]
+    board = singers.nobody.get(f"/api/v1/songs/{SONG}/leaderboard").json()["entries"]
+    assert [e["name"] for e in board] == ["Bob"], "a deleted score leaves the board"
