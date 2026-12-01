@@ -578,6 +578,8 @@ function setup(song: Song): void {
   render(0);
   if (fakeMic) enableMic();
   if (tvMode) {
+    document.body.classList.add("tv"); // player.html's stylesheet hides the controls nobody can reach
+    if (!fakeMic && !useMock) $("phone").click(); // a singer joins by scanning its QR code
     togglePlay().catch((err: unknown) => ($("status").textContent = `Autoplay was blocked: press Play (${describeError(err)})`));
   }
 }
