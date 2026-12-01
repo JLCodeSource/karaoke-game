@@ -114,13 +114,21 @@ def _challenge_in(credential: dict[str, Any]) -> str:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Not a passkey answer") from err
 
 
+def _credential_id_in(credential: dict[str, Any]) -> str:
+    """The id of the passkey that answered, as the device names it."""
+    return str(credential.get("rawId") or credential.get("id") or "")
+
+
+async def _own_passkeys(accounts: AccountsDep, player_id: str) -> list[PublicKeyCredentialDescriptor]:
+    return [
+        PublicKeyCredentialDescriptor(id=base64url_to_bytes(p["credential_id"])) for p in await accounts.passkeys(player_id)
+    ]
+
+
 @router.post("/api/v1/me/passkeys/options", dependencies=[Depends(same_origin)])
 async def passkey_registration_options(request: Request, player: PlayerDep, accounts: AccountsDep) -> Response:
     rp_id, _ = _relying_party(request)
-    existing = [
-        PublicKeyCredentialDescriptor(id=base64url_to_bytes(p["credential_id"]))
-        for p in await accounts.passkeys(player.player_id)
-    ]
+    existing = await _own_passkeys(accounts, player.player_id)
     options = generate_registration_options(
         rp_id=rp_id,
         rp_name=RP_NAME,
@@ -189,7 +197,7 @@ async def passkey_sign_in(body: CredentialBody, request: Request, response: Resp
         refuse_too_many_requests("Too many failed attempts", wait)
     refused = HTTPException(status.HTTP_401_UNAUTHORIZED, "That passkey was not accepted")
     expected = challenges.take(_challenge_in(body.credential), "sign-in")
-    found = await accounts.find_passkey(str(body.credential.get("rawId") or body.credential.get("id") or ""))
+    found = await accounts.find_passkey(_credential_id_in(body.credential))
     if expected is None or found is None:
         limiter.failed(address)
         raise refused
@@ -214,10 +222,7 @@ async def passkey_sign_in(body: CredentialBody, request: Request, response: Resp
 
 @router.post("/api/v1/me/delete/options", dependencies=[Depends(same_origin)])
 async def passkey_delete_options(request: Request, player: PlayerDep, accounts: AccountsDep) -> Response:
-    owned = [
-        PublicKeyCredentialDescriptor(id=base64url_to_bytes(p["credential_id"]))
-        for p in await accounts.passkeys(player.player_id)
-    ]
+    owned = await _own_passkeys(accounts, player.player_id)
     if not owned:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "This account has no passkey")
     rp_id, _ = _relying_party(request)
@@ -247,7 +252,7 @@ async def delete_account_with_passkey(
         refuse_too_many_requests("Too many failed attempts", wait)
     refused = HTTPException(status.HTTP_403_FORBIDDEN, "That passkey was not accepted")
     expected = challenges.take(_challenge_in(body.credential), f"delete:{player.player_id}")
-    found = await accounts.find_passkey(str(body.credential.get("rawId") or body.credential.get("id") or ""))
+    found = await accounts.find_passkey(_credential_id_in(body.credential))
     if expected is None or found is None or found[0].player_id != player.player_id:
         limiter.failed(address)
         raise refused
