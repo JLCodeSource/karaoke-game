@@ -76,15 +76,22 @@ def caddy_on_ip() -> Iterator[int]:
     name = f"caddyfile-test-{uuid.uuid4().hex[:8]}"
     started = docker(
         *("run", "-d", "--rm", "--name", name, "-p", f"{IP_HOST}:{port}:443"),
-        *("-e", f"KARAOKE_HOST={IP_HOST}", "-e", "CADDY_TLS=internal"),
+        *("-e", f"KARAOKE_HOST={IP_HOST}", "-e", "CADDY_TLS=internal", "-e", "KARAOKE_UPSTREAM=127.0.0.1:5000"),
         *("-v", f"{ROOT / 'ops' / 'Caddyfile'}:/etc/caddy/Caddyfile:ro", caddy_image()),
     )
     assert started.returncode == 0, started.stderr
+    # A stand-in for the app on port 5000 inside Caddy's own network namespace: the headers only appear on answers
+    # that came from an upstream, not on Caddy's own 502 error page
+    upstream = docker(
+        *("run", "-d", "--rm", "--name", f"{name}-app", "--network", f"container:{name}", caddy_image()),
+        *("caddy", "respond", "--listen", ":5000", "ok"),
+    )
     try:
+        assert upstream.returncode == 0, upstream.stderr
         wait_until_serving(name)
         yield port
     finally:
-        docker("rm", "-f", name)
+        docker("rm", "-f", name, f"{name}-app")
 
 
 def test_https_handshake_without_sni_succeeds_on_an_ip_host(caddy_on_ip: int) -> None:
@@ -153,6 +160,7 @@ def test_handshake_gives_up_after_the_timeout_when_the_server_never_becomes_read
 
 
 MIB = 1024 * 1024
+HTTP_OK = 200
 SETTINGS = ROOT / "karaoke_app" / "settings.py"
 
 
@@ -196,7 +204,7 @@ def test_caddy_accepts_the_caddyfile() -> None:
 
 
 def https_headers(port: int) -> dict[str, str]:
-    """Response headers of GET / over HTTPS (Caddy's own CA is not trusted here). The app is not behind it, so a 502."""
+    """Response headers of GET / over HTTPS (Caddy's own CA is not trusted here)."""
     context = ssl.create_default_context()
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
@@ -205,10 +213,13 @@ def https_headers(port: int) -> dict[str, str]:
         try:
             conn = http.client.HTTPSConnection(IP_HOST, port, context=context, timeout=10)
             conn.request("GET", "/")
-            return {name.lower(): value for name, value in conn.getresponse().getheaders()}
+            response = conn.getresponse()
+            if response.status == HTTP_OK:  # until the stand-in app listens, Caddy answers 502 with no headers
+                return {name.lower(): value for name, value in response.getheaders()}
         except (ssl.SSLError, ConnectionError):
-            assert time.monotonic() < deadline, "Caddy never answered"
-            time.sleep(RETRY_INTERVAL)
+            pass
+        assert time.monotonic() < deadline, "Caddy never answered 200"
+        time.sleep(RETRY_INTERVAL)
 
 
 def test_responses_carry_the_security_headers_and_hide_the_server(caddy_on_ip: int) -> None:
