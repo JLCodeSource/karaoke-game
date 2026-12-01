@@ -215,8 +215,10 @@ async def room_socket(websocket: WebSocket, code: str, role: Annotated[Role, Que
     if previous is not None:
         with contextlib.suppress(RuntimeError):  # already closed
             await previous.close(CLOSE_REPLACED)
-    await _tell(room.other(role), "joined")
-    await _tell(websocket if room.other(role) is not None else None, "joined")  # the other side was here first
+    other = room.other(role)
+    if other is not None:  # both sides now know the other is here
+        await _tell(other, "joined")
+        await _tell(websocket, "joined")
     try:
         await _relay(room, role, websocket)
     except (WebSocketDisconnect, RuntimeError):
