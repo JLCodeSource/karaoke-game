@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from audio_fixtures import synth_wav, wav_declaring
+from conftest import API_KEY
 from fakes import FakeCatalog, FakePublisher
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -25,6 +26,13 @@ from store import SongStore
 URL = "/api/v1/music/import"
 SOUND = synth_wav(1.0)
 LANTERNS = "Invented Band/lanterns.wav"
+
+
+@pytest.fixture(autouse=True)
+def _key(request: pytest.FixtureRequest) -> None:
+    """An import is an upload: every request of a test's client carries the API key, unless the test removes it."""
+    if "client" in request.fixturenames:
+        request.getfixturevalue("client").headers["X-API-Key"] = API_KEY
 
 
 @pytest.fixture
@@ -117,6 +125,7 @@ def test_importing_twice_on_real_postgres_and_minio(
     app.dependency_overrides[deps.get_publisher] = lambda: publisher
     try:
         with TestClient(app) as client:
+            client.headers["X-API-Key"] = API_KEY
             first = client.post(URL, json={"paths": [LANTERNS]}).json()["results"][0]
             again = client.post(URL, json={"paths": [LANTERNS]}).json()["results"][0]
     finally:
@@ -235,3 +244,13 @@ def test_without_a_catalog_there_is_nothing_to_import_into(client: TestClient) -
 def test_without_a_music_folder(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MUSIC_ROOT", raising=False)
     assert client.post(URL, json={"paths": [LANTERNS]}).status_code == 404
+
+
+@pytest.mark.usefixtures("music", "catalog")
+@pytest.mark.parametrize("key", [None, "", "not-the-key"])
+def test_an_import_needs_the_api_key_like_an_upload(client: TestClient, publisher: FakePublisher, key: str | None) -> None:
+    """Importing creates songs and queues separation for each, so the guest of a LAN cannot start it."""
+    del client.headers["X-API-Key"]
+    headers = {} if key is None else {"X-API-Key": key}
+    assert client.post(URL, json={"paths": [LANTERNS]}, headers=headers).status_code == 401
+    assert publisher.commands() == []

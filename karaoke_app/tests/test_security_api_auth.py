@@ -173,7 +173,7 @@ INVENTORY = {
     ("GET", "/api/v1/music/art"): "open",
     ("POST", "/api/v1/music/enrich"): "same-origin",
     ("GET", "/api/v1/music/found-art"): "open",
-    ("POST", "/api/v1/music/import"): "same-origin",
+    ("POST", "/api/v1/music/import"): "key+same-origin",
     ("GET", "/api/v1/songs/{song_id}/cover"): "open",
     ("POST", "/api/v1/me/passkeys/options"): "session+same-origin",
     ("POST", "/api/v1/me/passkeys"): "session+same-origin",
