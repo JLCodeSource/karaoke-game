@@ -5,7 +5,7 @@ import re
 
 from tests.compose_support import ROOT, base_resolved, e2e_resolved, stack_environment
 
-DEFAULT_SUBNET = "172.28.0.0/16"
+DEFAULT_SUBNET = "172.31.250.0/24"
 # karaoke_app/settings.py's own default: Docker's bridge networks, which the pinned subnet must sit inside
 SETTINGS_DEFAULT = ipaddress.ip_network("172.16.0.0/12")
 
