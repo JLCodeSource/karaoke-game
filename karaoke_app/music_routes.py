@@ -288,3 +288,8 @@ async def import_songs(
     return ImportResults(
         results=[await _import_one(path, folder, store, publisher, settings, catalog) for path in dict.fromkeys(body.paths)]
     )
+
+
+@router.get("/api/v1/songs/{song_id}/cover")
+async def song_cover(song_id: str, store: Store) -> Response:  # noqa: ARG001 - stub until the feat commit
+    raise HTTPException(status.HTTP_404_NOT_FOUND, "No cover art")
