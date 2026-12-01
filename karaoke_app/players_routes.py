@@ -154,6 +154,13 @@ async def create_player(body: Credentials, request: Request, response: Response,
     return _me(player)
 
 
+def refuse_if_limited(*keys: str) -> None:
+    """Answer 429 with Retry-After when any of the keys has failed too often."""
+    wait = limiter.retry_after(*keys)
+    if wait is not None:
+        refuse_too_many_requests("Too many failed attempts: try again later", wait)
+
+
 async def require_authenticator_code(
     accounts: Accounts, player_id: str, code: str | None, keys: tuple[str, ...], refused: int
 ) -> None:
@@ -173,9 +180,7 @@ async def require_authenticator_code(
 @router.post("/api/v1/sessions", dependencies=[Depends(same_origin)])
 async def sign_in(body: Credentials, request: Request, response: Response, accounts: AccountsDep) -> Me:
     keys = (f"name:{body.name.strip().casefold()}", address_key(request))
-    wait = limiter.retry_after(*keys)
-    if wait is not None:
-        refuse_too_many_requests("Too many failed attempts: try again later", wait)
+    refuse_if_limited(*keys)
     player = await accounts.check_password(body.name, body.password)
     if player is None:
         limiter.failed(*keys)
@@ -230,9 +235,7 @@ def account_change_key(player: PlayerInfo) -> str:
 
 
 def refuse_if_too_many_changes(player: PlayerInfo) -> None:
-    wait = limiter.retry_after(account_change_key(player))
-    if wait is not None:
-        refuse_too_many_requests("Too many failed attempts: try again later", wait)
+    refuse_if_limited(account_change_key(player))
 
 
 @router.post("/api/v1/me/totp/confirm", dependencies=[Depends(same_origin)])
@@ -289,9 +292,7 @@ async def delete_account(
     count against the same limiter, so a borrowed session cannot be used to guess the password.
     """
     keys = (f"name:{player.name.casefold()}", address_key(request))
-    wait = limiter.retry_after(*keys)
-    if wait is not None:
-        refuse_too_many_requests("Too many failed attempts: try again later", wait)
+    refuse_if_limited(*keys)
     if await accounts.check_password(player.name, body.password) is None:
         limiter.failed(*keys)
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Wrong password")
