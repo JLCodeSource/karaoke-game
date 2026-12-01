@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from enrich import Enricher
 from lookups import plain_lines
 from music_scan import MusicFile, MusicScanner, OutsideFolderError
+from players_routes import same_origin
 from settings import Settings, get_settings
 
 router = APIRouter()
@@ -122,7 +123,7 @@ def _enricher(scanner: MusicScanner) -> Enricher:
     return _enrichers[key]
 
 
-@router.post("/api/v1/music/enrich")
+@router.post("/api/v1/music/enrich", dependencies=[Depends(same_origin)])
 async def enrich_file(
     body: EnrichRequest, scanner: Scanner, settings: Annotated[Settings, Depends(get_settings)]
 ) -> EnrichResult:
