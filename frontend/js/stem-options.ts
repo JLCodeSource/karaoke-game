@@ -1,9 +1,13 @@
 // The separation options a song has, for the player's selector (GET /api/v1/songs/{id}/stems, docs/api.md). The stems of
 // any option can be played without making it the song's active one: the data routes take ?option=.
 
+import { KEPT_STEMS } from "./stem-mixer.js";
+
 export interface StemOptions {
   active: string | null;
   options: string[];
+  /** Option -> the stems it kept apart (drums, bass, ...); absent from servers that predate them. */
+  stems?: Record<string, string[]>;
 }
 
 export interface FetchOptions {
@@ -25,6 +29,17 @@ export async function fetchStemOptions(songId: string, { base = "", fetchImpl = 
 export function stemUrls(songId: string, option: string, base = ""): { music: string; guide: string } {
   const query = `${encodeURIComponent(songId)}?option=${encodeURIComponent(option)}`;
   return { music: `${base}/data/accompaniment/${query}`, guide: `${base}/data/vocals/${query}` };
+}
+
+/** One kept stem (drums, bass, ...) of `option`. */
+export function keptStemUrl(songId: string, option: string, stem: string, base = ""): string {
+  return `${base}/data/stems/${encodeURIComponent(songId)}/${encodeURIComponent(option)}/${encodeURIComponent(stem)}`;
+}
+
+/** The stems `option` kept apart, in the mixer's order. */
+export function keptStemsOf(found: StemOptions | null, option: string): string[] {
+  const kept = found?.stems?.[option] ?? [];
+  return KEPT_STEMS.filter((name) => kept.includes(name));
 }
 
 /** An option's name as the selector shows it. */

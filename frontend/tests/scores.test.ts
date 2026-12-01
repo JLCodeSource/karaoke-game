@@ -55,3 +55,52 @@ test("the singer's name is remembered; broken storage never throws", () => {
   s.data.set("scores:c", "not json");
   assert.deepEqual(loadBoard("c", s), []);
 });
+
+test("a performance keeps its judgement tally on the board", () => {
+  const s = memoryStorage();
+  const judgements = { perfect: 5, great: 3, good: 2, miss: 1 };
+  recordScore("a", { name: "Ann", score: 60, at: 1, judgements }, s);
+  recordScore("a", { name: "Bob", score: 50, at: 2 }, s);
+  const [ann, bob] = loadBoard("a", s);
+  assert.deepEqual(ann?.judgements, judgements);
+  assert.equal(bob !== undefined && "judgements" in bob, false); // an older or tally-less entry has no such field
+});
+
+test("a malformed tally on a stored entry is dropped, the entry kept", () => {
+  const s = memoryStorage({
+    "scores:a": JSON.stringify([
+      { name: "Ann", score: 60, at: 1, judgements: { perfect: "lots", great: 1 } },
+      { name: "Bob", score: 50, at: 2, judgements: { perfect: 1, great: 2, good: 3, miss: 4 } },
+    ]),
+  });
+  const [ann, bob] = loadBoard("a", s);
+  assert.equal(ann?.name, "Ann");
+  assert.equal(ann !== undefined && "judgements" in ann, false);
+  assert.deepEqual(bob?.judgements, { perfect: 1, great: 2, good: 3, miss: 4 });
+});
+
+test("a performance keeps its best combo and combo score on the board", () => {
+  const s = memoryStorage();
+  const combo = { best: 12, score: 3400 };
+  recordScore("a", { name: "Ann", score: 60, at: 1, combo }, s);
+  recordScore("a", { name: "Bob", score: 50, at: 2 }, s);
+  const [ann, bob] = loadBoard("a", s);
+  assert.deepEqual(ann?.combo, combo);
+  assert.equal(bob !== undefined && "combo" in bob, false); // an entry from before combos has no such field
+});
+
+test("a malformed combo on a stored entry is dropped, the entry and its tally kept", () => {
+  const tally = { perfect: 1, great: 2, good: 3, miss: 4 };
+  const s = memoryStorage({
+    "scores:a": JSON.stringify([
+      { name: "Ann", score: 60, at: 1, judgements: tally, combo: { best: "lots", score: 5 } },
+      { name: "Bob", score: 50, at: 2, combo: { best: 3 } },
+      { name: "Cy", score: 40, at: 3, combo: { best: 3, score: 90 } },
+    ]),
+  });
+  const [ann, bob, cy] = loadBoard("a", s);
+  assert.equal(ann !== undefined && "combo" in ann, false);
+  assert.deepEqual(ann?.judgements, tally);
+  assert.equal(bob !== undefined && "combo" in bob, false);
+  assert.deepEqual(cy?.combo, { best: 3, score: 90 });
+});

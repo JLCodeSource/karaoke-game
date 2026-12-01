@@ -1,7 +1,8 @@
 // The phone's page (phone.html): one tap to start the microphone (and camera), then it stays connected to the player.
 import { byId as $ } from "./dom.js";
+import { describeError } from "./errors.js";
 import { createWakeLock } from "./wake-lock.js";
-import { joinAsPhone, parseJoinHash, type PhoneSession, type PhoneState } from "./phone.js";
+import { joinAsPhone, parseJoinHash, type CameraFacing, type PhoneSession, type PhoneState, type RecordingState } from "./phone.js";
 
 const MESSAGES: Record<PhoneState, string> = {
   waiting: "Connecting to the player...",
@@ -23,32 +24,92 @@ if (!join) {
     $("wake-note").textContent = text ?? "";
     $("wake-note").hidden = text === null;
   }, $<HTMLVideoElement>("wake-video"));
-  const start = async (video: boolean): Promise<void> => {
+  let facing: CameraFacing = "user";
+  let cameraOn = false;
+  let wanted = false; // the singer has asked for this performance to be recorded (the TV confirms with "on")
+  let asked: RecordingState = "off"; // what the TV last said
+  const showRecording = (): void => {
+    $("record-box").hidden = !(cameraOn && link); // a recording is a video: there is nothing to record without the camera
+    $("record-toggle").textContent = wanted ? "Stop recording" : "Record this performance";
+    const show = (id: string, visible: boolean, text: string): void => {
+      $(id).hidden = !visible;
+      $(id).textContent = visible ? text : "";
+    };
+    show("record-badge", asked === "on", "\u25CF Recording this performance: your camera, your voice and the song are being kept for your account.");
+    show("record-note", asked === "needs-account", "Nothing is being recorded: sign in on the TV first, then tap Record again.");
+  };
+  const heard = (state: RecordingState): void => {
+    asked = state;
+    wanted = state === "on";
+    showRecording();
+  };
+  const withdraw = (): void => {
+    if (wanted) link?.setRecording(false);
+    heard("off");
+  };
+  const showCamera = (): void => {
+    $("camera-toggle").textContent = cameraOn ? "Turn camera off" : "Turn camera on";
+    $("camera-flip").textContent = facing === "user" ? "Use back camera" : "Use front camera";
+    const preview = $<HTMLVideoElement>("preview");
+    preview.hidden = !cameraOn;
+    preview.srcObject = cameraOn && link ? link.stream : null;
+    if (cameraOn) void preview.play();
+    showRecording();
+  };
+  /** Switch the camera (on or off, front or back); a camera that cannot start is explained and left off. */
+  const setCamera = async (on: boolean, to: CameraFacing): Promise<void> => {
+    $("camera-note").hidden = true;
+    try {
+      await link?.setCamera(on, to);
+      cameraOn = on;
+      facing = to;
+      if (!on) withdraw(); // no camera, no video: the say-so ends with it
+    } catch (e) {
+      $("camera-note").textContent = `Could not start the camera: ${describeError(e)}`;
+      $("camera-note").hidden = false;
+    }
+    showCamera();
+  };
+  const start = async (): Promise<void> => {
     $("start-box").hidden = true;
     try {
-      link = await joinAsPhone({ ...join, video, onState: (state) => ($("status").textContent = MESSAGES[state]) });
+      link = await joinAsPhone({ ...join, onState: (state) => ($("status").textContent = MESSAGES[state]), onRecording: heard });
     } catch (e) {
-      $("status").textContent = `Could not use the microphone: ${e instanceof Error ? e.message : String(e)}`;
+      $("status").textContent = `Could not use the microphone: ${describeError(e)}`;
       $("start-box").hidden = false;
       return;
     }
     $("stop").hidden = false;
     void wake.keep();
-    if (video) {
-      const preview = $<HTMLVideoElement>("preview");
-      preview.srcObject = link.stream;
-      preview.hidden = false;
-      void preview.play();
-    }
+    cameraOn = false;
+    $("camera-box").hidden = false;
+    showCamera();
     meter(link.stream);
   };
-  $("start-mic").onclick = () => start(false);
-  $("start-cam").onclick = () => start(true);
+  $("start-mic").onclick = start;
+  $("record-toggle").onclick = () => {
+    wanted = !wanted;
+    link?.setRecording(wanted, $<HTMLInputElement>("record-overlay").checked);
+    showRecording();
+  };
+  $("camera-toggle").onclick = () => setCamera(!cameraOn, facing);
+  $("camera-flip").onclick = () => {
+    const to: CameraFacing = facing === "user" ? "environment" : "user";
+    if (cameraOn) return setCamera(true, to);
+    facing = to; // the camera is off: only choose which one to start next
+    showCamera();
+  };
   $("stop").onclick = () => {
     link?.stop();
+    heard("off");
     void wake.release();
     $("stop").hidden = true;
     $("level").hidden = true;
+    cameraOn = false;
+    $("camera-box").hidden = true;
+    $("camera-note").hidden = true;
+    link = null;
+    showCamera();
     $("status").textContent = "Stopped.";
     $("start-box").hidden = false;
   };

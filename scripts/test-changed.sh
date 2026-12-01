@@ -50,13 +50,20 @@ fi
 wants() { [ -n "$everything" ] || echo "$files" | grep -q "^$1/"; }
 # The root tests: tests/ outside its e2e, shared and utils folders (those run in the pipeline and shared sections), and scripts/
 root_wanted() { [ -n "$everything" ] || echo "$files" | grep -qE '^(scripts/|tests/[^/]+$)'; }
-pipeline_changed() { [ -n "$everything" ] || echo "$files" | grep -qE '^(karaoke_app|separation_service|notes_service|tests/e2e)/'; }
+container=''
+if echo "$files" | container_changed; then container=1; fi
+pipeline_changed() { [ -n "$everything" ] || echo "$files" | grep -qE '^(karaoke_app|separation_service|notes_service|tests/e2e)/' || [ -n "$container" ]; }
+# A change to the containers runs the pipeline whatever the flags, so it can't be skipped by accident (a read-only container
+# once passed every check but the release one). --e2e only adds it for code changes, where CI's full level asks for it.
+if [ -n "$container" ]; then e2e=1; fi
 
 if [ -n "$plan" ]; then
   areas=()
   for area in shared karaoke_app separation_service notes_service frontend; do wants "$area" && areas+=("$area"); done
   if root_wanted; then areas+=(root); fi
-  echo "base=$base project=$(run_name) areas=${areas[*]:-none}"
+  run=skip
+  if [ -n "$e2e" ] && pipeline_changed; then run=run; fi
+  echo "base=$base project=$(run_name) areas=${areas[*]:-none} e2e=$run"
   exit 0
 fi
 
@@ -122,7 +129,8 @@ servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so kar
     "$MINIO_IMAGE" server /data >/dev/null
   started+=("karaoke-test-minio-$tag")
   docker run -d --rm --label karaoke-test --name "karaoke-test-redpanda-$tag" -p "127.0.0.1:$kafka_port:$kafka_port" \
-    -p "127.0.0.1:$registry_port:$registry_port" "$REDPANDA_IMAGE" redpanda start --mode dev-container --smp 1 \
+    -p "127.0.0.1:$registry_port:$registry_port" \
+    "$REDPANDA_IMAGE" redpanda start --mode dev-container --smp 1 --max-networking-io-control-blocks=1000 \
     --kafka-addr "0.0.0.0:$kafka_port" --advertise-kafka-addr "127.0.0.1:$kafka_port" \
     --schema-registry-addr "0.0.0.0:$registry_port" >/dev/null
   started+=("karaoke-test-redpanda-$tag")
@@ -197,7 +205,19 @@ if [ -n "$e2e" ] && pipeline_changed; then
   e2e_ports
   stack_up=1
   "${COMPOSE[@]}" up -d --build redpanda minio separation-service notes-service karaoke-app
-  wait_for "the API" 120 curl -sf "$E2E_API_URL/health"
+  redpanda_healthy() { "${COMPOSE[@]}" exec -T redpanda rpk cluster health | grep -q 'Healthy:.*true'; }
+  # The API's /health says nothing about the broker, and Docker accepts on the published Kafka port before Redpanda
+  # listens (or when it died at startup): pytest bootstraps from that port, so wait for it. A stack that never gets
+  # there prints what it was doing, as the failure is usually in Redpanda's own log.
+  {
+    wait_for Redpanda 120 redpanda_healthy &&
+      wait_for "the Kafka listener on $E2E_BROKER" 60 python3 scripts/kafka_ready.py "$E2E_BROKER" &&
+      wait_for "the API" 120 curl -sf "$E2E_API_URL/health"
+  } || {
+    "${COMPOSE[@]}" ps -a >&2 || true
+    "${COMPOSE[@]}" logs --tail 40 redpanda >&2 || true
+    exit 1
+  }
   FORCE_CPU_MODE=1 timeout 1200 flock /tmp/karaoke-gpu.lock \
     uv run --no-project --with pytest --with httpx --with kafka-python --with minio --with numpy \
     pytest -m e2e tests/e2e -ra -p no:cacheprovider
@@ -217,10 +237,10 @@ if wants frontend; then
   if command -v google-chrome >/dev/null && command -v node >/dev/null; then
     # The installed Chrome: no browser download (the Playwright image is 1.5 GB)
     (cd frontend && npm ci --silent && npm run build && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 \
-      && PLAYWRIGHT_CHANNEL=chrome node e2e/smoke.mjs)
+      && PLAYWRIGHT_CHANNEL=chrome node e2e/smoke.mjs && PLAYWRIGHT_CHANNEL=chrome node e2e/night.mjs)
   else
     node_docker mcr.microsoft.com/playwright:v1.49.1-jammy "$PWD/frontend" \
-      bash -c "npm ci --silent && npm run build && npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 && node e2e/smoke.mjs"
+      bash -c "npm ci --silent && npm run build && npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 && node e2e/smoke.mjs && node e2e/night.mjs"
   fi
 fi
 if [ ${#gate_areas[@]} -gt 0 ]; then

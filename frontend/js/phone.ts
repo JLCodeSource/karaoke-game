@@ -6,7 +6,21 @@
 /** What the two pages say to each other through the server's relay. */
 export type SignalMessage =
   | { type: "offer" | "answer"; description: RTCSessionDescriptionInit }
-  | { type: "candidate"; candidate: RTCIceCandidateInit };
+  | { type: "candidate"; candidate: RTCIceCandidateInit }
+  | ({ type: "record" } & RecordingRequest) // phone -> player: the singer agrees (or withdraws)
+  | { type: "record-state"; state: RecordingState }; // player -> phone: where it stands
+
+/** Where recording the performance stands, as the singer's phone shows it: not recorded ("off"), recorded ("on"), or asked
+ * for but impossible because nobody is signed in on the TV ("needs-account"). */
+export type RecordingState = "off" | "on" | "needs-account";
+
+/** What the singer's phone asks of the TV: the performance on video, with or without the lyrics and score. */
+export interface RecordingRequest {
+  on: boolean;
+  overlay: boolean;
+}
+
+const RECORDING_STATES: readonly RecordingState[] = ["off", "on", "needs-account"];
 
 export type PeerState = "joined" | "left";
 export type LinkState = "waiting" | "connected" | "left";
@@ -16,11 +30,19 @@ export interface PhoneLink {
   joinUrl: string;
   qrSvg: string;
   networkDelay(): Promise<number>;
+  /** Tell the phone where recording stands, for it to show. */
+  recordingState(state: RecordingState): void;
   stop(): void;
 }
 
+export type CameraFacing = "user" | "environment";
+
 export interface PhoneSession {
   stream: MediaStream;
+  /** Camera on or off (and which one), while the microphone stays connected. Rejects when the camera cannot start. */
+  setCamera(on: boolean, facing?: CameraFacing): Promise<void>;
+  /** Ask the TV to record this performance on video (or stop): only the singer's own tap does. */
+  setRecording(on: boolean, overlay?: boolean): void;
   stop(): void;
 }
 
@@ -92,6 +114,12 @@ function openSocket(url: string, { onPeer, onMessage, onClose, WebSocketImpl = W
   return { send: (object: unknown) => socket.send(JSON.stringify(object)), close: () => socket.close() };
 }
 
+/** Both sides' peer connection handlers: our ICE candidates go to the other page, and "connected" is announced. */
+function wirePeer(peer: RTCPeerConnection, socket: { send(object: unknown): void }, onState: (state: "connected") => void): void {
+  peer.onicecandidate = ({ candidate }) => candidate && socket.send({ type: "candidate", candidate });
+  peer.onconnectionstatechange = () => peer.connectionState === "connected" && onState("connected");
+}
+
 /**
  * Player side. Opens a room and resolves to `{ joinUrl, qrSvg, stop, networkDelay }` at once; `onStream(stream)` runs
  * when a phone's media arrives (again after a reconnect), `onState("waiting"|"connected"|"left")` as it changes.
@@ -99,10 +127,17 @@ function openSocket(url: string, { onPeer, onMessage, onClose, WebSocketImpl = W
 export async function openPhoneLink({
   onStream,
   onState,
+  onRecordingRequest,
   fetchImpl = fetch,
   origin = location.origin,
   ...impls
-}: { onStream: (stream: MediaStream) => void; onState: (state: LinkState) => void; fetchImpl?: typeof fetch; origin?: string } & Impls): Promise<PhoneLink> {
+}: {
+  onStream: (stream: MediaStream) => void;
+  onState: (state: LinkState) => void;
+  onRecordingRequest?: (request: RecordingRequest) => void;
+  fetchImpl?: typeof fetch;
+  origin?: string;
+} & Impls): Promise<PhoneLink> {
   const response = await fetchImpl(ROOMS_URL, { method: "POST" });
   if (!response.ok) throw new Error(`Could not open a phone link (${response.status})`);
   const { room, player_token: token, join_url: joinUrl, qr_svg: qrSvg } = (await response.json()) as {
@@ -117,30 +152,33 @@ export async function openPhoneLink({
     pc?.close();
     pc = null;
   };
+  /** The player's end of a new connection: its tracks go to `onStream`, "connected" to `onState`. */
+  const startPeer = (): RTCPeerConnection => {
+    const peer = new RTC(RTC_CONFIG);
+    peer.ontrack = ({ streams }) => {
+      const stream = streams[0];
+      if (stream) onStream(stream);
+    };
+    wirePeer(peer, socket, onState);
+    return peer;
+  };
   const socket = openSocket(roomSocketUrl(origin, room, "player", token), {
     WebSocketImpl: impls.WebSocketImpl,
     onPeer: (state) => {
-      if (state === "left") {
-        closePc();
-        onState("left");
-      } else onState("waiting");
+      closePc(); // a phone that left, or came back (a reloaded page), is a new connection
+      onState(state === "left" ? "left" : "waiting");
     },
     onMessage: async (message) => {
       if (message.type === "offer") {
-        closePc();
-        const peer = new RTC(RTC_CONFIG);
-        pc = peer;
-        peer.ontrack = ({ streams }) => {
-          const stream = streams[0];
-          if (stream) onStream(stream);
-        };
-        peer.onicecandidate = ({ candidate }) => candidate && socket.send({ type: "candidate", candidate });
-        peer.onconnectionstatechange = () => peer.connectionState === "connected" && onState("connected");
-        await peer.setRemoteDescription(message.description);
-        await peer.setLocalDescription(await peer.createAnswer());
-        socket.send({ type: "answer", description: peer.localDescription });
+        // the first offer starts the connection; later ones (the camera switched on or off) renegotiate it
+        pc ??= startPeer();
+        await pc.setRemoteDescription(message.description);
+        await pc.setLocalDescription(await pc.createAnswer());
+        socket.send({ type: "answer", description: pc.localDescription });
       } else if (message.type === "candidate" && pc) {
         await pc.addIceCandidate(message.candidate);
+      } else if (message.type === "record" && typeof message.on === "boolean" && typeof message.overlay === "boolean") {
+        onRecordingRequest?.({ on: message.on, overlay: message.overlay });
       }
     },
   });
@@ -151,6 +189,7 @@ export async function openPhoneLink({
     async networkDelay() {
       return pc ? delayFromStats([...(await pc.getStats()).values()] as StatsReport[]) : 0;
     },
+    recordingState: (state) => socket.send({ type: "record-state", state }),
     stop() {
       closePc();
       socket.close();
@@ -159,57 +198,97 @@ export async function openPhoneLink({
 }
 
 /**
- * Phone side (call from a tap, for the permission prompts). Sends the microphone, and the camera when `video`, to the
- * player. Resolves to `{ stream, stop }`; `onState("waiting"|"connected"|"left"|"closed")` as it changes. It offers
+ * Phone side (call from a tap, for the permission prompts). Sends the microphone to the player; the camera starts off and
+ * `setCamera` turns it on and off, while the microphone stays connected.
+ * Resolves to `{ stream, setCamera, stop }`; `onState("waiting"|"connected"|"left"|"closed")` as it changes. It offers
  * anew whenever the player (re)joins, so either side can reload.
  */
 export async function joinAsPhone({
   room,
   token,
-  video,
   onState,
+  onRecording,
   origin = location.origin,
   mediaDevices = navigator.mediaDevices,
   ...impls
 }: {
   room: string;
   token: string;
-  video: boolean;
   onState: (state: PhoneState) => void;
+  onRecording?: (state: RecordingState) => void;
   origin?: string;
   mediaDevices?: MediaDevices;
 } & Impls): Promise<PhoneSession> {
   const stream = await mediaDevices.getUserMedia({
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    video: video ? { facingMode: "user", width: { ideal: 640 } } : false,
+    video: false,
   });
   const RTC = impls.RTCPeerConnectionImpl ?? RTCPeerConnection;
   let pc: RTCPeerConnection | null = null;
+  let camera: MediaStreamTrack | null = null;
+  let cameraSender: RTCRtpSender | null = null;
+  const sendOffer = async (peer: RTCPeerConnection): Promise<void> => {
+    await peer.setLocalDescription(await peer.createOffer());
+    socket.send({ type: "offer", description: peer.localDescription });
+  };
   const offer = async (): Promise<void> => {
     pc?.close();
     const peer = new RTC(RTC_CONFIG);
     pc = peer;
-    stream.getTracks().forEach((track) => peer.addTrack(track, stream));
-    peer.onicecandidate = ({ candidate }) => candidate && socket.send({ type: "candidate", candidate });
-    peer.onconnectionstatechange = () => peer.connectionState === "connected" && onState("connected");
-    await peer.setLocalDescription(await peer.createOffer());
-    socket.send({ type: "offer", description: peer.localDescription });
+    cameraSender = null;
+    stream.getTracks().forEach((track) => {
+      const sender = peer.addTrack(track, stream);
+      if (track === camera) cameraSender = sender;
+    });
+    wirePeer(peer, socket, onState);
+    await sendOffer(peer);
+  };
+  /** Stop the camera and take it out of the stream and the connection; whether there was one. */
+  const dropCamera = (): boolean => {
+    if (!camera) return false;
+    camera.stop();
+    stream.removeTrack(camera);
+    if (pc && cameraSender) pc.removeTrack(cameraSender);
+    camera = null;
+    cameraSender = null;
+    return true;
   };
   const socket = openSocket(roomSocketUrl(origin, room, "phone", token), {
     WebSocketImpl: impls.WebSocketImpl,
     onPeer: (state) => {
+      onRecording?.("off"); // a player that comes or goes knows nothing of an earlier say-so: every performance starts unrecorded
       if (state === "joined") void offer();
       else onState("left");
     },
     onMessage: async (message) => {
       if (message.type === "answer" && pc) await pc.setRemoteDescription(message.description);
       else if (message.type === "candidate" && pc) await pc.addIceCandidate(message.candidate);
+      else if (message.type === "record-state" && RECORDING_STATES.includes(message.state)) onRecording?.(message.state);
     },
     onClose: (code) => onState(code === 4401 || code === 4404 ? "refused" : "closed"),
   });
   onState("waiting");
   return {
     stream,
+    async setCamera(on, facing = "user") {
+      if (!on) {
+        if (dropCamera() && pc) await sendOffer(pc);
+        return;
+      }
+      const media = await mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 640 } } });
+      const track = media.getVideoTracks()[0];
+      if (!track) throw new Error("No camera");
+      dropCamera();
+      stream.addTrack(track);
+      camera = track;
+      if (pc) {
+        cameraSender = pc.addTrack(track, stream);
+        await sendOffer(pc);
+      }
+    },
+    setRecording(on, overlay = false) {
+      socket.send({ type: "record", on, overlay: on && overlay });
+    },
     stop() {
       pc?.close();
       socket.close();

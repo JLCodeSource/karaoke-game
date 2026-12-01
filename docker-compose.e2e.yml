@@ -1,6 +1,7 @@
 # Test overrides for the end-to-end tests (tests/e2e). Use with the base file:
 #   docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build \
 #       redpanda minio separation-service notes-service karaoke-app
+# The API key comes from the environment like the live stack (scripts/test-changed.sh exports one).
 # Only the services the pipeline needs are started (no console), the images are built without running their
 # own unit tests (the docker CI job does that), and the GPU reservation is dropped so the stack runs on
 # CPU-only hosts such as CI runners.
@@ -9,6 +10,24 @@ services:
   minio:
     volumes: !override
       - minio-e2e:/data
+
+  # Base command plus the AIO cap (tests/test_compose_e2e.py says why). A command can't be extended, only replaced, and
+  # tests/test_compose_ports.py checks the listen and advertise ports in this copy still move with HOST_PORT_*.
+  redpanda:
+    command: !override
+      - redpanda
+      - start
+      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:${HOST_PORT_KAFKA:-19092}
+      - --advertise-kafka-addr internal://redpanda:9092,external://localhost:${HOST_PORT_KAFKA:-19092}
+      - --pandaproxy-addr internal://0.0.0.0:8082,external://0.0.0.0:${HOST_PORT_PROXY:-18082}
+      - --advertise-pandaproxy-addr internal://redpanda:8082,external://localhost:${HOST_PORT_PROXY:-18082}
+      - --schema-registry-addr internal://0.0.0.0:8081,external://0.0.0.0:${HOST_PORT_SCHEMA:-18081}
+      - --rpc-addr redpanda:33145
+      - --advertise-rpc-addr redpanda:33145
+      - --mode dev-container
+      - --smp 1
+      - --max-networking-io-control-blocks=1000
+      - --default-log-level=info
 
   postgres:
     volumes: !override
@@ -49,9 +68,13 @@ services:
     environment:
       - REDPANDA_BROKERS=redpanda:9092
       - SCHEMA_REGISTRY_URL=http://redpanda:8081
-      - KARAOKE_API_KEY=${KARAOKE_API_KEY:-e2e-api-key}
 
 volumes:
+  # Bigger than the base file's 512m: Redpanda's partition balancer counts what partitions may take, so ten topics on 512m
+  # made it report "full nodes: 1" while 168 KiB were written (tests/test_compose_e2e.py). A tmpfs only holds what is written.
+  redpanda-data:
+    driver_opts:
+      o: size=2g,uid=101,gid=101
   minio-e2e:
   postgres-e2e:
   music-e2e:

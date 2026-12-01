@@ -14,16 +14,23 @@ Requests that change something are refused when their Origin is another site.
 """
 
 import time
-from collections import defaultdict, deque
+from collections import deque
 from collections.abc import Callable
 from typing import Annotated
-from urllib.parse import urlsplit
 
 import segno
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
+from client_guards import address_key as address_key  # re-exported: other routes import these from here
+from client_guards import refuse_too_many_requests
+from client_guards import same_origin as same_origin
+from deps import get_pitch_traces, get_recordings
+from performances import Performances
+from pitch_traces import PitchTraceStore
 from players import SESSION_DAYS, Accounts, BadInputError, NameTakenError, PlayerInfo
+from rate_limit import same_origin_and_limited
+from recordings import RecordingStore
 
 router = APIRouter()
 COOKIE = "karaoke_session"
@@ -36,23 +43,30 @@ class LoginLimiter:
         self.limit = limit
         self.window = window
         self.clock = clock
-        self._failures: dict[str, deque[float]] = defaultdict(deque)
+        self._failures: dict[str, deque[float]] = {}
 
     def retry_after(self, *keys: str) -> int | None:
         """Seconds to wait before trying again, or None when allowed."""
         now = self.clock()
         waits = []
         for key in keys:
-            failures = self._failures[key]
-            while failures and now - failures[0] > self.window:
-                failures.popleft()
+            failures = self._recent(key, now)
             if len(failures) >= self.limit:
                 waits.append(int(self.window - (now - failures[0])) + 1)
         return max(waits) if waits else None
 
+    def _recent(self, key: str, now: float) -> deque[float]:
+        """The key's failures inside the window; a key with none is forgotten."""
+        failures = self._failures.get(key, deque())
+        while failures and now - failures[0] > self.window:
+            failures.popleft()
+        if not failures:
+            self._failures.pop(key, None)
+        return failures
+
     def failed(self, *keys: str) -> None:
         for key in keys:
-            self._failures[key].append(self.clock())
+            self._failures.setdefault(key, deque()).append(self.clock())
 
     def succeeded(self, *keys: str) -> None:
         for key in keys:
@@ -70,6 +84,11 @@ class Credentials(BaseModel):
 
 class Code(BaseModel):
     code: str = Field(min_length=1, max_length=12)
+
+
+class DeleteAccount(BaseModel):
+    password: str = Field(min_length=1, max_length=1024)
+    code: str | None = Field(default=None, max_length=12)  # from an authenticator app, when the player has one
 
 
 class TotpState(BaseModel):
@@ -97,21 +116,16 @@ def get_accounts(request: Request) -> Accounts:
 AccountsDep = Annotated[Accounts, Depends(get_accounts)]
 
 
-def same_origin(request: Request) -> None:
-    """Refuse a state-changing request sent from another site's page (cross-site request forgery)."""
-    origin = request.headers.get("origin")
-    if origin and urlsplit(origin).netloc != request.headers.get("host"):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Requests from other sites are not accepted")
-
-
 def _secure(request: Request) -> bool:
     return request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
 
 
-def _sign_in(response: Response, request: Request, token: str) -> None:
+async def sign_in_as(response: Response, request: Request, accounts: Accounts, player_id: str) -> None:
+    """Sign the browser in as the player: the session it had ends, and a new token goes into the cookie."""
+    await accounts.end_session(request.cookies.get(COOKIE))  # never keep a token someone else may know
     response.set_cookie(
         COOKIE,
-        token,
+        await accounts.start_session(player_id),
         max_age=SESSION_DAYS * 24 * 3600,
         httponly=True,
         samesite="lax",
@@ -124,7 +138,11 @@ def _me(player: PlayerInfo) -> Me:
     return Me(player_id=player.player_id, name=player.name)
 
 
-@router.post("/api/v1/players", status_code=status.HTTP_201_CREATED, dependencies=[Depends(same_origin)])
+@router.post(
+    "/api/v1/players",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=same_origin_and_limited("sign-up", lambda settings: settings.rate_limit_sign_up),
+)
 async def create_player(body: Credentials, request: Request, response: Response, accounts: AccountsDep) -> Me:
     try:
         player = await accounts.register(body.name, body.password)
@@ -132,33 +150,39 @@ async def create_player(body: Credentials, request: Request, response: Response,
         raise HTTPException(status.HTTP_409_CONFLICT, "That name is taken") from err
     except BadInputError as err:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(err)) from err
-    _sign_in(response, request, await accounts.start_session(player.player_id))
+    await sign_in_as(response, request, accounts, player.player_id)
     return _me(player)
+
+
+async def require_authenticator_code(
+    accounts: Accounts, player_id: str, code: str | None, keys: tuple[str, ...], refused: int
+) -> None:
+    """When the player has an authenticator app on, refuse (with ``refused``) unless ``code`` is right and unused.
+
+    A missing code only asks for one; a wrong one counts against the failure limiter under ``keys``.
+    """
+    if await accounts.totp_state(player_id) != "on":
+        return
+    if not code:
+        raise HTTPException(refused, {"message": "Enter the code from your authenticator app", "code_required": True})
+    if not await accounts.check_totp(player_id, code):
+        limiter.failed(*keys)
+        raise HTTPException(refused, {"message": "Wrong or used code", "code_required": True})
 
 
 @router.post("/api/v1/sessions", dependencies=[Depends(same_origin)])
 async def sign_in(body: Credentials, request: Request, response: Response, accounts: AccountsDep) -> Me:
-    keys = (f"name:{body.name.strip().casefold()}", f"addr:{request.client.host if request.client else '?'}")
+    keys = (f"name:{body.name.strip().casefold()}", address_key(request))
     wait = limiter.retry_after(*keys)
     if wait is not None:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS, "Too many failed attempts: try again later", headers={"Retry-After": str(wait)}
-        )
+        refuse_too_many_requests("Too many failed attempts: try again later", wait)
     player = await accounts.check_password(body.name, body.password)
     if player is None:
         limiter.failed(*keys)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong name or password")
-    if await accounts.totp_state(player.player_id) == "on":
-        if not body.code:
-            raise HTTPException(
-                status.HTTP_401_UNAUTHORIZED,
-                {"message": "Enter the code from your authenticator app", "code_required": True},
-            )
-        if not await accounts.check_totp(player.player_id, body.code):
-            limiter.failed(*keys)
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, {"message": "Wrong or used code", "code_required": True})
+    await require_authenticator_code(accounts, player.player_id, body.code, keys, status.HTTP_401_UNAUTHORIZED)
     limiter.succeeded(keys[0])
-    _sign_in(response, request, await accounts.start_session(player.player_id))
+    await sign_in_as(response, request, accounts, player.player_id)
     return _me(player)
 
 
@@ -196,9 +220,8 @@ async def totp_state(player: PlayerDep, accounts: AccountsDep) -> TotpState:
 @router.post("/api/v1/me/totp", dependencies=[Depends(same_origin)])
 async def totp_start(player: PlayerDep, accounts: AccountsDep) -> TotpSetup:
     secret, uri = await accounts.start_totp(player.player_id, player.name)
-    return TotpSetup(
-        secret=secret, uri=uri, qr_svg=segno.make(uri, error="m").svg_inline(scale=4, dark="#111827", light="#ffffff")
-    )
+    qr = segno.make(uri, error="m").svg_inline(scale=4, omitsize=True, dark="#111827", light="#ffffff")
+    return TotpSetup(secret=secret, uri=uri, qr_svg=qr)
 
 
 @router.post("/api/v1/me/totp/confirm", dependencies=[Depends(same_origin)])
@@ -213,3 +236,50 @@ async def totp_remove(body: Code, player: PlayerDep, accounts: AccountsDep) -> T
     if not await accounts.remove_totp(player.player_id, body.code):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "That code is not right")
     return TotpState(state="off")
+
+
+def _performances(request: Request) -> Performances:
+    performances: Performances | None = getattr(request.app.state, "performances", None)
+    if performances is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Scores on the server need the catalog database")
+    return performances
+
+
+async def erase_account(
+    player: PlayerInfo, accounts: Accounts, recordings: RecordingStore, traces: PitchTraceStore, performances: Performances
+) -> Response:
+    """Remove everything of the player's, the account last, so a store that fails leaves them able to try again."""
+    await recordings.delete_all(player.player_id)
+    await traces.delete_all_for(player.player_id)
+    await performances.delete_all(player.player_id)
+    await accounts.delete_account(player.player_id)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    response.delete_cookie(COOKIE, path="/")
+    return response
+
+
+@router.delete("/api/v1/me", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)])
+async def delete_account(
+    body: DeleteAccount,
+    request: Request,
+    player: PlayerDep,
+    accounts: AccountsDep,
+    recordings: Annotated[RecordingStore, Depends(get_recordings)],
+    traces: Annotated[PitchTraceStore, Depends(get_pitch_traces)],
+    performances: Annotated[Performances, Depends(_performances)],
+) -> Response:
+    """Delete the signed-in player and all of their data, once they prove it is them with their password again.
+
+    The proof is the one sign-in asks for (the password, then the authenticator code when the app is on), and wrong ones
+    count against the same limiter, so a borrowed session cannot be used to guess the password.
+    """
+    keys = (f"name:{player.name.casefold()}", address_key(request))
+    wait = limiter.retry_after(*keys)
+    if wait is not None:
+        refuse_too_many_requests("Too many failed attempts: try again later", wait)
+    if await accounts.check_password(player.name, body.password) is None:
+        limiter.failed(*keys)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Wrong password")
+    await require_authenticator_code(accounts, player.player_id, body.code, keys, status.HTTP_403_FORBIDDEN)
+    limiter.succeeded(keys[0])
+    return await erase_account(player, accounts, recordings, traces, performances)

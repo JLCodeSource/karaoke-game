@@ -50,6 +50,11 @@ class Enricher:
         self._found[file.path] = (file.size, found)
         return found
 
+    def cached(self, file: MusicFile) -> Enrichment | None:
+        """What an earlier lookup found for this version of the file, without asking again; None if none was made."""
+        known = self._found.get(file.path)
+        return known[1] if known and known[0] == file.size else None
+
     def found_art(self, relative: str) -> ArtFound | None:
         known = self._found.get(relative)
         return known[1].art if known else None

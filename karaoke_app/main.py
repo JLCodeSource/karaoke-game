@@ -3,6 +3,7 @@ import contextlib
 import os
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import TypedDict
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,10 +11,14 @@ from fastapi.staticfiles import StaticFiles
 
 from api import router as api_router
 from backfill import backfill
+from body_limit import BodyLimitMiddleware
 from catalog import Catalog
+from cover_backfill import CoverSummary
+from cover_routes import router as cover_router
 from db import make_engine, make_sessions, upgrade
 from deps import get_publisher, shutdown_publisher
 from difficulty import rate_unrated
+from lyrics_fetch import BackfillSummary
 from lyrics_jobs import BackfillJobs
 from music_routes import router as music_router
 from passkeys_routes import router as passkeys_router
@@ -76,7 +81,8 @@ async def catch_up(catalog: Catalog) -> None:
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = None
     app.state.catalog = None
-    app.state.backfill_jobs = BackfillJobs()
+    app.state.backfill_jobs = BackfillJobs(BackfillSummary)
+    app.state.cover_jobs = BackfillJobs(CoverSummary)
     app.state.queue = None
     app.state.accounts = None
     app.state.performances = None
@@ -107,6 +113,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         await app.state.backfill_jobs.stop()
+        await app.state.cover_jobs.stop()
         if tracker:
             await tracker.stop()
         await shutdown_publisher()
@@ -114,34 +121,64 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await engine.dispose()
 
 
-app = FastAPI(title="Karaoke API", lifespan=lifespan)
+DOCS_URLS = {"docs_url": "/docs", "redoc_url": "/redoc", "openapi_url": "/openapi.json"}
+NO_DOCS_URLS = dict.fromkeys(DOCS_URLS)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=get_settings().cors_origins,
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "PUT", "DELETE"],
-    allow_headers=["*"],
-)
 
-DefaultEndpoints(service_name="karaoke-app").register_endpoints(app)
-app.include_router(api_router)
-app.include_router(music_router)
-app.include_router(queue_router)
-app.include_router(ratings_router)
-app.include_router(players_router)
-app.include_router(passkeys_router)
-app.include_router(performances_router)
-app.include_router(pitch_traces_router)
-app.include_router(recordings_router)
-app.include_router(phone_router)
+def make_app(*, api_docs: bool) -> FastAPI:
+    """The app. /docs, /redoc and /openapi.json are served only with ``api_docs`` (API_DOCS=1, for development)."""
+    app = FastAPI(title="Karaoke API", lifespan=lifespan, **(DOCS_URLS if api_docs else NO_DOCS_URLS))
+    app.add_middleware(BodyLimitMiddleware)  # inside CORS, so a 413 still carries the CORS headers
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=get_settings().cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
+        allow_headers=["*"],
+    )
+    DefaultEndpoints(service_name="karaoke-app").register_endpoints(app)
+    app.include_router(api_router)
+    app.include_router(music_router)
+    app.include_router(cover_router)
+    app.include_router(queue_router)
+    app.include_router(ratings_router)
+    app.include_router(players_router)
+    app.include_router(passkeys_router)
+    app.include_router(performances_router)
+    app.include_router(pitch_traces_router)
+    app.include_router(recordings_router)
+    app.include_router(phone_router)
+    frontend = _frontend_dir()
+    if frontend is not None:
+        app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")
+    return app
 
-_frontend = _frontend_dir()
-if _frontend is not None:
-    app.mount("/", StaticFiles(directory=_frontend, html=True), name="frontend")
+
+app = make_app(api_docs=get_settings().api_docs)  # tests read the schema with app.openapi(), not the URL
+
+
+class UvicornOptions(TypedDict):
+    host: str
+    port: int
+    proxy_headers: bool
+    forwarded_allow_ips: str
+
+
+def uvicorn_options() -> UvicornOptions:
+    """How uvicorn serves the app: it believes X-Forwarded-For only from the proxies in TRUSTED_PROXIES, never from anyone."""
+    proxies = get_settings().trusted_proxies
+    if not proxies or "*" in proxies:
+        message = "TRUSTED_PROXIES must list the proxy's address or network (not empty, not *)"
+        raise ValueError(message)
+    return {
+        "host": os.getenv("HOST", "127.0.0.1"),  # image: 0.0.0.0
+        "port": int(os.getenv("PORT", "5000")),
+        "proxy_headers": True,
+        "forwarded_allow_ips": ",".join(proxies),
+    }
 
 
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("main:app", host=os.getenv("HOST", "127.0.0.1"), port=int(os.getenv("PORT", "5000")))  # image: 0.0.0.0
+    uvicorn.run("main:app", **uvicorn_options())

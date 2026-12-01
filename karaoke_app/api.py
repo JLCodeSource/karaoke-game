@@ -11,7 +11,9 @@
 * ``PUT  /api/v1/songs/{id}/stems/active`` choose the active option (API key required)
 """
 
+import asyncio
 import hashlib
+import io
 import json
 import uuid
 from collections.abc import Awaitable, Callable
@@ -19,6 +21,7 @@ from dataclasses import asdict, dataclass
 from typing import Annotated, Literal
 
 import httpx
+import mutagen
 from fastapi import (
     APIRouter,
     BackgroundTasks,
@@ -33,12 +36,18 @@ from fastapi import (
     status,
 )
 from fastapi.responses import JSONResponse
+from mutagen.flac import FLAC
+from mutagen.mp3 import MP3
+from mutagen.mp4 import MP4
+from mutagen.ogg import OggFileType
+from mutagen.wave import WAVE
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import IntegrityError
 
 import processing
 from auth import require_api_key
 from catalog import MAX_PAGE_SIZE, Catalog, SongDoc, Sort, StoredFile
+from cover_backfill import usable_cover
 from deps import get_backfill_jobs, get_catalog, get_lookup_client, get_publisher, get_store
 from lookups import find_lyrics
 from lyric_alignment import AlignError, align_song
@@ -64,6 +73,7 @@ from models import (
     SongSummary,
     StemOptions,
 )
+from music_scan import MAX_COVER_BYTES
 from publisher import Publisher
 from ranged import ranged_response
 from settings import Settings, get_settings
@@ -93,24 +103,72 @@ Pub = Annotated[Publisher, Depends(get_publisher)]
 Config = Annotated[Settings, Depends(get_settings)]
 Cat = Annotated[Catalog | None, Depends(get_catalog)]
 Lookup = Annotated[httpx.AsyncClient, Depends(get_lookup_client)]
-Jobs = Annotated[BackfillJobs, Depends(get_backfill_jobs)]
+Jobs = Annotated[BackfillJobs[BackfillSummary], Depends(get_backfill_jobs)]
 SOURCE_REF_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,199}$"
+MAX_MANIFEST_BYTES = 64 * 1024
+MAX_AUDIO_SECONDS = 30 * 60  # what the header may declare: decoders size their buffers from it
+MAX_LYRICS_BYTES = 1024 * 1024  # the audio caps are MAX_UPLOAD_MB (settings)
+
+
+def check_size(size: int, limit: int, name: str) -> None:
+    if size > limit:
+        raise HTTPException(413, f"{name} is larger than the {limit:,} byte limit")
+
+
+def audio_ext_or_415(filename: str | None) -> str:
+    """The extension of an audio file the game accepts; HTTP 415 for any other."""
+    ext = audio_extension(filename)
+    if ext is None:
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"audio must be one of {', '.join(AUDIO_EXTENSIONS)}")
+    return ext
 
 
 async def _read_limited(upload: UploadFile, limit: int, name: str) -> bytes:
     data = await upload.read(limit + 1)
-    if len(data) > limit:
-        raise HTTPException(413, f"{name} is larger than the {limit // (1024 * 1024)} MB limit")
+    check_size(len(data), limit, name)
     if not data:
         raise HTTPException(422, f"{name} is empty")
     return data
+
+
+_CONTENT_TYPES: dict[str, type[mutagen.FileType]] = {
+    ".mp3": MP3,
+    ".flac": FLAC,
+    ".wav": WAVE,
+    ".m4a": MP4,
+    ".ogg": OggFileType,
+}
+
+
+def _audio_length(data: bytes, ext: str) -> float | None:
+    """The seconds of audio the header declares, or None if the bytes are not audio of the type ``ext`` names.
+
+    Only the header is read; the rest is left to the decoders (a file cut short is a shorter song).
+    """
+    try:
+        found = mutagen.File(io.BytesIO(data))
+    except mutagen.MutagenError:
+        return None
+    if not isinstance(found, _CONTENT_TYPES[ext]):
+        return None
+    return float(getattr(found.info, "length", 0.0))
+
+
+async def check_content(data: bytes, ext: str, name: str) -> None:
+    length = await asyncio.to_thread(_audio_length, data, ext)
+    if length is None:
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"{name} is not readable {ext[1:]} audio")
+    if length > MAX_AUDIO_SECONDS:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE, f"{name} is longer than the {MAX_AUDIO_SECONDS // 60} minute limit"
+        )
 
 
 def _stored_file(key: str, data: bytes) -> StoredFile:
     return StoredFile(key=key, sha256=hashlib.sha256(data).hexdigest(), size=len(data))
 
 
-def _existing(song_id: object, song_status: SongStatusName) -> IngestResponse:
+def existing_response(song_id: object, song_status: SongStatusName) -> IngestResponse:
     return IngestResponse(
         song_id=str(song_id),
         status=song_status,
@@ -120,20 +178,45 @@ def _existing(song_id: object, song_status: SongStatusName) -> IngestResponse:
     )
 
 
+async def existing_song(catalog: Catalog | None, source_ref: str | None) -> IngestResponse | None:
+    """The answer for a song the catalog already holds under ``source_ref``, or None."""
+    known = await catalog.get_by_source_ref(source_ref) if catalog is not None and source_ref else None
+    return existing_response(known.song_id, known.status) if known is not None else None
+
+
 def _song_id(song_id: str) -> str:
     """Song ids are UUIDs; anything else cannot name a song (and never reaches an object key)."""
-    if not SONG_ID_PATTERN.match(song_id):
+    if not SONG_ID_PATTERN.fullmatch(song_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
     return song_id
 
 
 @dataclass(frozen=True)
-class _Package:
+class Package:
     manifest: SongManifest
     ext: str
     audio: bytes
     lyrics: list[LyricItem] | None
     stems: tuple[bytes, bytes] | None
+    cover: bytes | None = None  # a PNG, JPEG or WebP image: set when the song is imported from the music folder
+    plain_lyrics: list[str] | None = None  # untimed lines, when there are no timed ones (an import)
+
+
+async def _read_stems(vocals: UploadFile | None, accompaniment: UploadFile | None, limit: int) -> tuple[bytes, bytes] | None:
+    """The supplied vocal and accompaniment stems, checked; None when neither was sent."""
+    if (vocals is None) != (accompaniment is None):
+        raise HTTPException(422, "supply both vocals and accompaniment, or neither")
+    if vocals is None or accompaniment is None:
+        return None
+    if (
+        audio_extension(vocals.filename, (STEM_EXTENSION,)) is None
+        or audio_extension(accompaniment.filename, (STEM_EXTENSION,)) is None
+    ):
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "stems must be mp3 files")
+    stems = (await _read_limited(vocals, limit, "vocals"), await _read_limited(accompaniment, limit, "accompaniment"))
+    for name, data in zip(("vocals", "accompaniment"), stems, strict=True):
+        await check_content(data, STEM_EXTENSION, name)
+    return stems
 
 
 async def _read_package(
@@ -142,41 +225,37 @@ async def _read_package(
     lyrics: UploadFile | None,
     vocals: UploadFile | None,
     accompaniment: UploadFile | None,
+    cover: UploadFile | None,
     limit: int,
-) -> _Package:
+) -> Package:
     """Read and check every part of an upload; HTTP errors for anything wrong."""
     try:
-        parsed_manifest = SongManifest.model_validate_json(await _read_limited(manifest, limit, "manifest"))
+        parsed_manifest = SongManifest.model_validate_json(await _read_limited(manifest, MAX_MANIFEST_BYTES, "manifest"))
     except ValidationError as err:
         raise HTTPException(422, json.loads(err.json())) from err
 
-    ext = audio_extension(audio.filename)
-    if ext is None:
-        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"audio must be one of {', '.join(AUDIO_EXTENSIONS)}")
+    ext = audio_ext_or_415(audio.filename)
     audio_bytes = await _read_limited(audio, limit, "audio")
+    await check_content(audio_bytes, ext, "audio")
 
     parsed_lyrics = None
     if lyrics is not None:
         try:
-            parsed_lyrics = parse_lyrics(await _read_limited(lyrics, limit, "lyrics"))
+            parsed_lyrics = parse_lyrics(await _read_limited(lyrics, MAX_LYRICS_BYTES, "lyrics"))
         except LyricsError as err:
             raise HTTPException(422, str(err)) from err
 
-    if (vocals is None) != (accompaniment is None):
-        raise HTTPException(422, "supply both vocals and accompaniment, or neither")
-    stems = None
-    if vocals is not None and accompaniment is not None:
-        if (
-            audio_extension(vocals.filename, (STEM_EXTENSION,)) is None
-            or audio_extension(accompaniment.filename, (STEM_EXTENSION,)) is None
-        ):
-            raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "stems must be mp3 files")
-        stems = (await _read_limited(vocals, limit, "vocals"), await _read_limited(accompaniment, limit, "accompaniment"))
-    return _Package(parsed_manifest, ext, audio_bytes, parsed_lyrics, stems)
+    stems = await _read_stems(vocals, accompaniment, limit)
+    cover_bytes = None
+    if cover is not None:
+        cover_bytes = usable_cover(await _read_limited(cover, MAX_COVER_BYTES, "cover"))
+        if cover_bytes is None:
+            raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "cover must be a PNG, JPEG or WebP image")
+    return Package(parsed_manifest, ext, audio_bytes, parsed_lyrics, stems, cover_bytes)
 
 
 async def _record(
-    catalog: Catalog, store: SongStore, song_id: str, audio_key: str, package: _Package, source_ref: str | None
+    catalog: Catalog, store: SongStore, song_id: str, audio_key: str, package: Package, source_ref: str | None
 ) -> tuple[str, SongStatusName] | None:
     """
     Add the stored song to the catalog with its files' hashes.
@@ -195,7 +274,8 @@ async def _record(
         language=m.language,
         duration=m.duration,
         notes=m.notes,
-        has_lyrics=package.lyrics is not None,
+        has_lyrics=package.lyrics is not None or bool(package.plain_lyrics),
+        has_cover=package.cover is not None,
         files=files,
         processing=processing.versions(m.quality, stems_supplied=package.stems is not None),
     )
@@ -224,6 +304,7 @@ async def ingest_song(
     lyrics: Annotated[UploadFile | None, File(description="lyrics.json: [{text, start, duration}]")] = None,
     vocals: Annotated[UploadFile | None, File(description="optional pre-made vocal stem (mp3)")] = None,
     accompaniment: Annotated[UploadFile | None, File(description="optional pre-made accompaniment stem (mp3)")] = None,
+    cover: Annotated[UploadFile | None, File(description="optional cover art (PNG, JPEG or WebP)")] = None,
     source_ref: Annotated[
         str | None,
         Form(pattern=SOURCE_REF_PATTERN, description="where the song came from; a second upload with it returns the first"),
@@ -235,21 +316,52 @@ async def ingest_song(
     With ``source_ref``, a song that is already in the catalog is not stored again: the answer is 200 with that
     song's id and ``existing: true``.
     """
-    if catalog is not None and source_ref:
-        known = await catalog.get_by_source_ref(source_ref)
-        if known is not None:
-            response.status_code = status.HTTP_200_OK
-            return _existing(known.song_id, known.status)
-    package = await _read_package(manifest, audio, lyrics, vocals, accompaniment, settings.max_upload_bytes)
-    parsed_manifest, parsed_lyrics, stems = package.manifest, package.lyrics, package.stems
+    known = await existing_song(catalog, source_ref)
+    if known is not None:
+        response.status_code = status.HTTP_200_OK
+        return known
+    package = await _read_package(manifest, audio, lyrics, vocals, accompaniment, cover, settings.max_upload_bytes)
+    ingested = await ingest_package(
+        package, source_ref, store=store, publisher=publisher, settings=settings, catalog=catalog, lookup=(background, client)
+    )
+    if not ingested.created:  # the same source_ref arrived twice at once: the first one won
+        response.status_code = status.HTTP_200_OK
+    return ingested.response
 
+
+@dataclass(frozen=True)
+class Ingested:
+    response: IngestResponse
+    created: bool  # False when the song was already in the catalog (same source_ref)
+
+
+async def ingest_package(
+    package: Package,
+    source_ref: str | None,
+    *,
+    store: SongStore,
+    publisher: Publisher,
+    settings: Settings,
+    catalog: Catalog | None,
+    lookup: tuple[BackgroundTasks, httpx.AsyncClient] | None = None,
+) -> Ingested:
+    """
+    Store a checked package, record it in the catalog and queue its processing: what both an upload and an import do.
+
+    ``lookup`` (the response's background tasks and a client) asks LRCLIB for lyrics after answering when the package
+    has none. HTTP 503 if processing cannot be queued; nothing is kept then.
+    """
+    parsed_manifest, parsed_lyrics, stems = package.manifest, package.lyrics, package.stems
     song_id = str(uuid.uuid4())
     stored = await store.put_song(song_id, parsed_manifest, package.audio, package.ext, lyrics=parsed_lyrics, stems=stems)
+    if package.cover is not None:
+        await store.put_cover(song_id, package.cover)
+    if package.plain_lyrics:
+        await store.put_plain_lyrics(song_id, package.plain_lyrics)
     if catalog is not None:
         known_id = await _record(catalog, store, song_id, stored.audio_key, package, source_ref)
-        if known_id is not None:  # the same source_ref arrived twice at once: the first one won
-            response.status_code = status.HTTP_200_OK
-            return _existing(*known_id)
+        if known_id is not None:
+            return Ingested(existing_response(*known_id), created=False)
 
     try:
         command_type = await processing.queue(
@@ -275,13 +387,16 @@ async def ingest_song(
             await catalog.delete(song_id)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"Could not queue processing: {err}") from err
 
-    if parsed_lyrics is None and settings.enrich_online:  # no lyrics file: look the song up on LRCLIB after answering
+    if parsed_lyrics is None and settings.enrich_online and lookup is not None:  # look the song up on LRCLIB after answering
+        background, client = lookup
         background.add_task(fetch_in_background, store, catalog, client, song_id)
 
     command: Literal["split", "extract_melody"] = (
         "split" if command_type is AudioProcessingCommandType.SPLIT else "extract_melody"
     )
-    return IngestResponse(song_id=song_id, status="queued", command=command, status_url=f"/songs/{song_id}/status")
+    return Ingested(
+        IngestResponse(song_id=song_id, status="queued", command=command, status_url=f"/songs/{song_id}/status"), created=True
+    )
 
 
 @router.get("/api/v1/songs")
@@ -323,6 +438,7 @@ async def list_songs(
                 status=row.status,
                 source_ref=row.source_ref,
                 has_lyrics=row.doc.has_lyrics,
+                has_cover=row.doc.has_cover,
                 difficulty=row.doc.difficulty,
             )
             for row in rows
@@ -368,7 +484,8 @@ async def get_song(
         raise HTTPException(status.HTTP_409_CONFLICT, "Song data not ready")
     alignment = await store.get_aligned_lyrics(song_id) if aligned else None
     timed = alignment or (await store.get_word_lyrics(song_id) if aligned else None)  # the alignment, else LRCLIB's words
-    lookup = await _lyrics_lookup(catalog, song_id)
+    doc = await _catalog_doc(catalog, song_id)
+    lookup = _lyrics_lookup_of(doc)
     plain = [] if timed else await store.get_plain_lyrics(song_id)
     lyrics = timed.line_items() if timed else await store.get_lyrics(song_id)
     return SongData(
@@ -385,16 +502,15 @@ async def get_song(
         audio_url=f"/data/accompaniment/{song_id}",
         vocal_audio_url=f"/data/vocals/{song_id}" if await store.has_vocals(song_id) else None,
         melody_edited=edited is not None,
-        lyric_offset=await _lyric_offset(catalog, song_id),
+        lyric_offset=doc.lyric_offset if doc is not None else 0.0,
+        cover_url=f"/api/v1/songs/{song_id}/cover" if doc is not None and doc.has_cover else None,
     )
 
 
 @router.get("/songs/{song_id}/lyric-notes")
 async def get_lyric_notes(song_id: str, store: Store, catalog: Cat) -> LyricNotes:
     """Each timed word with the melody notes it overlaps and a syllable per note (derived, never stored)."""
-    song_id = _song_id(song_id)
-    if await store.get_song(song_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
+    await _known_song(song_id, store)
     aligned = await store.get_aligned_lyrics(song_id)
     timed = aligned or await store.get_word_lyrics(song_id)
     if timed is None:
@@ -412,9 +528,8 @@ async def _catalog_doc(catalog: Catalog | None, song_id: str) -> SongDoc | None:
     return known.doc if known is not None else None
 
 
-async def _lyrics_lookup(catalog: Catalog | None, song_id: str) -> JSONObject | None:
-    """What the last LRCLIB lookup for the song recorded on its catalog row."""
-    doc = await _catalog_doc(catalog, song_id)
+def _lyrics_lookup_of(doc: SongDoc | None) -> JSONObject | None:
+    """What the last LRCLIB lookup for the song recorded on its catalog document."""
     lookup = (doc.model_extra or {}).get("lyrics_lookup") if doc is not None else None
     return lookup if isinstance(lookup, dict) else None
 
@@ -433,9 +548,7 @@ class AlignmentSummary(BaseModel):
 @router.post("/api/v1/songs/{song_id}/align-lyrics", dependencies=[Depends(require_api_key)])
 async def align_lyrics(song_id: str, store: Store) -> AlignmentSummary:
     """Align the lyrics to the vocal stem and store the result beside them (the original lyrics are kept)."""
-    song_id = _song_id(song_id)
-    if await store.get_song(song_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
+    await _known_song(song_id, store)
     try:
         result = await align_song(store, song_id)
     except AlignError as err:
@@ -496,7 +609,7 @@ class BackfillStatus(BaseModel):
     error: str | None = None
 
     @classmethod
-    def of(cls, job: BackfillJob) -> "BackfillStatus":
+    def of(cls, job: BackfillJob[BackfillSummary]) -> "BackfillStatus":
         return cls(
             job_id=job.job_id, state=job.state, total=job.total, processed=job.processed, error=job.error, **asdict(job.counts)
         )
@@ -524,7 +637,7 @@ async def backfill_all_lyrics(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "the song catalog is not configured")
     _require_online(settings)
 
-    def work(progress: Progress) -> Awaitable[BackfillSummary]:
+    def work(progress: Progress[BackfillSummary]) -> Awaitable[BackfillSummary]:
         return backfill_lyrics(store, catalog, client, retry_missing=retry_missing, on_progress=progress)
 
     try:

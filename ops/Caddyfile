@@ -2,6 +2,7 @@
 # pages). Started only with `docker compose --profile https up`; see docs/https.md.
 #
 #   KARAOKE_HOST  the name or LAN address phones use: 192.168.1.50, karaoke.example.org (default: localhost)
+#   HTTPS_PORT    the port the stack publishes HTTPS on, for the http -> https redirect (default 8443)
 #   CADDY_TLS     "internal" (default): Caddy's own certificate authority, installed once on each phone
 #                 an email address: a real Let's Encrypt certificate (the host must be a public name that
 #                 reaches this machine on port 80/443; see docs/https.md for LAN-only names)
@@ -12,11 +13,34 @@
 	default_sni {$KARAOKE_HOST:localhost}
 }
 
+# The plain-HTTP side. Caddy's own redirect drops the port, so a phone sent from http://<LAN>:8180/ would land on
+# https://<LAN>/ where nothing listens. HTTPS_PORT is the port the stack publishes HTTPS on (default 8443).
+http://{$KARAOKE_HOST:localhost} {
+	redir https://{host}:{$HTTPS_PORT:8443}{uri} permanent
+}
+
 {$KARAOKE_HOST:localhost} {
-	tls {$CADDY_TLS:internal}
+	tls {$CADDY_TLS:internal} {
+		# Caddy's default already, stated so a change of default cannot loosen it
+		protocols tls1.2 tls1.3
+	}
 	encode gzip
+	header {
+		Strict-Transport-Security "max-age=15552000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		-Server
+	}
+	# 3 x MAX_UPLOAD_MB (default 100) + 2 MiB: the song upload's three audio parts and the form around them, the same
+	# total the app enforces itself (docs/security/containers-and-network.md). Nothing larger reaches the app.
+	request_body {
+		max_size 302MiB
+	}
 	reverse_proxy {$KARAOKE_UPSTREAM:karaoke-app:5000} {
 		# the queue's live updates are a long-lived stream: pass it through as it comes
 		flush_interval -1
+		# The player's own address, as uvicorn expects it (it trusts this header only from Caddy: TRUSTED_PROXIES).
+		# Set, not appended to, so an X-Forwarded-For a client sent never reaches the app
+		header_up X-Forwarded-For {remote_host}
 	}
 }

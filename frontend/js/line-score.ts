@@ -1,7 +1,7 @@
 // Scores per lyric line (pure: no DOM). Each melody note is assigned to the line it is sung in; a line's score is
 // the duration-weighted coverage of its notes (score.js), judged once its last note has ended.
 
-import { DEFAULTS as SCORE, gradeFor, type Grades, type Scorer } from "./score.js";
+import { DEFAULTS as SCORE, gradeFor, type Grade, type Grades, type Scorer } from "./score.js";
 import { activeLineIndex } from "./sync.js";
 import type { Line, Note } from "./types.js";
 
@@ -23,10 +23,10 @@ export interface LineJudge {
 }
 
 export const LEAD = 0.3; // seconds a note may start before its line's first word
-const RATINGS: Record<string, string> = { perfect: "Perfect", good: "Great", ok: "OK", miss: "Missed" };
+const RATINGS: Record<Grade, string> = { perfect: "Perfect", good: "Great", ok: "OK", miss: "Missed" };
 
 /** "Perfect" / "Great" / "OK" / "Missed" for a 0-100 percentage, on the same thresholds as note grades. */
-export const ratingFor = (percent: number, grades: Grades = SCORE.grades): string => RATINGS[gradeFor(percent / 100, grades)] ?? "Missed";
+export const ratingFor = (percent: number, grades: Grades = SCORE.grades): string => RATINGS[gradeFor(percent / 100, grades)];
 
 /** For each line, the indices of the notes sung in it (a note goes to the line active just after it starts). */
 export function linesOfNotes(notes: readonly Note[], lines: readonly { start: number }[]): number[][] {

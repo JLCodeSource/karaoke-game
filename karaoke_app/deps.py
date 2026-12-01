@@ -8,6 +8,8 @@ import httpx
 from fastapi import Depends, Request
 
 from catalog import Catalog
+from cover_backfill import CoverSummary
+from lyrics_fetch import BackfillSummary
 from lyrics_jobs import BackfillJobs
 from pitch_traces import PitchTraceStore
 from publisher import Publisher, RedpandaPublisher
@@ -34,7 +36,7 @@ def get_publisher() -> Publisher:
 
 @lru_cache(maxsize=1)
 def _lookup_client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(follow_redirects=True)
+    return httpx.AsyncClient(follow_redirects=False)  # lookups.safe_get follows, and checks, redirects itself
 
 
 def get_lookup_client() -> httpx.AsyncClient:
@@ -56,9 +58,15 @@ def get_catalog(request: Request) -> Catalog | None:
     return getattr(request.app.state, "catalog", None)
 
 
-def get_backfill_jobs(request: Request) -> BackfillJobs:
+def get_backfill_jobs(request: Request) -> BackfillJobs[BackfillSummary]:
     """The lyrics backfill jobs of this app (in memory: one process runs them)."""
-    jobs: BackfillJobs = request.app.state.backfill_jobs
+    jobs: BackfillJobs[BackfillSummary] = request.app.state.backfill_jobs
+    return jobs
+
+
+def get_cover_jobs(request: Request) -> BackfillJobs[CoverSummary]:
+    """The cover backfill jobs of this app (in memory: one process runs them)."""
+    jobs: BackfillJobs[CoverSummary] = request.app.state.cover_jobs
     return jobs
 
 

@@ -22,9 +22,10 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 import segno
-from fastapi import APIRouter, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Query, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
+from rate_limit import limit_by_address
 from settings import get_settings
 
 router = APIRouter()
@@ -95,6 +96,17 @@ def lan_address() -> str | None:
     return None if ipaddress.ip_address(address).is_loopback else address
 
 
+def _qr_svg(text: str, *, scale: int = 1, omitsize: bool = False) -> str:
+    """An inline SVG QR code of ``text``: dark on white, with the quiet zone a scanner needs."""
+    return segno.make(text, error="m").svg_inline(scale=scale, omitsize=omitsize, dark="#111827", light="#ffffff")
+
+
+class RemoteInfo(BaseModel):
+    url: str
+    https: bool
+    qr_svg: str
+
+
 class RoomInfo(BaseModel):
     room: str
     player_token: str
@@ -135,12 +147,26 @@ def _origin(request: Request) -> str:
     return f"{proto}://{shown}" + (f":{port}" if port and port != default else "")
 
 
-@router.post("/api/v1/phone/rooms", status_code=201)
+@router.post(
+    "/api/v1/phone/rooms",
+    status_code=201,
+    dependencies=[Depends(limit_by_address("phone-rooms", lambda settings: settings.rate_limit_phone_rooms))],
+)
 async def open_room(request: Request) -> RoomInfo:
     room = get_rooms().open()
     join_url = f"{_origin(request)}/phone.html#room={room.code}&token={room.tokens['phone']}"
-    qr = segno.make(join_url, error="m").svg_inline(scale=4, dark="#111827", light="#ffffff")
-    return RoomInfo(room=room.code, player_token=room.tokens["player"], join_url=join_url, qr_svg=qr)
+    return RoomInfo(room=room.code, player_token=room.tokens["player"], join_url=join_url, qr_svg=_qr_svg(join_url, scale=4))
+
+
+@router.get("/api/v1/phone/remote")
+async def remote_link(request: Request) -> RemoteInfo:
+    """Where a guest's phone opens the remote, and a QR code of it for the TV to show.
+
+    The QR code is made here, with the same segno the join link uses, rather than by a second encoder in the page.
+    It carries a ``viewBox`` and no fixed size, so it scales to any screen without being cropped.
+    """
+    url = f"{_origin(request)}/remote.html"
+    return RemoteInfo(url=url, https=url.startswith("https://"), qr_svg=_qr_svg(url, omitsize=True))
 
 
 async def _tell(socket: WebSocket | None, state: str) -> None:

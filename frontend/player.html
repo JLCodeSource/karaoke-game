@@ -14,6 +14,19 @@
     #line-flash { position: absolute; top: 10px; right: 14px; font-size: 1.6rem; font-weight: 800; pointer-events: none;
       opacity: 0; transform: translateY(6px); transition: opacity .25s, transform .25s; text-shadow: 0 2px 6px #000; }
     #line-flash.show { opacity: 1; transform: none; }
+    #note-flash { position: absolute; left: 25%; bottom: 8px; padding: 2px 12px; border-radius: 999px; font-weight: 800; font-size: 1.1rem;
+      background: #0b1020cc; border: 2px solid currentColor; pointer-events: none; opacity: 0;
+      transform: translateX(-50%) translateY(8px) scale(.9); transition: opacity .2s, transform .2s; }
+    #note-flash.show { opacity: 1; transform: translateX(-50%); }
+    .judgement-perfect { color: #fbbf24; } .judgement-great { color: #34d399; } .judgement-good { color: #60a5fa; } .judgement-miss { color: #94a3b8; }
+    @media (prefers-reduced-motion: reduce) { #note-flash, #note-flash.show { transition: none; transform: translateX(-50%); } }
+    #fx { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+    #combo-flash { position: absolute; top: 10px; left: 14px; padding: 2px 12px; border-radius: 999px; font-weight: 800; font-size: 1.1rem;
+      color: #fbbf24; background: #0b1020cc; border: 2px solid currentColor; pointer-events: none; opacity: 0;
+      transform: scale(.9); transition: opacity .2s, transform .2s; }
+    #combo-flash.show { opacity: 1; transform: none; }
+    @media (prefers-reduced-motion: reduce) { #combo-flash, #combo-flash.show { transition: none; transform: none; } }
+    #judgement-tally, #combo-result { margin: 4px 0; color: #a0aec0; }
     .rating-Perfect { color: #34d399; } .rating-Great { color: #a3e635; } .rating-OK { color: #facc15; } .rating-Missed { color: #9ca3af; }
     #line-breakdown { list-style: none; padding: 0; margin: 12px auto 0; max-width: 640px; text-align: left; }
     .lyric-line { cursor: pointer; }
@@ -44,6 +57,8 @@
     #song-list { list-style: none; padding: 0; }
     #song-list li { padding: 4px 0; }
     #song-list .badge { font-size: .75rem; margin-left: 8px; padding: 1px 6px; border-radius: 8px; background: #2d3748; color: #a0aec0; }
+    img#cover { float: right; width: 56px; height: 56px; object-fit: cover; border-radius: 6px; margin-left: 12px; }
+    #song-list img.cover { width: 28px; height: 28px; object-fit: cover; border-radius: 4px; vertical-align: middle; margin-right: 8px; }
     #song-list .unplayable { color: #718096; }
     #queue-list li { padding: 3px 0; }
     #queue-list li.singing { color: #f472b6; font-weight: 700; }
@@ -57,17 +72,40 @@
     #final-score { font-size: 3rem; font-weight: 700; color: #34d399; }
     button, input, select { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #4a5568; background: #2d3748; color: inherit; }
     button:disabled { opacity: .5; }
+    .stem-mixer { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 1px solid #4a5568; border-radius: 6px; padding: 2px 8px; }
+    .stem-mixer legend { font-size: .8rem; opacity: .8; }
+    .stem-mixer .stem { display: inline-flex; gap: 3px; align-items: center; }
+    .stem-mixer button { padding: 1px 7px; font-size: .8rem; }
+    .stem-mixer button[aria-pressed="true"] { background: #2b6cb0; border-color: #63b3ed; }
     .account { float: right; font-size: .9rem; }
     #board { display: inline-block; text-align: left; margin: 4px 0; }
     #board li.me { color: #f472b6; font-weight: 700; }
     .stars { color: #fbbf24; font-size: .85rem; letter-spacing: 1px; }
     .hint { font-size: .8rem; color: #fbbf24; }
+    /* On the TV page's frame (?tv=1, see tv.html): nobody touches this screen, so only the show remains, big */
+    body.tv { background: #0b1020; }
+    body.tv main { max-width: none; padding: 8px 24px; }
+    body.tv h1, body.tv #song-form, body.tv #queue-box, body.tv #song-list-box, body.tv .controls:not(#phone-box), body.tv #practice,
+    body.tv #word-timing, body.tv #lyrics-note, body.tv #lyrics-aligned, body.tv #lyrics-none, body.tv #score-box, body.tv #pitch-debug,
+    body.tv #pitch-trace-note, body.tv #pitch-trace-download, body.tv #next-up, body.tv #again { display: none !important; }
+    body.tv #cover { position: fixed; top: 16px; right: 24px; width: 14vh; height: 14vh; border-radius: 12px; box-shadow: 0 4px 24px #0008; }
+    body.tv #roll { height: 36vh; }
+    body.tv #lyrics { height: 30vh; }
+    body.tv .lyric-line { font-size: 2rem; }
+    body.tv .lyric-line.active { font-size: 3.2rem; }
+    body.tv #cue-count { font-size: 4rem; }
+    body.tv #line-flash { font-size: 3rem; }
+    body.tv #note-flash { font-size: 2.2rem; padding: 4px 22px; }
+    body.tv #combo-flash { font-size: 2.2rem; padding: 4px 22px; }
+    body.tv #final-score { font-size: 7rem; }
+    body.tv #phone-box { justify-content: center; }
     [hidden] { display: none !important; }
     a { color: #90cdf4; }
   </style>
 </head>
 <body>
 <main>
+  <img id="cover" class="cover" alt="" hidden>
   <h1>Karaoke Player <small id="title"></small> <a id="check-notes" class="small" hidden>Check the notes</a> <small id="account" class="account"><a id="account-link" href="account.html">Sign in</a></small></h1>
   <form id="song-form" class="controls">
     <input id="song-id" placeholder="Song id" aria-label="Song id">
@@ -98,7 +136,10 @@
   <section id="player" hidden>
     <div id="stage">
       <canvas id="roll" aria-label="Piano roll"></canvas>
+      <canvas id="fx" aria-hidden="true"></canvas>
       <div id="line-flash" aria-live="polite"></div>
+      <div id="note-flash" aria-hidden="true"></div>
+      <div id="combo-flash" aria-hidden="true"></div>
     </div>
     <div id="lyrics" aria-label="Lyrics"></div>
     <div id="lyrics-note" hidden>Lyrics have no timestamps - timing shown is approximate (evenly spread).</div>
@@ -146,6 +187,10 @@
       <label id="stems-box" hidden title="Play the song as separated by another option; it carries on from where it was">
         Separation <select id="stems" aria-label="Separation option"></select>
       </label>
+      <fieldset id="stem-mixer-box" class="stem-mixer" hidden title="Mute (M) or solo (S) any stem of the song, to practise with or without it">
+        <legend>Stems</legend>
+        <span id="stem-mixer"></span>
+      </fieldset>
       <label id="monitor-box" hidden title="Hear your own microphone through the speakers">
         Your mic <input id="monitor-level" type="range" min="0" max="1" step="0.05" aria-label="Your microphone volume">
       </label>
@@ -160,6 +205,8 @@
     </div>
     <div id="practice" class="controls">
       <label title="Slow the song down to practise; the pitch stays the same">Speed <select id="speed" aria-label="Playback speed"></select></label>
+      <label title="A burst for each note you hit, a bigger one at combo milestones"><input id="effects" type="checkbox" checked> Effects</label>
+      <label title="A short chime at combo milestones"><input id="effects-sound" type="checkbox"> Effect sounds</label>
       <span id="loop-info">Click a lyric line to loop it; Shift+click another to loop several.</span>
       <button id="loop-clear" hidden>Stop looping</button>
     </div>
@@ -181,6 +228,8 @@
       <div>Final score</div>
       <div id="final-score">0</div>
       <div id="result-detail"></div>
+      <div id="judgement-tally"></div>
+      <div id="combo-result"></div>
       <p id="saved"></p>
       <div id="board-box" hidden><div>Best on this song</div><ol id="board"></ol></div>
       <ol id="line-breakdown" aria-label="Score for each line"></ol>

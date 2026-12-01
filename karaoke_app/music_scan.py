@@ -9,6 +9,7 @@ lead out are skipped, and every path from a request is checked.
 """
 
 import contextlib
+import hashlib
 import os
 import re
 from dataclasses import dataclass
@@ -24,6 +25,8 @@ AUDIO_EXTENSIONS = frozenset({".mp3", ".flac", ".m4a", ".mp4", ".aac", ".ogg", "
 COVER_STEMS = ("cover", "folder", "front", "album")
 IMAGE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 MAX_FILES = 20000
+MAX_SIDECAR_BYTES = 1024 * 1024  # a .lrc file beside a song
+MAX_COVER_BYTES = 10 * 1024 * 1024  # a cover/folder image
 _TIMESTAMP = re.compile(r"\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]")
 
 Lyrics = Literal["synced", "plain"] | None
@@ -49,7 +52,7 @@ class MusicFile:
 def inside(root: Path, relative: str) -> Path:
     """The real path of ``relative`` within ``root``; OutsideFolderError if it would leave it."""
     base = root.resolve()
-    if not relative or Path(relative).is_absolute():
+    if not relative or "\0" in relative or Path(relative).is_absolute():
         raise OutsideFolderError(relative)
     target = (base / relative).resolve()
     if not target.is_relative_to(base):
@@ -83,10 +86,15 @@ def _text(value: object) -> str | None:
     return text or None
 
 
+def _lrc_of(synced: list[tuple[str, int]]) -> str:
+    """ID3 synchronised lyrics (text and milliseconds) as LRC text."""
+    return "\n".join(f"[{ms // 60000:02d}:{ms % 60000 / 1000:05.2f}]{text.strip()}" for text, ms in synced)
+
+
 def _read_tags(audio: mutagen.FileType) -> dict[str, Any]:
     """title/artist/album, lyrics text or kind, and embedded art bytes, whatever the tag format."""
     tags = audio.tags
-    out: dict[str, Any] = {"title": None, "artist": None, "album": None, "lyrics": None, "art": None}
+    out: dict[str, Any] = {"title": None, "artist": None, "album": None, "lyrics": None, "lyrics_text": None, "art": None}
     if tags is None:
         pictures = getattr(audio, "pictures", None)
         if pictures:
@@ -95,15 +103,15 @@ def _read_tags(audio: mutagen.FileType) -> dict[str, Any]:
     if isinstance(tags, ID3):
         out["title"], out["artist"], out["album"] = (_text(tags.get(k)) for k in ("TIT2", "TPE1", "TALB"))
         if tags.getall("SYLT"):
-            out["lyrics"] = "synced"
+            out["lyrics_text"] = _lrc_of(tags.getall("SYLT")[0].text)
         else:
-            out["lyrics"] = lyrics_kind(" ".join(frame.text for frame in tags.getall("USLT")))
+            out["lyrics_text"] = "\n".join(frame.text for frame in tags.getall("USLT")) or None
         apic = tags.getall("APIC")
         if apic:
             out["art"] = (apic[0].data, apic[0].mime or "image/jpeg")
     elif isinstance(audio, MP4):
         out["title"], out["artist"], out["album"] = (_text(tags.get(k)) for k in ("\xa9nam", "\xa9ART", "\xa9alb"))
-        out["lyrics"] = lyrics_kind(_text(tags.get("\xa9lyr")))
+        out["lyrics_text"] = _text(tags.get("\xa9lyr"))
         covers = tags.get("covr")
         if covers:
             cover = covers[0]
@@ -114,15 +122,33 @@ def _read_tags(audio: mutagen.FileType) -> dict[str, Any]:
             return _text(tags.get(key))
 
         out["title"], out["artist"], out["album"] = get("title"), get("artist"), get("album")
-        out["lyrics"] = lyrics_kind(get("lyrics") or get("unsyncedlyrics"))
+        out["lyrics_text"] = get("lyrics") or get("unsyncedlyrics")
         if isinstance(audio, FLAC) and audio.pictures:
             out["art"] = (audio.pictures[0].data, audio.pictures[0].mime or "image/jpeg")
+    out["lyrics"] = lyrics_kind(out["lyrics_text"])
     return out
 
 
-def _folder_cover(folder: Path) -> Path | None:
+def _small_file(path: Path, cap: int, base: Path) -> bool:
+    """Whether ``path`` is a file inside ``base`` (links out of it do not count) of at most ``cap`` bytes."""
+    return path.is_file() and path.resolve().is_relative_to(base) and path.stat().st_size <= cap
+
+
+def _sidecar_text(song: Path, base: Path) -> str | None:
+    """The text of the ``.lrc`` file beside ``song`` (inside ``base``, at most MAX_SIDECAR_BYTES); None if there is none."""
+    sidecar = song.with_suffix(".lrc")
+    if not _small_file(sidecar, MAX_SIDECAR_BYTES, base):
+        return None
+    with contextlib.suppress(OSError):
+        return sidecar.read_text(errors="replace") or None
+    return None
+
+
+def _folder_cover(folder: Path, base: Path) -> Path | None:
     try:
-        images = sorted(p for p in folder.iterdir() if p.suffix.lower() in IMAGE_TYPES and p.is_file())
+        images = sorted(
+            p for p in folder.iterdir() if p.suffix.lower() in IMAGE_TYPES and _small_file(p, MAX_COVER_BYTES, base)
+        )
     except OSError:
         return None
     for stem in COVER_STEMS:
@@ -138,6 +164,7 @@ class MusicScanner:
     def __init__(self, root: Path | str) -> None:
         self.root = Path(root)
         self._cache: dict[str, tuple[int, int, MusicFile]] = {}
+        self._digests: dict[str, tuple[int, int, str]] = {}  # path -> (size, mtime, SHA-256 of the file)
         self.reads = 0  # files actually opened, for tests
 
     def _audio_paths(self) -> list[Path]:
@@ -156,7 +183,12 @@ class MusicScanner:
                     return found
         return found
 
-    def _read(self, path: Path, relative: str, size: int) -> MusicFile | None:
+    def _unchanged(self, relative: str, stat: os.stat_result) -> tuple[int, int, MusicFile] | None:
+        """What was read of ``relative`` before, when its size and modification time are still the same."""
+        cached = self._cache.get(relative)
+        return cached if cached and cached[0] == stat.st_size and cached[1] == stat.st_mtime_ns else None
+
+    def _read(self, path: Path, relative: str, size: int, base: Path) -> MusicFile | None:
         self.reads += 1
         try:
             audio = mutagen.File(path)
@@ -167,11 +199,10 @@ class MusicScanner:
         tags = _read_tags(audio)
         guessed_artist, guessed_title = names_from_filename(path)
         lyrics, lyrics_from = tags["lyrics"], "embedded" if tags["lyrics"] else None
-        sidecar = path.with_suffix(".lrc")
-        if sidecar.is_file():
-            with contextlib.suppress(OSError):
-                lyrics, lyrics_from = lyrics_kind(sidecar.read_text(errors="replace")) or lyrics, "lrc file"
-        art_from = "embedded" if tags["art"] else ("folder" if _folder_cover(path.parent) else None)
+        sidecar_kind = lyrics_kind(_sidecar_text(path, base))
+        if sidecar_kind:
+            lyrics, lyrics_from = sidecar_kind, "lrc file"
+        art_from = "embedded" if tags["art"] else ("folder" if _folder_cover(path.parent, base) else None)
         length = getattr(audio.info, "length", None)
         return MusicFile(
             path=relative,
@@ -197,36 +228,56 @@ class MusicScanner:
                 stat = path.stat()
             except OSError:
                 continue
-            cached = self._cache.get(relative)
-            if cached and cached[0] == stat.st_size and cached[1] == stat.st_mtime_ns:
+            cached = self._unchanged(relative, stat)
+            if cached:
                 seen[relative] = cached
                 continue
-            found = self._read(path, relative, stat.st_size)
+            found = self._read(path, relative, stat.st_size, base)
             if found is not None:
                 seen[relative] = (stat.st_size, stat.st_mtime_ns, found)
         self._cache = seen
         files = [entry[2] for entry in seen.values()]
         return sorted(files, key=lambda f: ((f.artist or "").casefold(), (f.album or "").casefold(), f.path.casefold()))
 
+    def _audio_file(self, relative: str) -> Path | None:
+        """The real path of an audio file in the folder; None if it is not one (OutsideFolderError if it leaves the folder)."""
+        path = inside(self.root, relative)
+        return path if path.is_file() and path.suffix.lower() in AUDIO_EXTENSIONS else None
+
     def get(self, relative: str) -> MusicFile | None:
         """One file, read now (or from the cache if it has not changed); None if it is not readable audio."""
-        path = inside(self.root, relative)
-        if not path.is_file() or path.suffix.lower() not in AUDIO_EXTENSIONS:
+        path = self._audio_file(relative)
+        if path is None:
             return None
-        relative = path.relative_to(self.root.resolve()).as_posix()
+        base = self.root.resolve()
+        relative = path.relative_to(base).as_posix()
         stat = path.stat()
-        cached = self._cache.get(relative)
-        if cached and cached[0] == stat.st_size and cached[1] == stat.st_mtime_ns:
+        cached = self._unchanged(relative, stat)
+        if cached:
             return cached[2]
-        found = self._read(path, relative, stat.st_size)
+        found = self._read(path, relative, stat.st_size, base)
         if found is not None:
             self._cache[relative] = (stat.st_size, stat.st_mtime_ns, found)
         return found
 
+    def lyrics_text(self, relative: str) -> str | None:
+        """A file's lyrics as text: the ``.lrc`` beside it, else the words in its tags (timed ones as LRC); None if none."""
+        path = self._audio_file(relative)
+        if path is None:
+            return None
+        if text := _sidecar_text(path, self.root.resolve()):
+            return text
+        try:
+            audio = mutagen.File(path)
+        except (mutagen.MutagenError, OSError):  # not audio mutagen can read
+            return None
+        embedded: str | None = _read_tags(audio)["lyrics_text"] if audio is not None else None
+        return embedded or None
+
     def art(self, relative: str) -> tuple[bytes, str] | None:
         """A file's cover art (embedded first, then the folder's image) as (bytes, media type), or None."""
-        path = inside(self.root, relative)
-        if not path.is_file() or path.suffix.lower() not in AUDIO_EXTENSIONS:
+        path = self._audio_file(relative)
+        if path is None:
             return None
         try:
             audio = mutagen.File(path)
@@ -236,7 +287,28 @@ class MusicScanner:
             embedded: tuple[bytes, str] | None = _read_tags(audio)["art"]
             if embedded:
                 return embedded
-        cover = _folder_cover(path.parent)
+        cover = _folder_cover(path.parent, self.root.resolve())
         if cover is None:
             return None
         return cover.read_bytes(), IMAGE_TYPES[cover.suffix.lower()]
+
+    def art_for_hashes(self, digests: set[str]) -> tuple[bytes, str] | None:
+        """The cover art of the audio file whose SHA-256 is one of ``digests``, or None."""
+        base = self.root.resolve()
+        for path in self._audio_paths():
+            if self._digest(path) in digests and (art := self.art(path.relative_to(base).as_posix())):
+                return art
+        return None
+
+    def _digest(self, path: Path) -> str | None:
+        """The file's SHA-256, read again only when its size or modification time changed; None if it cannot be read."""
+        try:
+            stat = path.stat()
+            cached = self._digests.get(str(path))
+            if cached and cached[:2] == (stat.st_size, stat.st_mtime_ns):
+                return cached[2]
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError:
+            return None
+        self._digests[str(path)] = (stat.st_size, stat.st_mtime_ns, digest)
+        return digest

@@ -36,6 +36,11 @@ class FakeContext {
   createMediaStreamSource(stream: object): FakeNode {
     return this.track(new FakeNode("stream", stream));
   }
+  createMediaStreamDestination(): FakeNode & { stream: MediaStream } {
+    const node = this.track(new FakeNode("tap")) as FakeNode & { stream: MediaStream };
+    node.stream = { id: "the song" } as unknown as MediaStream;
+    return node;
+  }
   createGain(): FakeNode {
     return this.track(new FakeNode("gain"));
   }
@@ -176,4 +181,47 @@ test("a pitch shifter goes between the song bus and the speakers, and comes out 
   assert.deepEqual(shifter.outputs, [], "the shifter is disconnected");
   assert.equal(mixer.context, ctx.audio);
   assert.equal(createElementMixer({ music: element() }).canShift, false);
+});
+
+test("another source (a stem) goes through its own gain onto the song's bus, so the key change reaches it too", () => {
+  const ctx = new FakeContext();
+  const music = element();
+  const stem = element();
+  const mixer = createMixer(ctx.audio, { music });
+  const setStem = mixer.addSource(stem, 0.4);
+  assert.equal(gainFor(ctx, stem).gain.value, 0.4);
+  assert.equal(gainFor(ctx, stem).outputs[0], gainFor(ctx, music).outputs[0], "the same bus");
+  setStem(1);
+  assert.equal(gainFor(ctx, stem).gain.value, 1);
+  setStem(-3);
+  assert.equal(gainFor(ctx, stem).gain.value, 0, "kept in range");
+});
+
+test("without Web Audio another source is the element's own volume", () => {
+  const stem = element(1);
+  const mixer = createElementMixer({ music: element() });
+  const setStem = mixer.addSource(stem, 0.3);
+  assert.equal(stem.volume, 0.3);
+  setStem(2);
+  assert.equal(stem.volume, 1);
+});
+
+test("the song's sound can be tapped as a stream, and the tap follows the pitch shifter", () => {
+  const ctx = new FakeContext();
+  const music = element();
+  const mixer = createMixer(ctx.audio, { music });
+  const bus = must(gainFor(ctx, music).outputs[0]);
+  assert.deepEqual(bus.outputs, [ctx.destination], "nothing taps the sound until asked");
+  const song = mixer.tap?.();
+  const tap = must(ctx.made.find((n) => n.kind === "tap"));
+  assert.equal(song, (tap as unknown as { stream: MediaStream }).stream);
+  assert.equal(mixer.tap?.(), song, "one tap, however often it is asked for");
+  assert.deepEqual(bus.outputs, [ctx.destination, tap], "the speakers still get the song");
+  const shifter = new FakeNode("shifter");
+  mixer.setShifter(shifter.node);
+  assert.deepEqual(bus.outputs, [shifter]);
+  assert.deepEqual(shifter.outputs, [ctx.destination, tap], "the tapped sound is the shifted one, as heard");
+  mixer.setShifter(null);
+  assert.deepEqual(bus.outputs, [ctx.destination, tap]);
+  assert.equal(createElementMixer({ music: element() }).tap, undefined, "without Web Audio there is nothing to tap");
 });

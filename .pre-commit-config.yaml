@@ -1,5 +1,6 @@
 # `pre-commit install` sets up three hooks: the checks below on each commit, the commit message check
-# (scripts/check_commit_msg.py) on each commit message, and scripts/test-changed.sh before each push.
+# (scripts/check_commit_msg.py) on each commit message, and before each push the cycle check
+# (scripts/check_cycles.py) and scripts/test-changed.sh.
 default_install_hook_types: [pre-commit, commit-msg, pre-push]
 default_stages: [pre-commit]
 
@@ -49,6 +50,13 @@ repos:
     - id: test-changed
       name: tests of what the branch changes (scripts/test-changed.sh)
       entry: scripts/test-changed.sh
+      language: system
+      pass_filenames: false
+      always_run: true
+      stages: [pre-push]
+    - id: check-cycles
+      name: commit cycles (test -> feat/fix -> refactor, scripts/check_cycles.py)
+      entry: python3 scripts/check_cycles.py
       language: system
       pass_filenames: false
       always_run: true

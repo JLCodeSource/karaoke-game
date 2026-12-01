@@ -16,7 +16,7 @@ from shared.separation_options import DEFAULT_OPTION, get_option
 
 AUDIO_EXTENSIONS = (".mp3", ".flac", ".wav", ".m4a", ".ogg")
 STEM_EXTENSION = ".mp3"
-SONG_ID_PATTERN = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+SONG_ID_PATTERN = re.compile(r"\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
 
 
 # A separation quality is the name of an option in the registry (shared/separation_options.py), checked when validated.
@@ -104,7 +104,7 @@ class StoredSong(BaseModel):
     @field_validator("song_id")
     @classmethod
     def _uuid_like(cls, value: str) -> str:
-        if not SONG_ID_PATTERN.match(value):
+        if not SONG_ID_PATTERN.fullmatch(value):
             msg = "song_id must be a lower-case UUID"
             raise ValueError(msg)
         return value

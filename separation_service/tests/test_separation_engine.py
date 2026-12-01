@@ -571,3 +571,29 @@ def test_gpu_processes_come_from_nvidia_smi() -> None:
 def test_gpu_processes_are_unknown_without_nvidia_smi() -> None:
     with patch("separation_engine.subprocess.run", side_effect=FileNotFoundError):
         assert real_gpu_processes() is None
+
+
+def _silent_flac(path: Path, seconds: int) -> str:
+    """Synthesised silence: FLAC squeezes half an hour into a few dozen KB, so a small file can mean a lot of decoding."""
+    rate = 8000
+    soundfile.write(path, np.zeros(rate * seconds, dtype=np.int16), rate)
+    return str(path)
+
+
+def test_audio_over_the_length_cap_is_refused_before_a_model_is_loaded(tmp_path: Path) -> None:
+    cap = separation_engine.MAX_AUDIO_SECONDS
+    bomb = _silent_flac(tmp_path / "bomb.flac", cap + 1)
+    assert Path(bomb).stat().st_size < 200_000
+    with (
+        patch("separation_engine.Separator", side_effect=_fake_separator) as separator_cls,
+        pytest.raises(SeparationError, match="longer than"),
+    ):
+        SeparationEngine(model_dir=str(tmp_path)).separate(bomb, str(tmp_path / "out"))
+    separator_cls.assert_not_called()
+
+
+def test_audio_at_the_length_cap_is_separated(tmp_path: Path) -> None:
+    audio = _silent_flac(tmp_path / "long.flac", separation_engine.MAX_AUDIO_SECONDS)
+    with patch("separation_engine.Separator", side_effect=_fake_separator) as separator_cls:
+        SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"))
+    separator_cls.assert_called_once()

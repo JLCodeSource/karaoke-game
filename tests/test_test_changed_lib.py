@@ -2,17 +2,37 @@
 
 import os
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
+from tests.git_support import without_git_env
+
 LIB = Path(__file__).resolve().parent.parent / "scripts" / "test-changed-lib.sh"
+
+
+@pytest.fixture(autouse=True)
+def as_a_pre_push_hook_runs_it(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """Git exports GIT_DIR to its hooks, and the pre-push hook runs scripts/test-changed.sh and so these tests. Every test
+    here runs with GIT_DIR naming a scratch repo that stands for the real one; what the tests do to their own temp repos
+    must never reach it (it once flipped the real repo's core.bare to true, breaking every worktree)."""
+    real = tmp_path_factory.mktemp("stands-for-the-real-repo")
+    subprocess.run(["git", "init", "-q", "-b", "main", str(real)], check=True, env=without_git_env())  # noqa: S603, S607
+    monkeypatch.setenv("GIT_DIR", str(real / ".git"))
+    yield real
+    config = subprocess.run(
+        ["git", "config", "--get", "core.bare"],  # noqa: S607
+        cwd=real, capture_output=True, text=True, check=True, env=without_git_env(),
+    )  # fmt: skip
+    assert config.stdout.strip() == "false", "a test's git call reached the repo GIT_DIR named"
+    assert not (real / ".git" / "refs" / "remotes").exists()
 
 
 def git(repo: Path, *args: str) -> str:
     result = subprocess.run(  # noqa: S603
         ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],  # noqa: S607
-        cwd=repo, check=True, capture_output=True, text=True,
+        cwd=repo, check=True, capture_output=True, text=True, env=without_git_env(),
     )  # fmt: skip
     return result.stdout.strip()
 
@@ -43,7 +63,7 @@ def repo(tmp_path: Path) -> Path:
     commit(origin, "shared/utils/a.py")
     git(origin, "checkout", "-q", "main")
     clone = tmp_path / "clone"
-    subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)  # noqa: S603, S607
+    subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True, env=without_git_env())  # noqa: S603, S607
     git(clone, "fetch", "-q", "origin")
     return clone
 
@@ -108,12 +128,57 @@ def test_a_dirty_tree_never_counts_as_passed(repo: Path) -> None:
     assert sh(repo, "passed_before quick").returncode != 0
 
 
+def needs_e2e(repo: Path, *files: str) -> bool:
+    """Whether the shell function container_changed accepts this list of changed files."""
+    return sh(repo, f"printf '%s\\n' {' '.join(files)} | container_changed").returncode == 0
+
+
+@pytest.mark.parametrize(
+    "changed_file",
+    [
+        "docker-compose.yml",
+        "docker-compose.e2e.yml",
+        "docker-compose.cache.yml",
+        "karaoke_app/Dockerfile",
+        "separation_service/Dockerfile",
+        "notes_service/Dockerfile",
+        "ops/Caddyfile",
+        "ops/deploy/run.sh",
+        ".env.example",
+        "tests/e2e/test_pipeline.py",
+    ],
+)
+def test_a_container_path_needs_the_e2e_pipeline(repo: Path, changed_file: str) -> None:
+    assert needs_e2e(repo, "README.md", changed_file)
+
+
+@pytest.mark.parametrize(
+    "changed_file",
+    [
+        "karaoke_app/main.py",
+        "frontend/js/app.ts",
+        "docs/testing.md",
+        "tests/test_caddyfile.py",
+        "scripts/push.sh",
+        "shared/a.py",
+        "opsy/x",
+        "x/ops/y",
+    ],
+)
+def test_other_paths_stay_on_the_fast_level(repo: Path, changed_file: str) -> None:
+    assert not needs_e2e(repo, changed_file)
+
+
+def test_a_change_list_with_no_files_needs_no_e2e(repo: Path) -> None:
+    assert not needs_e2e(repo)
+
+
 SCRIPTS = LIB.parent
 
 
 def clean_env(**env: str) -> dict[str, str]:
-    """The environment without the caller's TEST_EVERYTHING or BASE, which a full pre-push run exports into the tests."""
-    kept = {k: v for k, v in os.environ.items() if k not in ("TEST_EVERYTHING", "BASE")}
+    """The environment without TEST_EVERYTHING and BASE (a full pre-push run exports them) and git's GIT_DIR and kin."""
+    kept = {k: v for k, v in without_git_env().items() if k not in ("TEST_EVERYTHING", "BASE")}
     return {**kept, **env}
 
 
@@ -204,6 +269,11 @@ def test_a_change_elsewhere_does_not_select_the_root_tests(repo: Path, changed_f
 STUBS = ("uv", "uvx", "python3")
 
 
+def path_with(bin_dir: Path) -> str:
+    """PATH with bin_dir (holding stub tools) in front of the real one."""
+    return f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+
+
 def stub_tool(bin_dir: Path, name: str, body: str) -> None:
     """An executable `name` in bin_dir whose whole behaviour is the shell snippet `body`."""
     stub = bin_dir / name
@@ -220,7 +290,7 @@ def run_with_stubbed_tools(repo: Path, tmp_path: Path) -> list[str]:
     subprocess.run(
         ["bash", "scripts/test-changed.sh"],  # noqa: S607
         cwd=repo, capture_output=True, text=True, check=True,
-        env=clean_env(PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}"),
+        env=clean_env(PATH=path_with(bin_dir)),
     )  # fmt: skip
     return log.read_text().splitlines()
 
@@ -274,7 +344,7 @@ def stub_docker(tmp_path: Path) -> tuple[dict[str, str], Path]:
     bin_dir, log = tmp_path / "docker-bin", tmp_path / "docker.log"
     bin_dir.mkdir()
     stub_tool(bin_dir, "docker", f'while [ $# -gt 0 ]; do [ "$1" = -e ] && echo "$2" >> "{log}"; shift; done')
-    return {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}, log
+    return {"PATH": path_with(bin_dir)}, log
 
 
 def test_concurrent_node_containers_do_not_share_an_npm_cache(repo: Path, tmp_path: Path) -> None:
@@ -298,8 +368,44 @@ def test_a_failing_step_names_itself_even_when_the_tool_prints_nothing(repo: Pat
     result = subprocess.run(
         ["bash", "scripts/test-changed.sh"],  # noqa: S607
         cwd=repo, capture_output=True, text=True,
-        env=clean_env(PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}"),
+        env=clean_env(PATH=path_with(bin_dir)),
     )  # fmt: skip
     assert result.returncode == 243
     assert "test-changed: FAILED (exit 243) in section 'lint'" in result.stderr
     assert "uvx" in result.stderr
+
+
+def e2e_of(line: str) -> str:
+    return line.partition("e2e=")[2].split()[0] if "e2e=" in line else "(no e2e= in the plan)"
+
+
+@pytest.mark.parametrize("changed_file", ["ops/Caddyfile", "docker-compose.yml", "notes_service/Dockerfile", ".env.example"])
+def test_a_container_change_runs_the_e2e_section_without_any_flag(repo: Path, changed_file: str) -> None:
+    branch_changing(repo, changed_file)
+    assert e2e_of(plan(repo)) == "run"
+
+
+def test_a_code_only_change_skips_the_e2e_section_without_the_flag(repo: Path) -> None:
+    feature_branch(repo)
+    assert e2e_of(plan(repo)) == "skip"
+
+
+def test_the_e2e_flag_still_runs_the_pipeline_when_the_code_changed(repo: Path) -> None:
+    feature_branch(repo)
+    assert e2e_of(plan(repo, "--e2e")) == "run"
+
+
+def test_the_e2e_flag_skips_the_pipeline_when_nothing_it_covers_changed(repo: Path) -> None:
+    branch_changing(repo, "frontend/js/app.ts")
+    assert e2e_of(plan(repo, "--e2e", BASE="origin/dev")) == "skip"
+
+
+CI = LIB.parent.parent / ".github" / "workflows" / "ci.yml"
+
+
+def test_ci_asks_the_script_whether_a_pull_request_into_dev_needs_e2e() -> None:
+    """One rule, in container_changed: the workflow runs the script's plan and keeps no path list of its own."""
+    text = CI.read_text()
+    assert "scripts/test-changed.sh --plan" in text
+    assert "e2e=run" in text
+    assert "Dockerfile" not in text.replace("Dockerfiles", "")  # no second copy of the container paths

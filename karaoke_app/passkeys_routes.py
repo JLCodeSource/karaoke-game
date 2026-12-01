@@ -5,6 +5,8 @@
 * ``GET  /api/v1/me/passkeys``           the player's passkeys; ``POST .../{id}/remove`` removes one
 * ``POST /api/v1/passkeys/options``      options for navigator.credentials.get() (no name needed)
 * ``POST /api/v1/passkeys/sign-in``      ``{credential}``: its answer; signs in
+* ``POST /api/v1/me/delete/options``     options to confirm deleting the account with one of the player's passkeys
+* ``POST /api/v1/me/delete/passkey``     ``{credential}``: its answer; the account and its data are deleted (204)
 
 Browsers only offer passkeys on a secure page whose address is a name: ``localhost``, or a domain over HTTPS (not a
 bare IP address). The relying party is the page's host name and the origin must match it, so another site's answer
@@ -14,7 +16,8 @@ is refused. Each challenge is single-use and expires after five minutes.
 import json
 import secrets
 import time
-from typing import Any
+from collections import OrderedDict
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
@@ -34,29 +37,57 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
-from players_routes import AccountsDep, Me, PlayerDep, _me, _secure, _sign_in, limiter, same_origin
+from client_guards import refuse_too_many_requests
+from deps import get_pitch_traces, get_recordings
+from performances import Performances
+from pitch_traces import PitchTraceStore
+from players_routes import (
+    AccountsDep,
+    Me,
+    PlayerDep,
+    _me,
+    _performances,
+    _secure,
+    address_key,
+    erase_account,
+    limiter,
+    same_origin,
+    sign_in_as,
+)
+from recordings import RecordingStore
 
 router = APIRouter()
 CHALLENGE_SECONDS = 300
+MAX_PENDING = 10_000  # unanswered challenges kept at once
 RP_NAME = "Karaoke"
 
 
 class Challenges:
-    """Challenges handed out and not yet answered; each can be used once, within CHALLENGE_SECONDS."""
+    """Challenges handed out and not yet answered; each can be used once, within CHALLENGE_SECONDS.
+
+    Anyone may ask for sign-in options, so at most MAX_PENDING are kept: the oldest go first.
+    """
 
     def __init__(self) -> None:
-        self._issued: dict[str, tuple[float, str]] = {}  # challenge (base64url) -> (time, what it is for)
+        self._issued: OrderedDict[str, tuple[float, str]] = OrderedDict()  # challenge -> (time, what it is for); oldest first
 
     def issue(self, purpose: str) -> bytes:
         now = time.monotonic()
-        self._issued = {c: v for c, v in self._issued.items() if now - v[0] < CHALLENGE_SECONDS}
+        while self._issued and (
+            len(self._issued) >= MAX_PENDING or now - next(iter(self._issued.values()))[0] >= CHALLENGE_SECONDS
+        ):
+            self._issued.popitem(last=False)
         challenge = secrets.token_bytes(32)
         self._issued[bytes_to_base64url(challenge)] = (now, purpose)
         return challenge
 
+    @staticmethod
+    def _expired(issued: tuple[float, str], now: float) -> bool:
+        return now - issued[0] >= CHALLENGE_SECONDS
+
     def take(self, challenge: str, purpose: str) -> bytes | None:
         issued = self._issued.pop(challenge, None)
-        if issued is None or issued[1] != purpose or time.monotonic() - issued[0] >= CHALLENGE_SECONDS:
+        if issued is None or issued[1] != purpose or self._expired(issued, time.monotonic()):
             return None
         return base64url_to_bytes(challenge)
 
@@ -83,13 +114,21 @@ def _challenge_in(credential: dict[str, Any]) -> str:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Not a passkey answer") from err
 
 
+def _credential_id_in(credential: dict[str, Any]) -> str:
+    """The id of the passkey that answered, as the device names it."""
+    return str(credential.get("rawId") or credential.get("id") or "")
+
+
+async def _own_passkeys(accounts: AccountsDep, player_id: str) -> list[PublicKeyCredentialDescriptor]:
+    return [
+        PublicKeyCredentialDescriptor(id=base64url_to_bytes(p["credential_id"])) for p in await accounts.passkeys(player_id)
+    ]
+
+
 @router.post("/api/v1/me/passkeys/options", dependencies=[Depends(same_origin)])
 async def passkey_registration_options(request: Request, player: PlayerDep, accounts: AccountsDep) -> Response:
     rp_id, _ = _relying_party(request)
-    existing = [
-        PublicKeyCredentialDescriptor(id=base64url_to_bytes(p["credential_id"]))
-        for p in await accounts.passkeys(player.player_id)
-    ]
+    existing = await _own_passkeys(accounts, player.player_id)
     options = generate_registration_options(
         rp_id=rp_id,
         rp_name=RP_NAME,
@@ -152,13 +191,13 @@ async def passkey_sign_in_options(request: Request) -> Response:
 
 @router.post("/api/v1/passkeys/sign-in", dependencies=[Depends(same_origin)])
 async def passkey_sign_in(body: CredentialBody, request: Request, response: Response, accounts: AccountsDep) -> Me:
-    address = f"addr:{request.client.host if request.client else '?'}"
+    address = address_key(request)
     wait = limiter.retry_after(address)
     if wait is not None:
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many failed attempts", headers={"Retry-After": str(wait)})
+        refuse_too_many_requests("Too many failed attempts", wait)
     refused = HTTPException(status.HTTP_401_UNAUTHORIZED, "That passkey was not accepted")
     expected = challenges.take(_challenge_in(body.credential), "sign-in")
-    found = await accounts.find_passkey(str(body.credential.get("rawId") or body.credential.get("id") or ""))
+    found = await accounts.find_passkey(_credential_id_in(body.credential))
     if expected is None or found is None:
         limiter.failed(address)
         raise refused
@@ -177,5 +216,58 @@ async def passkey_sign_in(body: CredentialBody, request: Request, response: Resp
         limiter.failed(address)
         raise refused from err
     await accounts.update_sign_count(stored["row"], verified.new_sign_count)
-    _sign_in(response, request, await accounts.start_session(player.player_id))
+    await sign_in_as(response, request, accounts, player.player_id)
     return _me(player)
+
+
+@router.post("/api/v1/me/delete/options", dependencies=[Depends(same_origin)])
+async def passkey_delete_options(request: Request, player: PlayerDep, accounts: AccountsDep) -> Response:
+    owned = await _own_passkeys(accounts, player.player_id)
+    if not owned:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This account has no passkey")
+    rp_id, _ = _relying_party(request)
+    options = generate_authentication_options(
+        rp_id=rp_id,
+        challenge=challenges.issue(f"delete:{player.player_id}"),
+        allow_credentials=owned,
+        user_verification=UserVerificationRequirement.REQUIRED,
+    )
+    return Response(options_to_json(options), media_type="application/json")
+
+
+@router.post("/api/v1/me/delete/passkey", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)])
+async def delete_account_with_passkey(
+    body: CredentialBody,
+    request: Request,
+    player: PlayerDep,
+    accounts: AccountsDep,
+    recordings: Annotated[RecordingStore, Depends(get_recordings)],
+    traces: Annotated[PitchTraceStore, Depends(get_pitch_traces)],
+    performances: Annotated[Performances, Depends(_performances)],
+) -> Response:
+    """Delete the signed-in player's account and data, confirmed by an answer from one of their own passkeys."""
+    address = address_key(request)
+    wait = limiter.retry_after(address)
+    if wait is not None:
+        refuse_too_many_requests("Too many failed attempts", wait)
+    refused = HTTPException(status.HTTP_403_FORBIDDEN, "That passkey was not accepted")
+    expected = challenges.take(_challenge_in(body.credential), f"delete:{player.player_id}")
+    found = await accounts.find_passkey(_credential_id_in(body.credential))
+    if expected is None or found is None or found[0].player_id != player.player_id:
+        limiter.failed(address)
+        raise refused
+    rp_id, origin = _relying_party(request)
+    try:
+        verify_authentication_response(
+            credential=body.credential,
+            expected_challenge=expected,
+            expected_rp_id=rp_id,
+            expected_origin=origin,
+            credential_public_key=base64url_to_bytes(found[1]["public_key"]),
+            credential_current_sign_count=int(found[1]["sign_count"]),
+            require_user_verification=True,
+        )
+    except InvalidAuthenticationResponse as err:
+        limiter.failed(address)
+        raise refused from err
+    return await erase_account(player, accounts, recordings, traces, performances)

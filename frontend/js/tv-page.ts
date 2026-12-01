@@ -1,0 +1,143 @@
+// The TV page (tv.html): the night on a big screen. Wiring only: tv.ts decides, this draws.
+import { byId as $ } from "./dom.js";
+import { createQueueClient, describeTurn, type Turn } from "./queue.js";
+import { whoAmI } from "./account.js";
+import { backingOf, installVideoSink, parseReport, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
+import { createDirector, headline, HTTPS_NOTE, remoteLink, type RemoteLink, type TvScreen } from "./tv.js";
+import { createPerformanceKeeper } from "./tv-recording.js";
+import { createVideoController, nextVideoMode, parseVideoMode, videoStore } from "./tv-video.js";
+
+const params = new URLSearchParams(location.search);
+const frame = $<HTMLIFrameElement>("tv-frame");
+const seconds = params.get("results") === null ? NaN : Number(params.get("results"));
+
+/** Whether the browser lets a page start sound by itself (Chrome says; elsewhere one press is needed). */
+const autoplayAllowed = (): boolean => (navigator as { getAutoplayPolicy?: (type: string) => string }).getAutoplayPolicy?.("mediaelement") === "allowed";
+
+let armed = autoplayAllowed();
+let waiting: { turn: Turn | null } | null = null; // the turn to play once someone has pressed Start
+
+const videoElement = $<HTMLVideoElement>("tv-video");
+const videoSelect = $<HTMLSelectElement>("tv-video-mode");
+/** The singer's video (a phone's camera, sent to the player in the frame): its place, and the setting that chooses it. */
+const video = createVideoController({
+  view: {
+    async play(stream) {
+      videoElement.srcObject = stream;
+      if (stream) await videoElement.play();
+    },
+    layout(layout) {
+      const box = $("tv-video-box");
+      box.hidden = layout === "hidden";
+      box.dataset["layout"] = layout;
+      $("tv-root").dataset["video"] = layout;
+    },
+  },
+  store: videoStore(),
+  initial: params.get("video"),
+});
+const showMode = (): void => {
+  videoSelect.value = video.mode();
+};
+showMode();
+videoSelect.onchange = () => {
+  const mode = parseVideoMode(videoSelect.value);
+  if (mode) video.setMode(mode);
+};
+videoElement.addEventListener("error", () => video.failed());
+window.addEventListener("keydown", (event) => {
+  if ((event as KeyboardEvent).key !== "v") return;
+  video.setMode(nextVideoMode(video.mode()));
+  showMode();
+});
+
+/** The performance on video: only when the singer's phone asks, and only for someone signed in on this TV. */
+const keeper = createPerformanceKeeper({
+  signedIn: async () => (await whoAmI()) !== null,
+  backing: () => backingOf(frame.contentWindow),
+  overlay: () => frame.contentDocument?.getElementById("roll") as HTMLCanvasElement | null, // the player's lyrics and score
+  onState: (state) => {
+    $("tv-rec").hidden = state !== "on";
+    $("tv-rec").textContent = state === "on" ? "\u25CF Recording" : "";
+    pushRecordingState(frame.contentWindow, state); // the phone shows it too
+  },
+});
+installVideoSink(window, {
+  show(stream) {
+    video.show(stream);
+    keeper.singer(stream);
+  },
+  record: (request) => keeper.request(request),
+});
+
+function open(turn: Turn | null): void {
+  keeper.turn(turn?.song_id ?? null); // and without the last singer's say-so to record
+  keeper.singer(null);
+  video.show(null); // a new turn starts without the last singer's video; its own phone sends its own
+  frame.src = turn ? tvPlayerUrl(turn, { debug: params.get("debug"), fakemic: params.has("fakemic") }) : "about:blank";
+  frame.hidden = turn === null;
+}
+
+const screen: TvScreen = {
+  show({ now, upcoming, more }) {
+    const text = now ? headline(now) : { who: "", song: "" };
+    $("tv-who").textContent = text.who;
+    $("tv-song").textContent = text.song;
+    $("tv-upnext").replaceChildren(
+      ...upcoming.map((turn) => {
+        const li = document.createElement("li");
+        li.textContent = describeTurn(turn);
+        return li;
+      }),
+    );
+    $("tv-more").hidden = more === 0;
+    $("tv-more").textContent = `and ${more} more`;
+  },
+  play(turn) {
+    $("tv-idle").hidden = turn !== null;
+    if (armed) return open(turn);
+    waiting = { turn };
+    $("tv-start-box").hidden = false;
+  },
+  score(value, final) {
+    $("tv-score-box").hidden = value === null;
+    $("tv-score").textContent = value === null ? "" : String(value);
+    $("tv-score-label").textContent = final ? "Final score" : "Score";
+  },
+  problem(text) {
+    $("tv-problem").hidden = text === null;
+    $("tv-problem").textContent = text ?? "";
+  },
+};
+
+const director = createDirector({ queue: createQueueClient(), screen, ...(Number.isFinite(seconds) ? { resultsMs: seconds * 1000 } : {}) });
+
+$("tv-start").onclick = () => {
+  armed = true;
+  $("tv-start-box").hidden = true;
+  void $("tv-root").requestFullscreen?.()?.catch(() => {}); // a TV tab looks best full screen; the browser may say no
+  if (waiting) open(waiting.turn);
+  waiting = null;
+};
+
+window.addEventListener("message", (event: MessageEvent) => {
+  const report = event.origin === location.origin ? parseReport(event.data) : null;
+  if (!report) return;
+  director.report(report);
+  if (report.type === "score") void keeper.playing();
+  else void keeper.ended();
+});
+
+/** The remote's address, QR code and (when it is not https) the note: on the page and on the start screen. */
+function showRemote(link: RemoteLink): void {
+  for (const [qr, anchor, note] of [["tv-qr", "tv-remote-link", "tv-remote-note"], ["tv-start-qr", "tv-start-link", "tv-start-note"]] as const) {
+    $(qr).innerHTML = link.qrSvg; // drawn by our own server (segno), never page text
+    const address = $<HTMLAnchorElement>(anchor);
+    address.textContent = link.url;
+    address.href = link.url;
+    $(note).textContent = link.https ? "" : HTTPS_NOTE;
+    $(note).hidden = link.https;
+  }
+}
+void remoteLink({ origin: location.origin }).then(showRemote);
+director.start();

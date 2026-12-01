@@ -6,8 +6,10 @@ import re
 from collections.abc import Callable
 
 import pytest
+from audio_fixtures import WAV, synth_mp3
 from fakes import FakePublisher, FakeStorage
 from fastapi.testclient import TestClient
+from music_files import PNG
 
 from shared.config import (
     ACCOMPANIMENT_BUCKET,
@@ -20,7 +22,8 @@ from shared.config import (
 from shared.schemas.song_package import SONG_ID_PATTERN
 
 URL = "/api/v1/songs"
-AUDIO = b"RIFF....WAVEfmt fake audio bytes"
+AUDIO = WAV  # real (synthesised) audio: the API checks that the content is the type it claims
+VOCALS, BACKING = synth_mp3(3), synth_mp3(4)
 
 
 Upload = tuple[str, io.BytesIO] | tuple[str, io.BytesIO, str]  # (file name, content[, media type])
@@ -103,12 +106,12 @@ def test_ingest_wrapped_lyrics_are_normalised_to_a_list(
 def test_ingest_with_stems_skips_separation(
     client: TestClient, auth: dict[str, str], storage: FakeStorage, publisher: FakePublisher
 ) -> None:
-    response = client.post(URL, files=files(vocals=("v.mp3", b"vocals"), accompaniment=("a.mp3", b"backing")), headers=auth)
+    response = client.post(URL, files=files(vocals=("v.mp3", VOCALS), accompaniment=("a.mp3", BACKING)), headers=auth)
     assert response.status_code == 201
     song_id = response.json()["song_id"]
     assert response.json()["command"] == "extract_melody"
-    assert storage.objects[(VOCALS_BUCKET, f"{song_id}_supplied_vocals.mp3")] == b"vocals"
-    assert storage.objects[(ACCOMPANIMENT_BUCKET, f"{song_id}_supplied_accompaniment.mp3")] == b"backing"
+    assert storage.objects[(VOCALS_BUCKET, f"{song_id}_supplied_vocals.mp3")] == VOCALS
+    assert storage.objects[(ACCOMPANIMENT_BUCKET, f"{song_id}_supplied_accompaniment.mp3")] == BACKING
     assert publisher.commands()[0].command == "extract_melody"
     assert (publisher.commands()[0].params or {})["audio_path"] == f"minio://{VOCALS_BUCKET}/{song_id}_supplied_vocals.mp3"
 
@@ -164,3 +167,20 @@ def test_each_ingest_gets_its_own_uuid(client: TestClient, auth: dict[str, str])
     ids = {client.post(URL, files=files(), headers=auth).json()["song_id"] for _ in range(3)}
     assert len(ids) == 3
     assert all(re.fullmatch(r"[0-9a-f-]{36}", i) for i in ids)
+
+
+def test_an_upload_may_bring_the_songs_cover(client: TestClient, auth: dict[str, str]) -> None:
+    created = client.post(URL, files=files(cover=("cover.png", PNG)), headers=auth)
+    assert created.status_code == 201
+    shown = client.get(f"/api/v1/songs/{created.json()['song_id']}/cover")
+    assert (shown.status_code, shown.content, shown.headers["content-type"]) == (200, PNG, "image/png")
+
+
+def test_a_cover_that_is_not_an_image_is_refused_and_nothing_is_kept(
+    client: TestClient, auth: dict[str, str], storage: FakeStorage, publisher: FakePublisher
+) -> None:
+    refused = client.post(URL, files=files(cover=("cover.png", b"<svg onload=alert(1)>")), headers=auth)
+    assert refused.status_code == 415
+    assert "cover" in refused.json()["detail"]
+    assert SOURCE_BUCKET not in storage.buckets
+    assert publisher.sent == []

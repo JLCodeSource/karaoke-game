@@ -83,6 +83,13 @@ def test_stored_song_requires_a_uuid() -> None:
         StoredSong(song_id="../etc/passwd", audio_key="x", created_at=1.0, manifest=manifest)
 
 
+@pytest.mark.parametrize("suffix", ["\n", "\r\n", " "])
+def test_stored_song_refuses_an_id_with_anything_after_it(suffix: str) -> None:
+    """``$`` matches before a trailing newline, so ``.match`` let ``uuid + "\\n"`` through into object keys."""
+    with pytest.raises(ValidationError):
+        StoredSong(song_id=SONG_ID + suffix, audio_key="x", created_at=1.0, manifest=SongManifest(title="t"))
+
+
 @pytest.mark.parametrize("quality", ["fast", "high", "melband", "bsr368"])
 def test_manifest_accepts_every_separation_quality(quality: str) -> None:
     assert SongManifest.model_validate({"title": "t", "quality": quality}).quality == quality

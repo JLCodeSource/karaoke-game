@@ -7,18 +7,22 @@
 * ``POST /api/v1/me/claim``               ``{claim_token}``: the signed-in player takes the guest's scores (``claimed`` count)
 * ``GET  /api/v1/songs/{id}/leaderboard``  each player's best on the song
 * ``GET  /api/v1/me/performances``         the signed-in player's latest results
+* ``DELETE /api/v1/me/performances/{id}``  delete one of their own results (204; 404 for anyone else's)
+* ``DELETE /api/v1/me/performances``       delete all of their results (``{"deleted": n}``)
 """
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 
 from performances import Performances, UnknownSongError
 from players_routes import PlayerDep, same_origin
+from rate_limit import same_origin_and_limited
 from shared.schemas.song_package import SONG_ID_PATTERN
 
 router = APIRouter()
+guest_score_guards = same_origin_and_limited("guest-scores", lambda settings: settings.rate_limit_guest_scores)
 
 
 class Result(BaseModel):
@@ -57,7 +61,7 @@ async def record_performance(body: Result, player: PlayerDep, performances: Perf
     return {"performance_id": recorded.performance_id, "rank": recorded.rank, "personal_best": recorded.personal_best}
 
 
-@router.post("/api/v1/guest-performances", status_code=status.HTTP_201_CREATED, dependencies=[Depends(same_origin)])
+@router.post("/api/v1/guest-performances", status_code=status.HTTP_201_CREATED, dependencies=guest_score_guards)
 async def record_guest_performance(body: GuestResult, performances: PerformancesDep) -> dict[str, Any]:
     if len(str(body.details)) > 20_000:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "details too large")
@@ -90,3 +94,17 @@ async def leaderboard(
 @router.get("/api/v1/me/performances")
 async def my_performances(player: PlayerDep, performances: PerformancesDep) -> dict[str, Any]:
     return {"performances": await performances.history(player.player_id)}
+
+
+@router.delete(
+    "/api/v1/me/performances/{performance_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)]
+)
+async def delete_my_performance(performance_id: str, player: PlayerDep, performances: PerformancesDep) -> Response:
+    if not await performances.delete_one(player.player_id, performance_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Performance not found")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete("/api/v1/me/performances", dependencies=[Depends(same_origin)])
+async def delete_my_performances(player: PlayerDep, performances: PerformancesDep) -> dict[str, int]:
+    return {"deleted": await performances.delete_all(player.player_id)}

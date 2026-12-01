@@ -1,7 +1,6 @@
 // Recording the singer (MediaRecorder on any MediaStream: the phone's, from karaoke-9pd, or the browser's own) and
 // playing a saved take back together with the backing track.
 
-/** The first recording type this browser can make: video/webm, video/mp4 (Safari) or audio-only equivalents. */
 export interface TakeResult {
   blob: Blob;
   offsetMs: number;
@@ -14,6 +13,7 @@ export interface TakeRecorder {
 
 export interface RecorderOptions {
   video?: boolean;
+  videoBitsPerSecond?: number;
   backingStartedAt?: number | null;
   RecorderImpl?: typeof MediaRecorder;
   now?: () => number;
@@ -27,6 +27,7 @@ export interface Recording {
 
 type FetchOptions = { fetchImpl?: typeof fetch };
 
+/** The first recording type this browser can make: video/webm, video/mp4 (Safari) or audio-only equivalents. */
 export function pickMimeType(video: boolean, isSupported: (type: string) => boolean | undefined = (t) => globalThis.MediaRecorder?.isTypeSupported(t)): string {
   const types = video
     ? ["video/webm;codecs=vp8,opus", "video/webm", "video/mp4"]
@@ -34,13 +35,21 @@ export function pickMimeType(video: boolean, isSupported: (type: string) => bool
   return types.find((t) => isSupported(t)) ?? "";
 }
 
+/** MediaRecorder's options: only what was chosen (undefined when nothing was, as an old browser expects). */
+function recorderOptions(mimeType: string, videoBitsPerSecond: number | undefined): MediaRecorderOptions | undefined {
+  const options: MediaRecorderOptions = {};
+  if (mimeType) options.mimeType = mimeType;
+  if (videoBitsPerSecond) options.videoBitsPerSecond = videoBitsPerSecond;
+  return Object.keys(options).length > 0 ? options : undefined;
+}
+
 /**
  * Record a stream. `start()` begins; `stop()` resolves with `{blob, offsetMs}` where offsetMs is how long after
  * `backingStartedAt` (a performance.now() time) the take began, so playback can line the two up.
  */
-export function createRecorder(stream: MediaStream, { video = false, backingStartedAt = null, RecorderImpl = globalThis.MediaRecorder, now = () => performance.now() }: RecorderOptions = {}): TakeRecorder {
+export function createRecorder(stream: MediaStream, { video = false, videoBitsPerSecond, backingStartedAt = null, RecorderImpl = globalThis.MediaRecorder, now = () => performance.now() }: RecorderOptions = {}): TakeRecorder {
   const mimeType = pickMimeType(video, RecorderImpl?.isTypeSupported?.bind(RecorderImpl));
-  const recorder = new RecorderImpl(stream, mimeType ? { mimeType } : undefined);
+  const recorder = new RecorderImpl(stream, recorderOptions(mimeType, videoBitsPerSecond));
   const chunks: Blob[] = [];
   let startedAt = 0;
   recorder.ondataavailable = (e) => {
@@ -66,6 +75,11 @@ export function createRecorder(stream: MediaStream, { video = false, backingStar
 
 const fetchDefault: typeof fetch = (input, init) => fetch(input, init);
 
+/** Throw the error the page shows when the server refused: "Could not save the recording (413)". */
+function ensureOk(res: Response, doing: "save" | "delete"): void {
+  if (!res.ok) throw new Error(`Could not ${doing} the recording (${res.status})`);
+}
+
 export async function uploadRecording(songId: string, blob: Blob, { video = false, offsetMs = 0, fetchImpl = fetchDefault }: { video?: boolean; offsetMs?: number } & FetchOptions = {}): Promise<Recording> {
   const query = new URLSearchParams({ song_id: songId, kind: video ? "video" : "audio", offset_ms: String(offsetMs) });
   const res = await fetchImpl(`/api/v1/recordings?${query}`, {
@@ -74,7 +88,7 @@ export async function uploadRecording(songId: string, blob: Blob, { video = fals
     headers: { "Content-Type": blob.type || "application/octet-stream" },
     body: blob,
   });
-  if (!res.ok) throw new Error(`Could not save the recording (${res.status})`);
+  ensureOk(res, "save");
   return (await res.json()) as Recording;
 }
 
@@ -86,7 +100,7 @@ export async function myRecordings(songId: string | undefined, { fetchImpl = fet
 
 export async function deleteRecording(id: string, { fetchImpl = fetchDefault }: FetchOptions = {}): Promise<void> {
   const res = await fetchImpl(`/api/v1/recordings/${encodeURIComponent(id)}`, { method: "DELETE", credentials: "same-origin" });
-  if (!res.ok) throw new Error(`Could not delete the recording (${res.status})`);
+  ensureOk(res, "delete");
 }
 
 export const recordingUrl = (id: string): string => `/api/v1/recordings/${encodeURIComponent(id)}`;

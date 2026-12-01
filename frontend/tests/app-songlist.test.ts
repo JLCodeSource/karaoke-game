@@ -133,7 +133,7 @@ test("the library lists the songs: playable ones link and queue, others say why 
   songs = {
     status: 200,
     list: [
-      { song_id: "a b", title: "Alpha", artist: "Nobody", status: "completed", has_lyrics: true, created_at: 2, difficulty: { stars: 3, lowest: "C3", highest: "G4", range_semitones: 19 } },
+      { song_id: "a b", title: "Alpha", artist: "Nobody", status: "completed", has_lyrics: true, has_cover: true, created_at: 2, difficulty: { stars: 3, lowest: "C3", highest: "G4", range_semitones: 19 } },
       { song_id: "s3", title: "Gamma", status: "processing", has_lyrics: false, created_at: 1 },
     ],
   };
@@ -153,6 +153,11 @@ test("the library lists the songs: playable ones link and queue, others say why 
   assert.equal(gamma?.querySelector("button"), null);
   assert.deepEqual(gamma?.querySelectorAll(".badge").map((b) => b.textContent), ["no lyrics", "being prepared"]);
   assert.equal(gamma?.querySelector(".stars"), null);
+  assert.equal(alpha?.querySelector("img")?.src, "/api/v1/songs/a%20b/cover");
+  assert.equal(alpha?.querySelector("img")?.className, "cover");
+  assert.equal(alpha?.querySelector("img")?.alt, "");
+  assert.equal(alpha?.querySelector("img")?.loading, "lazy");
+  assert.equal(gamma?.querySelector("img"), null);
 });
 
 test("Queue adds a turn for the named singers, fair or not; a refusal is shown", async () => {
@@ -212,4 +217,15 @@ test("the next-turn button opens the next turn, or says nobody waits", async () 
   await page.el("queue-start").fire("click");
   await settle();
   assert.equal(page.el("status").textContent, "Nobody is waiting in the queue.", "the stub answers 204 for the next turn");
+});
+
+test("a song still being prepared keeps its cover in the list", async () => {
+  songs = { status: 200, list: [{ song_id: "s9", title: "Delta", status: "processing", has_cover: true, created_at: 1 }] };
+  page.el("song-search").value = "";
+  await page.el("song-sort").fire("change");
+  await settle();
+  const [delta] = rows("song-list");
+  assert.equal(delta?.className, "unplayable");
+  assert.equal(delta?.querySelector("img")?.src, "/api/v1/songs/s9/cover");
+  assert.match(delta?.textContent ?? "", /^Delta/);
 });

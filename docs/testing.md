@@ -14,6 +14,38 @@ real servers (one MinIO, one Redpanda, and karaoke_app's own Postgres).
   MinIO and Redpanda on free ports. The e2e stack publishes free host ports (`HOST_PORT_*` in `docker-compose.yml`, chosen by `e2e_ports`), so it runs beside
   the live stack; e2e runs still take turns on `/tmp/karaoke-e2e.lock`; the GPU suites already take turns on `/tmp/karaoke-gpu.lock`.
 
+## Container changes run the e2e pipeline
+
+A change to the containers runs the whole pipeline on the compose stack (real servers, real images, audio through the
+services), because nothing cheaper can tell whether a container still works. The fast level and an images build
+both passed a change that made the service containers read-only and broke separation (numba could no longer write its
+cache); only the release check, which runs audio through the real containers, caught it.
+
+- **What counts:** `docker-compose*.yml`, any `*/Dockerfile`, `ops/`, `.env.example` and `tests/e2e/`. The rule lives in
+  one place, `container_changed` in `scripts/test-changed-lib.sh`, and `tests/test_test_changed_lib.py` pins it.
+- **Locally:** `scripts/test-changed.sh` with no flags runs the e2e section itself when the branch changes those paths,
+  so it can't be skipped by accident. `--e2e` adds it for code changes too (CI's full level). `--plan` prints
+  `e2e=run` or `e2e=skip`.
+- **In CI:** a pull request into `dev` that changes those paths gets the full job (`--images --e2e`) as well as the fast
+  level; the fast job asks `scripts/test-changed.sh --plan`, so CI and the script can't disagree. Every other pull
+  request into `dev` stays on the fast level, because CI minutes cost money. A draft pull request runs the fast level only.
+
+## The cycle check
+
+`scripts/check_cycles.py` walks `<base>..HEAD` (the base is `BASE`, else `origin/dev`, else `origin/main`, as
+`scripts/test-changed.sh` picks it) and checks that the commits follow test -> feat/fix -> refactor (`AGENTS.md`). It
+skips merge commits and `docs:`/`chore:`/`ci:` commits, and prints the commit and the rule for each problem. It runs in the
+pre-push hook, in CI for pull requests into `dev`, and by hand:
+
+```bash
+python3 scripts/check_cycles.py                      # this branch against the usual base
+python3 scripts/check_cycles.py --range A..B         # any range, for example a merged pull request: M^1..M^2
+```
+
+A `test:` that corrects the previous test inside a cycle is allowed. Files count as tests by name (`test_*.py`,
+`*_test.py`, `*.test.*`, `*.spec.*`) or by an `e2e/` folder. The tests (`tests/test_check_cycles.py`) build synthetic
+histories in temp repos with `tests/git_support.py`, which strips the `GIT_*` variables a hook exports.
+
 ## Pushing when the checks are slow
 
 git runs the pre-push hook with its connection to GitHub open, and GitHub drops an idle connection, so a hook that runs
@@ -22,6 +54,36 @@ for more than a few minutes makes the push fail after the checks passed. Use `sc
 recorded for the commit and level, so the hook then returns at once. Any edit or new commit invalidates the record.
 Plain `git push` still works; for a long run, set the keepalive once:
 `git config core.sshCommand "ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=40"`.
+
+## When a run fails and a rerun passes
+
+A test that passes only on a rerun has a cause; find it, never raise a timeout or add a retry. The ones found so far:
+
+- **Redpanda dies at startup: `Could not setup Async I/O ... exceeds the capacity in /proc/sys/fs/aio-max-nr`.** Each
+  Redpanda reserves AIO slots from one kernel-wide pool (`fs.aio-max-nr`, 65536 here). A default one takes about 11,000, so
+  the live stack, each run's test servers and each e2e stack (several runs at once) use the pool up and the next one
+  can't start: the e2e tests then see ECONNREFUSED on the Kafka port, or a publish that hangs. The e2e stack and the test
+  servers start Redpanda with `--max-networking-io-control-blocks=1000`, which takes one to about 2,000.
+  Check with `cat /proc/sys/fs/aio-nr /proc/sys/fs/aio-max-nr`. A killed run can leave its containers behind (they have the
+  label `karaoke-test`; `docker ps --filter label=karaoke-test`), and each Redpanda among them holds its slots until
+  it is removed.
+- **Redpanda log says `full nodes: 1` with the disk nearly empty.** Its partition balancer (status `stalled`,
+  `over_disk_limit_nodes`) counts the space partitions may take, not what they hold: ten one-partition topics on the
+  512 MiB tmpfs did it with 168 KiB written. It is the balancer's warning, not a refusal (a single node has nowhere to move
+  anything, and e2e passed while it was showing), but the e2e stack's `redpanda-data` is 2 GiB so it stays quiet: the tmpfs
+  only holds what is written. Watch it with `curl localhost:9644/v1/cluster/partition_balancer/status` inside the container.
+- **e2e starts before the broker is reachable.** After `compose up` the e2e section waits for `rpk cluster health`, then for
+  the published Kafka port to answer an ApiVersions request (`scripts/kafka_ready.py`), then for the API; if one never
+  comes it prints `compose ps -a` and Redpanda's last log lines.
+- **Caddy's TLS handshake fails right after start (`TLSV1_ALERT_INTERNAL_ERROR`).** Caddy logs `serving initial
+  configuration` about 0.3 s (more under load) before it has issued the certificate for the IP, and answers handshakes in
+  between with an alert. `tests/test_caddyfile.py` waits for `certificate obtained successfully` too, then shakes hands once.
+- **A test that kills a process on seeing a state file.** The batch runner records an option as running and only then asks
+  the server, so a `kill -9` on seeing `running` can land first and leave the server with nothing to finish. The test
+  waits until the fake server has recorded the request.
+- **A test that compares a shared folder.** `karaoke_app/tests/test_body_limit.py` points `tempfile.tempdir` at its own
+  folder and looks only there: other processes write to `/tmp` all the time. Do the same for any test that checks what a
+  call left behind.
 
 ## Reading the coverage report
 

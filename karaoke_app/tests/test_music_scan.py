@@ -1,5 +1,6 @@
 """Scanning a music folder: tags, embedded and sidecar lyrics, cover art, and staying inside the folder."""
 
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -112,3 +113,53 @@ def test_paths_must_stay_inside_the_folder(tmp_path: Path, bad: str) -> None:
 
 def test_a_missing_folder_scans_as_empty(tmp_path: Path) -> None:
     assert MusicScanner(tmp_path / "not-there").scan() == []
+
+
+def test_the_lyrics_text_of_a_file_is_the_sidecar_then_the_embedded_words(tmp_path: Path) -> None:
+    make_wav(tmp_path / "sidecar.wav", title="Paper Lanterns", plain_lyrics="untimed words")
+    (tmp_path / "sidecar.lrc").write_text("[00:01.00]paper\n[00:02.00]lanterns\n")
+    make_wav(tmp_path / "plain.wav", title="Quiet Orbit", plain_lyrics="round and round")
+    make_wav(tmp_path / "synced.wav", title="Glass Harbour", synced_lyrics=[("glass", 1000), ("harbour", 2500)])
+    make_flac(tmp_path / "vorbis.flac", title="Night Choir", lyrics="[00:01.00]night\n[00:02.00]choir")
+    make_wav(tmp_path / "none.wav", title="Silent Film")
+    scanner = MusicScanner(tmp_path)
+    assert scanner.lyrics_text("sidecar.wav") == "[00:01.00]paper\n[00:02.00]lanterns\n"
+    assert scanner.lyrics_text("plain.wav") == "round and round"
+    assert scanner.lyrics_text("synced.wav") == "[00:01.00]glass\n[00:02.50]harbour"
+    assert scanner.lyrics_text("vorbis.flac") == "[00:01.00]night\n[00:02.00]choir"
+    assert scanner.lyrics_text("none.wav") is None
+    assert scanner.lyrics_text("missing.wav") is None
+
+
+def test_the_lyrics_text_stays_inside_the_folder(tmp_path: Path) -> None:
+    with pytest.raises(OutsideFolderError):
+        MusicScanner(tmp_path).lyrics_text("../outside.wav")
+
+
+def sha256_of(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_art_is_found_by_the_hash_of_the_audio_file(tmp_path: Path) -> None:
+    with_art = make_wav(tmp_path / "a" / "lanterns.wav", title="Paper Lanterns", art=PNG)
+    make_wav(tmp_path / "b" / "orbit.wav", title="Quiet Orbit", seconds=3.0)  # no art, and other bytes
+    (tmp_path / "a" / "cover.png").write_bytes(PNG)
+    scanner = MusicScanner(tmp_path)
+    assert scanner.art_for_hashes({sha256_of(with_art)}) == (PNG, "image/png")
+    assert scanner.art_for_hashes({sha256_of(tmp_path / "b" / "orbit.wav")}) is None  # the file has no art of its own
+    assert scanner.art_for_hashes({"0" * 64}) is None  # no such file
+
+
+def test_art_by_hash_uses_the_folder_image_and_accepts_any_of_the_hashes(tmp_path: Path) -> None:
+    song = make_wav(tmp_path / "album" / "glass.wav", title="Glass Harbour")
+    (tmp_path / "album" / "folder.png").write_bytes(PNG)
+    assert MusicScanner(tmp_path).art_for_hashes({"1" * 64, sha256_of(song)}) == (PNG, "image/png")
+
+
+def test_a_file_is_hashed_again_only_when_it_changes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    song = make_wav(tmp_path / "glass.wav", title="Glass Harbour", art=PNG)
+    scanner = MusicScanner(tmp_path)
+    digest = sha256_of(song)
+    assert scanner.art_for_hashes({digest}) is not None
+    monkeypatch.setattr(hashlib, "sha256", lambda *_: pytest.fail("hashed an unchanged file again"))
+    assert scanner.art_for_hashes({digest}) is not None

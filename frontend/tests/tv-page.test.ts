@@ -1,0 +1,204 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { manualTimers, setGlobal, settle } from "./fake-dom.ts";
+import { fetchStub, memoryStorage, reply } from "./helpers.ts";
+import { fakeStream } from "./fake-rtc.ts";
+import { installTvPage, tvPageIds } from "./tv-page-fake.ts";
+
+const page = installTvPage();
+const timers = manualTimers();
+
+const turns = (...list: [string, string, string[], string?][]) => ({ version: 1, turns: list.map(([entry_id, status, singers, artist]) => ({ entry_id, song_id: `s-${entry_id}`, title: `Song ${entry_id}`, artist: artist ?? null, singers, status })) });
+let queue = turns(["a", "singing", ["Ann", "Bob"], "Nobody"], ["b", "waiting", []], ["c", "waiting", ["Cat"]]);
+const requests: string[] = [];
+let someoneSignedIn = true;
+const answer = (url: string, init?: RequestInit): Response => {
+    requests.push(`${init?.method ?? "GET"} ${url}`);
+    if (url === "/api/v1/queue") return reply(queue);
+    if (url === "/api/v1/queue/next") return reply({ turn: null });
+    if (url === "/api/v1/me") return someoneSignedIn ? reply({ player_id: "p1", name: "Ann" }) : reply({}, { status: 401 });
+    if (url.endsWith("/api/v1/phone/remote")) return reply({ url: "http://192.168.1.20:8080/remote.html", https: false, qr_svg: '<svg viewBox="0 0 33 33"></svg>' });
+    return reply({}, { status: 404 });
+};
+setGlobal("fetch", fetchStub(answer));
+class FakeSource {
+  static last: FakeSource;
+  listeners: Record<string, () => void> = {};
+  constructor() {
+    FakeSource.last = this;
+  }
+  addEventListener(name: string, fn: () => void): void {
+    this.listeners[name] = fn;
+  }
+  close(): void {}
+}
+setGlobal("EventSource", FakeSource);
+const windowHandlers: Record<string, ((event: unknown) => void)[]> = {};
+const tvWindow: Record<string, unknown> = { addEventListener: (type: string, fn: (event: unknown) => void) => void (windowHandlers[type] ??= []).push(fn) };
+setGlobal("window", tvWindow);
+const storage = memoryStorage();
+setGlobal("localStorage", storage);
+setGlobal("location", { search: "?fakemic=1&debug=pitch&results=2&video=background", origin: "http://localhost:8080" });
+setGlobal("navigator", {}); // no autoplay policy: the browser may refuse sound until someone presses something
+
+await import("../js/tv-page.js");
+await settle();
+const frame = page.el("tv-frame");
+const say = (data: unknown, origin = "http://localhost:8080") => windowHandlers["message"]?.forEach((fn) => fn({ data, origin }));
+const player = (type: string, score: number) => ({ source: "karaoke-player", type, score });
+
+test("the page declares every element the script uses", () => {
+  const html = readFileSync(new URL("../tv.html", import.meta.url), "utf8");
+  for (const id of tvPageIds) assert.match(html, new RegExp(`id="${id}"`), id);
+});
+
+test("the queue is on screen: who sings, the song, and what is up next", () => {
+  assert.equal(page.el("tv-who").textContent, "Ann & Bob");
+  assert.equal(page.el("tv-song").textContent, "Song a - Nobody");
+  assert.deepEqual(page.el("tv-upnext").children.map((li) => li.textContent), ["Anyone - Song b", "Cat - Song c"]);
+  assert.equal(page.el("tv-more").hidden, true);
+  assert.equal(page.el("tv-idle").hidden, true);
+});
+
+test("a phone is told where to find the remote: a QR code and the address, on the page and on the start screen", () => {
+  for (const [link, qr] of [["tv-remote-link", "tv-qr"], ["tv-start-link", "tv-start-qr"]] as const) {
+    assert.equal(page.el(link).textContent, "http://192.168.1.20:8080/remote.html");
+    assert.equal(page.el(link).href, "http://192.168.1.20:8080/remote.html");
+    assert.equal(page.el(qr).innerHTML, '<svg viewBox="0 0 33 33"></svg>');
+  }
+});
+
+test("without https the TV says phones need it for the microphone and camera, and still offers the plain link", () => {
+  for (const note of ["tv-remote-note", "tv-start-note"]) {
+    assert.equal(page.el(note).hidden, false);
+    assert.match(page.el(note).textContent, /HTTPS.*microphone and camera/);
+  }
+});
+
+test("the browser may refuse sound, so one press starts the night, full screen, and then the song plays", async () => {
+  assert.equal(page.el("tv-start-box").hidden, false);
+  assert.equal(frame.src, "", "nothing plays before the press");
+  await page.el("tv-start").fire("click");
+  assert.equal(page.el("tv-start-box").hidden, true);
+  assert.equal(page.el("tv-root").fullscreenRequests, 1);
+  assert.equal(frame.src, "player.html?id=s-a&singer=Ann+%26+Bob&queue=1&debug=pitch&tv=1&fakemic=1");
+  assert.equal(frame.hidden, false);
+});
+
+test("the player's live score is shown big, then the final score, then the TV moves on after the results", async () => {
+  say(player("score", 61));
+  assert.equal(page.el("tv-score").textContent, "61");
+  assert.equal(page.el("tv-score-label").textContent, "Score");
+  assert.equal(page.el("tv-score-box").hidden, false);
+  say(player("ended", 74));
+  assert.equal(page.el("tv-score").textContent, "74");
+  assert.equal(page.el("tv-score-label").textContent, "Final score");
+  assert.equal(timers.pending[0]?.ms, 2000, "?results=2 sets the pause");
+  assert.ok(!requests.includes("POST /api/v1/queue/next"));
+  await timers.run();
+  assert.ok(requests.includes("POST /api/v1/queue/next"));
+});
+
+test("messages from other pages, or about other things, are ignored", () => {
+  say(player("score", 99), "http://evil.test");
+  say({ hello: 1 });
+  assert.equal(page.el("tv-score").textContent, "74");
+});
+
+const sink = () => tvWindow["karaokeTvVideo"] as { show(stream: MediaStream | null): void };
+const layout = () => (page.el("tv-video-box").hidden ? "hidden" : page.el("tv-video-box").dataset["layout"]);
+
+test("the singer's video from the phone shows where the setting says, and the setting can be changed", async () => {
+  assert.equal(page.el("tv-video-mode").value, "background", "?video=background chooses it");
+  assert.equal(layout(), "hidden", "no video, no box");
+  const stream = fakeStream(["audio", "video"]);
+  sink().show(stream);
+  assert.equal(page.el("tv-video").srcObject, stream);
+  assert.equal(page.el("tv-video").played, 1);
+  assert.equal(layout(), "background");
+  page.el("tv-video-mode").value = "box";
+  await page.el("tv-video-mode").fire("change");
+  assert.equal(layout(), "box");
+  assert.equal(storage.getItem("karaoke.tv.video"), "box", "remembered for the next night");
+  page.el("tv-video-mode").value = "off";
+  await page.el("tv-video-mode").fire("change");
+  assert.equal(layout(), "hidden");
+  assert.equal(page.el("tv-video").srcObject, null);
+  windowHandlers["keydown"]?.forEach((fn) => fn({ key: "v", target: page.el("tv-root") })); // a keyboard on the TV cycles it
+  assert.equal(layout(), "box");
+  assert.equal(page.el("tv-video-mode").value, "box");
+});
+
+test("a video that fails falls back to audio only, and the song carries on", async () => {
+  sink().show(fakeStream(["audio", "video"]));
+  assert.equal(layout(), "box");
+  await page.el("tv-video").fire("error");
+  assert.equal(layout(), "hidden");
+  assert.equal(frame.hidden, false, "the song is still on");
+  sink().show(fakeStream(["audio", "video"]));
+  assert.equal(layout(), "box", "the next stream gets a fresh try");
+  sink().show(null);
+  assert.equal(layout(), "hidden");
+});
+
+test("a change in the queue (a phone's skip) puts the next turn on at once", async () => {
+  queue = turns(["b", "singing", []], ["c", "waiting", ["Cat"]]);
+  FakeSource.last.listeners["queue"]?.();
+  await settle();
+  assert.equal(page.el("tv-who").textContent, "Anyone");
+  assert.match(frame.src, /^player\.html\?id=s-b&queue=1/);
+  assert.equal(page.el("tv-score-box").hidden, true, "the new turn starts without a score");
+  assert.deepEqual(page.el("tv-upnext").children.map((li) => li.textContent), ["Cat - Song c"]);
+});
+
+test("the singer's video does not outstay the singer: the next turn starts without it", async () => {
+  sink().show(fakeStream(["audio", "video"]));
+  assert.equal(layout(), "box");
+  queue = turns(["c", "singing", ["Cat"]]);
+  FakeSource.last.listeners["queue"]?.();
+  await settle();
+  assert.equal(layout(), "hidden");
+  assert.equal(page.el("tv-video").srcObject, null);
+});
+
+test("an empty queue shows the idle screen with the way to add songs", async () => {
+  queue = turns();
+  FakeSource.last.listeners["queue"]?.();
+  await settle();
+  assert.equal(page.el("tv-idle").hidden, false);
+  assert.equal(frame.hidden, true);
+  assert.equal(page.el("tv-who").textContent, "");
+  assert.equal(page.el("tv-upnext").children.length, 0);
+});
+
+test("trouble with the queue is shown", async () => {
+  queue = null as unknown as typeof queue;
+  setGlobal("fetch", fetchStub(() => reply({}, { status: 503 })));
+  FakeSource.last.listeners["queue"]?.();
+  await settle();
+  assert.equal(page.el("tv-problem").hidden, false);
+  assert.match(page.el("tv-problem").textContent, /catalog database/);
+});
+
+test("the singer's request to record is answered by the TV, shown on screen and told to the phone, and each turn starts unrecorded", async () => {
+  const sink = tvWindow["karaokeTvVideo"] as { record(request: { on: boolean; overlay: boolean }): Promise<string> };
+  setGlobal("fetch", fetchStub(answer)); // an earlier test left a server that is down
+  const pushed: string[] = [];
+  (frame as unknown as { contentWindow: object }).contentWindow = { karaokeRecordingState: (state: string) => void pushed.push(state) };
+  assert.equal(page.el("tv-rec").hidden, true, "nothing is recorded unless asked");
+  someoneSignedIn = false;
+  assert.equal(await sink.record({ on: true, overlay: false }), "needs-account");
+  assert.deepEqual(pushed, ["needs-account"]);
+  assert.equal(page.el("tv-rec").hidden, true);
+  someoneSignedIn = true;
+  assert.equal(await sink.record({ on: true, overlay: true }), "on");
+  assert.equal(pushed.at(-1), "on");
+  assert.equal(page.el("tv-rec").hidden, false, "the screen says it is recording too");
+  assert.match(page.el("tv-rec").textContent, /Recording/);
+  queue = turns(["z", "singing", []]);
+  FakeSource.last.listeners["queue"]?.();
+  await settle();
+  assert.equal(pushed.at(-1), "off", "a new turn: the phone is told it is off again");
+  assert.equal(page.el("tv-rec").hidden, true);
+});

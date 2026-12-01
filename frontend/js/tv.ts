@@ -1,0 +1,130 @@
+// The TV's side of karaoke night: what the screen shows of the queue, which turn to play, and when to move on. The page
+// (tv-page.ts) draws; this decides. Everything it needs from outside is passed in, so tests drive it by hand.
+
+import type { PlayerReport } from "./tv-bridge.js";
+import { describeError } from "./errors.js";
+import { describeQueueError, describeSingers, inOrder, type QueueClient, type Turn } from "./queue.js";
+
+/** How many waiting turns the TV lists; the rest are counted. */
+export const UPCOMING_SHOWN = 4;
+/** How long the final score stays up before the next turn starts. */
+export const RESULTS_MS = 8000;
+
+export interface TvView {
+  now: Turn | null;
+  upcoming: Turn[];
+  more: number;
+}
+
+/** The TV's screen, as the director drives it. */
+export interface TvScreen {
+  show(view: TvView): void;
+  /** Start this turn in the player, or (null) show the idle screen. */
+  play(turn: Turn | null): void;
+  /** The live score (final once the song has ended); null clears it. */
+  score(value: number | null, final: boolean): void;
+  /** Something went wrong (null: it is fine again). */
+  problem(text: string | null): void;
+}
+
+export interface Director {
+  /** Show the queue now. */
+  refresh(): Promise<void>;
+  /** Follow the queue live; returns a function that stops. */
+  start(): () => void;
+  /** What the player in the frame said. */
+  report(report: PlayerReport): void;
+}
+
+export interface DirectorOptions {
+  queue: QueueClient;
+  screen: TvScreen;
+  resultsMs?: number;
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
+}
+
+export function tvView(turns: readonly Turn[]): TvView {
+  const waiting = turns.filter((t) => t.status === "waiting");
+  return {
+    now: turns.find((t) => t.status === "singing") ?? null,
+    upcoming: waiting.slice(0, UPCOMING_SHOWN),
+    more: Math.max(0, waiting.length - UPCOMING_SHOWN),
+  };
+}
+
+/** "Ann & Bob" and "Title - Artist", for the big lines. */
+export function headline(turn: Turn): { who: string; song: string } {
+  return { who: describeSingers(turn.singers), song: turn.artist ? `${turn.title} - ${turn.artist}` : turn.title };
+}
+
+export function createDirector({ queue, screen, resultsMs = RESULTS_MS, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) }: DirectorOptions): Director {
+  let playing: string | null | undefined; // the turn in the player (null: the idle screen); undefined before the first look
+  let timer: unknown = null; // the pending move to the next turn, once the song has ended
+  const cancel = (): void => {
+    if (timer !== null) clearTimer(timer);
+    timer = null;
+  };
+  const look = async (): Promise<void> => {
+    let turns: Turn[];
+    try {
+      ({ turns } = await queue.list());
+    } catch (err) {
+      screen.problem(describeQueueError(err));
+      return;
+    }
+    screen.problem(null);
+    const view = tvView(turns);
+    screen.show(view);
+    const id = view.now?.entry_id ?? null;
+    if (id === playing) return; // the same turn: leave the song playing
+    playing = id;
+    cancel();
+    screen.score(null, false);
+    screen.play(view.now);
+  };
+  const refresh = inOrder(look);
+  return {
+    refresh,
+    start() {
+      void refresh();
+      return queue.subscribe(() => void refresh());
+    },
+    report({ type, score }) {
+      if (!playing) return;
+      screen.score(score, type === "ended");
+      if (type !== "ended" || timer !== null) return;
+      timer = setTimer(() => {
+        timer = null;
+        queue.next().catch((err: unknown) => screen.problem(describeError(err))); // the queue event moves the screen on
+      }, resultsMs);
+    },
+  };
+}
+
+/** What the TV shows phones: where the remote is, whether that is https, and its QR code (an inline SVG). */
+export interface RemoteLink {
+  url: string;
+  https: boolean;
+  qrSvg: string;
+}
+
+/** The note the TV shows beside a link that is not https: the browser only lets a page use the microphone and camera over https. */
+export const HTTPS_NOTE = "Phones need HTTPS to use the microphone and camera. This link still opens the remote.";
+
+/**
+ * Where phones open the remote, from the server: it knows what is really served (the https port only when Caddy
+ * runs). If it cannot say, this page's own address is the best there is, with no QR code to draw.
+ */
+export async function remoteLink({ fetchImpl = (input, init) => fetch(input, init), origin = "" }: { fetchImpl?: typeof fetch; origin?: string } = {}): Promise<RemoteLink> {
+  try {
+    const res = await fetchImpl(`${origin}/api/v1/phone/remote`);
+    if (res.ok) {
+      const body = (await res.json()) as { url?: unknown; https?: unknown; qr_svg?: unknown };
+      if (typeof body.url === "string" && typeof body.qr_svg === "string") return { url: body.url, https: body.https === true, qrSvg: body.qr_svg };
+    }
+  } catch {
+    /* no network, or the server is older than this page */
+  }
+  return { url: `${origin}/remote.html`, https: origin.startsWith("https:"), qrSvg: "" };
+}

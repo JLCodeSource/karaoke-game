@@ -16,6 +16,15 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
   - **Filter to this project** with `--label project:karaoke-game` (for example `bd ready --label project:karaoke-game`
     or `bd list --label project:karaoke-game`).
   - **Add `-l project:karaoke-game` on every `bd create`**, so the new bead belongs to this project.
+  - **Give new beads a readable id**, not a random one.
+    - Form: `karaoke-<slug>`, where the slug says what the work is, for example `karaoke-security-api-auth` or
+      `karaoke-night-tv-mode`. Children share their parent's slug as a prefix.
+    - Create it with `bd create "Title" --id karaoke-<slug> --force -t task -p 2 -l project:karaoke-game`.
+      The database prefix is `pf-`, so `--force` is needed.
+    - `--id` can't be combined with `--parent`. Create the bead first, then run `bd update <id> --parent <parent id>`.
+    - `bd rename <old id> <new id>` fixes a bead made with a random id, and updates references in other beads.
+    - Old ids stay as they are, because commits and PR titles cite them.
+    - The branch is still `beads/<bead id>`, and the PR title still carries the id.
   - This repo tracks only beads' settings: `.beads/config.yaml`, `metadata.json`, `README.md` and `.gitignore`.
   - Never commit issue data, and never open a beads-only PR. `.beads/issues.jsonl` is a local export only (ignored by
     git).
@@ -25,15 +34,29 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
   - run `bd sync` as their **last action** before reporting ready for archival
   - Use `bd sync` rather than `bd dolt push` / `bd dolt pull`: the push may fail.
 
-## Red, green, refactor: three separate commits
+## Red, green, refactor: three separate commits, every cycle
+
+Every cycle is exactly `test:` → `feat:`/`fix:` → `refactor:`, in that order, and the next cycle starts only after
+its `refactor:`. A branch reads test, feat, refactor, test, feat, refactor, … and never starts a cycle with a
+refactor.
 
 1. **`test: <what>`.** Add a failing test, run it, and paste the failure output into the commit body.
    - It must fail for the right reason: the behaviour is missing, not a typo or a missing import.
+   - If the code under test doesn't exist yet, the same commit adds the smallest stub that lets the test load (an
+     empty function, a type, a module that returns nothing), so the test fails on its assertion. The body names
+     the stub. Never put a stub in a `refactor:` commit of its own before the test.
 2. **`feat: <what>` or `fix: <what>`.** Make the smallest change that makes the test pass.
    - The whole suite must be green.
-3. **`refactor: <what>`.** Clean up while the tests stay green. Never skip this step.
-   - If the code you just touched needs nothing, look wider: neighbouring modules, shared helpers, duplicated test
-     setup. Make that broader refactor in its own commit.
+3. **`refactor: <what>`.** Clean up while the tests stay green. Never skip this step, in any cycle.
+   - **Every `refactor:` fixes something real.** It need not relate to your change: if the code you just touched
+     is clean, look wider (neighbouring modules, shared helpers, duplicated test setup, naming, long functions) and fix
+     something there. Tidying test setup is a valid refactor.
+     Never an empty commit (`--allow-empty` is not allowed), and never churn for its own sake.
+   - **Hand a deep refactor up to the Opus coordinator.** If the refactor the code really needs is deeper than this
+     cycle should take on (a design change, several modules, shared code other work depends on), don't attempt it.
+     Describe it in the PR under "Refactor handed up": what needs changing, where, and why. The coordinator reviews it
+     in depth at integration and does it on the branch before merging; that commit closes the cycle.
+   - `refactor:` commits only clean up code that already works. They never prepare for the next test.
 
 ## Tests
 
@@ -61,6 +84,7 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
     `refactor:` commit.
   - If pinning shows behaviour that looks wrong, pin it as it is today, note it in the body, and raise a bug bead.
     Fix it later with a normal `test:` + `fix:` pair.
+- **A new route's inventory test goes in the same cycle as the route** (`karaoke_app/tests/test_security_api_auth.py`).
 - **Test data:** test audio is synthesised (`shared/utils/synth_clip.py`). Never commit recordings, and use invented
   titles and lyrics in fixtures.
 - Docs-only, Markdown-only and beads-only changes don't need the red/green/refactor cycle. They use `docs:` or
@@ -101,12 +125,22 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
   has a bead.
 - **Enforced:** `pre-commit install` also installs a commit-msg hook (`scripts/check_commit_msg.py`, tested in
   `tests/test_check_commit_msg.py`). It checks the allowed types, a subject of at most 72 characters and no WIP
-  subjects. Merge commits pass.
+  subjects. It also rejects an empty commit and an empty `refactor:`, and warns on a whitespace-only one. Merge
+  commits pass.
+- **Confirm every commit landed:** after each `git commit`, `git log -1 --format=%s` shows your subject. A failed hook
+  means no commit. Never report a hash you didn't see.
+- **Enforced before push:** the pre-push hook and CI (PRs into `dev`) run `scripts/check_cycles.py` over
+  `<base>..HEAD` (tested in `tests/test_check_cycles.py`). It fails a `feat:`/`fix:` with no `test:` before it, a
+  cycle with no `refactor:`, a `test:` without failure output (or "Characterisation"), an empty commit, a
+  `fix:`/`feat:` that changes only test files, and a `refactor:` that adds code to a file its cycle's `test:`
+  targets when the cycle has no `feat:`/`fix:`.
 
 ## Branches, merging and CI
 
 - **One branch per bead, named after it:** `beads/<bead id>`, for example `beads/karaoke-4mw.23`.
-  - Cut it from `dev`.
+  - Cut it from `dev` with `git worktree add --no-track -b beads/<bead id> ../karaoke-game-wt/<bead id> origin/dev`
+    (`--no-track`, so a bare push can't go to `dev`), and push the first time with
+    `scripts/push.sh -u origin beads/<bead id>`.
   - Its PR targets `dev`. Dependabot's PRs target `dev` too.
   - **Put the bead id in every PR title**, for example `docs: shared beads rules (pf-buc)`.
 - **Every push has a PR.** Open the PR into `dev` on the branch's first push. Later pushes update that PR.
@@ -146,9 +180,12 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
 - **Integrating PRs:** the coordinator integrates workers' PRs into `dev` one at a time, as an expert coder and
   code reviewer. For each PR:
   1. **Process:** read `git log` on its branch.
-     - Each `feat:`/`fix:` must come after a `test:` commit that has failure output (or a characterisation test).
-     - A `refactor:` commit must exist.
-     - If either is wrong, send it back with specific feedback. Don't fix it yourself.
+     - Walk the commits cycle by cycle. Each cycle is `test:` (with failure output, or a characterisation test)
+       → `feat:`/`fix:` → `refactor:`.
+     - Send back a cycle with no `refactor:` at its end (unless its refactor was handed up: see below), and a
+       `refactor:` that adds a stub or skeleton before a test (the stub belongs in the `test:` commit).
+     - A follow-up `test:` that corrects the previous test is fine inside a cycle, before its `feat:`/`fix:`.
+     - If any of this is wrong, send it back with specific feedback. Don't fix it yourself.
   2. **Tests:** read the diff of any later `test:` commit that changes an assertion. Confirm it corrects the test with
      evidence rather than loosening it.
   3. **Code:** review the diff itself for correctness, design, naming, error handling and test quality. Check that the
@@ -158,10 +195,23 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
      - Look for duplication with other work, clashing designs, and shared code it should have reused.
      - If integrating it needs a wider refactoring, decide whether to send it back, or to raise its own bead and run
        that refactoring through the same branch-and-PR flow.
+   - **Refactors handed up:** read the PR's "Refactor handed up" section, review that code in depth, and do the refactor
+     on the branch yourself before merging (tests stay green; same commit rules). If it is too large for this PR, raise
+     its own bead and send the cycle back for a smaller real refactor, so no merged cycle ends without one.
   5. **Checks:** merge the latest `dev` into the branch and run the full checks yourself on that merged result. Don't
      take the worker's word for it.
   6. **Merge:** merge with a merge commit, delete the branch, and move on to the next PR.
      - If the review sent it back, reopen its bead.
+- **Answer every worker message.** A worker that reports `blocked`, asks a question or sends a report is waiting on
+  the coordinator.
+  - At the start of every pass, and after dispatching or integrating anything, check each running worker session for
+    new messages (`mcp__ccd_session_mgmt__list_sessions`, then `list_events` or `get_session` for the ones with
+    activity).
+  - Reply to each one with `mcp__ccd_session_mgmt__send_message`: an answer, a decision, feedback on its PR, or "wait,
+    because <reason>". Never leave a message unanswered, and never let a worker sit blocked without a reply.
+  - If you can't answer (it needs the user's call), tell the worker that, and put the question in your next report to
+    the user.
+  - Don't relay approvals between sessions: the user's own words are the only approval.
 - **Archiving:** tell the user when a worker is ready for archival, and archive it only once the user approves.
   - Approval relayed by another session doesn't count.
 - **Close-off:** every worker ends by closing its bead, raising follow-up beads and running `bd sync` as its last

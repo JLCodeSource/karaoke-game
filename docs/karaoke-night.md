@@ -1,0 +1,67 @@
+# Running a karaoke night
+
+One screen shows the night, and phones run it. Nobody needs to touch the TV after the first press.
+
+- **The TV** opens `tv.html`: who is singing and the song, the next few turns, the live score while someone sings,
+  and the address phones use for the remote. It plays each song with the piano roll and lyrics, and moves on to the
+  next turn when the song ends (after a few seconds on the final score) or when a phone skips it.
+- **The remote** opens `remote.html` on any phone: search the library and add a song for the names you type
+  (blank means anyone; the fair rotation box puts each singer's turn where nobody gets a second go before everyone
+  has had one), skip the turn being sung, move waiting turns earlier or later, and remove them. Every screen sees
+  every change at once: the TV and the phones follow the shared queue live, the same one the player's own queue box
+  uses ([API](api.md#singing-queue-postgres)).
+
+## Set up
+
+1. Start the game and add some songs (see the [README](../README.md#quick-start)).
+2. On the computer that is plugged into the TV, open `http://<laptop address>:8000/tv.html` and make the tab full
+   screen. Open it by the laptop's LAN address, not `localhost`, so the address shown for the remote works for
+   phones too (see [phones and HTTPS](https.md#the-phone-link-and-qr-code): `KARAOKE_HOST`
+   in `.env` sets it).
+3. Press **Start the night** once. Browsers will not let a page make sound until someone has pressed something.
+   To have no press at all, start Chrome with `--autoplay-policy=no-user-gesture-required` (for example
+   `google-chrome --kiosk --autoplay-policy=no-user-gesture-required http://<laptop address>:8000/tv.html`); the
+   page then starts by itself.
+4. Phones on the same Wi-Fi scan the QR code the TV shows (on its side panel, and on the **Start the night** screen) or
+   type the address under it (`http://<laptop address>:8000/remote.html`). The remote
+   uses no microphone, so plain HTTP is fine.
+5. Add songs. Press the big button on the remote (**Start the first turn**) to begin; after that the TV carries on
+   by itself. While a song is playing the big button says **Skip to the next turn** and needs a second tap, so a
+   press in a pocket cannot cut a song short.
+
+## Singing
+
+The singer's voice reaches the TV the way it does for the player: the TV's song frame shows the phone QR code
+("Use phone"; scan it, tap Start microphone). The microphone needs HTTPS on the phone: see [https.md](https.md).
+The score is shown big on the TV while the singer sings, and the final score stays up before the next turn.
+
+### The remote's address and QR code
+
+The server works the address out (`GET /api/v1/phone/remote`) from what is really served, the way the phone link
+does: `KARAOKE_HOST` (else the address the TV was opened by, else the laptop's LAN address), and `https` on
+`HTTPS_PORT` only when `KARAOKE_HTTPS` is on, that is, when the Caddy `https` profile runs (see [https.md](https.md)).
+Without it the TV shows the plain address, and says that phones need HTTPS to use the microphone and camera; the plain
+link still opens the remote. The QR code is an SVG the server makes with segno, so the page has no QR code of its own.
+With Caddy running, `http://<laptop address>:8180/` (`HTTP_PORT`) redirects to `https://<laptop address>:8443/`
+(`HTTPS_PORT`), keeping the port.
+
+## The singer's camera on the TV
+
+The singer can also put their face on the TV. Once the phone is connected its page offers **Turn camera on** and
+**Use back camera** (or front). The camera is off until the singer turns it on, and they can turn it off or flip it
+at any time without the microphone dropping.
+
+- The video goes from the phone straight to the TV over the same phone link as the voice, on your own network. Nothing
+  is sent anywhere else, and nothing is recorded: the player (scoring and the recorded take) only ever gets the audio.
+- The TV has a **Singer's video** setting: *in a box beside the song* (the default, so it never covers the lyrics or
+  the notes), *dimmed behind the song*, or *off*. On a keyboard, press **V** to cycle through them. The choice is
+  remembered in that browser.
+- If the camera cannot start (the phone says why), or the video cannot play, the TV carries on with the voice only and
+  the song is not interrupted. Each new turn starts without the last singer's video.
+
+## Options on the TV address
+
+- `?results=N`: seconds the final score stays up before the next turn (default 8).
+- `?video=box|background|off`: where the singer's video shows (it overrides the remembered choice).
+- `?fakemic=1`: a pretend singer instead of a microphone, to try the night out alone.
+- `?debug=pitch`: passed on to the player (see [testing.md](testing.md)).

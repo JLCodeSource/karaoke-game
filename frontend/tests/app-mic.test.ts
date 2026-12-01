@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fakeEvent, manualTimers, setGlobal, settle } from "./fake-dom.ts";
 import { FakeAudioContext, FakeWorkletNode, installAudio } from "./fake-audio.ts";
-import { FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
+import { FakeMediaStream, FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
 import { fetchStub, reply } from "./helpers.ts";
 import { installPlayer, songPayload } from "./player-page.ts";
 
@@ -15,6 +15,7 @@ const laptop = fakeStream(["audio"]);
 installAudio(laptop);
 setGlobal("WebSocket", FakeSocket);
 setGlobal("RTCPeerConnection", FakePc);
+setGlobal("MediaStream", FakeMediaStream);
 let clock = 0;
 let saveStatus = 200;
 setGlobal("performance", { now: () => clock });

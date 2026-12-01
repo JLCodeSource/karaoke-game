@@ -20,8 +20,13 @@ export interface Mixer {
   setShifter(node: AudioNode | null): void;
   levels(): Levels;
   setLevel(name: Channel, value: number): void;
+  /** Add another element to the song's bus (a stem of the stem mixer); returns the setter of its level. */
+  addSource(element: HTMLMediaElement, level: number): (level: number) => void;
   attachMic(stream: MediaStream): void;
   detachMic(): void;
+  /** The song's sound as a MediaStream (what the speakers get from the bus, without the monitor), made on the first call.
+   * Absent without Web Audio. Used to record the performance. */
+  tap?(): MediaStream | null;
   resume(): Promise<void>;
 }
 
@@ -103,6 +108,7 @@ export function createMixer(context: AudioContext, elements: MixerElements, init
   const bus = context.createGain(); // music + guide, before the optional pitch shifter
   bus.connect(context.destination);
   let shifter: AudioNode | null = null;
+  let tapNode: MediaStreamAudioDestinationNode | null = null; // the recording's copy of the song, once asked for
   for (const name of ["music", "guide"] as const) {
     const element = elements[name];
     if (!element) continue;
@@ -125,13 +131,22 @@ export function createMixer(context: AudioContext, elements: MixerElements, init
     canMonitor: true,
     canShift: true,
     context,
+    tap() {
+      if (!tapNode) {
+        tapNode = context.createMediaStreamDestination();
+        (shifter ?? bus).connect(tapNode);
+      }
+      return tapNode.stream;
+    },
     /** Put a node (the key change's pitch shifter) between the song and the speakers, or take it out with null. */
     setShifter(node: AudioNode | null) {
       bus.disconnect();
       if (shifter && shifter !== node) shifter.disconnect();
       shifter = node;
-      if (node) bus.connect(node).connect(context.destination);
-      else bus.connect(context.destination);
+      const last = node ?? bus; // the end of the song's chain: the speakers, and the tap, hear it from here
+      if (node) bus.connect(node);
+      last.connect(context.destination);
+      if (tapNode) last.connect(tapNode);
     },
     levels: () => ({ ...levels }),
     setLevel(name: Channel, value: number) {
@@ -141,6 +156,12 @@ export function createMixer(context: AudioContext, elements: MixerElements, init
         monitor.gain.value = levels.monitor;
         routeMonitor();
       } else if (gain) gain.gain.value = levels[name];
+    },
+    addSource(element: HTMLMediaElement, level: number) {
+      const gain = context.createGain();
+      gain.gain.value = clamp(level);
+      context.createMediaElementSource(element).connect(gain).connect(bus);
+      return (next: number) => void (gain.gain.value = clamp(next));
     },
     attachMic(stream: MediaStream) {
       micSource?.disconnect();
@@ -174,6 +195,11 @@ export function createElementMixer(elements: MixerElements, initial: Partial<Lev
     setLevel(name: Channel, value: number) {
       levels[name] = clamp(value);
       apply(name);
+    },
+    addSource(element: HTMLMediaElement, level: number) {
+      const set = (next: number): void => void (element.volume = clamp(next));
+      set(level);
+      return set;
     },
     attachMic() {},
     detachMic() {},
