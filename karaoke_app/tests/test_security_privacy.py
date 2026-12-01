@@ -14,6 +14,7 @@ import pytest
 from fakes import FakeStorage
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from test_recordings import synthetic_take
 
 from db import make_engine
 from pitch_traces import PitchTraceStore
@@ -197,3 +198,46 @@ def test_own_trace_routes_need_a_sign_in_and_the_same_origin(singers: Singers) -
     assert singers.ann.delete(f"/api/v1/me/pitch-traces/{trace_id}", headers=evil).status_code == 403
     assert singers.ann.delete("/api/v1/me/pitch-traces", headers=evil).status_code == 403
     assert singers.ann.get(f"/api/v1/me/pitch-traces/{trace_id}").status_code == 200
+
+
+# recordings ------------------------------------------------------------------------------------------------------
+
+RECORDINGS = "/api/v1/recordings"
+SONG = str(uuid.uuid4())
+
+
+def upload_take(client: TestClient) -> str:
+    res = client.post(RECORDINGS, params={"song_id": SONG}, content=synthetic_take(), headers={"Content-Type": "audio/wav"})
+    assert res.status_code == 201
+    return str(res.json()["recording_id"])
+
+
+def test_a_second_singer_cannot_list_read_or_delete_a_recording(singers: Singers) -> None:
+    take = upload_take(singers.ann)
+    mine = "/api/v1/me/recordings"
+
+    assert singers.bob.get(mine).json() == {"recordings": []}
+    assert singers.bob.get(mine, params={"song_id": SONG}).json() == {"recordings": []}
+    assert singers.bob.get(f"{RECORDINGS}/{take}").status_code == 404
+    assert singers.bob.get(f"{RECORDINGS}/{take}", headers={"Range": "bytes=0-9"}).status_code == 404
+    assert singers.bob.delete(f"{RECORDINGS}/{take}").status_code == 404
+    assert singers.nobody.get(f"{RECORDINGS}/{take}").status_code == 401
+    assert singers.nobody.get(mine).status_code == 401
+    assert singers.nobody.delete(f"{RECORDINGS}/{take}").status_code == 401
+
+    assert [r["recording_id"] for r in singers.ann.get(mine).json()["recordings"]] == [take]
+    assert singers.ann.get(f"{RECORDINGS}/{take}").content == synthetic_take()
+    assert singers.ann.delete(f"{RECORDINGS}/{take}").status_code == 204
+
+
+def test_the_same_id_under_two_singers_is_two_takes(singers: Singers) -> None:
+    """Keys start with the player's id, so Bob cannot name his way to Ann's object."""
+    take = upload_take(singers.ann)
+    assert singers.bob.get(f"{RECORDINGS}/{take}").status_code == 404
+    assert singers.ann.get(f"{RECORDINGS}/{take}").status_code == 200
+
+
+@pytest.mark.parametrize("bad", [bad for bad in BAD_IDS if bad and "\n" not in bad], ids=repr)
+def test_a_recording_id_that_is_not_hex_is_refused_over_http(singers: Singers, bad: str) -> None:
+    assert singers.ann.get(f"{RECORDINGS}/{bad}").status_code == 404
+    assert singers.ann.delete(f"{RECORDINGS}/{bad}").status_code == 404
