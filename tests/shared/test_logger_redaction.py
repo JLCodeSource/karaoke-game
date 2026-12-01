@@ -87,6 +87,8 @@ def test_uvicorns_access_log_does_not_carry_the_phone_token() -> None:
     stream = io.StringIO()
     handler = logging.StreamHandler(stream)
     access.addHandler(handler)
+    previous_level = access.level
+    access.setLevel(logging.INFO)  # unconfigured, the logger inherits WARNING and drops the line
     try:
         access.info(
             '%s - "%s %s HTTP/%s" %d',
@@ -97,6 +99,7 @@ def test_uvicorns_access_log_does_not_carry_the_phone_token() -> None:
             101,
         )
     finally:
+        access.setLevel(previous_level)
         access.removeHandler(handler)
     assert SECRET not in stream.getvalue()
     assert "198.51.100.7" not in stream.getvalue()
