@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyLibrary, debounce, describeSong, libraryParams, type SongSummary } from "../js/library.js";
+import { applyLibrary, coverUrl, debounce, describeSong, libraryParams, type SongSummary } from "../js/library.js";
 import { listSongs } from "../js/ingest.js";
 import { fetchStub, reply } from "./helpers.ts";
 
@@ -55,4 +55,15 @@ test("listSongs passes the library parameters", async () => {
   assert.equal(asked, "/api/v1/songs?q=x&sort=newest");
   await listSongs({ fetchImpl: fetchStub((url) => ((asked = url), reply([]))) });
   assert.equal(asked, "/api/v1/songs");
+});
+
+test("a song with cover art has a cover URL, with the id encoded", () => {
+  assert.equal(coverUrl({ song_id: "1", title: "Paper Lanterns", has_cover: true }), "/api/v1/songs/1/cover");
+  assert.equal(coverUrl({ song_id: "a b/c", title: "X", has_cover: true }, "http://game"), "http://game/api/v1/songs/a%20b%2Fc/cover");
+});
+
+test("no cover URL when the song has none or the server does not say", () => {
+  assert.equal(coverUrl({ song_id: "1", title: "X", has_cover: false }), null);
+  assert.equal(coverUrl({ song_id: "1", title: "X" }), null);
+  assert.equal(coverUrl({ song_id: "1", title: "X", has_cover: null }), null);
 });
