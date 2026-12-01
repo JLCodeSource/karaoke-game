@@ -5,7 +5,9 @@ name: CI
 #
 #   fast  pull requests into dev, pushes to dev and main: one job. Lint, the compose files, and the game server's
 #         types and unit tests (in-memory fakes) when it changed; the player's unit tests. A minute or two.
-#   full  the pull request from dev into main once it is ready for review, and by hand: ONE job running
+#   full  the pull request from dev into main once it is ready for review, a pull request into dev that changes the
+#         containers (compose files, Dockerfiles, ops/, .env.example, tests/e2e/: scripts/test-changed-lib.sh says
+#         which, and why), and by hand: ONE job running
 #         scripts/test-changed.sh --images --e2e, the same script as the pre-push hook. One MinIO and one Redpanda
 #         for every suite, each changed service's types and tests, its image (or the whole pipeline on the compose
 #         stack, which builds the images, when the pipeline changed), and the player's browser smoke test in the
@@ -71,7 +73,17 @@ jobs:
           if [ "$everything" = true ] || echo "$files" | grep -q '^frontend/'; then frontend=true; fi
           full=false
           case "$EVENT" in
-            pull_request) [ "$BASE" = main ] && [ "$DRAFT" = false ] && full=true ;;  # dev -> main only
+            pull_request)
+              ready=false
+              [ "$DRAFT" = false ] && ready=true  # a draft runs the fast level only
+              [ "$BASE" = main ] && [ "$ready" = true ] && full=true  # dev -> main always
+              # A pull request into dev that changes the containers gets the full level too. The script owns the path
+              # rule (container_changed in scripts/test-changed-lib.sh): its plan says e2e=run when the e2e section runs.
+              if [ "$BASE" = dev ] && [ "$ready" = true ] \
+                && BASE=origin/dev scripts/test-changed.sh --plan | grep -q ' e2e=run$'; then
+                full=true
+              fi
+              ;;
             workflow_dispatch) full=true ;;
           esac
           {
