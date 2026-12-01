@@ -2,7 +2,7 @@
 import { byId as $ } from "./dom.js";
 import { describeError } from "./errors.js";
 import {
-  AccountError, type PasskeyInfo, addPasskey, confirmTotp, createAccount, listPasskeys, passkeysAvailable, removePasskey, removeTotp, signIn,
+  AccountError, type PasskeyInfo, addPasskey, confirmTotp, createAccount, deleteAccount, deleteAccountWithPasskey, listPasskeys, passkeysAvailable, removePasskey, removeTotp, signIn,
   signInWithPasskey, signOut, startTotp, totpState, whoAmI,
 } from "./account.js";
 import { claimGuestScores } from "./performances.js";
@@ -26,6 +26,7 @@ async function showPasskeys(message = "", list: PasskeyInfo[] | null = null): Pr
   $("passkeys-box").hidden = !passkeysAvailable();
   if (!passkeysAvailable()) return;
   const passkeys = list ?? (await listPasskeys().catch(() => []));
+  $("delete-passkey").hidden = passkeys.length === 0;
   $("passkey-list").replaceChildren(
     ...passkeys.map((p) => {
       const li = document.createElement("li");
@@ -116,4 +117,53 @@ $("sign-out").onclick = async () => {
   await signOut().catch(() => {});
   await show();
 };
+
+// --- deleting the account ---------------------------------------------------------------------------------------------
+const sure = (): boolean => $<HTMLInputElement>("delete-sure").checked;
+function closeDelete(): void {
+  $("delete-confirm").hidden = true;
+  $("delete-start").hidden = false;
+  $("delete-code-box").hidden = true;
+  for (const id of ["delete-password", "delete-code"]) $<HTMLInputElement>(id).value = "";
+  $<HTMLInputElement>("delete-sure").checked = false;
+  $<HTMLButtonElement>("delete-go").disabled = true;
+}
+async function deleted(): Promise<void> {
+  closeDelete();
+  $("delete-message").textContent = "";
+  await show();
+  $("error").textContent = "Your account and everything of yours has been deleted.";
+}
+async function tryDelete(proof: () => Promise<unknown>): Promise<void> {
+  $("delete-message").textContent = "";
+  try {
+    await proof();
+    await deleted();
+  } catch (err: unknown) {
+    if (err instanceof AccountError && err.codeRequired) {
+      $("delete-code-box").hidden = false;
+      $<HTMLInputElement>("delete-code").focus();
+    }
+    $("delete-message").textContent = isCancel(err) ? "Cancelled." : describeError(err);
+  }
+}
+$("delete-start").onclick = () => {
+  $("delete-confirm").hidden = false;
+  $("delete-start").hidden = true;
+  $<HTMLButtonElement>("delete-go").disabled = !sure();
+};
+$("delete-cancel").onclick = closeDelete;
+$("delete-sure").onchange = () => {
+  $<HTMLButtonElement>("delete-go").disabled = !sure();
+};
+$("delete-go").onclick = async () => {
+  if (!sure()) return;
+  const code = $<HTMLInputElement>("delete-code").value.trim();
+  await tryDelete(() => deleteAccount($<HTMLInputElement>("delete-password").value, code ? { code } : {}));
+};
+$("delete-passkey").onclick = async () => {
+  if (!sure()) return;
+  await tryDelete(() => deleteAccountWithPasskey());
+};
+closeDelete(); // starts closed, whatever the markup says
 void show();

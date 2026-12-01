@@ -18,6 +18,10 @@
     code { background: #2d3748; padding: 1px 5px; border-radius: 4px; word-break: break-all; }
     [hidden] { display: none !important; }
     a { color: #90cdf4; }
+    .warning { color: #fbd38d; }
+    .danger { border-color: #c53030; }
+    label.check { display: flex; gap: 8px; align-items: flex-start; color: inherit; }
+    label.check input { width: auto; margin-top: 4px; }
   </style>
 </head>
 <body>
@@ -53,6 +57,23 @@
       <button id="totp-remove">Switch it off</button>
     </div>
     <p id="totp-message" role="status"></p>
+    <h2>Delete my account</h2>
+    <p class="warning">This deletes your account for good: your sign-ins, passkeys and authenticator app, your scores, and
+      all of your recordings and pitch traces. It cannot be undone.</p>
+    <button id="delete-start" class="danger">Delete my account</button>
+    <div id="delete-confirm" hidden>
+      <label for="delete-password">To confirm, enter your password</label>
+      <input id="delete-password" type="password" autocomplete="current-password">
+      <div id="delete-code-box" hidden>
+        <label for="delete-code">Code from your authenticator app</label>
+        <input id="delete-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8">
+      </div>
+      <label class="check"><input id="delete-sure" type="checkbox"> I understand my account and everything of mine will be deleted.</label>
+      <button id="delete-go" class="danger" disabled>Delete everything now</button>
+      <button id="delete-cancel">Keep my account</button>
+      <button id="delete-passkey" class="danger" hidden>Confirm with a passkey instead</button>
+    </div>
+    <p id="delete-message" role="alert"></p>
   </section>
   <form id="form" hidden>
     <label for="name">Name</label>
