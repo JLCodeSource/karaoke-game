@@ -1,6 +1,7 @@
 // The player's "Use phone" box: shows the QR code, and hands the phone's stream to `onStream(stream, link)`.
 import { byId as $ } from "./dom.js";
 import { describeError } from "./errors.js";
+import { tvVideoPublisher } from "./tv-bridge.js";
 import { openPhoneLink, type LinkState, type PhoneLink } from "./phone.js";
 
 const STATES: Record<LinkState, string> = {
@@ -8,6 +9,10 @@ const STATES: Record<LinkState, string> = {
   connected: "Phone connected.",
   left: "Phone disconnected. Scan again to reconnect.",
 };
+
+/** Where a player framed by the TV page (tv.html) sends the phone's video; nothing for any other player. */
+const framingTvPage = (): PhoneBoxOptions["publishVideo"] =>
+  typeof window === "undefined" ? undefined : tvVideoPublisher(location.search, window.parent !== window ? window.parent : null);
 
 export interface PhoneBoxOptions {
   /** Where the phone's video goes (the TV page); null withdraws it. Default: the TV page that frames this player, if any. */
@@ -18,7 +23,7 @@ export interface PhoneBoxOptions {
 
 export function setupPhoneBox(
   onStream: (stream: MediaStream, link: PhoneLink | null) => void,
-  { publishVideo, makeStream = (tracks) => new MediaStream(tracks) }: PhoneBoxOptions = {},
+  { publishVideo = framingTvPage(), makeStream = (tracks) => new MediaStream(tracks) }: PhoneBoxOptions = {},
 ): void {
   let link: PhoneLink | null = null;
   const forwarded = new WeakSet<MediaStream>(); // streams the app has been handed
