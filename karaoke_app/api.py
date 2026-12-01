@@ -11,7 +11,9 @@
 * ``PUT  /api/v1/songs/{id}/stems/active`` choose the active option (API key required)
 """
 
+import asyncio
 import hashlib
+import io
 import json
 import uuid
 from collections.abc import Awaitable, Callable
@@ -19,6 +21,7 @@ from dataclasses import asdict, dataclass
 from typing import Annotated, Literal
 
 import httpx
+import mutagen
 from fastapi import (
     APIRouter,
     BackgroundTasks,
@@ -33,6 +36,11 @@ from fastapi import (
     status,
 )
 from fastapi.responses import JSONResponse
+from mutagen.flac import FLAC
+from mutagen.mp3 import MP3
+from mutagen.mp4 import MP4
+from mutagen.ogg import OggFileType
+from mutagen.wave import WAVE
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import IntegrityError
 
@@ -106,6 +114,29 @@ async def _read_limited(upload: UploadFile, limit: int, name: str) -> bytes:
     return data
 
 
+_CONTENT_TYPES: dict[str, type[mutagen.FileType]] = {
+    ".mp3": MP3,
+    ".flac": FLAC,
+    ".wav": WAVE,
+    ".m4a": MP4,
+    ".ogg": OggFileType,
+}
+
+
+def _is_audio_of_type(data: bytes, ext: str) -> bool:
+    """Whether the bytes parse as audio of the type ``ext`` names (the header is read; the rest is left to decoders)."""
+    try:
+        found = mutagen.File(io.BytesIO(data))
+    except mutagen.MutagenError:
+        return False
+    return isinstance(found, _CONTENT_TYPES[ext])
+
+
+async def _check_content(data: bytes, ext: str, name: str) -> None:
+    if not await asyncio.to_thread(_is_audio_of_type, data, ext):
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"{name} is not readable {ext[1:]} audio")
+
+
 def _stored_file(key: str, data: bytes) -> StoredFile:
     return StoredFile(key=key, sha256=hashlib.sha256(data).hexdigest(), size=len(data))
 
@@ -154,6 +185,7 @@ async def _read_package(
     if ext is None:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"audio must be one of {', '.join(AUDIO_EXTENSIONS)}")
     audio_bytes = await _read_limited(audio, limit, "audio")
+    await _check_content(audio_bytes, ext, "audio")
 
     parsed_lyrics = None
     if lyrics is not None:
@@ -172,6 +204,8 @@ async def _read_package(
         ):
             raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "stems must be mp3 files")
         stems = (await _read_limited(vocals, limit, "vocals"), await _read_limited(accompaniment, limit, "accompaniment"))
+        await _check_content(stems[0], STEM_EXTENSION, "vocals")
+        await _check_content(stems[1], STEM_EXTENSION, "accompaniment")
     return _Package(parsed_manifest, ext, audio_bytes, parsed_lyrics, stems)
 
 
