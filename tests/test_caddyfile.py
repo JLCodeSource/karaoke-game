@@ -17,6 +17,10 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 IP_HOST = "127.0.0.1"
 RETRY_INTERVAL = 0.25
+MIB = 1024 * 1024
+HTTP_OK = 200
+HTTP_REDIRECT = 308
+PUBLIC_HTTPS_PORT = 9443  # the port the stack publishes HTTPS on (HTTPS_PORT), which is not the container's own 443
 
 
 def caddy_image() -> str:
@@ -175,8 +179,6 @@ def test_handshake_gives_up_after_the_timeout_when_the_server_never_becomes_read
         handshake_without_sni(port, timeout=1)
 
 
-MIB = 1024 * 1024
-HTTP_OK = 200
 SETTINGS = ROOT / "karaoke_app" / "settings.py"
 
 
@@ -248,10 +250,6 @@ def test_caddy_tells_the_app_the_client_address_in_x_forwarded_for() -> None:
     block = re.search(r"reverse_proxy\s+\S+\s*\{(?P<body>.*?)\n\t\}", caddyfile(), re.DOTALL)
     assert block, "no reverse_proxy block in ops/Caddyfile"
     assert re.search(r"^\s*header_up\s+X-Forwarded-For\s+\{remote_host\}\s*$", block["body"], re.MULTILINE)
-
-
-PUBLIC_HTTPS_PORT = 9443  # the port the stack publishes HTTPS on (HTTPS_PORT), which is not the container's own 443
-HTTP_REDIRECT = 308
 
 
 @pytest.fixture
