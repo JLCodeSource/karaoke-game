@@ -2,14 +2,12 @@
 
 import http.client
 import re
-import shutil
 import socket
 import ssl
 import subprocess
-import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -49,33 +47,45 @@ def untrusting_context() -> ssl.SSLContext:
     return context
 
 
-def handshake_without_sni(port: int, timeout: float = 0) -> str:
-    """Complete a TLS handshake the way a browser does for an IP literal (no SNI); returns the negotiated version.
+def handshake_without_sni(port: int) -> str:
+    """Complete a TLS handshake the way a browser does for an IP literal (no SNI); returns the negotiated version."""
+    with (
+        socket.create_connection((IP_HOST, port), timeout=5) as raw,
+        untrusting_context().wrap_socket(raw, server_hostname=None) as tls,
+    ):
+        return tls.version() or ""
 
-    Caddy accepts connections before it has issued its internal certificate for the IP and answers those with an
-    internal_error alert, so a failed handshake is retried until `timeout` seconds have passed, then re-raised.
-    """
-    context = untrusting_context()
+
+def caddy_ready(log: str) -> bool:
+    """Caddy serves its configuration before the certificate for the IP exists; a handshake then gets an alert."""
+    return "serving initial configuration" in log and "certificate obtained successfully" in log
+
+
+def wait_until_ready(container: str, timeout: float = 30) -> None:
+    """Block until Caddy has served its configuration and obtained its certificate (it logs to stderr)."""
     deadline = time.monotonic() + timeout
-    while True:
-        try:
-            with (
-                socket.create_connection((IP_HOST, port), timeout=5) as raw,
-                context.wrap_socket(raw, server_hostname=None) as tls,
-            ):
-                return tls.version() or ""
-        except ssl.SSLError:
-            if time.monotonic() >= deadline:
-                raise
-            time.sleep(RETRY_INTERVAL)
-
-
-def wait_until_serving(container: str, timeout: float = 30) -> None:
-    """Block until Caddy logs that it loaded its configuration (it logs to stderr)."""
-    deadline = time.monotonic() + timeout
-    while "serving initial configuration" not in docker("logs", container).stderr:
-        assert time.monotonic() < deadline, f"{container} never logged its configuration"
+    while not caddy_ready(docker("logs", container).stderr):
+        assert time.monotonic() < deadline, f"{container} never became ready"
         time.sleep(RETRY_INTERVAL)
+
+
+CONFIG_SERVED = '{"level":"info","ts":1796140675.4851668,"msg":"serving initial configuration"}\n'
+CERT_BEING_OBTAINED = (
+    '{"level":"info","ts":1796140675.2607424,"logger":"tls.obtain","msg":"obtaining certificate","identifier":"127.0.0.1"}\n'
+)
+CERT_OBTAINED = (
+    '{"level":"info","ts":1796140675.7739022,"logger":"tls.obtain",'
+    '"msg":"certificate obtained successfully","identifier":"127.0.0.1","issuer":"local"}\n'
+)
+
+
+def test_caddy_is_not_ready_while_it_serves_its_configuration_but_has_no_certificate_yet() -> None:
+    """Caddy logs 'serving initial configuration' about 0.3 s before it has issued the certificate for the IP."""
+    assert not caddy_ready(CERT_BEING_OBTAINED + CONFIG_SERVED)
+
+
+def test_caddy_is_ready_once_it_has_obtained_the_certificate_and_serves_its_configuration() -> None:
+    assert caddy_ready(CERT_BEING_OBTAINED + CONFIG_SERVED + CERT_OBTAINED)
 
 
 @pytest.fixture
@@ -98,75 +108,14 @@ def caddy_on_ip() -> Iterator[int]:
     )
     try:
         assert upstream.returncode == 0, upstream.stderr
-        wait_until_serving(name)
+        wait_until_ready(name)
         yield port
     finally:
         docker("rm", "-f", name, f"{name}-app")
 
 
 def test_https_handshake_without_sni_succeeds_on_an_ip_host(caddy_on_ip: int) -> None:
-    assert handshake_without_sni(caddy_on_ip, timeout=30).startswith("TLSv1")
-
-
-TLS_INTERNAL_ERROR_ALERT = bytes([21, 3, 3, 0, 2, 2, 80])  # fatal alert 80, what Caddy sends before it has a cert
-
-
-@pytest.fixture
-def flaky_tls_server(tmp_path: Path) -> Iterator[Callable[[int], int]]:
-    """Start a TLS server that answers its first N connections with an internal_error alert; returns its port."""
-    cert, key = tmp_path / "cert.pem", tmp_path / "key.pem"
-    openssl = shutil.which("openssl")
-    assert openssl
-    paths = ["-keyout", str(key), "-out", str(cert)]
-    subprocess.run(  # noqa: S603
-        [openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=test", *paths],
-        capture_output=True,
-        check=True,
-    )
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(cert, key)
-    listener = socket.socket()
-    listener.bind((IP_HOST, 0))
-    listener.listen()
-    stop = threading.Event()
-
-    def serve(alerts: int) -> None:
-        while not stop.is_set():
-            try:
-                conn, _ = listener.accept()
-            except OSError:
-                return
-            with conn:
-                if alerts > 0:
-                    alerts -= 1
-                    conn.recv(4096)
-                    conn.sendall(TLS_INTERNAL_ERROR_ALERT)
-                    continue
-                try:
-                    context.wrap_socket(conn, server_side=True).close()
-                except (ssl.SSLError, OSError):
-                    continue
-
-    def start(alerts: int) -> int:
-        threading.Thread(target=serve, args=(alerts,), daemon=True).start()
-        return int(listener.getsockname()[1])
-
-    yield start
-    stop.set()
-    listener.close()
-
-
-def test_handshake_retries_until_the_server_has_its_certificate(flaky_tls_server: Callable[[int], int]) -> None:
-    port = flaky_tls_server(2)
-    assert handshake_without_sni(port, timeout=10).startswith("TLSv1")
-
-
-def test_handshake_gives_up_after_the_timeout_when_the_server_never_becomes_ready(
-    flaky_tls_server: Callable[[int], int],
-) -> None:
-    port = flaky_tls_server(10_000)
-    with pytest.raises(ssl.SSLError):
-        handshake_without_sni(port, timeout=1)
+    assert handshake_without_sni(caddy_on_ip).startswith("TLSv1")
 
 
 MIB = 1024 * 1024
@@ -213,18 +162,19 @@ def test_caddy_accepts_the_caddyfile() -> None:
 
 
 def https_headers(port: int) -> dict[str, str]:
-    """Response headers of GET / over HTTPS (Caddy's own CA is not trusted here)."""
+    """Response headers of GET / over HTTPS (Caddy's own CA is not trusted here).
+
+    The fixture yields once Caddy has its certificate, so only the stand-in app can still be starting: until it listens,
+    Caddy answers 502 with no headers.
+    """
     context = untrusting_context()
     deadline = time.monotonic() + 30
     while True:
-        try:
-            conn = http.client.HTTPSConnection(IP_HOST, port, context=context, timeout=10)
-            conn.request("GET", "/")
-            response = conn.getresponse()
-            if response.status == HTTP_OK:  # until the stand-in app listens, Caddy answers 502 with no headers
-                return {name.lower(): value for name, value in response.getheaders()}
-        except (ssl.SSLError, ConnectionError):
-            pass
+        conn = http.client.HTTPSConnection(IP_HOST, port, context=context, timeout=10)
+        conn.request("GET", "/")
+        response = conn.getresponse()
+        if response.status == HTTP_OK:
+            return {name.lower(): value for name, value in response.getheaders()}
         assert time.monotonic() < deadline, "Caddy never answered 200"
         time.sleep(RETRY_INTERVAL)
 
