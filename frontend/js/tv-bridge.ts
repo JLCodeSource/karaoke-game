@@ -81,3 +81,18 @@ export function tvVideoPublisher(search: string, parent: object | null): ((strea
     }
   };
 }
+
+/** What the player offers the TV page for the performance video: the song's sound, and its lyrics and score as a canvas. */
+export const BACKING_HOOK = "karaokeBacking";
+
+/** The player's side: lets the TV page ask for the song's sound (a stream), given the player's mixer (once it exists). */
+export function installBackingHook(target: object, mixer: () => { tap?(): MediaStream | null } | null): void {
+  void target;
+  void mixer;
+}
+
+/** The TV page's side: the song's sound from the player in `frame`, or null when it cannot be had. */
+export function backingOf(frame: object | null): MediaStream | null {
+  void frame;
+  return null;
+}
