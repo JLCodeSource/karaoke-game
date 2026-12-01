@@ -41,8 +41,8 @@ Scope: `karaoke_app/players.py`, `players_routes.py`, `passkeys_routes.py`, `set
   the usual trade against guessing; the delay is short and a passkey sign-in still works.
 - **Fixed 30-day session**, no sliding renewal and no "sign out everywhere". There is no password-change route yet,
   so there is nothing to revoke sessions on.
-- **Requests with no `Origin` pass `same_origin`.** `SameSite=Lax` already stops cross-site POSTs, so this is defence
-  in depth only (bead below).
+- **Requests with no `Origin` and no `Sec-Fetch-Site` pass `same_origin`.** They are not from a browser page (see
+  "Cross-site requests" below).
 - `_secure()` trusts `X-Forwarded-Proto` from any client. The worst a liar gets is a `Secure` cookie on HTTP, which
   then does not come back.
 
@@ -50,7 +50,23 @@ Scope: `karaoke_app/players.py`, `players_routes.py`, `passkeys_routes.py`, `set
 
 - `karaoke-security-proxy-client-address` (P2): behind Caddy every client has the proxy's address, so ten failed
   sign-ins by anyone lock the per-address limit for everyone. Needs `main.py` / `ops/Caddyfile`.
-- `karaoke-security-csrf-no-origin` (P2): also refuse when `Sec-Fetch-Site` is `cross-site` and `Origin: null`; the
-  shared `same_origin` serves other workers' routes.
 - `karaoke-security-totp-attempt-limit` (P3): authenticator-code confirm/remove attempts for a signed-in player are
   not limited (sign-in codes are).
+
+## Cross-site requests (`karaoke-security-csrf-no-origin`, `karaoke-security-music-enrich-csrf`)
+
+`same_origin` (`players_routes.py`) guards every state-changing route a page can call. It refuses (403) a request when:
+
+- `Origin` names another host than the `Host` header, or is `null` (a sandboxed page or a cross-origin redirect), or
+- `Sec-Fetch-Site` is `cross-site`.
+
+It lets through `Sec-Fetch-Site` of `same-origin`, `same-site` and `none` (typed address, bookmark), and a request with
+neither header (curl, scripts, the batch runner, tests): that is not a browser page, so it cannot be forged by one.
+`SameSite=Lax` cookies are the first defence; this is the second, and covers a request that carries no usable `Origin`.
+
+`POST /api/v1/music/enrich` now depends on it too, so a page a guest visits cannot start LRCLIB / MusicBrainz lookups.
+`tests/test_security_csrf.py` walks every route with `same_origin` among its dependencies and checks each refuses
+`Sec-Fetch-Site: cross-site`, so a new state-changing route only needs the dependency to be covered.
+
+Not covered: `same-site` is allowed, so a page on a sibling host of the same site (another port counts) can still send
+a request; the API key and session cookie rules are what stop that being useful.
