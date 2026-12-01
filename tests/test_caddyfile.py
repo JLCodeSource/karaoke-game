@@ -231,3 +231,10 @@ def test_responses_carry_the_security_headers_and_hide_the_server(caddy_on_ip: i
     assert headers["referrer-policy"] == "same-origin"
     assert headers["strict-transport-security"].startswith("max-age=")
     assert "server" not in headers
+
+
+def test_caddy_tells_the_app_the_client_address_in_x_forwarded_for() -> None:
+    """uvicorn (trusting only Caddy) reads the player's own address from here; the header is set, never passed on."""
+    block = re.search(r"reverse_proxy\s+\S+\s*\{(?P<body>.*?)\n\t\}", caddyfile(), re.DOTALL)
+    assert block, "no reverse_proxy block in ops/Caddyfile"
+    assert re.search(r"^\s*header_up\s+X-Forwarded-For\s+\{remote_host\}\s*$", block["body"], re.MULTILINE)
