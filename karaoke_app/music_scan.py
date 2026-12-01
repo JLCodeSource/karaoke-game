@@ -122,6 +122,11 @@ def _read_tags(audio: mutagen.FileType) -> dict[str, Any]:
     return out
 
 
+def _small_file(path: Path, cap: int) -> bool:
+    """Whether ``path`` is a file of at most ``cap`` bytes (larger ones are never read into memory)."""
+    return path.is_file() and path.stat().st_size <= cap
+
+
 def _folder_cover(folder: Path) -> Path | None:
     try:
         images = sorted(
@@ -174,7 +179,7 @@ class MusicScanner:
         guessed_artist, guessed_title = names_from_filename(path)
         lyrics, lyrics_from = tags["lyrics"], "embedded" if tags["lyrics"] else None
         sidecar = path.with_suffix(".lrc")
-        if sidecar.is_file() and sidecar.stat().st_size <= MAX_SIDECAR_BYTES:
+        if _small_file(sidecar, MAX_SIDECAR_BYTES):
             with contextlib.suppress(OSError):
                 lyrics, lyrics_from = lyrics_kind(sidecar.read_text(errors="replace")) or lyrics, "lrc file"
         art_from = "embedded" if tags["art"] else ("folder" if _folder_cover(path.parent) else None)
