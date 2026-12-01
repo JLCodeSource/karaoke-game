@@ -88,6 +88,7 @@ class Code(BaseModel):
 
 class DeleteAccount(BaseModel):
     password: str = Field(min_length=1, max_length=1024)
+    code: str | None = Field(default=None, max_length=12)  # from an authenticator app, when the player has one
 
 
 class TotpState(BaseModel):
@@ -239,15 +240,34 @@ def _performances(request: Request) -> Performances:
 @router.delete("/api/v1/me", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)])
 async def delete_account(
     body: DeleteAccount,
+    request: Request,
     player: PlayerDep,
     accounts: AccountsDep,
     recordings: Annotated[RecordingStore, Depends(get_recordings)],
     traces: Annotated[PitchTraceStore, Depends(get_pitch_traces)],
     performances: Annotated[Performances, Depends(_performances)],
 ) -> Response:
-    """Delete the signed-in player and all of their data, once they prove it is them with their password again."""
+    """Delete the signed-in player and all of their data, once they prove it is them with their password again.
+
+    The proof is the one sign-in asks for (the password, then the authenticator code when the app is on), and wrong ones
+    count against the same limiter, so a borrowed session cannot be used to guess the password.
+    """
+    keys = (f"name:{player.name.casefold()}", address_key(request))
+    wait = limiter.retry_after(*keys)
+    if wait is not None:
+        refuse_too_many_requests("Too many failed attempts: try again later", wait)
     if await accounts.check_password(player.name, body.password) is None:
+        limiter.failed(*keys)
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Wrong password")
+    if await accounts.totp_state(player.player_id) == "on":
+        if not body.code:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN, {"message": "Enter the code from your authenticator app", "code_required": True}
+            )
+        if not await accounts.check_totp(player.player_id, body.code):
+            limiter.failed(*keys)
+            raise HTTPException(status.HTTP_403_FORBIDDEN, {"message": "Wrong or used code", "code_required": True})
+    limiter.succeeded(keys[0])
     await recordings.delete_all(player.player_id)
     await traces.delete_all_for(player.player_id)
     await performances.delete_all(player.player_id)
