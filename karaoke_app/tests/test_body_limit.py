@@ -22,6 +22,16 @@ RECORDINGS = ("POST", "/api/v1/recordings")
 PITCH = ("POST", "/api/v1/debug/pitch-traces")
 MELODY = ("PUT", "/api/v1/songs/abc/melody")
 OTHER = ("POST", "/api/v1/queue")
+SYSTEM_TEMP = Path(tempfile.gettempdir())  # shared with every other process on the machine
+
+
+@pytest.fixture
+def own_temp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A temp folder only this test writes to: anything spooled lands here, so any file in it is ours."""
+    folder = tmp_path / "spool"
+    folder.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(folder))
+    return folder
 
 
 @pytest.fixture(autouse=True)
@@ -194,17 +204,17 @@ async def test_a_declared_oversize_upload_reaches_no_multipart_parser_and_no_tem
 @pytest.mark.asyncio
 async def test_a_chunked_oversize_upload_is_cut_off_at_the_cap_and_leaves_no_temp_file(
     monkeypatch: pytest.MonkeyPatch,
+    own_temp: Path,
 ) -> None:
     spool = SpoolCounter()
     monkeypatch.setattr(formparsers, "SpooledTemporaryFile", spool)
     cap = body_cap(*SONGS)
     body, content_type = multipart_body(cap * 2)
-    before = set(Path(tempfile.gettempdir()).iterdir())
     drive = Drive(form_app())
     status = await drive.send(SONGS, chunked(body), content_length=None, content_type=content_type)
     assert status == 413
     assert spool.written <= cap  # the parser was never fed more than the cap
-    assert set(Path(tempfile.gettempdir()).iterdir()) <= before  # and nothing it spooled is left behind
+    assert list(own_temp.iterdir()) == []  # and nothing it spooled is left behind
 
 
 def test_the_real_app_refuses_an_oversize_declared_body_with_413() -> None:
@@ -330,17 +340,18 @@ async def test_an_app_that_already_began_its_response_is_not_given_a_second_one(
 @pytest.mark.asyncio
 async def test_a_stray_file_in_the_system_temp_folder_does_not_fail_the_no_temp_file_check(
     monkeypatch: pytest.MonkeyPatch,
+    own_temp: Path,
 ) -> None:
     """Other processes write to /tmp while a run is going; only files this upload spooled may fail the check."""
     spool = SpoolCounter()
     monkeypatch.setattr(formparsers, "SpooledTemporaryFile", spool)
-    stray = Path(tempfile.gettempdir()) / f"body-limit-stray-{uuid.uuid4().hex}"
+    stray = SYSTEM_TEMP / f"body-limit-stray-{uuid.uuid4().hex}"
     body, content_type = multipart_body(body_cap(*SONGS) * 2)
-    before = set(Path(tempfile.gettempdir()).iterdir())
     try:
         stray.write_text("another process was here")  # lands mid-run, as another worker's temp file would
         status = await Drive(form_app()).send(SONGS, chunked(body), content_length=None, content_type=content_type)
         assert status == 413
-        assert set(Path(tempfile.gettempdir()).iterdir()) <= before
+        assert list(own_temp.iterdir()) == []
+        assert stray.exists()  # it really was in the shared folder the whole time
     finally:
         stray.unlink(missing_ok=True)
