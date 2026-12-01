@@ -103,6 +103,8 @@ Cat = Annotated[Catalog | None, Depends(get_catalog)]
 Lookup = Annotated[httpx.AsyncClient, Depends(get_lookup_client)]
 Jobs = Annotated[BackfillJobs, Depends(get_backfill_jobs)]
 SOURCE_REF_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,199}$"
+MAX_MANIFEST_BYTES = 64 * 1024  # stub: not enforced yet
+MAX_LYRICS_BYTES = 1024 * 1024  # stub: not enforced yet
 
 
 async def _read_limited(upload: UploadFile, limit: int, name: str) -> bytes:
