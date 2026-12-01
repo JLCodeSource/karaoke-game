@@ -44,6 +44,11 @@ The coordinator fills in the task section below and starts the worker with it.
      example `docs: shared beads rules (pf-buc)`). Every later push updates that PR, so pushed work always has a
      PR.
    - Don't merge the PR: the coordinator reviews and integrates it.
+   - **Container changes run e2e.** If your branch changes `docker-compose*.yml`, a `*/Dockerfile`, `ops/`,
+     `.env.example` or `tests/e2e/`, `scripts/test-changed.sh` runs the e2e pipeline by itself (real images, audio
+     through the real containers), and so does CI on your PR into `dev`. Don't skip it or push without a pass: a
+     read-only-container change once passed the fast checks and broke separation, and only e2e catches that.
+     `scripts/test-changed.sh --plan` says `e2e=run` when it will (`docs/testing.md`).
    - Never wrap `scripts/test-changed.sh` in a manual `flock` of `/tmp/karaoke-gpu.lock`: it takes the lock itself,
      so wrapping it deadlocks.
 5. **When blocked:** write down why, then stop.
