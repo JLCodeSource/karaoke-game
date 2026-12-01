@@ -27,8 +27,12 @@ The coordinator fills in the task section below and starts the worker with it.
    - Never switch branches in the main checkout.
 3. **Commit in strict red → green → refactor order**, as `AGENTS.md` describes
    (a docs-only, Markdown-only or beads-only task uses `docs:` or `chore:` commits instead):
-   - A `test:` commit with the failure output in its body comes before every `feat:` or `fix:`.
-   - At least one `refactor:` commit.
+   - Every cycle is `test:` → `feat:`/`fix:` → `refactor:`, so the branch reads test, feat, refactor, test, feat,
+     refactor, …
+   - The `test:` commit has the failure output in its body, and carries any stub the test needs to load.
+     Never commit a stub or skeleton as a `refactor:` before its test.
+   - Every cycle ends with its own `refactor:`. If nothing needs cleaning, make it with `--allow-empty` and say
+     what you checked.
    - Several small cycles beat one big one.
 4. **Finish:**
    - Merge the latest `origin/dev` into your branch. Never rebase: merge commits only.
