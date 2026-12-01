@@ -104,7 +104,7 @@ Lookup = Annotated[httpx.AsyncClient, Depends(get_lookup_client)]
 Jobs = Annotated[BackfillJobs, Depends(get_backfill_jobs)]
 SOURCE_REF_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,199}$"
 MAX_MANIFEST_BYTES = 64 * 1024
-MAX_AUDIO_SECONDS = 30 * 60  # stub: not enforced yet
+MAX_AUDIO_SECONDS = 30 * 60  # what the header may declare: decoders size their buffers from it
 MAX_LYRICS_BYTES = 1024 * 1024  # the audio caps are MAX_UPLOAD_MB (settings)
 
 
@@ -126,18 +126,28 @@ _CONTENT_TYPES: dict[str, type[mutagen.FileType]] = {
 }
 
 
-def _is_audio_of_type(data: bytes, ext: str) -> bool:
-    """Whether the bytes parse as audio of the type ``ext`` names (the header is read; the rest is left to decoders)."""
+def _audio_length(data: bytes, ext: str) -> float | None:
+    """The seconds of audio the header declares, or None if the bytes are not audio of the type ``ext`` names.
+
+    Only the header is read; the rest is left to the decoders (a file cut short is a shorter song).
+    """
     try:
         found = mutagen.File(io.BytesIO(data))
     except mutagen.MutagenError:
-        return False
-    return isinstance(found, _CONTENT_TYPES[ext])
+        return None
+    if not isinstance(found, _CONTENT_TYPES[ext]):
+        return None
+    return float(getattr(found.info, "length", 0.0))
 
 
 async def _check_content(data: bytes, ext: str, name: str) -> None:
-    if not await asyncio.to_thread(_is_audio_of_type, data, ext):
+    length = await asyncio.to_thread(_audio_length, data, ext)
+    if length is None:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"{name} is not readable {ext[1:]} audio")
+    if length > MAX_AUDIO_SECONDS:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE, f"{name} is longer than the {MAX_AUDIO_SECONDS // 60} minute limit"
+        )
 
 
 def _stored_file(key: str, data: bytes) -> StoredFile:
