@@ -184,13 +184,16 @@ async def _relay(room: Room, role: Role, websocket: WebSocket) -> None:
         message = await websocket.receive()
         if message["type"] == "websocket.disconnect":
             return
-        target = room.other(role)
         text, data = message.get("text"), message.get("bytes")
+        if len(text.encode() if text is not None else data or b"") > MAX_FRAME_BYTES:  # bytes, not characters
+            await websocket.close(CLOSE_TOO_BIG)
+            return
+        target = room.other(role)
         if target is None:
             continue
-        if text is not None and len(text) <= MAX_FRAME_BYTES:
+        if text is not None:
             await target.send_text(text)
-        elif data is not None and role == "phone" and len(data) <= MAX_FRAME_BYTES:
+        elif data is not None and role == "phone":
             await target.send_bytes(data)
 
 
