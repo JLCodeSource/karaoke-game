@@ -1,6 +1,8 @@
 """commit-msg hook: Conventional Commits rules from AGENTS.md."""
 
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -36,12 +38,29 @@ def check(message: str, *, empty: bool = False) -> list[str]:
     return problems
 
 
+def _staged_state() -> tuple[bool, bool]:
+    """(nothing is staged, only whitespace is) for the commit being made. An amend, or no repo, says (False, False)."""
+    if "amend" in os.environ.get("GIT_REFLOG_ACTION", ""):
+        return False, False
+    changed = subprocess.run(["git", "diff", "--cached", "--quiet"], check=False).returncode  # noqa: S607 -- git from PATH
+    if changed == 0:
+        return True, False
+    if changed != 1:
+        return False, False
+    ignoring_space = subprocess.run(["git", "diff", "--cached", "-w", "--quiet"], check=False).returncode  # noqa: S607 -- git from PATH
+    return False, ignoring_space == 0
+
+
 def main(argv: list[str]) -> int:
     """Hook entry point: argv holds the path of the commit message file."""
     if len(argv) != 1:
         print("usage: check_commit_msg.py <commit-message-file>", file=sys.stderr)
         return 2
-    problems = check(Path(argv[0]).read_text())
+    message = Path(argv[0]).read_text()
+    empty, whitespace_only = _staged_state()
+    problems = check(message, empty=empty)
+    if whitespace_only and message.startswith("refactor"):
+        print("commit message warning: this refactor: only changes whitespace; fix something real", file=sys.stderr)
     for problem in problems:
         print(f"commit message rejected: {problem}", file=sys.stderr)
     return 1 if problems else 0
