@@ -86,3 +86,22 @@ test("a view that throws, or a failure the page reports, never breaks the song",
   reported.video.setMode("background"); // a setting change does not bring a broken video back
   assert.equal(reported.layouts.at(-1), "hidden");
 });
+
+test("the same stream shown again (its audio and video tracks each say so) is left playing", () => {
+  const { video, log, layouts } = setup();
+  const stream = fakeStream(["audio", "video"]);
+  video.show(stream);
+  video.show(stream);
+  assert.deepEqual(log, ["play"]);
+  assert.equal(layouts.at(-1), "box");
+});
+
+test("a play that was overtaken by a newer stream failing does not break the newer one", async () => {
+  const rejects: ((error: Error) => void)[] = [];
+  const { video, layouts } = setup({ play: (stream) => (stream ? new Promise<void>((_, reject) => void rejects.push(reject)) : Promise.resolve()) });
+  video.show(fakeStream(["audio", "video"]));
+  video.show(fakeStream(["audio", "video"]));
+  rejects[0]?.(new Error("interrupted by a new load request"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(layouts.at(-1), "box");
+});
