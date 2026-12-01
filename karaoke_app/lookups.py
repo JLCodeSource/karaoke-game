@@ -14,7 +14,9 @@ import os
 import re
 import time
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Literal
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 import yaml
@@ -32,17 +34,57 @@ MIN_SCORE = 90  # MusicBrainz search score (0-100) a recording needs
 MAX_RELEASES = 4  # releases tried for a cover, per lookup
 TIMEOUT = httpx.Timeout(15.0)
 MAX_REDIRECTS = 3
+# Hosts the server may fetch from; a name also covers its subdomains (the Cover Art Archive redirects to archive.org).
+ALLOWED_HOSTS = ("lrclib.net", "musicbrainz.org", "coverartarchive.org", "archive.org")
 MAX_RETRY_WAIT = 5.0  # seconds; longer Retry-After asks are capped
 
 Fit = Literal["synced", "approx"]
 
 
+class Refusal(StrEnum):
+    SCHEME = "not https, or credentials in the URL"
+    PORT = "port other than 443"
+    HOST = "host not on the allow-list"
+    REDIRECTS = "too many redirects"
+
+
 class OutboundBlocked(httpx.HTTPError):
     """An outbound fetch the rules refuse: a host off the allow-list, a private address, too many redirects."""
 
+    def __init__(self, reason: Refusal, host: str = "") -> None:
+        super().__init__(f"outbound fetch refused ({reason.value}): {host}")
+        self.reason = reason
+
+
+def _check_url(url: str) -> None:
+    """Refuse anything but https on an allow-listed host (no credentials in the URL, no odd port)."""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or parts.username is not None or parts.password is not None:
+        raise OutboundBlocked(Refusal.SCHEME, host)
+    try:
+        port = parts.port
+    except ValueError as err:
+        raise OutboundBlocked(Refusal.PORT, host) from err
+    if port not in (None, 443):
+        raise OutboundBlocked(Refusal.PORT, host)
+    if not any(host == name or host.endswith("." + name) for name in ALLOWED_HOSTS):
+        raise OutboundBlocked(Refusal.HOST, host)
+
 
 async def safe_get(client: httpx.AsyncClient, url: str, params: dict[str, str] | None = None) -> httpx.Response:
-    return await client.get(url, params=params)
+    """GET one allow-listed URL. Redirects are followed here, not by the client: at most ``MAX_REDIRECTS``, and each
+    hop must pass the same checks as the first URL, so a third party's redirect cannot lead to a private address."""
+    for _ in range(MAX_REDIRECTS + 1):
+        _check_url(url)
+        response = await client.get(
+            url, params=params, headers={"User-Agent": user_agent()}, timeout=TIMEOUT, follow_redirects=False
+        )
+        location = response.headers.get("location")
+        if not response.is_redirect or not location:
+            return response
+        url, params = urljoin(str(response.url), location), None
+    raise OutboundBlocked(Refusal.REDIRECTS, url)
 
 
 def user_agent() -> str:
@@ -106,7 +148,7 @@ async def _get_json(client: httpx.AsyncClient, url: str, params: dict[str, str])
     unless it asks for longer than ``MAX_RETRY_WAIT``: then the lookup gives up rather than come back early."""
     for attempt in (1, 2):
         try:
-            response = await client.get(url, params=params, headers={"User-Agent": user_agent()}, timeout=TIMEOUT)
+            response = await safe_get(client, url, params)
         except httpx.HTTPError as err:
             logger.info("lookup %s failed: %s", url, err)
             return None
@@ -303,9 +345,7 @@ async def find_cover(
         releases.extend(str(r["id"]) for r in candidates if r.get("id") and str(r["id"]) not in releases)
     for release in releases[:MAX_RELEASES]:
         try:
-            response = await client.get(
-                COVER_URL.format(release=release), headers={"User-Agent": user_agent()}, timeout=TIMEOUT
-            )
+            response = await safe_get(client, COVER_URL.format(release=release))
         except httpx.HTTPError as err:
             logger.info("cover lookup failed: %s", err)
             continue
