@@ -187,8 +187,11 @@ async def found_art(scanner: Scanner, path: Annotated[str, Query(min_length=1, m
     return Response(art.data, media_type=art.mime, headers={"Cache-Control": "private, max-age=300"})
 
 
+MusicPath = Annotated[str, Field(min_length=1, max_length=1000)]  # a path in the music folder, as every music route takes it
+
+
 class ImportRequest(BaseModel):
-    paths: list[str] = Field(min_length=1, max_length=MAX_IMPORT)
+    paths: list[MusicPath] = Field(min_length=1, max_length=MAX_IMPORT)
 
 
 class ImportResult(BaseModel):
