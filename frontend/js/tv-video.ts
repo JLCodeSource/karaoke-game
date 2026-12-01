@@ -20,6 +20,28 @@ export interface VideoController {
   failed(): void;
 }
 
+const STORE_KEY = "karaoke.tv.video";
+
+/** The setting kept in localStorage-like storage; storage that is missing or throws just means it is not remembered. */
+export function videoStore(storage: { getItem(key: string): string | null; setItem(key: string, value: string): void } | undefined = globalThis.localStorage): VideoStore {
+  return {
+    read() {
+      try {
+        return storage?.getItem(STORE_KEY) ?? null;
+      } catch {
+        return null;
+      }
+    },
+    write(value) {
+      try {
+        storage?.setItem(STORE_KEY, value);
+      } catch {
+        /* not remembered */
+      }
+    },
+  };
+}
+
 const MODES: readonly VideoMode[] = ["box", "background", "off"];
 
 /** The mode a word names, or null for anything else. */

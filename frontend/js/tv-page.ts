@@ -3,7 +3,7 @@ import { byId as $ } from "./dom.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
 import { installVideoSink, parseReport, tvPlayerUrl } from "./tv-bridge.js";
 import { createDirector, headline, remoteUrl, type TvScreen } from "./tv.js";
-import { createVideoController, nextVideoMode, parseVideoMode } from "./tv-video.js";
+import { createVideoController, nextVideoMode, parseVideoMode, videoStore } from "./tv-video.js";
 
 const params = new URLSearchParams(location.search);
 const frame = $<HTMLIFrameElement>("tv-frame");
@@ -15,7 +15,6 @@ const autoplayAllowed = (): boolean => (navigator as { getAutoplayPolicy?: (type
 let armed = autoplayAllowed();
 let waiting: { turn: Turn | null } | null = null; // the turn to play once someone has pressed Start
 
-const VIDEO_KEY = "karaoke.tv.video";
 const videoElement = $<HTMLVideoElement>("tv-video");
 const videoSelect = $<HTMLSelectElement>("tv-video-mode");
 /** The singer's video (a phone's camera, sent to the player in the frame): its place, and the setting that chooses it. */
@@ -31,22 +30,7 @@ const video = createVideoController({
       $("tv-root").dataset["video"] = layout;
     },
   },
-  store: {
-    read: () => {
-      try {
-        return localStorage.getItem(VIDEO_KEY);
-      } catch {
-        return null; // no storage (a private window): the setting is not remembered
-      }
-    },
-    write: (value) => {
-      try {
-        localStorage.setItem(VIDEO_KEY, value);
-      } catch {
-        /* as above */
-      }
-    },
-  },
+  store: videoStore(),
   initial: params.get("video"),
 });
 videoSelect.value = video.mode();
