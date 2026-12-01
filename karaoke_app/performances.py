@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, func, select, update
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, delete, func, select, update
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapped, mapped_column
@@ -167,3 +167,21 @@ class Performances:
                 }
                 for p, s in (await session.execute(query)).all()
             ]
+
+    async def delete_one(self, player_id: str, performance_id: str) -> bool:
+        """Remove one of the player's own results; False when it is not theirs (or not an id)."""
+        try:
+            wanted = uuid.UUID(performance_id)
+        except ValueError:
+            return False
+        async with self.sessions() as session, session.begin():
+            result = await session.execute(
+                delete(Performance).where(Performance.performance_id == wanted, Performance.player_id == uuid.UUID(player_id))
+            )
+            return int(getattr(result, "rowcount", 0)) > 0
+
+    async def delete_all(self, player_id: str) -> int:
+        """Remove every result the player has; how many."""
+        async with self.sessions() as session, session.begin():
+            result = await session.execute(delete(Performance).where(Performance.player_id == uuid.UUID(player_id)))
+            return int(getattr(result, "rowcount", 0))
