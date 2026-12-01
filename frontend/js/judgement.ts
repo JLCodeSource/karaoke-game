@@ -18,6 +18,9 @@ export type Judgement = "perfect" | "great" | "good" | "miss";
 /** Best first. */
 export const JUDGEMENTS: readonly Judgement[] = ["perfect", "great", "good", "miss"];
 
+/** The judgements that count as a hit, best first (everything but Miss). */
+const HITS = ["perfect", "great", "good"] as const;
+
 /** What the player shows for each judgement. */
 export const JUDGEMENT_LABELS: Readonly<Record<Judgement, string>> = { perfect: "Perfect", great: "Great", good: "Good", miss: "Miss" };
 
@@ -53,7 +56,7 @@ export interface NoteMeasure {
 /** The judgement for a note; a note the singer never voiced (no mean error) is a Miss. */
 export function judgeNote({ coverage, meanError }: NoteMeasure, { tolerance, grades }: JudgementOptions): Judgement {
   if (meanError === null) return "miss";
-  for (const judgement of ["perfect", "great", "good"] as const) {
+  for (const judgement of HITS) {
     if (meanError <= PITCH_WINDOWS[judgement] * tolerance && coverage >= grades[COVERAGE_GRADE[judgement]]) return judgement;
   }
   return "miss";
