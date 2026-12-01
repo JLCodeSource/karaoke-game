@@ -11,6 +11,7 @@ export interface Turn {
   entry_id: string;
   song_id: string;
   title: string;
+  artist?: string | null;
   singers?: string[] | null;
   status?: string;
 }
