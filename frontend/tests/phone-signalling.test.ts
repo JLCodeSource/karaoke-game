@@ -29,7 +29,7 @@ test("player: messages that are not text are ignored, and a candidate before any
   assert.deepEqual(states, ["waiting"]);
 });
 
-test("player: an offer is answered, candidates flow both ways, and a new offer replaces the old connection", async () => {
+test("player: an offer is answered, candidates flow both ways, a new offer renegotiates it, and a returning phone replaces it", async () => {
   const { socket, offer, streams, states } = await player();
   const first = await offer();
   assert.deepEqual(socket.sent.at(-1), { type: "answer", description: { type: "answer", sdp: "a" } });
@@ -48,11 +48,13 @@ test("player: an offer is answered, candidates flow both ways, and a new offer r
   assert.deepEqual(states, ["waiting"]);
   first.connect();
   assert.deepEqual(states, ["waiting", "connected"]);
-  const second = await offer();
-  assert.equal(first.closed, true);
-  assert.notEqual(first, second);
+  assert.equal((await offer()), first, "a second offer (the camera switched on) is answered on the same connection");
+  assert.equal(first.closed, false);
   socket.receive({ type: "peer", state: "joined" });
   assert.deepEqual(states.at(-1), "waiting");
+  assert.equal(first.closed, true);
+  const second = await offer();
+  assert.notEqual(first, second);
 });
 
 test("player: the network delay is half the round trip, zero with no connection; stop closes everything", async () => {
@@ -68,23 +70,23 @@ test("player: the network delay is half the round trip, zero with no connection;
   void offer;
 });
 
-async function phone(video = false) {
+async function phone() {
   const states: PhoneState[] = [];
-  const stream = fakeStream(video ? ["audio", "video"] : ["audio"]);
+  const stream = fakeStream(["audio"]);
   const wanted: unknown[] = [];
-  const session = await joinAsPhone({ ...impls, room: "r", token: "t", video, origin: "http://x", onState: (s) => states.push(s), mediaDevices: { getUserMedia: async (c: unknown) => (wanted.push(c), stream) } as unknown as MediaDevices });
+  const session = await joinAsPhone({ ...impls, room: "r", token: "t", origin: "http://x", onState: (s) => states.push(s), mediaDevices: { getUserMedia: async (c: unknown) => (wanted.push(c), stream) } as unknown as MediaDevices });
   return { session, states, stream, wanted, socket: FakeSocket.last };
 }
 
 test("phone: it offers its tracks whenever the player joins, and replaces its connection when the player returns", async () => {
-  const { states, socket, stream, wanted } = await phone(true);
-  assert.deepEqual(wanted[0], { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, video: { facingMode: "user", width: { ideal: 640 } } });
+  const { states, socket, stream, wanted } = await phone();
+  assert.deepEqual(wanted[0], { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, video: false });
   assert.match(socket.url, /^ws:\/\/x\/api\/v1\/phone\/rooms\/r\/ws\?role=phone&token=t$/);
   assert.deepEqual(states, ["waiting"]);
   socket.receive({ type: "peer", state: "joined" });
   await settle();
   const first = FakePc.last;
-  assert.equal(first.tracks.length, 2);
+  assert.equal(first.tracks.length, 1, "the microphone only: the camera starts off");
   assert.deepEqual(socket.sent.at(-1), { type: "offer", description: { type: "offer", sdp: "o" } });
   first.onicecandidate?.({ candidate: { candidate: "c" } });
   first.onicecandidate?.({ candidate: null });

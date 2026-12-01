@@ -19,11 +19,12 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from deps import get_queue
-from players_routes import same_origin
+from rate_limit import same_origin_and_limited
 from shared.schemas.song_package import SONG_ID_PATTERN
 from singing_queue import SingingQueue, SongNotReadyError, Turn, UnknownSongError
 
 router = APIRouter()
+queue_changes = same_origin_and_limited("queue", lambda settings: settings.rate_limit_queue)
 KEEPALIVE_SECONDS = 15.0
 
 
@@ -74,7 +75,7 @@ async def get_queue_view(queue: Queue) -> QueueView:
     return QueueView(version=version, turns=[_out(t) for t in await queue.turns()])
 
 
-@router.post("/api/v1/queue", status_code=status.HTTP_201_CREATED, dependencies=[Depends(same_origin)])
+@router.post("/api/v1/queue", status_code=status.HTTP_201_CREATED, dependencies=queue_changes)
 async def add_turn(body: AddTurn, queue: Queue) -> QueueTurn:
     try:
         return _out(await queue.add(body.song_id, body.singers, fair=body.fair))
@@ -84,20 +85,20 @@ async def add_turn(body: AddTurn, queue: Queue) -> QueueTurn:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Song is not ready to sing ({err})") from err
 
 
-@router.post("/api/v1/queue/next", dependencies=[Depends(same_origin)])
+@router.post("/api/v1/queue/next", dependencies=queue_changes)
 async def next_turn(queue: Queue) -> NextTurn:
     turn = await queue.next()
     return NextTurn(turn=_out(turn) if turn else None)
 
 
-@router.post("/api/v1/queue/{entry_id}/move", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)])
+@router.post("/api/v1/queue/{entry_id}/move", status_code=status.HTTP_204_NO_CONTENT, dependencies=queue_changes)
 async def move_turn(entry_id: str, body: Move, queue: Queue) -> Response:
     if not await queue.move(entry_id, body.by):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such waiting turn")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.delete("/api/v1/queue/{entry_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)])
+@router.delete("/api/v1/queue/{entry_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=queue_changes)
 async def remove_turn(entry_id: str, queue: Queue) -> Response:
     try:
         removed = await queue.remove(entry_id)
