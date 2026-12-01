@@ -242,3 +242,35 @@ def test_caddy_tells_the_app_the_client_address_in_x_forwarded_for() -> None:
     block = re.search(r"reverse_proxy\s+\S+\s*\{(?P<body>.*?)\n\t\}", caddyfile(), re.DOTALL)
     assert block, "no reverse_proxy block in ops/Caddyfile"
     assert re.search(r"^\s*header_up\s+X-Forwarded-For\s+\{remote_host\}\s*$", block["body"], re.MULTILINE)
+
+
+PUBLIC_HTTPS_PORT = 9443  # the port the stack publishes HTTPS on (HTTPS_PORT), which is not the container's own 443
+HTTP_REDIRECT = 308
+
+
+@pytest.fixture
+def caddy_http_port() -> Iterator[int]:
+    """Caddy started from ops/Caddyfile with its plain-HTTP side published; yields that port."""
+    require_docker()
+    port = free_port()
+    name = f"caddyfile-redirect-{uuid.uuid4().hex[:8]}"
+    started = docker(
+        *("run", "-d", "--rm", "--name", name, "-p", f"{IP_HOST}:{port}:80"),
+        *("-e", f"KARAOKE_HOST={IP_HOST}", "-e", "CADDY_TLS=internal", "-e", f"HTTPS_PORT={PUBLIC_HTTPS_PORT}"),
+        *("-v", f"{ROOT / 'ops' / 'Caddyfile'}:/etc/caddy/Caddyfile:ro", caddy_image()),
+    )
+    try:
+        assert started.returncode == 0, started.stderr
+        wait_until_serving(name)
+        yield port
+    finally:
+        docker("rm", "-f", name)
+
+
+def test_http_redirects_to_https_on_the_published_port(caddy_http_port: int) -> None:
+    """Without the port a phone sent from http://<LAN>:8180/ landed on https://<LAN>/, where nothing listens."""
+    conn = http.client.HTTPConnection(IP_HOST, caddy_http_port, timeout=10)
+    conn.request("GET", "/remote.html?x=1")
+    response = conn.getresponse()
+    assert response.status in (301, 302, 307, HTTP_REDIRECT)
+    assert response.getheader("Location") == f"https://{IP_HOST}:{PUBLIC_HTTPS_PORT}/remote.html?x=1"
