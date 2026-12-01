@@ -100,7 +100,7 @@ def _own_problems(commit: Commit) -> list[str]:
     problems = []
     if not commit.changed:
         problems.append(f"{commit.label}: is empty (no file changes)")
-    elif commit.kind in ("fix", "refactor") and all(change.is_test_file for change in commit.changed):
+    elif commit.kind in ("fix", "feat") and all(change.is_test_file for change in commit.changed):
         problems.append(f"{commit.label}: {commit.kind}: changes only test files")
     if commit.kind == "test" and not _has_failure_output(commit.body):
         problems.append(f"{commit.label}: body has no failure output (or the word Characterisation)")
