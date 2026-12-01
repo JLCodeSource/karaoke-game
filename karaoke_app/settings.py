@@ -16,6 +16,7 @@ DEFAULT_RATE_LIMIT_WINDOW_SECONDS = 60.0
 DEFAULT_RATE_LIMIT_QUEUE = 120  # a few changes a second from one screen
 DEFAULT_RATE_LIMIT_GUEST_SCORES = 30  # a song takes minutes; this is generous
 DEFAULT_RATE_LIMIT_PHONE_ROOMS = 60  # one room per phone pairing; the browser tests open many
+DEFAULT_RATE_LIMIT_SIGN_UP = 10  # accounts per address per window: a table of friends signing up, not a bot
 
 
 def _int_env(name: str, default: int) -> int:
@@ -54,7 +55,7 @@ class Settings:
     rate_limit_queue: int  # queue changes one address may make per window (RATE_LIMIT_QUEUE)
     rate_limit_guest_scores: int  # guest scores one address may post per window (RATE_LIMIT_GUEST_SCORES)
     rate_limit_phone_rooms: int  # phone rooms one address may open per window (RATE_LIMIT_PHONE_ROOMS)
-    rate_limit_sign_up: int  # accounts one address may create per window
+    rate_limit_sign_up: int  # accounts one address may create per window (RATE_LIMIT_SIGN_UP)
     enrich_online: bool  # look up missing lyrics and cover art on LRCLIB / MusicBrainz (ENRICH_ONLINE=0 to stop)
 
 
@@ -82,7 +83,7 @@ def get_settings() -> Settings:
         rate_limit_queue=_int_env("RATE_LIMIT_QUEUE", DEFAULT_RATE_LIMIT_QUEUE),
         rate_limit_guest_scores=_int_env("RATE_LIMIT_GUEST_SCORES", DEFAULT_RATE_LIMIT_GUEST_SCORES),
         rate_limit_phone_rooms=_int_env("RATE_LIMIT_PHONE_ROOMS", DEFAULT_RATE_LIMIT_PHONE_ROOMS),
-        rate_limit_sign_up=0,
+        rate_limit_sign_up=_int_env("RATE_LIMIT_SIGN_UP", DEFAULT_RATE_LIMIT_SIGN_UP),
         enrich_online=os.getenv("ENRICH_ONLINE", "1") != "0",
         karaoke_host=os.getenv("KARAOKE_HOST", "").strip() or None,
         https=os.getenv("KARAOKE_HTTPS", "") not in ("", "0"),

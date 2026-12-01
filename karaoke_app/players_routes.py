@@ -17,13 +17,15 @@ import time
 from collections import deque
 from collections.abc import Callable
 from typing import Annotated
-from urllib.parse import urlsplit
 
 import segno
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
+from client_guards import address_key as address_key  # re-exported: other routes import these from here
+from client_guards import same_origin as same_origin
 from players import SESSION_DAYS, Accounts, BadInputError, NameTakenError, PlayerInfo
+from rate_limit import same_origin_and_limited
 
 router = APIRouter()
 COOKIE = "karaoke_session"
@@ -69,11 +71,6 @@ class LoginLimiter:
 limiter = LoginLimiter()
 
 
-def address_key(request: Request) -> str:
-    """The limiter key for the caller's address: the real client's, as uvicorn resolved it from the trusted proxy."""
-    return f"addr:{request.client.host if request.client else '?'}"
-
-
 class Credentials(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     password: str = Field(min_length=1, max_length=1024)
@@ -109,18 +106,6 @@ def get_accounts(request: Request) -> Accounts:
 AccountsDep = Annotated[Accounts, Depends(get_accounts)]
 
 
-def same_origin(request: Request) -> None:
-    """Refuse a state-changing request sent from another site's page (cross-site request forgery).
-
-    A browser says where a request came from: ``Origin`` (``null`` for a sandboxed or redirected page) and
-    ``Sec-Fetch-Site``. A request with neither (curl, scripts, the batch runner) is not from a page, so it passes.
-    """
-    origin = request.headers.get("origin")
-    cross_origin = origin is not None and (origin == "null" or urlsplit(origin).netloc != request.headers.get("host"))
-    if cross_origin or request.headers.get("sec-fetch-site") == "cross-site":
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Requests from other sites are not accepted")
-
-
 def _secure(request: Request) -> bool:
     return request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
 
@@ -143,7 +128,11 @@ def _me(player: PlayerInfo) -> Me:
     return Me(player_id=player.player_id, name=player.name)
 
 
-@router.post("/api/v1/players", status_code=status.HTTP_201_CREATED, dependencies=[Depends(same_origin)])
+@router.post(
+    "/api/v1/players",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=same_origin_and_limited("sign-up", lambda settings: settings.rate_limit_sign_up),
+)
 async def create_player(body: Credentials, request: Request, response: Response, accounts: AccountsDep) -> Me:
     try:
         player = await accounts.register(body.name, body.password)
