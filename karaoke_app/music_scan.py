@@ -239,10 +239,15 @@ class MusicScanner:
         files = [entry[2] for entry in seen.values()]
         return sorted(files, key=lambda f: ((f.artist or "").casefold(), (f.album or "").casefold(), f.path.casefold()))
 
+    def _audio_file(self, relative: str) -> Path | None:
+        """The real path of an audio file in the folder; None if it is not one (OutsideFolderError if it leaves the folder)."""
+        path = inside(self.root, relative)
+        return path if path.is_file() and path.suffix.lower() in AUDIO_EXTENSIONS else None
+
     def get(self, relative: str) -> MusicFile | None:
         """One file, read now (or from the cache if it has not changed); None if it is not readable audio."""
-        path = inside(self.root, relative)
-        if not path.is_file() or path.suffix.lower() not in AUDIO_EXTENSIONS:
+        path = self._audio_file(relative)
+        if path is None:
             return None
         base = self.root.resolve()
         relative = path.relative_to(base).as_posix()
@@ -257,8 +262,8 @@ class MusicScanner:
 
     def lyrics_text(self, relative: str) -> str | None:
         """A file's lyrics as text: the ``.lrc`` beside it, else the words in its tags (timed ones as LRC); None if none."""
-        path = inside(self.root, relative)
-        if not path.is_file() or path.suffix.lower() not in AUDIO_EXTENSIONS:
+        path = self._audio_file(relative)
+        if path is None:
             return None
         if text := _sidecar_text(path, self.root.resolve()):
             return text
@@ -271,8 +276,8 @@ class MusicScanner:
 
     def art(self, relative: str) -> tuple[bytes, str] | None:
         """A file's cover art (embedded first, then the folder's image) as (bytes, media type), or None."""
-        path = inside(self.root, relative)
-        if not path.is_file() or path.suffix.lower() not in AUDIO_EXTENSIONS:
+        path = self._audio_file(relative)
+        if path is None:
             return None
         try:
             audio = mutagen.File(path)
