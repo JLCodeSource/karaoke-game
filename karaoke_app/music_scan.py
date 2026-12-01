@@ -9,6 +9,7 @@ lead out are skipped, and every path from a request is checked.
 """
 
 import contextlib
+import hashlib
 import os
 import re
 from dataclasses import dataclass
@@ -163,6 +164,7 @@ class MusicScanner:
     def __init__(self, root: Path | str) -> None:
         self.root = Path(root)
         self._cache: dict[str, tuple[int, int, MusicFile]] = {}
+        self._digests: dict[str, tuple[int, int, str]] = {}  # path -> (size, mtime, SHA-256 of the file)
         self.reads = 0  # files actually opened, for tests
 
     def _audio_paths(self) -> list[Path]:
@@ -237,10 +239,15 @@ class MusicScanner:
         files = [entry[2] for entry in seen.values()]
         return sorted(files, key=lambda f: ((f.artist or "").casefold(), (f.album or "").casefold(), f.path.casefold()))
 
+    def _audio_file(self, relative: str) -> Path | None:
+        """The real path of an audio file in the folder; None if it is not one (OutsideFolderError if it leaves the folder)."""
+        path = inside(self.root, relative)
+        return path if path.is_file() and path.suffix.lower() in AUDIO_EXTENSIONS else None
+
     def get(self, relative: str) -> MusicFile | None:
         """One file, read now (or from the cache if it has not changed); None if it is not readable audio."""
-        path = inside(self.root, relative)
-        if not path.is_file() or path.suffix.lower() not in AUDIO_EXTENSIONS:
+        path = self._audio_file(relative)
+        if path is None:
             return None
         base = self.root.resolve()
         relative = path.relative_to(base).as_posix()
@@ -255,8 +262,8 @@ class MusicScanner:
 
     def lyrics_text(self, relative: str) -> str | None:
         """A file's lyrics as text: the ``.lrc`` beside it, else the words in its tags (timed ones as LRC); None if none."""
-        path = inside(self.root, relative)
-        if not path.is_file() or path.suffix.lower() not in AUDIO_EXTENSIONS:
+        path = self._audio_file(relative)
+        if path is None:
             return None
         if text := _sidecar_text(path, self.root.resolve()):
             return text
@@ -269,8 +276,8 @@ class MusicScanner:
 
     def art(self, relative: str) -> tuple[bytes, str] | None:
         """A file's cover art (embedded first, then the folder's image) as (bytes, media type), or None."""
-        path = inside(self.root, relative)
-        if not path.is_file() or path.suffix.lower() not in AUDIO_EXTENSIONS:
+        path = self._audio_file(relative)
+        if path is None:
             return None
         try:
             audio = mutagen.File(path)
@@ -284,3 +291,24 @@ class MusicScanner:
         if cover is None:
             return None
         return cover.read_bytes(), IMAGE_TYPES[cover.suffix.lower()]
+
+    def art_for_hashes(self, digests: set[str]) -> tuple[bytes, str] | None:
+        """The cover art of the audio file whose SHA-256 is one of ``digests``, or None."""
+        base = self.root.resolve()
+        for path in self._audio_paths():
+            if self._digest(path) in digests and (art := self.art(path.relative_to(base).as_posix())):
+                return art
+        return None
+
+    def _digest(self, path: Path) -> str | None:
+        """The file's SHA-256, read again only when its size or modification time changed; None if it cannot be read."""
+        try:
+            stat = path.stat()
+            cached = self._digests.get(str(path))
+            if cached and cached[:2] == (stat.st_size, stat.st_mtime_ns):
+                return cached[2]
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError:
+            return None
+        self._digests[str(path)] = (stat.st_size, stat.st_mtime_ns, digest)
+        return digest

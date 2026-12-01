@@ -47,6 +47,7 @@ from sqlalchemy.exc import IntegrityError
 import processing
 from auth import require_api_key
 from catalog import MAX_PAGE_SIZE, Catalog, SongDoc, Sort, StoredFile
+from cover_backfill import usable_cover
 from deps import get_backfill_jobs, get_catalog, get_lookup_client, get_publisher, get_store
 from lookups import find_lyrics
 from lyric_alignment import AlignError, align_song
@@ -72,6 +73,7 @@ from models import (
     SongSummary,
     StemOptions,
 )
+from music_scan import MAX_COVER_BYTES
 from publisher import Publisher
 from ranged import ranged_response
 from settings import Settings, get_settings
@@ -101,7 +103,7 @@ Pub = Annotated[Publisher, Depends(get_publisher)]
 Config = Annotated[Settings, Depends(get_settings)]
 Cat = Annotated[Catalog | None, Depends(get_catalog)]
 Lookup = Annotated[httpx.AsyncClient, Depends(get_lookup_client)]
-Jobs = Annotated[BackfillJobs, Depends(get_backfill_jobs)]
+Jobs = Annotated[BackfillJobs[BackfillSummary], Depends(get_backfill_jobs)]
 SOURCE_REF_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,199}$"
 MAX_MANIFEST_BYTES = 64 * 1024
 MAX_AUDIO_SECONDS = 30 * 60  # what the header may declare: decoders size their buffers from it
@@ -200,12 +202,30 @@ class Package:
     plain_lyrics: list[str] | None = None  # untimed lines, when there are no timed ones (an import)
 
 
+async def _read_stems(vocals: UploadFile | None, accompaniment: UploadFile | None, limit: int) -> tuple[bytes, bytes] | None:
+    """The supplied vocal and accompaniment stems, checked; None when neither was sent."""
+    if (vocals is None) != (accompaniment is None):
+        raise HTTPException(422, "supply both vocals and accompaniment, or neither")
+    if vocals is None or accompaniment is None:
+        return None
+    if (
+        audio_extension(vocals.filename, (STEM_EXTENSION,)) is None
+        or audio_extension(accompaniment.filename, (STEM_EXTENSION,)) is None
+    ):
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "stems must be mp3 files")
+    stems = (await _read_limited(vocals, limit, "vocals"), await _read_limited(accompaniment, limit, "accompaniment"))
+    for name, data in zip(("vocals", "accompaniment"), stems, strict=True):
+        await check_content(data, STEM_EXTENSION, name)
+    return stems
+
+
 async def _read_package(
     manifest: UploadFile,
     audio: UploadFile,
     lyrics: UploadFile | None,
     vocals: UploadFile | None,
     accompaniment: UploadFile | None,
+    cover: UploadFile | None,
     limit: int,
 ) -> Package:
     """Read and check every part of an upload; HTTP errors for anything wrong."""
@@ -225,19 +245,13 @@ async def _read_package(
         except LyricsError as err:
             raise HTTPException(422, str(err)) from err
 
-    if (vocals is None) != (accompaniment is None):
-        raise HTTPException(422, "supply both vocals and accompaniment, or neither")
-    stems = None
-    if vocals is not None and accompaniment is not None:
-        if (
-            audio_extension(vocals.filename, (STEM_EXTENSION,)) is None
-            or audio_extension(accompaniment.filename, (STEM_EXTENSION,)) is None
-        ):
-            raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "stems must be mp3 files")
-        stems = (await _read_limited(vocals, limit, "vocals"), await _read_limited(accompaniment, limit, "accompaniment"))
-        for name, data in zip(("vocals", "accompaniment"), stems, strict=True):
-            await check_content(data, STEM_EXTENSION, name)
-    return Package(parsed_manifest, ext, audio_bytes, parsed_lyrics, stems)
+    stems = await _read_stems(vocals, accompaniment, limit)
+    cover_bytes = None
+    if cover is not None:
+        cover_bytes = usable_cover(await _read_limited(cover, MAX_COVER_BYTES, "cover"))
+        if cover_bytes is None:
+            raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "cover must be a PNG, JPEG or WebP image")
+    return Package(parsed_manifest, ext, audio_bytes, parsed_lyrics, stems, cover_bytes)
 
 
 async def _record(
@@ -290,6 +304,7 @@ async def ingest_song(
     lyrics: Annotated[UploadFile | None, File(description="lyrics.json: [{text, start, duration}]")] = None,
     vocals: Annotated[UploadFile | None, File(description="optional pre-made vocal stem (mp3)")] = None,
     accompaniment: Annotated[UploadFile | None, File(description="optional pre-made accompaniment stem (mp3)")] = None,
+    cover: Annotated[UploadFile | None, File(description="optional cover art (PNG, JPEG or WebP)")] = None,
     source_ref: Annotated[
         str | None,
         Form(pattern=SOURCE_REF_PATTERN, description="where the song came from; a second upload with it returns the first"),
@@ -305,7 +320,7 @@ async def ingest_song(
     if known is not None:
         response.status_code = status.HTTP_200_OK
         return known
-    package = await _read_package(manifest, audio, lyrics, vocals, accompaniment, settings.max_upload_bytes)
+    package = await _read_package(manifest, audio, lyrics, vocals, accompaniment, cover, settings.max_upload_bytes)
     ingested = await ingest_package(
         package, source_ref, store=store, publisher=publisher, settings=settings, catalog=catalog, lookup=(background, client)
     )
@@ -594,7 +609,7 @@ class BackfillStatus(BaseModel):
     error: str | None = None
 
     @classmethod
-    def of(cls, job: BackfillJob) -> "BackfillStatus":
+    def of(cls, job: BackfillJob[BackfillSummary]) -> "BackfillStatus":
         return cls(
             job_id=job.job_id, state=job.state, total=job.total, processed=job.processed, error=job.error, **asdict(job.counts)
         )
@@ -622,7 +637,7 @@ async def backfill_all_lyrics(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "the song catalog is not configured")
     _require_online(settings)
 
-    def work(progress: Progress) -> Awaitable[BackfillSummary]:
+    def work(progress: Progress[BackfillSummary]) -> Awaitable[BackfillSummary]:
         return backfill_lyrics(store, catalog, client, retry_missing=retry_missing, on_progress=progress)
 
     try:
