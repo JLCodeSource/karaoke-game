@@ -6,7 +6,7 @@ import { listSongs } from "./ingest.js";
 import { wordTimingOutcome } from "./word-timing.js";
 import { SORTS, applyLibrary, debounce, describeSong, libraryParams, type SongSummary } from "./library.js";
 import { createReporter } from "./tv-bridge.js";
-import { createQueueClient, describeQueueError, describeTurn, nextWaiting, parseSingers, turnUrl } from "./queue.js";
+import { createQueueClient, describeQueueError, inOrder, describeTurn, nextWaiting, parseSingers, turnUrl } from "./queue.js";
 
 const queue = createQueueClient();
 
@@ -600,7 +600,6 @@ async function startNextTurn(): Promise<void> {
   }
 }
 
-let queueBusy: Promise<void> | null = null; // the last refresh, so bursts of events do not overlap
 async function renderQueue(): Promise<void> {
   const box = $("queue-box");
   let turns;
@@ -645,7 +644,7 @@ async function renderQueue(): Promise<void> {
   $<HTMLButtonElement>("queue-start").onclick = startNextTurn;
   box.hidden = false;
 }
-const refreshQueue = () => (queueBusy = (queueBusy ?? Promise.resolve()).then(renderQueue, renderQueue));
+const refreshQueue = inOrder(renderQueue);
 
 function renderSongList(songs: SongSummary[]): void {
   const ul = $("song-list");

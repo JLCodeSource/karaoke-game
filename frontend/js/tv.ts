@@ -3,7 +3,7 @@
 
 import type { PlayerReport } from "./tv-bridge.js";
 import { describeError } from "./errors.js";
-import { describeQueueError, describeSingers, type QueueClient, type Turn } from "./queue.js";
+import { describeQueueError, describeSingers, inOrder, type QueueClient, type Turn } from "./queue.js";
 
 /** How many waiting turns the TV lists; the rest are counted. */
 export const UPCOMING_SHOWN = 4;
@@ -83,8 +83,7 @@ export function createDirector({ queue, screen, resultsMs = RESULTS_MS, setTimer
     screen.score(null, false);
     screen.play(view.now);
   };
-  let busy: Promise<void> = Promise.resolve(); // bursts of events do not overlap
-  const refresh = (): Promise<void> => (busy = busy.then(look));
+  const refresh = inOrder(look);
   return {
     refresh,
     start() {
