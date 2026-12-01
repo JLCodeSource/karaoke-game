@@ -45,11 +45,10 @@ export function comboOf(judgements: readonly Judgement[]): ComboState {
 }
 
 /** "5 in a row", with the multiplier once there is one: "9 in a row · x3". */
-export function formatCombo(_combo: number): string {
-  return "";
+export function formatCombo(combo: number): string {
+  const multiplier = comboMultiplier(combo);
+  return `${combo} in a row${multiplier > 1 ? ` · x${multiplier}` : ""}`;
 }
 
 /** "Best combo 12 · Combo score 3400". */
-export function formatComboResult(_result: ComboResult): string {
-  return "";
-}
+export const formatComboResult = ({ best, score }: ComboResult): string => `Best combo ${best} · Combo score ${score}`;
