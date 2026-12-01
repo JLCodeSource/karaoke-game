@@ -112,23 +112,22 @@ function setup(song: Song): void {
   showGhostToggle();
   $<HTMLInputElement>("ghost").onchange = () => render(audio.currentTime);
   const judge = createLineJudge(song.lines, song.notes, scorer);
-  let flashTimer: ReturnType<typeof setTimeout> | undefined;
-  const flash = ({ rating }: { rating: string }): void => {
-    const el = $("line-flash");
-    el.textContent = rating;
-    el.className = `show rating-${rating}`;
-    clearTimeout(flashTimer);
-    flashTimer = setTimeout(() => el.classList.remove("show"), 1200);
+  /** A flash on the stage: shows `text` with the CSS class `kind`, and fades it after `holdMs`. */
+  const makeFlash = (id: string, holdMs: number): ((text: string, kind: string) => void) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return (text, kind) => {
+      const el = $(id);
+      el.textContent = text;
+      el.className = `show ${kind}`;
+      clearTimeout(timer);
+      timer = setTimeout(() => el.classList.remove("show"), holdMs);
+    };
   };
+  const showLine = makeFlash("line-flash", 1200);
+  const showNote = makeFlash("note-flash", 700);
+  const flash = ({ rating }: { rating: string }): void => showLine(rating, `rating-${rating}`);
   const noteJudge = createJudgementTracker(song.notes, scorer);
-  let noteFlashTimer: ReturnType<typeof setTimeout> | undefined;
-  const flashNote = (judgement: Judgement): void => {
-    const el = $("note-flash");
-    el.textContent = JUDGEMENT_LABELS[judgement];
-    el.className = `show judgement-${judgement}`;
-    clearTimeout(noteFlashTimer);
-    noteFlashTimer = setTimeout(() => el.classList.remove("show"), 700);
-  };
+  const flashNote = (judgement: Judgement): void => showNote(JUDGEMENT_LABELS[judgement], `judgement-${judgement}`);
   const trail = createTrail({ tolerance: scorer.options.tolerance, octaveForgiving: scorer.options.octaveForgiving });
   let nudge = loadNudge(song.id); // this browser's adjustment, on top of the song's own lyric offset
   const showOffset = () => ($("lyrics-offset").textContent = formatOffset(clampOffset(song.lyricOffset + nudge)));
