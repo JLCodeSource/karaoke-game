@@ -18,6 +18,10 @@ class Form(BaseModel):
     password: str
 
 
+def _broker_down() -> None:
+    raise ConnectionError(INTERNAL)
+
+
 def _app() -> FastAPI:
     """A fresh app with the real handlers and a few routes that fail in the ways real ones can."""
     app = main.make_app(api_docs=False)
@@ -28,7 +32,14 @@ def _app() -> FastAPI:
 
     @app.get("/unavailable")
     async def unavailable() -> None:
-        raise HTTPException(503, f"Could not queue processing: {INTERNAL}")
+        try:
+            _broker_down()
+        except ConnectionError as err:
+            raise HTTPException(503, f"Could not queue processing: {err}") from err
+
+    @app.get("/not-configured")
+    async def not_configured() -> None:
+        raise HTTPException(503, "KARAOKE_API_KEY is not set: the endpoint is disabled")
 
     @app.get("/missing")
     async def missing() -> None:
@@ -78,12 +89,17 @@ def test_the_error_id_ties_the_response_to_the_logged_traceback(client: TestClie
     assert logged[0].exc_info is not None
 
 
-def test_a_server_side_http_error_does_not_pass_its_detail_on(client: TestClient) -> None:
+def test_a_server_error_built_from_a_caught_one_does_not_pass_its_text_on(client: TestClient) -> None:
     response = client.get("/unavailable")
     assert response.status_code == 503
     assert "redpanda" not in response.text
     assert "/app/" not in response.text
     assert response.json()["detail"] == "Service unavailable"
+
+
+def test_a_deliberate_server_side_message_is_kept(client: TestClient) -> None:
+    response = client.get("/not-configured")
+    assert (response.status_code, response.json()) == (503, {"detail": "KARAOKE_API_KEY is not set: the endpoint is disabled"})
 
 
 def test_a_client_side_http_error_keeps_its_message(client: TestClient) -> None:
