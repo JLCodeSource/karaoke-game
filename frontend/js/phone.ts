@@ -20,6 +20,8 @@ export interface RecordingRequest {
   overlay: boolean;
 }
 
+const RECORDING_STATES: readonly RecordingState[] = ["off", "on", "needs-account"];
+
 export type PeerState = "joined" | "left";
 export type LinkState = "waiting" | "connected" | "left";
 export type PhoneState = LinkState | "closed" | "refused";
@@ -175,6 +177,8 @@ export async function openPhoneLink({
         socket.send({ type: "answer", description: pc.localDescription });
       } else if (message.type === "candidate" && pc) {
         await pc.addIceCandidate(message.candidate);
+      } else if (message.type === "record" && typeof message.on === "boolean" && typeof message.overlay === "boolean") {
+        onRecordingRequest?.({ on: message.on, overlay: message.overlay });
       }
     },
   });
@@ -185,7 +189,7 @@ export async function openPhoneLink({
     async networkDelay() {
       return pc ? delayFromStats([...(await pc.getStats()).values()] as StatsReport[]) : 0;
     },
-    recordingState() {},
+    recordingState: (state) => socket.send({ type: "record-state", state }),
     stop() {
       closePc();
       socket.close();
@@ -252,12 +256,14 @@ export async function joinAsPhone({
   const socket = openSocket(roomSocketUrl(origin, room, "phone", token), {
     WebSocketImpl: impls.WebSocketImpl,
     onPeer: (state) => {
+      onRecording?.("off"); // a player that comes or goes knows nothing of an earlier say-so: every performance starts unrecorded
       if (state === "joined") void offer();
       else onState("left");
     },
     onMessage: async (message) => {
       if (message.type === "answer" && pc) await pc.setRemoteDescription(message.description);
       else if (message.type === "candidate" && pc) await pc.addIceCandidate(message.candidate);
+      else if (message.type === "record-state" && RECORDING_STATES.includes(message.state)) onRecording?.(message.state);
     },
     onClose: (code) => onState(code === 4401 || code === 4404 ? "refused" : "closed"),
   });
@@ -280,7 +286,9 @@ export async function joinAsPhone({
         await sendOffer(pc);
       }
     },
-    setRecording() {},
+    setRecording(on, overlay = false) {
+      socket.send({ type: "record", on, overlay: on && overlay });
+    },
     stop() {
       pc?.close();
       socket.close();
