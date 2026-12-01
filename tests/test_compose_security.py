@@ -132,6 +132,12 @@ def test_env_example_ships_no_real_secret(name: str) -> None:
     assert value in {"", "change-me-please"}
 
 
+def writable_mounts(service: dict[str, object]) -> list[str]:
+    volumes = [str(volume["target"]) for volume in service.get("volumes", [])]  # type: ignore[attr-defined]
+    tmpfs = [str(path).split(":")[0] for path in service.get("tmpfs", [])]  # type: ignore[attr-defined]
+    return volumes + tmpfs
+
+
 OWN_SERVICES = ["karaoke-app", "separation-service", "notes-service"]
 
 
@@ -165,9 +171,7 @@ def test_our_containers_drop_every_capability_and_cannot_gain_privileges(name: s
 def test_our_containers_have_a_read_only_filesystem_with_a_writable_tmp(name: str) -> None:
     service = compose_services()[name]
     assert service.get("read_only") is True
-    volumes = [str(volume["target"]) for volume in service.get("volumes", [])]  # type: ignore[attr-defined]
-    tmpfs = [str(path).split(":")[0] for path in service.get("tmpfs", [])]  # type: ignore[attr-defined]
-    assert "/tmp" in volumes + tmpfs  # noqa: S108
+    assert "/tmp" in writable_mounts(service)  # noqa: S108
 
 
 @pytest.mark.parametrize("path", DOCKERFILES)
@@ -192,12 +196,6 @@ def locked_packages(path: str) -> set[str]:
     """Every package in the uv.lock next to the Dockerfile."""
     lock = (ROOT / path).parent / "uv.lock"
     return set(re.findall(r'^name = "([^"]+)"', lock.read_text(), re.MULTILINE))
-
-
-def writable_mounts(service: dict[str, object]) -> list[str]:
-    volumes = [str(volume["target"]) for volume in service.get("volumes", [])]  # type: ignore[attr-defined]
-    tmpfs = [str(path).split(":")[0] for path in service.get("tmpfs", [])]  # type: ignore[attr-defined]
-    return volumes + tmpfs
 
 
 @pytest.mark.parametrize("path", DOCKERFILES)
