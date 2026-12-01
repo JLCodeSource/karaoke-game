@@ -89,8 +89,12 @@ def drain_app(calls: list[str]) -> ASGIApp:
     return app
 
 
+def chunked(body: bytes) -> list[bytes]:
+    return [body[at : at + CHUNK] for at in range(0, len(body), CHUNK)]
+
+
 def pieces(size: int) -> list[bytes]:
-    return [b"x" * min(CHUNK, size - at) for at in range(0, size, CHUNK)]
+    return chunked(b"x" * size)
 
 
 @pytest.mark.parametrize(("route", "cap"), EXPECTED_CAPS)
@@ -177,7 +181,7 @@ async def test_a_declared_oversize_upload_reaches_no_multipart_parser_and_no_tem
     assert (
         await Drive(form_app()).send(
             SONGS,
-            [body[i : i + CHUNK] for i in range(0, len(body), CHUNK)],
+            chunked(body),
             content_length=len(body),
             content_type=content_type,
         )
@@ -196,9 +200,7 @@ async def test_a_chunked_oversize_upload_is_cut_off_at_the_cap_and_leaves_no_tem
     body, content_type = multipart_body(cap * 2)
     before = set(Path(tempfile.gettempdir()).iterdir())
     drive = Drive(form_app())
-    status = await drive.send(
-        SONGS, [body[i : i + CHUNK] for i in range(0, len(body), CHUNK)], content_length=None, content_type=content_type
-    )
+    status = await drive.send(SONGS, chunked(body), content_length=None, content_type=content_type)
     assert status == 413
     assert spool.written <= cap  # the parser was never fed more than the cap
     assert set(Path(tempfile.gettempdir()).iterdir()) <= before  # and nothing it spooled is left behind
