@@ -2,14 +2,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { installPage, manualTimers, setGlobal, settle } from "./fake-dom.ts";
 import { readFileSync } from "node:fs";
-import { must, reply } from "./helpers.ts";
+import { memoryStorage, must, reply } from "./helpers.ts";
 
-const page = installPage(["filter", "find-all", "status", "not-set", "music-table", "music-rows", "import-selected", "select-all"], {
+const page = installPage(["filter", "find-all", "status", "not-set", "music-table", "music-rows", "import-selected", "select-all", "import-key"], {
   "find-all": "button",
   filter: "input",
   "import-selected": "button",
   "select-all": "input",
+  "import-key": "input",
 });
+const session = memoryStorage({ apiKey: "remembered-key" }); // the player keeps the key here
+setGlobal("sessionStorage", session);
 
 // the filter waits 250 ms after the last keystroke: run that wait by hand
 const timers = manualTimers();
@@ -178,6 +181,7 @@ test("a folder that is not set up shows the hint instead of the table", async ()
 
 const pick = (row: number) => must(cell(row, 5)?.children[0]);
 const reload = async () => {
+  page.el("import-key").value = "k-1";
   handler = () => reply({ configured: true, total: 3, files });
   calls = [];
   page.el("filter").value = "";
@@ -271,4 +275,55 @@ test("the page says what importing does and has the controls", () => {
   assert.match(html, /id="select-all"/);
   assert.match(html, /copies? .*into (the|your) (game|library)/i);
   assert.doesNotMatch(html, /Nothing here changes your files\.\s*<a/, "the page no longer claims to be read-only without saying what import does");
+});
+
+const importCalls = () => calls.filter((c) => c.url === "/api/v1/music/import");
+const keyOf = (init?: RequestInit) => new Headers(init?.headers).get("X-API-Key");
+
+test("the key field starts with the key the player already keeps for this browser tab", () => {
+  assert.equal(page.el("import-key").value, "remembered-key");
+});
+
+test("Import sends the typed key with every request and keeps it for the next page", async () => {
+  await reload();
+  page.el("import-key").value = "  typed-key ";
+  handler = answer({});
+  await choose(0, 1);
+  await page.el("import-selected").fire("click");
+  await settle(10);
+  assert.deepEqual(importCalls().map((c) => keyOf(c.init)), ["typed-key", "typed-key"]);
+  assert.equal(session.data.get("apiKey"), "typed-key");
+});
+
+test("without a key nothing is sent: the page says to enter it, and the songs stay chosen", async () => {
+  await reload();
+  page.el("import-key").value = "  ";
+  await choose(0);
+  await page.el("import-selected").fire("click");
+  await settle(10);
+  assert.equal(importCalls().length, 0);
+  assert.equal(page.el("status").textContent, "Enter the game's API key to import songs.");
+  assert.equal(pick(0).checked, true);
+  assert.equal(page.el("import-selected").disabled, false);
+});
+
+test("a key the server refuses stops the run at once, keeps the songs chosen and does not keep the key", async () => {
+  session.data.set("apiKey", "old");
+  await reload();
+  page.el("import-key").value = "wrong";
+  handler = (url) => (url.endsWith("/music/import") ? reply({ detail: "Missing or invalid API key" }, { status: 401 }) : reply({ configured: true, total: 3, files }));
+  await choose(0, 1, 2);
+  await page.el("import-selected").fire("click");
+  await settle(10);
+  assert.equal(importCalls().length, 1, "the other two would meet the same answer");
+  assert.equal(page.el("status").textContent, "That API key was not accepted.");
+  assert.deepEqual([0, 1, 2].map((row) => pick(row).checked), [true, true, true]);
+  assert.equal(cell(0, 5)?.children[0], pick(0), "no result was written over the checkbox");
+  assert.equal(session.data.get("apiKey"), "old");
+  assert.equal(page.el("import-selected").disabled, false, "ready to try again with another key");
+});
+
+test("the page has a password field for the key", () => {
+  const html = readFileSync(new URL("../music.html", import.meta.url), "utf8");
+  assert.match(html, /<input id="import-key" type="password"[^>]*aria-label="API key"/);
 });
