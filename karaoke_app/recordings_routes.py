@@ -59,7 +59,10 @@ async def upload(
 
 @router.get("/api/v1/me/recordings")
 async def mine(
-    player: PlayerDep, store: StoreDep, song_id: Annotated[str | None, Query(pattern=SONG_ID_PATTERN)] = None
+    player: PlayerDep,
+    store: StoreDep,
+    song_id: Annotated[str | None, Query(pattern=SONG_ID_PATTERN)] = None,
+    kind: Annotated[str | None, Query(pattern="^(audio|video)$")] = None,  # noqa: ARG001 - stub until the feat commit
 ) -> dict[str, list[RecordingInfo]]:
     return {"recordings": await store.list_for(str(player.player_id), song_id)}
 
