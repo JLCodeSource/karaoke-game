@@ -9,6 +9,8 @@ from typing import cast
 
 import pytest
 
+from tests.git_support import GIT_ENV_VARS, commit, init_repo, write_files
+
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "check_commit_msg.py"
 
 
@@ -22,7 +24,7 @@ def _load() -> ModuleType:
 
 
 _module = _load()
-check: Callable[[str], list[str]] = _module.check
+check: Callable[..., list[str]] = _module.check
 main: Callable[[list[str]], int] = _module.main
 
 
@@ -124,3 +126,59 @@ def test_rejects_an_empty_refactor_and_says_so() -> None:
 
 def test_an_empty_merge_commit_is_fine() -> None:
     assert check("Merge branch 'dev' into feat/x", empty=True) == []
+
+
+def _hook_in(repo: Path, message: str, monkeypatch: pytest.MonkeyPatch) -> int:
+    """Run the hook the way git does: from the repo, with the message in a file."""
+    for name in GIT_ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(repo)
+    message_file = repo / "COMMIT_EDITMSG"
+    message_file.write_text(message)
+    return main([str(message_file)])
+
+
+def _repo_with_a_file(tmp_path: Path) -> Path:
+    repo = init_repo(tmp_path / "repo")
+    commit(repo, "chore: start", {"app.py": "x = 1\n"})
+    return repo
+
+
+def test_hook_rejects_an_empty_refactor_in_a_real_repo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _repo_with_a_file(tmp_path)
+    assert _hook_in(repo, "refactor: tidy\n", monkeypatch) == 1
+    assert "empty refactor" in capsys.readouterr().err
+
+
+def test_hook_accepts_a_refactor_with_a_staged_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = _repo_with_a_file(tmp_path)
+    write_files(repo, {"app.py": "x = 2\n"})
+    assert _hook_in(repo, "refactor: name the constant\n", monkeypatch) == 0
+
+
+def test_hook_accepts_the_first_commit_of_a_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = init_repo(tmp_path / "fresh")
+    write_files(repo, {"app.py": "x = 1\n"})
+    assert _hook_in(repo, "chore: start\n", monkeypatch) == 0
+
+
+def test_hook_leaves_an_amend_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An amend that only rewords stages nothing, but the commit still holds its files."""
+    repo = _repo_with_a_file(tmp_path)
+    monkeypatch.setenv("GIT_REFLOG_ACTION", "commit (amend)")
+    assert _hook_in(repo, "refactor: reworded\n", monkeypatch) == 0
+
+
+def test_hook_warns_about_a_refactor_that_only_changes_whitespace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _repo_with_a_file(tmp_path)
+    write_files(repo, {"app.py": "x   =   1\n"})
+    assert _hook_in(repo, "refactor: respace\n", monkeypatch) == 0
+    assert "warning" in capsys.readouterr().err
+
+
+def test_hook_outside_a_repo_checks_only_the_message(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _hook_in(tmp_path, "refactor: tidy\n", monkeypatch) == 0
