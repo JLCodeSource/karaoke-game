@@ -8,6 +8,9 @@ from pathlib import Path
 
 _TYPE = re.compile(r"^(\w+)(?:\([^()\s]+\))?!?:")
 _FIELD, _END = "\x1f", "\x1e"
+CYCLE_KINDS = ("test", "feat", "fix", "refactor")  # docs:, chore: and ci: commits are not part of a cycle
+_CHARACTERISATION = re.compile(r"characteri[sz]ation", re.IGNORECASE)
+_FAILURE_OUTPUT = re.compile(r"fail|error|assert|traceback|exception|not ok|expected", re.IGNORECASE)
 
 
 class Phase(Enum):
@@ -25,6 +28,8 @@ class Commit:
 
     sha: str
     subject: str
+    body: str
+    changed: tuple[str, ...]  # the paths the commit touches
 
     @property
     def kind(self) -> str:
@@ -45,8 +50,31 @@ def _git(repo: Path, *args: str) -> str:
 
 def _commits(rev_range: str, repo: Path) -> list[Commit]:
     """The commits of REV_RANGE, oldest first, without merges."""
-    log = _git(repo, "log", "--reverse", "--topo-order", "--no-merges", f"--format=%H{_FIELD}%s{_END}", rev_range)
-    return [Commit(*record.strip().split(_FIELD)) for record in log.split(_END) if record.strip()]
+    log = _git(repo, "log", "--reverse", "--topo-order", "--no-merges", f"--format=%H{_FIELD}%s{_FIELD}%b{_END}", rev_range)
+    commits = []
+    for record in log.split(_END):
+        if record.strip("\n"):  # not strip(): the field separator counts as whitespace, and an empty body ends in one
+            sha, subject, body = record.strip("\n").split(_FIELD)
+            changed = _git(repo, "diff-tree", "--no-commit-id", "--name-only", "-r", sha).split()
+            commits.append(Commit(sha, subject, body, tuple(changed)))
+    return commits
+
+
+def _own_problems(commit: Commit) -> list[str]:
+    """What is wrong with one commit on its own, whatever its place in the cycle."""
+    problems = []
+    if not commit.changed:
+        problems.append(f"{commit.label}: is empty (no file changes)")
+    if commit.kind == "test" and not _has_failure_output(commit.body):
+        problems.append(f"{commit.label}: body has no failure output (or the word Characterisation)")
+    return problems
+
+
+def _has_failure_output(body: str) -> bool:
+    if _CHARACTERISATION.search(body):
+        return True
+    text = "\n".join(line for line in body.splitlines() if not line.startswith(("Refs:", "Co-Authored-By:")))
+    return _FAILURE_OUTPUT.search(text) is not None
 
 
 def check_history(rev_range: str, repo: Path) -> list[str]:
@@ -55,6 +83,9 @@ def check_history(rev_range: str, repo: Path) -> list[str]:
     state = Phase.NONE
     last_green: Commit | None = None
     for commit in _commits(rev_range, repo):
+        if commit.kind not in CYCLE_KINDS:
+            continue
+        problems += _own_problems(commit)
         if commit.kind == "test":
             if state is Phase.GREEN and last_green:
                 problems.append(f"{last_green.label}: cycle has no refactor: before the next test:")
