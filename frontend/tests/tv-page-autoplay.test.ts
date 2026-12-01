@@ -2,13 +2,12 @@
 // is asked for, and with no ?results the final score stays up for the default time.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { installPage, manualTimers, setGlobal, settle } from "./fake-dom.ts";
+import { manualTimers, setGlobal, settle } from "./fake-dom.ts";
 import { fetchStub, reply } from "./helpers.ts";
+import { installTvPage } from "./tv-page-fake.ts";
 import { RESULTS_MS } from "../js/tv.js";
 
-const ids = ["tv-root", "tv-frame", "tv-idle", "tv-who", "tv-song", "tv-score-box", "tv-score-label", "tv-score", "tv-upnext", "tv-more", "tv-remote-link", "tv-problem", "tv-start-box", "tv-start"];
-const page = installPage(ids, { "tv-frame": "iframe", "tv-upnext": "ol", "tv-start": "button" });
-for (const id of ["tv-frame", "tv-score-box", "tv-start-box", "tv-problem", "tv-more"]) page.el(id).hidden = true;
+const page = installTvPage();
 const timers = manualTimers();
 setGlobal(
   "fetch",
