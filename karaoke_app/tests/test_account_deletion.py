@@ -6,8 +6,10 @@ either private bucket is Ann's, and Bob's data is exactly as it was. See docs/se
 
 import asyncio
 import secrets
+import time
 
 import httpx2
+import pyotp
 import pytest
 from fastapi.testclient import TestClient
 from minio.error import S3Error
@@ -15,7 +17,9 @@ from sqlalchemy import text
 from test_security_privacy import PASSWORD, SONG, Singers, upload_take, upload_trace
 from test_security_privacy import singers as privacy_singers  # noqa: F401  # a fixture, found by its name
 
+import players_routes
 from db import make_engine
+from players_routes import LoginLimiter
 from settings import get_settings
 from shared.utils.minio import MinioClient
 
@@ -121,4 +125,39 @@ def test_only_a_signed_in_player_from_this_site_can_delete(duo: Singers, databas
     assert delete_account(duo.nobody, password=PASSWORD).status_code == 401
     cross_site = duo.ann.request("DELETE", ME, json={"password": PASSWORD}, headers={"Origin": "https://evil.example"})
     assert cross_site.status_code == 403
+    assert rows_of(database_url, ann_id)["players"] == 1
+
+
+def switch_on_authenticator(client: TestClient) -> str:
+    """Set up and confirm an authenticator app for the signed-in player; returns its secret."""
+    secret = str(client.post(f"{ME}/totp").json()["secret"])
+    assert client.post(f"{ME}/totp/confirm", json={"code": pyotp.TOTP(secret).now()}).status_code == 200
+    return secret
+
+
+def test_with_an_authenticator_app_a_fresh_code_is_needed_too(duo: Singers, database_url: str) -> None:
+    ann_id = duo.ann.get(ME).json()["player_id"]
+    secret = switch_on_authenticator(duo.ann)
+    next_code = pyotp.TOTP(secret).at(time.time() + 30)  # the one confirming the app is used up
+
+    without = delete_account(duo.ann, password=PASSWORD)
+    assert without.status_code == 403
+    assert without.json()["detail"]["code_required"] is True
+    assert delete_account(duo.ann, password=PASSWORD, code="000000").status_code == 403
+    assert rows_of(database_url, ann_id)["players"] == 1
+
+    assert delete_account(duo.ann, password=PASSWORD, code=next_code).status_code == 204
+    assert rows_of(database_url, ann_id)["players"] == 0
+
+
+def test_wrong_proofs_are_slowed_down_like_failed_sign_ins(
+    duo: Singers, database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(players_routes, "limiter", LoginLimiter(limit=2))
+    ann_id = duo.ann.get(ME).json()["player_id"]
+    assert [delete_account(duo.ann, password=WRONG_PASSWORD).status_code for _ in range(2)] == [403, 403]
+
+    over = delete_account(duo.ann, password=PASSWORD)  # even the right password waits
+    assert over.status_code == 429
+    assert int(over.headers["Retry-After"]) >= 1
     assert rows_of(database_url, ann_id)["players"] == 1
