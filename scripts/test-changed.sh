@@ -129,7 +129,8 @@ servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so kar
     "$MINIO_IMAGE" server /data >/dev/null
   started+=("karaoke-test-minio-$tag")
   docker run -d --rm --label karaoke-test --name "karaoke-test-redpanda-$tag" -p "127.0.0.1:$kafka_port:$kafka_port" \
-    -p "127.0.0.1:$registry_port:$registry_port" "$REDPANDA_IMAGE" redpanda start --mode dev-container --smp 1 \
+    -p "127.0.0.1:$registry_port:$registry_port" \
+    "$REDPANDA_IMAGE" redpanda start --mode dev-container --smp 1 --max-networking-io-control-blocks=1000 \
     --kafka-addr "0.0.0.0:$kafka_port" --advertise-kafka-addr "127.0.0.1:$kafka_port" \
     --schema-registry-addr "0.0.0.0:$registry_port" >/dev/null
   started+=("karaoke-test-redpanda-$tag")
@@ -204,7 +205,19 @@ if [ -n "$e2e" ] && pipeline_changed; then
   e2e_ports
   stack_up=1
   "${COMPOSE[@]}" up -d --build redpanda minio separation-service notes-service karaoke-app
-  wait_for "the API" 120 curl -sf "$E2E_API_URL/health"
+  redpanda_healthy() { "${COMPOSE[@]}" exec -T redpanda rpk cluster health | grep -q 'Healthy:.*true'; }
+  # The API's /health says nothing about the broker, and Docker accepts on the published Kafka port before Redpanda
+  # listens (or when it died at startup): pytest bootstraps from that port, so wait for it. A stack that never gets
+  # there prints what it was doing, as the failure is usually in Redpanda's own log.
+  {
+    wait_for Redpanda 120 redpanda_healthy &&
+      wait_for "the Kafka listener on $E2E_BROKER" 60 python3 scripts/kafka_ready.py "$E2E_BROKER" &&
+      wait_for "the API" 120 curl -sf "$E2E_API_URL/health"
+  } || {
+    "${COMPOSE[@]}" ps -a >&2 || true
+    "${COMPOSE[@]}" logs --tail 40 redpanda >&2 || true
+    exit 1
+  }
   FORCE_CPU_MODE=1 timeout 1200 flock /tmp/karaoke-gpu.lock \
     uv run --no-project --with pytest --with httpx --with kafka-python --with minio --with numpy \
     pytest -m e2e tests/e2e -ra -p no:cacheprovider

@@ -85,13 +85,35 @@ def test_e2e_ports_picks_free_distinct_ports_and_points_the_tests_at_them() -> N
     assert env["E2E_NOTES_PORT"] == str(host["HOST_PORT_NOTES"])
 
 
-def test_the_e2e_step_chooses_its_ports_before_it_starts_the_stack() -> None:
+def e2e_step() -> str:
     script = (ROOT / "scripts" / "test-changed.sh").read_text()
-    step = script.index("e2e pipeline")
-    assert re.search(r"^\s*e2e_ports$", script[step:], re.MULTILINE)
-    assert script.index("e2e_ports", step) < script.index('"${COMPOSE[@]}" up', step)
+    return script[script.index("e2e pipeline") :]
+
+
+def test_the_e2e_step_chooses_its_ports_before_it_starts_the_stack() -> None:
+    step = e2e_step()
+    assert re.search(r"^\s*e2e_ports$", step, re.MULTILINE)
+    assert step.index("e2e_ports") < step.index('"${COMPOSE[@]}" up')
 
 
 @pytest.mark.parametrize("name", ["E2E_SEPARATION_PORT", "E2E_NOTES_PORT"])
 def test_the_health_smoke_test_reads_its_ports_from_the_environment(name: str) -> None:
     assert name in (ROOT / "tests" / "e2e" / "test_pipeline.py").read_text()
+
+
+def test_the_e2e_step_waits_for_redpanda_before_the_tests_start() -> None:
+    """The app's /health says nothing about the broker: Redpanda can be up late or have died at startup."""
+    step = e2e_step()
+    assert "wait_for Redpanda" in step
+    wait = step.index("wait_for Redpanda")
+    assert "rpk cluster health" in step[:wait]
+    assert wait < step.index("pytest -m e2e")
+
+
+def test_the_e2e_step_waits_for_the_external_kafka_listener_before_the_tests_start() -> None:
+    """The tests bootstrap from the published host port (E2E_BROKER), which Docker accepts on before Redpanda listens."""
+    step = e2e_step()
+    assert "kafka_ready.py" in step
+    wait = step.index("kafka_ready.py")
+    assert '"$E2E_BROKER"' in step[wait : wait + 80]
+    assert wait < step.index("pytest -m e2e")

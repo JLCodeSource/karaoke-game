@@ -1,5 +1,6 @@
 // Best scores per song, kept in this browser: a small leaderboard for a karaoke night on one machine.
 
+import type { ComboResult } from "./combo.js";
 import { JUDGEMENTS, type Tally } from "./judgement.js";
 import type { KeyValueStorage } from "./types.js";
 
@@ -9,6 +10,7 @@ export interface BoardEntry {
   score: number;
   at: number;
   judgements?: Tally; // the per-note judgements of that performance, when it had them
+  combo?: ComboResult; // its best combo and combo score, when it had them
 }
 
 export interface RecordedScore {
@@ -44,18 +46,24 @@ function write(storage: KeyValueStorage | undefined, key: string, value: unknown
 export function loadBoard(songId: string, storage: KeyValueStorage | undefined = globalThis.localStorage): BoardEntry[] {
   const board = read<unknown>(storage, boardKey(songId), []);
   return Array.isArray(board)
-    ? (board as BoardEntry[]).filter((e) => e && typeof e.name === "string" && Number.isFinite(e.score)).map(withValidTally).sort(byScore)
+    ? (board as BoardEntry[]).filter((e) => e && typeof e.name === "string" && Number.isFinite(e.score)).map(withValidExtras).sort(byScore)
     : [];
 }
 
 const isTally = (value: unknown): value is Tally =>
   typeof value === "object" && value !== null && JUDGEMENTS.every((j) => Number.isFinite((value as Record<string, unknown>)[j]));
 
-/** The entry as it is, minus a `judgements` field that is not a full tally. */
-function withValidTally(entry: BoardEntry): BoardEntry {
-  if (entry.judgements === undefined || isTally(entry.judgements)) return entry;
-  const { judgements: _dropped, ...rest } = entry;
-  return rest;
+const isCombo = (value: unknown): value is ComboResult =>
+  typeof value === "object" && value !== null && Number.isFinite((value as ComboResult).best) && Number.isFinite((value as ComboResult).score);
+
+/** The entry as it is, minus its `judgements` and `combo` fields when they are not well formed. */
+function withValidExtras(entry: BoardEntry): BoardEntry {
+  const { judgements, combo, ...rest } = entry;
+  return {
+    ...rest,
+    ...(judgements !== undefined && isTally(judgements) && { judgements }),
+    ...(combo !== undefined && isCombo(combo) && { combo }),
+  };
 }
 
 function byScore(a: BoardEntry, b: BoardEntry): number {
@@ -76,10 +84,10 @@ export function cleanName(name: unknown): string {
  */
 export function recordScore(
   songId: string,
-  { name, score, at = Date.now(), judgements }: { name: unknown; score: number; at?: number; judgements?: Tally },
+  { name, score, at = Date.now(), judgements, combo }: { name: unknown; score: number; at?: number; judgements?: Tally; combo?: ComboResult },
   storage: KeyValueStorage | undefined = globalThis.localStorage,
 ): RecordedScore {
-  const entry: BoardEntry = { name: cleanName(name), score: Math.round(score), at, ...(judgements && { judgements }) };
+  const entry: BoardEntry = { name: cleanName(name), score: Math.round(score), at, ...(judgements && { judgements }), ...(combo && { combo }) };
   const before = loadBoard(songId, storage);
   const mine = before.filter((e) => e.name.toLowerCase() === entry.name.toLowerCase());
   const board = [...before, entry].sort(byScore).slice(0, KEEP);

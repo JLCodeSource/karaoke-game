@@ -15,7 +15,8 @@ import { DEFAULTS as ROLL, drawRoll, pitchRange } from "./roll.js";
 import { createTrail, trailPath } from "./trail.js";
 import { createTraceSession, toTraceFrame, traceDownload, traceRequested, type TraceOutcome, type TraceSource } from "./pitch-trace.js";
 import { createRecorder, ghostRuns, loadGhost, saveIfBest } from "./ghost.js";
-import { JUDGEMENT_LABELS, createJudgementTracker, formatTally, tallyJudgements, type Judgement, type Tally } from "./judgement.js";
+import { COMBO_SHOW_AT, comboOf, formatCombo, formatComboResult, type ComboResult } from "./combo.js";
+import { JUDGEMENT_LABELS, createJudgementTracker, formatTally, judgementsUpTo, tallyJudgements, type Judgement, type Tally } from "./judgement.js";
 import { breakdown, createLineJudge, type LineRow } from "./line-score.js";
 import { SPEEDS, createPractice, describeLoop, loopFor, playFrom, type PassResult } from "./practice.js";
 import { createLyricsView } from "./lyrics-view.js";
@@ -128,6 +129,14 @@ function setup(song: Song): void {
   const flash = ({ rating }: { rating: string }): void => showLine(rating, `rating-${rating}`);
   const noteJudge = createJudgementTracker(song.notes, scorer);
   const flashNote = (judgement: Judgement): void => showNote(JUDGEMENT_LABELS[judgement], `judgement-${judgement}`);
+  /** The running combo, shown once it reaches COMBO_SHOW_AT and hidden when it breaks. */
+  const showCombo = (t: number): void => {
+    const { combo } = comboOf(judgementsUpTo(song.notes, scorer, t));
+    const el = $("combo-flash");
+    el.textContent = formatCombo(combo);
+    el.className = combo >= COMBO_SHOW_AT ? "show" : "";
+  };
+  let lastComboTime = 0;
   const trail = createTrail({ tolerance: scorer.options.tolerance, octaveForgiving: scorer.options.octaveForgiving });
   let nudge = loadNudge(song.id); // this browser's adjustment, on top of the song's own lyric offset
   const showOffset = () => ($("lyrics-offset").textContent = formatOffset(clampOffset(song.lyricOffset + nudge)));
@@ -297,8 +306,11 @@ function setup(song: Song): void {
     if (mic && !audio.paused) {
       const finished = judge.update(t).at(-1);
       if (finished) flash(finished);
-      const ended = noteJudge.update(t).at(-1);
-      if (ended) flashNote(ended.judgement);
+      const ended = noteJudge.update(t);
+      const lastEnded = ended.at(-1);
+      if (lastEnded) flashNote(lastEnded.judgement);
+      if (lastEnded || t < lastComboTime) showCombo(t); // a note ended, or a seek back undid some
+      lastComboTime = t;
     }
     if (mic) {
       const { score } = scorer.summary(t);
@@ -470,13 +482,16 @@ function setup(song: Song): void {
     if (!mic) return;
     const r = scorer.summary();
     const judgements = tallyJudgements(song.notes, scorer);
-    const recorded = recordScore(song.id, { name: $<HTMLInputElement>("singer").value, score: r.score, judgements });
+    const { best, score: comboScore } = comboOf(judgementsUpTo(song.notes, scorer));
+    const combo = { best, score: comboScore };
+    const recorded = recordScore(song.id, { name: $<HTMLInputElement>("singer").value, score: r.score, judgements, combo });
     showBoard(recorded.board, recorded.rank ? recorded.board[recorded.rank - 1] : null);
     $("result-badge").textContent = recorded.best && recorded.board.length > 1
       ? "New best for this song!"
       : recorded.personalBest ? "Your best yet!" : "";
     $("final-score").textContent = String(r.score);
     $("judgement-tally").textContent = formatTally(judgements);
+    $("combo-result").textContent = formatComboResult(combo);
     $("result-detail").textContent = `${r.counts.perfect} perfect, ${r.counts.good} good, ${r.counts.ok} ok, ${r.counts.miss} missed - longest streak ${r.bestStreak}`;
     const kept = saveIfBest(song.id, recorder.points(), r.score);
     if (kept.saved) {
@@ -487,8 +502,8 @@ function setup(song: Song): void {
     renderBreakdown(breakdown(song.lines, song.notes, scorer));
     $("results").hidden = false;
     if (!useMock && singerVoiced()) { // nothing sung: nothing to keep
-      if (signedIn) saveAndShowBoard(song.id, r, judgements);
-      else saveAsGuest(song.id, r, judgements);
+      if (signedIn) saveAndShowBoard(song.id, r, judgements, combo);
+      else saveAsGuest(song.id, r, judgements, combo);
     }
   };
   // Practice: loop lyric lines, slow down.
@@ -532,7 +547,7 @@ function setup(song: Song): void {
   };
   practiseLine = (index: number) => loopLines(index, { play: true });
 
-  const restart = () => { takes.discard(); scorer.reset(); trail.reset(); judge.reset(); noteJudge.reset(); recorder.reset(); $("results").hidden = true; transport.seek(0); };
+  const restart = () => { takes.discard(); scorer.reset(); trail.reset(); judge.reset(); noteJudge.reset(); recorder.reset(); $("combo-flash").className = ""; $("results").hidden = true; transport.seek(0); };
 
   const togglePlay = async (): Promise<void> => {
     if (!audio.paused) return audio.pause();
@@ -790,10 +805,18 @@ async function init(): Promise<void> {
 }
 void init();
 
+/** What is saved with a score besides the number: the grade counts, the longest streak, the tally and the combo. */
+const resultDetails = (summary: Summary, judgements: Tally, combo: ComboResult): object => ({
+  counts: summary.counts,
+  best_streak: summary.bestStreak,
+  judgements,
+  combo,
+});
+
 /** Save a signed-in player's result and show the song's board, with them marked. */
-async function saveAndShowBoard(songId: string, summary: Summary, judgements: Tally): Promise<void> {
+async function saveAndShowBoard(songId: string, summary: Summary, judgements: Tally, combo: ComboResult): Promise<void> {
   try {
-    const saved = await saveResult(songId, summary.score, { counts: summary.counts, best_streak: summary.bestStreak, judgements });
+    const saved = await saveResult(songId, summary.score, resultDetails(summary, judgements, combo));
     $("saved").textContent = describeSaved(saved);
     const entries = await songBoard(songId);
     $("board").replaceChildren(
@@ -853,12 +876,12 @@ function renderBreakdown(rows: LineRow[]): void {
 }
 
 /** A guest's result is kept under a name until they sign in and claim it (see account.html). */
-async function saveAsGuest(songId: string, summary: Summary, judgements: Tally): Promise<void> {
+async function saveAsGuest(songId: string, summary: Summary, judgements: Tally, combo: ComboResult): Promise<void> {
   const name = (prompt("Keep this score under a name (cancel to skip):", localStorage.getItem("karaoke.guest-name") ?? "") ?? "").trim();
   if (!name) return;
   try {
     localStorage.setItem("karaoke.guest-name", name);
-    await saveGuestResult(name, songId, summary.score, { counts: summary.counts, best_streak: summary.bestStreak, judgements });
+    await saveGuestResult(name, songId, summary.score, resultDetails(summary, judgements, combo));
     $("saved").textContent = `Saved as ${name}: sign in later to claim your scores.`;
   } catch (err) {
     $("saved").textContent = describeError(err);
