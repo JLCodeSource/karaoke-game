@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from scripts.batch_runner import Api, ListedSong, OptionState, Runner, SongState, StateFile
-from tests.batch_support import OPTIONS, Clock, listed, make_runner, ref_of
+from tests.batch_support import OPTIONS, PNG, Clock, listed, make_runner, ref_of
 from tests.fake_karaoke_api import API_KEY, FakeKaraokeApi, FakeSong
 
 CONNECTION_REFUSED = "connection refused"
@@ -214,3 +214,32 @@ def test_a_missing_file_leaves_the_options_that_are_done_alone(tmp_path: Path) -
     prewritten(tmp_path, SongState(song.name, song.path, options={"fast": OptionState(state="done")}))
     make_runner(FakeKaraokeApi(), tmp_path).run([song])
     assert load(tmp_path, song) == {"fast": ("done", None), "high": ("failed", f"audio file missing: {song.path}")}
+
+
+def test_a_songs_embedded_cover_is_sent_with_its_upload(tmp_path: Path) -> None:
+    fake = FakeKaraokeApi()
+    make_runner(fake, tmp_path).run([listed(tmp_path, art=PNG)])
+    assert fake.covers == {"Open Strings": PNG}
+
+
+def test_the_image_beside_a_song_is_its_cover_when_the_file_has_none(tmp_path: Path) -> None:
+    album = tmp_path / "album"
+    album.mkdir()
+    (album / "Folder.PNG").write_bytes(PNG)
+    fake = FakeKaraokeApi()
+    make_runner(fake, tmp_path).run([listed(album)])
+    assert fake.covers == {"Open Strings": PNG}
+
+
+def test_a_song_with_no_cover_is_uploaded_without_one(tmp_path: Path) -> None:
+    fake = FakeKaraokeApi()
+    make_runner(fake, tmp_path).run([listed(tmp_path)])
+    assert fake.calls[0] == ("ingest", "Open Strings", "fast")
+    assert fake.covers == {}
+
+
+def test_a_cover_that_is_not_an_image_is_not_sent(tmp_path: Path) -> None:
+    (tmp_path / "cover.jpg").write_bytes(b"<svg onload=alert(1)>")
+    fake = FakeKaraokeApi()
+    make_runner(fake, tmp_path).run([listed(tmp_path)])
+    assert fake.covers == {}

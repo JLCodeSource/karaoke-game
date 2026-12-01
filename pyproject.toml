@@ -35,6 +35,7 @@ dev = [
 strict = true
 files = ["utils", "prototypes", "tests/e2e", "tests/shared", "tests/utils", "tests/test_coverage_gate.py", "tests/test_check_commit_msg.py", "tests/test_test_changed_lib.py", "tests/test_caddyfile.py", "tests/test_precommit_config.py", "tests/test_batch_state.py", "tests/test_batch_runner.py", "tests/batch_support.py", "tests/test_batch_status.py", "tests/test_batch_cli.py", "tests/test_batch_kill.py", "tests/fake_karaoke_api.py", "scripts"]
 explicit_package_bases = true
+untyped_calls_exclude = ["mutagen"]  # mutagen's tag classes are unannotated
 mypy_path = "$MYPY_CONFIG_FILE_DIR"
 exclude = ["\\.venv/"]
 
