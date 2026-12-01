@@ -24,13 +24,18 @@ def make_wav(
     plain_lyrics: str | None = None,
     synced_lyrics: list[tuple[str, int]] | None = None,
     art: bytes | None = None,
+    sound: bytes | None = None,
 ) -> Path:
+    """A WAV file with tags: silence of ``seconds``, or the WAV file ``sound`` (synth_wav) when given."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with wave.open(str(path), "wb") as out:
-        out.setnchannels(1)
-        out.setsampwidth(2)
-        out.setframerate(8000)
-        out.writeframes(b"\x00\x00" * int(8000 * seconds))
+    if sound is not None:
+        path.write_bytes(sound)
+    else:
+        with wave.open(str(path), "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(8000)
+            out.writeframes(b"\x00\x00" * int(8000 * seconds))
     audio = WAVE(path)
     audio.add_tags()
     tags = audio.tags
