@@ -27,6 +27,16 @@ interface RowCells {
 /** A table row that remembers the file it shows, its cells and the checkbox that chooses it. */
 type FileRow = HTMLTableRowElement & { file: MusicFile; pick: HTMLInputElement; parts: RowCells };
 
+/** A small cover image: decoration (the song is named beside it), fetched only when it scrolls into view. */
+function coverImage(src: string, title = ""): HTMLImageElement {
+  const img = document.createElement("img");
+  img.src = src;
+  img.alt = "";
+  img.loading = "lazy";
+  if (title) img.title = title;
+  return img;
+}
+
 function row(file: MusicFile): FileRow {
   const pick = document.createElement("input");
   pick.setAttribute("type", "checkbox");
@@ -37,13 +47,7 @@ function row(file: MusicFile): FileRow {
   const cover = document.createElement("td");
   cover.className = "cover";
   const url = artUrl(file);
-  if (url) {
-    const img = document.createElement("img");
-    img.src = url;
-    img.alt = "";
-    img.loading = "lazy";
-    cover.append(img);
-  }
+  if (url) cover.append(coverImage(url));
   const what = document.createElement("td");
   const name = document.createElement("div");
   name.textContent = describeFile(file);
@@ -90,11 +94,7 @@ async function lookUp(tr: FileRow): Promise<void> {
       if (result.lyrics?.preview.length) lyrics.title = result.lyrics.preview.join(" / ");
     }
     if (result.art) {
-      const img = document.createElement("img");
-      img.src = result.art.url;
-      img.alt = "";
-      img.title = `Cover from ${result.art.source}`;
-      cover.replaceChildren(img);
+      cover.replaceChildren(coverImage(result.art.url, `Cover from ${result.art.source}`));
       cover.classList.add("found");
     }
     const missed = result.looked_for.filter((what) => (what === "lyrics" ? !words : !result.art));
