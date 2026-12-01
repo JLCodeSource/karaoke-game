@@ -47,6 +47,7 @@ from sqlalchemy.exc import IntegrityError
 import processing
 from auth import require_api_key
 from catalog import MAX_PAGE_SIZE, Catalog, SongDoc, Sort, StoredFile
+from cover_backfill import usable_cover
 from deps import get_backfill_jobs, get_catalog, get_lookup_client, get_publisher, get_store
 from lookups import find_lyrics
 from lyric_alignment import AlignError, align_song
@@ -72,6 +73,7 @@ from models import (
     SongSummary,
     StemOptions,
 )
+from music_scan import MAX_COVER_BYTES
 from publisher import Publisher
 from ranged import ranged_response
 from settings import Settings, get_settings
@@ -206,6 +208,7 @@ async def _read_package(
     lyrics: UploadFile | None,
     vocals: UploadFile | None,
     accompaniment: UploadFile | None,
+    cover: UploadFile | None,
     limit: int,
 ) -> Package:
     """Read and check every part of an upload; HTTP errors for anything wrong."""
@@ -237,7 +240,12 @@ async def _read_package(
         stems = (await _read_limited(vocals, limit, "vocals"), await _read_limited(accompaniment, limit, "accompaniment"))
         for name, data in zip(("vocals", "accompaniment"), stems, strict=True):
             await check_content(data, STEM_EXTENSION, name)
-    return Package(parsed_manifest, ext, audio_bytes, parsed_lyrics, stems)
+    cover_bytes = None
+    if cover is not None:
+        cover_bytes = usable_cover(await _read_limited(cover, MAX_COVER_BYTES, "cover"))
+        if cover_bytes is None:
+            raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "cover must be a PNG, JPEG or WebP image")
+    return Package(parsed_manifest, ext, audio_bytes, parsed_lyrics, stems, cover_bytes)
 
 
 async def _record(
@@ -290,6 +298,7 @@ async def ingest_song(
     lyrics: Annotated[UploadFile | None, File(description="lyrics.json: [{text, start, duration}]")] = None,
     vocals: Annotated[UploadFile | None, File(description="optional pre-made vocal stem (mp3)")] = None,
     accompaniment: Annotated[UploadFile | None, File(description="optional pre-made accompaniment stem (mp3)")] = None,
+    cover: Annotated[UploadFile | None, File(description="optional cover art (PNG, JPEG or WebP)")] = None,
     source_ref: Annotated[
         str | None,
         Form(pattern=SOURCE_REF_PATTERN, description="where the song came from; a second upload with it returns the first"),
@@ -305,7 +314,7 @@ async def ingest_song(
     if known is not None:
         response.status_code = status.HTTP_200_OK
         return known
-    package = await _read_package(manifest, audio, lyrics, vocals, accompaniment, settings.max_upload_bytes)
+    package = await _read_package(manifest, audio, lyrics, vocals, accompaniment, cover, settings.max_upload_bytes)
     ingested = await ingest_package(
         package, source_ref, store=store, publisher=publisher, settings=settings, catalog=catalog, lookup=(background, client)
     )
