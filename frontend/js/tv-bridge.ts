@@ -87,12 +87,14 @@ export const BACKING_HOOK = "karaokeBacking";
 
 /** The player's side: lets the TV page ask for the song's sound (a stream), given the player's mixer (once it exists). */
 export function installBackingHook(target: object, mixer: () => { tap?(): MediaStream | null } | null): void {
-  void target;
-  void mixer;
+  (target as Record<string, unknown>)[BACKING_HOOK] = (): MediaStream | null => mixer()?.tap?.() ?? null;
 }
 
 /** The TV page's side: the song's sound from the player in `frame`, or null when it cannot be had. */
 export function backingOf(frame: object | null): MediaStream | null {
-  void frame;
-  return null;
+  try {
+    return (frame as { [BACKING_HOOK]?: () => MediaStream | null } | null)?.[BACKING_HOOK]?.() ?? null;
+  } catch {
+    return null; // the frame is not a player of ours, or it failed: the video is made without the backing
+  }
 }
