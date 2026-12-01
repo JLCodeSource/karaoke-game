@@ -207,6 +207,7 @@ services:
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
       - KARAOKE_API_KEY=${KARAOKE_API_KEY}
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-${COMPOSE_SUBNET:-172.28.0.0/16}}  # who X-Forwarded-For is believed from
       - API_DOCS=${API_DOCS:-0}  # 1: serve /docs, /redoc and /openapi.json (development only)
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-karaoke}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-karaoke}
       - MUSIC_ROOT=/music
@@ -253,6 +254,15 @@ services:
     depends_on:
       karaoke-app:
         condition: service_started
+
+# The network is pinned so that the address Caddy reaches the app from is known: the app believes X-Forwarded-For only
+# from TRUSTED_PROXIES, which defaults to exactly this subnet. If it clashes with a network you already use, set
+# COMPOSE_SUBNET in .env (docs/security/containers-and-network.md).
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${COMPOSE_SUBNET:-172.28.0.0/16}
 
 volumes:
   separation-tmp:

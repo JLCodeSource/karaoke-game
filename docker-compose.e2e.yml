@@ -73,6 +73,11 @@ services:
       - REDPANDA_BROKERS=redpanda:9092
       - SCHEMA_REGISTRY_URL=http://redpanda:8081
 
+# Not pinned like the base file's: a second project cannot hold the live stack's subnet, so Docker picks one.
+networks:
+  default:
+    ipam: !reset null
+
 volumes:
   # Bigger than the base file's 512m: Redpanda's partition balancer counts what partitions may take, so ten topics on 512m
   # made it report "full nodes: 1" while 168 KiB were written (tests/test_compose_e2e.py). A tmpfs only holds what is written.
