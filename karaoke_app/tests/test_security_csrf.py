@@ -5,6 +5,8 @@ names another host or is ``null``, or ``Sec-Fetch-Site: cross-site``. A request 
 the batch runner) still passes, as do the game's own pages.
 """
 
+import re
+
 import pytest
 from fastapi import APIRouter
 from fastapi.dependencies.models import Dependant
@@ -76,6 +78,6 @@ def test_the_walk_finds_the_guarded_routes() -> None:
 
 @pytest.mark.parametrize(("method", "path"), guarded_routes())
 def test_every_guarded_route_refuses_a_cross_site_request(client: TestClient, method: str, path: str) -> None:
-    filled = path.replace("{entry_id}", "abc").replace("{row_id}", "abc").replace("{recording_id}", "abc")
+    filled = re.sub(r"\{\w+\}", "abc", path)
     response = client.request(method, filled, headers={"Sec-Fetch-Site": "cross-site"})
     assert response.status_code == 403
