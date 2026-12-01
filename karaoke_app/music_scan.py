@@ -9,6 +9,7 @@ lead out are skipped, and every path from a request is checked.
 """
 
 import contextlib
+import hashlib
 import os
 import re
 from dataclasses import dataclass
@@ -163,6 +164,7 @@ class MusicScanner:
     def __init__(self, root: Path | str) -> None:
         self.root = Path(root)
         self._cache: dict[str, tuple[int, int, MusicFile]] = {}
+        self._digests: dict[str, tuple[int, int, str]] = {}  # path -> (size, mtime, SHA-256 of the file)
         self.reads = 0  # files actually opened, for tests
 
     def _audio_paths(self) -> list[Path]:
@@ -287,5 +289,21 @@ class MusicScanner:
 
     def art_for_hashes(self, digests: set[str]) -> tuple[bytes, str] | None:
         """The cover art of the audio file whose SHA-256 is one of ``digests``, or None."""
-        del digests  # stub
+        base = self.root.resolve()
+        for path in self._audio_paths():
+            if self._digest(path) in digests and (art := self.art(path.relative_to(base).as_posix())):
+                return art
         return None
+
+    def _digest(self, path: Path) -> str | None:
+        """The file's SHA-256, read again only when its size or modification time changed; None if it cannot be read."""
+        try:
+            stat = path.stat()
+            cached = self._digests.get(str(path))
+            if cached and cached[:2] == (stat.st_size, stat.st_mtime_ns):
+                return cached[2]
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError:
+            return None
+        self._digests[str(path)] = (stat.st_size, stat.st_mtime_ns, digest)
+        return digest
