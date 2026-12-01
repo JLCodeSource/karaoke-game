@@ -41,7 +41,7 @@ from kafka.errors import KafkaError
 from minio import Minio
 
 from shared.utils.minio import MinioClient
-from shared.utils.redpanda import kafka_auth_settings
+from shared.utils.redpanda import kafka_auth_settings, scram_settings
 
 MINIO_IMAGE = "pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329"  # as docker-compose.yml
 # v25.3.18, as docker-compose.yml
@@ -219,7 +219,7 @@ def _redpanda_server() -> Iterator[RedpandaServer]:
 
         def ready() -> bool:
             admin = KafkaAdminClient(
-                bootstrap_servers=[server.brokers], request_timeout_ms=3000, **_login(REDPANDA_USER, password)
+                bootstrap_servers=[server.brokers], request_timeout_ms=3000, **scram_settings(REDPANDA_USER, password)
             )
             try:
                 admin.list_topics()
@@ -239,14 +239,6 @@ def _redpanda_server() -> Iterator[RedpandaServer]:
 
     with served("redpanda", build) as server:
         yield server
-
-
-def _login(user: str, password: str) -> dict[str, str]:
-    """kafka-python's SCRAM settings for a login (``kafka_auth_settings`` reads them from the environment instead)."""
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("REDPANDA_SASL_USER", user)
-        patch.setenv("REDPANDA_SASL_PASSWORD", password)
-        return kafka_auth_settings()
 
 
 @pytest.fixture(scope="session")
