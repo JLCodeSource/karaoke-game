@@ -164,3 +164,38 @@ export function playChime(audio: ChimeContext | undefined, combo: number): void 
     osc.stop(start + CHIME_RING);
   });
 }
+
+/** The slice of a 2D canvas context the effects draw with. */
+export interface DrawContext {
+  fillStyle: string | CanvasGradient | CanvasPattern;
+  globalAlpha: number;
+  clearRect(x: number, y: number, w: number, h: number): void;
+  fillRect(x: number, y: number, w: number, h: number): void;
+}
+
+export interface EffectsOptions {
+  /** Where to draw; null when the page has no effects canvas. */
+  ctx: DrawContext | null;
+  /** The canvas size in CSS pixels. */
+  size(): { width: number; height: number };
+  /** The player's setting, the system's reduced-motion request, the sound setting and the audio output: read when an effect fires. */
+  wanted(): boolean;
+  reducedMotion(): boolean;
+  sound(): boolean;
+  audio(): ChimeContext | undefined;
+  /** 1 on a laptop; larger on the TV. */
+  scale: number;
+}
+
+export interface EffectsRig {
+  /** A note ended with this judgement, leaving this combo. */
+  judged(judgement: Judgement, combo: number): void;
+  /** Advance and draw; costs nothing while nothing is on screen. */
+  frame(seconds: number): void;
+  /** Forget everything on screen. */
+  reset(): void;
+}
+
+export function createEffects(_options: EffectsOptions): EffectsRig {
+  return { judged: () => {}, frame: () => {}, reset: () => {} };
+}
