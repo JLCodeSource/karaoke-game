@@ -126,7 +126,8 @@ window.addEventListener("message", (event: MessageEvent) => {
 });
 
 void remoteUrl({ origin: location.origin }).then((url) => {
-  $<HTMLAnchorElement>("tv-remote-link").textContent = url;
-  $<HTMLAnchorElement>("tv-remote-link").href = url;
+  const link = $<HTMLAnchorElement>("tv-remote-link");
+  link.textContent = url;
+  link.href = url;
 });
 director.start();
