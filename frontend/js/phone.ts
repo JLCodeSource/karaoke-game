@@ -6,7 +6,19 @@
 /** What the two pages say to each other through the server's relay. */
 export type SignalMessage =
   | { type: "offer" | "answer"; description: RTCSessionDescriptionInit }
-  | { type: "candidate"; candidate: RTCIceCandidateInit };
+  | { type: "candidate"; candidate: RTCIceCandidateInit }
+  | ({ type: "record" } & RecordingRequest) // phone -> player: the singer agrees (or withdraws)
+  | { type: "record-state"; state: RecordingState }; // player -> phone: where it stands
+
+/** Where recording the performance stands, as the singer's phone shows it: not recorded ("off"), recorded ("on"), or asked
+ * for but impossible because nobody is signed in on the TV ("needs-account"). */
+export type RecordingState = "off" | "on" | "needs-account";
+
+/** What the singer's phone asks of the TV: the performance on video, with or without the lyrics and score. */
+export interface RecordingRequest {
+  on: boolean;
+  overlay: boolean;
+}
 
 export type PeerState = "joined" | "left";
 export type LinkState = "waiting" | "connected" | "left";
@@ -16,6 +28,8 @@ export interface PhoneLink {
   joinUrl: string;
   qrSvg: string;
   networkDelay(): Promise<number>;
+  /** Tell the phone where recording stands, for it to show. */
+  recordingState(state: RecordingState): void;
   stop(): void;
 }
 
@@ -25,6 +39,8 @@ export interface PhoneSession {
   stream: MediaStream;
   /** Camera on or off (and which one), while the microphone stays connected. Rejects when the camera cannot start. */
   setCamera(on: boolean, facing?: CameraFacing): Promise<void>;
+  /** Ask the TV to record this performance on video (or stop): only the singer's own tap does. */
+  setRecording(on: boolean, overlay?: boolean): void;
   stop(): void;
 }
 
@@ -109,10 +125,17 @@ function wirePeer(peer: RTCPeerConnection, socket: { send(object: unknown): void
 export async function openPhoneLink({
   onStream,
   onState,
+  onRecordingRequest,
   fetchImpl = fetch,
   origin = location.origin,
   ...impls
-}: { onStream: (stream: MediaStream) => void; onState: (state: LinkState) => void; fetchImpl?: typeof fetch; origin?: string } & Impls): Promise<PhoneLink> {
+}: {
+  onStream: (stream: MediaStream) => void;
+  onState: (state: LinkState) => void;
+  onRecordingRequest?: (request: RecordingRequest) => void;
+  fetchImpl?: typeof fetch;
+  origin?: string;
+} & Impls): Promise<PhoneLink> {
   const response = await fetchImpl(ROOMS_URL, { method: "POST" });
   if (!response.ok) throw new Error(`Could not open a phone link (${response.status})`);
   const { room, player_token: token, join_url: joinUrl, qr_svg: qrSvg } = (await response.json()) as {
@@ -162,6 +185,7 @@ export async function openPhoneLink({
     async networkDelay() {
       return pc ? delayFromStats([...(await pc.getStats()).values()] as StatsReport[]) : 0;
     },
+    recordingState() {},
     stop() {
       closePc();
       socket.close();
@@ -179,6 +203,7 @@ export async function joinAsPhone({
   room,
   token,
   onState,
+  onRecording,
   origin = location.origin,
   mediaDevices = navigator.mediaDevices,
   ...impls
@@ -186,6 +211,7 @@ export async function joinAsPhone({
   room: string;
   token: string;
   onState: (state: PhoneState) => void;
+  onRecording?: (state: RecordingState) => void;
   origin?: string;
   mediaDevices?: MediaDevices;
 } & Impls): Promise<PhoneSession> {
@@ -254,6 +280,7 @@ export async function joinAsPhone({
         await sendOffer(pc);
       }
     },
+    setRecording() {},
     stop() {
       pc?.close();
       socket.close();
