@@ -48,7 +48,7 @@ const srv = http.createServer((q, res) => {
   });
 }).listen(PORT);
 
-const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: ["--autoplay-policy=no-user-gesture-required"] });
+const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: ["--autoplay-policy=no-user-gesture-required", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
 const errs = [];
 const watch = (page, name) => {
   page.on("pageerror", (e) => errs.push(`${name}: ${e.message}`));
@@ -60,7 +60,8 @@ const phone = await (await browser.newContext({ viewport: { width: 375, height: 
 watch(tv, "tv"); watch(phone, "remote");
 const text = (page, sel) => page.textContent(sel);
 const step = (what) => console.log("-", what);
-process.on("uncaughtException", async (e) => { console.error(e.message.split("\n")[0]); console.error("errors so far:", errs); console.error("remote:", await phone.evaluate(() => document.body.innerText).catch(() => "?")); console.error("tv:", await tv.evaluate(() => document.body.innerText).catch(() => "?")); process.exit(1); });
+const seen = { remote: phone, tv }; // the pages to show when a step fails
+process.on("uncaughtException", async (e) => { console.error(e.message.split("\n")[0]); console.error("errors so far:", errs); for (const [name, page] of Object.entries(seen)) console.error(`${name}:`, await page.evaluate(() => document.body.innerText).catch(() => "?")); if (seen.tv2) console.error("video:", await seen.tv2.evaluate(() => { const v = document.getElementById("tv-video"); const f = document.getElementById("tv-frame").contentDocument; const pv = f.getElementById("phone-video"); return JSON.stringify({ box: document.getElementById("tv-video-box").hidden, layout: document.getElementById("tv-video-box").dataset.layout, log: window.__log, w: v.videoWidth, paused: v.paused, src: !!v.srcObject, tracks: v.srcObject?.getTracks().map((t) => t.kind + t.readyState), pvHidden: pv.hidden, pvTracks: pv.srcObject?.getTracks().map((t) => t.kind), status: f.getElementById("phone-status").textContent }); }).catch((x) => String(x))); process.exit(1); });
 
 await tv.goto(`${ORIGIN}/tv.html?fakemic=1&results=1`);
 await phone.goto(`${ORIGIN}/remote.html`);
@@ -124,6 +125,64 @@ if (rowHeight > 70) throw new Error(`a queue row wraps its buttons onto a second
 const small = await phone.$$eval("button, input", (els) => els.filter((e) => e.offsetParent && e.type !== "checkbox" && e.getBoundingClientRect().height < 44).map((e) => e.id || e.textContent));
 if (small.length) throw new Error("touch targets under 44 px: " + small);
 await phone.screenshot({ path: process.env.SHOT_REMOTE || "/tmp/night-remote.png" });
+
+// --- the singer's camera: a phone with Chrome's fake camera, a TV that does not pretend to hear anyone
+step("the singer's phone sends its camera: it is off until asked, then shows on the TV, box or behind, and the song carries on");
+await tv.close();
+const rooms = {}; // the phone room's signalling relay (the real one is karaoke_app/phone_routes.py): role -> socket
+const relay = (context) => context.routeWebSocket(/\/api\/v1\/phone\/rooms\/r\/ws/, (ws) => {
+  const role = new URL(ws.url()).searchParams.get("role"), other = () => rooms[role === "phone" ? "player" : "phone"];
+  const say = (to, state) => to?.send(JSON.stringify({ type: "peer", state }));
+  rooms[role] = ws;
+  ws.onMessage((m) => other()?.send(m));
+  ws.onClose(() => { delete rooms[role]; say(other(), "left"); });
+  if (other()) { say(ws, "joined"); say(other(), "joined"); }
+});
+const singerContext = await browser.newContext({ viewport: { width: 375, height: 812 }, permissions: ["camera", "microphone"] });
+await Promise.all([relay(singerContext), relay(phone.context())]);
+const tv2 = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+await relay(tv2.context());
+watch(tv2, "tv2");
+seen.tv2 = tv2;
+await tv2.goto(`${ORIGIN}/tv.html?video=box&results=120`);
+await phone.waitForFunction(() => !document.getElementById("remote-next").disabled);
+await phone.click("#remote-next");
+if (await tv2.isVisible("#tv-start-box")) await tv2.click("#tv-start");
+await tv2.waitForFunction(() => document.getElementById("tv-frame").src.includes("tv=1") && !document.getElementById("tv-frame").hidden);
+const song = () => tv2.frames().find((f) => f.url().includes("player.html"));
+await tv2.waitForFunction(() => !!document.getElementById("tv-frame").contentDocument.getElementById("phone-qr")?.innerHTML);
+const singer = await singerContext.newPage();
+watch(singer, "singer");
+seen.singer = singer;
+await singer.goto(`${ORIGIN}/phone.html#room=r&token=t`);
+await singer.click("#start-mic");
+await singer.waitForFunction(() => document.getElementById("status").textContent.startsWith("Connected"), null, { timeout: 15000 });
+await song().waitForFunction(() => document.getElementById("phone-status").textContent === "Phone connected.");
+if (await singer.isVisible("#preview")) throw new Error("the camera should be off until the singer turns it on");
+if (await tv2.isVisible("#tv-video-box")) throw new Error("the TV shows video from a phone whose camera is off");
+const videoOnTv = () => tv2.waitForFunction(() => { const v = document.getElementById("tv-video"); return !document.getElementById("tv-video-box").hidden && v.videoWidth > 0 && !v.paused; }, null, { timeout: 15000 });
+await tv2.evaluate(() => { const s = window.karaokeTvVideo; const o = s.show; window.__log = []; s.show = (x) => { window.__log.push((x ? "stream" : "null") + " " + new Date().toISOString().slice(17)); o.call(s, x); }; document.getElementById("tv-video").addEventListener("error", () => window.__log.push("error")); });
+await singer.click("#camera-toggle");
+await videoOnTv();
+if (await tv2.getAttribute("#tv-video-box", "data-layout") !== "box") throw new Error("the video should be in its box");
+const rollTime = () => song().evaluate(() => Number(document.getElementById("roll").dataset.time));
+const before = await rollTime();
+await tv2.screenshot({ path: process.env.SHOT_VIDEO || "/tmp/night-video-box.png" });
+if (await song().isVisible("#phone-video")) throw new Error("the player's own preview should give way to the TV's");
+step("flip to the back camera, then show it dimmed behind the song");
+await singer.click("#camera-flip");
+await videoOnTv();
+await tv2.selectOption("#tv-video-mode", "background");
+await tv2.waitForTimeout(1000); // the first dimmed frame needs a moment to be painted before the screenshot
+await tv2.waitForFunction(() => document.getElementById("tv-root").dataset.video === "background");
+await videoOnTv();
+await tv2.screenshot({ path: process.env.SHOT_VIDEO_BACK || "/tmp/night-video-background.png" });
+step("camera off: the video goes, the singer is still heard, the song carries on");
+await singer.click("#camera-toggle");
+await tv2.waitForFunction(() => document.getElementById("tv-video-box").hidden);
+await song().waitForFunction((t) => Number(document.getElementById("roll").dataset.time) > t, before);
+if ((await singer.textContent("#status")).startsWith("Connected") === false) throw new Error("the microphone dropped when the camera went off");
+if (await rollTime() <= before) throw new Error("the song stopped");
 
 if (errs.length) throw new Error("errors: " + errs.join("|"));
 console.log("NIGHT OK"); await browser.close(); srv.close(); for (const res of streams) res.end();
