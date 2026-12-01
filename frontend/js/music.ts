@@ -30,7 +30,7 @@ export interface MusicListing {
   files: MusicFile[];
 }
 
-type FetchOptions = { base?: string; fetchImpl?: typeof fetch };
+type FetchOptions = { base?: string; fetchImpl?: typeof fetch; apiKey?: string };
 const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
 /** 3:07 for 187.4 seconds; "" when unknown. */
@@ -83,6 +83,9 @@ async function postJson<T>(path: string, body: unknown, failure: string, { base 
 
 export const enrichFile = (path: string, options: FetchOptions = {}): Promise<EnrichResult> =>
   postJson("/api/v1/music/enrich", { path }, "Lookup failed", options);
+
+/** The API key is missing or the server did not accept it: nothing was imported, and every song would meet the same answer. */
+export class KeyRefusedError extends Error {}
 
 /** What an import (POST /api/v1/music/import) did with one path. */
 export interface ImportResult {
