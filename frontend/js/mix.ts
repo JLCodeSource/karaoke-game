@@ -108,6 +108,7 @@ export function createMixer(context: AudioContext, elements: MixerElements, init
   const bus = context.createGain(); // music + guide, before the optional pitch shifter
   bus.connect(context.destination);
   let shifter: AudioNode | null = null;
+  let tapNode: MediaStreamAudioDestinationNode | null = null; // the recording's copy of the song, once asked for
   for (const name of ["music", "guide"] as const) {
     const element = elements[name];
     if (!element) continue;
@@ -130,7 +131,13 @@ export function createMixer(context: AudioContext, elements: MixerElements, init
     canMonitor: true,
     canShift: true,
     context,
-    tap: () => null,
+    tap() {
+      if (!tapNode) {
+        tapNode = context.createMediaStreamDestination();
+        (shifter ?? bus).connect(tapNode);
+      }
+      return tapNode.stream;
+    },
     /** Put a node (the key change's pitch shifter) between the song and the speakers, or take it out with null. */
     setShifter(node: AudioNode | null) {
       bus.disconnect();
@@ -138,6 +145,7 @@ export function createMixer(context: AudioContext, elements: MixerElements, init
       shifter = node;
       if (node) bus.connect(node).connect(context.destination);
       else bus.connect(context.destination);
+      if (tapNode) (node ?? bus).connect(tapNode);
     },
     levels: () => ({ ...levels }),
     setLevel(name: Channel, value: number) {
