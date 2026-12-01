@@ -1,5 +1,6 @@
 // The player's "Use phone" box: shows the QR code, and hands the phone's stream to `onStream(stream, link)`.
 import { byId as $ } from "./dom.js";
+import { describeError } from "./errors.js";
 import { openPhoneLink, type LinkState, type PhoneLink } from "./phone.js";
 
 const STATES: Record<LinkState, string> = {
@@ -29,7 +30,7 @@ export function setupPhoneBox(onStream: (stream: MediaStream, link: PhoneLink | 
       $("phone-link").textContent = link.joinUrl.split("#")[0] ?? "";
       $("phone-box").hidden = false;
     } catch (e) {
-      $("status").textContent = e instanceof Error ? e.message : String(e);
+      $("status").textContent = describeError(e);
       button.disabled = false;
     }
   };
