@@ -143,9 +143,10 @@ export function createMixer(context: AudioContext, elements: MixerElements, init
       bus.disconnect();
       if (shifter && shifter !== node) shifter.disconnect();
       shifter = node;
-      if (node) bus.connect(node).connect(context.destination);
-      else bus.connect(context.destination);
-      if (tapNode) (node ?? bus).connect(tapNode);
+      const last = node ?? bus; // the end of the song's chain: the speakers, and the tap, hear it from here
+      if (node) bus.connect(node);
+      last.connect(context.destination);
+      if (tapNode) last.connect(tapNode);
     },
     levels: () => ({ ...levels }),
     setLevel(name: Channel, value: number) {
