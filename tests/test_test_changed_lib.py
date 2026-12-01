@@ -2,11 +2,33 @@
 
 import os
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 LIB = Path(__file__).resolve().parent.parent / "scripts" / "test-changed-lib.sh"
+
+
+@pytest.fixture(autouse=True)
+def as_a_pre_push_hook_runs_it(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """Git exports GIT_DIR to its hooks, and the pre-push hook runs scripts/test-changed.sh and so these tests. Every test
+    here runs with GIT_DIR naming a scratch repo that stands for the real one; what the tests do to their own temp repos
+    must never reach it (it once flipped the real repo's core.bare to true, breaking every worktree)."""
+    real = tmp_path_factory.mktemp("stands-for-the-real-repo")
+    subprocess.run(["git", "init", "-q", "-b", "main", str(real)], check=True, env=without_git_env())  # noqa: S603, S607
+    monkeypatch.setenv("GIT_DIR", str(real / ".git"))
+    yield real
+    config = subprocess.run(
+        ["git", "config", "--get", "core.bare"],  # noqa: S607
+        cwd=real, capture_output=True, text=True, check=True, env=without_git_env(),
+    )  # fmt: skip
+    assert config.stdout.strip() == "false", "a test's git call reached the repo GIT_DIR named"
+    assert not (real / ".git" / "refs" / "remotes").exists()
+
+
+def without_git_env() -> dict[str, str]:
+    return dict(os.environ)
 
 
 def git(repo: Path, *args: str) -> str:
