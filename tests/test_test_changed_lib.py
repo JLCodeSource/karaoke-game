@@ -2,17 +2,37 @@
 
 import os
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
+from tests.git_support import without_git_env
+
 LIB = Path(__file__).resolve().parent.parent / "scripts" / "test-changed-lib.sh"
+
+
+@pytest.fixture(autouse=True)
+def as_a_pre_push_hook_runs_it(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """Git exports GIT_DIR to its hooks, and the pre-push hook runs scripts/test-changed.sh and so these tests. Every test
+    here runs with GIT_DIR naming a scratch repo that stands for the real one; what the tests do to their own temp repos
+    must never reach it (it once flipped the real repo's core.bare to true, breaking every worktree)."""
+    real = tmp_path_factory.mktemp("stands-for-the-real-repo")
+    subprocess.run(["git", "init", "-q", "-b", "main", str(real)], check=True, env=without_git_env())  # noqa: S603, S607
+    monkeypatch.setenv("GIT_DIR", str(real / ".git"))
+    yield real
+    config = subprocess.run(
+        ["git", "config", "--get", "core.bare"],  # noqa: S607
+        cwd=real, capture_output=True, text=True, check=True, env=without_git_env(),
+    )  # fmt: skip
+    assert config.stdout.strip() == "false", "a test's git call reached the repo GIT_DIR named"
+    assert not (real / ".git" / "refs" / "remotes").exists()
 
 
 def git(repo: Path, *args: str) -> str:
     result = subprocess.run(  # noqa: S603
         ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],  # noqa: S607
-        cwd=repo, check=True, capture_output=True, text=True,
+        cwd=repo, check=True, capture_output=True, text=True, env=without_git_env(),
     )  # fmt: skip
     return result.stdout.strip()
 
@@ -43,7 +63,7 @@ def repo(tmp_path: Path) -> Path:
     commit(origin, "shared/utils/a.py")
     git(origin, "checkout", "-q", "main")
     clone = tmp_path / "clone"
-    subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)  # noqa: S603, S607
+    subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True, env=without_git_env())  # noqa: S603, S607
     git(clone, "fetch", "-q", "origin")
     return clone
 
@@ -157,8 +177,8 @@ SCRIPTS = LIB.parent
 
 
 def clean_env(**env: str) -> dict[str, str]:
-    """The environment without the caller's TEST_EVERYTHING or BASE, which a full pre-push run exports into the tests."""
-    kept = {k: v for k, v in os.environ.items() if k not in ("TEST_EVERYTHING", "BASE")}
+    """The environment without TEST_EVERYTHING and BASE (a full pre-push run exports them) and git's GIT_DIR and kin."""
+    kept = {k: v for k, v in without_git_env().items() if k not in ("TEST_EVERYTHING", "BASE")}
     return {**kept, **env}
 
 
@@ -249,6 +269,11 @@ def test_a_change_elsewhere_does_not_select_the_root_tests(repo: Path, changed_f
 STUBS = ("uv", "uvx", "python3")
 
 
+def path_with(bin_dir: Path) -> str:
+    """PATH with bin_dir (holding stub tools) in front of the real one."""
+    return f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+
+
 def stub_tool(bin_dir: Path, name: str, body: str) -> None:
     """An executable `name` in bin_dir whose whole behaviour is the shell snippet `body`."""
     stub = bin_dir / name
@@ -265,7 +290,7 @@ def run_with_stubbed_tools(repo: Path, tmp_path: Path) -> list[str]:
     subprocess.run(
         ["bash", "scripts/test-changed.sh"],  # noqa: S607
         cwd=repo, capture_output=True, text=True, check=True,
-        env=clean_env(PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}"),
+        env=clean_env(PATH=path_with(bin_dir)),
     )  # fmt: skip
     return log.read_text().splitlines()
 
@@ -319,7 +344,7 @@ def stub_docker(tmp_path: Path) -> tuple[dict[str, str], Path]:
     bin_dir, log = tmp_path / "docker-bin", tmp_path / "docker.log"
     bin_dir.mkdir()
     stub_tool(bin_dir, "docker", f'while [ $# -gt 0 ]; do [ "$1" = -e ] && echo "$2" >> "{log}"; shift; done')
-    return {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}, log
+    return {"PATH": path_with(bin_dir)}, log
 
 
 def test_concurrent_node_containers_do_not_share_an_npm_cache(repo: Path, tmp_path: Path) -> None:
@@ -343,7 +368,7 @@ def test_a_failing_step_names_itself_even_when_the_tool_prints_nothing(repo: Pat
     result = subprocess.run(
         ["bash", "scripts/test-changed.sh"],  # noqa: S607
         cwd=repo, capture_output=True, text=True,
-        env=clean_env(PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}"),
+        env=clean_env(PATH=path_with(bin_dir)),
     )  # fmt: skip
     assert result.returncode == 243
     assert "test-changed: FAILED (exit 243) in section 'lint'" in result.stderr
