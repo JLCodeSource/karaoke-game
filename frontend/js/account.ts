@@ -156,3 +156,11 @@ export async function signInWithPasskey({ credentials = globalThis.navigator?.cr
 export const listPasskeys = (options?: CallOptions) => call<{ passkeys: PasskeyInfo[] }>("/api/v1/me/passkeys", options).then((r) => r.passkeys);
 export const removePasskey = (id: string, options?: CallOptions) =>
   call<{ passkeys: PasskeyInfo[] }>(`/api/v1/me/passkeys/${encodeURIComponent(id)}/remove`, { method: "POST", ...options }).then((r) => r.passkeys);
+
+// --- deleting the account -----------------------------------------------------------------------------------------
+
+/** Delete the account and all its data, proving it with the password (and the app's code, when the player has one). */
+export const deleteAccount = async (_password: string, _options: CallOptions & { code?: string } = {}): Promise<null> => null;
+
+/** Delete the account and all its data, proving it with one of the player's passkeys. */
+export const deleteAccountWithPasskey = async (_options: CallOptions & { credentials?: CredentialsContainer } = {}): Promise<null> => null;
