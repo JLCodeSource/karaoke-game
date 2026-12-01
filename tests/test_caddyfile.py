@@ -41,15 +41,21 @@ def require_docker() -> None:
         pytest.skip("docker is not available")
 
 
+def untrusting_context() -> ssl.SSLContext:
+    """A client context that accepts any certificate: Caddy's own CA is not trusted here, only its answers are under test."""
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    return context
+
+
 def handshake_without_sni(port: int, timeout: float = 0) -> str:
     """Complete a TLS handshake the way a browser does for an IP literal (no SNI); returns the negotiated version.
 
     Caddy accepts connections before it has issued its internal certificate for the IP and answers those with an
     internal_error alert, so a failed handshake is retried until `timeout` seconds have passed, then re-raised.
     """
-    context = ssl.create_default_context()
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_NONE  # Caddy's own CA is not trusted here; only the handshake is under test
+    context = untrusting_context()
     deadline = time.monotonic() + timeout
     while True:
         try:
@@ -208,9 +214,7 @@ def test_caddy_accepts_the_caddyfile() -> None:
 
 def https_headers(port: int) -> dict[str, str]:
     """Response headers of GET / over HTTPS (Caddy's own CA is not trusted here)."""
-    context = ssl.create_default_context()
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_NONE
+    context = untrusting_context()
     deadline = time.monotonic() + 30
     while True:
         try:
