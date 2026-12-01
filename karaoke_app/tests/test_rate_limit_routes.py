@@ -73,15 +73,6 @@ def test_the_four_queue_changes_share_one_allowance(monkeypatch: pytest.MonkeyPa
     assert _remove(client).status_code == 429
 
 
-def test_two_addresses_have_separate_queue_allowances(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RATE_LIMIT_QUEUE", "2")
-    first, second = _from("10.0.0.1"), _from("10.0.0.2")
-    for _ in range(2):
-        _add_song(first)
-    assert _add_song(first).status_code == 429
-    assert _add_song(second).status_code == 503
-
-
 def test_requests_from_other_sites_do_not_use_up_the_allowance(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RATE_LIMIT_QUEUE", "2")
     client = _from("10.0.0.1")
@@ -103,23 +94,6 @@ def _guest_score(client: TestClient, headers: dict[str, str] = OWN) -> httpx2.Re
     return client.post("/api/v1/guest-performances", json=GUEST_SCORE, headers=headers)
 
 
-def test_guest_scores_are_refused_over_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RATE_LIMIT_GUEST_SCORES", "3")
-    client = _from("10.0.0.1")
-    assert [_guest_score(client).status_code for _ in range(3)] == [503, 503, 503]
-    over = _guest_score(client)
-    assert over.status_code == 429
-    assert int(over.headers["Retry-After"]) >= 1
-
-
-def test_two_addresses_have_separate_guest_score_allowances(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RATE_LIMIT_GUEST_SCORES", "1")
-    first, second = _from("10.0.0.1"), _from("10.0.0.2")
-    _guest_score(first)
-    assert _guest_score(first).status_code == 429
-    assert _guest_score(second).status_code == 503
-
-
 def test_guest_scores_and_queue_changes_have_separate_allowances(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RATE_LIMIT_GUEST_SCORES", "1")
     client = _from("10.0.0.1")
@@ -138,18 +112,30 @@ def _open_room(client: TestClient) -> httpx2.Response:
     return client.post("/api/v1/phone/rooms")
 
 
-def test_phone_rooms_are_refused_over_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RATE_LIMIT_PHONE_ROOMS", "3")
+# (the limit's variable, a request on its route, what the route answers when it is let through)
+OPEN_ROUTES = [
+    pytest.param("RATE_LIMIT_QUEUE", _add_song, 503, id="queue"),
+    pytest.param("RATE_LIMIT_GUEST_SCORES", _guest_score, 503, id="guest-scores"),
+    pytest.param("RATE_LIMIT_PHONE_ROOMS", _open_room, 201, id="phone-rooms"),
+]
+
+
+@pytest.mark.parametrize(("variable", "send", "passed"), OPEN_ROUTES)
+def test_just_under_the_limit_passes_and_one_over_is_refused(
+    monkeypatch: pytest.MonkeyPatch, variable: str, send: Send, passed: int
+) -> None:
+    monkeypatch.setenv(variable, "3")
     client = _from("10.0.0.1")
-    assert [_open_room(client).status_code for _ in range(3)] == [201, 201, 201]
-    over = _open_room(client)
+    assert [send(client).status_code for _ in range(3)] == [passed] * 3
+    over = send(client)
     assert over.status_code == 429
     assert int(over.headers["Retry-After"]) >= 1
 
 
-def test_two_addresses_have_separate_phone_room_allowances(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RATE_LIMIT_PHONE_ROOMS", "1")
+@pytest.mark.parametrize(("variable", "send", "passed"), OPEN_ROUTES)
+def test_two_addresses_are_limited_separately(monkeypatch: pytest.MonkeyPatch, variable: str, send: Send, passed: int) -> None:
+    monkeypatch.setenv(variable, "1")
     first, second = _from("10.0.0.1"), _from("10.0.0.2")
-    _open_room(first)
-    assert _open_room(first).status_code == 429
-    assert _open_room(second).status_code == 201
+    send(first)
+    assert send(first).status_code == 429
+    assert send(second).status_code == passed
