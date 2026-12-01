@@ -15,7 +15,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "fastapi>=0.115",  # shared/ tests (scripts/test-changed.sh measures shared/ and utils/ from this environment)
-    "httpx>=0.28.1",
+    "httpx>=0.29.0",
     "mido>=1.3.3",
     "minio>=7.2.20",
     "numpy>=2.5.5",
