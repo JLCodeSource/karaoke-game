@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from starlette.routing import Mount
 
 import main
+from shared.utils.logger import RedactingFilter
 
 INTERNAL = "connect to redpanda:9092 failed in /app/karaoke_app/publisher.py line 88"
 
@@ -114,3 +115,13 @@ def test_a_validation_error_does_not_echo_what_was_sent(client: TestClient) -> N
     detail = response.json()["detail"]
     assert detail[0]["loc"] == ["body", "name"], "which field is wrong is still said"
     assert "input" not in detail[0]
+
+
+@pytest.mark.parametrize("name", ["uvicorn.access", "uvicorn.error"])
+def test_making_the_app_redacts_uvicorns_own_logs(name: str) -> None:
+    """uvicorn writes every request URL, and the phone WebSocket's carries its token in the query."""
+    uvicorn_logger = logging.getLogger(name)
+    for existing in [f for f in uvicorn_logger.filters if isinstance(f, RedactingFilter)]:
+        uvicorn_logger.removeFilter(existing)
+    main.make_app(api_docs=False)
+    assert any(isinstance(f, RedactingFilter) for f in uvicorn_logger.filters)
