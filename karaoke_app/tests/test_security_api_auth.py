@@ -1,0 +1,258 @@
+"""Who may call each of karaoke_app's routes (karaoke-security-api-auth; docs/security/api-auth.md).
+
+* the API key is compared in constant time and never reaches the logs or an error body
+* every destructive route refuses a request that has neither the API key nor a signed-in player's session
+"""
+
+import hmac
+import logging
+
+import pytest
+from conftest import API_KEY
+from fakes import FakeStorage
+from fastapi import APIRouter, FastAPI
+from fastapi.dependencies.models import Dependant
+from fastapi.routing import APIRoute, APIWebSocketRoute
+from fastapi.testclient import TestClient
+
+import main
+from auth import require_api_key
+from deps import get_pitch_traces, get_recordings
+from pitch_traces import PitchTraceStore
+from players import PlayerInfo
+from players_routes import current_player, get_accounts, same_origin
+from recordings import RecordingStore
+
+SONG = "00000000-0000-4000-8000-000000000001"
+WRONG_KEY = "wrong-key-also-not-a-secret"
+
+
+class NoOneSignedIn:
+    """Accounts that know no session, so every request is from a stranger."""
+
+    async def player_for(self, _token: str | None) -> PlayerInfo | None:
+        return None
+
+
+@pytest.fixture
+def client(client: TestClient) -> TestClient:
+    """The app with in-memory trace and recording stores as well (no MinIO needed)."""
+    assert isinstance(client.app, FastAPI)
+    overrides = client.app.dependency_overrides
+    overrides[get_pitch_traces] = lambda: PitchTraceStore(FakeStorage(), "traces")
+    overrides[get_recordings] = lambda: RecordingStore(FakeStorage(), "recordings", 1024)
+    return client
+
+
+@pytest.fixture
+def stranger(client: TestClient) -> TestClient:
+    """The app with accounts that recognise no session (no database needed)."""
+    assert isinstance(client.app, FastAPI)
+    client.app.dependency_overrides[get_accounts] = NoOneSignedIn
+    return client
+
+
+def test_the_key_is_compared_in_constant_time(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    compared: list[tuple[bytes, bytes]] = []
+    constant_time = hmac.compare_digest
+
+    def spy(given: bytes, expected: bytes) -> bool:
+        compared.append((given, expected))
+        return constant_time(given, expected)
+
+    monkeypatch.setattr(hmac, "compare_digest", spy)  # auth.py looks it up on each call
+    assert client.delete(f"/api/v1/songs/{SONG}", headers={"X-API-Key": WRONG_KEY}).status_code == 401
+    assert compared == [(WRONG_KEY.encode(), API_KEY.encode())]
+
+
+@pytest.mark.parametrize("sent", [None, WRONG_KEY, API_KEY])
+def test_the_key_never_reaches_the_logs_or_a_response(
+    client: TestClient, caplog: pytest.LogCaptureFixture, sent: str | None
+) -> None:
+    headers = {"X-API-Key": sent} if sent is not None else {}
+    caplog.set_level(logging.DEBUG)
+    responses = [
+        client.delete(f"/api/v1/songs/{SONG}", headers=headers),  # 401, or 404 for a song that is not there
+        client.put(f"/api/v1/songs/{SONG}/lyric-offset", headers=headers, json={"offset": "nonsense"}),  # 401 or 422
+        client.get("/api/v1/debug/pitch-traces/not-a-trace", headers=headers),
+    ]
+    assert {r.status_code for r in responses} <= {401, 404, 422, 503}
+    for response in responses:
+        assert API_KEY not in response.text
+        assert WRONG_KEY not in response.text
+        assert API_KEY not in str(response.headers)
+    assert API_KEY not in caplog.text
+    assert WRONG_KEY not in caplog.text
+
+
+# Destructive or private routes and the protection each must have. Each is called with no key and no session.
+KEY_ROUTES = [
+    ("POST", "/api/v1/songs"),
+    ("DELETE", f"/api/v1/songs/{SONG}"),
+    ("POST", f"/api/v1/songs/{SONG}/reprocess"),
+    ("POST", "/api/v1/reprocess"),
+    ("PUT", f"/api/v1/songs/{SONG}/stems/active"),
+    ("PUT", f"/api/v1/songs/{SONG}/melody"),
+    ("DELETE", f"/api/v1/songs/{SONG}/melody"),
+    ("PUT", f"/api/v1/songs/{SONG}/lyric-offset"),
+    ("DELETE", f"/api/v1/songs/{SONG}/align-lyrics"),
+    ("DELETE", f"/api/v1/songs/{SONG}/lrclib-words"),
+    ("POST", "/api/v1/lyrics/backfill"),
+    ("GET", "/api/v1/debug/pitch-traces"),
+    ("GET", "/api/v1/debug/pitch-traces/abc"),
+    ("DELETE", "/api/v1/debug/pitch-traces/abc"),
+]
+SESSION_ROUTES = [
+    ("POST", "/api/v1/ratings"),
+    ("GET", "/api/v1/ratings"),
+    ("POST", "/api/v1/debug/pitch-traces"),
+    ("POST", f"/api/v1/recordings?song_id={SONG}"),
+    ("GET", "/api/v1/me/recordings"),
+    ("GET", "/api/v1/recordings/abc"),
+    ("DELETE", "/api/v1/recordings/abc"),
+    ("POST", "/api/v1/performances"),
+    ("POST", "/api/v1/me/claim"),
+    ("GET", "/api/v1/me/performances"),
+]
+
+
+@pytest.mark.parametrize(("method", "path"), KEY_ROUTES)
+def test_key_routes_refuse_a_request_without_the_key(client: TestClient, method: str, path: str) -> None:
+    assert client.request(method, path).status_code == 401
+    assert client.request(method, path, headers={"X-API-Key": WRONG_KEY}).status_code == 401
+
+
+@pytest.mark.parametrize(("method", "path"), SESSION_ROUTES)
+def test_session_routes_refuse_a_request_without_a_session(stranger: TestClient, method: str, path: str) -> None:
+    assert stranger.request(method, path).status_code == 401
+    # the API key is not a session: it opens no player's routes
+    assert stranger.request(method, path, headers={"X-API-Key": API_KEY}).status_code == 401
+
+
+# Every route and the protection its dependencies give it (docs/security/api-auth.md says why each open one is open).
+# "key": X-API-Key; "session": a signed-in player's cookie; "same-origin": refused when sent from another site's page.
+INVENTORY = {
+    ("GET", "/health"): "open",
+    ("GET", "/metrics"): "open",
+    ("GET", "/status"): "open",
+    ("GET", "/ready"): "open",
+    ("POST", "/api/v1/songs"): "key",
+    ("GET", "/api/v1/songs"): "open",
+    ("GET", "/songs/{song_id}/status"): "open",
+    ("GET", "/songs/{song_id}"): "open",
+    ("GET", "/songs/{song_id}/lyric-notes"): "open",
+    ("POST", "/api/v1/songs/{song_id}/align-lyrics"): "key",
+    ("DELETE", "/api/v1/songs/{song_id}/align-lyrics"): "key",
+    ("POST", "/api/v1/songs/{song_id}/lrclib-words"): "key",
+    ("POST", "/api/v1/lyrics/backfill"): "key",
+    ("GET", "/api/v1/lyrics/backfill/{job_id}"): "key",
+    ("POST", "/api/v1/songs/{song_id}/lyrics"): "key",
+    ("DELETE", "/api/v1/songs/{song_id}/lrclib-words"): "key",
+    ("PUT", "/api/v1/songs/{song_id}/lyric-offset"): "key",
+    ("GET", "/api/v1/songs/{song_id}/melody"): "open",
+    ("PUT", "/api/v1/songs/{song_id}/melody"): "key",
+    ("DELETE", "/api/v1/songs/{song_id}/melody"): "key",
+    ("GET", "/data/lyrics/{song_id}"): "open",
+    ("GET", "/data/melody/{song_id}"): "open",
+    ("GET", "/data/accompaniment/{song_id}"): "open",
+    ("GET", "/data/vocals/{song_id}"): "open",
+    ("GET", "/data/stems/{song_id}/{option}/{stem}"): "open",
+    ("GET", "/api/v1/songs/{song_id}/stems"): "open",
+    ("PUT", "/api/v1/songs/{song_id}/stems/active"): "key",
+    ("POST", "/api/v1/songs/{song_id}/reprocess"): "key",
+    ("POST", "/api/v1/reprocess"): "key",
+    ("DELETE", "/api/v1/songs/{song_id}"): "key",
+    ("GET", "/api/v1/music"): "open",
+    ("GET", "/api/v1/music/art"): "open",
+    ("POST", "/api/v1/music/enrich"): "open",  # karaoke-security-music-enrich-csrf
+    ("GET", "/api/v1/music/found-art"): "open",
+    ("POST", "/api/v1/me/passkeys/options"): "session+same-origin",
+    ("POST", "/api/v1/me/passkeys"): "session+same-origin",
+    ("GET", "/api/v1/me/passkeys"): "session",
+    ("POST", "/api/v1/me/passkeys/{row_id}/remove"): "session+same-origin",
+    ("POST", "/api/v1/passkeys/options"): "same-origin",
+    ("POST", "/api/v1/passkeys/sign-in"): "same-origin",
+    ("POST", "/api/v1/performances"): "session+same-origin",
+    ("POST", "/api/v1/guest-performances"): "same-origin",
+    ("POST", "/api/v1/me/claim"): "session+same-origin",
+    ("GET", "/api/v1/songs/{song_id}/leaderboard"): "open",
+    ("GET", "/api/v1/me/performances"): "session",
+    ("POST", "/api/v1/phone/rooms"): "open",  # karaoke-security-phone-rooms-websocket
+    ("WS", "/api/v1/phone/rooms/{code}/ws"): "open",  # the room's token is checked in the handler
+    ("POST", "/api/v1/debug/pitch-traces"): "session+same-origin",
+    ("GET", "/api/v1/debug/pitch-traces"): "key",
+    ("GET", "/api/v1/debug/pitch-traces/{trace_id}"): "key",
+    ("DELETE", "/api/v1/debug/pitch-traces/{trace_id}"): "key",
+    ("POST", "/api/v1/players"): "same-origin",
+    ("POST", "/api/v1/sessions"): "same-origin",
+    ("DELETE", "/api/v1/sessions"): "same-origin",
+    ("GET", "/api/v1/me"): "open",
+    ("GET", "/api/v1/me/totp"): "session",
+    ("POST", "/api/v1/me/totp"): "session+same-origin",
+    ("POST", "/api/v1/me/totp/confirm"): "session+same-origin",
+    ("POST", "/api/v1/me/totp/remove"): "session+same-origin",
+    ("GET", "/api/v1/queue"): "open",
+    ("POST", "/api/v1/queue"): "same-origin",
+    ("POST", "/api/v1/queue/next"): "same-origin",
+    ("POST", "/api/v1/queue/{entry_id}/move"): "same-origin",
+    ("DELETE", "/api/v1/queue/{entry_id}"): "same-origin",
+    ("GET", "/api/v1/queue/events"): "open",
+    ("POST", "/api/v1/ratings"): "session+same-origin",
+    ("GET", "/api/v1/ratings"): "session",
+    ("POST", "/api/v1/recordings"): "session+same-origin",
+    ("GET", "/api/v1/me/recordings"): "session",
+    ("GET", "/api/v1/recordings/{recording_id}"): "session",
+    ("DELETE", "/api/v1/recordings/{recording_id}"): "session+same-origin",
+}
+GUARDS = ((require_api_key, "key"), (current_player, "session"), (same_origin, "same-origin"))
+
+
+def _calls(dependant: Dependant) -> set[object]:
+    found: set[object] = set()
+    for sub in dependant.dependencies:
+        found |= {sub.call} | _calls(sub)
+    return found
+
+
+def protections() -> dict[tuple[str, str], str]:
+    """What guards each route of the app: its own routes and those of every router main includes."""
+    routers = [router for router in vars(main).values() if isinstance(router, APIRouter)]
+    routes = [*main.app.routes, *(route for router in routers for route in router.routes)]
+    found: dict[tuple[str, str], str] = {}
+    for route in routes:
+        if not isinstance(route, APIRoute | APIWebSocketRoute):
+            continue  # the docs pages, the included routers themselves and the static player
+        calls = _calls(route.dependant)
+        protection = "+".join(name for guard, name in GUARDS if guard in calls) or "open"
+        for method in getattr(route, "methods", None) or ["WS"]:
+            found[(method, route.path)] = protection
+    return found
+
+
+def test_every_route_has_the_protection_the_inventory_says() -> None:
+    assert protections() == INVENTORY
+
+
+def test_the_inventory_covers_every_http_route_the_app_serves() -> None:
+    schema = main.app.openapi()["paths"]
+    served = {(method.upper(), path) for path, ops in schema.items() for method in ops}
+    assert served == {route for route in INVENTORY if route[0] != "WS"}
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("POST", "/api/v1/queue", {"song_id": SONG}),
+        ("POST", "/api/v1/queue/next", None),
+        ("POST", "/api/v1/queue/abc/move", {"by": 1}),
+        ("DELETE", "/api/v1/queue/abc", None),
+    ],
+)
+def test_another_sites_page_cannot_change_the_queue(
+    client: TestClient, method: str, path: str, body: dict[str, object] | None
+) -> None:
+    response = client.request(method, path, json=body, headers={"Origin": "http://evil.example"})
+    assert response.status_code == 403
+    # from the game's own page the request reaches the queue (503 here: these tests have no database)
+    own = client.request(method, path, json=body, headers={"Origin": "http://testserver"})
+    assert own.status_code == 503
