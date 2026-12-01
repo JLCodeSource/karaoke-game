@@ -238,6 +238,10 @@ class MusicScanner:
             self._cache[relative] = (stat.st_size, stat.st_mtime_ns, found)
         return found
 
+    def lyrics_text(self, relative: str) -> str | None:  # noqa: ARG002 - stub until the feat commit
+        """A file's lyrics as text: the ``.lrc`` beside it, else the words in its tags (timed ones as LRC); None if none."""
+        return None
+
     def art(self, relative: str) -> tuple[bytes, str] | None:
         """A file's cover art (embedded first, then the folder's image) as (bytes, media type), or None."""
         path = inside(self.root, relative)
