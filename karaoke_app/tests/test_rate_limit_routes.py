@@ -94,3 +94,41 @@ def test_reading_the_queue_is_not_limited(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setenv("RATE_LIMIT_QUEUE", "1")
     client = _from("10.0.0.1")
     assert [client.get("/api/v1/queue").status_code for _ in range(5)] == [503] * 5
+
+
+GUEST_SCORE = {"name": "Ann", "song_id": "3f2b8c1e-5d4a-4e6b-9a7c-1d2e3f4a5b6c", "score": 80}
+
+
+def _guest_score(client: TestClient, headers: dict[str, str] = OWN) -> httpx2.Response:
+    return client.post("/api/v1/guest-performances", json=GUEST_SCORE, headers=headers)
+
+
+def test_guest_scores_are_refused_over_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RATE_LIMIT_GUEST_SCORES", "3")
+    client = _from("10.0.0.1")
+    assert [_guest_score(client).status_code for _ in range(3)] == [503, 503, 503]
+    over = _guest_score(client)
+    assert over.status_code == 429
+    assert int(over.headers["Retry-After"]) >= 1
+
+
+def test_two_addresses_have_separate_guest_score_allowances(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RATE_LIMIT_GUEST_SCORES", "1")
+    first, second = _from("10.0.0.1"), _from("10.0.0.2")
+    _guest_score(first)
+    assert _guest_score(first).status_code == 429
+    assert _guest_score(second).status_code == 503
+
+
+def test_guest_scores_and_queue_changes_have_separate_allowances(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RATE_LIMIT_GUEST_SCORES", "1")
+    client = _from("10.0.0.1")
+    _guest_score(client)
+    assert _add_song(client).status_code == 503
+
+
+def test_cross_site_guest_scores_do_not_use_up_the_allowance(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RATE_LIMIT_GUEST_SCORES", "1")
+    client = _from("10.0.0.1")
+    assert _guest_score(client, EVIL).status_code == 403
+    assert _guest_score(client).status_code == 503
