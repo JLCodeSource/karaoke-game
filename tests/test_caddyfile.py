@@ -70,12 +70,35 @@ def handshake_without_sni(port: int, timeout: float = 0) -> str:
             time.sleep(RETRY_INTERVAL)
 
 
+def caddy_ready(log: str) -> bool:
+    return "serving initial configuration" in log
+
+
 def wait_until_serving(container: str, timeout: float = 30) -> None:
     """Block until Caddy logs that it loaded its configuration (it logs to stderr)."""
     deadline = time.monotonic() + timeout
     while "serving initial configuration" not in docker("logs", container).stderr:
         assert time.monotonic() < deadline, f"{container} never logged its configuration"
         time.sleep(RETRY_INTERVAL)
+
+
+CONFIG_SERVED = '{"level":"info","ts":1796140675.4851668,"msg":"serving initial configuration"}\n'
+CERT_BEING_OBTAINED = (
+    '{"level":"info","ts":1796140675.2607424,"logger":"tls.obtain","msg":"obtaining certificate","identifier":"127.0.0.1"}\n'
+)
+CERT_OBTAINED = (
+    '{"level":"info","ts":1796140675.7739022,"logger":"tls.obtain",'
+    '"msg":"certificate obtained successfully","identifier":"127.0.0.1","issuer":"local"}\n'
+)
+
+
+def test_caddy_is_not_ready_while_it_serves_its_configuration_but_has_no_certificate_yet() -> None:
+    """Caddy logs 'serving initial configuration' about 0.3 s before it has issued the certificate for the IP."""
+    assert not caddy_ready(CERT_BEING_OBTAINED + CONFIG_SERVED)
+
+
+def test_caddy_is_ready_once_it_has_obtained_the_certificate_and_serves_its_configuration() -> None:
+    assert caddy_ready(CERT_BEING_OBTAINED + CONFIG_SERVED + CERT_OBTAINED)
 
 
 @pytest.fixture
