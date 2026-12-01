@@ -83,3 +83,20 @@ export async function enrichFile(path: string, { base = "", fetchImpl = defaultF
   }
   return (await res.json()) as EnrichResult;
 }
+
+/** What an import (POST /api/v1/music/import) did with one path. */
+export interface ImportResult {
+  path: string;
+  status: "imported" | "already_there" | "failed";
+  song_id?: string | null;
+  reason?: string | null;
+}
+
+export async function importSongs(paths: string[], { base = "", fetchImpl = defaultFetch }: FetchOptions = {}): Promise<ImportResult[]> {
+  void paths, base, fetchImpl; // stub until the feat commit
+  return [];
+}
+
+export const importLabel = (result: ImportResult): string => (void result, "");
+
+export const importSummary = (results: readonly ImportResult[]): string => (void results, "");
