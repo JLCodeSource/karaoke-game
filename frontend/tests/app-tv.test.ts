@@ -14,6 +14,7 @@ const frame = { postMessage: (message: { type: string; score: number }, origin: 
 setGlobal("window", { ...(globalThis as unknown as { window: object }).window, parent: frame });
 const requests: string[] = [];
 setGlobal("navigator", {});
+setGlobal("prompt", () => null); // a guest is asked for a name to keep the score under: nobody answers
 setGlobal(
   "fetch",
   fetchStub((url) => {
