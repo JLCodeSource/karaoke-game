@@ -62,9 +62,13 @@ class Challenges:
         self._issued[bytes_to_base64url(challenge)] = (now, purpose)
         return challenge
 
+    @staticmethod
+    def _expired(issued: tuple[float, str], now: float) -> bool:
+        return now - issued[0] >= CHALLENGE_SECONDS
+
     def take(self, challenge: str, purpose: str) -> bytes | None:
         issued = self._issued.pop(challenge, None)
-        if issued is None or issued[1] != purpose or time.monotonic() - issued[0] >= CHALLENGE_SECONDS:
+        if issued is None or issued[1] != purpose or self._expired(issued, time.monotonic()):
             return None
         return base64url_to_bytes(challenge)
 
