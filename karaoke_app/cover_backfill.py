@@ -40,6 +40,21 @@ class CoverSummary:
     failed: int = 0
     results: list[CoverResult] = field(default_factory=list)  # one per song, in the order they were done
 
+    def add(self, result: CoverResult) -> None:
+        """Record what became of one song."""
+        self.results.append(result)
+        match result.outcome:
+            case "from_folder":
+                self.from_folder += 1
+            case "found_online":
+                self.found_online += 1
+            case "not_found":
+                self.not_found += 1
+            case "skipped":
+                self.skipped += 1
+            case "failed":
+                self.failed += 1
+
 
 CoverProgress = Callable[[CoverSummary, int, int], None]
 MUSICBRAINZ_INTERVAL = 1.1  # seconds between lookups: MusicBrainz asks for at most one request a second
@@ -66,8 +81,7 @@ async def backfill_covers(
         on_progress(summary, 0, len(rows))
     for done, row in enumerate(rows, 1):
         result = await _cover_one(store, catalog, client, scanner, limiter, row)
-        setattr(summary, result.outcome, getattr(summary, result.outcome) + 1)
-        summary.results.append(result)
+        summary.add(result)
         if on_progress:
             on_progress(summary, done, len(rows))
     return summary
