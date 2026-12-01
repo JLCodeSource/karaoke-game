@@ -143,6 +143,7 @@ class Accounts:
         """A new sign-in for the player: returns the token for the cookie."""
         token = secrets.token_urlsafe(32)
         async with self.sessions() as session, session.begin():
+            await session.execute(delete(PlayerSession).where(PlayerSession.expires_at <= func.now()))
             session.add(
                 PlayerSession(
                     token_hash=_token_hash(token),
