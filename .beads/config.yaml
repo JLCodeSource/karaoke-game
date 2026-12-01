@@ -74,7 +74,7 @@
 export:
     auto: true
 sync:
-    remote: "git+ssh://git@github.com/JLCodeSource/karaoke-beads.git"
+    remote: "git+https://github.com/JLCodeSource/karaoke-game-beads.git"
 
 # remote: "git+ssh://git@github.com/JLCodeSource/karaoke-game.git"
 
