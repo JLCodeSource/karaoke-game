@@ -165,7 +165,7 @@ class MusicScanner:
                     return found
         return found
 
-    def _read(self, path: Path, relative: str, size: int) -> MusicFile | None:
+    def _read(self, path: Path, relative: str, size: int, base: Path) -> MusicFile | None:
         self.reads += 1
         try:
             audio = mutagen.File(path)
@@ -177,10 +177,10 @@ class MusicScanner:
         guessed_artist, guessed_title = names_from_filename(path)
         lyrics, lyrics_from = tags["lyrics"], "embedded" if tags["lyrics"] else None
         sidecar = path.with_suffix(".lrc")
-        if _small_file(sidecar, MAX_SIDECAR_BYTES, self.root.resolve()):
+        if _small_file(sidecar, MAX_SIDECAR_BYTES, base):
             with contextlib.suppress(OSError):
                 lyrics, lyrics_from = lyrics_kind(sidecar.read_text(errors="replace")) or lyrics, "lrc file"
-        art_from = "embedded" if tags["art"] else ("folder" if _folder_cover(path.parent, self.root.resolve()) else None)
+        art_from = "embedded" if tags["art"] else ("folder" if _folder_cover(path.parent, base) else None)
         length = getattr(audio.info, "length", None)
         return MusicFile(
             path=relative,
@@ -210,7 +210,7 @@ class MusicScanner:
             if cached and cached[0] == stat.st_size and cached[1] == stat.st_mtime_ns:
                 seen[relative] = cached
                 continue
-            found = self._read(path, relative, stat.st_size)
+            found = self._read(path, relative, stat.st_size, base)
             if found is not None:
                 seen[relative] = (stat.st_size, stat.st_mtime_ns, found)
         self._cache = seen
@@ -222,12 +222,13 @@ class MusicScanner:
         path = inside(self.root, relative)
         if not path.is_file() or path.suffix.lower() not in AUDIO_EXTENSIONS:
             return None
-        relative = path.relative_to(self.root.resolve()).as_posix()
+        base = self.root.resolve()
+        relative = path.relative_to(base).as_posix()
         stat = path.stat()
         cached = self._cache.get(relative)
         if cached and cached[0] == stat.st_size and cached[1] == stat.st_mtime_ns:
             return cached[2]
-        found = self._read(path, relative, stat.st_size)
+        found = self._read(path, relative, stat.st_size, base)
         if found is not None:
             self._cache[relative] = (stat.st_size, stat.st_mtime_ns, found)
         return found
