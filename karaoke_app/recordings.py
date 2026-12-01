@@ -126,3 +126,10 @@ class RecordingStore:
         await self.storage.delete_object(self.bucket, self.media_key(player_id, recording_id))
         await self.storage.delete_object(self.bucket, self.info_key(player_id, recording_id))
         return True
+
+    async def delete_all(self, player_id: str) -> int:
+        """Remove every take the player has; how many."""
+        takes = await self.list_for(player_id)
+        for info in takes:
+            await self.delete(player_id, info.recording_id)
+        return len(takes)
