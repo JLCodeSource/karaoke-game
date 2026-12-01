@@ -228,3 +228,22 @@ def test_unanswered_passkey_challenges_cannot_fill_the_memory() -> None:
     for _ in range(10_500):  # anyone may ask for options, and nobody has to answer them
         challenges.issue("sign-in")
     assert challenges.take(first, "sign-in") is None, "the oldest unanswered challenges are dropped"
+
+
+# --- limiter memory -----------------------------------------------------------------------------------------------
+
+
+def test_the_limiter_remembers_only_names_that_failed() -> None:
+    limiter = LoginLimiter(limit=2)
+    for n in range(1_000):  # anyone may try any name, and most were never failures worth remembering
+        assert limiter.retry_after(f"name:nobody{n}") is None
+    assert limiter._failures == {}  # noqa: SLF001 - what it holds is the point
+
+
+def test_the_limiter_forgets_a_key_once_its_failures_age_out() -> None:
+    now = [0.0]
+    limiter = LoginLimiter(limit=2, window=60, clock=lambda: now[0])
+    limiter.failed("name:ann")
+    now[0] = 61
+    assert limiter.retry_after("name:ann") is None
+    assert limiter._failures == {}  # noqa: SLF001 - what it holds is the point
