@@ -51,7 +51,7 @@ class MusicFile:
 def inside(root: Path, relative: str) -> Path:
     """The real path of ``relative`` within ``root``; OutsideFolderError if it would leave it."""
     base = root.resolve()
-    if not relative or Path(relative).is_absolute():
+    if not relative or "\0" in relative or Path(relative).is_absolute():
         raise OutsideFolderError(relative)
     target = (base / relative).resolve()
     if not target.is_relative_to(base):
@@ -122,17 +122,15 @@ def _read_tags(audio: mutagen.FileType) -> dict[str, Any]:
     return out
 
 
-def _small_file(path: Path, cap: int) -> bool:
-    """Whether ``path`` is a file of at most ``cap`` bytes (larger ones are never read into memory)."""
-    return path.is_file() and path.stat().st_size <= cap
+def _small_file(path: Path, cap: int, base: Path) -> bool:
+    """Whether ``path`` is a file inside ``base`` (links out of it do not count) of at most ``cap`` bytes."""
+    return path.is_file() and path.resolve().is_relative_to(base) and path.stat().st_size <= cap
 
 
-def _folder_cover(folder: Path) -> Path | None:
+def _folder_cover(folder: Path, base: Path) -> Path | None:
     try:
         images = sorted(
-            p
-            for p in folder.iterdir()
-            if p.suffix.lower() in IMAGE_TYPES and p.is_file() and p.stat().st_size <= MAX_COVER_BYTES
+            p for p in folder.iterdir() if p.suffix.lower() in IMAGE_TYPES and _small_file(p, MAX_COVER_BYTES, base)
         )
     except OSError:
         return None
@@ -179,10 +177,10 @@ class MusicScanner:
         guessed_artist, guessed_title = names_from_filename(path)
         lyrics, lyrics_from = tags["lyrics"], "embedded" if tags["lyrics"] else None
         sidecar = path.with_suffix(".lrc")
-        if _small_file(sidecar, MAX_SIDECAR_BYTES):
+        if _small_file(sidecar, MAX_SIDECAR_BYTES, self.root.resolve()):
             with contextlib.suppress(OSError):
                 lyrics, lyrics_from = lyrics_kind(sidecar.read_text(errors="replace")) or lyrics, "lrc file"
-        art_from = "embedded" if tags["art"] else ("folder" if _folder_cover(path.parent) else None)
+        art_from = "embedded" if tags["art"] else ("folder" if _folder_cover(path.parent, self.root.resolve()) else None)
         length = getattr(audio.info, "length", None)
         return MusicFile(
             path=relative,
@@ -247,7 +245,7 @@ class MusicScanner:
             embedded: tuple[bytes, str] | None = _read_tags(audio)["art"]
             if embedded:
                 return embedded
-        cover = _folder_cover(path.parent)
+        cover = _folder_cover(path.parent, self.root.resolve())
         if cover is None:
             return None
         return cover.read_bytes(), IMAGE_TYPES[cover.suffix.lower()]
