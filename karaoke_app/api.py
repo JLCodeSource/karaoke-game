@@ -202,6 +202,23 @@ class Package:
     plain_lyrics: list[str] | None = None  # untimed lines, when there are no timed ones (an import)
 
 
+async def _read_stems(vocals: UploadFile | None, accompaniment: UploadFile | None, limit: int) -> tuple[bytes, bytes] | None:
+    """The supplied vocal and accompaniment stems, checked; None when neither was sent."""
+    if (vocals is None) != (accompaniment is None):
+        raise HTTPException(422, "supply both vocals and accompaniment, or neither")
+    if vocals is None or accompaniment is None:
+        return None
+    if (
+        audio_extension(vocals.filename, (STEM_EXTENSION,)) is None
+        or audio_extension(accompaniment.filename, (STEM_EXTENSION,)) is None
+    ):
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "stems must be mp3 files")
+    stems = (await _read_limited(vocals, limit, "vocals"), await _read_limited(accompaniment, limit, "accompaniment"))
+    for name, data in zip(("vocals", "accompaniment"), stems, strict=True):
+        await check_content(data, STEM_EXTENSION, name)
+    return stems
+
+
 async def _read_package(
     manifest: UploadFile,
     audio: UploadFile,
@@ -228,18 +245,7 @@ async def _read_package(
         except LyricsError as err:
             raise HTTPException(422, str(err)) from err
 
-    if (vocals is None) != (accompaniment is None):
-        raise HTTPException(422, "supply both vocals and accompaniment, or neither")
-    stems = None
-    if vocals is not None and accompaniment is not None:
-        if (
-            audio_extension(vocals.filename, (STEM_EXTENSION,)) is None
-            or audio_extension(accompaniment.filename, (STEM_EXTENSION,)) is None
-        ):
-            raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "stems must be mp3 files")
-        stems = (await _read_limited(vocals, limit, "vocals"), await _read_limited(accompaniment, limit, "accompaniment"))
-        for name, data in zip(("vocals", "accompaniment"), stems, strict=True):
-            await check_content(data, STEM_EXTENSION, name)
+    stems = await _read_stems(vocals, accompaniment, limit)
     cover_bytes = None
     if cover is not None:
         cover_bytes = usable_cover(await _read_limited(cover, MAX_COVER_BYTES, "cover"))
