@@ -1,7 +1,7 @@
 """The one logger every service uses, which never writes secrets or personal data.
 
 Every record passes ``RedactingFilter`` (message and traceback alike), so a call site that logs a URL, a header or an
-exception cannot leak by accident. ``redact_access_log`` covers uvicorn's own access log, which writes the whole request
+exception cannot leak by accident. ``redact_uvicorn_logs`` covers uvicorn's own access log, which writes the whole request
 URL (the phone WebSocket carries its token in the query).
 
 What is removed: the value of anything named like a token, API key, secret, password, session, cookie or
@@ -58,7 +58,7 @@ class RedactingFilter(logging.Filter):
         return True
 
 
-def redact_access_log() -> None:
+def redact_uvicorn_logs() -> None:
     """Make uvicorn's access and error logs redact too. Safe to call again."""
     for name, keep_args in (("uvicorn.access", True), ("uvicorn.error", False)):
         target = logging.getLogger(name)

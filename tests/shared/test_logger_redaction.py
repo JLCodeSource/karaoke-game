@@ -6,7 +6,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from shared.utils.logger import logger, redact, redact_access_log
+from shared.utils.logger import logger, redact, redact_uvicorn_logs
 
 SECRET = "s3cr3t-Value_abc123"  # noqa: S105 - a made-up value the log must not repeat
 
@@ -82,7 +82,7 @@ def test_redact_cleans_a_plain_string() -> None:
 
 
 def test_uvicorns_access_log_does_not_carry_the_phone_token() -> None:
-    redact_access_log()
+    redact_uvicorn_logs()
     access = logging.getLogger("uvicorn.access")
     stream = io.StringIO()
     handler = logging.StreamHandler(stream)
