@@ -175,6 +175,7 @@ services:
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
       - KARAOKE_API_KEY=${KARAOKE_API_KEY}
+      - API_DOCS=${API_DOCS:-0}  # 1: serve /docs, /redoc and /openapi.json (development only)
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-karaoke}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-karaoke}
       - MUSIC_ROOT=/music
       - ENRICH_ONLINE=${ENRICH_ONLINE:-1}  # 0: never look up lyrics or covers online
