@@ -13,8 +13,9 @@ import pyotp
 import pytest
 from fastapi.testclient import TestClient
 from minio.error import S3Error
+from soft_authenticator import SoftAuthenticator
 from sqlalchemy import text
-from test_security_privacy import PASSWORD, SONG, Singers, upload_take, upload_trace
+from test_security_privacy import HOST, PASSWORD, SONG, Singers, upload_take, upload_trace
 from test_security_privacy import singers as privacy_singers  # noqa: F401  # a fixture, found by its name
 
 import players_routes
@@ -161,3 +162,57 @@ def test_wrong_proofs_are_slowed_down_like_failed_sign_ins(
     assert over.status_code == 429
     assert int(over.headers["Retry-After"]) >= 1
     assert rows_of(database_url, ann_id)["players"] == 1
+
+
+# a passkey is the proof when that is how the player signs in --------------------------------------------------------
+
+DELETE_OPTIONS = f"{ME}/delete/options"
+DELETE_WITH_PASSKEY = f"{ME}/delete/passkey"
+
+
+def add_passkey(client: TestClient) -> SoftAuthenticator:
+    device = SoftAuthenticator(f"http://{HOST}", HOST)
+    options = client.post("/api/v1/me/passkeys/options").json()
+    assert client.post("/api/v1/me/passkeys", json={"credential": device.register(options)}).status_code == 200
+    return device
+
+
+def delete_with(client: TestClient, device: SoftAuthenticator) -> httpx2.Response:
+    asked = client.post(DELETE_OPTIONS)
+    assert asked.status_code == 200, asked.text
+    return client.post(DELETE_WITH_PASSKEY, json={"credential": device.sign_in(asked.json())})
+
+
+def test_a_passkey_proves_it_is_them_without_the_password(duo: Singers, database_url: str) -> None:
+    ann_id = duo.ann.get(ME).json()["player_id"]
+    device = add_passkey(duo.ann)
+
+    gone = delete_with(duo.ann, device)
+
+    assert gone.status_code == 204
+    assert "karaoke_session" in gone.headers["set-cookie"]
+    assert rows_of(database_url, ann_id) == {"players": 0, "credentials": 0, "player_sessions": 0, "performances": 0}
+    assert duo.ann.get(ME).status_code == 401
+
+
+def test_someone_elses_passkey_or_a_sign_in_challenge_deletes_nothing(duo: Singers, database_url: str) -> None:
+    ann_id = duo.ann.get(ME).json()["player_id"]
+    bobs_device = add_passkey(duo.bob)
+    anns_device = add_passkey(duo.ann)
+
+    assert delete_with(duo.ann, bobs_device).status_code == 403, "Bob's device cannot answer for Ann"
+    sign_in_options = duo.ann.post("/api/v1/passkeys/options").json()
+    reused = duo.ann.post(DELETE_WITH_PASSKEY, json={"credential": anns_device.sign_in(sign_in_options)})
+    assert reused.status_code == 403, "an answer made for signing in is not a deletion"
+    assert rows_of(database_url, ann_id)["players"] == 1
+
+    assert delete_with(duo.ann, anns_device).status_code == 204
+
+
+def test_the_passkey_routes_need_a_sign_in_and_the_same_origin_and_a_passkey(duo: Singers) -> None:
+    assert duo.nobody.post(DELETE_OPTIONS).status_code == 401
+    assert duo.nobody.post(DELETE_WITH_PASSKEY, json={"credential": {}}).status_code == 401
+    cross_site = {"Origin": "https://evil.example"}
+    assert duo.ann.post(DELETE_OPTIONS, headers=cross_site).status_code == 403
+    assert duo.ann.post(DELETE_WITH_PASSKEY, json={"credential": {}}, headers=cross_site).status_code == 403
+    assert duo.ann.post(DELETE_OPTIONS).status_code == 404, "no passkey to ask for"
