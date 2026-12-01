@@ -18,9 +18,11 @@ from pydantic import BaseModel, Field
 
 from performances import Performances, UnknownSongError
 from players_routes import PlayerDep, same_origin
+from rate_limit import same_origin_and_limited
 from shared.schemas.song_package import SONG_ID_PATTERN
 
 router = APIRouter()
+guest_score_guards = same_origin_and_limited("guest-scores", lambda settings: settings.rate_limit_guest_scores)
 
 
 class Result(BaseModel):
@@ -59,7 +61,7 @@ async def record_performance(body: Result, player: PlayerDep, performances: Perf
     return {"performance_id": recorded.performance_id, "rank": recorded.rank, "personal_best": recorded.personal_best}
 
 
-@router.post("/api/v1/guest-performances", status_code=status.HTTP_201_CREATED, dependencies=[Depends(same_origin)])
+@router.post("/api/v1/guest-performances", status_code=status.HTTP_201_CREATED, dependencies=guest_score_guards)
 async def record_guest_performance(body: GuestResult, performances: PerformancesDep) -> dict[str, Any]:
     if len(str(body.details)) > 20_000:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "details too large")
