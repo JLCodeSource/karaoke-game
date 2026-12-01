@@ -168,3 +168,11 @@ def test_our_containers_have_a_read_only_filesystem_with_a_writable_tmp(name: st
     volumes = [str(volume["target"]) for volume in service.get("volumes", [])]  # type: ignore[attr-defined]
     tmpfs = [str(path).split(":")[0] for path in service.get("tmpfs", [])]  # type: ignore[attr-defined]
     assert "/tmp" in volumes + tmpfs  # noqa: S108
+
+
+@pytest.mark.parametrize("path", DOCKERFILES)
+def test_our_images_start_without_uv_which_needs_a_writable_cache(path: str) -> None:
+    """On a read-only root `uv run` dies creating ~/.cache/uv, so the image starts the virtualenv's own tools."""
+    command = next(line for line in final_stage(path) if line.startswith("CMD "))
+    assert "uv run" not in command
+    assert "/app/.venv/bin/" in command
