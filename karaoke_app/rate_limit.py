@@ -5,10 +5,10 @@ import time
 from collections import deque
 from collections.abc import Callable
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, Request
 from fastapi.params import Depends as DependsParam
 
-from players_routes import address_key, same_origin
+from client_guards import address_key, refuse_too_many_requests, same_origin
 from settings import Settings, get_settings
 
 Clock = Callable[[], float]
@@ -64,9 +64,7 @@ def limit_by_address(bucket: str, limit_of: Callable[[Settings], int]) -> Callab
         key = f"{bucket}:{address_key(request)}"
         wait = windows.hit(key, limit_of(settings), settings.rate_limit_window_seconds)
         if wait is not None:
-            raise HTTPException(
-                status.HTTP_429_TOO_MANY_REQUESTS, "Too many requests: try again shortly", headers={"Retry-After": str(wait)}
-            )
+            refuse_too_many_requests("Too many requests: try again shortly", wait)
 
     return check
 

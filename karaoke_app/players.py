@@ -173,6 +173,11 @@ class Accounts:
         async with self.sessions() as session, session.begin():
             await session.execute(delete(PlayerSession).where(PlayerSession.token_hash == _token_hash(token)))
 
+    async def delete_account(self, player_id: str) -> None:
+        """Remove the player; their sessions, passkeys and authenticator go with them (the foreign keys cascade)."""
+        async with self.sessions() as session, session.begin():
+            await session.execute(delete(Player).where(Player.player_id == uuid.UUID(player_id)))
+
     # --- authenticator app (TOTP) -----------------------------------------------------------------------------
     # The secret is kept as JSON {"secret", "last_step"} in a credential of kind "totp-pending" until the player
     # proves their app works with one code, then "totp". last_step stops a code being used twice.
@@ -218,6 +223,11 @@ class Accounts:
                 return step
         return None
 
+    @classmethod
+    def _step_for(cls, data: dict[str, Any], code: str, now: float | None) -> int | None:
+        """``_matching_step`` at ``now``, or at the present time when ``now`` is None."""
+        return cls._matching_step(data, code, time.time() if now is None else now)
+
     async def confirm_totp(self, player_id: str, code: str, now: float | None = None) -> bool:
         """Switch the app on once it produced a right code."""
         async with self.sessions() as session, session.begin():
@@ -225,7 +235,7 @@ class Accounts:
             if pending is None:
                 return False
             data = json.loads(pending.secret)
-            step = self._matching_step(data, code, time.time() if now is None else now)
+            step = self._step_for(data, code, now)
             if step is None:
                 return False
             old = await self._totp(session, player_id, "totp")
@@ -242,7 +252,7 @@ class Accounts:
             if credential is None or not code:
                 return False
             data = json.loads(credential.secret)
-            step = self._matching_step(data, code, time.time() if now is None else now)
+            step = self._step_for(data, code, now)
             if step is None:
                 return False
             credential.secret = json.dumps({**data, "last_step": step})
