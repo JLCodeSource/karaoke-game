@@ -87,6 +87,7 @@ export function createVideoController({ view, store, initial }: { view: VideoVie
   };
   return {
     show(next) {
+      if (next !== null && next === stream) return; // told again about the stream it has (once per track): leave it be
       if (stream !== null && next !== null) playing = false; // a new stream replaces the one playing
       stream = next;
       broken = false;
