@@ -247,3 +247,22 @@ def test_the_limiter_forgets_a_key_once_its_failures_age_out() -> None:
     now[0] = 61
     assert limiter.retry_after("name:ann") is None
     assert limiter._failures == {}  # noqa: SLF001 - what it holds is the point
+
+
+# --- session housekeeping -----------------------------------------------------------------------------------------
+
+
+def test_expired_sessions_are_removed_when_the_next_one_starts(api: TestClient, database_url: str) -> None:
+    register(api)
+    player_id = api.get("/api/v1/me").json()["player_id"]
+
+    async def start_expired_then_a_live_one(engine: AsyncEngine) -> int:
+        accounts = Accounts(make_sessions(engine))
+        await accounts.start_session(player_id, days=0)
+        await accounts.start_session(player_id)
+        async with engine.connect() as conn:
+            return int(
+                (await conn.execute(text("SELECT count(*) FROM player_sessions WHERE expires_at <= now()"))).scalar_one()
+            )
+
+    assert on_database(database_url, start_expired_then_a_live_one) == 0, "dead rows would pile up for ever"
