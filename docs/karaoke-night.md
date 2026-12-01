@@ -22,7 +22,8 @@ One screen shows the night, and phones run it. Nobody needs to touch the TV afte
    To have no press at all, start Chrome with `--autoplay-policy=no-user-gesture-required` (for example
    `google-chrome --kiosk --autoplay-policy=no-user-gesture-required http://<laptop address>:8000/tv.html`); the
    page then starts by itself.
-4. Phones on the same Wi-Fi open the address the TV shows (`http://<laptop address>:8000/remote.html`). The remote
+4. Phones on the same Wi-Fi scan the QR code the TV shows (on its side panel, and on the **Start the night** screen) or
+   type the address under it (`http://<laptop address>:8000/remote.html`). The remote
    uses no microphone, so plain HTTP is fine.
 5. Add songs. Press the big button on the remote (**Start the first turn**) to begin; after that the TV carries on
    by itself. While a song is playing the big button says **Skip to the next turn** and needs a second tap, so a
@@ -33,6 +34,16 @@ One screen shows the night, and phones run it. Nobody needs to touch the TV afte
 The singer's voice reaches the TV the way it does for the player: the TV's song frame shows the phone QR code
 ("Use phone"; scan it, tap Start microphone). The microphone needs HTTPS on the phone: see [https.md](https.md).
 The score is shown big on the TV while the singer sings, and the final score stays up before the next turn.
+
+### The remote's address and QR code
+
+The server works the address out (`GET /api/v1/phone/remote`) from what is really served, the way the phone link
+does: `KARAOKE_HOST` (else the address the TV was opened by, else the laptop's LAN address), and `https` on
+`HTTPS_PORT` only when `KARAOKE_HTTPS` is on, that is, when the Caddy `https` profile runs (see [https.md](https.md)).
+Without it the TV shows the plain address, and says that phones need HTTPS to use the microphone and camera; the plain
+link still opens the remote. The QR code is an SVG the server makes with segno, so the page has no QR code of its own.
+With Caddy running, `http://<laptop address>:8180/` (`HTTP_PORT`) redirects to `https://<laptop address>:8443/`
+(`HTTPS_PORT`), keeping the port.
 
 ## The singer's camera on the TV
 

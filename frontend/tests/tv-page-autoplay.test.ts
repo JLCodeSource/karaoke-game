@@ -13,7 +13,7 @@ setGlobal(
   "fetch",
   fetchStub((url) => {
     if (url === "/api/v1/queue") return reply({ version: 1, turns: [{ entry_id: "a", song_id: "s-a", title: "Song a", artist: null, singers: [], status: "singing" }] });
-    return reply({}, { status: 500 }); // no phone rooms: the remote's link falls back to this page's own address
+    return reply({}, { status: 500 }); // no remote link route: the remote's link falls back to this page's own address
   }),
 );
 setGlobal("EventSource", class { addEventListener(): void {} close(): void {} });
@@ -30,8 +30,10 @@ test("the song starts at once, with no press and no overlay", () => {
   assert.equal(page.el("tv-frame").hidden, false);
 });
 
-test("the remote's link falls back to this page's own address", () => {
+test("the remote's link falls back to this page's own address, with the https note and no QR code", () => {
   assert.equal(page.el("tv-remote-link").textContent, "http://tv.test/remote.html");
+  assert.equal(page.el("tv-qr").innerHTML, "");
+  assert.equal(page.el("tv-remote-note").hidden, false);
 });
 
 test("the final score stays up for the default time", () => {
