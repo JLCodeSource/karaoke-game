@@ -19,8 +19,12 @@ export interface PhoneLink {
   stop(): void;
 }
 
+export type CameraFacing = "user" | "environment";
+
 export interface PhoneSession {
   stream: MediaStream;
+  /** Camera on or off (and which one), while the microphone stays connected. Rejects when the camera cannot start. */
+  setCamera(on: boolean, facing?: CameraFacing): Promise<void>;
   stop(): void;
 }
 
@@ -210,6 +214,7 @@ export async function joinAsPhone({
   onState("waiting");
   return {
     stream,
+    setCamera: () => Promise.reject(new Error("not implemented")),
     stop() {
       pc?.close();
       socket.close();

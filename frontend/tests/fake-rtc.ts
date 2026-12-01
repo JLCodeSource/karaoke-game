@@ -43,8 +43,17 @@ export class FakePc {
   constructor() {
     FakePc.all.push(this);
   }
-  addTrack(track: unknown): void {
+  senders: { track: unknown }[] = [];
+  signalingState = "stable";
+  addTrack(track: unknown): { track: unknown } {
     this.tracks.push(track);
+    const sender = { track };
+    this.senders.push(sender);
+    return sender;
+  }
+  removeTrack(sender: { track: unknown }): void {
+    this.senders = this.senders.filter((s) => s !== sender);
+    this.tracks = this.tracks.filter((t) => t !== sender.track);
   }
   async createOffer(): Promise<object> {
     return { type: "offer", sdp: "o" };
@@ -78,16 +87,38 @@ export class FakePc {
   }
 }
 
-/** A MediaStream with these kinds of tracks (a `stop` count on each). */
+/** A fake track of this kind (a `stops` count; `stop()` also ends it). */
+export function fakeTrack(kind: "audio" | "video"): MediaStreamTrack & { stops: number } {
+  const track = {
+    kind,
+    stops: 0,
+    readyState: "live",
+    stop() {
+      track.stops++;
+      track.readyState = "ended";
+    },
+  };
+  return track as unknown as MediaStreamTrack & { stops: number };
+}
+
+/** A MediaStream with these kinds of tracks; tracks can be added and removed, and `stopped` counts every stop() so far. */
 export function fakeStream(kinds: readonly ("audio" | "video")[] = ["audio"]): MediaStream & { stopped: number } {
-  const tracks = kinds.map((kind) => ({ kind, stops: 0, stop() { this.stops++; } }));
+  let tracks: MediaStreamTrack[] = kinds.map(fakeTrack);
+  const all = [...(tracks as (MediaStreamTrack & { stops: number })[])];
   const stream = {
     get stopped() {
-      return tracks.reduce((sum, t) => sum + t.stops, 0);
+      return all.reduce((sum, t) => sum + t.stops, 0);
     },
-    getTracks: () => tracks,
+    getTracks: () => [...tracks],
     getVideoTracks: () => tracks.filter((t) => t.kind === "video"),
     getAudioTracks: () => tracks.filter((t) => t.kind === "audio"),
+    addTrack(track: MediaStreamTrack) {
+      tracks.push(track);
+      all.push(track as MediaStreamTrack & { stops: number });
+    },
+    removeTrack(track: MediaStreamTrack) {
+      tracks = tracks.filter((t) => t !== track);
+    },
   };
   return stream as unknown as MediaStream & { stopped: number };
 }
