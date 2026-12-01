@@ -7,25 +7,25 @@ contract in `docs/worker-prompt.md`. `CLAUDE.md` only imports this file, because
 
 This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` for the workflow.
 
-- `bd ready` lists unblocked work. `bd create "Title" -t task -p 2 -l project:karaoke-game` adds an issue, and
-  `bd close <id>` completes one.
-- **Beads live in the shared beads database at `~/beads`, shared by several projects.** `bd` is a wrapper
-  (`~/.local/bin/bd`) that runs the beads CLI in Docker against that database.
+- `bd ready` lists unblocked work. `bd create "Title" -t task -p 2` adds an issue, and `bd close <id>` completes one.
+- **This project has its own beads database.** It holds karaoke-game's beads only and syncs to
+  `JLCodeSource/karaoke-game-beads`. `bd` is a wrapper (`~/.local/bin/bd`) that runs the beads CLI in Docker and picks
+  the database from the repo you run it in, so from this repo or any of its worktrees it always reaches this
+  project's database.
   - **Run `bd` outside the Bash sandbox** (`dangerouslyDisableSandbox: true`), because Docker is unavailable inside it.
     The same goes for any other command that needs Docker.
-  - **Filter to this project** with `--label project:karaoke-game` (for example `bd ready --label project:karaoke-game`
-    or `bd list --label project:karaoke-game`).
-  - **Add `-l project:karaoke-game` on every `bd create`**, so the new bead belongs to this project.
+  - No label filter is needed. Older beads carry `project:karaoke-game`; new beads don't need it.
+  - Cross-project process rules are tracked privately by the maintainer. Nothing to do about them here.
   - **Give new beads a readable id**, not a random one.
     - Form: `karaoke-<slug>`, where the slug says what the work is, for example `karaoke-security-api-auth` or
       `karaoke-night-tv-mode`. Children share their parent's slug as a prefix.
-    - Create it with `bd create "Title" --id karaoke-<slug> --force -t task -p 2 -l project:karaoke-game`.
-      The database prefix is `pf-`, so `--force` is needed.
+    - Create it with `bd create "Title" --id karaoke-<slug> -t task -p 2`. The database prefix is `karaoke`.
     - `--id` can't be combined with `--parent`. Create the bead first, then run `bd update <id> --parent <parent id>`.
     - `bd rename <old id> <new id>` fixes a bead made with a random id, and updates references in other beads.
-    - Old ids stay as they are, because commits and PR titles cite them.
+    - Old ids (including `pf-*` ones) stay as they are, because commits and PR titles cite them.
     - The branch is still `beads/<bead id>`, and the PR title still carries the id.
-  - This repo tracks only beads' settings: `.beads/config.yaml`, `metadata.json`, `README.md` and `.gitignore`.
+  - The database lives outside this repo. This repo tracks only beads' settings: `.beads/config.yaml`,
+    `metadata.json`, `README.md` and `.gitignore`.
   - Never commit issue data, and never open a beads-only PR. `.beads/issues.jsonl` is a local export only (ignored by
     git).
 - **Every session syncs its own beads.** Coordinator and workers alike:
