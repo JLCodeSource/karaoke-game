@@ -11,3 +11,12 @@ handler.setFormatter(formatter)
 logger.addHandler(handler)
 
 # Usage: from shared.utils.logger import logger
+
+
+def redact(text: str) -> str:
+    """``text`` with secrets and personal data removed (not written yet)."""
+    return text
+
+
+def redact_access_log() -> None:
+    """Redact uvicorn's own access and error logs (not written yet)."""
