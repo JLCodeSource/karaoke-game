@@ -123,6 +123,12 @@ export const saveEffects = (on: boolean, storage: KeyValueStorage | undefined = 
 export const loadEffectsSound = (storage: KeyValueStorage | undefined = globalThis.localStorage): boolean => readFlag(EFFECTS_SOUND_KEY, false, storage);
 export const saveEffectsSound = (on: boolean, storage: KeyValueStorage | undefined = globalThis.localStorage): void => writeFlag(EFFECTS_SOUND_KEY, on, storage);
 
+/** The system-wide request for less motion (a page setting of the operating system or browser). */
+export const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+export function prefersReducedMotion(win: { matchMedia?: (query: string) => { matches: boolean } } | undefined = globalThis.window): boolean {
+  return win?.matchMedia?.(REDUCED_MOTION_QUERY).matches ?? false;
+}
+
 /** Effects draw only when the player wants them and the system has not asked for less motion. */
 export const effectsActive = (wanted: boolean, reducedMotion: boolean): boolean => wanted && !reducedMotion;
 

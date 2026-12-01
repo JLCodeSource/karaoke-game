@@ -16,7 +16,7 @@ import { createTrail, trailPath } from "./trail.js";
 import { createTraceSession, toTraceFrame, traceDownload, traceRequested, type TraceOutcome, type TraceSource } from "./pitch-trace.js";
 import { createRecorder, ghostRuns, loadGhost, saveIfBest } from "./ghost.js";
 import { COMBO_SHOW_AT, comboOf, formatCombo, formatComboResult, type ComboResult } from "./combo.js";
-import { createEffects, loadEffects, loadEffectsSound, saveEffects, saveEffectsSound } from "./effects.js";
+import { createEffects, loadEffects, prefersReducedMotion, loadEffectsSound, saveEffects, saveEffectsSound } from "./effects.js";
 import { JUDGEMENT_LABELS, createJudgementTracker, formatTally, judgementsUpTo, tallyJudgements, type Judgement, type Tally } from "./judgement.js";
 import { breakdown, createLineJudge, type LineRow } from "./line-score.js";
 import { SPEEDS, createPractice, describeLoop, loopFor, playFrom, type PassResult } from "./practice.js";
@@ -293,7 +293,7 @@ function setup(song: Song): void {
     ctx: fxCtx,
     size: () => dims,
     wanted: () => effectsBox.checked,
-    reducedMotion: () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false,
+    reducedMotion: () => prefersReducedMotion(),
     sound: () => soundBox.checked,
     audio: () => (typeof AudioContext === "undefined" ? undefined : (fxAudio ??= new AudioContext())),
     scale: tvMode ? TV_EFFECTS_SCALE : 1,
