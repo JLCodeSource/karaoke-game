@@ -5,6 +5,7 @@ import { describeDifficulty, stars } from "./difficulty.js";
 import { listSongs } from "./ingest.js";
 import { wordTimingOutcome } from "./word-timing.js";
 import { SORTS, applyLibrary, debounce, describeSong, libraryParams, type SongSummary } from "./library.js";
+import { createReporter } from "./tv-bridge.js";
 import { QueueUnavailable, createQueueClient, describeTurn, nextWaiting, parseSingers, turnUrl } from "./queue.js";
 
 const queue = createQueueClient();
@@ -41,6 +42,8 @@ import type { Song } from "./types.js";
 const params = new URLSearchParams(location.search);
 const useMock = params.has("mock");
 const fakeMic = params.has("fakemic");
+const tvMode = params.has("tv"); // inside the TV page's frame (tv.html): starts by itself and reports to that page
+const report = createReporter(tvMode && window.parent !== window ? window.parent : null, location.origin);
 /** One report of what the singer is doing: the microphone's, or the pretend singer's (which has no pitch details). */
 interface Frame {
   midi: number | null;
@@ -286,8 +289,10 @@ function setup(song: Song): void {
       if (finished) flash(finished);
     }
     if (mic) {
-      $("score").textContent = String(scorer.summary(t).score);
+      const { score } = scorer.summary(t);
+      $("score").textContent = String(score);
       $("score").dataset.value = $("score").textContent;
+      report.score(score);
     }
   };
   window.addEventListener("resize", () => { dims = size(); render(songTime()); });
@@ -515,12 +520,13 @@ function setup(song: Song): void {
 
   const restart = () => { takes.discard(); scorer.reset(); trail.reset(); judge.reset(); recorder.reset(); $("results").hidden = true; transport.seek(0); };
 
-  $("play").onclick = async () => {
+  const togglePlay = async (): Promise<void> => {
     if (!audio.paused) return audio.pause();
     await getMixer().resume();
     await applyKeyAudio().catch((err: unknown) => ($("status").textContent = `Key change unavailable: ${describeError(err)}`));
     return audio.play();
   };
+  $("play").onclick = togglePlay;
   audio.addEventListener("play", () => {
     $("play").textContent = "Pause";
     takes.begin(audio.currentTime); // a phone's stream is recorded from the start of a run
@@ -532,12 +538,13 @@ function setup(song: Song): void {
   audio.addEventListener("ended", () => {
     const loop = practice.loop();
     if (!loop) takes.finish().then((saved) => saved && ($("saved").textContent += " Your take was saved."));
+    if (!loop) report.ended(mic ? scorer.summary().score : 0);
     if (!loop) return showResults();
     transport.seek(playFrom(loop)); // the loop ran to the end of the song: go round again
     return audio.play();
   });
   audio.addEventListener("ended", async () => {
-    if (useMock || practice.loop()) return; // a practice loop goes round again instead
+    if (useMock || tvMode || practice.loop()) return; // a practice loop goes round again; on the TV, its page runs the queue
     const turn = await queue.list().then(({ turns }) => nextWaiting(turns), () => null);
     if (!turn) return;
     $("next-up-text").textContent = describeTurn(turn);
@@ -568,6 +575,9 @@ function setup(song: Song): void {
   };
   render(0);
   if (fakeMic) enableMic();
+  if (tvMode) {
+    togglePlay().catch((err: unknown) => ($("status").textContent = `Autoplay was blocked: press Play (${describeError(err)})`));
+  }
 }
 
 /** Finish the current turn on the server, start the next and open it. */

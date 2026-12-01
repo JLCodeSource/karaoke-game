@@ -1,7 +1,7 @@
 // The TV page (tv.html) runs the existing player (player.html?tv=1) in a frame and hears from it here: the player
 // reports its live score and when the song has ended, as window messages to the page that frames it.
 
-import type { Turn } from "./queue.js";
+import { turnUrl, type Turn } from "./queue.js";
 
 export const REPORT_SOURCE = "karaoke-player";
 
@@ -24,20 +24,33 @@ export interface Reporter {
 
 /** The player's side: sends reports to `target`, or nowhere when the player is not on a TV. */
 export function createReporter(target: MessageTarget | null, origin: string): Reporter {
-  void target;
-  void origin;
-  return { score() {}, ended() {} };
+  let lastScore: number | null = null;
+  const send = (type: PlayerReport["type"], score: number): void => {
+    const report: PlayerReport = { source: REPORT_SOURCE, type, score };
+    target?.postMessage(report, origin);
+  };
+  return {
+    score(value) {
+      if (value === lastScore) return; // the roll redraws every frame: tell the TV only when the score moves
+      lastScore = value;
+      send("score", value);
+    },
+    ended: (value) => send("ended", value),
+  };
 }
 
 /** The TV page's side: a report from a message's data, or null for anything else. */
 export function parseReport(data: unknown): PlayerReport | null {
-  void data;
-  return null;
+  if (typeof data !== "object" || data === null) return null;
+  const { source, type, score } = data as Record<string, unknown>;
+  if (source !== REPORT_SOURCE || (type !== "score" && type !== "ended")) return null;
+  return typeof score === "number" && Number.isFinite(score) ? { source, type, score } : null;
 }
 
 /** The player's address for a turn on the TV: the turn's own link, in TV mode. */
-export function tvPlayerUrl(turn: Pick<Turn, "song_id" | "singers">, options: { debug?: string | null; fakemic?: boolean } = {}): string {
-  void turn;
-  void options;
-  return "";
+export function tvPlayerUrl(turn: Pick<Turn, "song_id" | "singers">, { debug = null, fakemic = false }: { debug?: string | null; fakemic?: boolean } = {}): string {
+  const params = new URLSearchParams(turnUrl(turn, debug));
+  params.set("tv", "1");
+  if (fakemic) params.set("fakemic", "1");
+  return `player.html?${params}`;
 }
