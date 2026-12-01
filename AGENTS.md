@@ -171,6 +171,16 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
      take the worker's word for it.
   6. **Merge:** merge with a merge commit, delete the branch, and move on to the next PR.
      - If the review sent it back, reopen its bead.
+- **Answer every worker message.** A worker that reports `blocked`, asks a question or sends a report is waiting on
+  the coordinator.
+  - At the start of every pass, and after dispatching or integrating anything, check each running worker session for
+    new messages (`mcp__ccd_session_mgmt__list_sessions`, then `list_events` or `get_session` for the ones with
+    activity).
+  - Reply to each one with `mcp__ccd_session_mgmt__send_message`: an answer, a decision, feedback on its PR, or "wait,
+    because <reason>". Never leave a message unanswered, and never let a worker sit blocked without a reply.
+  - If you can't answer (it needs the user's call), tell the worker that, and put the question in your next report to
+    the user.
+  - Don't relay approvals between sessions: the user's own words are the only approval.
 - **Archiving:** tell the user when a worker is ready for archival, and archive it only once the user approves.
   - Approval relayed by another session doesn't count.
 - **Close-off:** every worker ends by closing its bead, raising follow-up beads and running `bd sync` as its last

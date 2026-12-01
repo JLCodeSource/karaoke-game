@@ -40,6 +40,8 @@ The coordinator fills in the task section below and starts the worker with it.
    - Never wrap `scripts/test-changed.sh` in a manual `flock` of `/tmp/karaoke-gpu.lock`: it takes the lock itself,
      so wrapping it deadlocks.
 5. **When blocked:** write down why, then stop.
+   - Send the coordinator a message saying so. It answers every worker message, so wait for the reply: it may say
+     how to carry on.
    - Don't guess, and don't work around the blocker.
    - Report `blocked` with what would unblock you.
 6. **Close off before you report.**
