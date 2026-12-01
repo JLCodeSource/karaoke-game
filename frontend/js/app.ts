@@ -134,10 +134,7 @@ function setup(song: Song): void {
   const singer = params.get("singer");
   const songTitle = song.artist ? `${song.title} - ${song.artist}` : song.title;
   $("title").textContent = singer ? `${singer} singing ${songTitle}` : songTitle;
-  const cover = $<HTMLImageElement>("cover");
-  if (song.coverUrl) cover.src = song.coverUrl;
-  else cover.removeAttribute("src"); // an empty src would ask for the page itself
-  cover.hidden = song.coverUrl === null;
+  showCover($<HTMLImageElement>("cover"), song.coverUrl);
   audio.src = song.audioUrl;
   if (!useMock) {
     $<HTMLAnchorElement>("check-notes").href = `melody.html?id=${encodeURIComponent(song.id)}`;
@@ -645,6 +642,13 @@ async function renderQueue(): Promise<void> {
   box.hidden = false;
 }
 const refreshQueue = inOrder(renderQueue);
+
+/** Show the song's cover in ``img``, or hide the image (without a src: an empty one would ask for the page itself). */
+function showCover(img: HTMLImageElement, url: string | null): void {
+  if (url) img.src = url;
+  else img.removeAttribute("src");
+  img.hidden = url === null;
+}
 
 function renderSongList(songs: SongSummary[]): void {
   const ul = $("song-list");
