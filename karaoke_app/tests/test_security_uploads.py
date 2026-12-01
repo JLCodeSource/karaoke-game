@@ -62,3 +62,54 @@ def test_stems_that_are_not_mp3_inside_are_refused(client: TestClient, auth: dic
     assert client.post(URL, files=package(("tune.wav", WAV), **stems), headers=auth).status_code == 415
     good = {"vocals": ("v.mp3", MP3), "accompaniment": ("a.mp3", MP3)}
     assert client.post(URL, files=package(("tune.wav", WAV), **good), headers=auth).status_code == 201
+
+
+# size caps: one byte over each is refused, the cap itself is not ---------------------------------------------------
+
+TINY_CAP_MB = "0.01"  # 10485 bytes: MAX_UPLOAD_MB caps each audio part
+TINY_CAP = int(float(TINY_CAP_MB) * 1024 * 1024)
+
+
+def padded_json(document: object, size: int) -> bytes:
+    """``document`` as JSON followed by spaces, exactly ``size`` bytes long."""
+    body = json.dumps(document).encode()
+    return body + b" " * (size - len(body))
+
+
+@pytest.mark.parametrize("part", ["audio", "vocals", "accompaniment"])
+def test_each_audio_part_over_the_cap_is_refused_by_one_byte(
+    client: TestClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch, part: str
+) -> None:
+    monkeypatch.setenv("MAX_UPLOAD_MB", TINY_CAP_MB)
+
+    def post(size: int) -> int:
+        parts = {"audio": ("tune.mp3", MP3), "vocals": ("v.mp3", MP3), "accompaniment": ("a.mp3", MP3)}
+        parts[part] = (parts[part][0], MP3 + bytes(size - len(MP3)))  # MP3 frames then silence: still audio
+        return client.post(URL, files=package(parts.pop("audio"), **parts), headers=auth).status_code
+
+    assert post(TINY_CAP) == 201
+    assert post(TINY_CAP + 1) == 413
+
+
+def test_the_manifest_over_its_cap_is_refused_by_one_byte(client: TestClient, auth: dict[str, str]) -> None:
+    from api import MAX_MANIFEST_BYTES
+
+    def post(size: int) -> int:
+        manifest = ("manifest.json", padded_json({"title": "Invented Tune"}, size))
+        files = package(("tune.wav", WAV))
+        files["manifest"] = (manifest[0], io.BytesIO(manifest[1]))
+        return client.post(URL, files=files, headers=auth).status_code
+
+    assert post(MAX_MANIFEST_BYTES) == 201
+    assert post(MAX_MANIFEST_BYTES + 1) == 413
+
+
+def test_the_lyrics_over_their_cap_are_refused_by_one_byte(client: TestClient, auth: dict[str, str]) -> None:
+    from api import MAX_LYRICS_BYTES
+
+    def post(size: int) -> int:
+        lyrics = padded_json([{"text": "la", "start": 0, "duration": 1}], size)
+        return client.post(URL, files=package(("tune.wav", WAV), lyrics=("lyrics.json", lyrics)), headers=auth).status_code
+
+    assert post(MAX_LYRICS_BYTES) == 201
+    assert post(MAX_LYRICS_BYTES + 1) == 413
