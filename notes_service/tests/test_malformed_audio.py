@@ -32,11 +32,15 @@ class FakeMinio:
         self.uploads.append(object_key)
 
 
+def extractor_for(minio: FakeMinio) -> MelodyExtractor:
+    return MelodyExtractor(melody_bucket="melody", minio_client=minio)  # type: ignore[arg-type]  # a fake of the used part
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", BROKEN)
 async def test_malformed_vocals_fail_quickly_and_upload_nothing(kind: str) -> None:
     minio = FakeMinio(BROKEN[kind])
-    extractor = MelodyExtractor(melody_bucket="melody", minio_client=minio)  # type: ignore[arg-type]  # a fake of the used part
+    extractor = extractor_for(minio)
     started = time.perf_counter()
     with pytest.raises(RuntimeError):
         await extractor.extract_melody("song", "minio://vocals/song_vocals.mp3")
@@ -48,7 +52,7 @@ async def test_malformed_vocals_fail_quickly_and_upload_nothing(kind: str) -> No
 async def test_vocals_cut_short_are_read_as_far_as_they_go(tmp_path: Path) -> None:
     whole = write_wav(tmp_path / "clip.wav").read_bytes()
     minio = FakeMinio(whole[: len(whole) // 3])
-    extractor = MelodyExtractor(melody_bucket="melody", minio_client=minio)  # type: ignore[arg-type]  # a fake of the used part
+    extractor = extractor_for(minio)
     result = await extractor.extract_melody("song", "minio://vocals/song_vocals.mp3")
     assert isinstance(result["melody"], list)
     assert sorted(minio.uploads) == ["song.json", "song.mid"]
