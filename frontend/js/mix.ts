@@ -24,6 +24,9 @@ export interface Mixer {
   addSource(element: HTMLMediaElement, level: number): (level: number) => void;
   attachMic(stream: MediaStream): void;
   detachMic(): void;
+  /** The song's sound as a MediaStream (what the speakers get from the bus, without the monitor), made on the first call.
+   * Absent without Web Audio. Used to record the performance. */
+  tap?(): MediaStream | null;
   resume(): Promise<void>;
 }
 
@@ -127,6 +130,7 @@ export function createMixer(context: AudioContext, elements: MixerElements, init
     canMonitor: true,
     canShift: true,
     context,
+    tap: () => null,
     /** Put a node (the key change's pitch shifter) between the song and the speakers, or take it out with null. */
     setShifter(node: AudioNode | null) {
       bus.disconnect();
