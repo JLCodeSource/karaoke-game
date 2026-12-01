@@ -1,12 +1,31 @@
 // The "Your music" page: what is in the music folder and what each file already has.
 import { byId as $ } from "./dom.js";
-import { artUrl, describeFile, enrichFile, formatDuration, foundLyricsLabel, listMusic, lyricsLabel, needsLookup, type MusicFile } from "./music.js";
+import {
+  artUrl,
+  describeFile,
+  enrichFile,
+  formatDuration,
+  foundLyricsLabel,
+  importLabel,
+  importSongs,
+  importSummary,
+  listMusic,
+  lyricsLabel,
+  needsLookup,
+  type ImportResult,
+  type MusicFile,
+} from "./music.js";
 
-/** A table row that remembers the file it shows. */
-type FileRow = HTMLTableRowElement & { file: MusicFile };
+/** A table row that remembers the file it shows and the checkbox that chooses it. */
+type FileRow = HTMLTableRowElement & { file: MusicFile; pick: HTMLInputElement };
 
 function row(file: MusicFile): HTMLTableRowElement {
-  const tr = Object.assign(document.createElement("tr"), { file });
+  const pick = document.createElement("input");
+  pick.setAttribute("type", "checkbox");
+  pick.setAttribute("aria-label", `Import ${describeFile(file)}`);
+  pick.checked = false;
+  pick.onchange = showChosen;
+  const tr = Object.assign(document.createElement("tr"), { file, pick });
   const cover = document.createElement("td");
   cover.className = "cover";
   const url = artUrl(file);
@@ -38,7 +57,9 @@ function row(file: MusicFile): HTMLTableRowElement {
     action.append(button);
     tr.dataset.lookup = "1";
   }
-  tr.append(cover, what, length, lyrics, action);
+  const chosen = document.createElement("td");
+  chosen.append(pick);
+  tr.append(cover, what, length, lyrics, action, chosen);
   return tr;
 }
 
@@ -89,6 +110,51 @@ async function lookUpAll(): Promise<void> {
   findAll.disabled = false;
 }
 
+const fileRows = (): FileRow[] => [...document.querySelectorAll<FileRow>("#music-rows tr")];
+/** The rows still waiting to be imported: a row that has its result has no checkbox any more. */
+const importable = (): FileRow[] => fileRows().filter((tr) => !tr.dataset.imported);
+let importing = false;
+
+/** Say how many songs are chosen on the Import button. */
+function showChosen(): void {
+  const count = importable().filter((tr) => tr.pick.checked).length;
+  const button = $<HTMLButtonElement>("import-selected");
+  button.textContent = count ? `Import ${count} selected` : "Import selected";
+  button.disabled = importing || count === 0;
+}
+
+/** Put a song's result where its checkbox was. */
+function showImported(tr: FileRow, result: ImportResult): void {
+  const cell = tr.children[5] as HTMLElement;
+  cell.textContent = importLabel(result);
+  cell.className = result.status === "failed" ? "none" : "found";
+  tr.dataset.imported = "1";
+  tr.pick.checked = false;
+}
+
+/** Import the chosen songs one at a time, so each one's result shows as it comes. */
+async function importChosen(): Promise<void> {
+  const chosen = importable().filter((tr) => tr.pick.checked);
+  const results: ImportResult[] = [];
+  importing = true;
+  showChosen();
+  for (const [i, tr] of chosen.entries()) {
+    $("status").textContent = `Importing ${i + 1} of ${chosen.length}…`;
+    let result: ImportResult;
+    try {
+      result = (await importSongs([tr.file.path]))[0] ?? { path: tr.file.path, status: "failed", reason: "The server gave no answer" };
+    } catch (err) {
+      result = { path: tr.file.path, status: "failed", reason: err instanceof Error ? err.message : String(err) };
+    }
+    results.push(result);
+    showImported(tr, result);
+  }
+  importing = false;
+  $<HTMLInputElement>("select-all").checked = false;
+  showChosen();
+  $("status").textContent = importSummary(results);
+}
+
 let latest = 0;
 async function refresh(): Promise<void> {
   const ask = ++latest;
@@ -99,6 +165,8 @@ async function refresh(): Promise<void> {
     $("not-set").hidden = listing.configured;
     $("music-table").hidden = !listing.configured;
     $("music-rows").replaceChildren(...listing.files.map(row));
+    $<HTMLInputElement>("select-all").checked = false;
+    showChosen();
     $("find-all").hidden = !listing.files.some(needsLookup);
     $("status").textContent = !listing.configured
       ? ""
@@ -116,4 +184,9 @@ $("filter").addEventListener("input", () => {
   timer = setTimeout(() => void refresh(), 250);
 });
 $("find-all").onclick = () => void lookUpAll();
+$("import-selected").onclick = () => void importChosen();
+$<HTMLInputElement>("select-all").onchange = () => {
+  for (const tr of importable()) tr.pick.checked = $<HTMLInputElement>("select-all").checked;
+  showChosen();
+};
 void refresh();
