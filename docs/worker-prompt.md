@@ -31,8 +31,8 @@ The coordinator fills in the task section below and starts the worker with it.
      refactor, …
    - The `test:` commit has the failure output in its body, and carries any stub the test needs to load.
      Never commit a stub or skeleton as a `refactor:` before its test.
-   - Every cycle ends with its own `refactor:`. If nothing needs cleaning, make it with `--allow-empty` and say
-     what you checked.
+   - Every cycle ends with its own `refactor:` that changes code. Never use `--allow-empty`: if your change needs
+     nothing, refactor more widely (`AGENTS.md`, red, green, refactor).
    - Several small cycles beat one big one.
 4. **Finish:**
    - Merge the latest `origin/dev` into your branch. Never rebase: merge commits only.
