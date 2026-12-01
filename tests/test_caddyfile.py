@@ -1,5 +1,6 @@
 """ops/Caddyfile: HTTPS must work for a phone opening the game by a LAN IP address (browsers send no SNI for those)."""
 
+import ast
 import http.client
 import re
 import socket
@@ -135,10 +136,30 @@ def caddyfile() -> str:
     return (ROOT / "ops" / "Caddyfile").read_text()
 
 
-def default_max_upload_mb() -> int:
-    match = re.search(r"^DEFAULT_MAX_UPLOAD_MB = (\d+)$", SETTINGS.read_text(), re.MULTILINE)
-    assert match
-    return int(match.group(1))
+BODY_LIMIT = ROOT / "karaoke_app" / "body_limit.py"
+
+
+def module_constants(path: Path) -> dict[str, int]:
+    """The integer constants a module defines at its top level, such as ``X = 3 * 2 * MIB``, read without importing it."""
+    found: dict[str, int] = {}
+
+    def value(node: ast.expr) -> int:
+        if isinstance(node, ast.Constant) and isinstance(node.value, int):
+            return node.value
+        if isinstance(node, ast.Name):
+            return found[node.id]
+        assert isinstance(node, ast.BinOp), ast.dump(node)
+        left, right = value(node.left), value(node.right)
+        assert isinstance(node.op, ast.Mult | ast.Add), ast.dump(node)
+        return left * right if isinstance(node.op, ast.Mult) else left + right
+
+    for node in ast.parse(path.read_text()).body:
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+            try:
+                found[node.targets[0].id] = value(node.value)
+            except (AssertionError, KeyError):
+                continue  # not a plain integer constant
+    return found
 
 
 def caddy_size_in_bytes(size: str) -> int:
@@ -148,11 +169,19 @@ def caddy_size_in_bytes(size: str) -> int:
     return int(match[1]) * {"KiB": 1024, "MiB": MIB, "GiB": 1024 * MIB, None: 1}[match[2]]
 
 
-def test_the_app_route_caps_the_request_body_at_three_uploads_and_two_mib() -> None:
-    """The same total as the app's own body limit (sec-body-limit): 3 x MAX_UPLOAD_MB + 2 MiB."""
+def test_the_app_route_caps_the_request_body_at_the_song_upload_cap() -> None:
+    """The same total as the app's own body limit (body_limit.body_cap) with every setting at its default.
+
+    Three audio parts, the manifest and lyrics with the form framing, and the optional cover. If the app's cap or
+    one of its defaults changes, this fails until Caddy's max_size follows.
+    """
     match = re.search(r"request_body\s*\{\s*max_size\s+(\S+)\s*\}", caddyfile())
     assert match, "no request_body { max_size } in ops/Caddyfile"
-    assert caddy_size_in_bytes(match[1]) == (3 * default_max_upload_mb() + 2) * MIB
+    defaults, limits = module_constants(SETTINGS), module_constants(BODY_LIMIT)
+    song_upload_cap = (
+        3 * defaults["DEFAULT_MAX_UPLOAD_MB"] * MIB + limits["SONG_UPLOAD_EXTRA"] + defaults["DEFAULT_MAX_COVER_BYTES"]
+    )
+    assert caddy_size_in_bytes(match[1]) == song_upload_cap
 
 
 def test_caddy_serves_tls_1_2_and_1_3_only() -> None:

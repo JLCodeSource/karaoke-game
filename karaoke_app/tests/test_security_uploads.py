@@ -104,6 +104,23 @@ def test_each_audio_part_over_the_cap_is_refused_by_one_byte(
     assert post(TINY_CAP + 1) == 413
 
 
+def test_an_upload_with_every_part_at_its_cap_and_a_cover_is_not_cut_off_by_the_body_limit(
+    client: TestClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cover is a part of the song upload: the body cap leaves room for it beside three full audio parts."""
+    cover_cap = 3 * 1024 * 1024  # more than the 2 MiB of slack for the manifest, lyrics and framing
+    monkeypatch.setenv("MAX_UPLOAD_MB", TINY_CAP_MB)
+    monkeypatch.setenv("MAX_COVER_BYTES", str(cover_cap))
+    full = MP3 + bytes(TINY_CAP - len(MP3))
+    parts = {
+        "vocals": ("v.mp3", full),
+        "accompaniment": ("a.mp3", full),
+        "cover": ("cover.png", PNG + bytes(cover_cap - len(PNG))),
+    }
+    response = client.post(URL, files=package(("tune.mp3", full), **parts), headers=auth)
+    assert response.status_code == 201, response.text
+
+
 def test_the_manifest_over_its_cap_is_refused_by_one_byte(client: TestClient, auth: dict[str, str]) -> None:
     cap = get_settings().max_manifest_bytes
 
