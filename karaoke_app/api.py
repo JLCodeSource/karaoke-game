@@ -11,7 +11,9 @@
 * ``PUT  /api/v1/songs/{id}/stems/active`` choose the active option (API key required)
 """
 
+import asyncio
 import hashlib
+import io
 import json
 import uuid
 from collections.abc import Awaitable, Callable
@@ -19,6 +21,7 @@ from dataclasses import asdict, dataclass
 from typing import Annotated, Literal
 
 import httpx
+import mutagen
 from fastapi import (
     APIRouter,
     BackgroundTasks,
@@ -33,6 +36,11 @@ from fastapi import (
     status,
 )
 from fastapi.responses import JSONResponse
+from mutagen.flac import FLAC
+from mutagen.mp3 import MP3
+from mutagen.mp4 import MP4
+from mutagen.ogg import OggFileType
+from mutagen.wave import WAVE
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import IntegrityError
 
@@ -95,15 +103,51 @@ Cat = Annotated[Catalog | None, Depends(get_catalog)]
 Lookup = Annotated[httpx.AsyncClient, Depends(get_lookup_client)]
 Jobs = Annotated[BackfillJobs, Depends(get_backfill_jobs)]
 SOURCE_REF_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,199}$"
+MAX_MANIFEST_BYTES = 64 * 1024
+MAX_AUDIO_SECONDS = 30 * 60  # what the header may declare: decoders size their buffers from it
+MAX_LYRICS_BYTES = 1024 * 1024  # the audio caps are MAX_UPLOAD_MB (settings)
 
 
 async def _read_limited(upload: UploadFile, limit: int, name: str) -> bytes:
     data = await upload.read(limit + 1)
     if len(data) > limit:
-        raise HTTPException(413, f"{name} is larger than the {limit // (1024 * 1024)} MB limit")
+        raise HTTPException(413, f"{name} is larger than the {limit:,} byte limit")
     if not data:
         raise HTTPException(422, f"{name} is empty")
     return data
+
+
+_CONTENT_TYPES: dict[str, type[mutagen.FileType]] = {
+    ".mp3": MP3,
+    ".flac": FLAC,
+    ".wav": WAVE,
+    ".m4a": MP4,
+    ".ogg": OggFileType,
+}
+
+
+def _audio_length(data: bytes, ext: str) -> float | None:
+    """The seconds of audio the header declares, or None if the bytes are not audio of the type ``ext`` names.
+
+    Only the header is read; the rest is left to the decoders (a file cut short is a shorter song).
+    """
+    try:
+        found = mutagen.File(io.BytesIO(data))
+    except mutagen.MutagenError:
+        return None
+    if not isinstance(found, _CONTENT_TYPES[ext]):
+        return None
+    return float(getattr(found.info, "length", 0.0))
+
+
+async def _check_content(data: bytes, ext: str, name: str) -> None:
+    length = await asyncio.to_thread(_audio_length, data, ext)
+    if length is None:
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"{name} is not readable {ext[1:]} audio")
+    if length > MAX_AUDIO_SECONDS:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE, f"{name} is longer than the {MAX_AUDIO_SECONDS // 60} minute limit"
+        )
 
 
 def _stored_file(key: str, data: bytes) -> StoredFile:
@@ -122,7 +166,7 @@ def _existing(song_id: object, song_status: SongStatusName) -> IngestResponse:
 
 def _song_id(song_id: str) -> str:
     """Song ids are UUIDs; anything else cannot name a song (and never reaches an object key)."""
-    if not SONG_ID_PATTERN.match(song_id):
+    if not SONG_ID_PATTERN.fullmatch(song_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
     return song_id
 
@@ -146,7 +190,7 @@ async def _read_package(
 ) -> _Package:
     """Read and check every part of an upload; HTTP errors for anything wrong."""
     try:
-        parsed_manifest = SongManifest.model_validate_json(await _read_limited(manifest, limit, "manifest"))
+        parsed_manifest = SongManifest.model_validate_json(await _read_limited(manifest, MAX_MANIFEST_BYTES, "manifest"))
     except ValidationError as err:
         raise HTTPException(422, json.loads(err.json())) from err
 
@@ -154,11 +198,12 @@ async def _read_package(
     if ext is None:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"audio must be one of {', '.join(AUDIO_EXTENSIONS)}")
     audio_bytes = await _read_limited(audio, limit, "audio")
+    await _check_content(audio_bytes, ext, "audio")
 
     parsed_lyrics = None
     if lyrics is not None:
         try:
-            parsed_lyrics = parse_lyrics(await _read_limited(lyrics, limit, "lyrics"))
+            parsed_lyrics = parse_lyrics(await _read_limited(lyrics, MAX_LYRICS_BYTES, "lyrics"))
         except LyricsError as err:
             raise HTTPException(422, str(err)) from err
 
@@ -172,6 +217,8 @@ async def _read_package(
         ):
             raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "stems must be mp3 files")
         stems = (await _read_limited(vocals, limit, "vocals"), await _read_limited(accompaniment, limit, "accompaniment"))
+        for name, data in zip(("vocals", "accompaniment"), stems, strict=True):
+            await _check_content(data, STEM_EXTENSION, name)
     return _Package(parsed_manifest, ext, audio_bytes, parsed_lyrics, stems)
 
 

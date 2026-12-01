@@ -6,6 +6,7 @@ import re
 from collections.abc import Callable
 
 import pytest
+from audio_fixtures import WAV, synth_mp3
 from fakes import FakePublisher, FakeStorage
 from fastapi.testclient import TestClient
 
@@ -20,7 +21,8 @@ from shared.config import (
 from shared.schemas.song_package import SONG_ID_PATTERN
 
 URL = "/api/v1/songs"
-AUDIO = b"RIFF....WAVEfmt fake audio bytes"
+AUDIO = WAV  # real (synthesised) audio: the API checks that the content is the type it claims
+VOCALS, BACKING = synth_mp3(3), synth_mp3(4)
 
 
 Upload = tuple[str, io.BytesIO] | tuple[str, io.BytesIO, str]  # (file name, content[, media type])
@@ -103,12 +105,12 @@ def test_ingest_wrapped_lyrics_are_normalised_to_a_list(
 def test_ingest_with_stems_skips_separation(
     client: TestClient, auth: dict[str, str], storage: FakeStorage, publisher: FakePublisher
 ) -> None:
-    response = client.post(URL, files=files(vocals=("v.mp3", b"vocals"), accompaniment=("a.mp3", b"backing")), headers=auth)
+    response = client.post(URL, files=files(vocals=("v.mp3", VOCALS), accompaniment=("a.mp3", BACKING)), headers=auth)
     assert response.status_code == 201
     song_id = response.json()["song_id"]
     assert response.json()["command"] == "extract_melody"
-    assert storage.objects[(VOCALS_BUCKET, f"{song_id}_supplied_vocals.mp3")] == b"vocals"
-    assert storage.objects[(ACCOMPANIMENT_BUCKET, f"{song_id}_supplied_accompaniment.mp3")] == b"backing"
+    assert storage.objects[(VOCALS_BUCKET, f"{song_id}_supplied_vocals.mp3")] == VOCALS
+    assert storage.objects[(ACCOMPANIMENT_BUCKET, f"{song_id}_supplied_accompaniment.mp3")] == BACKING
     assert publisher.commands()[0].command == "extract_melody"
     assert (publisher.commands()[0].params or {})["audio_path"] == f"minio://{VOCALS_BUCKET}/{song_id}_supplied_vocals.mp3"
 
