@@ -165,6 +165,11 @@ class MusicScanner:
                     return found
         return found
 
+    def _unchanged(self, relative: str, stat: os.stat_result) -> tuple[int, int, MusicFile] | None:
+        """What was read of ``relative`` before, when its size and modification time are still the same."""
+        cached = self._cache.get(relative)
+        return cached if cached and cached[0] == stat.st_size and cached[1] == stat.st_mtime_ns else None
+
     def _read(self, path: Path, relative: str, size: int, base: Path) -> MusicFile | None:
         self.reads += 1
         try:
@@ -206,8 +211,8 @@ class MusicScanner:
                 stat = path.stat()
             except OSError:
                 continue
-            cached = self._cache.get(relative)
-            if cached and cached[0] == stat.st_size and cached[1] == stat.st_mtime_ns:
+            cached = self._unchanged(relative, stat)
+            if cached:
                 seen[relative] = cached
                 continue
             found = self._read(path, relative, stat.st_size, base)
@@ -225,8 +230,8 @@ class MusicScanner:
         base = self.root.resolve()
         relative = path.relative_to(base).as_posix()
         stat = path.stat()
-        cached = self._cache.get(relative)
-        if cached and cached[0] == stat.st_size and cached[1] == stat.st_mtime_ns:
+        cached = self._unchanged(relative, stat)
+        if cached:
             return cached[2]
         found = self._read(path, relative, stat.st_size, base)
         if found is not None:
