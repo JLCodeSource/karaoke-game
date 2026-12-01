@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Judgement } from "../js/judgement.js";
-import { COMBO_PER_TIER, MAX_MULTIPLIER, NOTE_POINTS, advanceCombo, comboMultiplier, comboOf, emptyCombo } from "../js/combo.js";
+import { COMBO_PER_TIER, COMBO_SHOW_AT, MAX_MULTIPLIER, NOTE_POINTS, advanceCombo, comboMultiplier, comboOf, emptyCombo, formatCombo, formatComboResult } from "../js/combo.js";
 
 const run = (j: Judgement, n: number): Judgement[] => Array.from({ length: n }, () => j);
 
@@ -65,4 +65,21 @@ test("after a break the best stays and the climb starts again at one", () => {
 
 test("a run that never reaches its old best leaves the best alone", () => {
   assert.equal(comboOf([...run("perfect", 6), "miss", ...run("perfect", 3)]).best, 6);
+});
+
+test("the combo is shown from a small threshold", () => {
+  assert.equal(COMBO_SHOW_AT, 3);
+});
+
+test("the combo reads as a count, with the multiplier once it is above one", () => {
+  assert.equal(formatCombo(3), "3 in a row");
+  assert.equal(formatCombo(COMBO_PER_TIER - 1), "3 in a row");
+  assert.equal(formatCombo(COMBO_PER_TIER), "4 in a row · x2");
+  assert.equal(formatCombo(9), "9 in a row · x3");
+  assert.equal(formatCombo(30), "30 in a row · x4");
+});
+
+test("the result line gives the best combo and the combo score", () => {
+  assert.equal(formatComboResult({ best: 12, score: 3400 }), "Best combo 12 · Combo score 3400");
+  assert.equal(formatComboResult({ best: 0, score: 0 }), "Best combo 0 · Combo score 0");
 });

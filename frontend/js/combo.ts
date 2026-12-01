@@ -43,3 +43,13 @@ export function advanceCombo({ combo, best, score }: ComboState, judgement: Judg
 export function comboOf(judgements: readonly Judgement[]): ComboState {
   return judgements.reduce(advanceCombo, emptyCombo());
 }
+
+/** "5 in a row", with the multiplier once there is one: "9 in a row · x3". */
+export function formatCombo(_combo: number): string {
+  return "";
+}
+
+/** "Best combo 12 · Combo score 3400". */
+export function formatComboResult(_result: ComboResult): string {
+  return "";
+}
