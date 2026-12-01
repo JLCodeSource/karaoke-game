@@ -1,9 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { installPage, manualTimers, setGlobal, settle } from "./fake-dom.ts";
-import { reply } from "./helpers.ts";
+import { readFileSync } from "node:fs";
+import { must, reply } from "./helpers.ts";
 
-const page = installPage(["filter", "find-all", "status", "not-set", "music-table", "music-rows"], { "find-all": "button", filter: "input" });
+const page = installPage(["filter", "find-all", "status", "not-set", "music-table", "music-rows", "import-selected", "select-all"], {
+  "find-all": "button",
+  filter: "input",
+  "import-selected": "button",
+  "select-all": "input",
+});
 
 // the filter waits 250 ms after the last keystroke: run that wait by hand
 const timers = manualTimers();
@@ -166,4 +172,103 @@ test("a folder that is not set up shows the hint instead of the table", async ()
   assert.equal(page.el("music-table").hidden, true);
   assert.equal(page.el("find-all").hidden, true);
   assert.equal(page.el("status").textContent, "");
+});
+
+// importing the chosen songs ---------------------------------------------------------------------------------------------
+
+const pick = (row: number) => must(cell(row, 5)?.children[0]);
+const reload = async () => {
+  handler = () => reply({ configured: true, total: 3, files });
+  calls = [];
+  page.el("filter").value = "";
+  await page.el("filter").fire("input");
+  await runTimers();
+  await settle(3);
+};
+const choose = async (...rows: number[]) => {
+  for (const row of rows) {
+    pick(row).checked = true;
+    await pick(row).fire("change");
+  }
+};
+const importPosts = () => calls.filter((c) => c.url === "/api/v1/music/import").map((c) => JSON.parse(String(c.init?.body)).paths as string[]);
+/** The server's answer to an import of one path: imported, except where the test says otherwise. */
+const answer = (outcome: Record<string, { status: string; reason?: string }>) => (url: string, init?: RequestInit) => {
+  if (!url.endsWith("/music/import")) return reply({ configured: true, total: 3, files });
+  const [path] = JSON.parse(String(init?.body)).paths as string[];
+  return reply({ results: [{ path, song_id: `s-${path}`, reason: null, status: "imported", ...outcome[path ?? ""] }] });
+};
+
+test("each row has an unticked checkbox, and the Import button says how many are chosen", async () => {
+  await reload();
+  assert.equal(pick(0).attributes.type, "checkbox");
+  assert.equal(pick(0).checked, false);
+  assert.equal(pick(0).attributes["aria-label"], "Import Ann - One");
+  assert.equal(page.el("import-selected").disabled, true);
+  assert.equal(page.el("import-selected").textContent, "Import selected");
+  await choose(0, 2);
+  assert.equal(page.el("import-selected").textContent, "Import 2 selected");
+  assert.equal(page.el("import-selected").disabled, false);
+  await choose(0);
+  pick(0).checked = false;
+  await pick(0).fire("change");
+  assert.equal(page.el("import-selected").textContent, "Import 1 selected");
+});
+
+test("the header checkbox chooses every song that can still be imported, or none", async () => {
+  await reload();
+  page.el("select-all").checked = true;
+  await page.el("select-all").fire("change");
+  assert.deepEqual([0, 1, 2].map((row) => pick(row).checked), [true, true, true]);
+  assert.equal(page.el("import-selected").textContent, "Import 3 selected");
+  page.el("select-all").checked = false;
+  await page.el("select-all").fire("change");
+  assert.deepEqual([0, 1, 2].map((row) => pick(row).checked), [false, false, false]);
+  assert.equal(page.el("import-selected").disabled, true);
+});
+
+test("Import sends the chosen songs one at a time, with progress, and shows each result in its row", async () => {
+  await reload();
+  const progress: string[] = [];
+  const outcome = { "b/two.mp3": { status: "already_there" }, "c/three.mp3": { status: "failed", reason: "Not readable audio" } };
+  const respond = answer(outcome);
+  handler = (url, init) => {
+    if (url.endsWith("/music/import")) progress.push(page.el("status").textContent);
+    return respond(url, init);
+  };
+  page.el("select-all").checked = true;
+  await page.el("select-all").fire("change");
+  await page.el("import-selected").fire("click");
+  await settle(10);
+  assert.deepEqual(importPosts(), [["a/one.mp3"], ["b/two.mp3"], ["c/three.mp3"]]);
+  assert.deepEqual(progress, ["Importing 1 of 3…", "Importing 2 of 3…", "Importing 3 of 3…"]);
+  assert.equal(cell(0, 5)?.textContent, "Imported: getting it ready to sing");
+  assert.equal(cell(0, 5)?.className, "found");
+  assert.equal(cell(1, 5)?.textContent, "Already in your library");
+  assert.equal(cell(1, 5)?.className, "found");
+  assert.equal(cell(2, 5)?.textContent, "Failed: Not readable audio");
+  assert.equal(cell(2, 5)?.className, "none");
+  assert.equal(page.el("status").textContent, "1 imported, 1 already there, 1 failed");
+  assert.equal(page.el("import-selected").disabled, true, "nothing is chosen any more");
+});
+
+test("a request that fails marks only its song and the run goes on", async () => {
+  await reload();
+  const respond = answer({});
+  handler = (url, init) =>
+    url.endsWith("/music/import") && String(init?.body).includes("a/one.mp3") ? reply({ detail: "the song catalog is not configured" }, { status: 503 }) : respond(url, init);
+  await choose(0, 1);
+  await page.el("import-selected").fire("click");
+  await settle(10);
+  assert.equal(cell(0, 5)?.textContent, "Failed: the song catalog is not configured");
+  assert.equal(cell(1, 5)?.textContent, "Imported: getting it ready to sing");
+  assert.equal(page.el("status").textContent, "1 imported, 1 failed");
+});
+
+test("the page says what importing does and has the controls", () => {
+  const html = readFileSync(new URL("../music.html", import.meta.url), "utf8");
+  assert.match(html, /id="import-selected"/);
+  assert.match(html, /id="select-all"/);
+  assert.match(html, /copies? .*into (the|your) (game|library)/i);
+  assert.doesNotMatch(html, /Nothing here changes your files\.\s*<a/, "the page no longer claims to be read-only without saying what import does");
 });
