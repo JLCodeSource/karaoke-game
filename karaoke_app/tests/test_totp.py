@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib
+import re
 import secrets
 import time
 from collections.abc import Iterator
@@ -45,6 +46,19 @@ def switch_on(api: TestClient) -> str:
     assert api.post("/api/v1/me/totp/confirm", json={"code": code_for(setup["secret"])}).json() == {"state": "on"}
     secret: str = setup["secret"]
     return secret
+
+
+def test_the_qr_scales_to_whatever_box_the_page_gives_it(api: TestClient) -> None:
+    svg = api.post("/api/v1/me/totp").json()["qr_svg"]
+    tag = svg[: svg.index(">")]
+    assert 'viewBox="0 0 ' in tag
+    assert " width=" not in tag
+    assert " height=" not in tag
+    box = re.search(r'viewBox="0 0 (\d+) (\d+)"', tag)
+    assert box
+    assert box.group(1) == box.group(2)
+    # segno's quiet zone stays: the first dark module sits four modules in, not at the edge
+    assert re.search(r' d="M4 4', svg)
 
 
 def test_setting_up_needs_a_right_code(api: TestClient) -> None:

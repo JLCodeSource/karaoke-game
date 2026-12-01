@@ -63,7 +63,9 @@ export const signIn = (name: string, password: string, options: CallOptions & { 
 export const signOut = (options?: CallOptions) => call<null>("/api/v1/sessions", { method: "DELETE", ...options });
 
 export const totpState = (options?: CallOptions) => call<{ state: string }>("/api/v1/me/totp", options).then((r) => r.state);
-export const startTotp = (options?: CallOptions) => call<{ [field: string]: unknown }>("/api/v1/me/totp", { method: "POST", ...options });
+/** What the server sends to set up an authenticator app: the key to type, the otpauth link and the QR drawn from it. */
+export interface TotpSetup { secret: string; uri: string; qr_svg: string }
+export const startTotp = (options?: CallOptions) => call<TotpSetup>("/api/v1/me/totp", { method: "POST", ...options });
 export const confirmTotp = (code: string, options?: CallOptions) => call<unknown>("/api/v1/me/totp/confirm", { method: "POST", body: { code }, ...options });
 export const removeTotp = (code: string, options?: CallOptions) => call<unknown>("/api/v1/me/totp/remove", { method: "POST", body: { code }, ...options });
 

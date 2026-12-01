@@ -4,8 +4,7 @@
 import { chromium } from "playwright";
 import http from "node:http";
 import fs from "node:fs";
-import jsQR from "jsqr";
-import { PNG } from "pngjs";
+import { decodeQrIn } from "./qr.mjs";
 import { serveFile } from "./static.mjs";
 const root = new URL("..", import.meta.url).pathname;
 const PORT = 8098, ORIGIN = `http://127.0.0.1:${PORT}`;
@@ -84,10 +83,9 @@ const checkQr = async (page, selector, minWidth, what) => {
   if (Math.abs(box.width - box.height) > 1) throw new Error(`${what}: the QR code is not square (${box.width}x${box.height})`);
   if (box.width < minWidth) throw new Error(`${what}: the QR code is only ${box.width}px wide`);
   if (box.x < 0 || box.y < 0 || box.x + box.width > view.width || box.y + box.height > view.height) throw new Error(`${what}: the QR code runs off the screen`);
-  const shot = PNG.sync.read(await page.locator(`${selector} svg`).screenshot());
-  const read = jsQR(new Uint8ClampedArray(shot.data), shot.width, shot.height);
+  const read = await decodeQrIn(page.locator(`${selector} svg`));
   if (!read) throw new Error(`${what}: the QR code cannot be read (cropped?)`);
-  if (read.data !== REMOTE_URL) throw new Error(`${what}: the QR code says ${read.data}, not ${REMOTE_URL}`);
+  if (read !== REMOTE_URL) throw new Error(`${what}: the QR code says ${read}, not ${REMOTE_URL}`);
 };
 step("the TV shows the remote as a QR code that scans to its address, with the address and the https note beside it");
 await checkQr(tv, "#tv-qr", 150, "tv 1280x720");

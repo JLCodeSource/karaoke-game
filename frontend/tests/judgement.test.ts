@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULTS, createScorer, type Scorer } from "../js/score.js";
-import { JUDGEMENT_LABELS, JUDGEMENTS, createJudgementTracker, emptyTally, formatTally, judgeNote, tallyJudgements, type JudgementOptions } from "../js/judgement.js";
+import { JUDGEMENT_LABELS, JUDGEMENTS, createJudgementTracker, emptyTally, formatTally, judgeNote, judgementsUpTo, tallyJudgements, type JudgementOptions } from "../js/judgement.js";
 
 const normal: JudgementOptions = { tolerance: DEFAULTS.tolerance, grades: DEFAULTS.grades };
 const judge = (coverage: number, meanError: number | null, options: JudgementOptions = normal) => judgeNote({ coverage, meanError }, options);
@@ -95,6 +95,19 @@ test("the tally follows the scorer's latency", () => {
   const scorer = createScorer(notes, { latency: 0.5 });
   assert.deepEqual(tallyJudgements(notes, scorer, 1.2), emptyTally()); // the singer's clock is at 0.7: the first note is still sounding
   assert.equal(tallyJudgements(notes, scorer, 1.5).miss, 1);
+});
+
+test("the judgements come in note order, once per ended note", () => {
+  const scorer = sungSong();
+  assert.deepEqual(judgementsUpTo(notes, scorer), ["perfect", "great", "good", "miss"]);
+  assert.deepEqual(judgementsUpTo(notes, scorer, 2), ["perfect", "great"]);
+  assert.deepEqual(judgementsUpTo(notes, scorer, 0.5), []);
+});
+
+test("the judgements follow the scorer's latency", () => {
+  const scorer = createScorer(notes, { latency: 0.5 });
+  assert.deepEqual(judgementsUpTo(notes, scorer, 1.2), []);
+  assert.deepEqual(judgementsUpTo(notes, scorer, 1.5), ["miss"]);
 });
 
 test("the tracker reports each note once, as it ends", () => {
