@@ -43,16 +43,19 @@ class LoginLimiter:
         now = self.clock()
         waits = []
         for key in keys:
-            failures = self._failures.get(key)
-            if failures is None:
-                continue
-            while failures and now - failures[0] > self.window:
-                failures.popleft()
-            if not failures:
-                del self._failures[key]
-            elif len(failures) >= self.limit:
+            failures = self._recent(key, now)
+            if len(failures) >= self.limit:
                 waits.append(int(self.window - (now - failures[0])) + 1)
         return max(waits) if waits else None
+
+    def _recent(self, key: str, now: float) -> deque[float]:
+        """The key's failures inside the window; a key with none is forgotten."""
+        failures = self._failures.get(key, deque())
+        while failures and now - failures[0] > self.window:
+            failures.popleft()
+        if not failures:
+            self._failures.pop(key, None)
+        return failures
 
     def failed(self, *keys: str) -> None:
         for key in keys:
