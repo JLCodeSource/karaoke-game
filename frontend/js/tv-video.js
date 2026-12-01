@@ -1,4 +1,26 @@
 // What the TV does with the singer's video (tv-page.ts draws it; this decides).
+const STORE_KEY = "karaoke.tv.video";
+/** The setting kept in localStorage-like storage; storage that is missing or throws just means it is not remembered. */
+export function videoStore(storage = globalThis.localStorage) {
+    return {
+        read() {
+            try {
+                return storage?.getItem(STORE_KEY) ?? null;
+            }
+            catch {
+                return null;
+            }
+        },
+        write(value) {
+            try {
+                storage?.setItem(STORE_KEY, value);
+            }
+            catch {
+                /* not remembered */
+            }
+        },
+    };
+}
 const MODES = ["box", "background", "off"];
 /** The mode a word names, or null for anything else. */
 export function parseVideoMode(value) {
