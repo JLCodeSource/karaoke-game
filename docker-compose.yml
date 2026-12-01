@@ -1,5 +1,12 @@
 # The game's stack. Copy .env.example to .env and set the secrets first.
 # Only the separator reserves the GPU (a 4 GB card is enough); the notes model is tiny and runs on the CPU.
+# Least privilege for the services we build: no capabilities, no setuid gains, and a read-only root
+# (docs/security/containers-and-network.md). Each one adds its own writable /tmp.
+x-hardened: &hardened
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+
 services:
   redpanda:
     command:
@@ -105,10 +112,7 @@ services:
         condition: service_healthy
 
   separation-service:
-    # Least privilege: no capabilities, no setuid gains, and a read-only root (docs/security/containers-and-network.md)
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    read_only: true
+    <<: *hardened
     volumes:
       # The model download cache (/tmp/audio-separator-models) and scratch audio: disk, not RAM, since models are large
       - separation-tmp:/tmp
@@ -141,10 +145,7 @@ services:
               capabilities: [gpu]
 
   notes-service:
-    # Least privilege: no capabilities, no setuid gains, and a read-only root (docs/security/containers-and-network.md)
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    read_only: true
+    <<: *hardened
     tmpfs: ["/tmp:size=256m"]
     build:
       context: .
@@ -162,10 +163,7 @@ services:
       - "127.0.0.1:${HOST_PORT_NOTES:-5003}:5000"  # host:container healthcheck
 
   karaoke-app:
-    # Least privilege: no capabilities, no setuid gains, and a read-only root (docs/security/containers-and-network.md)
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    read_only: true
+    <<: *hardened
     tmpfs: ["/tmp:size=256m"]
     build:
       context: .
