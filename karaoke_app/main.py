@@ -116,15 +116,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await engine.dispose()
 
 
+DOCS_URLS = {"docs_url": "/docs", "redoc_url": "/redoc", "openapi_url": "/openapi.json"}
+NO_DOCS_URLS = dict.fromkeys(DOCS_URLS)
+
+
 def make_app(*, api_docs: bool) -> FastAPI:
     """The app. /docs, /redoc and /openapi.json are served only with ``api_docs`` (API_DOCS=1, for development)."""
-    app = FastAPI(
-        title="Karaoke API",
-        lifespan=lifespan,
-        docs_url="/docs" if api_docs else None,
-        redoc_url="/redoc" if api_docs else None,
-        openapi_url="/openapi.json" if api_docs else None,
-    )
+    app = FastAPI(title="Karaoke API", lifespan=lifespan, **(DOCS_URLS if api_docs else NO_DOCS_URLS))
     app.add_middleware(BodyLimitMiddleware)  # inside CORS, so a 413 still carries the CORS headers
     app.add_middleware(
         CORSMiddleware,
