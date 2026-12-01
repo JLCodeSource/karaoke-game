@@ -1,6 +1,7 @@
 """Error responses are generic: no traceback, path, internal host or echoed input (karaoke-security-logging-and-pii)."""
 
 import logging
+from collections.abc import Iterator
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -71,7 +72,9 @@ def test_an_unhandled_error_is_a_generic_json_500(client: TestClient) -> None:
     assert len(body["error_id"]) >= 8
 
 
-def test_the_error_id_ties_the_response_to_the_logged_traceback(client: TestClient) -> None:
+@pytest.fixture
+def logged() -> Iterator[list[logging.LogRecord]]:
+    """The records the shared logger gets while a test runs."""
     records: list[logging.LogRecord] = []
 
     class Collect(logging.Handler):
@@ -81,13 +84,15 @@ def test_the_error_id_ties_the_response_to_the_logged_traceback(client: TestClie
     logger = logging.getLogger("karaoke")
     handler = Collect()
     logger.addHandler(handler)
-    try:
-        error_id = client.get("/boom").json()["error_id"]
-    finally:
-        logger.removeHandler(handler)
-    logged = [record for record in records if error_id in record.getMessage()]
-    assert logged, "the error is logged with its id, so it can be found from the response"
-    assert logged[0].exc_info is not None
+    yield records
+    logger.removeHandler(handler)
+
+
+def test_the_error_id_ties_the_response_to_the_logged_traceback(client: TestClient, logged: list[logging.LogRecord]) -> None:
+    error_id = client.get("/boom").json()["error_id"]
+    matching = [record for record in logged if error_id in record.getMessage()]
+    assert matching, "the error is logged with its id, so it can be found from the response"
+    assert matching[0].exc_info is not None
 
 
 def test_a_server_error_built_from_a_caught_one_does_not_pass_its_text_on(client: TestClient) -> None:
