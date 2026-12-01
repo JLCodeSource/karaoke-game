@@ -37,7 +37,6 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
-from client_guards import refuse_too_many_requests
 from deps import get_pitch_traces, get_recordings
 from performances import Performances
 from pitch_traces import PitchTraceStore
@@ -50,8 +49,9 @@ from players_routes import (
     _secure,
     address_key,
     erase_account,
-    limiter,
     record_failed_change,
+    record_failure,
+    refuse_if_limited,
     refuse_if_too_many_changes,
     same_origin,
     sign_in_as,
@@ -196,14 +196,12 @@ async def passkey_sign_in_options(request: Request) -> Response:
 @router.post("/api/v1/passkeys/sign-in", dependencies=[Depends(same_origin)])
 async def passkey_sign_in(body: CredentialBody, request: Request, response: Response, accounts: AccountsDep) -> Me:
     address = address_key(request)
-    wait = limiter.retry_after(address)
-    if wait is not None:
-        refuse_too_many_requests("Too many failed attempts", wait)
+    refuse_if_limited(address)
     refused = HTTPException(status.HTTP_401_UNAUTHORIZED, "That passkey was not accepted")
     expected = challenges.take(_challenge_in(body.credential), "sign-in")
     found = await accounts.find_passkey(_credential_id_in(body.credential))
     if expected is None or found is None:
-        limiter.failed(address)
+        record_failure(address)
         raise refused
     player, stored = found
     rp_id, origin = _relying_party(request)
@@ -217,7 +215,7 @@ async def passkey_sign_in(body: CredentialBody, request: Request, response: Resp
             credential_current_sign_count=int(stored["sign_count"]),
         )
     except InvalidAuthenticationResponse as err:
-        limiter.failed(address)
+        record_failure(address)
         raise refused from err
     await accounts.update_sign_count(stored["row"], verified.new_sign_count)
     await sign_in_as(response, request, accounts, player.player_id)
@@ -251,14 +249,12 @@ async def delete_account_with_passkey(
 ) -> Response:
     """Delete the signed-in player's account and data, confirmed by an answer from one of their own passkeys."""
     address = address_key(request)
-    wait = limiter.retry_after(address)
-    if wait is not None:
-        refuse_too_many_requests("Too many failed attempts", wait)
+    refuse_if_limited(address)
     refused = HTTPException(status.HTTP_403_FORBIDDEN, "That passkey was not accepted")
     expected = challenges.take(_challenge_in(body.credential), f"delete:{player.player_id}")
     found = await accounts.find_passkey(_credential_id_in(body.credential))
     if expected is None or found is None or found[0].player_id != player.player_id:
-        limiter.failed(address)
+        record_failure(address)
         raise refused
     rp_id, origin = _relying_party(request)
     try:
@@ -272,6 +268,6 @@ async def delete_account_with_passkey(
             require_user_verification=True,
         )
     except InvalidAuthenticationResponse as err:
-        limiter.failed(address)
+        record_failure(address)
         raise refused from err
     return await erase_account(player, accounts, recordings, traces, performances)
