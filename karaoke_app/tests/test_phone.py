@@ -16,9 +16,12 @@ from phone_routes import (
     CLOSE_BAD_ORIGIN,
     CLOSE_BAD_TOKEN,
     CLOSE_NO_ROOM,
+    CLOSE_RATE_LIMITED,
     CLOSE_REPLACED,
     CLOSE_TOO_BIG,
+    MAX_BYTES_PER_SECOND,
     MAX_FRAME_BYTES,
+    MAX_MESSAGES_PER_SECOND,
     MAX_ROOMS,
     get_rooms,
 )
@@ -113,6 +116,32 @@ def test_an_oversized_message_closes_the_connection_and_is_not_relayed(client: T
         with pytest.raises(WebSocketDisconnect) as closed:
             guest.receive_json()
         assert closed.value.code == CLOSE_TOO_BIG
+
+
+@pytest.mark.parametrize("kind", ["many small messages", "a few big ones"])
+def test_a_flood_closes_the_connection_after_the_allowance(client: TestClient, kind: str) -> None:
+    room, player, phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(room, "player", player)) as host,
+        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
+    ):
+        host.receive_json()
+        guest.receive_json()
+        if kind == "many small messages":
+            allowed = MAX_MESSAGES_PER_SECOND
+            for _ in range(allowed + 20):
+                guest.send_text('{"type":"candidate"}')
+            relayed = [host.receive_json() for _ in range(allowed)]
+        else:
+            allowed = MAX_BYTES_PER_SECOND // MAX_FRAME_BYTES
+            for _ in range(allowed + 2):
+                guest.send_bytes(b"x" * MAX_FRAME_BYTES)
+            relayed = [host.receive_bytes() for _ in range(allowed)]
+        assert len(relayed) == allowed
+        assert host.receive_json() == {"type": "peer", "state": "left"}  # the flood past the allowance was cut off
+        with pytest.raises(WebSocketDisconnect) as closed:
+            guest.receive_json()
+        assert closed.value.code == CLOSE_RATE_LIMITED
 
 
 def test_the_player_cannot_push_binary_to_the_phone(client: TestClient) -> None:
