@@ -20,6 +20,7 @@ await settle();
 test("a blocked autoplay is explained on screen, and the Play button is still there", async () => {
   assert.match(page.el("status").textContent, /^Autoplay was blocked: press Play/);
   assert.equal(page.el("player").hidden, false);
+  page.el("audio").paused = true; // a refused play() leaves a real element paused (the fake marks it playing)
   page.el("audio").playResult = () => Promise.resolve();
   await page.el("play").fire("click");
   assert.equal(page.el("audio").played, 2);
