@@ -147,18 +147,19 @@ import { createEffects, type EffectsOptions } from "../js/effects.js";
 function rig(over: Partial<EffectsOptions> = {}) {
   const calls: string[] = [];
   const fills: unknown[] = [];
+  const sizes: number[] = [];
   let style: unknown = "";
   const ctx = {
     get fillStyle() { return style as string; },
     set fillStyle(v) { style = v; fills.push(v); },
     globalAlpha: 1,
     clearRect: () => void calls.push("clear"),
-    fillRect: () => void calls.push("fill"),
+    fillRect: (_x: number, _y: number, w: number) => void (calls.push("fill"), sizes.push(w)),
   };
   const chimes: number[] = [];
   const audio = { currentTime: 0, destination: {}, createOscillator: () => { chimes.push(1); return { type: "", frequency: { value: 0 }, connect: () => {}, start: () => {}, stop: () => {} }; }, createGain: () => ({ gain: { setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} }, connect: () => {} }) };
   const effects = createEffects({ ctx, size: () => ({ width: 400, height: 200 }), wanted: () => true, reducedMotion: () => false, sound: () => false, audio: () => audio, scale: 1, ...over });
-  return { effects, calls, fills, chimes, count: (what: string) => calls.filter((c) => c === what).length };
+  return { effects, calls, fills, sizes, chimes, count: (what: string) => calls.filter((c) => c === what).length };
 }
 
 test("a judgement bursts onto the canvas, one rect per particle", () => {
@@ -208,15 +209,13 @@ test("a milestone is drawn in its own colour and chimes only when the sound is o
 });
 
 test("the TV scale makes the particles bigger, and reset clears the screen", () => {
-  const sizes: number[] = [];
-  const ctx = { fillStyle: "", globalAlpha: 1, clearRect: () => {}, fillRect: (_x: number, _y: number, w: number) => void sizes.push(w) };
-  const small = createEffects({ ctx, size: () => ({ width: 400, height: 200 }), wanted: () => true, reducedMotion: () => false, sound: () => false, audio: () => undefined, scale: 1 });
-  small.judged("perfect", 1);
-  small.frame(0.016);
-  const big = createEffects({ ctx, size: () => ({ width: 400, height: 200 }), wanted: () => true, reducedMotion: () => false, sound: () => false, audio: () => undefined, scale: 2 });
-  big.judged("perfect", 1);
-  big.frame(0.016);
-  assert.ok(Math.max(...sizes.slice(BURST_SIZE.big)) > Math.max(...sizes.slice(0, BURST_SIZE.big)));
+  const sizeAt = (scale: number): number => {
+    const { effects, sizes } = rig({ scale });
+    effects.judged("perfect", 1);
+    effects.frame(0.016);
+    return Math.max(...sizes);
+  };
+  assert.ok(sizeAt(2) > sizeAt(1));
   const { effects, count } = rig();
   effects.judged("perfect", 1);
   effects.reset();
