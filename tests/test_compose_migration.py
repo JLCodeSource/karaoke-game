@@ -51,12 +51,13 @@ def test_it_hands_the_three_folders_to_the_default_user(machine: Machine) -> Non
 
 
 def test_the_folders_and_the_user_come_from_the_env_file(machine: Machine) -> None:
+    songs, certs, dumps = (machine.tmp_path / name for name in ("songs", "certs", "dumps"))
     result = machine.run(
-        f"KARAOKE_DATA_DIR={machine.data}\nMINIO_DATA_DIR=/srv/songs\nCADDY_DATA_DIR=/srv/certs\n"
-        f"BACKUP_DATA_DIR=/srv/dumps\nDATA_UID=1234\nDATA_GID=4321\n"
+        f"KARAOKE_DATA_DIR={machine.data}\nMINIO_DATA_DIR={songs}\nCADDY_DATA_DIR={certs}\n"
+        f"BACKUP_DATA_DIR={dumps}\nDATA_UID=1234\nDATA_GID=4321\n"
     )
     assert result.returncode == 0, result.stderr
-    assert machine.chowned() == [f"-R -h 1234:4321 {path}" for path in ("/srv/songs", "/srv/certs", "/srv/dumps")]
+    assert machine.chowned() == [f"-R -h 1234:4321 {path}" for path in (songs, certs, dumps)]
 
 
 def test_it_creates_a_folder_that_is_missing_so_docker_does_not_create_it_as_root(machine: Machine) -> None:
@@ -65,8 +66,12 @@ def test_it_creates_a_folder_that_is_missing_so_docker_does_not_create_it_as_roo
 
 
 def test_it_leaves_postgres_and_the_music_alone(machine: Machine) -> None:
-    machine.run(f"KARAOKE_DATA_DIR={machine.data}\nPOSTGRES_DATA_DIR=/srv/pg\nMUSIC_DIR=/srv/music\n")
-    assert not any("/srv/pg" in line or "/srv/music" in line or "postgres" in line for line in machine.chowned())
+    postgres, music = machine.tmp_path / "pg", machine.tmp_path / "music"
+    machine.run(f"KARAOKE_DATA_DIR={machine.data}\nPOSTGRES_DATA_DIR={postgres}\nMUSIC_DIR={music}\n")
+    assert machine.chowned()  # it did run
+    assert not any(str(postgres) in line or str(music) in line for line in machine.chowned())
+    assert not postgres.exists()
+    assert not music.exists()
 
 
 def test_a_dry_run_changes_nothing_and_says_what_it_would_do(machine: Machine) -> None:
