@@ -75,6 +75,11 @@ export function createRecorder(stream: MediaStream, { video = false, videoBitsPe
 
 const fetchDefault: typeof fetch = (input, init) => fetch(input, init);
 
+/** Throw the error the page shows when the server refused: "Could not save the recording (413)". */
+function ensureOk(res: Response, doing: "save" | "delete"): void {
+  if (!res.ok) throw new Error(`Could not ${doing} the recording (${res.status})`);
+}
+
 export async function uploadRecording(songId: string, blob: Blob, { video = false, offsetMs = 0, fetchImpl = fetchDefault }: { video?: boolean; offsetMs?: number } & FetchOptions = {}): Promise<Recording> {
   const query = new URLSearchParams({ song_id: songId, kind: video ? "video" : "audio", offset_ms: String(offsetMs) });
   const res = await fetchImpl(`/api/v1/recordings?${query}`, {
@@ -83,7 +88,7 @@ export async function uploadRecording(songId: string, blob: Blob, { video = fals
     headers: { "Content-Type": blob.type || "application/octet-stream" },
     body: blob,
   });
-  if (!res.ok) throw new Error(`Could not save the recording (${res.status})`);
+  ensureOk(res, "save");
   return (await res.json()) as Recording;
 }
 
@@ -95,7 +100,7 @@ export async function myRecordings(songId: string | undefined, { fetchImpl = fet
 
 export async function deleteRecording(id: string, { fetchImpl = fetchDefault }: FetchOptions = {}): Promise<void> {
   const res = await fetchImpl(`/api/v1/recordings/${encodeURIComponent(id)}`, { method: "DELETE", credentials: "same-origin" });
-  if (!res.ok) throw new Error(`Could not delete the recording (${res.status})`);
+  ensureOk(res, "delete");
 }
 
 export const recordingUrl = (id: string): string => `/api/v1/recordings/${encodeURIComponent(id)}`;
