@@ -104,8 +104,8 @@ def test_kill_9_while_an_option_runs_then_a_new_process_finishes_without_queuein
     with serve(fake) as base_url:
         first = start(tmp_path, base_url, runners)
         deadline = time.monotonic() + 120  # a loaded machine starts a Python process slowly
-        while high_state(tmp_path, song.name) != "running":
-            assert time.monotonic() < deadline, f"the runner never started the second option. {report(tmp_path)}"
+        while ("reprocess", song.title, "high") not in fake.calls:  # the server has the job, so release can finish it
+            assert time.monotonic() < deadline, f"the runner never asked for the second option. {report(tmp_path)}"
             assert first.poll() is None, f"the runner exited early with {first.poll()}. {report(tmp_path)}"
             time.sleep(0.05)
         first.send_signal(signal.SIGKILL)
