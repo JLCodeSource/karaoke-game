@@ -106,3 +106,34 @@ deleted and no recording or trace read without the key or a session.
 - `karaoke-security-open-write-rate-limits` (P2): no rate limit on the open write routes (queue, guest scores, sign-up,
   phone rooms).
 - `karaoke-security-docs-exposure` (P2, `main.py`): switch off `/docs`, `/redoc` and `/openapi.json` outside development.
+
+## API docs switch and rate limits on the open write routes
+
+Beads `karaoke-security-docs-exposure` and `karaoke-security-open-write-rate-limits`.
+
+### The interactive API docs are off by default
+
+`/docs`, `/redoc` and `/openapi.json` are served only when `API_DOCS` is `1`, `true`, `yes` or `on`. It is off when unset, and
+`docker-compose.yml` passes `API_DOCS=${API_DOCS:-0}`, so the image never serves them unless you set `API_DOCS=1` in `.env` for
+development. The route inventory test and the CORS test read the schema with `app.openapi()`, not the URL.
+
+### Rate limits
+
+The routes that need no login at a party are limited per client address, so one device can't flood them. The address is the real
+one behind Caddy: the same `address_key` as sign-in, which trusts `X-Forwarded-For` only from the proxies in `TRUSTED_PROXIES`.
+One shared limiter (`karaoke_app/rate_limit.py`, a sliding window kept in memory) serves every route, and over the limit a
+request gets `429` with a `Retry-After` header in seconds. The check runs after the same-origin check, so refused cross-site
+requests don't use up an address's allowance. Limits reset when the app restarts.
+
+| Setting | Default | Routes |
+|---|---|---|
+| `RATE_LIMIT_WINDOW_SECONDS` | 60 | the span every limit below counts over |
+| `RATE_LIMIT_QUEUE` | 120 | `POST /api/v1/queue`, `/queue/next`, `/queue/{id}/move` and `DELETE /api/v1/queue/{id}`, one allowance for all four |
+| `RATE_LIMIT_GUEST_SCORES` | 30 | `POST /api/v1/guest-performances` |
+| `RATE_LIMIT_PHONE_ROOMS` | 60 | `POST /api/v1/phone/rooms` |
+
+The defaults are far above what a phone does at a party (a song a few minutes, a few queue taps) and stop a script. Raise a limit
+in the environment if one address legitimately fronts many guests (several phones behind one NAT), or lower it to be stricter.
+
+Not covered here: account sign-up (`POST /api/v1/players`) lives in `players_routes.py`, which this change did not edit. Bead
+`karaoke-security-signup-rate-limit` adds it with `same_origin_and_limited`. Reads (`GET`) and the phone-room WebSocket are not limited.
