@@ -200,13 +200,72 @@ export interface PerformanceKeeper {
   state(): ConsentState;
 }
 
-export function createPerformanceKeeper(_options: PerformanceKeeperOptions): PerformanceKeeper {
+export function createPerformanceKeeper({ signedIn, backing, overlay, onState, compose = createPerformanceRecorder, upload = uploadRecording }: PerformanceKeeperOptions): PerformanceKeeper {
+  let songId: string | null = null;
+  let stream: MediaStream | null = null;
+  let consent: RecordingRequest | null = null;
+  let state: ConsentState = "off";
+  let recorder: PerformanceRecorder | null = null;
+  const set = (next: ConsentState): void => {
+    if (next === state) return;
+    state = next;
+    onState(next);
+  };
+  /** Stop a recording in progress and throw it away. */
+  const drop = (): void => {
+    recorder?.stop().catch(() => {});
+    recorder = null;
+  };
+  const reset = (): void => {
+    consent = null;
+    set("off");
+  };
   return {
-    turn() {},
-    singer() {},
-    request: async () => "off",
-    playing: async () => {},
-    ended: async () => null,
-    state: () => "off",
+    turn(next) {
+      drop();
+      reset();
+      songId = next;
+    },
+    singer(next) {
+      stream = next;
+    },
+    async request(request) {
+      if (!request.on) {
+        drop();
+        reset();
+      } else if (await signedIn()) {
+        consent = request;
+        set("on");
+      } else {
+        consent = null;
+        set("needs-account");
+      }
+      return state;
+    },
+    async playing() {
+      if (!consent || !stream || recorder || songId === null || stream.getVideoTracks().length === 0) return;
+      const made = compose({ singer: stream, backing: backing(), overlay: consent.overlay ? overlay : null });
+      recorder = made;
+      try {
+        await made.start();
+      } catch {
+        if (recorder === made) recorder = null;
+        reset(); // it did not start: the phone must not go on saying it is recording
+      }
+    },
+    async ended() {
+      const made = recorder;
+      const song = songId;
+      recorder = null;
+      reset();
+      if (!made || song === null) return null;
+      try {
+        const { blob, offsetMs } = await made.stop();
+        return await upload(song, blob, { video: true, offsetMs });
+      } catch {
+        return null; // the score is saved either way; a missing video is not worth an error
+      }
+    },
+    state: () => state,
   };
 }
