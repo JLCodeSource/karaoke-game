@@ -58,8 +58,24 @@ Caddy's limit also covers the player's other POSTs, which are all tiny.
 
 Caddy's defaults are already TLS 1.2 and 1.3 with modern ciphers, and `admin off` keeps its admin API closed.
 HSTS lasts 180 days; browsers ignore it for an IP address (phones usually open the game by LAN IP), so it only matters
-when `KARAOKE_HOST` is a name. No `Content-Security-Policy` or `X-Frame-Options` is set: the player pages use inline
-scripts and a CSP needs a change in the frontend, which this bead does not own (follow-up).
+when `KARAOKE_HOST` is a name.
+
+Caddy also sends a `Content-Security-Policy` and `X-Frame-Options: SAMEORIGIN`. The pages have no inline script or
+event handler (a test checks), so `script-src` has no `unsafe-inline` or `unsafe-eval`. `frame-ancestors 'self'` lets
+TV mode frame the player on the same origin and nothing else. What is looser than `default-src 'self'`, and why:
+
+| Directive | Allowed | Why |
+| --- | --- | --- |
+| `script-src` | `blob:` | The vendored key shifter (Signalsmith Stretch) builds its audio worklet from a Blob URL. |
+| `script-src` | `'wasm-unsafe-eval'` | The shifter's WebAssembly. Without it the shifter stalls silently, so the smoke test asks it for its latency. |
+| `style-src` | `'unsafe-inline'` | Every page has an inline `<style>` block and a few `style=` attributes. Moving them out is a follow-up. |
+| `media-src` | `blob:` | Mock mode and the lab play audio from a Blob URL. |
+
+WebAudio, the microphone's `AudioWorklet` (a file on the same origin), WebRTC (a peer connection is not governed by
+`connect-src`), the queue's `EventSource` and the phone's same-origin WebSocket all run under it: `smoke.mjs` and
+`night.mjs` serve every page under the policy in `frontend/e2e/csp.txt`, and `tests/test_caddyfile.py` keeps that copy equal to
+the Caddyfile's. Old browsers that do not let `'self'` cover a WebSocket (Safari before 15) would need `ws:` added.
+The plain-HTTP port (the app itself, without Caddy) sends no policy yet: see the follow-ups.
 The microphone and camera must stay allowed, so there is no `Permissions-Policy`.
 
 ## Caches go to `/tmp`
@@ -112,5 +128,6 @@ bead rather than changed here, since those files belong to the services.
 - Redpanda has no authentication or TLS: with the ports on loopback only this machine can use it, but SASL would
   close the last gap. Pin the `redpanda` and `console` images (they are `:latest`).
 - Run MinIO, Caddy and `postgres-backup` as non-root, with a data-folder ownership migration.
-- Content-Security-Policy and `X-Frame-Options` for the player, once its inline scripts are removed.
+- Send the same policy from the app for the plain-HTTP port (needs a middleware line in `karaoke_app/main.py`), and move
+  the inline `<style>` blocks into a stylesheet so `style-src` can drop `'unsafe-inline'`.
 - Trim `gpu_name` and `device` from the public `/health` of the separation service.
