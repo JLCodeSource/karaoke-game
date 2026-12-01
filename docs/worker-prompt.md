@@ -8,7 +8,8 @@ The coordinator fills in the task section below and starts the worker with it.
 - **Bead:** `<bead id>`. Start by running `bd sync`, then `bd show <bead id>`.
   Run `bd` (and anything else that needs Docker) outside the Bash sandbox, with `dangerouslyDisableSandbox: true`.
   Beads live in the shared beads database: filter with `--label project:karaoke-game`, and add
-  `-l project:karaoke-game` on every `bd create`. Run `bd sync` again after you create, update or close a bead.
+  `-l project:karaoke-game` on every `bd create`, and give each new bead a readable id with
+  `--id karaoke-<slug> --force` (see `AGENTS.md`). Run `bd sync` again after you create, update or close a bead.
 - **Goal:** `<one sentence>`
 - **Acceptance criteria:**
   - `<testable criterion>`
@@ -39,6 +40,8 @@ The coordinator fills in the task section below and starts the worker with it.
    - Never wrap `scripts/test-changed.sh` in a manual `flock` of `/tmp/karaoke-gpu.lock`: it takes the lock itself,
      so wrapping it deadlocks.
 5. **When blocked:** write down why, then stop.
+   - Send the coordinator a message saying so. It answers every worker message, so wait for the reply: it may say
+     how to carry on.
    - Don't guess, and don't work around the blocker.
    - Report `blocked` with what would unblock you.
 6. **Close off before you report.**
