@@ -56,7 +56,8 @@ export function applyLibrary(songs: readonly SongSummary[], { q = "", sort = "ne
 }
 
 /** Where the song's cover art is, or null when it has none (or the server does not say). */
-export const coverUrl = (song: SongSummary, base = ""): string | null => (void song, void base, null);
+export const coverUrl = (song: SongSummary, base = ""): string | null =>
+  song.has_cover ? `${base}/api/v1/songs/${encodeURIComponent(song.song_id)}/cover` : null;
 
 const STATUS_TEXT: Record<string, string> = { queued: "waiting", processing: "being prepared", failed: "failed" };
 

@@ -4,7 +4,7 @@ import { whoAmI, type Player } from "./account.js";
 import { describeDifficulty, stars } from "./difficulty.js";
 import { listSongs } from "./ingest.js";
 import { wordTimingOutcome } from "./word-timing.js";
-import { SORTS, applyLibrary, debounce, describeSong, libraryParams, type SongSummary } from "./library.js";
+import { SORTS, applyLibrary, coverUrl, debounce, describeSong, libraryParams, type SongSummary } from "./library.js";
 import { QueueUnavailable, createQueueClient, describeTurn, nextWaiting, parseSingers, turnUrl } from "./queue.js";
 
 const queue = createQueueClient();
@@ -634,6 +634,15 @@ function renderSongList(songs: SongSummary[]): void {
   for (const song of songs) {
     const { label, playable, badges } = describeSong(song);
     const li = document.createElement("li");
+    const cover = coverUrl(song);
+    if (cover) {
+      const img = document.createElement("img");
+      img.className = "cover";
+      img.src = cover;
+      img.alt = "";
+      img.loading = "lazy";
+      li.append(img);
+    }
     if (playable) {
       const a = document.createElement("a");
       a.href = `?id=${encodeURIComponent(song.song_id)}${debugSuffix}`;
