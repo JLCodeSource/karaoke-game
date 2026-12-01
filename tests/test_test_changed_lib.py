@@ -108,7 +108,8 @@ def test_a_dirty_tree_never_counts_as_passed(repo: Path) -> None:
     assert sh(repo, "passed_before quick").returncode != 0
 
 
-def container_changed(repo: Path, *files: str) -> bool:
+def needs_e2e(repo: Path, *files: str) -> bool:
+    """Whether the shell function container_changed accepts this list of changed files."""
     return sh(repo, f"printf '%s\\n' {' '.join(files)} | container_changed").returncode == 0
 
 
@@ -128,7 +129,7 @@ def container_changed(repo: Path, *files: str) -> bool:
     ],
 )
 def test_a_container_path_needs_the_e2e_pipeline(repo: Path, changed_file: str) -> None:
-    assert container_changed(repo, "README.md", changed_file)
+    assert needs_e2e(repo, "README.md", changed_file)
 
 
 @pytest.mark.parametrize(
@@ -145,11 +146,11 @@ def test_a_container_path_needs_the_e2e_pipeline(repo: Path, changed_file: str) 
     ],
 )
 def test_other_paths_stay_on_the_fast_level(repo: Path, changed_file: str) -> None:
-    assert not container_changed(repo, changed_file)
+    assert not needs_e2e(repo, changed_file)
 
 
 def test_a_change_list_with_no_files_needs_no_e2e(repo: Path) -> None:
-    assert sh(repo, "printf '' | container_changed").returncode != 0
+    assert not needs_e2e(repo)
 
 
 SCRIPTS = LIB.parent
