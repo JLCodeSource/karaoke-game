@@ -46,7 +46,7 @@ function write(storage: KeyValueStorage | undefined, key: string, value: unknown
 export function loadBoard(songId: string, storage: KeyValueStorage | undefined = globalThis.localStorage): BoardEntry[] {
   const board = read<unknown>(storage, boardKey(songId), []);
   return Array.isArray(board)
-    ? (board as BoardEntry[]).filter((e) => e && typeof e.name === "string" && Number.isFinite(e.score)).map(withValidTally).sort(byScore)
+    ? (board as BoardEntry[]).filter((e) => e && typeof e.name === "string" && Number.isFinite(e.score)).map(withValidTally).map(withValidCombo).sort(byScore)
     : [];
 }
 
@@ -57,6 +57,16 @@ const isTally = (value: unknown): value is Tally =>
 function withValidTally(entry: BoardEntry): BoardEntry {
   if (entry.judgements === undefined || isTally(entry.judgements)) return entry;
   const { judgements: _dropped, ...rest } = entry;
+  return rest;
+}
+
+const isCombo = (value: unknown): value is ComboResult =>
+  typeof value === "object" && value !== null && Number.isFinite((value as ComboResult).best) && Number.isFinite((value as ComboResult).score);
+
+/** The entry as it is, minus a `combo` field that is not a best and a score. */
+function withValidCombo(entry: BoardEntry): BoardEntry {
+  if (entry.combo === undefined || isCombo(entry.combo)) return entry;
+  const { combo: _dropped, ...rest } = entry;
   return rest;
 }
 
@@ -78,10 +88,10 @@ export function cleanName(name: unknown): string {
  */
 export function recordScore(
   songId: string,
-  { name, score, at = Date.now(), judgements }: { name: unknown; score: number; at?: number; judgements?: Tally; combo?: ComboResult },
+  { name, score, at = Date.now(), judgements, combo }: { name: unknown; score: number; at?: number; judgements?: Tally; combo?: ComboResult },
   storage: KeyValueStorage | undefined = globalThis.localStorage,
 ): RecordedScore {
-  const entry: BoardEntry = { name: cleanName(name), score: Math.round(score), at, ...(judgements && { judgements }) };
+  const entry: BoardEntry = { name: cleanName(name), score: Math.round(score), at, ...(judgements && { judgements }), ...(combo && { combo }) };
   const before = loadBoard(songId, storage);
   const mine = before.filter((e) => e.name.toLowerCase() === entry.name.toLowerCase());
   const board = [...before, entry].sort(byScore).slice(0, KEEP);
