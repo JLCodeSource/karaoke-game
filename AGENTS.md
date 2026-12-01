@@ -16,6 +16,15 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
   - **Filter to this project** with `--label project:karaoke-game` (for example `bd ready --label project:karaoke-game`
     or `bd list --label project:karaoke-game`).
   - **Add `-l project:karaoke-game` on every `bd create`**, so the new bead belongs to this project.
+  - **Give new beads a readable id**, not a random one.
+    - Form: `karaoke-<slug>`, where the slug says what the work is, for example `karaoke-security-api-auth` or
+      `karaoke-night-tv-mode`. Children share their parent's slug as a prefix.
+    - Create it with `bd create "Title" --id karaoke-<slug> --force -t task -p 2 -l project:karaoke-game`.
+      The database prefix is `pf-`, so `--force` is needed.
+    - `--id` can't be combined with `--parent`. Create the bead first, then run `bd update <id> --parent <parent id>`.
+    - `bd rename <old id> <new id>` fixes a bead made with a random id, and updates references in other beads.
+    - Old ids stay as they are, because commits and PR titles cite them.
+    - The branch is still `beads/<bead id>`, and the PR title still carries the id.
   - This repo tracks only beads' settings: `.beads/config.yaml`, `metadata.json`, `README.md` and `.gitignore`.
   - Never commit issue data, and never open a beads-only PR. `.beads/issues.jsonl` is a local export only (ignored by
     git).

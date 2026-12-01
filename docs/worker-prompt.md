@@ -8,7 +8,8 @@ The coordinator fills in the task section below and starts the worker with it.
 - **Bead:** `<bead id>`. Start by running `bd sync`, then `bd show <bead id>`.
   Run `bd` (and anything else that needs Docker) outside the Bash sandbox, with `dangerouslyDisableSandbox: true`.
   Beads live in the shared beads database: filter with `--label project:karaoke-game`, and add
-  `-l project:karaoke-game` on every `bd create`. Run `bd sync` again after you create, update or close a bead.
+  `-l project:karaoke-game` on every `bd create`, and give each new bead a readable id with
+  `--id karaoke-<slug> --force` (see `AGENTS.md`). Run `bd sync` again after you create, update or close a bead.
 - **Goal:** `<one sentence>`
 - **Acceptance criteria:**
   - `<testable criterion>`
