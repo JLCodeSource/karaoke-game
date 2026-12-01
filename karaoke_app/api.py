@@ -204,8 +204,8 @@ async def _read_package(
         ):
             raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "stems must be mp3 files")
         stems = (await _read_limited(vocals, limit, "vocals"), await _read_limited(accompaniment, limit, "accompaniment"))
-        await _check_content(stems[0], STEM_EXTENSION, "vocals")
-        await _check_content(stems[1], STEM_EXTENSION, "accompaniment")
+        for name, data in zip(("vocals", "accompaniment"), stems, strict=True):
+            await _check_content(data, STEM_EXTENSION, name)
     return _Package(parsed_manifest, ext, audio_bytes, parsed_lyrics, stems)
 
 
