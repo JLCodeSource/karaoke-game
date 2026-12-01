@@ -36,6 +36,11 @@ def docker(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["docker", *args], capture_output=True, text=True, check=False)  # noqa: S603, S607
 
 
+def require_docker() -> None:
+    if docker("version").returncode != 0:
+        pytest.skip("docker is not available")
+
+
 def handshake_without_sni(port: int, timeout: float = 0) -> str:
     """Complete a TLS handshake the way a browser does for an IP literal (no SNI); returns the negotiated version.
 
@@ -70,8 +75,7 @@ def wait_until_serving(container: str, timeout: float = 30) -> None:
 @pytest.fixture
 def caddy_on_ip() -> Iterator[int]:
     """Caddy started from ops/Caddyfile with KARAOKE_HOST set to an IP address; yields its HTTPS port."""
-    if docker("version").returncode != 0:
-        pytest.skip("docker is not available")
+    require_docker()
     port = free_port()
     name = f"caddyfile-test-{uuid.uuid4().hex[:8]}"
     started = docker(
@@ -193,8 +197,7 @@ def test_caddy_serves_tls_1_2_and_1_3_only() -> None:
 
 
 def test_caddy_accepts_the_caddyfile() -> None:
-    if docker("version").returncode != 0:
-        pytest.skip("docker is not available")
+    require_docker()
     check = docker(
         *("run", "--rm", "-e", f"KARAOKE_HOST={IP_HOST}"),
         *("-v", f"{ROOT / 'ops' / 'Caddyfile'}:/etc/caddy/Caddyfile:ro", caddy_image()),
