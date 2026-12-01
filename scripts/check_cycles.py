@@ -3,10 +3,20 @@
 import re
 import subprocess
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 
 _TYPE = re.compile(r"^(\w+)(?:\([^()\s]+\))?!?:")
 _FIELD, _END = "\x1f", "\x1e"
+
+
+class Phase(Enum):
+    """Where a branch stands in the cycle it is in."""
+
+    NONE = "no cycle yet"
+    RED = "test: seen"
+    GREEN = "feat:/fix: seen"
+    DONE = "refactor: seen"
 
 
 @dataclass(frozen=True)
@@ -42,21 +52,21 @@ def _commits(rev_range: str, repo: Path) -> list[Commit]:
 def check_history(rev_range: str, repo: Path) -> list[str]:
     """What is wrong with the commits in REV_RANGE of REPO, one line each (empty when the history is fine)."""
     problems: list[str] = []
-    state = "none"  # none | red (test: seen) | green (feat:/fix: seen) | done (refactor: seen)
+    state = Phase.NONE
     last_green: Commit | None = None
     for commit in _commits(rev_range, repo):
         if commit.kind == "test":
-            if state == "green" and last_green:
+            if state is Phase.GREEN and last_green:
                 problems.append(f"{last_green.label}: cycle has no refactor: before the next test:")
-            state = "red"
+            state = Phase.RED
         elif commit.kind in ("feat", "fix"):
-            if state in ("none", "done"):
+            if state in (Phase.NONE, Phase.DONE):
                 problems.append(f"{commit.label}: has no test: before it in its cycle")
-                state = "done"  # reported once: no second complaint that this cycle lacks a refactor:
+                state = Phase.DONE  # reported once: no second complaint that this cycle lacks a refactor:
             else:
-                state, last_green = "green", commit
-        elif commit.kind == "refactor" and state in ("red", "green"):
-            state = "done"
-    if state == "green" and last_green:
+                state, last_green = Phase.GREEN, commit
+        elif commit.kind == "refactor" and state in (Phase.RED, Phase.GREEN):
+            state = Phase.DONE
+    if state is Phase.GREEN and last_green:
         problems.append(f"{last_green.label}: cycle has no refactor: before the end of the branch")
     return problems
