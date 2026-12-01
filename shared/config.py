@@ -1,4 +1,4 @@
-"""Names every service agrees on: Redpanda topics and MinIO buckets.
+"""Names and limits every service agrees on: Redpanda topics, MinIO buckets and the audio length cap.
 
 Services read overrides from the environment where they always did (for example ``VOCAL_BUCKET``); these are
 the defaults, kept in one place so a rename is a one-line change.
