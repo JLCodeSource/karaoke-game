@@ -1,4 +1,7 @@
-"""API-key authentication for the ingest endpoint."""
+"""API-key authentication for the coordinator's routes: ingest, edits, reprocessing, deletes and the debug traces.
+
+The key is compared in constant time and never logged or echoed (tests/test_security_api_auth.py).
+"""
 
 import hmac
 
@@ -10,7 +13,7 @@ from settings import get_settings
 async def require_api_key(x_api_key: str | None = Header(default=None)) -> None:
     """Reject requests without the key configured in KARAOKE_API_KEY.
 
-    With no key configured the ingest endpoint is disabled (503) rather than open.
+    With no key configured these routes are disabled (503) rather than open.
     """
     expected = get_settings().api_key
     if expected is None:
