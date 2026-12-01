@@ -105,9 +105,14 @@ AccountsDep = Annotated[Accounts, Depends(get_accounts)]
 
 
 def same_origin(request: Request) -> None:
-    """Refuse a state-changing request sent from another site's page (cross-site request forgery)."""
+    """Refuse a state-changing request sent from another site's page (cross-site request forgery).
+
+    A browser says where a request came from: ``Origin`` (``null`` for a sandboxed or redirected page) and
+    ``Sec-Fetch-Site``. A request with neither (curl, scripts, the batch runner) is not from a page, so it passes.
+    """
     origin = request.headers.get("origin")
-    if origin and urlsplit(origin).netloc != request.headers.get("host"):
+    cross_origin = origin is not None and (origin == "null" or urlsplit(origin).netloc != request.headers.get("host"))
+    if cross_origin or request.headers.get("sec-fetch-site") == "cross-site":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Requests from other sites are not accepted")
 
 
