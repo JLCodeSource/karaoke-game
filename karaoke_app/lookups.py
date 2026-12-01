@@ -4,8 +4,9 @@ Archive for the MusicBrainz release a recording is on.
 
 LRC timings follow one recording, so a lyrics record is trusted when its length is within ``EXACT_SECONDS`` of the
 file's ("synced") or within ``APPROX_SECONDS`` ("approx": usable, but an intro or outro may shift it). MusicBrainz asks
-for at most one request a second and a User-Agent that names the application; both are honoured here. Any network
-trouble simply means nothing was found.
+for at most one request a second and a User-Agent that names the application (by default nobody else: set
+ENRICH_USER_AGENT to add a contact); both are honoured here. Every fetch goes through ``safe_get``: allow-listed hosts
+only, capped redirects, size and time. Any network trouble simply means nothing was found.
 """
 
 import asyncio
@@ -14,7 +15,9 @@ import os
 import re
 import time
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Literal
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 import yaml
@@ -31,13 +34,90 @@ APPROX_SECONDS = 20.0
 MIN_SCORE = 90  # MusicBrainz search score (0-100) a recording needs
 MAX_RELEASES = 4  # releases tried for a cover, per lookup
 TIMEOUT = httpx.Timeout(15.0)
+MAX_REDIRECTS = 3
+MAX_BODY_BYTES = 5 * 1024 * 1024  # largest answer read, any lookup
+DEADLINE_SECONDS = 30.0  # for one safe_get, redirects and body included
+# Hosts the server may fetch from; a name also covers its subdomains (the Cover Art Archive redirects to archive.org).
+ALLOWED_HOSTS = ("lrclib.net", "musicbrainz.org", "coverartarchive.org", "archive.org")
 MAX_RETRY_WAIT = 5.0  # seconds; longer Retry-After asks are capped
 
 Fit = Literal["synced", "approx"]
 
 
+class Refusal(StrEnum):
+    SCHEME = "not https, or credentials in the URL"
+    PORT = "port other than 443"
+    HOST = "host not on the allow-list"
+    REDIRECTS = "too many redirects"
+    SIZE = "answer over the size cap"
+    TIME = "answer not finished in time"
+
+
+class OutboundBlocked(httpx.HTTPError):
+    """An outbound fetch the rules refuse: a host off the allow-list, a private address, too many redirects."""
+
+    def __init__(self, reason: Refusal, host: str = "") -> None:
+        super().__init__(f"outbound fetch refused ({reason.value}): {host}")
+        self.reason = reason
+
+
+def _check_url(url: str) -> None:
+    """Refuse anything but https on an allow-listed host (no credentials in the URL, no odd port)."""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or parts.username is not None or parts.password is not None:
+        raise OutboundBlocked(Refusal.SCHEME, host)
+    try:
+        port = parts.port
+    except ValueError as err:
+        raise OutboundBlocked(Refusal.PORT, host) from err
+    if port not in (None, 443):
+        raise OutboundBlocked(Refusal.PORT, host)
+    if not any(host == name or host.endswith("." + name) for name in ALLOWED_HOSTS):
+        raise OutboundBlocked(Refusal.HOST, host)
+
+
+async def _read_capped(response: httpx.Response, host: str) -> httpx.Response:
+    """The response with its body read, up to ``MAX_BODY_BYTES`` (counted after decompression)."""
+    declared = response.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
+        raise OutboundBlocked(Refusal.SIZE, host)
+    body = bytearray()
+    async for chunk in response.aiter_bytes():
+        body += chunk
+        if len(body) > MAX_BODY_BYTES:
+            raise OutboundBlocked(Refusal.SIZE, host)
+    headers = [(k, v) for k, v in response.headers.multi_items() if k.lower() not in ("content-encoding", "content-length")]
+    return httpx.Response(response.status_code, headers=headers, content=bytes(body), request=response.request)
+
+
+async def _get_following(client: httpx.AsyncClient, url: str, params: dict[str, str] | None) -> httpx.Response:
+    for _ in range(MAX_REDIRECTS + 1):
+        _check_url(url)
+        async with client.stream(
+            "GET", url, params=params, headers={"User-Agent": user_agent()}, timeout=TIMEOUT, follow_redirects=False
+        ) as response:
+            location = response.headers.get("location")
+            if not response.is_redirect or not location:
+                return await _read_capped(response, response.url.host)
+            url, params = urljoin(str(response.url), location), None
+    raise OutboundBlocked(Refusal.REDIRECTS, url)
+
+
+async def safe_get(client: httpx.AsyncClient, url: str, params: dict[str, str] | None = None) -> httpx.Response:
+    """GET one allow-listed URL, read in full but never more than ``MAX_BODY_BYTES`` and never for longer than
+    ``DEADLINE_SECONDS`` (all hops together). Redirects are followed here, not by the client: at most
+    ``MAX_REDIRECTS``, and each hop must pass the same checks as the first URL, so a third party's redirect cannot
+    lead to a private address."""
+    try:
+        async with asyncio.timeout(DEADLINE_SECONDS):
+            return await _get_following(client, url, params)
+    except TimeoutError as err:
+        raise OutboundBlocked(Refusal.TIME, url) from err
+
+
 def user_agent() -> str:
-    return os.getenv("ENRICH_USER_AGENT") or "karaoke-game/0.1 ( https://github.com/JLCodeSource/karaoke-game )"
+    return os.getenv("ENRICH_USER_AGENT") or "karaoke-game/0.1 (self-hosted karaoke app)"
 
 
 def _fit(found: float | None, wanted: float | None) -> Fit | None:
@@ -97,7 +177,7 @@ async def _get_json(client: httpx.AsyncClient, url: str, params: dict[str, str])
     unless it asks for longer than ``MAX_RETRY_WAIT``: then the lookup gives up rather than come back early."""
     for attempt in (1, 2):
         try:
-            response = await client.get(url, params=params, headers={"User-Agent": user_agent()}, timeout=TIMEOUT)
+            response = await safe_get(client, url, params)
         except httpx.HTTPError as err:
             logger.info("lookup %s failed: %s", url, err)
             return None
@@ -294,9 +374,7 @@ async def find_cover(
         releases.extend(str(r["id"]) for r in candidates if r.get("id") and str(r["id"]) not in releases)
     for release in releases[:MAX_RELEASES]:
         try:
-            response = await client.get(
-                COVER_URL.format(release=release), headers={"User-Agent": user_agent()}, timeout=TIMEOUT
-            )
+            response = await safe_get(client, COVER_URL.format(release=release))
         except httpx.HTTPError as err:
             logger.info("cover lookup failed: %s", err)
             continue
