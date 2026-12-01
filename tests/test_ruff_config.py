@@ -30,13 +30,14 @@ def run_ruff(version: str, cwd: Path, *args: str) -> subprocess.CompletedProcess
     )
 
 
-def ruff_check(version: str, *args: str) -> subprocess.CompletedProcess[str]:
-    return run_ruff(version, ROOT, "--output-format=concise", *args, ".")
-
-
 def ruff_check_path(version: str, path: str, *args: str) -> subprocess.CompletedProcess[str]:
     """The hook's run, from the repo root, limited to one path."""
     return run_ruff(version, ROOT, "--output-format=concise", *args, path)
+
+
+def ruff_check(version: str, *args: str) -> subprocess.CompletedProcess[str]:
+    """The same run over the whole repo."""
+    return ruff_check_path(version, ".", *args)
 
 
 def test_ruff_check_hook_passes() -> None:
