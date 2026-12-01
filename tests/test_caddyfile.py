@@ -162,18 +162,19 @@ def test_caddy_accepts_the_caddyfile() -> None:
 
 
 def https_headers(port: int) -> dict[str, str]:
-    """Response headers of GET / over HTTPS (Caddy's own CA is not trusted here)."""
+    """Response headers of GET / over HTTPS (Caddy's own CA is not trusted here).
+
+    The fixture yields once Caddy has its certificate, so only the stand-in app can still be starting: until it listens,
+    Caddy answers 502 with no headers.
+    """
     context = untrusting_context()
     deadline = time.monotonic() + 30
     while True:
-        try:
-            conn = http.client.HTTPSConnection(IP_HOST, port, context=context, timeout=10)
-            conn.request("GET", "/")
-            response = conn.getresponse()
-            if response.status == HTTP_OK:  # until the stand-in app listens, Caddy answers 502 with no headers
-                return {name.lower(): value for name, value in response.getheaders()}
-        except (ssl.SSLError, ConnectionError):
-            pass
+        conn = http.client.HTTPSConnection(IP_HOST, port, context=context, timeout=10)
+        conn.request("GET", "/")
+        response = conn.getresponse()
+        if response.status == HTTP_OK:
+            return {name.lower(): value for name, value in response.getheaders()}
         assert time.monotonic() < deadline, "Caddy never answered 200"
         time.sleep(RETRY_INTERVAL)
 
