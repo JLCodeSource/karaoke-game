@@ -170,14 +170,14 @@ export async function openPhoneLink({
 }
 
 /**
- * Phone side (call from a tap, for the permission prompts). Sends the microphone, and the camera when `video`, to the
- * player. Resolves to `{ stream, stop }`; `onState("waiting"|"connected"|"left"|"closed")` as it changes. It offers
+ * Phone side (call from a tap, for the permission prompts). Sends the microphone to the player; the camera starts off and
+ * `setCamera` turns it on and off, while the microphone stays connected.
+ * Resolves to `{ stream, setCamera, stop }`; `onState("waiting"|"connected"|"left"|"closed")` as it changes. It offers
  * anew whenever the player (re)joins, so either side can reload.
  */
 export async function joinAsPhone({
   room,
   token,
-  video,
   onState,
   origin = location.origin,
   mediaDevices = navigator.mediaDevices,
@@ -185,18 +185,17 @@ export async function joinAsPhone({
 }: {
   room: string;
   token: string;
-  video: boolean;
   onState: (state: PhoneState) => void;
   origin?: string;
   mediaDevices?: MediaDevices;
 } & Impls): Promise<PhoneSession> {
   const stream = await mediaDevices.getUserMedia({
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    video: video ? { facingMode: "user", width: { ideal: 640 } } : false,
+    video: false,
   });
   const RTC = impls.RTCPeerConnectionImpl ?? RTCPeerConnection;
   let pc: RTCPeerConnection | null = null;
-  let camera: MediaStreamTrack | null = stream.getVideoTracks()[0] ?? null;
+  let camera: MediaStreamTrack | null = null;
   let cameraSender: RTCRtpSender | null = null;
   const sendOffer = async (peer: RTCPeerConnection): Promise<void> => {
     await peer.setLocalDescription(await peer.createOffer());

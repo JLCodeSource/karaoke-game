@@ -173,6 +173,7 @@ step("flip to the back camera, then show it dimmed behind the song");
 await singer.click("#camera-flip");
 await videoOnTv();
 await tv2.selectOption("#tv-video-mode", "background");
+await tv2.waitForTimeout(1000); // the first dimmed frame needs a moment to be painted before the screenshot
 await tv2.waitForFunction(() => document.getElementById("tv-root").dataset.video === "background");
 await videoOnTv();
 await tv2.screenshot({ path: process.env.SHOT_VIDEO_BACK || "/tmp/night-video-background.png" });
