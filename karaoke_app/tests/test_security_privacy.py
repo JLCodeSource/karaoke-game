@@ -340,3 +340,13 @@ def test_the_recordings_and_traces_buckets_refuse_unsigned_requests(singers: Sin
     ):
         assert httpx.get(f"http://{minio.endpoint}/{bucket}/{key}").status_code == 403, key
         assert httpx.get(f"http://{minio.endpoint}/{bucket}").status_code == 403, "no listing either"
+
+
+@pytest.mark.parametrize("suffix", ["\n", " "])
+def test_a_song_id_followed_by_anything_is_refused_by_the_routes(singers: Singers, suffix: str) -> None:
+    """a compiled pattern runs under Python re, where $ also matches before a trailing newline."""
+    bad = SONG + suffix
+    upload = singers.ann.post(RECORDINGS, params={"song_id": bad}, content=b"x", headers={"Content-Type": "audio/wav"})
+    assert upload.status_code == 422
+    assert singers.ann.get("/api/v1/me/recordings", params={"song_id": bad}).status_code == 422
+    assert singers.ann.post("/api/v1/performances", json={"song_id": bad, "score": 5}).status_code == 422
