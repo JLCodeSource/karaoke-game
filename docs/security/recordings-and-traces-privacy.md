@@ -99,8 +99,15 @@ DELETE /api/v1/me/pitch-traces
 DELETE /api/v1/me/performances
 ```
 
+A player can also delete the account itself (`karaoke-security-account-deletion`): `DELETE /api/v1/me` (password, plus the
+authenticator code when the app is on) or `POST /api/v1/me/delete/passkey` (a passkey answer). It runs each store's own
+delete-all, so nothing is left orphaned in MinIO, where nothing cascades: `RecordingStore.delete_all` (the take and its
+info; video takes too once they land, through the same call), `PitchTraceStore.delete_all_for`, then
+`Performances.delete_all`, and only then the account row, whose foreign keys remove sessions, passkeys and the
+authenticator. `test_account_deletion.py` checks on real Postgres and MinIO that no table row and no object in either
+bucket is the deleted player's afterwards, and that another player's data is unchanged. Details: `sessions-passkeys.md`.
+
 Gaps, raised as beads:
 
-* There is no delete-account route, so the player's login and name stay (`karaoke-security-account-deletion`: when it exists it
-  must run the three deletes first, because the recordings and traces live in MinIO, where nothing cascades).
-* The player page has no buttons for these calls yet (`karaoke-privacy-delete-my-data-ui`).
+* The player page has no buttons for the three delete-all calls yet (`karaoke-privacy-delete-my-data-ui`). The account page
+  has "Delete my account", which removes all of it at once.

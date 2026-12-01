@@ -23,6 +23,7 @@ def _no_database(monkeypatch: pytest.MonkeyPatch) -> None:
     """Earlier tests' lifespans leave a queue and scores store on the shared app; these tests want none."""
     monkeypatch.setattr(app.state, "queue", None, raising=False)
     monkeypatch.setattr(app.state, "performances", None, raising=False)
+    monkeypatch.setattr(app.state, "accounts", None, raising=False)
 
 
 def _from(address: str) -> TestClient:
@@ -51,6 +52,7 @@ def test_the_default_limits_are_generous_but_finite() -> None:
     assert settings.rate_limit_queue == 120
     assert settings.rate_limit_guest_scores == 30
     assert settings.rate_limit_phone_rooms == 60
+    assert settings.rate_limit_sign_up == 10
 
 
 def test_the_limits_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -58,9 +60,11 @@ def test_the_limits_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("RATE_LIMIT_QUEUE", "7")
     monkeypatch.setenv("RATE_LIMIT_GUEST_SCORES", "8")
     monkeypatch.setenv("RATE_LIMIT_PHONE_ROOMS", "9")
+    monkeypatch.setenv("RATE_LIMIT_SIGN_UP", "4")
     settings = get_settings()
     assert (settings.rate_limit_window_seconds, settings.rate_limit_queue) == (10, 7)
     assert (settings.rate_limit_guest_scores, settings.rate_limit_phone_rooms) == (8, 9)
+    assert settings.rate_limit_sign_up == 4
 
 
 @pytest.mark.parametrize("send", [_add_song, _next, _move, _remove])
@@ -119,11 +123,23 @@ def _open_room(client: TestClient) -> httpx2.Response:
     return client.post("/api/v1/phone/rooms")
 
 
+def _sign_up(client: TestClient, headers: dict[str, str] = OWN) -> httpx2.Response:
+    return client.post("/api/v1/players", json={"name": "Ann", "password": "not-a-real-password"}, headers=headers)
+
+
+def test_cross_site_sign_ups_do_not_use_up_the_allowance(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RATE_LIMIT_SIGN_UP", "1")
+    client = _from("10.0.0.1")
+    assert _sign_up(client, EVIL).status_code == 403
+    assert _sign_up(client).status_code == 503
+
+
 # (the limit's variable, a request on its route, what the route answers when it is let through)
 OPEN_ROUTES = [
     pytest.param("RATE_LIMIT_QUEUE", _add_song, 503, id="queue"),
     pytest.param("RATE_LIMIT_GUEST_SCORES", _guest_score, 503, id="guest-scores"),
     pytest.param("RATE_LIMIT_PHONE_ROOMS", _open_room, 201, id="phone-rooms"),
+    pytest.param("RATE_LIMIT_SIGN_UP", _sign_up, 503, id="sign-up"),
 ]
 
 
