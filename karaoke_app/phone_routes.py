@@ -37,6 +37,7 @@ CLOSE_BAD_TOKEN = 4401
 CLOSE_NO_ROOM = 4404
 CLOSE_REPLACED = 4409
 CLOSE_BAD_ORIGIN = 4403
+CLOSE_TOO_BIG = 1009  # the standard code: message too big
 Role = Literal["player", "phone"]
 
 
