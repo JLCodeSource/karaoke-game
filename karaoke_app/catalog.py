@@ -43,6 +43,7 @@ class SongDoc(BaseModel):
     duration: float | None = None
     notes: str | None = None
     has_lyrics: bool = False
+    has_cover: bool = False  # cover art is stored with the song (GET /api/v1/songs/{id}/cover)
     files: dict[str, StoredFile] = Field(default_factory=dict)  # role ("source", "vocals", ...) -> object
     processing: dict[str, str] = Field(default_factory=dict)  # stage ("separation", "melody") -> version
     lyric_offset: float = 0.0  # seconds added to every lyric time when playing
