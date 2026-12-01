@@ -69,6 +69,11 @@ class LoginLimiter:
 limiter = LoginLimiter()
 
 
+def address_key(request: Request) -> str:
+    """The limiter key for the caller's address: the real client's, as uvicorn resolved it from the trusted proxy."""
+    return f"addr:{request.client.host if request.client else '?'}"
+
+
 class Credentials(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     password: str = Field(min_length=1, max_length=1024)
@@ -152,7 +157,7 @@ async def create_player(body: Credentials, request: Request, response: Response,
 
 @router.post("/api/v1/sessions", dependencies=[Depends(same_origin)])
 async def sign_in(body: Credentials, request: Request, response: Response, accounts: AccountsDep) -> Me:
-    keys = (f"name:{body.name.strip().casefold()}", f"addr:{request.client.host if request.client else '?'}")
+    keys = (f"name:{body.name.strip().casefold()}", address_key(request))
     wait = limiter.retry_after(*keys)
     if wait is not None:
         raise HTTPException(
