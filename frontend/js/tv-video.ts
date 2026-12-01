@@ -42,9 +42,12 @@ export function createVideoController({ view, store, initial }: { view: VideoVie
   let stream: MediaStream | null = null;
   let broken = false; // the video could not play: audio only until the next stream
   let playing = false;
-  const fail = (): void => {
+  const markBroken = (): void => {
     broken = true;
     playing = false;
+  };
+  const fail = (): void => {
+    markBroken();
     view.layout("hidden");
   };
   const sync = (): void => {
@@ -55,8 +58,7 @@ export function createVideoController({ view, store, initial }: { view: VideoVie
       try {
         view.play(wanted ? current : null).catch(() => stream === current && fail());
       } catch {
-        broken = true;
-        playing = false;
+        markBroken();
       }
     }
     view.layout(playing ? mode : "hidden");
