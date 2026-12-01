@@ -14,7 +14,7 @@ Requests that change something are refused when their Origin is another site.
 """
 
 import time
-from collections import defaultdict, deque
+from collections import deque
 from collections.abc import Callable
 from typing import Annotated
 from urllib.parse import urlsplit
@@ -36,23 +36,30 @@ class LoginLimiter:
         self.limit = limit
         self.window = window
         self.clock = clock
-        self._failures: dict[str, deque[float]] = defaultdict(deque)
+        self._failures: dict[str, deque[float]] = {}
 
     def retry_after(self, *keys: str) -> int | None:
         """Seconds to wait before trying again, or None when allowed."""
         now = self.clock()
         waits = []
         for key in keys:
-            failures = self._failures[key]
-            while failures and now - failures[0] > self.window:
-                failures.popleft()
+            failures = self._recent(key, now)
             if len(failures) >= self.limit:
                 waits.append(int(self.window - (now - failures[0])) + 1)
         return max(waits) if waits else None
 
+    def _recent(self, key: str, now: float) -> deque[float]:
+        """The key's failures inside the window; a key with none is forgotten."""
+        failures = self._failures.get(key, deque())
+        while failures and now - failures[0] > self.window:
+            failures.popleft()
+        if not failures:
+            self._failures.pop(key, None)
+        return failures
+
     def failed(self, *keys: str) -> None:
         for key in keys:
-            self._failures[key].append(self.clock())
+            self._failures.setdefault(key, deque()).append(self.clock())
 
     def succeeded(self, *keys: str) -> None:
         for key in keys:
@@ -108,10 +115,12 @@ def _secure(request: Request) -> bool:
     return request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
 
 
-def _sign_in(response: Response, request: Request, token: str) -> None:
+async def sign_in_as(response: Response, request: Request, accounts: Accounts, player_id: str) -> None:
+    """Sign the browser in as the player: the session it had ends, and a new token goes into the cookie."""
+    await accounts.end_session(request.cookies.get(COOKIE))  # never keep a token someone else may know
     response.set_cookie(
         COOKIE,
-        token,
+        await accounts.start_session(player_id),
         max_age=SESSION_DAYS * 24 * 3600,
         httponly=True,
         samesite="lax",
@@ -132,7 +141,7 @@ async def create_player(body: Credentials, request: Request, response: Response,
         raise HTTPException(status.HTTP_409_CONFLICT, "That name is taken") from err
     except BadInputError as err:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(err)) from err
-    _sign_in(response, request, await accounts.start_session(player.player_id))
+    await sign_in_as(response, request, accounts, player.player_id)
     return _me(player)
 
 
@@ -158,7 +167,7 @@ async def sign_in(body: Credentials, request: Request, response: Response, accou
             limiter.failed(*keys)
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, {"message": "Wrong or used code", "code_required": True})
     limiter.succeeded(keys[0])
-    _sign_in(response, request, await accounts.start_session(player.player_id))
+    await sign_in_as(response, request, accounts, player.player_id)
     return _me(player)
 
 
