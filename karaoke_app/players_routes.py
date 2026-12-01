@@ -132,6 +132,7 @@ async def create_player(body: Credentials, request: Request, response: Response,
         raise HTTPException(status.HTTP_409_CONFLICT, "That name is taken") from err
     except BadInputError as err:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(err)) from err
+    await accounts.end_session(request.cookies.get(COOKIE))  # never keep a token someone else may know
     _sign_in(response, request, await accounts.start_session(player.player_id))
     return _me(player)
 
@@ -158,6 +159,7 @@ async def sign_in(body: Credentials, request: Request, response: Response, accou
             limiter.failed(*keys)
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, {"message": "Wrong or used code", "code_required": True})
     limiter.succeeded(keys[0])
+    await accounts.end_session(request.cookies.get(COOKIE))  # never keep a token someone else may know
     _sign_in(response, request, await accounts.start_session(player.player_id))
     return _me(player)
 
