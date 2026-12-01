@@ -2,6 +2,7 @@
 
 import re
 import subprocess
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path, PurePosixPath
@@ -171,3 +172,15 @@ def check_history(rev_range: str, repo: Path) -> list[str]:
     for commit in _commits(rev_range, repo):
         walk.see(commit)
     return walk.finish()
+
+
+def pick_base(repo: Path, environ: Mapping[str, str]) -> str:
+    """The ref a branch is compared with, as scripts/test-changed-lib.sh's pick_base does."""
+    del repo, environ  # stub: the next commit picks the base
+    return ""
+
+
+def main(argv: list[str]) -> int:
+    """Entry point: print what is wrong with the branch's commits and return the exit status."""
+    del argv  # stub: the next commit reads the arguments
+    return 0
