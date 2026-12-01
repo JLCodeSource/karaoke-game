@@ -88,7 +88,10 @@ def test_a_long_body_line_is_fine() -> None:
     assert check("feat: add a thing\n\n" + "why " * 60) == []
 
 
-def test_main_accepts_a_good_message_file(tmp_path: Path) -> None:
+def test_main_accepts_a_good_message_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = init_repo(tmp_path / "repo")
+    write_files(repo, {"app.py": "x = 1\n"})
+    monkeypatch.chdir(repo)  # the hook reads the staged diff of the repo it runs in
     message_file = tmp_path / "COMMIT_EDITMSG"
     message_file.write_text("feat: add a thing\n")
     assert main([str(message_file)]) == 0
