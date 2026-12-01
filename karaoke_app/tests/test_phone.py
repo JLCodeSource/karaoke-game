@@ -25,6 +25,7 @@ from phone_routes import (
     CLOSE_REPLACED,
     CLOSE_TOO_BIG,
     IDLE_MINUTES,
+    JOIN_ATTEMPTS_PER_WINDOW,
     MAX_BYTES_PER_SECOND,
     MAX_FRAME_BYTES,
     MAX_MESSAGES_PER_SECOND,
@@ -407,3 +408,14 @@ def test_a_room_ends_after_its_hours_even_while_connected(client: TestClient, mo
         with pytest.raises(WebSocketDisconnect) as closed:
             guest.receive_json()
         assert closed.value.code == CLOSE_NO_ROOM
+
+
+def test_guessing_tokens_is_throttled_per_address(client: TestClient) -> None:
+    room, player, _ = _open(client)
+    for _ in range(JOIN_ATTEMPTS_PER_WINDOW):
+        with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(PEER.format(room, "player", "guess")):
+            pass
+        assert refused.value.code == CLOSE_BAD_TOKEN
+    with pytest.raises(WebSocketDisconnect) as throttled, client.websocket_connect(PEER.format(room, "player", player)):
+        pass  # even the right token waits: the address is over its allowance
+    assert throttled.value.code == CLOSE_RATE_LIMITED

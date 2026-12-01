@@ -50,6 +50,7 @@ SIGNALS: dict[Role, frozenset[str]] = {  # the JSON message types each side's pa
     "player": frozenset({"offer", "answer", "candidate", "record-state"}),
 }
 MAX_MESSAGES_PER_SECOND = 100
+JOIN_ATTEMPTS_PER_WINDOW = 60
 MAX_BYTES_PER_SECOND = 1024 * 1024
 
 
