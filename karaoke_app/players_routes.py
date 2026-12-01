@@ -25,8 +25,12 @@ from pydantic import BaseModel, Field
 from client_guards import address_key as address_key  # re-exported: other routes import these from here
 from client_guards import refuse_too_many_requests
 from client_guards import same_origin as same_origin
+from deps import get_pitch_traces, get_recordings
+from performances import Performances
+from pitch_traces import PitchTraceStore
 from players import SESSION_DAYS, Accounts, BadInputError, NameTakenError, PlayerInfo
 from rate_limit import same_origin_and_limited
+from recordings import RecordingStore
 
 router = APIRouter()
 COOKIE = "karaoke_session"
@@ -80,6 +84,10 @@ class Credentials(BaseModel):
 
 class Code(BaseModel):
     code: str = Field(min_length=1, max_length=12)
+
+
+class DeleteAccount(BaseModel):
+    password: str = Field(min_length=1, max_length=1024)
 
 
 class TotpState(BaseModel):
@@ -219,3 +227,31 @@ async def totp_remove(body: Code, player: PlayerDep, accounts: AccountsDep) -> T
     if not await accounts.remove_totp(player.player_id, body.code):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "That code is not right")
     return TotpState(state="off")
+
+
+def _performances(request: Request) -> Performances:
+    performances: Performances | None = getattr(request.app.state, "performances", None)
+    if performances is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Scores on the server need the catalog database")
+    return performances
+
+
+@router.delete("/api/v1/me", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)])
+async def delete_account(
+    body: DeleteAccount,
+    player: PlayerDep,
+    accounts: AccountsDep,
+    recordings: Annotated[RecordingStore, Depends(get_recordings)],
+    traces: Annotated[PitchTraceStore, Depends(get_pitch_traces)],
+    performances: Annotated[Performances, Depends(_performances)],
+) -> Response:
+    """Delete the signed-in player and all of their data, once they prove it is them with their password again."""
+    if await accounts.check_password(player.name, body.password) is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Wrong password")
+    await recordings.delete_all(player.player_id)
+    await traces.delete_all_for(player.player_id)
+    await performances.delete_all(player.player_id)
+    await accounts.delete_account(player.player_id)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    response.delete_cookie(COOKIE, path="/")
+    return response

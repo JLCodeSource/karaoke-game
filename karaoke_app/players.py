@@ -173,6 +173,11 @@ class Accounts:
         async with self.sessions() as session, session.begin():
             await session.execute(delete(PlayerSession).where(PlayerSession.token_hash == _token_hash(token)))
 
+    async def delete_account(self, player_id: str) -> None:
+        """Remove the player; their sessions, passkeys and authenticator go with them (the foreign keys cascade)."""
+        async with self.sessions() as session, session.begin():
+            await session.execute(delete(Player).where(Player.player_id == uuid.UUID(player_id)))
+
     # --- authenticator app (TOTP) -----------------------------------------------------------------------------
     # The secret is kept as JSON {"secret", "last_step"} in a credential of kind "totp-pending" until the player
     # proves their app works with one code, then "totp". last_step stops a code being used twice.
