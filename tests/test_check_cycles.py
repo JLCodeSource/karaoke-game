@@ -131,3 +131,46 @@ def test_a_merge_of_the_base_is_skipped_and_so_is_what_it_brings(repo: Path) -> 
     refactor(repo)
     git(repo, "merge", "-q", "--no-ff", "-m", "Merge branch 'main' into feature", "main")
     assert problems(repo) == []
+
+
+def test_a_test_whose_body_has_no_failure_output_fails(repo: Path) -> None:
+    sha = red(repo, body="Adds a test for the importer.\n\nRefs: karaoke-1")
+    green(repo)
+    refactor(repo)
+    (found,) = problems(repo)
+    assert sha[:7] in found
+    assert "no failure output" in found
+
+
+@pytest.mark.parametrize("body", ["Characterisation of the importer today.", "characterization of the importer"])
+def test_a_characterisation_test_needs_no_failure_output(repo: Path, body: str) -> None:
+    red(repo, body=body)
+    refactor(repo)
+    assert problems(repo) == []
+
+
+@pytest.mark.parametrize("kind", ["test", "feat", "fix", "refactor"])
+def test_an_empty_commit_fails_whatever_its_type(repo: Path, kind: str) -> None:
+    if kind == "test":
+        sha = commit(repo, f"test: case 1\n\n{FAILURE}")
+        green(repo)
+        refactor(repo)
+    elif kind == "refactor":
+        red(repo)
+        green(repo)
+        sha = commit(repo, "refactor: nothing")
+    else:
+        red(repo)
+        sha = commit(repo, f"{kind}: nothing")
+        refactor(repo)
+    (found,) = problems(repo)
+    assert sha[:7] in found
+    assert "is empty" in found
+
+
+def test_an_empty_docs_commit_is_not_checked(repo: Path) -> None:
+    red(repo)
+    green(repo)
+    refactor(repo)
+    commit(repo, "docs: note")
+    assert problems(repo) == []
