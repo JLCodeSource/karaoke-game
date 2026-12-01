@@ -13,6 +13,7 @@ from api import router as api_router
 from backfill import backfill
 from body_limit import BodyLimitMiddleware
 from catalog import Catalog
+from cover_routes import router as cover_router
 from db import make_engine, make_sessions, upgrade
 from deps import get_publisher, shutdown_publisher
 from difficulty import rate_unrated
@@ -134,6 +135,7 @@ def make_app(*, api_docs: bool) -> FastAPI:
     DefaultEndpoints(service_name="karaoke-app").register_endpoints(app)
     app.include_router(api_router)
     app.include_router(music_router)
+    app.include_router(cover_router)
     app.include_router(queue_router)
     app.include_router(ratings_router)
     app.include_router(players_router)
