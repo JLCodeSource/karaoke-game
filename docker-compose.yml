@@ -105,6 +105,13 @@ services:
         condition: service_healthy
 
   separation-service:
+    # Least privilege: no capabilities, no setuid gains, and a read-only root (docs/security/containers-and-network.md)
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    volumes:
+      # The model download cache (/tmp/audio-separator-models) and scratch audio: disk, not RAM, since models are large
+      - separation-tmp:/tmp
     build:
       context: .
       dockerfile: ./separation_service/Dockerfile
@@ -134,6 +141,11 @@ services:
               capabilities: [gpu]
 
   notes-service:
+    # Least privilege: no capabilities, no setuid gains, and a read-only root (docs/security/containers-and-network.md)
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp:size=256m"]
     build:
       context: .
       dockerfile: ./notes_service/Dockerfile
@@ -150,6 +162,11 @@ services:
       - "127.0.0.1:${HOST_PORT_NOTES:-5003}:5000"  # host:container healthcheck
 
   karaoke-app:
+    # Least privilege: no capabilities, no setuid gains, and a read-only root (docs/security/containers-and-network.md)
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp:size=256m"]
     build:
       context: .
       dockerfile: ./karaoke_app/Dockerfile
@@ -200,6 +217,7 @@ services:
         condition: service_started
 
 volumes:
+  separation-tmp:
   # RAM-backed and ephemeral: topics are transient, and Redpanda v26 asserts on
   # filesystems with 128K records (ZFS default), where it needs 4K DMA alignment.
   redpanda-data:
