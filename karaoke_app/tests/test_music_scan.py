@@ -112,3 +112,24 @@ def test_paths_must_stay_inside_the_folder(tmp_path: Path, bad: str) -> None:
 
 def test_a_missing_folder_scans_as_empty(tmp_path: Path) -> None:
     assert MusicScanner(tmp_path / "not-there").scan() == []
+
+
+def test_the_lyrics_text_of_a_file_is_the_sidecar_then_the_embedded_words(tmp_path: Path) -> None:
+    make_wav(tmp_path / "sidecar.wav", title="Paper Lanterns", plain_lyrics="untimed words")
+    (tmp_path / "sidecar.lrc").write_text("[00:01.00]paper\n[00:02.00]lanterns\n")
+    make_wav(tmp_path / "plain.wav", title="Quiet Orbit", plain_lyrics="round and round")
+    make_wav(tmp_path / "synced.wav", title="Glass Harbour", synced_lyrics=[("glass", 1000), ("harbour", 2500)])
+    make_flac(tmp_path / "vorbis.flac", title="Night Choir", lyrics="[00:01.00]night\n[00:02.00]choir")
+    make_wav(tmp_path / "none.wav", title="Silent Film")
+    scanner = MusicScanner(tmp_path)
+    assert scanner.lyrics_text("sidecar.wav") == "[00:01.00]paper\n[00:02.00]lanterns\n"
+    assert scanner.lyrics_text("plain.wav") == "round and round"
+    assert scanner.lyrics_text("synced.wav") == "[00:01.00]glass\n[00:02.50]harbour"
+    assert scanner.lyrics_text("vorbis.flac") == "[00:01.00]night\n[00:02.00]choir"
+    assert scanner.lyrics_text("none.wav") is None
+    assert scanner.lyrics_text("missing.wav") is None
+
+
+def test_the_lyrics_text_stays_inside_the_folder(tmp_path: Path) -> None:
+    with pytest.raises(OutsideFolderError):
+        MusicScanner(tmp_path).lyrics_text("../outside.wav")

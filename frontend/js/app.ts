@@ -4,7 +4,7 @@ import { whoAmI, type Player } from "./account.js";
 import { describeDifficulty, stars } from "./difficulty.js";
 import { listSongs } from "./ingest.js";
 import { wordTimingOutcome } from "./word-timing.js";
-import { SORTS, applyLibrary, debounce, describeSong, libraryParams, type SongSummary } from "./library.js";
+import { SORTS, applyLibrary, coverUrl, debounce, describeSong, libraryParams, type SongSummary } from "./library.js";
 import { createReporter } from "./tv-bridge.js";
 import { createQueueClient, describeQueueError, inOrder, describeTurn, nextWaiting, parseSingers, turnUrl } from "./queue.js";
 
@@ -134,6 +134,7 @@ function setup(song: Song): void {
   const singer = params.get("singer");
   const songTitle = song.artist ? `${song.title} - ${song.artist}` : song.title;
   $("title").textContent = singer ? `${singer} singing ${songTitle}` : songTitle;
+  showCover($<HTMLImageElement>("cover"), song.coverUrl);
   audio.src = song.audioUrl;
   if (!useMock) {
     $<HTMLAnchorElement>("check-notes").href = `melody.html?id=${encodeURIComponent(song.id)}`;
@@ -642,12 +643,28 @@ async function renderQueue(): Promise<void> {
 }
 const refreshQueue = inOrder(renderQueue);
 
+/** Show the song's cover in ``img``, or hide the image (without a src: an empty one would ask for the page itself). */
+function showCover(img: HTMLImageElement, url: string | null): void {
+  if (url) img.src = url;
+  else img.removeAttribute("src");
+  img.hidden = url === null;
+}
+
 function renderSongList(songs: SongSummary[]): void {
   const ul = $("song-list");
   ul.textContent = "";
   for (const song of songs) {
     const { label, playable, badges } = describeSong(song);
     const li = document.createElement("li");
+    const cover = coverUrl(song);
+    if (cover) {
+      const img = document.createElement("img");
+      img.className = "cover";
+      img.src = cover;
+      img.alt = "";
+      img.loading = "lazy";
+      li.append(img);
+    }
     if (playable) {
       const a = document.createElement("a");
       a.href = `?id=${encodeURIComponent(song.song_id)}${debugSuffix}`;
@@ -662,12 +679,13 @@ function renderSongList(songs: SongSummary[]): void {
       li.append(a, add);
     } else {
       li.className = "unplayable";
-      li.textContent = label;
+      li.append(label);
     }
-    if (stars(song.difficulty)) {
+    const starText = stars(song.difficulty);
+    if (starText) {
       const rating = document.createElement("span");
       rating.className = "stars";
-      rating.textContent = stars(song.difficulty);
+      rating.textContent = starText;
       rating.title = describeDifficulty(song.difficulty);
       rating.setAttribute("aria-label", rating.title);
       li.append(" ", rating);
