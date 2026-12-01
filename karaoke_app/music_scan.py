@@ -24,8 +24,8 @@ AUDIO_EXTENSIONS = frozenset({".mp3", ".flac", ".m4a", ".mp4", ".aac", ".ogg", "
 COVER_STEMS = ("cover", "folder", "front", "album")
 IMAGE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 MAX_FILES = 20000
-MAX_SIDECAR_BYTES = 1024 * 1024  # stub: not enforced yet
-MAX_COVER_BYTES = 10 * 1024 * 1024  # stub: not enforced yet
+MAX_SIDECAR_BYTES = 1024 * 1024  # a .lrc file beside a song
+MAX_COVER_BYTES = 10 * 1024 * 1024  # a cover/folder image
 _TIMESTAMP = re.compile(r"\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]")
 
 Lyrics = Literal["synced", "plain"] | None
@@ -124,7 +124,11 @@ def _read_tags(audio: mutagen.FileType) -> dict[str, Any]:
 
 def _folder_cover(folder: Path) -> Path | None:
     try:
-        images = sorted(p for p in folder.iterdir() if p.suffix.lower() in IMAGE_TYPES and p.is_file())
+        images = sorted(
+            p
+            for p in folder.iterdir()
+            if p.suffix.lower() in IMAGE_TYPES and p.is_file() and p.stat().st_size <= MAX_COVER_BYTES
+        )
     except OSError:
         return None
     for stem in COVER_STEMS:
@@ -170,7 +174,7 @@ class MusicScanner:
         guessed_artist, guessed_title = names_from_filename(path)
         lyrics, lyrics_from = tags["lyrics"], "embedded" if tags["lyrics"] else None
         sidecar = path.with_suffix(".lrc")
-        if sidecar.is_file():
+        if sidecar.is_file() and sidecar.stat().st_size <= MAX_SIDECAR_BYTES:
             with contextlib.suppress(OSError):
                 lyrics, lyrics_from = lyrics_kind(sidecar.read_text(errors="replace")) or lyrics, "lrc file"
         art_from = "embedded" if tags["art"] else ("folder" if _folder_cover(path.parent) else None)
