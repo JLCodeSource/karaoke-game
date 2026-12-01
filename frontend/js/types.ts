@@ -25,6 +25,8 @@ export interface Song {
   audioUrl: string;
   vocalUrl: string | null;
   lyricOffset: number;
+  /** Where the song's cover art is, when it has some (cover_url). */
+  coverUrl: string | null;
   /** The lyrics were timed against the vocals (lyrics_aligned). */
   lyricsAligned: boolean;
   /** Why the song has no lyrics, when a lookup found none (lyrics_status / lyrics_reason); else null. */

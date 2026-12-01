@@ -38,6 +38,7 @@ class SongData(BaseModel):
     plain_lyrics: list[str] = Field(default_factory=list)  # untimed lines, until they are timed to the vocals
     lyrics_status: str | None = None  # what the lyrics lookup found ("not_found", "plain_only", ...), if it ran
     lyrics_reason: str | None = None  # in words, when the lookup found nothing usable
+    cover_url: str | None = None  # the cover art, when the song has one
 
 
 class StemOptions(BaseModel):
@@ -78,6 +79,7 @@ class SongSummary(BaseModel):
     status: SongStatusName
     source_ref: str | None = None  # only known with the catalog
     has_lyrics: bool | None = None  # only known with the catalog
+    has_cover: bool | None = None  # only known with the catalog
     difficulty: dict[str, Any] | None = None  # stars and the facts behind them; only known with the catalog
 
 
