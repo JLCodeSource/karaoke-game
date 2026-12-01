@@ -202,6 +202,7 @@ INVENTORY = {
     ("POST", "/api/v1/sessions"): "same-origin",
     ("DELETE", "/api/v1/sessions"): "same-origin",
     ("GET", "/api/v1/me"): "open",
+    ("DELETE", "/api/v1/me"): "session+same-origin",
     ("GET", "/api/v1/me/totp"): "session",
     ("POST", "/api/v1/me/totp"): "session+same-origin",
     ("POST", "/api/v1/me/totp/confirm"): "session+same-origin",
