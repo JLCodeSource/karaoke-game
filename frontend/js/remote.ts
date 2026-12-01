@@ -1,8 +1,9 @@
 // The phone remote for karaoke night (remote.html): what it shows of the queue, and what its buttons do. The page
 // (remote-page.ts) draws; this decides. Only the existing queue API is used.
 
-import type { SongSummary } from "./library.js";
-import type { QueueClient, Turn } from "./queue.js";
+import { describeError } from "./errors.js";
+import { applyLibrary, describeSong, libraryParams, type SongSummary } from "./library.js";
+import { describeQueueError, describeSingers, parseSingers, type QueueClient, type Turn } from "./queue.js";
 
 /** How many songs the search lists at most (a phone screen is small). */
 export const RESULT_LIMIT = 30;
@@ -63,12 +64,86 @@ export interface RemoteOptions {
 }
 
 export function remoteView(turns: readonly Turn[]): RemoteView {
-  void turns;
-  return { now: null, waiting: [], next: { text: "", disabled: true } };
+  const now = turns.find((t) => t.status === "singing") ?? null;
+  const waiting = turns.filter((t) => t.status === "waiting");
+  const next: NextButton = !waiting.length
+    ? now
+      ? { text: "Finish this turn", disabled: false }
+      : { text: "Nobody is waiting", disabled: true }
+    : { text: now ? "Skip to the next turn" : "Start the first turn", disabled: false };
+  return { now, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1 })), next };
 }
 
-export function createRemote(options: RemoteOptions): Remote {
-  void options;
-  const nothing = async (): Promise<void> => {};
-  return { refresh: nothing, start: () => () => {}, search: nothing, add: nothing, skip: nothing, move: nothing, remove: nothing };
+export function createRemote({ queue, screen, listSongs, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h as ReturnType<typeof setTimeout>) }: RemoteOptions): Remote {
+  let view = remoteView([]);
+  let confirm: unknown = null; // the pending "tap again to skip"
+  const stopConfirming = (): void => {
+    if (confirm === null) return;
+    clearTimer(confirm);
+    confirm = null;
+    screen.confirming(false);
+  };
+  /** Run a change to the queue: the queue event redraws the lists, so only trouble and good news are said here. */
+  const change = async (action: () => Promise<string | null>): Promise<void> => {
+    try {
+      const notice = await action();
+      screen.problem(null);
+      if (notice !== null) screen.notice(notice);
+    } catch (err) {
+      screen.problem(describeQueueError(err));
+    }
+  };
+  const refresh = async (): Promise<void> => {
+    try {
+      view = remoteView((await queue.list()).turns);
+    } catch (err) {
+      screen.problem(describeQueueError(err));
+      return;
+    }
+    screen.problem(null);
+    screen.show(view);
+  };
+  let busy: Promise<void> = Promise.resolve(); // bursts of events do not overlap
+  const refreshInOrder = (): Promise<void> => (busy = busy.then(refresh));
+  return {
+    refresh: refreshInOrder,
+    start() {
+      void refreshInOrder();
+      return queue.subscribe(() => void refreshInOrder());
+    },
+    async search(text) {
+      const choice = { q: text, sort: "title" };
+      try {
+        const songs = applyLibrary(await listSongs(libraryParams(choice)), choice).slice(0, RESULT_LIMIT);
+        screen.results(songs.map((song) => ({ song_id: song.song_id, ...describeSong(song) })));
+        screen.problem(null);
+      } catch (err) {
+        screen.problem(describeError(err));
+      }
+    },
+    add: (song, singersText, fair) =>
+      change(async () => {
+        const singers = parseSingers(singersText);
+        await queue.add(song.song_id, singers, { fair });
+        return `Added ${song.label} for ${describeSingers(singers)}`;
+      }),
+    async skip() {
+      if (view.next.disabled) return;
+      if (view.now && confirm === null) {
+        confirm = setTimer(() => {
+          confirm = null;
+          screen.confirming(false);
+        }, CONFIRM_MS);
+        screen.confirming(true);
+        return;
+      }
+      stopConfirming();
+      await change(async () => {
+        const turn = await queue.next();
+        return turn ? `Next turn: ${turn.title}` : "That was the last turn";
+      });
+    },
+    move: (entryId, by) => change(async () => (await queue.move(entryId, by), null)),
+    remove: (entryId) => change(async () => (await queue.remove(entryId), null)),
+  };
 }
