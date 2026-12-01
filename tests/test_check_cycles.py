@@ -315,3 +315,29 @@ def test_main_says_when_the_base_is_missing(inside: Path, capsys: pytest.Capture
     green(inside)
     assert main(["--base", "origin/nowhere"]) == 2
     assert "origin/nowhere" in capsys.readouterr().err
+
+
+def test_a_file_in_an_e2e_folder_is_a_test_file(repo: Path) -> None:
+    """frontend/e2e/night.mjs is a browser test, though its name says nothing."""
+    red(repo)
+    green(repo)
+    sha = commit(repo, "refactor: tidy the browser test", {"frontend/e2e/night.mjs": "// tidier\n"})
+    (found,) = problems(repo)
+    assert sha[:7] in found
+    assert "changes only test files" in found
+
+
+def test_a_refactor_that_extends_the_e2e_test_a_test_commit_changed_is_not_a_feature(repo: Path) -> None:
+    commit(repo, "chore: add the code and the browser test", {"case1.py": "x = 1\n", "frontend/e2e/night.mjs": "// a\n"})
+    commit(repo, f"test: browser test\n\n{FAILURE}", {"frontend/e2e/night.mjs": "// a\n// b\n"})
+    green(repo, 2)
+    commit(repo, "refactor: tidy", {"case1.py": "x = 5\n", "frontend/e2e/night.mjs": "// a\n// b\n// c\n"})
+    assert problems(repo) == []
+
+
+def test_a_refactor_that_only_extends_the_e2e_test_in_a_cycle_without_a_feat_changes_only_tests(repo: Path) -> None:
+    commit(repo, "chore: add the browser test", {"frontend/e2e/night.mjs": "// a\n"})
+    commit(repo, f"test: browser test\n\n{FAILURE}", {"frontend/e2e/night.mjs": "// a\n// b\n"})
+    commit(repo, "refactor: tidy", {"frontend/e2e/night.mjs": "// a\n// b\n// c\n"})
+    (found,) = problems(repo)
+    assert "changes only test files" in found
