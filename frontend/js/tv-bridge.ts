@@ -107,21 +107,28 @@ export function backingOf(frame: object | null): MediaStream | null {
  * that answers where recording stands. A TV page that cannot, or fails, answers "off": nothing is being recorded.
  */
 export function tvRecordingRequester(search: string, parent: object | null): ((request: RecordingRequest) => Promise<RecordingState>) | undefined {
-  void search;
-  void parent;
-  return undefined;
+  if (!new URLSearchParams(search).has("tv") || parent === null) return undefined;
+  return async (request) => {
+    try {
+      return (await (parent as { [VIDEO_SINK]?: VideoSink })[VIDEO_SINK]?.record?.(request)) ?? "off";
+    } catch {
+      return "off"; // the TV page is not there, or not ours, or it failed: nothing is being recorded
+    }
+  };
 }
 
 /** What the player offers the TV page for telling the phone where recording stands (the TV keeper's state changes). */
 export const RECORDING_STATE_HOOK = "karaokeRecordingState";
 
 export function installRecordingStateHook(target: object, send: (state: RecordingState) => void): void {
-  void target;
-  void send;
+  (target as Record<string, unknown>)[RECORDING_STATE_HOOK] = send;
 }
 
 /** The TV page's side: tell the player in `frame` where recording stands, for it to pass on to the phone. */
 export function pushRecordingState(frame: object | null, state: RecordingState): void {
-  void frame;
-  void state;
+  try {
+    (frame as { [RECORDING_STATE_HOOK]?: (state: RecordingState) => void } | null)?.[RECORDING_STATE_HOOK]?.(state);
+  } catch {
+    /* the player is gone or failed: the phone keeps showing what it last knew */
+  }
 }
