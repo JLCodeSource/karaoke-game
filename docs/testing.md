@@ -30,6 +30,22 @@ cache); only the release check, which runs audio through the real containers, ca
   level; the fast job asks `scripts/test-changed.sh --plan`, so CI and the script can't disagree. Every other pull
   request into `dev` stays on the fast level, because CI minutes cost money. A draft pull request runs the fast level only.
 
+## The cycle check
+
+`scripts/check_cycles.py` walks `<base>..HEAD` (the base is `BASE`, else `origin/dev`, else `origin/main`, as
+`scripts/test-changed.sh` picks it) and checks that the commits follow test -> feat/fix -> refactor (`AGENTS.md`). It
+skips merge commits and `docs:`/`chore:`/`ci:` commits, and prints the commit and the rule for each problem. It runs in the
+pre-push hook, in CI for pull requests into `dev`, and by hand:
+
+```bash
+python3 scripts/check_cycles.py                      # this branch against the usual base
+python3 scripts/check_cycles.py --range A..B         # any range, for example a merged pull request: M^1..M^2
+```
+
+A `test:` that corrects the previous test inside a cycle is allowed. Files count as tests by name (`test_*.py`,
+`*_test.py`, `*.test.*`, `*.spec.*`) or by an `e2e/` folder. The tests (`tests/test_check_cycles.py`) build synthetic
+histories in temp repos with `tests/git_support.py`, which strips the `GIT_*` variables a hook exports.
+
 ## Pushing when the checks are slow
 
 git runs the pre-push hook with its connection to GitHub open, and GitHub drops an idle connection, so a hook that runs
