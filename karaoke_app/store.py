@@ -49,6 +49,11 @@ async def list_names(storage: ObjectStorage, bucket: str) -> list[str | None]:
         raise
 
 
+def image_type(data: bytes) -> str | None:  # noqa: ARG001 - stub until the feat commit
+    """The media type of a PNG, JPEG or WebP image, read from its first bytes; None for anything else."""
+    return None
+
+
 class SongStore:
     def __init__(self, storage: ObjectStorage, settings: Settings) -> None:
         self.storage = storage
@@ -122,6 +127,13 @@ class SongStore:
             s.source_bucket, self.manifest_key(song_id), stored.model_dump_json().encode(), content_type="application/json"
         )
         return stored
+
+    async def put_cover(self, song_id: str, data: bytes) -> None:
+        """Store the song's cover art (a PNG, JPEG or WebP image; ValueError for anything else)."""
+
+    async def get_cover(self, song_id: str) -> tuple[bytes, str] | None:  # noqa: ARG002 - stub until the feat commit
+        """The song's cover art and its media type, or None when it has none."""
+        return None
 
     async def put_lyrics(self, song_id: str, lyrics: list[LyricItem]) -> None:
         """Store lyrics for a song that was ingested without any, and mark it as having them."""
