@@ -1,0 +1,75 @@
+# ruff: noqa: SLF001 - these tests check how the client builds its kafka-python objects
+"""Every Redpanda client authenticates with SCRAM when REDPANDA_SASL_USER and REDPANDA_SASL_PASSWORD are set."""
+
+import pytest
+
+from shared.utils import redpanda
+from shared.utils.redpanda import RedpandaClient, kafka_auth_settings
+
+SCRAM = {
+    "security_protocol": "SASL_PLAINTEXT",
+    "sasl_mechanism": "SCRAM-SHA-256",
+    "sasl_plain_username": "karaoke",
+    "sasl_plain_password": "pw",
+}
+
+
+@pytest.fixture
+def credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REDPANDA_SASL_USER", "karaoke")
+    monkeypatch.setenv("REDPANDA_SASL_PASSWORD", "pw")
+
+
+@pytest.fixture
+def no_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("REDPANDA_SASL_USER", raising=False)
+    monkeypatch.delenv("REDPANDA_SASL_PASSWORD", raising=False)
+
+
+@pytest.mark.usefixtures("credentials")
+def test_credentials_in_the_environment_become_scram_settings() -> None:
+    assert kafka_auth_settings() == SCRAM
+
+
+@pytest.mark.usefixtures("no_credentials")
+def test_without_credentials_a_client_connects_in_the_clear() -> None:
+    assert kafka_auth_settings() == {}
+
+
+@pytest.mark.parametrize("name", ["REDPANDA_SASL_USER", "REDPANDA_SASL_PASSWORD"])
+@pytest.mark.usefixtures("no_credentials")
+def test_half_a_login_is_a_configuration_error(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A lone user or password is a typo in .env: failing loudly beats silently connecting without a login."""
+    monkeypatch.setenv(name, "x")
+    with pytest.raises(redpanda.RedpandaClientError, match="REDPANDA_SASL_USER and REDPANDA_SASL_PASSWORD"):
+        kafka_auth_settings()
+
+
+class Capture:
+    """Stands in for a kafka-python class and records how it was built."""
+
+    built: dict[str, object]
+
+    def __init__(self, *_topics: str, **kwargs: object) -> None:
+        type(self).built = kwargs
+
+    def list_topics(self) -> list[str]:
+        return []
+
+
+@pytest.mark.parametrize("attribute", ["KafkaAdminClient", "KafkaProducer", "KafkaConsumer"])
+@pytest.mark.usefixtures("credentials")
+@pytest.mark.asyncio
+async def test_the_admin_client_producer_and_consumer_all_log_in(attribute: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    class Built(Capture):
+        pass
+
+    monkeypatch.setattr(redpanda, attribute, Built)
+    client = RedpandaClient(brokers=["x:1"], schema_registry_url=None)
+    if attribute == "KafkaAdminClient":
+        await client.connect()
+    elif attribute == "KafkaProducer":
+        client._get_producer()
+    else:
+        client._get_consumer(["t"], group_id="g")
+    assert {key: Built.built[key] for key in SCRAM} == SCRAM
