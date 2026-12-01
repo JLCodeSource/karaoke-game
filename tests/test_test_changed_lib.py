@@ -108,6 +108,50 @@ def test_a_dirty_tree_never_counts_as_passed(repo: Path) -> None:
     assert sh(repo, "passed_before quick").returncode != 0
 
 
+def container_changed(repo: Path, *files: str) -> bool:
+    return sh(repo, f"printf '%s\\n' {' '.join(files)} | container_changed").returncode == 0
+
+
+@pytest.mark.parametrize(
+    "changed_file",
+    [
+        "docker-compose.yml",
+        "docker-compose.e2e.yml",
+        "docker-compose.cache.yml",
+        "karaoke_app/Dockerfile",
+        "separation_service/Dockerfile",
+        "notes_service/Dockerfile",
+        "ops/Caddyfile",
+        "ops/deploy/run.sh",
+        ".env.example",
+        "tests/e2e/test_pipeline.py",
+    ],
+)
+def test_a_container_path_needs_the_e2e_pipeline(repo: Path, changed_file: str) -> None:
+    assert container_changed(repo, "README.md", changed_file)
+
+
+@pytest.mark.parametrize(
+    "changed_file",
+    [
+        "karaoke_app/main.py",
+        "frontend/js/app.ts",
+        "docs/testing.md",
+        "tests/test_caddyfile.py",
+        "scripts/push.sh",
+        "shared/a.py",
+        "opsy/x",
+        "x/ops/y",
+    ],
+)
+def test_other_paths_stay_on_the_fast_level(repo: Path, changed_file: str) -> None:
+    assert not container_changed(repo, changed_file)
+
+
+def test_a_change_list_with_no_files_needs_no_e2e(repo: Path) -> None:
+    assert sh(repo, "printf '' | container_changed").returncode != 0
+
+
 SCRIPTS = LIB.parent
 
 
