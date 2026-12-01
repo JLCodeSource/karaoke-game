@@ -56,8 +56,7 @@ test("restarting clears the combo", async () => {
 const COMBO_RESULT = /^Best combo (\d+) · Combo score (\d+)$/;
 
 test("the results screen shows the best combo and combo score, beside the unchanged score line", async () => {
-  await page.el("play").fire("click");
-  await audio.fire("play");
+  // the first test left the audio playing: a second click on Play would pause it
   singUntil(7.5);
   audio.currentTime = 7.5;
   singer.tick();
