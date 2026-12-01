@@ -1,6 +1,8 @@
 """The e2e compose stack binds no host folder: docker creates a missing one as root, which blocks `git worktree remove`."""
 
-from tests.compose_support import ROOT, e2e_config, environ_without
+import re
+
+from tests.compose_support import ROOT, e2e_config, e2e_volumes, environ_without
 
 HOST_FOLDER_SETTINGS = ("MUSIC_DIR", "KARAOKE_DATA_DIR", "MINIO_DATA_DIR", "POSTGRES_DATA_DIR")
 
@@ -31,3 +33,17 @@ def test_the_throwaway_test_servers_redpanda_reserves_few_kernel_aio_slots() -> 
     script = (ROOT / "scripts" / "test-changed.sh").read_text()
     start = next(line for line in script.splitlines() if "redpanda start" in line)
     assert AIO_CAP in start
+
+
+GIB = 1024**3
+
+
+def test_the_e2e_redpanda_data_volume_is_big_enough_that_redpanda_does_not_think_it_is_full() -> None:
+    """Redpanda's partition balancer counts the space each partition may take, not what it has written. On the 512 MiB tmpfs
+    ten one-partition topics (168 KiB written, 1% used) made it report `full nodes: 1` and the balancer `stalled`; on 1 GiB
+    the same topics left it `ready`. The volume is a RAM-backed cap that only fills with what is written, so a roomy one
+    costs nothing."""
+    options = e2e_volumes(environ_without("HOST_PORT_"))["redpanda-data"]["driver_opts"]["o"]
+    match = re.search(r"size=(\d+)([mg])", options)
+    assert match, options
+    assert int(match[1]) * {"m": 1024**2, "g": GIB}[match[2]] >= 2 * GIB

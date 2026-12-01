@@ -25,3 +25,13 @@ def e2e_config(env: dict[str, str]) -> dict[str, dict[str, list[dict[str, str]]]
 
 def environ_without(*prefixes_or_names: str) -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if not k.startswith(prefixes_or_names)}
+
+
+def e2e_volumes(env: dict[str, str]) -> dict[str, dict[str, dict[str, str]]]:
+    """The named volumes of the base file plus the e2e override, as compose resolves them under ENV."""
+    result = subprocess.run(
+        ["docker", "compose", "-f", "docker-compose.yml", "-f", "docker-compose.e2e.yml", "config", "--format", "json"],  # noqa: S607
+        cwd=ROOT, capture_output=True, text=True, check=True, env=env | SECRETS,
+    )  # fmt: skip
+    volumes: dict[str, dict[str, dict[str, str]]] = json.loads(result.stdout)["volumes"]
+    return volumes
