@@ -2,7 +2,8 @@
 // (tv-page.ts) draws; this decides. Everything it needs from outside is passed in, so tests drive it by hand.
 
 import type { PlayerReport } from "./tv-bridge.js";
-import type { QueueClient, Turn } from "./queue.js";
+import { describeError } from "./errors.js";
+import { QueueUnavailable, describeSingers, type QueueClient, type Turn } from "./queue.js";
 
 /** How many waiting turns the TV lists; the rest are counted. */
 export const UPCOMING_SHOWN = 4;
@@ -44,23 +45,71 @@ export interface DirectorOptions {
 }
 
 export function tvView(turns: readonly Turn[]): TvView {
-  void turns;
-  return { now: null, upcoming: [], more: 0 };
+  const waiting = turns.filter((t) => t.status === "waiting");
+  return {
+    now: turns.find((t) => t.status === "singing") ?? null,
+    upcoming: waiting.slice(0, UPCOMING_SHOWN),
+    more: Math.max(0, waiting.length - UPCOMING_SHOWN),
+  };
 }
 
 /** "Ann & Bob" and "Title - Artist", for the big lines. */
 export function headline(turn: Turn): { who: string; song: string } {
-  void turn;
-  return { who: "", song: "" };
+  return { who: describeSingers(turn.singers), song: turn.artist ? `${turn.title} - ${turn.artist}` : turn.title };
 }
 
-export function createDirector(options: DirectorOptions): Director {
-  void options;
-  return { refresh: async () => {}, start: () => () => {}, report: () => {} };
+export function createDirector({ queue, screen, resultsMs = RESULTS_MS, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) }: DirectorOptions): Director {
+  let playing: string | null | undefined; // the turn in the player (null: the idle screen); undefined before the first look
+  let timer: unknown = null; // the pending move to the next turn, once the song has ended
+  const cancel = (): void => {
+    if (timer !== null) clearTimer(timer);
+    timer = null;
+  };
+  const look = async (): Promise<void> => {
+    let turns: Turn[];
+    try {
+      ({ turns } = await queue.list());
+    } catch (err) {
+      screen.problem(err instanceof QueueUnavailable ? "The shared queue needs the catalog database." : describeError(err));
+      return;
+    }
+    screen.problem(null);
+    const view = tvView(turns);
+    screen.show(view);
+    const id = view.now?.entry_id ?? null;
+    if (id === playing) return; // the same turn: leave the song playing
+    playing = id;
+    cancel();
+    screen.score(null, false);
+    screen.play(view.now);
+  };
+  let busy: Promise<void> = Promise.resolve(); // bursts of events do not overlap
+  const refresh = (): Promise<void> => (busy = busy.then(look));
+  return {
+    refresh,
+    start() {
+      void refresh();
+      return queue.subscribe(() => void refresh());
+    },
+    report({ type, score }) {
+      if (!playing) return;
+      screen.score(score, type === "ended");
+      if (type !== "ended" || timer !== null) return;
+      timer = setTimer(() => {
+        timer = null;
+        queue.next().catch((err: unknown) => screen.problem(describeError(err))); // the queue event moves the screen on
+      }, resultsMs);
+    },
+  };
 }
 
 /** The address phones open for the remote: this server, by the name phones can reach it by. */
 export async function remoteUrl({ fetchImpl = (input, init) => fetch(input, init), origin = "" }: { fetchImpl?: typeof fetch; origin?: string } = {}): Promise<string> {
-  void fetchImpl;
-  return `${origin}/`;
+  try {
+    const res = await fetchImpl(`${origin}/api/v1/phone/rooms`, { method: "POST" });
+    if (res.ok) return `${new URL(((await res.json()) as { join_url: string }).join_url).origin}/remote.html`;
+  } catch {
+    /* no phone rooms (or no network): this page's own address is the best there is */
+  }
+  return `${origin}/remote.html`;
 }
