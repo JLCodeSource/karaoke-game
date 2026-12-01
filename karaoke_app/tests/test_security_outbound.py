@@ -186,3 +186,29 @@ async def test_a_lookup_whose_answer_is_over_the_cap_finds_nothing(monkeypatch: 
     assert found is not None  # within the cap it is found
     monkeypatch.setattr(lookups, "MAX_BODY_BYTES", 100)
     assert await find_lyrics(client, None, "Paper Lanterns", 200.0) is None
+
+
+def test_the_default_user_agent_names_the_app_and_carries_no_personal_details(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ENRICH_USER_AGENT", raising=False)
+    agent = lookups.user_agent()
+    assert agent == "karaoke-game/0.1 (self-hosted karaoke app)"
+    assert "@" not in agent
+    assert "github" not in agent.lower()
+
+
+@pytest.mark.asyncio
+async def test_every_request_sends_that_user_agent(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ENRICH_USER_AGENT", raising=False)
+    seen: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers["user-agent"])
+        return httpx.Response(200, content=b"ok")
+
+    await safe_get(httpx.AsyncClient(transport=httpx.MockTransport(handle)), URL)
+    assert seen == ["karaoke-game/0.1 (self-hosted karaoke app)"]
+
+
+def test_an_operator_can_still_set_their_own_user_agent(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ENRICH_USER_AGENT", "my-karaoke/2 (ops@example.test)")
+    assert lookups.user_agent() == "my-karaoke/2 (ops@example.test)"
