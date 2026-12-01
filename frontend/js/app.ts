@@ -547,7 +547,17 @@ function setup(song: Song): void {
   };
   practiseLine = (index: number) => loopLines(index, { play: true });
 
-  const restart = () => { takes.discard(); scorer.reset(); trail.reset(); judge.reset(); noteJudge.reset(); recorder.reset(); $("combo-flash").className = ""; $("results").hidden = true; transport.seek(0); };
+  const restart = () => {
+    takes.discard();
+    scorer.reset();
+    trail.reset();
+    judge.reset();
+    noteJudge.reset();
+    recorder.reset();
+    $("combo-flash").className = "";
+    $("results").hidden = true;
+    transport.seek(0);
+  };
 
   const togglePlay = async (): Promise<void> => {
     if (!audio.paused) return audio.pause();
