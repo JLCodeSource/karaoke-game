@@ -103,14 +103,14 @@ Cat = Annotated[Catalog | None, Depends(get_catalog)]
 Lookup = Annotated[httpx.AsyncClient, Depends(get_lookup_client)]
 Jobs = Annotated[BackfillJobs, Depends(get_backfill_jobs)]
 SOURCE_REF_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,199}$"
-MAX_MANIFEST_BYTES = 64 * 1024  # stub: not enforced yet
-MAX_LYRICS_BYTES = 1024 * 1024  # stub: not enforced yet
+MAX_MANIFEST_BYTES = 64 * 1024
+MAX_LYRICS_BYTES = 1024 * 1024  # the audio caps are MAX_UPLOAD_MB (settings)
 
 
 async def _read_limited(upload: UploadFile, limit: int, name: str) -> bytes:
     data = await upload.read(limit + 1)
     if len(data) > limit:
-        raise HTTPException(413, f"{name} is larger than the {limit // (1024 * 1024)} MB limit")
+        raise HTTPException(413, f"{name} is larger than the {limit:,} byte limit")
     if not data:
         raise HTTPException(422, f"{name} is empty")
     return data
@@ -179,7 +179,7 @@ async def _read_package(
 ) -> _Package:
     """Read and check every part of an upload; HTTP errors for anything wrong."""
     try:
-        parsed_manifest = SongManifest.model_validate_json(await _read_limited(manifest, limit, "manifest"))
+        parsed_manifest = SongManifest.model_validate_json(await _read_limited(manifest, MAX_MANIFEST_BYTES, "manifest"))
     except ValidationError as err:
         raise HTTPException(422, json.loads(err.json())) from err
 
@@ -192,7 +192,7 @@ async def _read_package(
     parsed_lyrics = None
     if lyrics is not None:
         try:
-            parsed_lyrics = parse_lyrics(await _read_limited(lyrics, limit, "lyrics"))
+            parsed_lyrics = parse_lyrics(await _read_limited(lyrics, MAX_LYRICS_BYTES, "lyrics"))
         except LyricsError as err:
             raise HTTPException(422, str(err)) from err
 
