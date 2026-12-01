@@ -30,7 +30,7 @@ export interface MusicListing {
   files: MusicFile[];
 }
 
-type FetchOptions = { base?: string; fetchImpl?: typeof fetch };
+type FetchOptions = { base?: string; fetchImpl?: typeof fetch; apiKey?: string };
 const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
 /** 3:07 for 187.4 seconds; "" when unknown. */
@@ -72,14 +72,58 @@ export function foundLyricsLabel(result: EnrichResult | null | undefined): strin
   return `${kind} (${found.source}, ${found.lines} lines${words})${caution}`;
 }
 
-export async function enrichFile(path: string, { base = "", fetchImpl = defaultFetch }: FetchOptions = {}): Promise<EnrichResult> {
-  const res = await fetchImpl(`${base}/api/v1/music/enrich`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path }),
-  });
+/** The API key is missing or the server did not accept it: nothing was imported, and every song would meet the same answer. */
+export class KeyRefusedError extends Error {}
+
+/** POST a JSON body to the music API and read its JSON answer; the server's own reason when it refuses. */
+async function postJson<T>(path: string, body: unknown, failure: string, { base = "", fetchImpl = defaultFetch, apiKey }: FetchOptions): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (apiKey) headers["X-API-Key"] = apiKey;
+  const res = await fetchImpl(`${base}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+  if (res.status === 401 && apiKey) throw new KeyRefusedError("That API key was not accepted.");
   if (!res.ok) {
-    throw new Error((await responseDetail(res)) ?? `Lookup failed (${res.status})`);
+    throw new Error((await responseDetail(res)) ?? `${failure} (${res.status})`);
   }
-  return (await res.json()) as EnrichResult;
+  return (await res.json()) as T;
+}
+
+export const enrichFile = (path: string, options: FetchOptions = {}): Promise<EnrichResult> =>
+  postJson("/api/v1/music/enrich", { path }, "Lookup failed", options);
+
+/** What an import (POST /api/v1/music/import) did with one path. */
+export interface ImportResult {
+  path: string;
+  status: "imported" | "already_there" | "failed";
+  song_id?: string | null;
+  reason?: string | null;
+}
+
+/** Import songs from the music folder (an upload: it needs the game's API key). Nothing is sent without a key. */
+export async function importSongs(paths: string[], options: FetchOptions = {}): Promise<ImportResult[]> {
+  const apiKey = options.apiKey?.trim();
+  if (!apiKey) throw new KeyRefusedError("Enter the game's API key to import songs.");
+  options = { ...options, apiKey };
+  return (await postJson<{ results: ImportResult[] }>("/api/v1/music/import", { paths }, "Import failed", options)).results;
+}
+
+/** What happened to one song, in words. */
+export function importLabel(result: ImportResult): string {
+  if (result.status === "imported") return "Imported: getting it ready to sing";
+  if (result.status === "already_there") return "Already in your library";
+  return result.reason ? `Failed: ${result.reason}` : "Failed";
+}
+
+/** A whole run in one line: "2 imported, 1 already there, 1 failed". */
+export function importSummary(results: readonly ImportResult[]): string {
+  const count = (status: ImportResult["status"]) => results.filter((r) => r.status === status).length;
+  const parts = (
+    [
+      [count("imported"), "imported"],
+      [count("already_there"), "already there"],
+      [count("failed"), "failed"],
+    ] as const
+  )
+    .filter(([n]) => n > 0)
+    .map(([n, words]) => `${n} ${words}`);
+  return parts.length ? parts.join(", ") : "Nothing imported";
 }
