@@ -65,3 +65,7 @@ for s in socks:
   export E2E_API_URL="http://localhost:$HOST_PORT_API" E2E_BROKER="localhost:$HOST_PORT_KAFKA"
   export E2E_MINIO_ENDPOINT="localhost:$HOST_PORT_MINIO" E2E_SEPARATION_PORT=$HOST_PORT_SEPARATION E2E_NOTES_PORT=$HOST_PORT_NOTES
 }
+
+# container_changed: reads changed file names on stdin; succeeds when any is a container path (compose files, Dockerfiles,
+# ops/, .env.example, tests/e2e/), which need the real pipeline run on them.
+container_changed() { grep -qE '^(docker-compose[^/]*\.yml|[^/]+/Dockerfile|ops/|\.env\.example$|tests/e2e/)'; }
