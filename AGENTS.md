@@ -50,8 +50,8 @@ refactor.
 3. **`refactor: <what>`.** Clean up while the tests stay green. Never skip this step, in any cycle.
    - **Every `refactor:` fixes something real.** It need not relate to your change: if the code you just touched
      is clean, look wider (neighbouring modules, shared helpers, duplicated test setup, naming, long functions) and fix
-     something there. A refactor must change something that isn't a test file (a shared test helper in a support file
-     counts), because `scripts/check_cycles.py` rejects a `refactor:` that touches only `test_*.py`-style files. Never an empty commit (`--allow-empty` is not allowed), and never churn for its own sake.
+     something there. Tidying test setup is a valid refactor.
+     Never an empty commit (`--allow-empty` is not allowed), and never churn for its own sake.
    - **Hand a deep refactor up to the Opus coordinator.** If the refactor the code really needs is deeper than this
      cycle should take on (a design change, several modules, shared code other work depends on), don't attempt it.
      Describe it in the PR under "Refactor handed up": what needs changing, where, and why. The coordinator reviews it
@@ -132,7 +132,7 @@ refactor.
 - **Enforced before push:** the pre-push hook and CI (PRs into `dev`) run `scripts/check_cycles.py` over
   `<base>..HEAD` (tested in `tests/test_check_cycles.py`). It fails a `feat:`/`fix:` with no `test:` before it, a
   cycle with no `refactor:`, a `test:` without failure output (or "Characterisation"), an empty commit, a
-  `fix:`/`refactor:` that changes only test files, and a `refactor:` that adds code to a file its cycle's `test:`
+  `fix:`/`feat:` that changes only test files, and a `refactor:` that adds code to a file its cycle's `test:`
   targets when the cycle has no `feat:`/`fix:`.
 
 ## Branches, merging and CI

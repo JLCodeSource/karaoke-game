@@ -46,8 +46,7 @@ The coordinator fills in the task section below and starts the worker with it.
      - The commit-msg hook rejects an empty commit and an empty `refactor:`, and warns on a whitespace-only one.
      - The pre-push hook runs `python3 scripts/check_cycles.py` (CI runs it on PRs into `dev`). It fails a `feat:`/`fix:`
        with no `test:` before it, a cycle with no `refactor:`, a `test:` with no failure output (or "Characterisation"),
-       an empty commit, a `fix:`/`refactor:` that changes only test files (a test-helper refactor goes in a support file
-       that isn't named like a test, or alongside real code), and a `refactor:` that adds code to the file its cycle's
+       an empty commit, a `fix:`/`feat:` that changes only test files (a `refactor:` of test setup is fine), and a `refactor:` that adds code to the file its cycle's
        `test:` targets when the cycle has no `feat:`/`fix:`. Run it yourself any time: `python3 scripts/check_cycles.py`.
      - History you pushed is never rewritten, so run it before the first push.
    - **A new route keeps its inventory test in the same cycle.** The `test:` that demands a route also updates the
