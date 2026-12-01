@@ -2,7 +2,7 @@
 // who sings it; nobody named means open to anyone. Pure helpers for names and links, and a small API client with a
 // live subscription (server-sent events).
 
-import { responseDetail } from "./errors.js";
+import { describeError, responseDetail } from "./errors.js";
 
 export const MAX_SINGERS = 4;
 
@@ -72,6 +72,9 @@ export function turnUrl(turn: Pick<Turn, "song_id" | "singers">, debug: string |
 export const nextWaiting = (turns: readonly Turn[]): Turn | null => turns.find((t) => t.status === "waiting") ?? null;
 
 export class QueueUnavailable extends Error {}
+
+/** What to tell people when a queue request failed. */
+export const describeQueueError = (err: unknown): string => (err instanceof QueueUnavailable ? "The shared queue needs the catalog database." : describeError(err));
 
 /** The queue API. `fetchImpl` and `EventSourceImpl` are injectable for tests. */
 export function createQueueClient({ base = "", fetchImpl = (input, init) => fetch(input, init), EventSourceImpl = globalThis.EventSource }: QueueClientOptions = {}): QueueClient {

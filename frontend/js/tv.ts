@@ -3,7 +3,7 @@
 
 import type { PlayerReport } from "./tv-bridge.js";
 import { describeError } from "./errors.js";
-import { QueueUnavailable, describeSingers, type QueueClient, type Turn } from "./queue.js";
+import { describeQueueError, describeSingers, type QueueClient, type Turn } from "./queue.js";
 
 /** How many waiting turns the TV lists; the rest are counted. */
 export const UPCOMING_SHOWN = 4;
@@ -70,7 +70,7 @@ export function createDirector({ queue, screen, resultsMs = RESULTS_MS, setTimer
     try {
       ({ turns } = await queue.list());
     } catch (err) {
-      screen.problem(err instanceof QueueUnavailable ? "The shared queue needs the catalog database." : describeError(err));
+      screen.problem(describeQueueError(err));
       return;
     }
     screen.problem(null);
