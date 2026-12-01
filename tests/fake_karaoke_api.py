@@ -43,6 +43,7 @@ class FakeKaraokeApi:
         self.plan: dict[tuple[str, str], list[str]] = {}
         self.rejected_titles: set[str] = set()
         self.unreachable = False  # answer 503 to everything
+        self.covers: dict[str, bytes] = {}  # title -> the cover part sent with its ingest
         self.calls: list[tuple[str, ...]] = []  # ("ingest" | "reprocess" | "activate", title, option)
 
     def outcome_for(self, title: str, option: str) -> str:
@@ -137,6 +138,8 @@ class FakeKaraokeApi:
                 return httpx.Response(200, json={**self.summary(song), "existing": True})
         song = FakeSong(song_id=f"id-{len(self.songs) + 1}", title=manifest["title"], ref=ref)
         self.songs[song.song_id] = song
+        if "cover" in fields:
+            self.covers[song.title] = fields["cover"]
         self.calls.append(("ingest", song.title, manifest["quality"]))
         self.queue(song, manifest["quality"])
         return httpx.Response(201, json={**self.summary(song), "existing": False})
