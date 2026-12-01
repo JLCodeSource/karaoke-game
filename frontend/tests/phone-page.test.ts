@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { FakeWakeLock, installPage, setGlobal, settle } from "./fake-dom.ts";
 import { FakePc, FakeSocket, fakeStream, fakeTrack } from "./fake-rtc.ts";
 
-const ids = ["status", "start-box", "start-mic", "camera-box", "camera-toggle", "camera-flip", "camera-note", "stop", "preview", "level", "wake-note", "wake-video"];
-const page = installPage(ids, { preview: "video", "wake-video": "video" });
+const ids = ["status", "start-box", "start-mic", "camera-box", "camera-toggle", "camera-flip", "camera-note", "record-box", "record-toggle", "record-overlay", "record-badge", "record-note", "stop", "preview", "level", "wake-note", "wake-video"];
+const page = installPage(ids, { preview: "video", "wake-video": "video", "record-overlay": "input" });
+for (const id of ["record-box", "record-badge", "record-note"]) page.el(id).hidden = true;
+page.el("record-overlay").checked = false;
 page.el("level").append(page.document.createElement("div"));
 let getUserMedia: (constraints: unknown) => Promise<unknown> = async () => fakeStream();
 setGlobal("location", { hash: "#room=r1&token=t1", origin: "https://game.test" });
@@ -250,4 +252,66 @@ test("without the Wake Lock API a hidden looping video keeps the screen on, and 
     nav.wakeLock = wakeLock;
     await page.el("stop").fire("click");
   }
+});
+
+/** The phone joined, with its camera on (a recording is a video: there is nothing to record without one). */
+async function singingWithCamera(): Promise<FakeSocket> {
+  const stream = fakeStream(["audio"]);
+  getUserMedia = async (c) => ((c as { audio: unknown }).audio ? stream : ({ getVideoTracks: () => [fakeTrack("video")] } as unknown as MediaStream));
+  await page.el("stop").fire("click");
+  await page.el("start-mic").fire("click");
+  await settle();
+  await page.el("camera-toggle").fire("click");
+  await settle();
+  return FakeSocket.last;
+}
+
+test("recording is off by default and offered once the camera is on; the singer's tap asks, and the phone says clearly when it is on", async () => {
+  await page.el("stop").fire("click");
+  await page.el("start-mic").fire("click");
+  await settle();
+  assert.equal(page.el("record-box").hidden, true, "no camera, nothing to record");
+  const socket = await singingWithCamera();
+  assert.equal(page.el("record-box").hidden, false);
+  assert.equal(page.el("record-toggle").textContent, "Record this performance");
+  assert.equal(page.el("record-badge").hidden, true, "off until the singer says so");
+  assert.equal(socket.sent.some((m) => (m as { type: string }).type === "record"), false, "nothing is asked of the TV by itself");
+
+  page.el("record-overlay").checked = true;
+  await page.el("record-toggle").fire("click");
+  assert.deepEqual(socket.sent.at(-1), { type: "record", on: true, overlay: true });
+  assert.equal(page.el("record-badge").hidden, true, "not on until the TV says so");
+  socket.receive({ type: "record-state", state: "on" });
+  assert.equal(page.el("record-badge").hidden, false);
+  assert.match(page.el("record-badge").textContent, /Recording/);
+  assert.equal(page.el("record-toggle").textContent, "Stop recording");
+
+  await page.el("record-toggle").fire("click");
+  assert.deepEqual(socket.sent.at(-1), { type: "record", on: false, overlay: false });
+  socket.receive({ type: "record-state", state: "off" });
+  assert.equal(page.el("record-badge").hidden, true);
+  assert.equal(page.el("record-toggle").textContent, "Record this performance");
+});
+
+test("with nobody signed in on the TV the phone explains why nothing is recorded", async () => {
+  const socket = await singingWithCamera();
+  await page.el("record-toggle").fire("click");
+  socket.receive({ type: "record-state", state: "needs-account" });
+  assert.equal(page.el("record-badge").hidden, true);
+  assert.equal(page.el("record-note").hidden, false);
+  assert.match(page.el("record-note").textContent, /sign in on the TV/i);
+  assert.equal(page.el("record-toggle").textContent, "Record this performance");
+  socket.receive({ type: "record-state", state: "off" });
+  assert.equal(page.el("record-note").hidden, true);
+});
+
+test("turning the camera off ends the say-so, and a performance that ends puts the phone back to off", async () => {
+  const socket = await singingWithCamera();
+  await page.el("record-toggle").fire("click");
+  socket.receive({ type: "record-state", state: "on" });
+  await page.el("camera-toggle").fire("click");
+  await settle();
+  assert.deepEqual(socket.sent.at(-1), { type: "record", on: false, overlay: false });
+  assert.equal(page.el("record-box").hidden, true);
+  assert.equal(page.el("record-badge").hidden, true);
 });
