@@ -284,3 +284,8 @@ class MusicScanner:
         if cover is None:
             return None
         return cover.read_bytes(), IMAGE_TYPES[cover.suffix.lower()]
+
+    def art_for_hashes(self, digests: set[str]) -> tuple[bytes, str] | None:
+        """The cover art of the audio file whose SHA-256 is one of ``digests``, or None."""
+        del digests  # stub
+        return None
