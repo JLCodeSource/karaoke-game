@@ -74,10 +74,12 @@ jobs:
           full=false
           case "$EVENT" in
             pull_request)
-              [ "$BASE" = main ] && [ "$DRAFT" = false ] && full=true  # dev -> main always
+              ready=false
+              [ "$DRAFT" = false ] && ready=true  # a draft runs the fast level only
+              [ "$BASE" = main ] && [ "$ready" = true ] && full=true  # dev -> main always
               # A pull request into dev that changes the containers gets the full level too. The script owns the path
               # rule (container_changed in scripts/test-changed-lib.sh): its plan says e2e=run when the e2e section runs.
-              if [ "$BASE" = dev ] && [ "$DRAFT" = false ] \
+              if [ "$BASE" = dev ] && [ "$ready" = true ] \
                 && BASE=origin/dev scripts/test-changed.sh --plan | grep -q ' e2e=run$'; then
                 full=true
               fi
