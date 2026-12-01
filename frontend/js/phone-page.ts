@@ -1,5 +1,6 @@
 // The phone's page (phone.html): one tap to start the microphone (and camera), then it stays connected to the player.
 import { byId as $ } from "./dom.js";
+import { describeError } from "./errors.js";
 import { createWakeLock } from "./wake-lock.js";
 import { joinAsPhone, parseJoinHash, type CameraFacing, type PhoneSession, type PhoneState } from "./phone.js";
 
@@ -41,7 +42,7 @@ if (!join) {
       cameraOn = on;
       facing = to;
     } catch (e) {
-      $("camera-note").textContent = `Could not start the camera: ${e instanceof Error ? e.message : String(e)}`;
+      $("camera-note").textContent = `Could not start the camera: ${describeError(e)}`;
       $("camera-note").hidden = false;
     }
     showCamera();
@@ -51,7 +52,7 @@ if (!join) {
     try {
       link = await joinAsPhone({ ...join, video: false, onState: (state) => ($("status").textContent = MESSAGES[state]) });
     } catch (e) {
-      $("status").textContent = `Could not use the microphone: ${e instanceof Error ? e.message : String(e)}`;
+      $("status").textContent = `Could not use the microphone: ${describeError(e)}`;
       $("start-box").hidden = false;
       return;
     }
