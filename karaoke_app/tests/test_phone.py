@@ -92,7 +92,8 @@ def test_a_reconnecting_phone_replaces_the_old_connection(client: TestClient) ->
         assert host.receive_json() == {"type": "peer", "state": "left"}
 
 
-def test_only_the_newest_rooms_are_kept(client: TestClient) -> None:
+def test_only_the_newest_rooms_are_kept(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RATE_LIMIT_PHONE_ROOMS", str(MAX_ROOMS + 1))  # one test client opens them all
     first, _, _ = _open(client)
     for _ in range(MAX_ROOMS):
         _open(client)
