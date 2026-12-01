@@ -348,3 +348,28 @@ def test_a_failing_step_names_itself_even_when_the_tool_prints_nothing(repo: Pat
     assert result.returncode == 243
     assert "test-changed: FAILED (exit 243) in section 'lint'" in result.stderr
     assert "uvx" in result.stderr
+
+
+def e2e_of(line: str) -> str:
+    return line.partition("e2e=")[2].split()[0] if "e2e=" in line else "(no e2e= in the plan)"
+
+
+@pytest.mark.parametrize("changed_file", ["ops/Caddyfile", "docker-compose.yml", "notes_service/Dockerfile", ".env.example"])
+def test_a_container_change_runs_the_e2e_section_without_any_flag(repo: Path, changed_file: str) -> None:
+    branch_changing(repo, changed_file)
+    assert e2e_of(plan(repo)) == "run"
+
+
+def test_a_code_only_change_skips_the_e2e_section_without_the_flag(repo: Path) -> None:
+    feature_branch(repo)
+    assert e2e_of(plan(repo)) == "skip"
+
+
+def test_the_e2e_flag_still_runs_the_pipeline_when_the_code_changed(repo: Path) -> None:
+    feature_branch(repo)
+    assert e2e_of(plan(repo, "--e2e")) == "run"
+
+
+def test_the_e2e_flag_skips_the_pipeline_when_nothing_it_covers_changed(repo: Path) -> None:
+    branch_changing(repo, "frontend/js/app.ts")
+    assert e2e_of(plan(repo, "--e2e")) == "skip"
