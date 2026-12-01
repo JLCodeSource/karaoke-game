@@ -50,7 +50,8 @@ refactor.
 3. **`refactor: <what>`.** Clean up while the tests stay green. Never skip this step, in any cycle.
    - **Every `refactor:` fixes something real.** It need not relate to your change: if the code you just touched
      is clean, look wider (neighbouring modules, shared helpers, duplicated test setup, naming, long functions) and fix
-     something there. Never an empty commit (`--allow-empty` is not allowed), and never churn for its own sake.
+     something there. Tidying test setup is a valid refactor.
+     Never an empty commit (`--allow-empty` is not allowed), and never churn for its own sake.
    - **Hand a deep refactor up to the Opus coordinator.** If the refactor the code really needs is deeper than this
      cycle should take on (a design change, several modules, shared code other work depends on), don't attempt it.
      Describe it in the PR under "Refactor handed up": what needs changing, where, and why. The coordinator reviews it
@@ -83,6 +84,7 @@ refactor.
     `refactor:` commit.
   - If pinning shows behaviour that looks wrong, pin it as it is today, note it in the body, and raise a bug bead.
     Fix it later with a normal `test:` + `fix:` pair.
+- **A new route's inventory test goes in the same cycle as the route** (`karaoke_app/tests/test_security_api_auth.py`).
 - **Test data:** test audio is synthesised (`shared/utils/synth_clip.py`). Never commit recordings, and use invented
   titles and lyrics in fixtures.
 - Docs-only, Markdown-only and beads-only changes don't need the red/green/refactor cycle. They use `docs:` or
@@ -123,12 +125,22 @@ refactor.
   has a bead.
 - **Enforced:** `pre-commit install` also installs a commit-msg hook (`scripts/check_commit_msg.py`, tested in
   `tests/test_check_commit_msg.py`). It checks the allowed types, a subject of at most 72 characters and no WIP
-  subjects. Merge commits pass.
+  subjects. It also rejects an empty commit and an empty `refactor:`, and warns on a whitespace-only one. Merge
+  commits pass.
+- **Confirm every commit landed:** after each `git commit`, `git log -1 --format=%s` shows your subject. A failed hook
+  means no commit. Never report a hash you didn't see.
+- **Enforced before push:** the pre-push hook and CI (PRs into `dev`) run `scripts/check_cycles.py` over
+  `<base>..HEAD` (tested in `tests/test_check_cycles.py`). It fails a `feat:`/`fix:` with no `test:` before it, a
+  cycle with no `refactor:`, a `test:` without failure output (or "Characterisation"), an empty commit, a
+  `fix:`/`feat:` that changes only test files, and a `refactor:` that adds code to a file its cycle's `test:`
+  targets when the cycle has no `feat:`/`fix:`.
 
 ## Branches, merging and CI
 
 - **One branch per bead, named after it:** `beads/<bead id>`, for example `beads/karaoke-4mw.23`.
-  - Cut it from `dev`.
+  - Cut it from `dev` with `git worktree add --no-track -b beads/<bead id> ../karaoke-game-wt/<bead id> origin/dev`
+    (`--no-track`, so a bare push can't go to `dev`), and push the first time with
+    `scripts/push.sh -u origin beads/<bead id>`.
   - Its PR targets `dev`. Dependabot's PRs target `dev` too.
   - **Put the bead id in every PR title**, for example `docs: portfolio beads rules (pf-buc)`.
 - **Every push has a PR.** Open the PR into `dev` on the branch's first push. Later pushes update that PR.
