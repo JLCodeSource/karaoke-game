@@ -113,6 +113,13 @@ SESSION_ROUTES = [
     ("POST", "/api/v1/performances"),
     ("POST", "/api/v1/me/claim"),
     ("GET", "/api/v1/me/performances"),
+    ("DELETE", "/api/v1/me/performances"),
+    ("DELETE", "/api/v1/me/performances/abc"),
+    ("DELETE", "/api/v1/me/recordings"),
+    ("GET", "/api/v1/me/pitch-traces"),
+    ("GET", "/api/v1/me/pitch-traces/abc"),
+    ("DELETE", "/api/v1/me/pitch-traces"),
+    ("DELETE", "/api/v1/me/pitch-traces/abc"),
 ]
 
 
@@ -177,12 +184,18 @@ INVENTORY = {
     ("POST", "/api/v1/me/claim"): "session+same-origin",
     ("GET", "/api/v1/songs/{song_id}/leaderboard"): "open",
     ("GET", "/api/v1/me/performances"): "session",
+    ("DELETE", "/api/v1/me/performances"): "session+same-origin",
+    ("DELETE", "/api/v1/me/performances/{performance_id}"): "session+same-origin",
     ("POST", "/api/v1/phone/rooms"): "open",  # karaoke-security-phone-rooms-websocket
     ("WS", "/api/v1/phone/rooms/{code}/ws"): "open",  # the room's token is checked in the handler
     ("POST", "/api/v1/debug/pitch-traces"): "session+same-origin",
     ("GET", "/api/v1/debug/pitch-traces"): "key",
     ("GET", "/api/v1/debug/pitch-traces/{trace_id}"): "key",
     ("DELETE", "/api/v1/debug/pitch-traces/{trace_id}"): "key",
+    ("GET", "/api/v1/me/pitch-traces"): "session",
+    ("GET", "/api/v1/me/pitch-traces/{trace_id}"): "session",
+    ("DELETE", "/api/v1/me/pitch-traces"): "session+same-origin",
+    ("DELETE", "/api/v1/me/pitch-traces/{trace_id}"): "session+same-origin",
     ("POST", "/api/v1/players"): "same-origin",
     ("POST", "/api/v1/sessions"): "same-origin",
     ("DELETE", "/api/v1/sessions"): "same-origin",
@@ -201,6 +214,7 @@ INVENTORY = {
     ("GET", "/api/v1/ratings"): "session",
     ("POST", "/api/v1/recordings"): "session+same-origin",
     ("GET", "/api/v1/me/recordings"): "session",
+    ("DELETE", "/api/v1/me/recordings"): "session+same-origin",
     ("GET", "/api/v1/recordings/{recording_id}"): "session",
     ("DELETE", "/api/v1/recordings/{recording_id}"): "session+same-origin",
 }
