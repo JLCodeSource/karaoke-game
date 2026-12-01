@@ -27,6 +27,7 @@ from settings import Settings, get_settings
 
 router = APIRouter()
 MAX_LISTED = 2000
+MAX_IMPORT = 50  # paths in one request
 
 _scanners: dict[str, MusicScanner] = {}
 _enrichers: dict[str, Enricher] = {}
@@ -161,3 +162,23 @@ async def found_art(scanner: Scanner, path: Annotated[str, Query(min_length=1, m
     if art is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No cover art found for this file yet")
     return Response(art.data, media_type=art.mime, headers={"Cache-Control": "private, max-age=300"})
+
+
+class ImportRequest(BaseModel):
+    paths: list[str] = Field(min_length=1, max_length=MAX_IMPORT)
+
+
+class ImportResult(BaseModel):
+    path: str
+    status: str
+    song_id: str | None = None
+    reason: str | None = None
+
+
+class ImportResults(BaseModel):
+    results: list[ImportResult]
+
+
+@router.post("/api/v1/music/import", dependencies=[Depends(same_origin)])
+async def import_songs(body: ImportRequest) -> ImportResults:  # noqa: ARG001 - stub until the feat commit
+    return ImportResults(results=[])
