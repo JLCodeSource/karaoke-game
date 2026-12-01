@@ -4,6 +4,7 @@ import os
 import re
 import socket
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -20,10 +21,12 @@ from phone_routes import (
     CLOSE_RATE_LIMITED,
     CLOSE_REPLACED,
     CLOSE_TOO_BIG,
+    IDLE_MINUTES,
     MAX_BYTES_PER_SECOND,
     MAX_FRAME_BYTES,
     MAX_MESSAGES_PER_SECOND,
     MAX_ROOMS,
+    ROOM_HOURS,
     get_rooms,
 )
 
@@ -368,3 +371,53 @@ def test_the_browser_tests_qr_fixture_is_what_the_server_makes() -> None:
     """frontend/e2e/night.mjs serves this file as the remote's QR code and decodes it, so it must not drift."""
     fixture = Path(__file__).resolve().parents[2] / "frontend" / "e2e" / "remote-qr.svg"
     assert fixture.read_text() == phone_routes._qr_svg("http://192.168.1.20:8098/remote.html", omitsize=True)  # noqa: SLF001
+
+
+class Clock:
+    """A clock the room code reads instead of the real one (only ``phone_routes`` sees it: the event loop keeps real time)."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.now = 1000.0
+        monkeypatch.setattr(phone_routes, "time", SimpleNamespace(monotonic=lambda: self.now))
+
+
+def test_a_room_nobody_is_in_ends_when_it_has_been_idle(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Clock(monkeypatch)
+    room, player, _ = _open(client)
+    clock.now += IDLE_MINUTES * 60 + 1
+    with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(PEER.format(room, "player", player)):
+        pass
+    assert refused.value.code == CLOSE_NO_ROOM
+
+
+def test_a_room_in_use_is_not_idle(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Clock(monkeypatch)
+    room, player, phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(room, "player", player)) as host,
+        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
+    ):
+        host.receive_json()
+        guest.receive_json()
+        clock.now += IDLE_MINUTES * 60 + 1
+        guest.send_text('{"type":"candidate"}')
+        assert host.receive_json() == {"type": "candidate"}
+    with client.websocket_connect(PEER.format(room, "player", player)):  # just left: the room is still there
+        pass
+
+
+def test_a_room_ends_after_its_hours_even_while_connected(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Clock(monkeypatch)
+    room, player, phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(room, "player", player)) as host,
+        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
+    ):
+        host.receive_json()
+        guest.receive_json()
+        clock.now += ROOM_HOURS * 3600 + 1
+        guest.send_text('{"type":"candidate"}')  # the room is over: not relayed
+        assert host.receive_json() == {"type": "peer", "state": "left"}
+        with pytest.raises(WebSocketDisconnect) as closed:
+            guest.receive_json()
+        assert closed.value.code == CLOSE_NO_ROOM
