@@ -1,12 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { installPage, manualTimers, setGlobal, settle } from "./fake-dom.ts";
+import { manualTimers, setGlobal, settle } from "./fake-dom.ts";
 import { fetchStub, reply } from "./helpers.ts";
+import { installTvPage, tvPageIds } from "./tv-page-fake.ts";
 
-const ids = ["tv-root", "tv-frame", "tv-idle", "tv-who", "tv-song", "tv-score-box", "tv-score-label", "tv-score", "tv-upnext", "tv-more", "tv-remote-link", "tv-problem", "tv-start-box", "tv-start"];
-const page = installPage(ids, { "tv-frame": "iframe", "tv-upnext": "ol", "tv-start": "button" });
-for (const id of ["tv-frame", "tv-score-box", "tv-start-box", "tv-problem", "tv-more"]) page.el(id).hidden = true;
+const page = installTvPage();
 const timers = manualTimers();
 
 const turns = (...list: [string, string, string[], string?][]) => ({ version: 1, turns: list.map(([entry_id, status, singers, artist]) => ({ entry_id, song_id: `s-${entry_id}`, title: `Song ${entry_id}`, artist: artist ?? null, singers, status })) });
@@ -47,7 +46,7 @@ const player = (type: string, score: number) => ({ source: "karaoke-player", typ
 
 test("the page declares every element the script uses", () => {
   const html = readFileSync(new URL("../tv.html", import.meta.url), "utf8");
-  for (const id of ids) assert.match(html, new RegExp(`id="${id}"`), id);
+  for (const id of tvPageIds) assert.match(html, new RegExp(`id="${id}"`), id);
 });
 
 test("the queue is on screen: who sings, the song, and what is up next", () => {
