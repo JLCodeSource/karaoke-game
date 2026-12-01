@@ -71,6 +71,11 @@ def _git(repo: Path, *args: str) -> str:
     return done.stdout
 
 
+def _git_succeeds(repo: Path, *args: str) -> bool:
+    """Whether `git -C REPO ARGS` exits 0."""
+    return subprocess.run(["git", "-C", str(repo), *args], check=False, capture_output=True).returncode == 0  # noqa: S603, S607 -- git from PATH
+
+
 def _commit_of(record: str, repo: Path) -> Commit:
     """The Commit that one record of `git log` (hash, subject and body, split by _FIELD) describes."""
     sha, subject, body = record.split(_FIELD)
@@ -181,12 +186,8 @@ def pick_base(repo: Path, environ: Mapping[str, str]) -> str:
     """The ref a branch is compared with: BASE, else origin/dev, else origin/main (test-changed-lib.sh does the same)."""
     if environ.get("BASE"):
         return environ["BASE"]
-    has_dev = subprocess.run(  # noqa: S603 -- git from PATH
-        ["git", "-C", str(repo), "rev-parse", "--verify", "-q", "refs/remotes/origin/dev"],  # noqa: S607
-        check=False,
-        capture_output=True,
-    )
-    return "origin/dev" if has_dev.returncode == 0 else "origin/main"
+    has_dev = _git_succeeds(repo, "rev-parse", "--verify", "-q", "refs/remotes/origin/dev")
+    return "origin/dev" if has_dev else "origin/main"
 
 
 def main(argv: list[str]) -> int:
