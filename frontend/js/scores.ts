@@ -1,5 +1,6 @@
 // Best scores per song, kept in this browser: a small leaderboard for a karaoke night on one machine.
 
+import type { Tally } from "./judgement.js";
 import type { KeyValueStorage } from "./types.js";
 
 /** One entry on a board; `at` is milliseconds since the epoch. */
@@ -7,6 +8,7 @@ export interface BoardEntry {
   name: string;
   score: number;
   at: number;
+  judgements?: Tally; // the per-note judgements of that performance, when it had them
 }
 
 export interface RecordedScore {
@@ -62,7 +64,7 @@ export function cleanName(name: unknown): string {
  */
 export function recordScore(
   songId: string,
-  { name, score, at = Date.now() }: { name: unknown; score: number; at?: number },
+  { name, score, at = Date.now() }: { name: unknown; score: number; at?: number; judgements?: Tally },
   storage: KeyValueStorage | undefined = globalThis.localStorage,
 ): RecordedScore {
   const entry: BoardEntry = { name: cleanName(name), score: Math.round(score), at };
