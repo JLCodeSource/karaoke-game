@@ -1,6 +1,6 @@
 // Best scores per song, kept in this browser: a small leaderboard for a karaoke night on one machine.
 
-import type { Tally } from "./judgement.js";
+import { JUDGEMENTS, type Tally } from "./judgement.js";
 import type { KeyValueStorage } from "./types.js";
 
 /** One entry on a board; `at` is milliseconds since the epoch. */
@@ -44,8 +44,18 @@ function write(storage: KeyValueStorage | undefined, key: string, value: unknown
 export function loadBoard(songId: string, storage: KeyValueStorage | undefined = globalThis.localStorage): BoardEntry[] {
   const board = read<unknown>(storage, boardKey(songId), []);
   return Array.isArray(board)
-    ? (board as BoardEntry[]).filter((e) => e && typeof e.name === "string" && Number.isFinite(e.score)).sort(byScore)
+    ? (board as BoardEntry[]).filter((e) => e && typeof e.name === "string" && Number.isFinite(e.score)).map(withValidTally).sort(byScore)
     : [];
+}
+
+const isTally = (value: unknown): value is Tally =>
+  typeof value === "object" && value !== null && JUDGEMENTS.every((j) => Number.isFinite((value as Record<string, unknown>)[j]));
+
+/** The entry as it is, minus a `judgements` field that is not a full tally. */
+function withValidTally(entry: BoardEntry): BoardEntry {
+  if (entry.judgements === undefined || isTally(entry.judgements)) return entry;
+  const { judgements: _dropped, ...rest } = entry;
+  return rest;
 }
 
 function byScore(a: BoardEntry, b: BoardEntry): number {
@@ -64,10 +74,10 @@ export function cleanName(name: unknown): string {
  */
 export function recordScore(
   songId: string,
-  { name, score, at = Date.now() }: { name: unknown; score: number; at?: number; judgements?: Tally },
+  { name, score, at = Date.now(), judgements }: { name: unknown; score: number; at?: number; judgements?: Tally },
   storage: KeyValueStorage | undefined = globalThis.localStorage,
 ): RecordedScore {
-  const entry: BoardEntry = { name: cleanName(name), score: Math.round(score), at };
+  const entry: BoardEntry = { name: cleanName(name), score: Math.round(score), at, ...(judgements && { judgements }) };
   const before = loadBoard(songId, storage);
   const mine = before.filter((e) => e.name.toLowerCase() === entry.name.toLowerCase());
   const board = [...before, entry].sort(byScore).slice(0, KEEP);
