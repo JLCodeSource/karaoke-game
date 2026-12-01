@@ -194,6 +194,10 @@ async def _relay(room: Room, role: Role, websocket: WebSocket) -> None:
 
 @router.websocket("/api/v1/phone/rooms/{code}/ws")
 async def room_socket(websocket: WebSocket, code: str, role: Annotated[Role, Query()], token: Annotated[str, Query()]) -> None:
+    origin = websocket.headers.get("origin")
+    if origin is not None and (origin == "null" or urlsplit(origin).netloc != websocket.headers.get("host")):
+        await websocket.close(CLOSE_BAD_ORIGIN)  # a page on another site; scripts and apps send no Origin
+        return
     room = get_rooms().get(code)
     if room is None:
         await websocket.close(CLOSE_NO_ROOM)
