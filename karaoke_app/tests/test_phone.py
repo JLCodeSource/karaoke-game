@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 import phone_routes
-from phone_routes import CLOSE_BAD_TOKEN, CLOSE_NO_ROOM, CLOSE_REPLACED, MAX_ROOMS, get_rooms
+from phone_routes import CLOSE_BAD_ORIGIN, CLOSE_BAD_TOKEN, CLOSE_NO_ROOM, CLOSE_REPLACED, MAX_ROOMS, get_rooms
 
 PEER = "/api/v1/phone/rooms/{}/ws?role={}&token={}"
 
@@ -48,6 +48,27 @@ def test_wrong_token_and_unknown_room_are_refused(client: TestClient) -> None:
         with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(url):
             pass
         assert refused.value.code == code
+
+
+@pytest.mark.parametrize("origin", ["https://evil.example", "null", "http://testserver.evil.example"])
+def test_a_cross_origin_upgrade_is_refused_even_with_the_right_token(client: TestClient, origin: str) -> None:
+    room, player, _ = _open(client)
+    with (
+        pytest.raises(WebSocketDisconnect) as refused,
+        client.websocket_connect(PEER.format(room, "player", player), headers={"origin": origin}),
+    ):
+        pass
+    assert refused.value.code == CLOSE_BAD_ORIGIN
+
+
+def test_a_same_origin_upgrade_and_one_without_an_origin_are_accepted(client: TestClient) -> None:
+    room, player, phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(room, "player", player), headers={"origin": "http://testserver"}) as host,
+        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,  # a script sends no Origin
+    ):
+        assert host.receive_json() == {"type": "peer", "state": "joined"}
+        assert guest.receive_json() == {"type": "peer", "state": "joined"}
 
 
 def test_signalling_and_audio_are_relayed_and_joins_announced(client: TestClient) -> None:
