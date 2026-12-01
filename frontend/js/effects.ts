@@ -88,18 +88,29 @@ export function createParticles(max = MAX_PARTICLES): Particles {
 export const EFFECTS_KEY = "karaoke.effects";
 export const EFFECTS_SOUND_KEY = "karaoke.effects-sound";
 
+/** A yes/no kept as "1" or "0"; storage that is missing or blocked just means the default. */
+function readFlag(key: string, fallback: boolean, storage: KeyValueStorage | undefined): boolean {
+  try {
+    const raw = storage?.getItem(key);
+    return raw == null ? fallback : raw === "1";
+  } catch {
+    return fallback;
+  }
+}
+function writeFlag(key: string, on: boolean, storage: KeyValueStorage | undefined): void {
+  try {
+    storage?.setItem(key, on ? "1" : "0");
+  } catch {
+    // storage unavailable: the choice only lasts for this page
+  }
+}
+
 /** Effects are on unless the player turned them off. */
-export function loadEffects(_storage: KeyValueStorage | undefined = globalThis.localStorage): boolean {
-  return false;
-}
-export function saveEffects(_on: boolean, _storage: KeyValueStorage | undefined = globalThis.localStorage): void {}
+export const loadEffects = (storage: KeyValueStorage | undefined = globalThis.localStorage): boolean => readFlag(EFFECTS_KEY, true, storage);
+export const saveEffects = (on: boolean, storage: KeyValueStorage | undefined = globalThis.localStorage): void => writeFlag(EFFECTS_KEY, on, storage);
 /** The milestone sounds are off unless the player turned them on. */
-export function loadEffectsSound(_storage: KeyValueStorage | undefined = globalThis.localStorage): boolean {
-  return true;
-}
-export function saveEffectsSound(_on: boolean, _storage: KeyValueStorage | undefined = globalThis.localStorage): void {}
+export const loadEffectsSound = (storage: KeyValueStorage | undefined = globalThis.localStorage): boolean => readFlag(EFFECTS_SOUND_KEY, false, storage);
+export const saveEffectsSound = (on: boolean, storage: KeyValueStorage | undefined = globalThis.localStorage): void => writeFlag(EFFECTS_SOUND_KEY, on, storage);
 
 /** Effects draw only when the player wants them and the system has not asked for less motion. */
-export function effectsActive(_wanted: boolean, _reducedMotion: boolean): boolean {
-  return true;
-}
+export const effectsActive = (wanted: boolean, reducedMotion: boolean): boolean => wanted && !reducedMotion;
