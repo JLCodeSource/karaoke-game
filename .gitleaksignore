@@ -1,0 +1,5 @@
+# False positives from the one-off history scan (2026-12-01): MinIO object-key names in test fixtures
+# of services that no longer exist. One fingerprint per line (commit:file:rule:line).
+1151d5da5364f69d965ac2dbe9d4d5a70c76c011:basicpitch_service/tests/conftest.py:generic-api-key:230
+1151d5da5364f69d965ac2dbe9d4d5a70c76c011:basicpitch_service/tests/conftest.py:generic-api-key:231
+6115d4154713704ef5d42879d89fb7e89e52f254:spleeter_service/tests/test_spleeter_separator.py:generic-api-key:211
