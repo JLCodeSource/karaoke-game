@@ -200,6 +200,11 @@ async def _tell(socket: WebSocket | None, state: str) -> None:
             await socket.send_json({"type": "peer", "state": state})
 
 
+def _frame_size(text: str | None, data: bytes | None) -> int:
+    """A frame's size in bytes (a text frame's characters can take several each)."""
+    return len(text.encode()) if text is not None else len(data or b"")
+
+
 async def _relay(room: Room, role: Role, websocket: WebSocket) -> None:
     """Forward frames to the other side until this one leaves. Only the phone sends audio (binary)."""
     flood = Flood()
@@ -208,7 +213,7 @@ async def _relay(room: Room, role: Role, websocket: WebSocket) -> None:
         if message["type"] == "websocket.disconnect":
             return
         text, data = message.get("text"), message.get("bytes")
-        size = len(text.encode() if text is not None else data or b"")  # bytes, not characters
+        size = _frame_size(text, data)
         if size > MAX_FRAME_BYTES:
             await websocket.close(CLOSE_TOO_BIG)
             return
