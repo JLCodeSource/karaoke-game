@@ -34,7 +34,7 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
-from players_routes import COOKIE, AccountsDep, Me, PlayerDep, _me, _secure, _sign_in, limiter, same_origin
+from players_routes import AccountsDep, Me, PlayerDep, _me, _secure, limiter, same_origin, sign_in_as
 
 router = APIRouter()
 CHALLENGE_SECONDS = 300
@@ -177,6 +177,5 @@ async def passkey_sign_in(body: CredentialBody, request: Request, response: Resp
         limiter.failed(address)
         raise refused from err
     await accounts.update_sign_count(stored["row"], verified.new_sign_count)
-    await accounts.end_session(request.cookies.get(COOKIE))  # never keep a token someone else may know
-    _sign_in(response, request, await accounts.start_session(player.player_id))
+    await sign_in_as(response, request, accounts, player.player_id)
     return _me(player)

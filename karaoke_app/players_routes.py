@@ -108,10 +108,12 @@ def _secure(request: Request) -> bool:
     return request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
 
 
-def _sign_in(response: Response, request: Request, token: str) -> None:
+async def sign_in_as(response: Response, request: Request, accounts: Accounts, player_id: str) -> None:
+    """Sign the browser in as the player: the session it had ends, and a new token goes into the cookie."""
+    await accounts.end_session(request.cookies.get(COOKIE))  # never keep a token someone else may know
     response.set_cookie(
         COOKIE,
-        token,
+        await accounts.start_session(player_id),
         max_age=SESSION_DAYS * 24 * 3600,
         httponly=True,
         samesite="lax",
@@ -132,8 +134,7 @@ async def create_player(body: Credentials, request: Request, response: Response,
         raise HTTPException(status.HTTP_409_CONFLICT, "That name is taken") from err
     except BadInputError as err:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(err)) from err
-    await accounts.end_session(request.cookies.get(COOKIE))  # never keep a token someone else may know
-    _sign_in(response, request, await accounts.start_session(player.player_id))
+    await sign_in_as(response, request, accounts, player.player_id)
     return _me(player)
 
 
@@ -159,8 +160,7 @@ async def sign_in(body: Credentials, request: Request, response: Response, accou
             limiter.failed(*keys)
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, {"message": "Wrong or used code", "code_required": True})
     limiter.succeeded(keys[0])
-    await accounts.end_session(request.cookies.get(COOKIE))  # never keep a token someone else may know
-    _sign_in(response, request, await accounts.start_session(player.player_id))
+    await sign_in_as(response, request, accounts, player.player_id)
     return _me(player)
 
 
