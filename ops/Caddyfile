@@ -31,10 +31,11 @@ http://{$KARAOKE_HOST:localhost} {
 		Referrer-Policy same-origin
 		-Server
 	}
-	# 3 x MAX_UPLOAD_MB (default 100) + 2 MiB: the song upload's three audio parts and the form around them, the same
-	# total the app enforces itself (docs/security/containers-and-network.md). Nothing larger reaches the app.
+	# 3 x MAX_UPLOAD_MB (default 100) + 2 MiB + MAX_COVER_BYTES (default 10 MiB): the song upload's three audio parts,
+	# its optional cover and the form around them, the same total the app enforces itself
+	# (docs/security/containers-and-network.md). Nothing larger reaches the app.
 	request_body {
-		max_size 302MiB
+		max_size 312MiB
 	}
 	reverse_proxy {$KARAOKE_UPSTREAM:karaoke-app:5000} {
 		# the queue's live updates are a long-lived stream: pass it through as it comes

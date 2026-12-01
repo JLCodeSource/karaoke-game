@@ -61,7 +61,7 @@ Starlette's multipart parser writes every file part to a temp file (spooled to d
 
 | Route | Cap | Why |
 | --- | --- | --- |
-| `POST /api/v1/songs` | 3 × `MAX_UPLOAD_MB` + 2 MiB (default 302 MiB) | Three audio parts (original, vocals, accompaniment) at `MAX_UPLOAD_MB` each, plus the manifest (64 KiB cap) and lyrics (1 MiB cap), rounded up to 2 MiB for multipart framing. |
+| `POST /api/v1/songs` | 3 × `MAX_UPLOAD_MB` + 2 MiB + `MAX_COVER_BYTES` (default 312 MiB) | Three audio parts (original, vocals, accompaniment) at `MAX_UPLOAD_MB` each, plus the manifest (64 KiB cap) and lyrics (1 MiB cap), rounded up to 2 MiB for multipart framing, and the optional cover (`MAX_COVER_BYTES`, 10 MiB). |
 | `POST /api/v1/recordings` | `MAX_UPLOAD_MB` (default 100 MiB) | The take is the raw body, and the store refuses more than `MAX_UPLOAD_MB` itself. |
 | `POST /api/v1/debug/pitch-traces` | `PITCH_TRACE_MAX_BYTES` | Same figure the route enforces. |
 | `PUT /api/v1/songs/{id}/melody` | 4 MiB | `MelodyEdit` allows 20,000 notes; at about 100 bytes of JSON a note that is 2 MiB. |

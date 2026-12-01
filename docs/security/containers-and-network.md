@@ -43,14 +43,15 @@ Adding a LAN-wide port means adding it there with a reason, which a reviewer see
 | 2 | `docker-compose.e2e.yml` gave `KARAOKE_API_KEY` a built-in default (`e2e-api-key`). | Removed: the key comes from the environment like the live stack's. `scripts/test-changed.sh` and CI already export one. |
 | 3 | The separator's image gave its user `sudo` with no password, so any code execution in it was root. | Removed `sudo` and the sudoers entry. The user stays `vscode`/1000 so file ownership does not change. |
 | 4 | None of our containers dropped capabilities or forbade privilege gain; their roots were writable. | `cap_drop: [ALL]`, `no-new-privileges`, `read_only: true` with a writable `/tmp` (an anchor, `x-hardened`). The app and notes images now start `/app/.venv/bin/python` directly, because `uv run` needs a writable `~/.cache/uv` and the containers exit without it. |
-| 5 | Caddy had no cap on request bodies and no security headers. | `request_body { max_size 302MiB }` on the app route, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, and no `Server` header. TLS stays at Caddy's defaults, now written down as `protocols tls1.2 tls1.3`. |
+| 5 | Caddy had no cap on request bodies and no security headers. | `request_body { max_size 312MiB }` on the app route, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, and no `Server` header. TLS stays at Caddy's defaults, now written down as `protocols tls1.2 tls1.3`. |
 
 ### The body limit
 
-`302MiB` is 3 × `MAX_UPLOAD_MB` + 2 MiB with the default `MAX_UPLOAD_MB` of 100 (`DEFAULT_MAX_UPLOAD_MB` in
-`karaoke_app/settings.py`, which the test reads): a song upload can carry three audio parts, plus the manifest (64 KiB),
-lyrics (1 MiB) and form framing. `sec-body-limit` enforces the same total inside the app. If you raise `MAX_UPLOAD_MB`
-in `.env`, raise this figure too, or Caddy refuses uploads the app would accept (the test only guards the default).
+`312MiB` is 3 × `MAX_UPLOAD_MB` + 2 MiB + `MAX_COVER_BYTES` with the defaults (`DEFAULT_MAX_UPLOAD_MB` and
+`DEFAULT_MAX_COVER_BYTES` in `karaoke_app/settings.py`, which the test reads): a song upload can carry three audio parts,
+the optional cover (10 MiB), plus the manifest (64 KiB), lyrics (1 MiB) and form framing. `body_limit.py` enforces the
+same total inside the app. If you raise `MAX_UPLOAD_MB` or `MAX_COVER_BYTES` in `.env`, raise this figure too, or Caddy
+refuses uploads the app would accept (the test only guards the defaults).
 Caddy's limit also covers the player's other POSTs, which are all tiny.
 
 ### TLS and headers
