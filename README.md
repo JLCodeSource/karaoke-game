@@ -49,6 +49,11 @@ docker compose -f docker-compose.yml -f docker-compose.e2e.yml --env-file .env u
     redpanda minio separation-service notes-service karaoke-app
 ```
 
+### Run a whole evening
+
+Open `tv.html` on the TV and `remote.html` on phones: a full-screen TV that plays the queue, and a phone remote to
+add, skip and reorder turns. See [docs/karaoke-night.md](docs/karaoke-night.md).
+
 ### Bring your own audio
 
 The game ships no music. You give it files (mp3, flac, wav, m4a or ogg) through the
