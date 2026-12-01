@@ -178,6 +178,11 @@ def kafka_auth_settings() -> dict[str, str]:
     if not user or not password:
         msg = "Set both REDPANDA_SASL_USER and REDPANDA_SASL_PASSWORD, or neither"
         raise RedpandaClientError(msg)
+    return scram_settings(user, password)
+
+
+def scram_settings(user: str, password: str) -> dict[str, str]:
+    """kafka-python's settings for a SCRAM-SHA-256 login over the broker's plain (not TLS) listener."""
     return {
         "security_protocol": "SASL_PLAINTEXT",
         "sasl_mechanism": "SCRAM-SHA-256",
