@@ -61,6 +61,10 @@ USER $USERNAME
 # Expose the port
 EXPOSE 5000
 
+# librosa's numba compiles to a cache beside site-packages unless told otherwise; the root is read-only, so it goes
+# under /tmp (a volume in docker-compose.yml). Set here, in the image, so every way of running it gets it.
+ENV NUMBA_CACHE_DIR=/tmp/numba-cache
+
 # CPU-only unless the container is started with FORCE_CPU_MODE=false (docker-compose.yml does, for ACCEL=gpu).
 ENV FORCE_CPU_MODE=true
 
