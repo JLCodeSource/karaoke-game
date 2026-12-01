@@ -61,6 +61,17 @@ when `KARAOKE_HOST` is a name. No `Content-Security-Policy` or `X-Frame-Options`
 scripts and a CSP needs a change in the frontend, which this bead does not own (follow-up).
 The microphone and camera must stay allowed, so there is no `Permissions-Policy`.
 
+## Caches go to `/tmp`
+
+A read-only root also makes `~/.cache` and site-packages unwritable, so every image sets, in its Dockerfile:
+`XDG_CACHE_HOME=/tmp/.cache` (pooch, torch.hub, platformdirs) and, in the separator only (the one image whose lock has
+numba, through librosa), `NUMBA_CACHE_DIR=/tmp/numba-cache`. numba otherwise caches next to librosa and fails with
+"no locator available for file". `/tmp` is writable in each service (a volume for the separator, a tmpfs for the
+others); the tests `test_numba_caches_compiled_code_inside_a_writable_mount` and
+`test_user_caches_go_to_a_writable_mount_not_the_read_only_home` enforce it. No image has matplotlib or the
+Hugging Face libraries, so there is no `MPLCONFIGDIR` or `HF_HOME`: a library added later that writes beside
+itself needs the same treatment.
+
 ## Users: why each one
 
 All three of our images now end as a non-root user, with no sudo. The separator's GPU does not need root: the NVIDIA

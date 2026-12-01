@@ -2,7 +2,7 @@
 // who sings it; nobody named means open to anyone. Pure helpers for names and links, and a small API client with a
 // live subscription (server-sent events).
 
-import { responseDetail } from "./errors.js";
+import { describeError, responseDetail } from "./errors.js";
 
 export const MAX_SINGERS = 4;
 
@@ -11,6 +11,7 @@ export interface Turn {
   entry_id: string;
   song_id: string;
   title: string;
+  artist?: string | null;
   singers?: string[] | null;
   status?: string;
 }
@@ -40,7 +41,7 @@ export interface QueueClientOptions {
 export function parseSingers(text: unknown): string[] {
   const seen = new Set<string>();
   const names: string[] = [];
-  for (const raw of String((text as string | null | undefined) ?? "").split(/,|&|\band\b/i)) {
+  for (const raw of String(text ?? "").split(/,|&|\band\b/i)) {
     const name = raw.trim().replace(/\s+/g, " ").slice(0, 24);
     if (name && !seen.has(name.toLowerCase())) {
       seen.add(name.toLowerCase());
@@ -71,6 +72,15 @@ export function turnUrl(turn: Pick<Turn, "song_id" | "singers">, debug: string |
 export const nextWaiting = (turns: readonly Turn[]): Turn | null => turns.find((t) => t.status === "waiting") ?? null;
 
 export class QueueUnavailable extends Error {}
+
+/** `task`, run so that a call made while it is still running waits for it: bursts of queue events do not overlap. */
+export function inOrder(task: () => Promise<void>): () => Promise<void> {
+  let last: Promise<void> = Promise.resolve();
+  return () => (last = last.then(task, task));
+}
+
+/** What to tell people when a queue request failed. */
+export const describeQueueError = (err: unknown): string => (err instanceof QueueUnavailable ? "The shared queue needs the catalog database." : describeError(err));
 
 /** The queue API. `fetchImpl` and `EventSourceImpl` are injectable for tests. */
 export function createQueueClient({ base = "", fetchImpl = (input, init) => fetch(input, init), EventSourceImpl = globalThis.EventSource }: QueueClientOptions = {}): QueueClient {

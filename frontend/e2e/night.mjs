@@ -1,0 +1,129 @@
+// A karaoke night in the browser: a phone-sized page (remote.html) drives a TV page (tv.html) through a small fake of
+// the game server (the queue API with its event stream, a song library, invented songs with synthesised backing).
+// Needs playwright, like smoke.mjs: PLAYWRIGHT_CHANNEL=chrome node e2e/night.mjs
+import { chromium } from "playwright";
+import http from "node:http";
+import { serveFile } from "./static.mjs";
+const root = new URL("..", import.meta.url).pathname;
+const PORT = 8098, ORIGIN = `http://127.0.0.1:${PORT}`;
+
+// --- the fake server: the queue the way queue_routes.py keeps it
+const library = [["s1", "Tune one", "completed"], ["s2", "Tune two", "completed"], ["s3", "Tune three", "processing"]];
+const titleOf = (id) => library.find((s) => s[0] === id)?.[1];
+let turns = [], version = 1, ids = 0; const streams = new Set();
+const bump = () => { version++; for (const res of streams) res.write(`event: queue\ndata: ${version}\n\n`); };
+const startNext = () => { turns = turns.filter((t) => t.status !== "singing"); const t = turns.find((x) => x.status === "waiting"); if (t) t.status = "singing"; bump(); return t ?? null; };
+// a short invented tune: eight notes from 1 s, with a sine backing that ends at 6.5 s
+const notes = [62, 64, 66, 67, 66, 64, 62, 59].map((pitch, i) => ({ pitch, start: 1 + i * 0.6, duration: 0.5 }));
+const songJson = (id) => ({ song_id: id, title: titleOf(id), artist: "Nobody", melody_notes: notes, lyrics: notes.map((n, i) => ({ text: `la${i}`, start: n.start, duration: 0.5 })), vocal_audio_url: null });
+function wav(seconds = 6.5, rate = 8000) {
+  const n = Math.floor(seconds * rate), buf = Buffer.alloc(44 + n * 2);
+  buf.write("RIFF", 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write("WAVEfmt ", 8); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(rate, 24); buf.writeUInt32LE(rate * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34); buf.write("data", 36); buf.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) buf.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 220 * i) / rate) * 3000), 44 + i * 2);
+  return buf;
+}
+const answer = (res, body, status = 200) => { res.writeHead(status, { "content-type": "application/json" }); res.end(body === null ? "" : JSON.stringify(body)); };
+const srv = http.createServer((q, res) => {
+  const url = new URL(q.url, ORIGIN), p = url.pathname;
+  let raw = ""; q.on("data", (c) => (raw += c)); q.on("end", () => {
+    const body = raw ? JSON.parse(raw) : {};
+    if (p === "/api/v1/queue/events") { res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" }); res.write(`event: queue\ndata: ${version}\n\n`); streams.add(res); return res.on("close", () => streams.delete(res)); }
+    if (p === "/api/v1/queue" && q.method === "GET") return answer(res, { version, turns });
+    if (p === "/api/v1/queue" && q.method === "POST") { const t = { entry_id: `e${++ids}`, song_id: body.song_id, title: titleOf(body.song_id), artist: "Nobody", singers: body.singers, status: "waiting" }; turns.push(t); bump(); return answer(res, t, 201); }
+    if (p === "/api/v1/queue/next") return answer(res, { turn: startNext() });
+    const move = p.match(/^\/api\/v1\/queue\/([^/]+)\/move$/);
+    if (move) { const w = turns.filter((t) => t.status === "waiting"), i = w.findIndex((t) => t.entry_id === move[1]), j = i + body.by; if (i < 0 || !w[j]) return answer(res, { detail: "No such waiting turn" }, 404); const a = turns.indexOf(w[i]), b = turns.indexOf(w[j]); [turns[a], turns[b]] = [turns[b], turns[a]]; bump(); return answer(res, null, 204); }
+    const del = p.match(/^\/api\/v1\/queue\/([^/]+)$/);
+    if (del && q.method === "DELETE") { turns = turns.filter((t) => t.entry_id !== del[1]); bump(); return answer(res, null, 204); }
+    if (p === "/api/v1/songs") return answer(res, library.map(([song_id, title, status]) => ({ song_id, title, artist: "Nobody", status, has_lyrics: true })));
+    if (p === "/api/v1/phone/rooms") return answer(res, { room: "r", player_token: "t", join_url: `${ORIGIN}/phone.html#room=r&token=t`, qr_svg: "<svg/>" });
+    if (p === "/api/v1/me") return answer(res, { player_id: "p1", name: "Tester" });
+    if (p === "/api/v1/performances") return answer(res, { rank: 1, personal_best: true });
+    if (/^\/api\/v1\/songs\/[^/]+\/leaderboard$/.test(p)) return answer(res, { entries: [] });
+    if (/^\/songs\/s\d$/.test(p)) return answer(res, songJson(p.slice(7)));
+    if (p.startsWith("/data/accompaniment/")) { res.writeHead(200, { "content-type": "audio/wav" }); return res.end(wav()); }
+    if (p.startsWith("/api/")) return answer(res, { detail: "not here" }, 404);
+    serveFile(root, p, res);
+  });
+}).listen(PORT);
+
+const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: ["--autoplay-policy=no-user-gesture-required"] });
+const errs = [];
+const watch = (page, name) => {
+  page.on("pageerror", (e) => errs.push(`${name}: ${e.message}`));
+  page.on("console", (m) => m.type() === "error" && !/status of 404/.test(m.text()) && errs.push(`${name}: ${m.text()}`));
+  page.on("response", (r) => r.status() >= 400 && !/\/stems$/.test(r.url()) && errs.push(`${name}: ${r.status()} ${new URL(r.url()).pathname}`));
+};
+const tv = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+const phone = await (await browser.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true })).newPage();
+watch(tv, "tv"); watch(phone, "remote");
+const text = (page, sel) => page.textContent(sel);
+const step = (what) => console.log("-", what);
+process.on("uncaughtException", async (e) => { console.error(e.message.split("\n")[0]); console.error("errors so far:", errs); console.error("remote:", await phone.evaluate(() => document.body.innerText).catch(() => "?")); console.error("tv:", await tv.evaluate(() => document.body.innerText).catch(() => "?")); process.exit(1); });
+
+await tv.goto(`${ORIGIN}/tv.html?fakemic=1&results=1`);
+await phone.goto(`${ORIGIN}/remote.html`);
+step("the TV tells phones where the remote is");
+await tv.waitForFunction(() => document.getElementById("tv-remote-link").textContent.endsWith("/remote.html"));
+step("nobody is singing yet: the TV is idle and the remote's big button is off");
+await tv.waitForSelector("#tv-idle:not([hidden])");
+await phone.waitForSelector("#remote-results li");
+if (!(await phone.isDisabled("#remote-next"))) throw new Error("the remote should have nothing to start yet");
+
+// the phone adds three turns; the TV lists them
+const add = async (song, singers) => {
+  await phone.fill("#remote-singers", singers);
+  await phone.click(`#remote-results li:has-text("${song}") button:has-text("Add")`);
+  await phone.waitForFunction((s) => document.getElementById("remote-notice").textContent.includes(s), song);
+};
+await add("Tune one", "Ann"); await add("Tune two", "Bob"); await add("Tune one", "Cat");
+const upNext = () => tv.$$eval("#tv-upnext li", (lis) => lis.map((li) => li.textContent));
+await tv.waitForFunction(() => document.querySelectorAll("#tv-upnext li").length === 3);
+if ((await upNext()).join("|") !== "Ann - Tune one|Bob - Tune two|Cat - Tune one") throw new Error("TV order: " + (await upNext()));
+step("a song that is still being prepared cannot be added");
+if (await phone.$('#remote-results li:has-text("Tune three") button')) throw new Error("an unready song has an Add button");
+
+step("reorder and remove from the phone");
+await phone.click('#remote-queue li:has-text("Cat") button[aria-label^="Earlier"]');
+await tv.waitForFunction(() => document.querySelector("#tv-upnext li:nth-child(2)")?.textContent.startsWith("Cat"));
+await phone.click('#remote-queue li:has-text("Cat") button[aria-label^="Remove"]');
+await tv.waitForFunction(() => document.querySelectorAll("#tv-upnext li").length === 2);
+
+step("start the night from the phone: the TV plays Ann's song and scores her");
+if ((await text(phone, "#remote-next")) !== "Start the first turn") throw new Error("big button: " + (await text(phone, "#remote-next")));
+await phone.click("#remote-next");
+if (await tv.isVisible("#tv-start-box")) await tv.click("#tv-start"); // a browser that wants a press first
+await tv.waitForFunction(() => document.getElementById("tv-who").textContent === "Ann");
+await tv.waitForFunction(() => document.getElementById("tv-frame").src.includes("tv=1") && !document.getElementById("tv-frame").hidden);
+const frame = tv.frames().find((f) => f.url().includes("player.html"));
+await frame.waitForFunction(() => Number(document.getElementById("roll").dataset.time) > 1.5);
+await tv.waitForFunction(() => Number(document.getElementById("tv-score").textContent) > 20, null, { timeout: 15000 });
+if (await tv.isVisible("#tv-frame") === false) throw new Error("the song is not on screen");
+if (await frame.isVisible("#play")) throw new Error("the player's controls should be hidden on the TV");
+await tv.screenshot({ path: process.env.SHOT_TV || "/tmp/night-tv.png" });
+
+step("the phone skips Ann (two taps): the TV moves to Bob without anyone touching it");
+await phone.click("#remote-next");
+if ((await text(phone, "#remote-next")) !== "Tap again to skip") throw new Error("skip should ask for a second tap");
+await phone.click("#remote-next");
+await tv.waitForFunction(() => document.getElementById("tv-who").textContent === "Bob");
+await phone.waitForFunction(() => document.getElementById("remote-who").textContent === "Bob");
+
+step("Bob's song plays to its end: final score, then the TV goes idle by itself");
+await tv.waitForFunction(() => document.getElementById("tv-score-label").textContent === "Final score", null, { timeout: 30000 });
+await tv.waitForSelector("#tv-idle:not([hidden])", { timeout: 15000 });
+await phone.waitForFunction(() => document.getElementById("remote-next").disabled);
+
+step("the remote is fit for a phone: no sideways scroll, big targets");
+if (await phone.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) throw new Error("the remote scrolls sideways");
+await phone.click('#remote-results li:has-text("Tune two") button:has-text("Add")');
+await phone.waitForSelector("#remote-queue li button");
+const rowHeight = await phone.$eval("#remote-queue li", (li) => li.getBoundingClientRect().height);
+if (rowHeight > 70) throw new Error(`a queue row wraps its buttons onto a second line (${Math.round(rowHeight)} px tall)`);
+const small = await phone.$$eval("button, input", (els) => els.filter((e) => e.offsetParent && e.type !== "checkbox" && e.getBoundingClientRect().height < 44).map((e) => e.id || e.textContent));
+if (small.length) throw new Error("touch targets under 44 px: " + small);
+await phone.screenshot({ path: process.env.SHOT_REMOTE || "/tmp/night-remote.png" });
+
+if (errs.length) throw new Error("errors: " + errs.join("|"));
+console.log("NIGHT OK"); await browser.close(); srv.close(); for (const res of streams) res.end();

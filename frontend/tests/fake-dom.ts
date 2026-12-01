@@ -169,11 +169,20 @@ export class FakeElement {
     for (const handler of this.handlers[type] ?? []) await handler(event);
     return event;
   }
+  /** A click from the page's own code (not the user): runs the click handlers. */
+  click(): void {
+    void this.fire("click");
+  }
   scrollIntoView(options: unknown): void {
     this.scrolled.push(options);
   }
   focus(): void {
     this.focused++;
+  }
+  fullscreenRequests = 0;
+  requestFullscreen(): Promise<void> {
+    this.fullscreenRequests++;
+    return Promise.resolve();
   }
   play(): Promise<void> {
     this.played++;
@@ -227,6 +236,7 @@ export interface FakePage {
 
 /** The part of `document` the pages use: lookups, and the page-visibility events (`show()` / `hide()` fire them). */
 export interface FakeDocument {
+  body: FakeElement;
   getElementById(id: string): FakeElement | null;
   createElement(tag: string): FakeElement;
   querySelectorAll(selector: string): FakeElement[];
@@ -289,6 +299,7 @@ export function installPage(ids: readonly string[], tags: Record<string, string>
     for (const handler of listeners) await handler(fakeEvent("visibilitychange"));
   };
   const document: FakeDocument = {
+    body: root,
     getElementById: (id: string) => byId.get(id) ?? null,
     createElement: (tag: string) => new FakeElement(tag),
     querySelectorAll: (selector: string) => root.querySelectorAll(selector),

@@ -132,6 +132,12 @@ def test_env_example_ships_no_real_secret(name: str) -> None:
     assert value in {"", "change-me-please"}
 
 
+def writable_mounts(service: dict[str, object]) -> list[str]:
+    volumes = [str(volume["target"]) for volume in service.get("volumes", [])]  # type: ignore[attr-defined]
+    tmpfs = [str(path).split(":")[0] for path in service.get("tmpfs", [])]  # type: ignore[attr-defined]
+    return volumes + tmpfs
+
+
 OWN_SERVICES = ["karaoke-app", "separation-service", "notes-service"]
 
 
@@ -165,9 +171,7 @@ def test_our_containers_drop_every_capability_and_cannot_gain_privileges(name: s
 def test_our_containers_have_a_read_only_filesystem_with_a_writable_tmp(name: str) -> None:
     service = compose_services()[name]
     assert service.get("read_only") is True
-    volumes = [str(volume["target"]) for volume in service.get("volumes", [])]  # type: ignore[attr-defined]
-    tmpfs = [str(path).split(":")[0] for path in service.get("tmpfs", [])]  # type: ignore[attr-defined]
-    assert "/tmp" in volumes + tmpfs  # noqa: S108
+    assert "/tmp" in writable_mounts(service)  # noqa: S108
 
 
 @pytest.mark.parametrize("path", DOCKERFILES)
@@ -176,3 +180,41 @@ def test_our_images_start_without_uv_which_needs_a_writable_cache(path: str) -> 
     command = next(line for line in final_stage(path) if line.startswith("CMD "))
     assert "uv run" not in command
     assert "/app/.venv/bin/" in command
+
+
+def image_environment(path: str) -> dict[str, str]:
+    """The `ENV NAME=value` / `ENV NAME value` pairs the image's last stage sets."""
+    pairs = {}
+    for line in final_stage(path):
+        match = re.match(r"ENV\s+(\w+)[=\s]\s*(\S+)", line)
+        if match:
+            pairs[match[1]] = match[2]
+    return pairs
+
+
+def locked_packages(path: str) -> set[str]:
+    """Every package in the uv.lock next to the Dockerfile."""
+    lock = (ROOT / path).parent / "uv.lock"
+    return set(re.findall(r'^name = "([^"]+)"', lock.read_text(), re.MULTILINE))
+
+
+def assert_set_inside_a_writable_mount(dockerfile: str, variable: str) -> None:
+    """The variable (from the image's ENV or the compose service's environment) names a path under a writable mount."""
+    service = compose_services()[Path(dockerfile).parent.name.replace("_", "-")]
+    value = (image_environment(dockerfile) | environment_of(service)).get(variable)
+    assert value, f"{dockerfile}: {variable} is not set, so the library writes beside its own files"
+    assert any(value.startswith(mount.rstrip("/") + "/") for mount in writable_mounts(service)), value
+
+
+@pytest.mark.parametrize("path", DOCKERFILES)
+def test_numba_caches_compiled_code_inside_a_writable_mount(path: str) -> None:
+    """numba (through librosa) writes its cache beside the library unless told where: on a read-only root it fails."""
+    if not {"numba", "librosa"} & locked_packages(path):
+        pytest.skip("this image does not use numba")
+    assert_set_inside_a_writable_mount(path, "NUMBA_CACHE_DIR")
+
+
+@pytest.mark.parametrize("path", DOCKERFILES)
+def test_user_caches_go_to_a_writable_mount_not_the_read_only_home(path: str) -> None:
+    """pooch, torch.hub and anything using platformdirs cache under ~/.cache, which a read-only root cannot hold."""
+    assert_set_inside_a_writable_mount(path, "XDG_CACHE_HOME")

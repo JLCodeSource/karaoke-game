@@ -69,6 +69,20 @@
     #board li.me { color: #f472b6; font-weight: 700; }
     .stars { color: #fbbf24; font-size: .85rem; letter-spacing: 1px; }
     .hint { font-size: .8rem; color: #fbbf24; }
+    /* On the TV page's frame (?tv=1, see tv.html): nobody touches this screen, so only the show remains, big */
+    body.tv { background: #0b1020; }
+    body.tv main { max-width: none; padding: 8px 24px; }
+    body.tv h1, body.tv #song-form, body.tv #queue-box, body.tv #song-list-box, body.tv .controls:not(#phone-box), body.tv #practice,
+    body.tv #word-timing, body.tv #lyrics-note, body.tv #lyrics-aligned, body.tv #lyrics-none, body.tv #score-box, body.tv #pitch-debug,
+    body.tv #pitch-trace-note, body.tv #pitch-trace-download, body.tv #next-up, body.tv #again { display: none !important; }
+    body.tv #roll { height: 36vh; }
+    body.tv #lyrics { height: 30vh; }
+    body.tv .lyric-line { font-size: 2rem; }
+    body.tv .lyric-line.active { font-size: 3.2rem; }
+    body.tv #cue-count { font-size: 4rem; }
+    body.tv #line-flash { font-size: 3rem; }
+    body.tv #final-score { font-size: 7rem; }
+    body.tv #phone-box { justify-content: center; }
     [hidden] { display: none !important; }
     a { color: #90cdf4; }
   </style>
