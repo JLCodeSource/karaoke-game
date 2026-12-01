@@ -24,6 +24,13 @@ pytestmark = pytest.mark.e2e
 
 
 BROKER = os.getenv("E2E_BROKER", "localhost:19092")
+# The stack's broker requires a login (scripts/test-changed.sh exports it, as it does for the compose stack)
+LOGIN = {
+    "security_protocol": "SASL_PLAINTEXT",
+    "sasl_mechanism": "SCRAM-SHA-256",
+    "sasl_plain_username": os.environ["REDPANDA_SASL_USER"],
+    "sasl_plain_password": os.environ["REDPANDA_SASL_PASSWORD"],
+}
 MINIO_ENDPOINT = os.getenv("E2E_MINIO_ENDPOINT", "localhost:9000")
 MINIO_KEY = os.getenv("MINIO_ACCESS_KEY", "")
 MINIO_SECRET = os.getenv("MINIO_SECRET_KEY", "")
@@ -62,7 +69,7 @@ def topics() -> None:
     deadline = time.time() + 120
     while True:
         try:
-            admin = KafkaAdminClient(bootstrap_servers=[BROKER])
+            admin = KafkaAdminClient(bootstrap_servers=[BROKER], **LOGIN)
             break
         except Exception:
             if time.time() > deadline:
@@ -130,6 +137,7 @@ def test_clip_is_separated_and_melody_extracted(minio_client: Minio, tmp_path: P
         value_deserializer=lambda v: json.loads(v.decode("utf-8")),
         auto_offset_reset="latest",
         enable_auto_commit=False,
+        **LOGIN,
     )
     partitions = [TopicPartition(SEPARATED_TOPIC, 0), TopicPartition(MELODY_TOPIC, 0)]
     consumer.assign(partitions)
@@ -149,7 +157,7 @@ def test_clip_is_separated_and_melody_extracted(minio_client: Minio, tmp_path: P
         "request_id": request_id,
         "version": "1.0",
     }
-    producer = KafkaProducer(bootstrap_servers=[BROKER], value_serializer=lambda v: json.dumps(v).encode("utf-8"))
+    producer = KafkaProducer(bootstrap_servers=[BROKER], value_serializer=lambda v: json.dumps(v).encode("utf-8"), **LOGIN)
     producer.send(
         COMMAND_TOPIC,
         key=song_id.encode(),

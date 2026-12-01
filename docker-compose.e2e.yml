@@ -28,6 +28,10 @@ services:
       - --smp 1
       - --max-networking-io-control-blocks=1000
       - --default-log-level=info
+      - --set
+      - redpanda.enable_sasl=true
+      - --set
+      - redpanda.superusers=['${REDPANDA_SASL_USER:?set REDPANDA_SASL_USER in .env}']
 
   postgres:
     volumes: !override
