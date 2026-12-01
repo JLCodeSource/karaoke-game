@@ -9,6 +9,7 @@ import pytest
 from audio_fixtures import WAV, synth_mp3
 from fakes import FakePublisher, FakeStorage
 from fastapi.testclient import TestClient
+from music_files import PNG
 
 from shared.config import (
     ACCOMPANIMENT_BUCKET,
@@ -166,3 +167,20 @@ def test_each_ingest_gets_its_own_uuid(client: TestClient, auth: dict[str, str])
     ids = {client.post(URL, files=files(), headers=auth).json()["song_id"] for _ in range(3)}
     assert len(ids) == 3
     assert all(re.fullmatch(r"[0-9a-f-]{36}", i) for i in ids)
+
+
+def test_an_upload_may_bring_the_songs_cover(client: TestClient, auth: dict[str, str]) -> None:
+    created = client.post(URL, files=files(cover=("cover.png", PNG)), headers=auth)
+    assert created.status_code == 201
+    shown = client.get(f"/api/v1/songs/{created.json()['song_id']}/cover")
+    assert (shown.status_code, shown.content, shown.headers["content-type"]) == (200, PNG, "image/png")
+
+
+def test_a_cover_that_is_not_an_image_is_refused_and_nothing_is_kept(
+    client: TestClient, auth: dict[str, str], storage: FakeStorage, publisher: FakePublisher
+) -> None:
+    refused = client.post(URL, files=files(cover=("cover.png", b"<svg onload=alert(1)>")), headers=auth)
+    assert refused.status_code == 415
+    assert "cover" in refused.json()["detail"]
+    assert SOURCE_BUCKET not in storage.buckets
+    assert publisher.sent == []
