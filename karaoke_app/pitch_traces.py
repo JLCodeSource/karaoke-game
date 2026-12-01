@@ -126,14 +126,10 @@ class PitchTraceStore:
 
     async def get_for(self, player_id: str, trace_id: str) -> bytes | None:
         """The trace's JSON when it is the player's; None otherwise (someone else's looks the same as none)."""
-        if not await self._is_owned_by(player_id, trace_id):
-            return None
-        return await self.get(trace_id)
+        return await self.get(trace_id) if await self._is_owned_by(player_id, trace_id) else None
 
     async def delete_for(self, player_id: str, trace_id: str) -> bool:
-        if not await self._is_owned_by(player_id, trace_id):
-            return False
-        return await self.delete(trace_id)
+        return await self._is_owned_by(player_id, trace_id) and await self.delete(trace_id)
 
     async def delete_all_for(self, player_id: str) -> int:
         """Remove every trace the player made; how many."""
