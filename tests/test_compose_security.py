@@ -198,21 +198,23 @@ def locked_packages(path: str) -> set[str]:
     return set(re.findall(r'^name = "([^"]+)"', lock.read_text(), re.MULTILINE))
 
 
+def assert_set_inside_a_writable_mount(dockerfile: str, variable: str) -> None:
+    """The variable (from the image's ENV or the compose service's environment) names a path under a writable mount."""
+    service = compose_services()[Path(dockerfile).parent.name.replace("_", "-")]
+    value = (image_environment(dockerfile) | environment_of(service)).get(variable)
+    assert value, f"{dockerfile}: {variable} is not set, so the library writes beside its own files"
+    assert any(value.startswith(mount.rstrip("/") + "/") for mount in writable_mounts(service)), value
+
+
 @pytest.mark.parametrize("path", DOCKERFILES)
 def test_numba_caches_compiled_code_inside_a_writable_mount(path: str) -> None:
     """numba (through librosa) writes its cache beside the library unless told where: on a read-only root it fails."""
     if not {"numba", "librosa"} & locked_packages(path):
         pytest.skip("this image does not use numba")
-    service = compose_services()[Path(path).parent.name.replace("_", "-")]
-    cache = (image_environment(path) | environment_of(service)).get("NUMBA_CACHE_DIR")
-    assert cache, f"{path}: numba has no NUMBA_CACHE_DIR"
-    assert any(cache.startswith(mount.rstrip("/") + "/") for mount in writable_mounts(service)), cache
+    assert_set_inside_a_writable_mount(path, "NUMBA_CACHE_DIR")
 
 
 @pytest.mark.parametrize("path", DOCKERFILES)
 def test_user_caches_go_to_a_writable_mount_not_the_read_only_home(path: str) -> None:
     """pooch, torch.hub and anything using platformdirs cache under ~/.cache, which a read-only root cannot hold."""
-    service = compose_services()[Path(path).parent.name.replace("_", "-")]
-    cache = (image_environment(path) | environment_of(service)).get("XDG_CACHE_HOME")
-    assert cache, f"{path}: nothing moves ~/.cache off the read-only root"
-    assert any(cache.startswith(mount.rstrip("/") + "/") for mount in writable_mounts(service)), cache
+    assert_set_inside_a_writable_mount(path, "XDG_CACHE_HOME")
