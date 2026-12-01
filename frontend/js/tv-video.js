@@ -1,10 +1,62 @@
 // What the TV does with the singer's video (tv-page.ts draws it; this decides).
-export function parseVideoMode(_value) {
-    throw new Error("not implemented");
+const MODES = ["box", "background", "off"];
+/** The mode a word names, or null for anything else. */
+export function parseVideoMode(value) {
+    return MODES.find((mode) => mode === value) ?? null;
 }
-export function nextVideoMode(_mode) {
-    throw new Error("not implemented");
+/** The mode after this one, for a single key that cycles through them. */
+export function nextVideoMode(mode) {
+    return MODES[(MODES.indexOf(mode) + 1) % MODES.length] ?? "box";
 }
-export function createVideoController(_options) {
-    throw new Error("not implemented");
+/**
+ * Follows the stream and the setting: the video is played and laid out when there is a stream, the setting is not
+ * "off" and nothing has failed; in every other case the layout is "hidden", the song carries on and only the audio is
+ * heard. The setting is the address's word (`initial`), else the last choice (`store`), else a box.
+ */
+export function createVideoController({ view, store, initial }) {
+    let mode = parseVideoMode(initial) ?? parseVideoMode(store.read()) ?? "box";
+    let stream = null;
+    let broken = false; // the video could not play: audio only until the next stream
+    let playing = false;
+    const fail = () => {
+        broken = true;
+        playing = false;
+        view.layout("hidden");
+    };
+    const sync = () => {
+        const wanted = stream !== null && mode !== "off" && !broken;
+        if (wanted !== playing) {
+            playing = wanted;
+            const current = stream;
+            try {
+                view.play(wanted ? current : null).catch(() => stream === current && fail());
+            }
+            catch {
+                broken = true;
+                playing = false;
+            }
+        }
+        view.layout(playing ? mode : "hidden");
+    };
+    return {
+        show(next) {
+            if (stream !== null && next !== null)
+                playing = false; // a new stream replaces the one playing
+            stream = next;
+            broken = false;
+            sync();
+        },
+        setMode(next) {
+            mode = next;
+            try {
+                store.write(next);
+            }
+            catch {
+                /* the choice is not remembered, the page still follows it */
+            }
+            sync();
+        },
+        mode: () => mode,
+        failed: fail,
+    };
 }
