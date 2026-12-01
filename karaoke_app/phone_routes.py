@@ -43,6 +43,7 @@ CLOSE_BAD_ORIGIN = 4403
 CLOSE_TOO_BIG = 1009  # the standard code: message too big
 CLOSE_RATE_LIMITED = 4429
 CLOSE_BAD_MESSAGE = 4400
+OTHER_SIDE: dict[Role, Role] = {"phone": "player", "player": "phone"}
 SIGNALS: dict[Role, frozenset[str]] = {  # the JSON message types each side's page sends (frontend/js/phone.ts)
     "phone": frozenset({"offer", "answer", "candidate", "record"}),
     "player": frozenset({"offer", "answer", "candidate", "record-state"}),
@@ -77,7 +78,7 @@ class Room:
         self.expires = time.monotonic() + ROOM_HOURS * 3600
 
     def other(self, role: Role) -> WebSocket | None:
-        return self.sockets.get("player" if role == "phone" else "phone")
+        return self.sockets.get(OTHER_SIDE[role])
 
 
 class Rooms:
