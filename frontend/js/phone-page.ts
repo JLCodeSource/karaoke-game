@@ -31,10 +31,12 @@ if (!join) {
   const showRecording = (): void => {
     $("record-box").hidden = !(cameraOn && link); // a recording is a video: there is nothing to record without the camera
     $("record-toggle").textContent = wanted ? "Stop recording" : "Record this performance";
-    $("record-badge").hidden = asked !== "on";
-    $("record-badge").textContent = asked === "on" ? "\u25CF Recording this performance: your camera, your voice and the song are being kept for your account." : "";
-    $("record-note").hidden = asked !== "needs-account";
-    $("record-note").textContent = asked === "needs-account" ? "Nothing is being recorded: sign in on the TV first, then tap Record again." : "";
+    const show = (id: string, visible: boolean, text: string): void => {
+      $(id).hidden = !visible;
+      $(id).textContent = visible ? text : "";
+    };
+    show("record-badge", asked === "on", "\u25CF Recording this performance: your camera, your voice and the song are being kept for your account.");
+    show("record-note", asked === "needs-account", "Nothing is being recorded: sign in on the TV first, then tap Record again.");
   };
   const heard = (state: RecordingState): void => {
     asked = state;
