@@ -11,7 +11,6 @@ DEFAULT_MAX_COUNT = 200  # pitch traces kept; saving another drops the oldest
 DEFAULT_MAX_AGE_DAYS = 7.0  # pitch traces older than this are dropped
 DEFAULT_MAX_MANIFEST_BYTES = 64 * 1024  # a song upload's manifest
 DEFAULT_MAX_LYRICS_BYTES = 1024 * 1024  # a song upload's lyrics
-DEFAULT_MAX_AUDIO_SECONDS = 30 * 60  # longer audio is refused: a small compressed file can decode to hours
 DEFAULT_MAX_SIDECAR_BYTES = 1024 * 1024  # a .lrc file beside a song
 DEFAULT_MAX_COVER_BYTES = 10 * 1024 * 1024  # a cover or folder image
 DEFAULT_TRUSTED_PROXIES = "172.16.0.0/12"  # Docker's bridge networks, where Caddy reaches the app; not a home LAN's 192.168
@@ -94,11 +93,11 @@ def get_settings() -> Settings:
         rate_limit_guest_scores=_int_env("RATE_LIMIT_GUEST_SCORES", DEFAULT_RATE_LIMIT_GUEST_SCORES),
         rate_limit_phone_rooms=_int_env("RATE_LIMIT_PHONE_ROOMS", DEFAULT_RATE_LIMIT_PHONE_ROOMS),
         rate_limit_sign_up=_int_env("RATE_LIMIT_SIGN_UP", DEFAULT_RATE_LIMIT_SIGN_UP),
-        max_manifest_bytes=DEFAULT_MAX_MANIFEST_BYTES,
-        max_lyrics_bytes=DEFAULT_MAX_LYRICS_BYTES,
-        max_audio_seconds=DEFAULT_MAX_AUDIO_SECONDS,
-        max_sidecar_bytes=DEFAULT_MAX_SIDECAR_BYTES,
-        max_cover_bytes=DEFAULT_MAX_COVER_BYTES,
+        max_manifest_bytes=_int_env("MAX_MANIFEST_BYTES", DEFAULT_MAX_MANIFEST_BYTES),
+        max_lyrics_bytes=_int_env("MAX_LYRICS_BYTES", DEFAULT_MAX_LYRICS_BYTES),
+        max_audio_seconds=config.max_audio_seconds(),
+        max_sidecar_bytes=_int_env("MAX_SIDECAR_BYTES", DEFAULT_MAX_SIDECAR_BYTES),
+        max_cover_bytes=_int_env("MAX_COVER_BYTES", DEFAULT_MAX_COVER_BYTES),
         enrich_online=os.getenv("ENRICH_ONLINE", "1") != "0",
         karaoke_host=os.getenv("KARAOKE_HOST", "").strip() or None,
         https=os.getenv("KARAOKE_HTTPS", "") not in ("", "0"),

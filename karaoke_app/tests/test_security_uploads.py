@@ -18,7 +18,8 @@ from fastapi.testclient import TestClient
 from helpers import add_song
 from music_files import PNG, make_wav
 
-from music_scan import MAX_COVER_BYTES, MAX_SIDECAR_BYTES, MusicScanner
+from music_scan import MusicScanner
+from settings import get_settings
 from store import SongStore
 
 URL = "/api/v1/songs"
@@ -110,7 +111,7 @@ def test_each_audio_part_over_the_cap_is_refused_by_one_byte(
 
 
 def test_the_manifest_over_its_cap_is_refused_by_one_byte(client: TestClient, auth: dict[str, str]) -> None:
-    from api import MAX_MANIFEST_BYTES
+    cap = get_settings().max_manifest_bytes
 
     def post(size: int) -> int:
         manifest = ("manifest.json", padded_json({"title": "Invented Tune"}, size))
@@ -118,19 +119,19 @@ def test_the_manifest_over_its_cap_is_refused_by_one_byte(client: TestClient, au
         files["manifest"] = (manifest[0], io.BytesIO(manifest[1]))
         return client.post(URL, files=files, headers=auth).status_code
 
-    assert post(MAX_MANIFEST_BYTES) == 201
-    assert post(MAX_MANIFEST_BYTES + 1) == 413
+    assert post(cap) == 201
+    assert post(cap + 1) == 413
 
 
 def test_the_lyrics_over_their_cap_are_refused_by_one_byte(client: TestClient, auth: dict[str, str]) -> None:
-    from api import MAX_LYRICS_BYTES
+    cap = get_settings().max_lyrics_bytes
 
     def post(size: int) -> int:
         lyrics = padded_json([{"text": "la", "start": 0, "duration": 1}], size)
         return client.post(URL, files=package(("tune.wav", WAV), lyrics=("lyrics.json", lyrics)), headers=auth).status_code
 
-    assert post(MAX_LYRICS_BYTES) == 201
-    assert post(MAX_LYRICS_BYTES + 1) == 413
+    assert post(cap) == 201
+    assert post(cap + 1) == 413
 
 
 # melody upload and music folder routes -----------------------------------------------------------------------------
@@ -174,19 +175,19 @@ def test_a_lyrics_sidecar_over_its_cap_is_ignored(tmp_path: Path) -> None:
     def lyrics_from() -> str | None:
         return MusicScanner(tmp_path).scan()[0].lyrics_from
 
-    sidecar.write_text(line + " " * (MAX_SIDECAR_BYTES - len(line)))
+    sidecar.write_text(line + " " * (get_settings().max_sidecar_bytes - len(line)))
     assert lyrics_from() == "lrc file"
-    sidecar.write_text(line + " " * (MAX_SIDECAR_BYTES + 1 - len(line)))
+    sidecar.write_text(line + " " * (get_settings().max_sidecar_bytes + 1 - len(line)))
     assert lyrics_from() is None
 
 
 def test_a_folder_cover_over_its_cap_is_not_served(tmp_path: Path) -> None:
     make_wav(tmp_path / "tune.wav", title="Invented Tune")
     cover = tmp_path / "cover.png"
-    cover.write_bytes(PNG + bytes(MAX_COVER_BYTES - len(PNG)))
+    cover.write_bytes(PNG + bytes(get_settings().max_cover_bytes - len(PNG)))
     scanner = MusicScanner(tmp_path)
     assert scanner.art("tune.wav") is not None
-    cover.write_bytes(PNG + bytes(MAX_COVER_BYTES + 1 - len(PNG)))
+    cover.write_bytes(PNG + bytes(get_settings().max_cover_bytes + 1 - len(PNG)))
     assert scanner.art("tune.wav") is None
     assert scanner.scan()[0].art_from is None
 
@@ -362,13 +363,13 @@ def test_a_symlinked_cover_pointing_out_of_the_folder_is_not_served(tmp_path: Pa
 def test_audio_declaring_more_than_its_length_cap_is_refused_by_one_second(
     client: TestClient, auth: dict[str, str], storage: FakeStorage, publisher: FakePublisher
 ) -> None:
-    from api import MAX_AUDIO_SECONDS
+    cap = get_settings().max_audio_seconds
 
-    ok = client.post(URL, files=package(("tune.wav", wav_declaring(MAX_AUDIO_SECONDS))), headers=auth)
+    ok = client.post(URL, files=package(("tune.wav", wav_declaring(cap))), headers=auth)
     assert ok.status_code == 201, ok.text
     storage.objects.clear()
     publisher.sent.clear()
-    over = client.post(URL, files=package(("tune.wav", wav_declaring(MAX_AUDIO_SECONDS + 1))), headers=auth)
+    over = client.post(URL, files=package(("tune.wav", wav_declaring(cap + 1))), headers=auth)
     assert over.status_code == 413, over.text
     assert "longer" in over.json()["detail"]
     assert storage.objects == {}

@@ -21,12 +21,12 @@ from mutagen.flac import FLAC
 from mutagen.id3 import ID3
 from mutagen.mp4 import MP4
 
+from settings import get_settings
+
 AUDIO_EXTENSIONS = frozenset({".mp3", ".flac", ".m4a", ".mp4", ".aac", ".ogg", ".oga", ".opus", ".wav", ".aiff", ".aif"})
 COVER_STEMS = ("cover", "folder", "front", "album")
 IMAGE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 MAX_FILES = 20000
-MAX_SIDECAR_BYTES = 1024 * 1024  # a .lrc file beside a song
-MAX_COVER_BYTES = 10 * 1024 * 1024  # a cover/folder image
 _TIMESTAMP = re.compile(r"\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]")
 
 Lyrics = Literal["synced", "plain"] | None
@@ -137,7 +137,7 @@ def _small_file(path: Path, cap: int, base: Path) -> bool:
 def _sidecar_text(song: Path, base: Path) -> str | None:
     """The text of the ``.lrc`` file beside ``song`` (inside ``base``, at most MAX_SIDECAR_BYTES); None if there is none."""
     sidecar = song.with_suffix(".lrc")
-    if not _small_file(sidecar, MAX_SIDECAR_BYTES, base):
+    if not _small_file(sidecar, get_settings().max_sidecar_bytes, base):
         return None
     with contextlib.suppress(OSError):
         return sidecar.read_text(errors="replace") or None
@@ -145,10 +145,9 @@ def _sidecar_text(song: Path, base: Path) -> str | None:
 
 
 def _folder_cover(folder: Path, base: Path) -> Path | None:
+    cap = get_settings().max_cover_bytes
     try:
-        images = sorted(
-            p for p in folder.iterdir() if p.suffix.lower() in IMAGE_TYPES and _small_file(p, MAX_COVER_BYTES, base)
-        )
+        images = sorted(p for p in folder.iterdir() if p.suffix.lower() in IMAGE_TYPES and _small_file(p, cap, base))
     except OSError:
         return None
     for stem in COVER_STEMS:
