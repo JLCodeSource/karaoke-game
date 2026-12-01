@@ -78,17 +78,23 @@ def wait_until_serving(container: str, timeout: float = 30) -> None:
         time.sleep(RETRY_INTERVAL)
 
 
+def start_caddy(name: str, published: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """Run Caddy detached from ops/Caddyfile, publishing `published` (``127.0.0.1:<port>:<container port>``)."""
+    settings = {"KARAOKE_HOST": IP_HOST, "CADDY_TLS": "internal", **env}
+    return docker(
+        *("run", "-d", "--rm", "--name", name, "-p", published),
+        *(arg for key, value in settings.items() for arg in ("-e", f"{key}={value}")),
+        *("-v", f"{ROOT / 'ops' / 'Caddyfile'}:/etc/caddy/Caddyfile:ro", caddy_image()),
+    )
+
+
 @pytest.fixture
 def caddy_on_ip() -> Iterator[int]:
     """Caddy started from ops/Caddyfile with KARAOKE_HOST set to an IP address; yields its HTTPS port."""
     require_docker()
     port = free_port()
     name = f"caddyfile-test-{uuid.uuid4().hex[:8]}"
-    started = docker(
-        *("run", "-d", "--rm", "--name", name, "-p", f"{IP_HOST}:{port}:443"),
-        *("-e", f"KARAOKE_HOST={IP_HOST}", "-e", "CADDY_TLS=internal", "-e", "KARAOKE_UPSTREAM=127.0.0.1:5000"),
-        *("-v", f"{ROOT / 'ops' / 'Caddyfile'}:/etc/caddy/Caddyfile:ro", caddy_image()),
-    )
+    started = start_caddy(name, f"{IP_HOST}:{port}:443", {"KARAOKE_UPSTREAM": "127.0.0.1:5000"})
     assert started.returncode == 0, started.stderr
     # A stand-in for the app on port 5000 inside Caddy's own network namespace: the headers only appear on answers
     # that came from an upstream, not on Caddy's own 502 error page
@@ -254,11 +260,7 @@ def caddy_http_port() -> Iterator[int]:
     require_docker()
     port = free_port()
     name = f"caddyfile-redirect-{uuid.uuid4().hex[:8]}"
-    started = docker(
-        *("run", "-d", "--rm", "--name", name, "-p", f"{IP_HOST}:{port}:80"),
-        *("-e", f"KARAOKE_HOST={IP_HOST}", "-e", "CADDY_TLS=internal", "-e", f"HTTPS_PORT={PUBLIC_HTTPS_PORT}"),
-        *("-v", f"{ROOT / 'ops' / 'Caddyfile'}:/etc/caddy/Caddyfile:ro", caddy_image()),
-    )
+    started = start_caddy(name, f"{IP_HOST}:{port}:80", {"HTTPS_PORT": str(PUBLIC_HTTPS_PORT)})
     try:
         assert started.returncode == 0, started.stderr
         wait_until_serving(name)
