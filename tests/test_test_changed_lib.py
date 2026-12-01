@@ -373,3 +373,14 @@ def test_the_e2e_flag_still_runs_the_pipeline_when_the_code_changed(repo: Path) 
 def test_the_e2e_flag_skips_the_pipeline_when_nothing_it_covers_changed(repo: Path) -> None:
     branch_changing(repo, "frontend/js/app.ts")
     assert e2e_of(plan(repo, "--e2e", BASE="origin/dev")) == "skip"
+
+
+CI = LIB.parent.parent / ".github" / "workflows" / "ci.yml"
+
+
+def test_ci_asks_the_script_whether_a_pull_request_into_dev_needs_e2e() -> None:
+    """One rule, in container_changed: the workflow runs the script's plan and keeps no path list of its own."""
+    text = CI.read_text()
+    assert "scripts/test-changed.sh --plan" in text
+    assert "e2e=run" in text
+    assert "Dockerfile" not in text.replace("Dockerfiles", "")  # no second copy of the container paths
