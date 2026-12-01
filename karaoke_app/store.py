@@ -3,7 +3,8 @@
 Objects (``{id}`` is the song's UUID):
 
 ======================  ====================================================
-karaoke-source          ``{id}.{ext}`` the uploaded audio, ``{id}.manifest.json``, ``{id}.status.json``
+karaoke-source          ``{id}.{ext}`` the uploaded audio, ``{id}.manifest.json``, ``{id}.status.json``,
+                        ``{id}.cover`` the cover art (PNG, JPEG or WebP)
 karaoke-lyrics          ``{id}.json`` a list of ``{text, start, duration}``; ``{id}.aligned.json`` the same lines
                         aligned to the vocal stem, with word times (``shared/schemas/lyric_alignment.py``);
                         ``{id}.words.json`` word times as LRCLIB has them (kept when the song is reprocessed)
@@ -49,8 +50,19 @@ async def list_names(storage: ObjectStorage, bucket: str) -> list[str | None]:
         raise
 
 
-def image_type(data: bytes) -> str | None:  # noqa: ARG001 - stub until the feat commit
+class NotAnImageError(ValueError):
+    def __init__(self) -> None:
+        super().__init__("cover art must be a PNG, JPEG or WebP image")
+
+
+def image_type(data: bytes) -> str | None:
     """The media type of a PNG, JPEG or WebP image, read from its first bytes; None for anything else."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
     return None
 
 
@@ -128,12 +140,25 @@ class SongStore:
         )
         return stored
 
+    @staticmethod
+    def cover_key(song_id: str) -> str:
+        return f"{song_id}.cover"
+
     async def put_cover(self, song_id: str, data: bytes) -> None:
         """Store the song's cover art (a PNG, JPEG or WebP image; ValueError for anything else)."""
+        kind = image_type(data)
+        if kind is None:
+            raise NotAnImageError
+        await self.storage.put_bytes(self.settings.source_bucket, self.cover_key(song_id), data, content_type=kind)
 
-    async def get_cover(self, song_id: str) -> tuple[bytes, str] | None:  # noqa: ARG002 - stub until the feat commit
+    async def get_cover(self, song_id: str) -> tuple[bytes, str] | None:
         """The song's cover art and its media type, or None when it has none."""
-        return None
+        key = self.cover_key(song_id)
+        if not await self.storage.object_exists(self.settings.source_bucket, key):
+            return None
+        data = await self.storage.get_object(self.settings.source_bucket, key)
+        kind = image_type(data)
+        return None if kind is None else (data, kind)
 
     async def put_lyrics(self, song_id: str, lyrics: list[LyricItem]) -> None:
         """Store lyrics for a song that was ingested without any, and mark it as having them."""
@@ -174,6 +199,7 @@ class SongStore:
         stored = await self.get_song(song_id)
         targets = [
             (s.source_bucket, self.manifest_key(song_id)),
+            (s.source_bucket, self.cover_key(song_id)),
             (s.lyrics_bucket, f"{song_id}.json"),
             (s.lyrics_bucket, self.words_key(song_id)),
             (s.lyrics_bucket, self.plain_key(song_id)),
