@@ -144,6 +144,11 @@ if _frontend is not None:
     app.mount("/", StaticFiles(directory=_frontend, html=True), name="frontend")
 
 
+def make_app(*, api_docs: bool) -> FastAPI:  # stub: the test commit only lets the tests load
+    del api_docs
+    return app
+
+
 class UvicornOptions(TypedDict):
     host: str
     port: int

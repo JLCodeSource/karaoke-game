@@ -48,6 +48,7 @@ SETTINGS_ENV = (
     "KARAOKE_HTTPS",
     "HTTPS_PORT",
     "CORS_ORIGINS",
+    "API_DOCS",
 )
 
 
