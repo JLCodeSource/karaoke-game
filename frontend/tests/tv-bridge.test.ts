@@ -79,3 +79,23 @@ test("the TV page offers its sink to the player in the frame", () => {
   installVideoSink(win, sink);
   assert.equal(win[VIDEO_SINK], sink);
 });
+
+test("the TV page can ask the player for the song's sound, and gets nothing when it cannot be had", async () => {
+  const { BACKING_HOOK, backingOf, installBackingHook } = await import("../js/tv-bridge.js");
+  const song = { id: "the song" } as unknown as MediaStream;
+  const player = {};
+  assert.equal(backingOf(player), null, "a player that offers nothing");
+  assert.equal(backingOf(null), null, "no player in the frame");
+  let mixer: { tap?(): MediaStream | null } | null = null;
+  installBackingHook(player, () => mixer);
+  assert.equal(typeof (player as Record<string, unknown>)[BACKING_HOOK], "function");
+  assert.equal(backingOf(player), null, "the mixer is made at the first Play");
+  mixer = { tap: () => song };
+  assert.equal(backingOf(player), song);
+  mixer = {};
+  assert.equal(backingOf(player), null, "a mixer without Web Audio has no tap");
+  (player as Record<string, unknown>)[BACKING_HOOK] = () => {
+    throw new Error("broken");
+  };
+  assert.equal(backingOf(player), null, "a player that fails never reaches the recording");
+});
