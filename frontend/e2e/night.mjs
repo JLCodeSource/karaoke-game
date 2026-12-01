@@ -2,9 +2,9 @@
 // the game server (the queue API with its event stream, a song library, invented songs with synthesised backing).
 // Needs playwright, like smoke.mjs: PLAYWRIGHT_CHANNEL=chrome node e2e/night.mjs
 import { chromium } from "playwright";
-import http from "node:http"; import fs from "node:fs"; import path from "node:path";
+import http from "node:http";
+import { serveFile } from "./static.mjs";
 const root = new URL("..", import.meta.url).pathname;
-const types = { ".js": "text/javascript", ".html": "text/html", ".css": "text/css" };
 const PORT = 8098, ORIGIN = `http://127.0.0.1:${PORT}`;
 
 // --- the fake server: the queue the way queue_routes.py keeps it
@@ -28,7 +28,6 @@ const srv = http.createServer((q, res) => {
   const url = new URL(q.url, ORIGIN), p = url.pathname;
   let raw = ""; q.on("data", (c) => (raw += c)); q.on("end", () => {
     const body = raw ? JSON.parse(raw) : {};
-    if (p === "/favicon.ico") { res.writeHead(204); return res.end(); }
     if (p === "/api/v1/queue/events") { res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" }); res.write(`event: queue\ndata: ${version}\n\n`); streams.add(res); return res.on("close", () => streams.delete(res)); }
     if (p === "/api/v1/queue" && q.method === "GET") return answer(res, { version, turns });
     if (p === "/api/v1/queue" && q.method === "POST") { const t = { entry_id: `e${++ids}`, song_id: body.song_id, title: titleOf(body.song_id), artist: "Nobody", singers: body.singers, status: "waiting" }; turns.push(t); bump(); return answer(res, t, 201); }
@@ -45,8 +44,7 @@ const srv = http.createServer((q, res) => {
     if (/^\/songs\/s\d$/.test(p)) return answer(res, songJson(p.slice(7)));
     if (p.startsWith("/data/accompaniment/")) { res.writeHead(200, { "content-type": "audio/wav" }); return res.end(wav()); }
     if (p.startsWith("/api/")) return answer(res, { detail: "not here" }, 404);
-    const f = path.join(root, p);
-    fs.readFile(f, (e, d) => { if (e) { res.writeHead(404); res.end(); } else { res.writeHead(200, { "content-type": types[path.extname(f)] ?? "application/octet-stream" }); res.end(d); } });
+    serveFile(root, p, res);
   });
 }).listen(PORT);
 
