@@ -40,7 +40,7 @@ docker compose --profile https up -d
 The game is then at `https://192.168.1.50:8443`. Caddy creates a small certificate authority of its own the first
 time; each phone has to trust it once:
 
-1. Copy the root certificate out (Caddy's folder belongs to root, so ask the container):
+1. Copy the root certificate out (Caddy's folder belongs to its own user, uid 10001, so ask the container):
    `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt karaoke-root.crt`
 2. Get it onto the phone (AirDrop, email it to yourself, or serve it once on your network).
 3. Install it:
