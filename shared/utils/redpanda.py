@@ -165,8 +165,25 @@ def command_from_message(message: Message) -> AudioProcessingCommand | None:
 
 
 def kafka_auth_settings() -> dict[str, str]:
-    """The SCRAM login settings every kafka-python client takes."""
-    return {}
+    """
+    The SCRAM login settings every kafka-python client takes, from REDPANDA_SASL_USER and REDPANDA_SASL_PASSWORD.
+
+    No login set gives no settings (a broker without SASL, as in unit tests). A user without a password, or the
+    reverse, is a mistake in .env and raises rather than connecting without a login.
+    """
+    user = os.getenv("REDPANDA_SASL_USER")
+    password = os.getenv("REDPANDA_SASL_PASSWORD")
+    if not user and not password:
+        return {}
+    if not user or not password:
+        msg = "Set both REDPANDA_SASL_USER and REDPANDA_SASL_PASSWORD, or neither"
+        raise RedpandaClientError(msg)
+    return {
+        "security_protocol": "SASL_PLAINTEXT",
+        "sasl_mechanism": "SCRAM-SHA-256",
+        "sasl_plain_username": user,
+        "sasl_plain_password": password,
+    }
 
 
 def _at_shutdown(err: BaseException) -> bool:
@@ -262,7 +279,10 @@ class RedpandaClient:
         logger.info("Connecting to Redpanda brokers: %s", self.brokers)
         try:
             self._admin_client = KafkaAdminClient(
-                bootstrap_servers=self.brokers, client_id=self.client_id, request_timeout_ms=self.request_timeout_ms
+                bootstrap_servers=self.brokers,
+                client_id=self.client_id,
+                request_timeout_ms=self.request_timeout_ms,
+                **kafka_auth_settings(),
             )
         except KafkaConnectionError as err:
             logger.exception("No Redpanda brokers available")
@@ -325,6 +345,7 @@ class RedpandaClient:
                 acks="all",
                 retries=3,
                 request_timeout_ms=self.request_timeout_ms,
+                **kafka_auth_settings(),
             )
         return self._producer
 
@@ -435,6 +456,7 @@ class RedpandaClient:
                 request_timeout_ms=self.request_timeout_ms,
                 value_deserializer=lambda v: json.loads(v.decode("utf-8")),
                 key_deserializer=lambda k: k.decode("utf-8") if k else None,
+                **kafka_auth_settings(),
             )
         return self._consumer
 
