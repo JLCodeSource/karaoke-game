@@ -100,3 +100,42 @@ test("reduced motion turns effects off whatever the setting says", () => {
   assert.equal(effectsActive(true, true), false);
   assert.equal(effectsActive(false, true), false);
 });
+
+import { CHIME_BASE_HZ, CHIME_RATIOS, CHIME_RING, chimeNotes, playChime, type ChimeContext } from "../js/effects.js";
+
+test("the chime rises from the base note, one more note per milestone up to every ratio", () => {
+  const at10 = chimeNotes(MILESTONE_EVERY);
+  assert.equal(at10.length, 3);
+  assert.equal(at10[0], CHIME_BASE_HZ);
+  assert.deepEqual(at10, [...at10].sort((a, b) => a - b));
+  assert.equal(chimeNotes(MILESTONE_EVERY * 2).length, 4);
+  assert.deepEqual(chimeNotes(MILESTONE_EVERY * 50), CHIME_RATIOS.map((r) => CHIME_BASE_HZ * r));
+});
+
+test("playChime schedules one quiet, fading oscillator per note, all into the output", () => {
+  const log: string[] = [];
+  const starts: number[] = [];
+  const audio: ChimeContext = {
+    currentTime: 5,
+    destination: { name: "out" },
+    createOscillator: () => ({
+      type: "",
+      frequency: { value: 0 },
+      connect: () => void log.push("osc-connect"),
+      start: (when) => void starts.push(when),
+      stop: (when) => void log.push(`stop ${when > 5 ? "later" : "now"}`),
+    }),
+    createGain: () => ({
+      gain: { setValueAtTime: () => void log.push("gain-set"), exponentialRampToValueAtTime: () => void log.push("gain-fade") },
+      connect: (node) => void log.push(`gain-connect ${(node as { name?: string }).name ?? "?"}`),
+    }),
+  };
+  playChime(audio, MILESTONE_EVERY);
+  assert.equal(starts.length, 3);
+  assert.equal(starts[0], 5);
+  assert.ok(starts[1]! > starts[0]!);
+  assert.equal(log.filter((l) => l === "gain-fade").length, 3);
+  assert.equal(log.filter((l) => l === "gain-connect out").length, 3);
+  assert.ok(CHIME_RING > 0);
+  playChime(undefined, MILESTONE_EVERY); // no audio support: nothing happens
+});
