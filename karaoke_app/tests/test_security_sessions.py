@@ -176,3 +176,27 @@ def test_claiming_a_guest_moves_only_unclaimed_scores_and_never_signs_in(api: Te
     assert api.get("/api/v1/me").json()["name"] == "Bob"
     board = api.get(f"/api/v1/songs/{song_id}/leaderboard").json()["entries"]
     assert {e["name"] for e in board} == {ann["name"]}, "Bob took nothing of Ann's"
+
+
+# --- session rotation ---------------------------------------------------------------------------------------------
+
+
+def test_signing_in_rotates_the_session_and_ends_the_one_it_replaces(api: TestClient) -> None:
+    register(api)
+    planted = api.cookies[COOKIE]  # a token someone else may know (a shared screen, a fixed cookie)
+    signed_in = api.post("/api/v1/sessions", json={"name": "Ann", "password": PASSWORD})
+    assert signed_in.status_code == 200
+    fresh = api.cookies[COOKIE]
+    assert fresh != planted, "a new token on every sign-in"
+    api.cookies.clear()
+    api.cookies.set(COOKIE, planted)
+    assert api.get("/api/v1/me").status_code == 401, "the replaced session no longer works"
+
+
+def test_creating_an_account_ends_the_session_the_browser_had(api: TestClient) -> None:
+    register(api, "Ann")
+    ann_token = api.cookies[COOKIE]
+    register(api, "Bob")
+    api.cookies.clear()
+    api.cookies.set(COOKIE, ann_token)
+    assert api.get("/api/v1/me").status_code == 401, "Ann's session on this browser ended when Bob signed in"
