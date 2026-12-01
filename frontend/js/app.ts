@@ -657,7 +657,7 @@ function renderSongList(songs: SongSummary[]): void {
       li.append(a, add);
     } else {
       li.className = "unplayable";
-      li.textContent = label;
+      li.append(label);
     }
     if (stars(song.difficulty)) {
       const rating = document.createElement("span");
