@@ -10,6 +10,7 @@ import secrets
 import uuid
 from collections.abc import Iterator
 
+import httpx
 import pytest
 from fakes import FakeStorage
 from fastapi.testclient import TestClient
@@ -20,6 +21,8 @@ from catalog import Catalog, SongDoc
 from db import make_engine, make_sessions
 from pitch_traces import PitchTraceStore
 from recordings import RecordingStore
+from settings import get_settings
+from shared.testing.servers import MinioServer
 
 REAL_ID = uuid.uuid4().hex
 PLAYER = str(uuid.uuid4())
@@ -319,3 +322,21 @@ def test_a_singer_deletes_all_their_scores_and_only_theirs(singers: Singers) -> 
     assert [p["performance_id"] for p in singers.bob.get("/api/v1/me/performances").json()["performances"]] == [bob_score]
     board = singers.nobody.get(f"/api/v1/songs/{SONG}/leaderboard").json()["entries"]
     assert [e["name"] for e in board] == ["Bob"], "a deleted score leaves the board"
+
+
+# the buckets ------------------------------------------------------------------------------------------------------
+
+
+def test_the_recordings_and_traces_buckets_refuse_unsigned_requests(singers: Singers, minio: MinioServer) -> None:
+    """MinIO answers an unsigned GET with 403 for a trace and for a take: no bucket policy makes either public."""
+    settings = get_settings()
+    trace = PitchTraceStore.trace_key(upload_trace(singers.ann))
+    take = upload_take(singers.ann)
+    player_id = singers.ann.get("/api/v1/me/recordings").json()["recordings"][0]["player_id"]
+    for bucket, key in (
+        (settings.pitch_traces_bucket, trace),
+        (settings.recordings_bucket, RecordingStore.media_key(player_id, take)),
+        (settings.recordings_bucket, RecordingStore.info_key(player_id, take)),
+    ):
+        assert httpx.get(f"http://{minio.endpoint}/{bucket}/{key}").status_code == 403, key
+        assert httpx.get(f"http://{minio.endpoint}/{bucket}").status_code == 403, "no listing either"
