@@ -1,8 +1,9 @@
 // The TV page (tv.html): the night on a big screen. Wiring only: tv.ts decides, this draws.
 import { byId as $ } from "./dom.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
-import { parseReport, tvPlayerUrl } from "./tv-bridge.js";
+import { installVideoSink, parseReport, tvPlayerUrl } from "./tv-bridge.js";
 import { createDirector, headline, remoteUrl, type TvScreen } from "./tv.js";
+import { createVideoController, nextVideoMode, parseVideoMode, videoStore } from "./tv-video.js";
 
 const params = new URLSearchParams(location.search);
 const frame = $<HTMLIFrameElement>("tv-frame");
@@ -14,7 +15,39 @@ const autoplayAllowed = (): boolean => (navigator as { getAutoplayPolicy?: (type
 let armed = autoplayAllowed();
 let waiting: { turn: Turn | null } | null = null; // the turn to play once someone has pressed Start
 
+const videoElement = $<HTMLVideoElement>("tv-video");
+const videoSelect = $<HTMLSelectElement>("tv-video-mode");
+/** The singer's video (a phone's camera, sent to the player in the frame): its place, and the setting that chooses it. */
+const video = createVideoController({
+  view: {
+    async play(stream) {
+      videoElement.srcObject = stream;
+      if (stream) await videoElement.play();
+    },
+    layout(layout) {
+      $("tv-video-box").hidden = layout === "hidden";
+      $("tv-video-box").dataset["layout"] = layout;
+      $("tv-root").dataset["video"] = layout;
+    },
+  },
+  store: videoStore(),
+  initial: params.get("video"),
+});
+videoSelect.value = video.mode();
+videoSelect.onchange = () => {
+  const mode = parseVideoMode(videoSelect.value);
+  if (mode) video.setMode(mode);
+};
+videoElement.addEventListener("error", () => video.failed());
+window.addEventListener("keydown", (event) => {
+  if ((event as KeyboardEvent).key !== "v") return;
+  video.setMode(nextVideoMode(video.mode()));
+  videoSelect.value = video.mode();
+});
+installVideoSink(window, { show: (stream) => video.show(stream) });
+
 function open(turn: Turn | null): void {
+  video.show(null); // a new turn starts without the last singer's video; its own phone sends its own
   frame.src = turn ? tvPlayerUrl(turn, { debug: params.get("debug"), fakemic: params.has("fakemic") }) : "about:blank";
   frame.hidden = turn === null;
 }
