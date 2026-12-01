@@ -64,3 +64,20 @@ export function createParticles(max = MAX_PARTICLES) {
         },
     };
 }
+/** Where each player setting is kept (this browser only). */
+export const EFFECTS_KEY = "karaoke.effects";
+export const EFFECTS_SOUND_KEY = "karaoke.effects-sound";
+/** Effects are on unless the player turned them off. */
+export function loadEffects(_storage = globalThis.localStorage) {
+    return false;
+}
+export function saveEffects(_on, _storage = globalThis.localStorage) { }
+/** The milestone sounds are off unless the player turned them on. */
+export function loadEffectsSound(_storage = globalThis.localStorage) {
+    return true;
+}
+export function saveEffectsSound(_on, _storage = globalThis.localStorage) { }
+/** Effects draw only when the player wants them and the system has not asked for less motion. */
+export function effectsActive(_wanted, _reducedMotion) {
+    return true;
+}

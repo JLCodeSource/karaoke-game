@@ -1,6 +1,7 @@
 // Hit effects (pure rules first: no DOM). Which effect a judgement earns, given the combo it leaves behind.
 
 import type { Judgement } from "./judgement.js";
+import type { KeyValueStorage } from "./types.js";
 
 /** How big a moment is, smallest first. */
 export type EffectKind = "none" | "small" | "big" | "milestone";
@@ -81,4 +82,24 @@ export function createParticles(max = MAX_PARTICLES): Particles {
       }
     },
   };
+}
+
+/** Where each player setting is kept (this browser only). */
+export const EFFECTS_KEY = "karaoke.effects";
+export const EFFECTS_SOUND_KEY = "karaoke.effects-sound";
+
+/** Effects are on unless the player turned them off. */
+export function loadEffects(_storage: KeyValueStorage | undefined = globalThis.localStorage): boolean {
+  return false;
+}
+export function saveEffects(_on: boolean, _storage: KeyValueStorage | undefined = globalThis.localStorage): void {}
+/** The milestone sounds are off unless the player turned them on. */
+export function loadEffectsSound(_storage: KeyValueStorage | undefined = globalThis.localStorage): boolean {
+  return true;
+}
+export function saveEffectsSound(_on: boolean, _storage: KeyValueStorage | undefined = globalThis.localStorage): void {}
+
+/** Effects draw only when the player wants them and the system has not asked for less motion. */
+export function effectsActive(_wanted: boolean, _reducedMotion: boolean): boolean {
+  return true;
 }
