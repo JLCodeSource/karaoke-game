@@ -234,8 +234,13 @@ def account_change_key(player: PlayerInfo) -> str:
     return f"change:{player.player_id}"
 
 
+def record_failure(*keys: str) -> None:
+    """Count a failed proof under each key, on whichever limiter the app is using."""
+    limiter.failed(*keys)
+
+
 def record_failed_change(player: PlayerInfo) -> None:
-    limiter.failed(account_change_key(player))
+    record_failure(account_change_key(player))
 
 
 def refuse_if_too_many_changes(player: PlayerInfo) -> None:
