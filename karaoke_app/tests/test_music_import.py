@@ -12,14 +12,11 @@ from fakes import FakeCatalog, FakePublisher
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from helpers import use_catalog
-from music_files import PNG, make_wav
+from music_files import PNG, fake_internet, make_wav
 from sqlalchemy import text
 
 import deps
 from db import make_engine
-from enrich import Enricher
-from lookups import RateLimiter
-from music_scan import MusicScanner
 from settings import get_settings
 from shared.schemas.lyrics_event import LyricsEvent, LyricsEventStatus
 from shared.utils.minio import MinioClient
@@ -164,27 +161,7 @@ async def test_untimed_lyrics_in_the_tags_are_kept_as_plain_lyrics(
 
 @pytest.fixture
 def found_online(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every enricher gets a fake internet: LRCLIB has timed lyrics for Quiet Orbit, and its cover is a PNG."""
-    import httpx
-
-    import music_routes
-
-    def handle(request: httpx.Request) -> httpx.Response:
-        if request.url.host == "lrclib.net":
-            record = {"trackName": "Quiet Orbit", "artistName": "Night Choir", "duration": 1.0, "plainLyrics": "x"}
-            return httpx.Response(200, json=[{**record, "syncedLyrics": "[00:00.20]round\n[00:00.60]and round"}])
-        if request.url.host == "musicbrainz.org":
-            return httpx.Response(
-                200, json={"recordings": [{"score": 100, "length": 1000, "releases": [{"id": "r", "title": "x"}]}]}
-            )
-        return httpx.Response(200, content=PNG, headers={"content-type": "image/png"})
-
-    monkeypatch.setattr(music_routes, "_enrichers", {})
-
-    def fake(scanner: MusicScanner, _client: httpx.AsyncClient, _limiter: RateLimiter | None = None) -> Enricher:
-        return Enricher(scanner, httpx.AsyncClient(transport=httpx.MockTransport(handle)), RateLimiter(0))
-
-    monkeypatch.setattr(music_routes, "Enricher", fake)
+    fake_internet(monkeypatch, seconds=1.0)
 
 
 @pytest.mark.usefixtures("found_online")

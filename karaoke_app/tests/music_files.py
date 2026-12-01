@@ -4,9 +4,16 @@ import struct
 import wave
 from pathlib import Path
 
+import httpx
+import pytest
 from mutagen.flac import FLAC, Picture
 from mutagen.id3 import APIC, SYLT, TALB, TIT2, TPE1, USLT, Encoding
 from mutagen.wave import WAVE
+
+import music_routes
+from enrich import Enricher
+from lookups import RateLimiter
+from music_scan import MusicScanner
 
 PNG = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
@@ -74,3 +81,31 @@ def make_flac(path: Path, *, seconds: float = 3.0, art: bytes | None = None, **c
         audio.add_picture(picture)
     audio.save()
     return path
+
+
+def fake_internet(monkeypatch: pytest.MonkeyPatch, seconds: float) -> list[str]:
+    """
+    Give every enricher a fake internet and return the hosts it is asked, in order.
+
+    LRCLIB has timed lyrics (round / and round) for Quiet Orbit by Night Choir; MusicBrainz has a release of
+    ``seconds`` with a cover, which is the PNG.
+    """
+    calls: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.host)
+        if request.url.host == "lrclib.net":
+            record = {"trackName": "Quiet Orbit", "artistName": "Night Choir", "duration": seconds, "plainLyrics": "x"}
+            return httpx.Response(200, json=[{**record, "syncedLyrics": "[00:00.50]round\n[00:01.50]and round"}])
+        if request.url.host == "musicbrainz.org":
+            release = {"id": "r", "title": "x"}
+            return httpx.Response(200, json={"recordings": [{"score": 100, "length": seconds * 1000, "releases": [release]}]})
+        return httpx.Response(200, content=PNG, headers={"content-type": "image/png"})
+
+    monkeypatch.setattr(music_routes, "_enrichers", {})
+
+    def fake(scanner: MusicScanner, _client: httpx.AsyncClient, _limiter: RateLimiter | None = None) -> Enricher:
+        return Enricher(scanner, httpx.AsyncClient(transport=httpx.MockTransport(handle)), RateLimiter(0))
+
+    monkeypatch.setattr(music_routes, "Enricher", fake)
+    return calls
