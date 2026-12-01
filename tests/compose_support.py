@@ -37,3 +37,8 @@ def e2e_volumes(env: dict[str, str]) -> dict[str, dict[str, dict[str, str]]]:
 
 def environ_without(*prefixes_or_names: str) -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if not k.startswith(prefixes_or_names)}
+
+
+def stack_environment(**extra: str) -> dict[str, str]:
+    """The environment a compose test runs under: ours without any HOST_PORT_*, plus the stack's required secrets."""
+    return environ_without("HOST_PORT_") | SECRETS | extra
