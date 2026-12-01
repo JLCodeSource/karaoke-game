@@ -16,21 +16,44 @@ export interface PhoneBoxOptions {
   makeStream?: (tracks: MediaStreamTrack[]) => MediaStream;
 }
 
-export function setupPhoneBox(onStream: (stream: MediaStream, link: PhoneLink | null) => void, _options: PhoneBoxOptions = {}): void {
+export function setupPhoneBox(
+  onStream: (stream: MediaStream, link: PhoneLink | null) => void,
+  { publishVideo, makeStream = (tracks) => new MediaStream(tracks) }: PhoneBoxOptions = {},
+): void {
   let link: PhoneLink | null = null;
+  const forwarded = new WeakSet<MediaStream>(); // streams the app has been handed
+  const watched = new WeakSet<MediaStream>(); // streams whose track changes we follow
   const button = $<HTMLButtonElement>("phone");
+  /** Show the stream's video where it goes: the TV page when there is one, else the small preview here. */
+  const showVideo = (stream: MediaStream | null): void => {
+    const hasVideo = (stream?.getVideoTracks().length ?? 0) > 0;
+    const video = $<HTMLVideoElement>("phone-video");
+    video.srcObject = stream;
+    video.hidden = publishVideo !== undefined || !hasVideo;
+    publishVideo?.(hasVideo ? stream : null);
+    if (hasVideo && !video.hidden) video.play().catch(() => {});
+  };
   button.onclick = async () => {
     if (link) return;
     button.disabled = true;
     try {
       link = await openPhoneLink({
-        onState: (state) => ($("phone-status").textContent = STATES[state]),
+        onState: (state) => {
+          $("phone-status").textContent = STATES[state];
+          if (state === "left") showVideo(null);
+        },
         onStream: (stream) => {
-          const video = $<HTMLVideoElement>("phone-video");
-          video.hidden = stream.getVideoTracks().length === 0;
-          video.srcObject = stream;
-          video.play().catch(() => {});
-          onStream(stream, link);
+          if (!watched.has(stream)) {
+            watched.add(stream);
+            // the other side switching its camera on or off changes the stream's tracks
+            for (const type of ["addtrack", "removetrack"]) stream.addEventListener(type, () => showVideo(stream));
+          }
+          showVideo(stream);
+          // The app records and scores this stream: it gets the sound only, so the video can never be recorded by it.
+          if (!forwarded.has(stream) && stream.getAudioTracks().length > 0) {
+            forwarded.add(stream);
+            onStream(makeStream(stream.getAudioTracks()), link);
+          }
         },
       });
       $("phone-qr").innerHTML = link.qrSvg;

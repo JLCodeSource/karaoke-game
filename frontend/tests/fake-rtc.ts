@@ -137,3 +137,10 @@ export function streamOf(tracks: readonly MediaStreamTrack[]): MediaStream {
   tracks.forEach((track) => stream.addTrack(track));
   return stream;
 }
+
+/** Stands in for the browser's `MediaStream` class: `new FakeMediaStream(tracks)` is a fake stream holding those tracks. */
+export class FakeMediaStream {
+  constructor(tracks: readonly MediaStreamTrack[]) {
+    return streamOf(tracks) as unknown as FakeMediaStream;
+  }
+}
