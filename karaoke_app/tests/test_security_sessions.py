@@ -10,11 +10,14 @@ from collections.abc import Awaitable, Callable, Iterator
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from soft_authenticator import SoftAuthenticator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
+from webauthn.helpers import bytes_to_base64url
 
 from catalog import Catalog, SongDoc
 from db import make_engine, make_sessions
+from passkeys_routes import Challenges
 from players import SESSION_DAYS, Accounts
 from players_routes import COOKIE, LoginLimiter, same_origin
 
@@ -43,7 +46,9 @@ def song_id(database_url: str) -> str:
 def api(database_url: str, song_id: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     del song_id  # seeded (and the tables emptied) before the app starts
     monkeypatch.setenv("DATABASE_URL", database_url)
-    monkeypatch.setattr(importlib.import_module("players_routes"), "limiter", LoginLimiter(limit=3))
+    limiter = LoginLimiter(limit=3)
+    for module in ("players_routes", "passkeys_routes"):  # passkeys_routes imported the limiter by name
+        monkeypatch.setattr(importlib.import_module(module), "limiter", limiter)
     with TestClient(importlib.import_module("main").app, base_url=f"http://{HOST}") as client:
         yield client
 
@@ -200,3 +205,26 @@ def test_creating_an_account_ends_the_session_the_browser_had(api: TestClient) -
     api.cookies.clear()
     api.cookies.set(COOKIE, ann_token)
     assert api.get("/api/v1/me").status_code == 401, "Ann's session on this browser ended when Bob signed in"
+
+
+# --- passkey attempts ---------------------------------------------------------------------------------------------
+
+
+def test_passkey_sign_in_is_rate_limited(api: TestClient) -> None:
+    stranger = SoftAuthenticator(f"http://{HOST}", HOST)
+    for _ in range(3):
+        options = api.post("/api/v1/passkeys/options").json()
+        refused = api.post("/api/v1/passkeys/sign-in", json={"credential": stranger.sign_in(options)})
+        assert refused.status_code == 401
+    options = api.post("/api/v1/passkeys/options").json()
+    blocked = api.post("/api/v1/passkeys/sign-in", json={"credential": stranger.sign_in(options)})
+    assert blocked.status_code == 429
+    assert int(blocked.headers["retry-after"]) > 0
+
+
+def test_unanswered_passkey_challenges_cannot_fill_the_memory() -> None:
+    challenges = Challenges()
+    first = bytes_to_base64url(challenges.issue("sign-in"))
+    for _ in range(10_500):  # anyone may ask for options, and nobody has to answer them
+        challenges.issue("sign-in")
+    assert challenges.take(first, "sign-in") is None, "the oldest unanswered challenges are dropped"
