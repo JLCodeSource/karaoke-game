@@ -201,20 +201,41 @@ async def test_a_declared_oversize_upload_reaches_no_multipart_parser_and_no_tem
     assert spool.opened == 0
 
 
+async def send_chunked_oversize_upload(monkeypatch: pytest.MonkeyPatch) -> tuple[int, SpoolCounter]:
+    """Send a chunked upload of twice the cap through the real multipart parser; return the status and the spool."""
+    spool = SpoolCounter()
+    monkeypatch.setattr(formparsers, "SpooledTemporaryFile", spool)
+    body, content_type = multipart_body(body_cap(*SONGS) * 2)
+    status = await Drive(form_app()).send(SONGS, chunked(body), content_length=None, content_type=content_type)
+    return status, spool
+
+
 @pytest.mark.asyncio
 async def test_a_chunked_oversize_upload_is_cut_off_at_the_cap_and_leaves_no_temp_file(
     monkeypatch: pytest.MonkeyPatch,
     own_temp: Path,
 ) -> None:
-    spool = SpoolCounter()
-    monkeypatch.setattr(formparsers, "SpooledTemporaryFile", spool)
-    cap = body_cap(*SONGS)
-    body, content_type = multipart_body(cap * 2)
-    drive = Drive(form_app())
-    status = await drive.send(SONGS, chunked(body), content_length=None, content_type=content_type)
+    status, spool = await send_chunked_oversize_upload(monkeypatch)
     assert status == 413
-    assert spool.written <= cap  # the parser was never fed more than the cap
+    assert spool.written <= body_cap(*SONGS)  # the parser was never fed more than the cap
     assert list(own_temp.iterdir()) == []  # and nothing it spooled is left behind
+
+
+@pytest.mark.asyncio
+async def test_a_stray_file_in_the_system_temp_folder_does_not_fail_the_no_temp_file_check(
+    monkeypatch: pytest.MonkeyPatch,
+    own_temp: Path,
+) -> None:
+    """Other processes write to /tmp while a run is going; only files this upload spooled may fail the check."""
+    stray = SYSTEM_TEMP / f"body-limit-stray-{uuid.uuid4().hex}"
+    try:
+        stray.write_text("another process was here")  # lands mid-run, as another worker's temp file would
+        status, _ = await send_chunked_oversize_upload(monkeypatch)
+        assert status == 413
+        assert list(own_temp.iterdir()) == []
+        assert stray.exists()  # it really was in the shared folder the whole time
+    finally:
+        stray.unlink(missing_ok=True)
 
 
 def test_the_real_app_refuses_an_oversize_declared_body_with_413() -> None:
@@ -335,23 +356,3 @@ async def test_an_app_that_already_began_its_response_is_not_given_a_second_one(
 
     sent = await overrun(inner)
     assert [m["status"] for m in sent if m["type"] == "http.response.start"] == [200]
-
-
-@pytest.mark.asyncio
-async def test_a_stray_file_in_the_system_temp_folder_does_not_fail_the_no_temp_file_check(
-    monkeypatch: pytest.MonkeyPatch,
-    own_temp: Path,
-) -> None:
-    """Other processes write to /tmp while a run is going; only files this upload spooled may fail the check."""
-    spool = SpoolCounter()
-    monkeypatch.setattr(formparsers, "SpooledTemporaryFile", spool)
-    stray = SYSTEM_TEMP / f"body-limit-stray-{uuid.uuid4().hex}"
-    body, content_type = multipart_body(body_cap(*SONGS) * 2)
-    try:
-        stray.write_text("another process was here")  # lands mid-run, as another worker's temp file would
-        status = await Drive(form_app()).send(SONGS, chunked(body), content_length=None, content_type=content_type)
-        assert status == 413
-        assert list(own_temp.iterdir()) == []
-        assert stray.exists()  # it really was in the shared folder the whole time
-    finally:
-        stray.unlink(missing_ok=True)
