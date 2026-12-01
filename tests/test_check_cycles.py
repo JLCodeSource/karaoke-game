@@ -3,10 +3,12 @@
 Every history here is built in a temp repo: `main` holds the base, `feature` the commits under test.
 """
 
+import importlib
 import importlib.util
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import ModuleType
+from typing import cast
 
 import pytest
 
@@ -341,3 +343,27 @@ def test_a_refactor_that_only_extends_the_e2e_test_in_a_cycle_without_a_feat_cha
     commit(repo, "refactor: tidy", {"frontend/e2e/night.mjs": "// a\n// b\n// c\n"})
     (found,) = problems(repo)
     assert "changes only test files" in found
+
+
+ROOT = SCRIPT.parent.parent
+
+
+def _yaml(name: str) -> dict[str, object]:
+    yaml: ModuleType = importlib.import_module("yaml")  # no stubs installed
+    return cast("dict[str, object]", yaml.safe_load((ROOT / name).read_text()))
+
+
+def test_pre_commit_runs_the_check_before_every_push() -> None:
+    repos = cast("list[dict[str, list[dict[str, object]]]]", _yaml(".pre-commit-config.yaml")["repos"])
+    (hook,) = [hook for repo in repos for hook in repo["hooks"] if "check_cycles.py" in str(hook.get("entry", ""))]
+    assert hook["stages"] == ["pre-push"]
+    assert hook["pass_filenames"] is False
+    assert hook["always_run"] is True
+
+
+def test_ci_runs_the_check_on_pull_requests_into_dev() -> None:
+    jobs = cast("dict[str, dict[str, list[dict[str, str]]]]", _yaml(".github/workflows/ci.yml")["jobs"])
+    (step,) = [step for step in jobs["fast"]["steps"] if "check_cycles.py" in step.get("run", "")]
+    assert "pull_request" in step["if"]
+    assert "'dev'" in step["if"]
+    assert "--base origin/dev" in step["run"]
