@@ -48,9 +48,11 @@ from players_routes import (
     _me,
     _performances,
     _secure,
+    account_change_key,
     address_key,
     erase_account,
     limiter,
+    refuse_if_too_many_changes,
     same_origin,
     sign_in_as,
 )
@@ -171,11 +173,13 @@ async def list_passkeys(player: PlayerDep, accounts: AccountsDep) -> dict[str, A
 
 @router.post("/api/v1/me/passkeys/{row_id}/remove", dependencies=[Depends(same_origin)])
 async def remove_passkey(row_id: str, player: PlayerDep, accounts: AccountsDep) -> dict[str, Any]:
+    refuse_if_too_many_changes(player)
     try:
         removed = await accounts.remove_passkey(player.player_id, row_id)
     except ValueError:
         removed = False
     if not removed:
+        limiter.failed(account_change_key(player))
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such passkey")
     return {"passkeys": await accounts.passkeys(player.player_id)}
 
