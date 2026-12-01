@@ -35,7 +35,7 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
-from players_routes import AccountsDep, Me, PlayerDep, _me, _secure, limiter, same_origin, sign_in_as
+from players_routes import AccountsDep, Me, PlayerDep, _me, _secure, address_key, limiter, same_origin, sign_in_as
 
 router = APIRouter()
 CHALLENGE_SECONDS = 300
@@ -164,7 +164,7 @@ async def passkey_sign_in_options(request: Request) -> Response:
 
 @router.post("/api/v1/passkeys/sign-in", dependencies=[Depends(same_origin)])
 async def passkey_sign_in(body: CredentialBody, request: Request, response: Response, accounts: AccountsDep) -> Me:
-    address = f"addr:{request.client.host if request.client else '?'}"
+    address = address_key(request)
     wait = limiter.retry_after(address)
     if wait is not None:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many failed attempts", headers={"Retry-After": str(wait)})
