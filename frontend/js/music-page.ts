@@ -12,6 +12,7 @@ import {
   listMusic,
   lyricsLabel,
   needsLookup,
+  KeyRefusedError,
   type ImportResult,
   type MusicFile,
 } from "./music.js";
@@ -146,14 +147,22 @@ function showImported(tr: FileRow, result: ImportResult): void {
 async function importChosen(): Promise<void> {
   const chosen = importable().filter((tr) => tr.pick.checked);
   const results: ImportResult[] = [];
+  const apiKey = $<HTMLInputElement>("import-key").value.trim();
   importing = true;
   showChosen();
   for (const [i, tr] of chosen.entries()) {
     $("status").textContent = `Importing ${i + 1} of ${chosen.length}…`;
     let result: ImportResult;
     try {
-      result = (await importSongs([tr.file.path]))[0] ?? { path: tr.file.path, status: "failed", reason: "The server gave no answer" };
+      result = (await importSongs([tr.file.path], { apiKey }))[0] ?? { path: tr.file.path, status: "failed", reason: "The server gave no answer" };
     } catch (err) {
+      if (err instanceof KeyRefusedError) {
+        // every other song would meet the same answer: stop, and leave the songs chosen for another try
+        importing = false;
+        showChosen();
+        $("status").textContent = err.message;
+        return;
+      }
       result = { path: tr.file.path, status: "failed", reason: err instanceof Error ? err.message : String(err) };
     }
     results.push(result);
@@ -162,6 +171,7 @@ async function importChosen(): Promise<void> {
   importing = false;
   $<HTMLInputElement>("select-all").checked = false;
   showChosen();
+  if (results.length) sessionStorage.setItem("apiKey", apiKey); // the server took it: the player's word-timing box uses it too
   $("status").textContent = importSummary(results);
 }
 
@@ -194,6 +204,7 @@ $("filter").addEventListener("input", () => {
   timer = setTimeout(() => void refresh(), 250);
 });
 $("find-all").onclick = () => void lookUpAll();
+$<HTMLInputElement>("import-key").value = sessionStorage.getItem("apiKey") ?? "";
 $("import-selected").onclick = () => void importChosen();
 $<HTMLInputElement>("select-all").onchange = () => {
   for (const tr of importable()) tr.pick.checked = $<HTMLInputElement>("select-all").checked;

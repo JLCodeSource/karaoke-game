@@ -72,9 +72,15 @@ export function foundLyricsLabel(result: EnrichResult | null | undefined): strin
   return `${kind} (${found.source}, ${found.lines} lines${words})${caution}`;
 }
 
+/** The API key is missing or the server did not accept it: nothing was imported, and every song would meet the same answer. */
+export class KeyRefusedError extends Error {}
+
 /** POST a JSON body to the music API and read its JSON answer; the server's own reason when it refuses. */
-async function postJson<T>(path: string, body: unknown, failure: string, { base = "", fetchImpl = defaultFetch }: FetchOptions): Promise<T> {
-  const res = await fetchImpl(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+async function postJson<T>(path: string, body: unknown, failure: string, { base = "", fetchImpl = defaultFetch, apiKey }: FetchOptions): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (apiKey) headers["X-API-Key"] = apiKey;
+  const res = await fetchImpl(`${base}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+  if (res.status === 401 && apiKey) throw new KeyRefusedError("That API key was not accepted.");
   if (!res.ok) {
     throw new Error((await responseDetail(res)) ?? `${failure} (${res.status})`);
   }
@@ -84,9 +90,6 @@ async function postJson<T>(path: string, body: unknown, failure: string, { base 
 export const enrichFile = (path: string, options: FetchOptions = {}): Promise<EnrichResult> =>
   postJson("/api/v1/music/enrich", { path }, "Lookup failed", options);
 
-/** The API key is missing or the server did not accept it: nothing was imported, and every song would meet the same answer. */
-export class KeyRefusedError extends Error {}
-
 /** What an import (POST /api/v1/music/import) did with one path. */
 export interface ImportResult {
   path: string;
@@ -95,7 +98,11 @@ export interface ImportResult {
   reason?: string | null;
 }
 
+/** Import songs from the music folder (an upload: it needs the game's API key). Nothing is sent without a key. */
 export async function importSongs(paths: string[], options: FetchOptions = {}): Promise<ImportResult[]> {
+  const apiKey = options.apiKey?.trim();
+  if (!apiKey) throw new KeyRefusedError("Enter the game's API key to import songs.");
+  options = { ...options, apiKey };
   return (await postJson<{ results: ImportResult[] }>("/api/v1/music/import", { paths }, "Import failed", options)).results;
 }
 
