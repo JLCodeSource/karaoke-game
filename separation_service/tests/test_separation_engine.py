@@ -597,3 +597,18 @@ def test_audio_at_the_length_cap_is_separated(tmp_path: Path) -> None:
     with patch("separation_engine.Separator", side_effect=_fake_separator) as separator_cls:
         SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"))
     separator_cls.assert_called_once()
+
+
+def test_max_audio_seconds_sets_the_separators_length_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One MAX_AUDIO_SECONDS, read by the API and the separator alike."""
+    monkeypatch.setenv("MAX_AUDIO_SECONDS", "60")
+    over = _silent_flac(tmp_path / "over.flac", 61)
+    with (
+        patch("separation_engine.Separator", side_effect=_fake_separator) as separator_cls,
+        pytest.raises(SeparationError, match="longer than the 1 minute limit"),
+    ):
+        SeparationEngine(model_dir=str(tmp_path)).separate(over, str(tmp_path / "out"))
+    separator_cls.assert_not_called()
+    at_cap = _silent_flac(tmp_path / "at.flac", 60)
+    with patch("separation_engine.Separator", side_effect=_fake_separator):
+        SeparationEngine(model_dir=str(tmp_path)).separate(at_cap, str(tmp_path / "out"))
