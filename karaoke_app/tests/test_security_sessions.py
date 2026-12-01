@@ -11,6 +11,7 @@ import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from catalog import Catalog, SongDoc
 from db import make_engine, make_sessions
@@ -47,11 +48,13 @@ def api(database_url: str, song_id: str, monkeypatch: pytest.MonkeyPatch) -> Ite
         yield client
 
 
-def run_with_accounts[T](database_url: str, work: Callable[[Accounts], Awaitable[T]]) -> T:
+def on_database[T](database_url: str, work: Callable[[AsyncEngine], Awaitable[T]]) -> T:
+    """Run ``work`` against its own engine (the app's engine belongs to the test client's event loop)."""
+
     async def go() -> T:
         engine = make_engine(database_url)
         try:
-            return await work(Accounts(make_sessions(engine)))
+            return await work(engine)
         finally:
             await engine.dispose()
 
@@ -93,10 +96,10 @@ def test_an_expired_session_is_nobody(api: TestClient, database_url: str) -> Non
     register(api)
     player_id = api.get("/api/v1/me").json()["player_id"]
 
-    async def expired(accounts: Accounts) -> str:
-        return await accounts.start_session(player_id, days=0)
+    async def expired(engine: AsyncEngine) -> str:
+        return await Accounts(make_sessions(engine)).start_session(player_id, days=0)
 
-    token = run_with_accounts(database_url, expired)
+    token = on_database(database_url, expired)
     api.cookies.clear()
     api.cookies.set(COOKIE, token)
     assert api.get("/api/v1/me").status_code == 401
@@ -143,15 +146,11 @@ def test_password_sign_in_is_rate_limited(api: TestClient) -> None:
 def test_passwords_are_stored_as_argon2id(api: TestClient, database_url: str) -> None:
     register(api)
 
-    async def stored() -> list[str]:
-        engine = make_engine(database_url)
+    async def stored(engine: AsyncEngine) -> list[str]:
         async with engine.connect() as conn:
-            rows = (await conn.execute(text("SELECT secret FROM credentials WHERE kind = 'password'"))).scalars()
-            secrets_ = list(rows)
-        await engine.dispose()
-        return secrets_
+            return list((await conn.execute(text("SELECT secret FROM credentials WHERE kind = 'password'"))).scalars())
 
-    [secret] = asyncio.run(stored())
+    [secret] = on_database(database_url, stored)
     assert secret.startswith("$argon2id$")
     assert PASSWORD not in secret
 
