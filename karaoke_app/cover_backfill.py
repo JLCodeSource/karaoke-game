@@ -73,7 +73,8 @@ async def backfill_covers(
     return summary
 
 
-def _usable(data: bytes | None) -> bytes | None:
+def usable_cover(data: bytes | None) -> bytes | None:
+    """The image bytes if they are a PNG, JPEG or WebP of an acceptable size; otherwise None."""
     return data if data and len(data) <= MAX_COVER_BYTES and image_type(data) else None
 
 
@@ -116,7 +117,7 @@ async def _folder_cover(row: Song, scanner: MusicScanner | None) -> bytes | None
     if row.source_ref and row.source_ref.startswith("file:"):
         hashes.add(row.source_ref.removeprefix("file:"))
     art = await asyncio.to_thread(scanner.art_for_hashes, hashes) if hashes else None
-    return _usable(art[0]) if art else None
+    return usable_cover(art[0]) if art else None
 
 
 async def _online_cover(row: Song, client: httpx.AsyncClient | None, limiter: RateLimiter) -> tuple[bytes | None, str]:
@@ -128,5 +129,5 @@ async def _online_cover(row: Song, client: httpx.AsyncClient | None, limiter: Ra
     found = await find_cover(client, limiter, row.doc.artist, row.doc.title, None, row.doc.duration)
     if found is None:
         return None, "no cover found online"
-    cover = _usable(found.data)
+    cover = usable_cover(found.data)
     return cover, "" if cover else "the answer was not an image"

@@ -34,14 +34,15 @@ from api import (
 )
 from auth import require_api_key
 from catalog import Catalog
+from cover_backfill import usable_cover
 from enrich import Enricher, Enrichment
 from lookups import parse_lrc, plain_lines
-from music_scan import MAX_COVER_BYTES, MusicFile, MusicScanner, OutsideFolderError, inside
+from music_scan import MusicFile, MusicScanner, OutsideFolderError, inside
 from players_routes import same_origin
 from publisher import Publisher
 from settings import Settings, get_settings
 from shared.schemas.song_package import SONG_ID_PATTERN, LyricItem, SongManifest
-from store import SongStore, image_type
+from store import SongStore
 
 router = APIRouter()
 MAX_LISTED = 2000
@@ -225,17 +226,13 @@ def _lyrics_of(text: str | None, found: Enrichment | None) -> tuple[list[LyricIt
     return None, (plain_lines(online.text) or None) if online else None
 
 
-def _usable_cover(data: bytes | None) -> bytes | None:
-    return data if data and len(data) <= MAX_COVER_BYTES and image_type(data) else None
-
-
 async def _package_of(file: MusicFile, audio: bytes, scanner: MusicScanner) -> Package:
     """The checked package for one music file's audio; HTTPException (the upload's own checks) if not acceptable."""
     ext = audio_ext_or_415(file.path)
     await check_content(audio, ext, "audio")
     found = _enricher(scanner).cached(file)
     art = await asyncio.to_thread(scanner.art, file.path)
-    cover = _usable_cover(art[0] if art else found.art.data if found and found.art else None)
+    cover = usable_cover(art[0] if art else found.art.data if found and found.art else None)
     manifest = SongManifest(
         title=file.title[:200], artist=file.artist[:200] if file.artist else None, duration=file.duration or None
     )
