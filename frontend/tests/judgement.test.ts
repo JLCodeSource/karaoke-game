@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULTS } from "../js/score.js";
-import { judgeNote, type JudgementOptions } from "../js/judgement.js";
+import { DEFAULTS, createScorer, type Scorer } from "../js/score.js";
+import { createJudgementTracker, emptyTally, judgeNote, tallyJudgements, type JudgementOptions } from "../js/judgement.js";
 
 const normal: JudgementOptions = { tolerance: DEFAULTS.tolerance, grades: DEFAULTS.grades };
 const judge = (coverage: number, meanError: number | null, options: JudgementOptions = normal) => judgeNote({ coverage, meanError }, options);
@@ -54,4 +54,81 @@ test("easier grade thresholds lower the coverage each judgement asks for", () =>
   assert.equal(judge(0.7, 0.1), "great");
   assert.equal(judge(0.2, 0.9, easy), "good");
   assert.equal(judge(0.2, 0.9), "miss");
+});
+
+// A four-note melody sung with a different accuracy on each note.
+const notes = [
+  { pitch: 60, start: 0, duration: 1 },
+  { pitch: 62, start: 1, duration: 1 },
+  { pitch: 64, start: 2, duration: 1 },
+  { pitch: 65, start: 3, duration: 1 },
+];
+
+function sing(scorer: Scorer, t0: number, t1: number, midi: number | null): void {
+  for (let t = t0; t < t1 - 1e-9; t += 0.02) scorer.addSample(Number(t.toFixed(3)), midi);
+}
+
+function sungSong(options = {}): Scorer {
+  const scorer = createScorer(notes, options);
+  sing(scorer, 0, 1, 60); // dead on: Perfect
+  sing(scorer, 1, 2, 62.4); // 0.4 semitones off: Great
+  sing(scorer, 2, 3, 64.9); // 0.9 semitones off: Good
+  sing(scorer, 3, 4, null); // silent: Miss
+  return scorer;
+}
+
+test("an empty tally has a zero for every judgement", () => {
+  assert.deepEqual(emptyTally(), { perfect: 0, great: 0, good: 0, miss: 0 });
+});
+
+test("the tally counts each judgement once", () => {
+  assert.deepEqual(tallyJudgements(notes, sungSong()), { perfect: 1, great: 1, good: 1, miss: 1 });
+});
+
+test("the tally counts only the notes that have ended by then", () => {
+  const scorer = sungSong();
+  assert.deepEqual(tallyJudgements(notes, scorer, 0.5), emptyTally());
+  assert.deepEqual(tallyJudgements(notes, scorer, 2), { perfect: 1, great: 1, good: 0, miss: 0 });
+});
+
+test("the tally follows the scorer's latency", () => {
+  const scorer = createScorer(notes, { latency: 0.5 });
+  assert.deepEqual(tallyJudgements(notes, scorer, 1.2), emptyTally()); // the singer's clock is at 0.7: the first note is still sounding
+  assert.equal(tallyJudgements(notes, scorer, 1.5).miss, 1);
+});
+
+test("the tracker reports each note once, as it ends", () => {
+  const scorer = sungSong();
+  const tracker = createJudgementTracker(notes, scorer);
+  assert.deepEqual(tracker.update(0.9), []);
+  assert.deepEqual(tracker.update(1.01), [{ index: 0, judgement: "perfect" }]);
+  assert.deepEqual(tracker.update(1.5), []);
+  assert.deepEqual(tracker.update(4), [
+    { index: 1, judgement: "great" },
+    { index: 2, judgement: "good" },
+    { index: 3, judgement: "miss" },
+  ]);
+  assert.deepEqual(tracker.update(4.5), []);
+});
+
+test("the tracker judges a note again after a seek back past its end", () => {
+  const scorer = sungSong();
+  const tracker = createJudgementTracker(notes, scorer);
+  tracker.update(4);
+  assert.deepEqual(tracker.update(0.5), []);
+  assert.deepEqual(tracker.update(1.01), [{ index: 0, judgement: "perfect" }]);
+});
+
+test("reset lets the tracker report every note again", () => {
+  const scorer = sungSong();
+  const tracker = createJudgementTracker(notes, scorer);
+  tracker.update(4);
+  tracker.reset();
+  assert.equal(tracker.update(4).length, 4);
+});
+
+test("the tracker follows the scorer's latency", () => {
+  const tracker = createJudgementTracker(notes, createScorer(notes, { latency: 0.5 }));
+  assert.deepEqual(tracker.update(1.2), []);
+  assert.deepEqual(tracker.update(1.5), [{ index: 0, judgement: "miss" }]);
 });

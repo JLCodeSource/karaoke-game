@@ -10,7 +10,8 @@
 // A judgement needs both. The best judgement whose pitch window and coverage are both met wins; none is a Miss.
 // Every boundary is inclusive.
 
-import type { Grades } from "./score.js";
+import type { Grades, Scorer } from "./score.js";
+import type { Note } from "./types.js";
 
 export type Judgement = "perfect" | "great" | "good" | "miss";
 
@@ -50,4 +51,27 @@ export function judgeNote({ coverage, meanError }: NoteMeasure, { tolerance, gra
     if (meanError <= PITCH_WINDOWS[judgement] * tolerance && coverage >= grades[COVERAGE_GRADE[judgement]]) return judgement;
   }
   return "miss";
+}
+
+/** How many notes got each judgement. */
+export type Tally = Record<Judgement, number>;
+
+/** A note that has just ended, with its judgement. */
+export interface NoteJudgement {
+  index: number;
+  judgement: Judgement;
+}
+
+export interface JudgementTracker {
+  update(t: number): NoteJudgement[];
+  reset(): void;
+}
+
+// Stubs: filled in by the next commit.
+export const emptyTally = (): Tally => ({ perfect: 0, great: 0, good: 0, miss: 0 });
+export function tallyJudgements(_notes: readonly Note[], _scorer: Scorer, _t = Infinity): Tally {
+  return emptyTally();
+}
+export function createJudgementTracker(_notes: readonly Note[], _scorer: Scorer): JudgementTracker {
+  return { update: () => [], reset: () => {} };
 }
