@@ -96,6 +96,11 @@ def lan_address() -> str | None:
     return None if ipaddress.ip_address(address).is_loopback else address
 
 
+def _qr_svg(text: str, *, scale: int = 1, omitsize: bool = False) -> str:
+    """An inline SVG QR code of ``text``: dark on white, with the quiet zone a scanner needs."""
+    return segno.make(text, error="m").svg_inline(scale=scale, omitsize=omitsize, dark="#111827", light="#ffffff")
+
+
 class RemoteInfo(BaseModel):
     url: str
     https: bool
@@ -150,8 +155,7 @@ def _origin(request: Request) -> str:
 async def open_room(request: Request) -> RoomInfo:
     room = get_rooms().open()
     join_url = f"{_origin(request)}/phone.html#room={room.code}&token={room.tokens['phone']}"
-    qr = segno.make(join_url, error="m").svg_inline(scale=4, dark="#111827", light="#ffffff")
-    return RoomInfo(room=room.code, player_token=room.tokens["player"], join_url=join_url, qr_svg=qr)
+    return RoomInfo(room=room.code, player_token=room.tokens["player"], join_url=join_url, qr_svg=_qr_svg(join_url, scale=4))
 
 
 @router.get("/api/v1/phone/remote")
@@ -162,8 +166,7 @@ async def remote_link(request: Request) -> RemoteInfo:
     It carries a ``viewBox`` and no fixed size, so it scales to any screen without being cropped.
     """
     url = f"{_origin(request)}/remote.html"
-    qr = segno.make(url, error="m").svg_inline(omitsize=True, dark="#111827", light="#ffffff")
-    return RemoteInfo(url=url, https=url.startswith("https://"), qr_svg=qr)
+    return RemoteInfo(url=url, https=url.startswith("https://"), qr_svg=_qr_svg(url, omitsize=True))
 
 
 async def _tell(socket: WebSocket | None, state: str) -> None:
