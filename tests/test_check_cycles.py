@@ -4,27 +4,30 @@ Every history here is built in a temp repo: `main` holds the base, `feature` the
 """
 
 import importlib.util
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
-from tests.git_support import commit, git, init_repo
+from tests.git_support import GIT_ENV_VARS, commit, git, init_repo
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "check_cycles.py"
 
 
-def _load() -> Callable[[str, Path], list[str]]:
+def _load() -> ModuleType:
     spec = importlib.util.spec_from_file_location("check_cycles", SCRIPT)
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    check: Callable[[str, Path], list[str]] = module.check_history
-    return check
+    return module
 
 
-check_history = _load()
+_module = _load()
+check_history: Callable[[str, Path], list[str]] = _module.check_history
+pick_base: Callable[[Path, Mapping[str, str]], str] = _module.pick_base
+main: Callable[[list[str]], int] = _module.main
 FAILURE = "FAILED tests/test_app.py::test_it - assert 1 == 2"
 
 
@@ -250,3 +253,65 @@ def test_a_refactor_that_only_removes_code_from_the_target_is_fine(repo: Path) -
     commit(repo, f"test: case 1\n\n{FAILURE}", {"tests/test_case1.py": "# case 1\n"})
     commit(repo, "refactor: drop y", {"case1.py": "x = 1\n"})
     assert problems(repo) == []
+
+
+def _origin(repo: Path, name: str) -> None:
+    """Make refs/remotes/origin/NAME point at where `main` is."""
+    git(repo, "update-ref", f"refs/remotes/origin/{name}", "main")
+
+
+def test_the_base_is_the_base_variable_when_set(repo: Path) -> None:
+    _origin(repo, "dev")
+    assert pick_base(repo, {"BASE": "origin/release"}) == "origin/release"
+
+
+def test_the_base_is_origin_dev_when_there_is_one(repo: Path) -> None:
+    _origin(repo, "dev")
+    _origin(repo, "main")
+    assert pick_base(repo, {}) == "origin/dev"
+
+
+def test_the_base_is_origin_main_without_a_dev(repo: Path) -> None:
+    _origin(repo, "main")
+    assert pick_base(repo, {}) == "origin/main"
+
+
+@pytest.fixture
+def inside(repo: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The repo, as the current directory, with what git exports to a hook removed and no BASE."""
+    for name in (*GIT_ENV_VARS, "BASE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(repo)
+    return repo
+
+
+def test_main_fails_and_names_the_commit_and_the_rule(
+    inside: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("BASE", "main")
+    sha = green(inside)
+    assert main([]) == 1
+    err = capsys.readouterr().err
+    assert sha[:7] in err
+    assert "no test: before it" in err
+
+
+def test_main_passes_a_clean_branch_against_origin_dev(inside: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _origin(inside, "dev")
+    red(inside)
+    green(inside)
+    refactor(inside)
+    assert main([]) == 0
+    assert "cycles ok" in capsys.readouterr().out
+
+
+def test_main_takes_a_base_and_a_range(inside: Path) -> None:
+    green(inside)
+    assert main(["--base", "HEAD"]) == 0  # nothing after HEAD
+    assert main(["--range", "main..HEAD"]) == 1
+
+
+def test_main_says_when_the_base_is_missing(inside: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    green(inside)
+    assert main(["--base", "origin/nowhere"]) == 2
+    assert "origin/nowhere" in capsys.readouterr().err
