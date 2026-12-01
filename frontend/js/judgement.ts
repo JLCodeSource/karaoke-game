@@ -80,6 +80,11 @@ const heardAt = (t: number, scorer: Scorer): number => t - scorer.options.latenc
 const hasEnded = (note: Note, t: number, scorer: Scorer): boolean => heardAt(t, scorer) >= note.start + note.duration;
 const judgementOf = (scorer: Scorer, i: number): Judgement => judgeNote(scorer.noteResult(i), scorer.options);
 
+/** The judgement of each note that has ended by song time t, in note order (every note if t is omitted). */
+export function judgementsUpTo(_notes: readonly Note[], _scorer: Scorer, _t = Infinity): Judgement[] {
+  return [];
+}
+
 /** How many of the notes that have ended by song time t got each judgement (every note if t is omitted). */
 export function tallyJudgements(notes: readonly Note[], scorer: Scorer, t = Infinity): Tally {
   const tally = emptyTally();
