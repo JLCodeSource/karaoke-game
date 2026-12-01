@@ -3,11 +3,19 @@
 See docs/security/recordings-and-traces-privacy.md for every route and store method.
 """
 
+import asyncio
+import importlib
+import json
+import secrets
 import uuid
+from collections.abc import Iterator
 
 import pytest
 from fakes import FakeStorage
+from fastapi.testclient import TestClient
+from sqlalchemy import text
 
+from db import make_engine
 from pitch_traces import PitchTraceStore
 from recordings import RecordingStore
 
@@ -66,3 +74,126 @@ async def test_a_recording_id_that_is_not_lower_case_hex_never_reaches_storage(b
     assert await store.get_info(PLAYER, bad) is None
     assert not await store.delete(PLAYER, bad)
     assert storage.calls == []
+
+
+# two singers on the real servers ----------------------------------------------------------------------------------
+
+HOST = "game.test"
+PASSWORD = secrets.token_urlsafe(16)
+KEY = {"X-API-Key": "test-key-not-a-secret"}
+TRACES = "/api/v1/debug/pitch-traces"
+FIELDS = ["t", "source", "detector", "hz", "clarity", "rms", "voiced", "smoothed_hz", "shown_midi", "target_midi", "song_time"]
+
+
+def synthetic_trace() -> dict[str, object]:
+    row = [0.0, "phone", "mpm", 220.0, 0.9, 0.05, True, 220.0, 57.0, 57, 0.0]
+    return {"version": 1, "started_at": "2026-11-25T10:00:00Z", "fields": FIELDS, "rows": [row]}
+
+
+class Singers:
+    """Ann, Bob and an anonymous visitor on one app (it has one event loop, so one client): each property loads that
+    person's cookies into the client and returns it."""
+
+    def __init__(self, client: TestClient) -> None:
+        self._client = client
+        self._jars: dict[str, dict[str, str]] = {"ann": {}, "bob": {}, "nobody": {}}
+        self._active = "nobody"
+
+    def _as(self, who: str) -> TestClient:
+        self._jars[self._active] = dict(self._client.cookies.items())
+        self._client.cookies.clear()
+        for name, value in self._jars[who].items():
+            self._client.cookies.set(name, value)
+        self._active = who
+        return self._client
+
+    @property
+    def ann(self) -> TestClient:
+        return self._as("ann")
+
+    @property
+    def bob(self) -> TestClient:
+        return self._as("bob")
+
+    @property
+    def nobody(self) -> TestClient:
+        return self._as("nobody")
+
+
+@pytest.fixture
+def singers(database_url: str, minio_storage: object, monkeypatch: pytest.MonkeyPatch) -> Iterator[Singers]:
+    del minio_storage  # MINIO_* point at the test server, with this test's own buckets
+    monkeypatch.setenv("DATABASE_URL", database_url)
+
+    async def wipe() -> None:
+        engine = make_engine(database_url)
+        async with engine.begin() as conn:
+            await conn.execute(text("TRUNCATE players CASCADE"))
+        await engine.dispose()
+
+    asyncio.run(wipe())
+    with TestClient(importlib.import_module("main").app, base_url=f"http://{HOST}") as client:
+        found = Singers(client)
+        for singer, name in (("ann", "Ann"), ("bob", "Bob")):
+            assert getattr(found, singer).post("/api/v1/players", json={"name": name, "password": PASSWORD}).status_code == 201
+        yield found
+
+
+def upload_trace(client: TestClient) -> str:
+    res = client.post(TRACES, json=synthetic_trace())
+    assert res.status_code == 201
+    return str(res.json()["trace_id"])
+
+
+def test_a_singer_lists_reads_and_deletes_only_their_own_traces(singers: Singers) -> None:
+    ann_trace = upload_trace(singers.ann)
+    bob_trace = upload_trace(singers.bob)
+    mine = "/api/v1/me/pitch-traces"
+
+    assert [t["trace_id"] for t in singers.ann.get(mine).json()["traces"]] == [ann_trace]
+    assert [t["trace_id"] for t in singers.bob.get(mine).json()["traces"]] == [bob_trace]
+    assert singers.ann.get(f"{mine}/{ann_trace}").json() == synthetic_trace()
+
+    # Bob reaches nothing of Ann's: 404, the same answer as for a trace that does not exist
+    assert singers.bob.get(f"{mine}/{ann_trace}").status_code == 404
+    assert singers.bob.delete(f"{mine}/{ann_trace}").status_code == 404
+    assert singers.bob.get(f"{TRACES}/{ann_trace}").status_code == 401, "the coordinator's route is not a player's"
+    assert singers.ann.get(f"{mine}/{ann_trace}").status_code == 200, "still there"
+
+    assert singers.ann.delete(f"{mine}/{ann_trace}").status_code == 204
+    assert singers.ann.get(f"{mine}/{ann_trace}").status_code == 404
+    assert [t["trace_id"] for t in singers.bob.get(mine).json()["traces"]] == [bob_trace]
+
+
+def test_the_api_key_still_lists_every_trace(singers: Singers) -> None:
+    ids = {upload_trace(singers.ann), upload_trace(singers.bob)}
+    listed = singers.ann.get(TRACES, headers=KEY).json()["traces"]
+    assert {t["trace_id"] for t in listed} == ids
+    assert {t["player_id"] for t in listed} != {None}, "each trace says whose it is"
+    assert singers.ann.get(TRACES).status_code == 401
+
+
+def test_a_singer_deletes_all_their_traces_and_only_theirs(singers: Singers) -> None:
+    upload_trace(singers.ann)
+    upload_trace(singers.ann)
+    bob_trace = upload_trace(singers.bob)
+    res = singers.ann.delete("/api/v1/me/pitch-traces")
+    assert (res.status_code, res.json()) == (200, {"deleted": 2})
+    assert singers.ann.get("/api/v1/me/pitch-traces").json() == {"traces": []}
+    assert [t["trace_id"] for t in singers.bob.get("/api/v1/me/pitch-traces").json()["traces"]] == [bob_trace]
+    assert json.loads(singers.ann.get(TRACES, headers=KEY).text)["traces"][0]["trace_id"] == bob_trace
+
+
+def test_own_trace_routes_need_a_sign_in_and_the_same_origin(singers: Singers) -> None:
+    trace_id = upload_trace(singers.ann)
+    anonymous = singers.nobody
+    for method, url in (
+        ("GET", "/api/v1/me/pitch-traces"),
+        ("DELETE", "/api/v1/me/pitch-traces"),
+        ("DELETE", f"/api/v1/me/pitch-traces/{trace_id}"),
+    ):
+        assert anonymous.request(method, url).status_code == 401
+    evil = {"Origin": "https://evil.example"}
+    assert singers.ann.delete(f"/api/v1/me/pitch-traces/{trace_id}", headers=evil).status_code == 403
+    assert singers.ann.delete("/api/v1/me/pitch-traces", headers=evil).status_code == 403
+    assert singers.ann.get(f"/api/v1/me/pitch-traces/{trace_id}").status_code == 200
