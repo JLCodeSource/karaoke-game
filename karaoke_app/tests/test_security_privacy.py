@@ -241,3 +241,21 @@ def test_the_same_id_under_two_singers_is_two_takes(singers: Singers) -> None:
 def test_a_recording_id_that_is_not_hex_is_refused_over_http(singers: Singers, bad: str) -> None:
     assert singers.ann.get(f"{RECORDINGS}/{bad}").status_code == 404
     assert singers.ann.delete(f"{RECORDINGS}/{bad}").status_code == 404
+
+
+def test_a_singer_deletes_all_their_recordings_and_only_theirs(singers: Singers) -> None:
+    upload_take(singers.ann)
+    upload_take(singers.ann)
+    bobs = upload_take(singers.bob)
+    res = singers.ann.delete("/api/v1/me/recordings")
+    assert (res.status_code, res.json()) == (200, {"deleted": 2})
+    assert singers.ann.get("/api/v1/me/recordings").json() == {"recordings": []}
+    assert [r["recording_id"] for r in singers.bob.get("/api/v1/me/recordings").json()["recordings"]] == [bobs]
+    assert singers.bob.get(f"{RECORDINGS}/{bobs}").content == synthetic_take()
+
+
+def test_deleting_all_recordings_needs_a_sign_in_and_the_same_origin(singers: Singers) -> None:
+    take = upload_take(singers.ann)
+    assert singers.nobody.delete("/api/v1/me/recordings").status_code == 401
+    assert singers.ann.delete("/api/v1/me/recordings", headers={"Origin": "https://evil.example"}).status_code == 403
+    assert singers.ann.get(f"{RECORDINGS}/{take}").status_code == 200
