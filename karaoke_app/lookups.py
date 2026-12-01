@@ -4,8 +4,9 @@ Archive for the MusicBrainz release a recording is on.
 
 LRC timings follow one recording, so a lyrics record is trusted when its length is within ``EXACT_SECONDS`` of the
 file's ("synced") or within ``APPROX_SECONDS`` ("approx": usable, but an intro or outro may shift it). MusicBrainz asks
-for at most one request a second and a User-Agent that names the application; both are honoured here. Any network
-trouble simply means nothing was found.
+for at most one request a second and a User-Agent that names the application (by default nobody else: set
+ENRICH_USER_AGENT to add a contact); both are honoured here. Every fetch goes through ``safe_get``: allow-listed hosts
+only, capped redirects, size and time. Any network trouble simply means nothing was found.
 """
 
 import asyncio
@@ -116,7 +117,7 @@ async def safe_get(client: httpx.AsyncClient, url: str, params: dict[str, str] |
 
 
 def user_agent() -> str:
-    return os.getenv("ENRICH_USER_AGENT") or "karaoke-game/0.1 ( https://github.com/JLCodeSource/karaoke-game )"
+    return os.getenv("ENRICH_USER_AGENT") or "karaoke-game/0.1 (self-hosted karaoke app)"
 
 
 def _fit(found: float | None, wanted: float | None) -> Fit | None:
