@@ -6,6 +6,7 @@ import socket
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+import segno
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -204,3 +205,50 @@ def test_in_container_looks_for_dockerenv(monkeypatch: pytest.MonkeyPatch) -> No
 
 def test_an_ipv6_host_is_bracketed(client: TestClient) -> None:
     assert urlsplit(_join(client, "[2001:db8::5]:8000")).netloc == "[2001:db8::5]:8000"
+
+
+def _remote(client: TestClient, host: str, **headers: str) -> dict[str, object]:
+    """The remote's address and QR code a TV page reached at ``host`` shows."""
+    response = client.get("/api/v1/phone/remote", headers={"host": host, **headers})
+    assert response.status_code == 200
+    body: dict[str, object] = response.json()
+    return body
+
+
+@pytest.mark.usefixtures("lan")
+def test_the_remote_link_is_the_plain_address_when_https_is_off(client: TestClient) -> None:
+    body = _remote(client, "localhost:8000")
+    assert body["url"] == f"http://{LAN}:8000/remote.html"
+    assert body["https"] is False
+
+
+def test_the_remote_link_is_https_on_the_https_port_when_https_is_on(
+    client: TestClient, lan: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("KARAOKE_HTTPS", "1")
+    monkeypatch.setenv("HTTPS_PORT", "9443")
+    body = _remote(client, "localhost:8000")
+    assert body["url"] == f"https://{lan}:9443/remote.html"
+    assert body["https"] is True
+    monkeypatch.setenv("KARAOKE_HOST", "192.168.1.50")
+    assert _remote(client, "localhost:8000")["url"] == "https://192.168.1.50:9443/remote.html"
+
+
+@pytest.mark.usefixtures("lan")
+def test_a_tv_reached_through_caddy_without_the_https_setting_still_gets_an_https_link(client: TestClient) -> None:
+    body = _remote(client, "internal:5000", **{"x-forwarded-proto": "https", "x-forwarded-host": "192.168.1.9:8443"})
+    assert (body["url"], body["https"]) == ("https://192.168.1.9:8443/remote.html", True)
+
+
+@pytest.mark.usefixtures("lan")
+def test_the_remote_qr_code_is_a_complete_svg_that_scales(client: TestClient) -> None:
+    svg = str(_remote(client, "localhost:8000")["qr_svg"])
+    opening = re.match(r"<svg\b[^>]*>", svg)
+    assert opening, svg[:80]
+    assert not re.search(r"\s(width|height)=", opening[0]), "a fixed size is what cropped the account page's code"
+    box = re.search(r'viewBox="0 0 (\d+) (\d+)"', opening[0])
+    assert box, opening[0]
+    width, height = int(box[1]), int(box[2])
+    assert width == height
+    expected = segno.make(f"http://{LAN}:8000/remote.html", error="m")
+    assert width == expected.symbol_size(border=4)[0], "the viewBox covers the whole symbol and its quiet zone"
