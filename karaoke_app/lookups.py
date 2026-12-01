@@ -34,6 +34,8 @@ MIN_SCORE = 90  # MusicBrainz search score (0-100) a recording needs
 MAX_RELEASES = 4  # releases tried for a cover, per lookup
 TIMEOUT = httpx.Timeout(15.0)
 MAX_REDIRECTS = 3
+MAX_BODY_BYTES = 5 * 1024 * 1024  # largest answer read, any lookup
+DEADLINE_SECONDS = 30.0  # for one safe_get, redirects and body included
 # Hosts the server may fetch from; a name also covers its subdomains (the Cover Art Archive redirects to archive.org).
 ALLOWED_HOSTS = ("lrclib.net", "musicbrainz.org", "coverartarchive.org", "archive.org")
 MAX_RETRY_WAIT = 5.0  # seconds; longer Retry-After asks are capped
