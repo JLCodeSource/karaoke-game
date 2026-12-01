@@ -269,6 +269,11 @@ def test_a_change_elsewhere_does_not_select_the_root_tests(repo: Path, changed_f
 STUBS = ("uv", "uvx", "python3")
 
 
+def path_with(bin_dir: Path) -> str:
+    """PATH with bin_dir (holding stub tools) in front of the real one."""
+    return f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+
+
 def stub_tool(bin_dir: Path, name: str, body: str) -> None:
     """An executable `name` in bin_dir whose whole behaviour is the shell snippet `body`."""
     stub = bin_dir / name
@@ -285,7 +290,7 @@ def run_with_stubbed_tools(repo: Path, tmp_path: Path) -> list[str]:
     subprocess.run(
         ["bash", "scripts/test-changed.sh"],  # noqa: S607
         cwd=repo, capture_output=True, text=True, check=True,
-        env=clean_env(PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}"),
+        env=clean_env(PATH=path_with(bin_dir)),
     )  # fmt: skip
     return log.read_text().splitlines()
 
@@ -339,7 +344,7 @@ def stub_docker(tmp_path: Path) -> tuple[dict[str, str], Path]:
     bin_dir, log = tmp_path / "docker-bin", tmp_path / "docker.log"
     bin_dir.mkdir()
     stub_tool(bin_dir, "docker", f'while [ $# -gt 0 ]; do [ "$1" = -e ] && echo "$2" >> "{log}"; shift; done')
-    return {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}, log
+    return {"PATH": path_with(bin_dir)}, log
 
 
 def test_concurrent_node_containers_do_not_share_an_npm_cache(repo: Path, tmp_path: Path) -> None:
@@ -363,7 +368,7 @@ def test_a_failing_step_names_itself_even_when_the_tool_prints_nothing(repo: Pat
     result = subprocess.run(
         ["bash", "scripts/test-changed.sh"],  # noqa: S607
         cwd=repo, capture_output=True, text=True,
-        env=clean_env(PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}"),
+        env=clean_env(PATH=path_with(bin_dir)),
     )  # fmt: skip
     assert result.returncode == 243
     assert "test-changed: FAILED (exit 243) in section 'lint'" in result.stderr
