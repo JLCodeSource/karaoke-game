@@ -81,8 +81,12 @@ const hasEnded = (note: Note, t: number, scorer: Scorer): boolean => heardAt(t, 
 const judgementOf = (scorer: Scorer, i: number): Judgement => judgeNote(scorer.noteResult(i), scorer.options);
 
 /** The judgement of each note that has ended by song time t, in note order (every note if t is omitted). */
-export function judgementsUpTo(_notes: readonly Note[], _scorer: Scorer, _t = Infinity): Judgement[] {
-  return [];
+export function judgementsUpTo(notes: readonly Note[], scorer: Scorer, t = Infinity): Judgement[] {
+  const judgements: Judgement[] = [];
+  notes.forEach((note, i) => {
+    if (hasEnded(note, t, scorer)) judgements.push(judgementOf(scorer, i));
+  });
+  return judgements;
 }
 
 /** How many of the notes that have ended by song time t got each judgement (every note if t is omitted). */
