@@ -15,6 +15,10 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 IP_HOST = "127.0.0.1"
 RETRY_INTERVAL = 0.25
+MIB = 1024 * 1024
+HTTP_OK = 200
+HTTP_REDIRECT = 308
+PUBLIC_HTTPS_PORT = 9443  # the port the stack publishes HTTPS on (HTTPS_PORT), which is not the container's own 443
 
 
 def caddy_image() -> str:
@@ -69,6 +73,16 @@ def wait_until_ready(container: str, timeout: float = 30) -> None:
         time.sleep(RETRY_INTERVAL)
 
 
+def start_caddy(name: str, published: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """Run Caddy detached from ops/Caddyfile, publishing `published` (``127.0.0.1:<port>:<container port>``)."""
+    settings = {"KARAOKE_HOST": IP_HOST, "CADDY_TLS": "internal", **env}
+    return docker(
+        *("run", "-d", "--rm", "--name", name, "-p", published),
+        *(arg for key, value in settings.items() for arg in ("-e", f"{key}={value}")),
+        *("-v", f"{ROOT / 'ops' / 'Caddyfile'}:/etc/caddy/Caddyfile:ro", caddy_image()),
+    )
+
+
 CONFIG_SERVED = '{"level":"info","ts":1796140675.4851668,"msg":"serving initial configuration"}\n'
 CERT_BEING_OBTAINED = (
     '{"level":"info","ts":1796140675.2607424,"logger":"tls.obtain","msg":"obtaining certificate","identifier":"127.0.0.1"}\n'
@@ -94,11 +108,7 @@ def caddy_on_ip() -> Iterator[int]:
     require_docker()
     port = free_port()
     name = f"caddyfile-test-{uuid.uuid4().hex[:8]}"
-    started = docker(
-        *("run", "-d", "--rm", "--name", name, "-p", f"{IP_HOST}:{port}:443"),
-        *("-e", f"KARAOKE_HOST={IP_HOST}", "-e", "CADDY_TLS=internal", "-e", "KARAOKE_UPSTREAM=127.0.0.1:5000"),
-        *("-v", f"{ROOT / 'ops' / 'Caddyfile'}:/etc/caddy/Caddyfile:ro", caddy_image()),
-    )
+    started = start_caddy(name, f"{IP_HOST}:{port}:443", {"KARAOKE_UPSTREAM": "127.0.0.1:5000"})
     assert started.returncode == 0, started.stderr
     # A stand-in for the app on port 5000 inside Caddy's own network namespace: the headers only appear on answers
     # that came from an upstream, not on Caddy's own 502 error page
@@ -118,8 +128,6 @@ def test_https_handshake_without_sni_succeeds_on_an_ip_host(caddy_on_ip: int) ->
     assert handshake_without_sni(caddy_on_ip).startswith("TLSv1")
 
 
-MIB = 1024 * 1024
-HTTP_OK = 200
 SETTINGS = ROOT / "karaoke_app" / "settings.py"
 
 
@@ -192,3 +200,27 @@ def test_caddy_tells_the_app_the_client_address_in_x_forwarded_for() -> None:
     block = re.search(r"reverse_proxy\s+\S+\s*\{(?P<body>.*?)\n\t\}", caddyfile(), re.DOTALL)
     assert block, "no reverse_proxy block in ops/Caddyfile"
     assert re.search(r"^\s*header_up\s+X-Forwarded-For\s+\{remote_host\}\s*$", block["body"], re.MULTILINE)
+
+
+@pytest.fixture
+def caddy_http_port() -> Iterator[int]:
+    """Caddy started from ops/Caddyfile with its plain-HTTP side published; yields that port."""
+    require_docker()
+    port = free_port()
+    name = f"caddyfile-redirect-{uuid.uuid4().hex[:8]}"
+    started = start_caddy(name, f"{IP_HOST}:{port}:80", {"HTTPS_PORT": str(PUBLIC_HTTPS_PORT)})
+    try:
+        assert started.returncode == 0, started.stderr
+        wait_until_ready(name)
+        yield port
+    finally:
+        docker("rm", "-f", name)
+
+
+def test_http_redirects_to_https_on_the_published_port(caddy_http_port: int) -> None:
+    """Without the port a phone sent from http://<LAN>:8180/ landed on https://<LAN>/, where nothing listens."""
+    conn = http.client.HTTPConnection(IP_HOST, caddy_http_port, timeout=10)
+    conn.request("GET", "/remote.html?x=1")
+    response = conn.getresponse()
+    assert response.status in (301, 302, 307, HTTP_REDIRECT)
+    assert response.getheader("Location") == f"https://{IP_HOST}:{PUBLIC_HTTPS_PORT}/remote.html?x=1"
