@@ -2,6 +2,7 @@
 # pages). Started only with `docker compose --profile https up`; see docs/https.md.
 #
 #   KARAOKE_HOST  the name or LAN address phones use: 192.168.1.50, karaoke.example.org (default: localhost)
+#   HTTPS_PORT    the port the stack publishes HTTPS on, for the http -> https redirect (default 8443)
 #   CADDY_TLS     "internal" (default): Caddy's own certificate authority, installed once on each phone
 #                 an email address: a real Let's Encrypt certificate (the host must be a public name that
 #                 reaches this machine on port 80/443; see docs/https.md for LAN-only names)
@@ -10,6 +11,12 @@
 	# Browsers send no SNI for an IP address, so without this Caddy has no certificate to pick and answers
 	# phones with a TLS internal error (alert 80). See docs/https.md.
 	default_sni {$KARAOKE_HOST:localhost}
+}
+
+# The plain-HTTP side. Caddy's own redirect drops the port, so a phone sent from http://<LAN>:8180/ would land on
+# https://<LAN>/ where nothing listens. HTTPS_PORT is the port the stack publishes HTTPS on (default 8443).
+http://{$KARAOKE_HOST:localhost} {
+	redir https://{host}:{$HTTPS_PORT:8443}{uri} permanent
 }
 
 {$KARAOKE_HOST:localhost} {

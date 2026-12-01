@@ -3,9 +3,15 @@
 // Needs playwright, like smoke.mjs: PLAYWRIGHT_CHANNEL=chrome node e2e/night.mjs
 import { chromium } from "playwright";
 import http from "node:http";
+import fs from "node:fs";
+import { decodeQrIn } from "./qr.mjs";
 import { serveFile } from "./static.mjs";
 const root = new URL("..", import.meta.url).pathname;
 const PORT = 8098, ORIGIN = `http://127.0.0.1:${PORT}`;
+// what GET /api/v1/phone/remote answers: a real QR code made by the server's own helper (segno, omitsize), of this address
+// (karaoke_app/tests/test_phone.py checks the file still is what the server makes)
+const REMOTE_URL = "http://192.168.1.20:8098/remote.html";
+const REMOTE_QR = fs.readFileSync(new URL("remote-qr.svg", import.meta.url), "utf8");
 
 // --- the fake server: the queue the way queue_routes.py keeps it
 const library = [["s1", "Tune one", "completed"], ["s2", "Tune two", "completed"], ["s3", "Tune three", "processing"]];
@@ -37,6 +43,7 @@ const srv = http.createServer((q, res) => {
     const del = p.match(/^\/api\/v1\/queue\/([^/]+)$/);
     if (del && q.method === "DELETE") { turns = turns.filter((t) => t.entry_id !== del[1]); bump(); return answer(res, null, 204); }
     if (p === "/api/v1/songs") return answer(res, library.map(([song_id, title, status]) => ({ song_id, title, artist: "Nobody", status, has_lyrics: true })));
+    if (p === "/api/v1/phone/remote") return answer(res, { url: REMOTE_URL, https: false, qr_svg: REMOTE_QR });
     if (p === "/api/v1/phone/rooms") return answer(res, { room: "r", player_token: "t", join_url: `${ORIGIN}/phone.html#room=r&token=t`, qr_svg: "<svg/>" });
     if (p === "/api/v1/me") return answer(res, { player_id: "p1", name: "Tester" });
     if (p === "/api/v1/performances") return answer(res, { rank: 1, personal_best: true });
@@ -55,7 +62,7 @@ const watch = (page, name) => {
   page.on("console", (m) => m.type() === "error" && !/status of 404/.test(m.text()) && errs.push(`${name}: ${m.text()}`));
   page.on("response", (r) => r.status() >= 400 && !/\/stems$/.test(r.url()) && errs.push(`${name}: ${r.status()} ${new URL(r.url()).pathname}`));
 };
-const tv = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+const tv = await (await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 })).newPage(); // 2: a QR code is read from sharp pixels
 const phone = await (await browser.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true })).newPage();
 watch(tv, "tv"); watch(phone, "remote");
 const text = (page, sel) => page.textContent(sel);
@@ -67,6 +74,37 @@ await tv.goto(`${ORIGIN}/tv.html?fakemic=1&results=1`);
 await phone.goto(`${ORIGIN}/remote.html`);
 step("the TV tells phones where the remote is");
 await tv.waitForFunction(() => document.getElementById("tv-remote-link").textContent.endsWith("/remote.html"));
+
+// A QR code must be whole (inside the screen, square, not cropped), big enough to scan across a room, and a decoder must
+// read the remote's address from a screenshot of it.
+const checkQr = async (page, selector, minWidth, what) => {
+  const box = await page.locator(`${selector} svg`).boundingBox(), view = page.viewportSize();
+  if (!box) throw new Error(`${what}: no QR code on screen`);
+  if (Math.abs(box.width - box.height) > 1) throw new Error(`${what}: the QR code is not square (${box.width}x${box.height})`);
+  if (box.width < minWidth) throw new Error(`${what}: the QR code is only ${box.width}px wide`);
+  if (box.x < 0 || box.y < 0 || box.x + box.width > view.width || box.y + box.height > view.height) throw new Error(`${what}: the QR code runs off the screen`);
+  const read = await decodeQrIn(page.locator(`${selector} svg`));
+  if (!read) throw new Error(`${what}: the QR code cannot be read (cropped?)`);
+  if (read !== REMOTE_URL) throw new Error(`${what}: the QR code says ${read}, not ${REMOTE_URL}`);
+};
+step("the TV shows the remote as a QR code that scans to its address, with the address and the https note beside it");
+await checkQr(tv, "#tv-qr", 150, "tv 1280x720");
+if ((await text(tv, "#tv-remote-link")) !== REMOTE_URL) throw new Error("the address under the QR code: " + (await text(tv, "#tv-remote-link")));
+if (!/HTTPS.*microphone and camera/.test(await text(tv, "#tv-remote-note")) || !(await tv.isVisible("#tv-remote-note"))) throw new Error("the TV should say phones need HTTPS");
+await tv.screenshot({ path: process.env.SHOT_TV_QR || "/tmp/night-tv-qr.png" });
+step("the QR code is still whole on a small TV (800x600) and on the Start the night screen");
+const tv800 = await (await browser.newContext({ viewport: { width: 800, height: 600 }, deviceScaleFactor: 2 })).newPage();
+watch(tv800, "tv800");
+await tv800.addInitScript(() => { navigator.getAutoplayPolicy = () => "disallowed"; }); // a browser that wants one press first
+await tv800.goto(`${ORIGIN}/tv.html`);
+await tv800.waitForSelector("#tv-start-box:not([hidden])");
+await tv800.waitForFunction(() => document.getElementById("tv-start-link").textContent !== "");
+await checkQr(tv800, "#tv-start-qr", 200, "start screen 800x600");
+if ((await text(tv800, "#tv-start-link")) !== REMOTE_URL) throw new Error("the address on the start screen: " + (await text(tv800, "#tv-start-link")));
+await tv800.screenshot({ path: process.env.SHOT_TV_START || "/tmp/night-tv-start.png" });
+await tv800.click("#tv-start");
+await checkQr(tv800, "#tv-qr", 100, "tv 800x600");
+await tv800.context().close();
 step("nobody is singing yet: the TV is idle and the remote's big button is off");
 await tv.waitForSelector("#tv-idle:not([hidden])");
 await phone.waitForSelector("#remote-results li");
