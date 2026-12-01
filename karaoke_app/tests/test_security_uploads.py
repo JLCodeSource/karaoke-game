@@ -5,7 +5,9 @@ See docs/security/uploads-and-paths.md for the entry points and what each one en
 
 import io
 import json
+import re
 import uuid
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import pytest
@@ -186,3 +188,102 @@ def test_a_folder_cover_over_its_cap_is_not_served(tmp_path: Path) -> None:
     cover.write_bytes(PNG + bytes(MAX_COVER_BYTES + 1 - len(PNG)))
     assert scanner.art("tune.wav") is None
     assert scanner.scan()[0].art_from is None
+
+
+# song ids, stem names and upload file names never become part of a path ---------------------------------------------
+
+REAL_ID = "0e22e038-5bec-4e9b-bdfd-4a0ea0272d3b"
+HOSTILE_IDS = [
+    "%2e%2e",  # (a bare .. is collapsed by the HTTP client before it is sent)
+    "..%2f..%2fetc%2fpasswd",  # encoded separators
+    "%2e%2e%2f%2e%2e%2fetc",
+    "%2fetc%2fpasswd",  # absolute
+    "..%5c..%5cwindows",  # backslashes
+    f"{REAL_ID}%0a",  # a trailing newline slips past a `$` anchor
+    f"{REAL_ID}%00.json",
+    REAL_ID.upper(),
+    f"{REAL_ID}.manifest",
+    "a" * 5000,
+]
+SAFE_KEY = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[A-Za-z0-9._-]*$")
+
+
+@pytest.fixture
+def touched(storage: FakeStorage, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Every object key the storage was asked about, however it was asked."""
+    keys: list[str] = []
+    for method in ("get_object", "object_exists", "delete_object", "put_bytes"):
+        original = getattr(storage, method)
+
+        async def spy(
+            bucket: str, key: str, *args: object, _original: Callable[..., Awaitable[object]] = original, **kwargs: object
+        ) -> object:
+            keys.append(key)
+            return await _original(bucket, key, *args, **kwargs)
+
+        monkeypatch.setattr(storage, method, spy)
+    return keys
+
+
+READ_ROUTES = [
+    "/songs/{}",
+    "/songs/{}/status",
+    "/songs/{}/lyric-notes",
+    "/data/lyrics/{}",
+    "/data/melody/{}",
+    "/data/accompaniment/{}",
+    "/data/vocals/{}",
+    "/data/stems/{}/high/drums",
+    "/api/v1/songs/{}/stems",
+    "/api/v1/songs/{}/melody",
+]
+WRITE_ROUTES: list[tuple[str, str, dict[str, object] | None]] = [
+    ("PUT", "/api/v1/songs/{}/melody", {"notes": []}),
+    ("DELETE", "/api/v1/songs/{}/melody", None),
+    ("DELETE", "/api/v1/songs/{}", None),
+    ("POST", "/api/v1/songs/{}/reprocess", None),
+    ("POST", "/api/v1/songs/{}/align-lyrics", None),
+    ("POST", "/api/v1/songs/{}/lyrics", None),
+    ("PUT", "/api/v1/songs/{}/stems/active", {"option": "high"}),
+    ("PUT", "/api/v1/songs/{}/lyric-offset", {"seconds": 1}),
+]
+
+
+@pytest.mark.parametrize("hostile", HOSTILE_IDS)
+def test_a_hostile_song_id_names_no_song_and_reaches_no_object_key(
+    client: TestClient, auth: dict[str, str], touched: list[str], hostile: str
+) -> None:
+    for route in READ_ROUTES:
+        assert client.get(route.format(hostile)).status_code == 404, route
+    for method, route, body in WRITE_ROUTES:
+        response = client.request(method, route.format(hostile), json=body, headers=auth)
+        assert response.status_code in (404, 405), (method, route, response.text)  # 405: a %2f made it no song route
+    assert touched == [], "a hostile id must be refused before any object is looked up"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("option", ["..", "..%2f..%2fx", "high%2f..%2f..", "%2fetc", "nope", "high%00"])
+async def test_a_hostile_option_or_stem_name_reaches_no_object_key(
+    client: TestClient, store: SongStore, touched: list[str], option: str
+) -> None:
+    await add_song(store, REAL_ID)
+    touched.clear()
+    for url in (
+        f"/data/stems/{REAL_ID}/{option}/drums",
+        f"/data/stems/{REAL_ID}/high/{option}",
+        f"/data/vocals/{REAL_ID}?option={option}",
+        f"/data/accompaniment/{REAL_ID}?option={option}",
+    ):
+        assert client.get(url).status_code == 404, url
+    assert all(SAFE_KEY.match(key) for key in touched), touched
+
+
+@pytest.mark.parametrize(
+    "filename", ["../../etc/passwd.wav", "/abs/tune.wav", "a/b/../../c.wav", "tune.wav/", "..\\..\\x.wav"]
+)
+def test_an_upload_file_name_never_becomes_part_of_an_object_key(
+    client: TestClient, auth: dict[str, str], storage: FakeStorage, filename: str
+) -> None:
+    response = client.post(URL, files=package((filename, WAV)), headers=auth)
+    assert response.status_code in (201, 415), response.text  # a name is used only for its extension
+    assert all(SAFE_KEY.match(key) for _, key in storage.objects), list(storage.objects)
