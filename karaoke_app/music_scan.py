@@ -85,10 +85,15 @@ def _text(value: object) -> str | None:
     return text or None
 
 
+def _lrc_of(synced: list[tuple[str, int]]) -> str:
+    """ID3 synchronised lyrics (text and milliseconds) as LRC text."""
+    return "\n".join(f"[{ms // 60000:02d}:{ms % 60000 / 1000:05.2f}]{text.strip()}" for text, ms in synced)
+
+
 def _read_tags(audio: mutagen.FileType) -> dict[str, Any]:
     """title/artist/album, lyrics text or kind, and embedded art bytes, whatever the tag format."""
     tags = audio.tags
-    out: dict[str, Any] = {"title": None, "artist": None, "album": None, "lyrics": None, "art": None}
+    out: dict[str, Any] = {"title": None, "artist": None, "album": None, "lyrics": None, "lyrics_text": None, "art": None}
     if tags is None:
         pictures = getattr(audio, "pictures", None)
         if pictures:
@@ -97,15 +102,15 @@ def _read_tags(audio: mutagen.FileType) -> dict[str, Any]:
     if isinstance(tags, ID3):
         out["title"], out["artist"], out["album"] = (_text(tags.get(k)) for k in ("TIT2", "TPE1", "TALB"))
         if tags.getall("SYLT"):
-            out["lyrics"] = "synced"
+            out["lyrics_text"] = _lrc_of(tags.getall("SYLT")[0].text)
         else:
-            out["lyrics"] = lyrics_kind(" ".join(frame.text for frame in tags.getall("USLT")))
+            out["lyrics_text"] = "\n".join(frame.text for frame in tags.getall("USLT")) or None
         apic = tags.getall("APIC")
         if apic:
             out["art"] = (apic[0].data, apic[0].mime or "image/jpeg")
     elif isinstance(audio, MP4):
         out["title"], out["artist"], out["album"] = (_text(tags.get(k)) for k in ("\xa9nam", "\xa9ART", "\xa9alb"))
-        out["lyrics"] = lyrics_kind(_text(tags.get("\xa9lyr")))
+        out["lyrics_text"] = _text(tags.get("\xa9lyr"))
         covers = tags.get("covr")
         if covers:
             cover = covers[0]
@@ -116,9 +121,10 @@ def _read_tags(audio: mutagen.FileType) -> dict[str, Any]:
             return _text(tags.get(key))
 
         out["title"], out["artist"], out["album"] = get("title"), get("artist"), get("album")
-        out["lyrics"] = lyrics_kind(get("lyrics") or get("unsyncedlyrics"))
+        out["lyrics_text"] = get("lyrics") or get("unsyncedlyrics")
         if isinstance(audio, FLAC) and audio.pictures:
             out["art"] = (audio.pictures[0].data, audio.pictures[0].mime or "image/jpeg")
+    out["lyrics"] = lyrics_kind(out["lyrics_text"])
     return out
 
 
@@ -238,9 +244,22 @@ class MusicScanner:
             self._cache[relative] = (stat.st_size, stat.st_mtime_ns, found)
         return found
 
-    def lyrics_text(self, relative: str) -> str | None:  # noqa: ARG002 - stub until the feat commit
+    def lyrics_text(self, relative: str) -> str | None:
         """A file's lyrics as text: the ``.lrc`` beside it, else the words in its tags (timed ones as LRC); None if none."""
-        return None
+        path = inside(self.root, relative)
+        if not path.is_file() or path.suffix.lower() not in AUDIO_EXTENSIONS:
+            return None
+        sidecar = path.with_suffix(".lrc")
+        if _small_file(sidecar, MAX_SIDECAR_BYTES, self.root.resolve()):
+            with contextlib.suppress(OSError):
+                if text := sidecar.read_text(errors="replace"):
+                    return text
+        try:
+            audio = mutagen.File(path)
+        except (mutagen.MutagenError, OSError):  # not audio mutagen can read
+            return None
+        embedded: str | None = _read_tags(audio)["lyrics_text"] if audio is not None else None
+        return embedded or None
 
     def art(self, relative: str) -> tuple[bytes, str] | None:
         """A file's cover art (embedded first, then the folder's image) as (bytes, media type), or None."""
