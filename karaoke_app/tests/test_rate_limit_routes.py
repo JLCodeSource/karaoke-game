@@ -18,6 +18,13 @@ EVIL = {"Origin": "http://evil.example"}
 Send = Callable[[TestClient], httpx2.Response]
 
 
+@pytest.fixture(autouse=True)
+def _no_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Earlier tests' lifespans leave a queue and scores store on the shared app; these tests want none."""
+    monkeypatch.setattr(app.state, "queue", None, raising=False)
+    monkeypatch.setattr(app.state, "performances", None, raising=False)
+
+
 def _from(address: str) -> TestClient:
     return TestClient(app, client=(address, 50000))
 
