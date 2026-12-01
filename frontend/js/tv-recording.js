@@ -116,6 +116,21 @@ export function createPerformanceKeeper({ signedIn, backing, overlay, onState, c
         consent = null;
         set("off");
     };
+    const playing = async () => {
+        songPlaying = true;
+        if (!consent || !stream || recorder || songId === null || stream.getVideoTracks().length === 0)
+            return;
+        const made = compose({ singer: stream, backing: backing(), overlay: consent.overlay ? overlay : null });
+        recorder = made;
+        try {
+            await made.start();
+        }
+        catch {
+            if (recorder === made)
+                recorder = null;
+            abandon(); // it did not start: the phone must not go on saying it is recording
+        }
+    };
     return {
         turn(next) {
             abandon();
@@ -125,7 +140,7 @@ export function createPerformanceKeeper({ signedIn, backing, overlay, onState, c
         singer(next) {
             stream = next;
             if (next && consent && songPlaying)
-                void this.playing(); // the camera came after the say-so
+                void playing(); // the camera came after the say-so
         },
         async request(request) {
             if (!request.on) {
@@ -135,7 +150,7 @@ export function createPerformanceKeeper({ signedIn, backing, overlay, onState, c
                 consent = request;
                 set("on");
                 if (songPlaying)
-                    await this.playing(); // agreed once the song was going: from now on
+                    await playing(); // agreed once the song was going: from now on
             }
             else {
                 consent = null;
@@ -143,21 +158,7 @@ export function createPerformanceKeeper({ signedIn, backing, overlay, onState, c
             }
             return state;
         },
-        async playing() {
-            songPlaying = true;
-            if (!consent || !stream || recorder || songId === null || stream.getVideoTracks().length === 0)
-                return;
-            const made = compose({ singer: stream, backing: backing(), overlay: consent.overlay ? overlay : null });
-            recorder = made;
-            try {
-                await made.start();
-            }
-            catch {
-                if (recorder === made)
-                    recorder = null;
-                abandon(); // it did not start: the phone must not go on saying it is recording
-            }
-        },
+        playing,
         async ended() {
             const made = recorder;
             const song = songId;
