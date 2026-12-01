@@ -133,7 +133,7 @@ test("the library lists the songs: playable ones link and queue, others say why 
   songs = {
     status: 200,
     list: [
-      { song_id: "a b", title: "Alpha", artist: "Nobody", status: "completed", has_lyrics: true, created_at: 2, difficulty: { stars: 3, lowest: "C3", highest: "G4", range_semitones: 19 } },
+      { song_id: "a b", title: "Alpha", artist: "Nobody", status: "completed", has_lyrics: true, has_cover: true, created_at: 2, difficulty: { stars: 3, lowest: "C3", highest: "G4", range_semitones: 19 } },
       { song_id: "s3", title: "Gamma", status: "processing", has_lyrics: false, created_at: 1 },
     ],
   };
@@ -153,6 +153,11 @@ test("the library lists the songs: playable ones link and queue, others say why 
   assert.equal(gamma?.querySelector("button"), null);
   assert.deepEqual(gamma?.querySelectorAll(".badge").map((b) => b.textContent), ["no lyrics", "being prepared"]);
   assert.equal(gamma?.querySelector(".stars"), null);
+  assert.equal(alpha?.querySelector("img")?.src, "/api/v1/songs/a%20b/cover");
+  assert.equal(alpha?.querySelector("img")?.className, "cover");
+  assert.equal(alpha?.querySelector("img")?.alt, "");
+  assert.equal(alpha?.querySelector("img")?.loading, "lazy");
+  assert.equal(gamma?.querySelector("img"), null);
 });
 
 test("Queue adds a turn for the named singers, fair or not; a refusal is shown", async () => {
