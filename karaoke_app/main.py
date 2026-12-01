@@ -36,7 +36,7 @@ from ratings_routes import router as ratings_router
 from recordings_routes import router as recordings_router
 from settings import get_settings
 from shared.utils.endpoints import DefaultEndpoints
-from shared.utils.logger import logger
+from shared.utils.logger import logger, redact_uvicorn_logs
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import RedpandaClient
 from singing_queue import SingingQueue
@@ -137,6 +137,7 @@ def make_app(*, api_docs: bool) -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["*"],
     )
+    redact_uvicorn_logs()  # uvicorn logs every request URL, and the phone WebSocket's carries its token
     register_error_handlers(app)
     DefaultEndpoints(service_name="karaoke-app").register_endpoints(app)
     app.include_router(api_router)
