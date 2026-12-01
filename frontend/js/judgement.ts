@@ -67,11 +67,36 @@ export interface JudgementTracker {
   reset(): void;
 }
 
-// Stubs: filled in by the next commit.
 export const emptyTally = (): Tally => ({ perfect: 0, great: 0, good: 0, miss: 0 });
-export function tallyJudgements(_notes: readonly Note[], _scorer: Scorer, _t = Infinity): Tally {
-  return emptyTally();
+
+const endOf = (note: Note): number => note.start + note.duration;
+
+/** How many of the notes that have ended by song time t got each judgement (every note if t is omitted). */
+export function tallyJudgements(notes: readonly Note[], scorer: Scorer, t = Infinity): Tally {
+  const time = t - scorer.options.latency;
+  const tally = emptyTally();
+  notes.forEach((note, i) => {
+    if (time >= endOf(note)) tally[judgeNote(scorer.noteResult(i), scorer.options)] += 1;
+  });
+  return tally;
 }
-export function createJudgementTracker(_notes: readonly Note[], _scorer: Scorer): JudgementTracker {
-  return { update: () => [], reset: () => {} };
+
+/** Reports each note as playback passes its end: update(t) returns the notes that ended since the last call. */
+export function createJudgementTracker(notes: readonly Note[], scorer: Scorer): JudgementTracker {
+  const judged = new Set<number>();
+  return {
+    update(t: number) {
+      const time = t - scorer.options.latency;
+      const done: NoteJudgement[] = [];
+      notes.forEach((note, i) => {
+        if (time < endOf(note)) judged.delete(i); // a seek back: judge it again when it ends again
+        else if (!judged.has(i)) {
+          judged.add(i);
+          done.push({ index: i, judgement: judgeNote(scorer.noteResult(i), scorer.options) });
+        }
+      });
+      return done;
+    },
+    reset: () => judged.clear(),
+  };
 }
