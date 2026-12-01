@@ -234,6 +234,10 @@ def account_change_key(player: PlayerInfo) -> str:
     return f"change:{player.player_id}"
 
 
+def record_failed_change(player: PlayerInfo) -> None:
+    limiter.failed(account_change_key(player))
+
+
 def refuse_if_too_many_changes(player: PlayerInfo) -> None:
     refuse_if_limited(account_change_key(player))
 
@@ -242,7 +246,7 @@ def refuse_if_too_many_changes(player: PlayerInfo) -> None:
 async def totp_confirm(body: Code, player: PlayerDep, accounts: AccountsDep) -> TotpState:
     refuse_if_too_many_changes(player)
     if not await accounts.confirm_totp(player.player_id, body.code):
-        limiter.failed(account_change_key(player))
+        record_failed_change(player)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "That code is not right: check the app and try the next one")
     return TotpState(state="on")
 
@@ -251,7 +255,7 @@ async def totp_confirm(body: Code, player: PlayerDep, accounts: AccountsDep) -> 
 async def totp_remove(body: Code, player: PlayerDep, accounts: AccountsDep) -> TotpState:
     refuse_if_too_many_changes(player)
     if not await accounts.remove_totp(player.player_id, body.code):
-        limiter.failed(account_change_key(player))
+        record_failed_change(player)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "That code is not right")
     return TotpState(state="off")
 
