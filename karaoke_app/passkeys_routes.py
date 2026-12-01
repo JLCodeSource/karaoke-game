@@ -48,10 +48,10 @@ from players_routes import (
     _me,
     _performances,
     _secure,
-    account_change_key,
     address_key,
     erase_account,
     limiter,
+    record_failed_change,
     refuse_if_too_many_changes,
     same_origin,
     sign_in_as,
@@ -179,7 +179,7 @@ async def remove_passkey(row_id: str, player: PlayerDep, accounts: AccountsDep) 
     except ValueError:
         removed = False
     if not removed:
-        limiter.failed(account_change_key(player))
+        record_failed_change(player)
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such passkey")
     return {"passkeys": await accounts.passkeys(player.player_id)}
 
