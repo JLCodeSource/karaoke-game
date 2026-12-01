@@ -116,37 +116,41 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await engine.dispose()
 
 
-app = FastAPI(title="Karaoke API", lifespan=lifespan)
-
-app.add_middleware(BodyLimitMiddleware)  # inside CORS, so a 413 still carries the CORS headers
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=get_settings().cors_origins,
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "PUT", "DELETE"],
-    allow_headers=["*"],
-)
-
-DefaultEndpoints(service_name="karaoke-app").register_endpoints(app)
-app.include_router(api_router)
-app.include_router(music_router)
-app.include_router(queue_router)
-app.include_router(ratings_router)
-app.include_router(players_router)
-app.include_router(passkeys_router)
-app.include_router(performances_router)
-app.include_router(pitch_traces_router)
-app.include_router(recordings_router)
-app.include_router(phone_router)
-
-_frontend = _frontend_dir()
-if _frontend is not None:
-    app.mount("/", StaticFiles(directory=_frontend, html=True), name="frontend")
-
-
-def make_app(*, api_docs: bool) -> FastAPI:  # stub: the test commit only lets the tests load
-    del api_docs
+def make_app(*, api_docs: bool) -> FastAPI:
+    """The app. /docs, /redoc and /openapi.json are served only with ``api_docs`` (API_DOCS=1, for development)."""
+    app = FastAPI(
+        title="Karaoke API",
+        lifespan=lifespan,
+        docs_url="/docs" if api_docs else None,
+        redoc_url="/redoc" if api_docs else None,
+        openapi_url="/openapi.json" if api_docs else None,
+    )
+    app.add_middleware(BodyLimitMiddleware)  # inside CORS, so a 413 still carries the CORS headers
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=get_settings().cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
+        allow_headers=["*"],
+    )
+    DefaultEndpoints(service_name="karaoke-app").register_endpoints(app)
+    app.include_router(api_router)
+    app.include_router(music_router)
+    app.include_router(queue_router)
+    app.include_router(ratings_router)
+    app.include_router(players_router)
+    app.include_router(passkeys_router)
+    app.include_router(performances_router)
+    app.include_router(pitch_traces_router)
+    app.include_router(recordings_router)
+    app.include_router(phone_router)
+    frontend = _frontend_dir()
+    if frontend is not None:
+        app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")
     return app
+
+
+app = make_app(api_docs=get_settings().api_docs)  # tests read the schema with app.openapi(), not the URL
 
 
 class UvicornOptions(TypedDict):
