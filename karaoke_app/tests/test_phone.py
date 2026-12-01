@@ -13,6 +13,7 @@ from starlette.websockets import WebSocketDisconnect
 
 import phone_routes
 from phone_routes import (
+    CLOSE_BAD_MESSAGE,
     CLOSE_BAD_ORIGIN,
     CLOSE_BAD_TOKEN,
     CLOSE_NO_ROOM,
@@ -144,6 +145,35 @@ def test_a_flood_closes_the_connection_after_the_allowance(client: TestClient, k
         assert closed.value.code == CLOSE_RATE_LIMITED
 
 
+@pytest.mark.parametrize(
+    ("sender", "frame"),
+    [
+        ("phone", "not json"),
+        ("phone", "[1, 2]"),
+        ("phone", '{"no":"type"}'),
+        ("phone", '{"type":"pitch","hz":440}'),  # the phone sends no pitch: the player works it out from the audio
+        ("phone", '{"type":"record-state","state":"on"}'),  # the player's word, not the phone's
+        ("player", '{"type":"record","on":true}'),  # the phone's word, not the player's
+        ("player", '{"type":"shell","cmd":"x"}'),
+    ],
+)
+def test_a_frame_that_is_not_for_that_side_closes_the_connection(client: TestClient, sender: str, frame: str) -> None:
+    room, player, phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(room, "player", player)) as host,
+        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
+    ):
+        host.receive_json()
+        guest.receive_json()
+        rogue, victim = (guest, host) if sender == "phone" else (host, guest)
+        rogue.send_text(frame)
+        rogue.send_text('{"type":"candidate"}')  # after the close: never relayed
+        assert victim.receive_json() == {"type": "peer", "state": "left"}
+        with pytest.raises(WebSocketDisconnect) as closed:
+            rogue.receive_json()
+        assert closed.value.code == CLOSE_BAD_MESSAGE
+
+
 def test_the_player_cannot_push_binary_to_the_phone(client: TestClient) -> None:
     room, player, phone = _open(client)
     with (
@@ -168,8 +198,8 @@ def test_a_reconnecting_phone_replaces_the_old_connection(client: TestClient) ->
                 with pytest.raises(WebSocketDisconnect) as replaced:
                     old.receive_json()
                 assert replaced.value.code == CLOSE_REPLACED
-                new.send_text('{"type":"hello"}')
-                assert host.receive_json() == {"type": "hello"}
+                new.send_text('{"type":"candidate"}')
+                assert host.receive_json() == {"type": "candidate"}
         assert host.receive_json() == {"type": "peer", "state": "left"}
 
 
