@@ -218,3 +218,14 @@ test("the next-turn button opens the next turn, or says nobody waits", async () 
   await settle();
   assert.equal(page.el("status").textContent, "Nobody is waiting in the queue.", "the stub answers 204 for the next turn");
 });
+
+test("a song still being prepared keeps its cover in the list", async () => {
+  songs = { status: 200, list: [{ song_id: "s9", title: "Delta", status: "processing", has_cover: true, created_at: 1 }] };
+  page.el("song-search").value = "";
+  await page.el("song-sort").fire("change");
+  await settle();
+  const [delta] = rows("song-list");
+  assert.equal(delta?.className, "unplayable");
+  assert.equal(delta?.querySelector("img")?.src, "/api/v1/songs/s9/cover");
+  assert.match(delta?.textContent ?? "", /^Delta/);
+});
