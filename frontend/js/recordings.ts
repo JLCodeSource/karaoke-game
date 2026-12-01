@@ -1,7 +1,6 @@
 // Recording the singer (MediaRecorder on any MediaStream: the phone's, from karaoke-9pd, or the browser's own) and
 // playing a saved take back together with the backing track.
 
-/** The first recording type this browser can make: video/webm, video/mp4 (Safari) or audio-only equivalents. */
 export interface TakeResult {
   blob: Blob;
   offsetMs: number;
@@ -28,11 +27,20 @@ export interface Recording {
 
 type FetchOptions = { fetchImpl?: typeof fetch };
 
+/** The first recording type this browser can make: video/webm, video/mp4 (Safari) or audio-only equivalents. */
 export function pickMimeType(video: boolean, isSupported: (type: string) => boolean | undefined = (t) => globalThis.MediaRecorder?.isTypeSupported(t)): string {
   const types = video
     ? ["video/webm;codecs=vp8,opus", "video/webm", "video/mp4"]
     : ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
   return types.find((t) => isSupported(t)) ?? "";
+}
+
+/** MediaRecorder's options: only what was chosen (undefined when nothing was, as an old browser expects). */
+function recorderOptions(mimeType: string, videoBitsPerSecond: number | undefined): MediaRecorderOptions | undefined {
+  const options: MediaRecorderOptions = {};
+  if (mimeType) options.mimeType = mimeType;
+  if (videoBitsPerSecond) options.videoBitsPerSecond = videoBitsPerSecond;
+  return Object.keys(options).length > 0 ? options : undefined;
 }
 
 /**
@@ -41,7 +49,7 @@ export function pickMimeType(video: boolean, isSupported: (type: string) => bool
  */
 export function createRecorder(stream: MediaStream, { video = false, videoBitsPerSecond, backingStartedAt = null, RecorderImpl = globalThis.MediaRecorder, now = () => performance.now() }: RecorderOptions = {}): TakeRecorder {
   const mimeType = pickMimeType(video, RecorderImpl?.isTypeSupported?.bind(RecorderImpl));
-  const recorder = new RecorderImpl(stream, mimeType || videoBitsPerSecond ? { ...(mimeType ? { mimeType } : {}), ...(videoBitsPerSecond ? { videoBitsPerSecond } : {}) } : undefined);
+  const recorder = new RecorderImpl(stream, recorderOptions(mimeType, videoBitsPerSecond));
   const chunks: Blob[] = [];
   let startedAt = 0;
   recorder.ondataavailable = (e) => {
