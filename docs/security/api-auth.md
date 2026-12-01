@@ -75,13 +75,17 @@ Files: `api` = `karaoke_app/api.py`, and so on. "Gap" means a bead has been rais
 | POST | `/api/v1/me/claim` | performances_routes | session + same-origin | |
 | GET | `/api/v1/songs/{id}/leaderboard` | performances_routes | open | the board is public to the room |
 | GET | `/api/v1/me/performances` | performances_routes | session | |
+| DELETE | `/api/v1/me/performances`, `/{id}` | performances_routes | session + same-origin | owner only |
 | POST | `/api/v1/recordings` | recordings_routes | session + same-origin | |
 | GET | `/api/v1/me/recordings` | recordings_routes | session | |
+| DELETE | `/api/v1/me/recordings` | recordings_routes | session + same-origin | all of the caller's |
 | GET | `/api/v1/recordings/{id}` | recordings_routes | session | owner only; another player's take is 404 |
 | DELETE | `/api/v1/recordings/{id}` | recordings_routes | session + same-origin | owner only |
 | POST | `/api/v1/debug/pitch-traces` | pitch_traces_routes | session + same-origin | size capped |
 | GET | `/api/v1/debug/pitch-traces`, `/{id}` | pitch_traces_routes | key | |
 | DELETE | `/api/v1/debug/pitch-traces/{id}` | pitch_traces_routes | key | |
+| GET | `/api/v1/me/pitch-traces`, `/{id}` | pitch_traces_routes | session | owner only |
+| DELETE | `/api/v1/me/pitch-traces`, `/{id}` | pitch_traces_routes | session + same-origin | owner only |
 | GET | `/api/v1/queue`, `/api/v1/queue/events` | queue_routes | open | every screen at the party shows the queue |
 | POST | `/api/v1/queue`, `/queue/next`, `/queue/{id}/move` | queue_routes | same-origin | every screen edits the queue; guests have no account. **Fixed in this audit**: they were open to cross-site requests |
 | DELETE | `/api/v1/queue/{id}` | queue_routes | same-origin | as above |

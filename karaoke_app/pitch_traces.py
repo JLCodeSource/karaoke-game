@@ -16,6 +16,7 @@ from collections.abc import Callable
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from ids import is_hex_id
 from settings import DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_COUNT
 from store import ObjectStorage, list_names
 
@@ -62,6 +63,7 @@ class TraceInfo(BaseModel):
     frames: int
     sources: list[str]
     started_at: str
+    player_id: str | None = None  # whose it is; None for a trace saved before owners were kept (the API key only)
 
 
 class PitchTraceStore:
@@ -88,7 +90,7 @@ class PitchTraceStore:
     def info_key(trace_id: str) -> str:
         return f"{trace_id}.info.json"
 
-    async def save(self, body: bytes, trace: PitchTrace) -> TraceInfo:
+    async def save(self, body: bytes, trace: PitchTrace, player_id: str | None = None) -> TraceInfo:
         sources = sorted({str(row[SOURCE_COLUMN]) for row in trace.rows})
         info = TraceInfo(
             trace_id=uuid.uuid4().hex,
@@ -97,6 +99,7 @@ class PitchTraceStore:
             frames=len(trace.rows),
             sources=sources,
             started_at=trace.started_at,
+            player_id=player_id,
         )
         await self.storage.put_bytes(self.bucket, self.trace_key(info.trace_id), body, content_type="application/json")
         await self.storage.put_bytes(
@@ -106,16 +109,40 @@ class PitchTraceStore:
         return info
 
     async def get(self, trace_id: str) -> bytes | None:
-        if not trace_id.isalnum() or not await self.storage.object_exists(self.bucket, self.info_key(trace_id)):
+        if not is_hex_id(trace_id) or not await self.storage.object_exists(self.bucket, self.info_key(trace_id)):
             return None
         return await self.storage.get_object(self.bucket, self.trace_key(trace_id))
 
     async def delete(self, trace_id: str) -> bool:
         """Remove a trace and its info; False when there is no such trace."""
-        if not trace_id.isalnum() or not await self.storage.object_exists(self.bucket, self.info_key(trace_id)):
+        if not is_hex_id(trace_id) or not await self.storage.object_exists(self.bucket, self.info_key(trace_id)):
             return False
         await self._remove(trace_id)
         return True
+
+    async def list_for(self, player_id: str) -> list[TraceInfo]:
+        """The player's own traces, newest first."""
+        return [info for info in await self.list() if info.player_id == player_id]
+
+    async def get_for(self, player_id: str, trace_id: str) -> bytes | None:
+        """The trace's JSON when it is the player's; None otherwise (someone else's looks the same as none)."""
+        return await self.get(trace_id) if await self._is_owned_by(player_id, trace_id) else None
+
+    async def delete_for(self, player_id: str, trace_id: str) -> bool:
+        return await self._is_owned_by(player_id, trace_id) and await self.delete(trace_id)
+
+    async def delete_all_for(self, player_id: str) -> int:
+        """Remove every trace the player made; how many."""
+        owned = await self.list_for(player_id)
+        for info in owned:
+            await self._remove(info.trace_id)
+        return len(owned)
+
+    async def _is_owned_by(self, player_id: str, trace_id: str) -> bool:
+        if not is_hex_id(trace_id) or not await self.storage.object_exists(self.bucket, self.info_key(trace_id)):
+            return False
+        info = TraceInfo.model_validate_json(await self.storage.get_object(self.bucket, self.info_key(trace_id)))
+        return info.player_id == player_id
 
     async def _prune(self) -> None:
         """Drop traces beyond the count cap (the oldest) and any older than the age cap."""
