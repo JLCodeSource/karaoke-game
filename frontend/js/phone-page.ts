@@ -50,7 +50,7 @@ if (!join) {
   const start = async (): Promise<void> => {
     $("start-box").hidden = true;
     try {
-      link = await joinAsPhone({ ...join, video: false, onState: (state) => ($("status").textContent = MESSAGES[state]) });
+      link = await joinAsPhone({ ...join, onState: (state) => ($("status").textContent = MESSAGES[state]) });
     } catch (e) {
       $("status").textContent = `Could not use the microphone: ${describeError(e)}`;
       $("start-box").hidden = false;

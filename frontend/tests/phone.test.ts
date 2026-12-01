@@ -111,7 +111,7 @@ test("the phone offers, the player answers and gets the stream; leaving is annou
   const link = await openPhoneLink({ fetchImpl, origin: "https://x", onStream: (s) => void streams.push(s), onState: (s) => void states.player.push(s), ...w });
   assert.equal(link.qrSvg, "<svg/>");
   const mediaDevices = { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }], getVideoTracks: () => [] }) } as unknown as MediaDevices;
-  const phone = await joinAsPhone({ room: "r1", token: "t", video: false, origin: "https://x", mediaDevices, onState: (s) => void states.phone.push(s), ...w });
+  const phone = await joinAsPhone({ room: "r1", token: "t", origin: "https://x", mediaDevices, onState: (s) => void states.phone.push(s), ...w });
   await tick();
   assert.deepEqual(streams, ["the phone's stream"]);
   assert.equal(states.player.at(-1), "connected");

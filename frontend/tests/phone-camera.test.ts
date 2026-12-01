@@ -16,7 +16,7 @@ async function joined(getUserMedia: (c: MediaStreamConstraints) => Promise<Media
   const mediaDevices = {
     getUserMedia: (c: MediaStreamConstraints) => (asked.push(c), c.audio ? Promise.resolve(mic) : getUserMedia(c)),
   } as unknown as MediaDevices;
-  const phone = await joinAsPhone({ room: "r", token: "t", video: false, origin: "https://x", mediaDevices, onState: () => {}, ...impls });
+  const phone = await joinAsPhone({ room: "r", token: "t", origin: "https://x", mediaDevices, onState: () => {}, ...impls });
   const socket = FakeSocket.last;
   socket.receive({ type: "peer", state: "joined" });
   await settle();
@@ -83,7 +83,7 @@ test("a camera chosen before the player is there goes out with the first offer",
   const track = fakeTrack("video");
   const mic = fakeStream(["audio"]);
   const mediaDevices = { getUserMedia: async (c: MediaStreamConstraints) => (c.audio ? mic : ({ getVideoTracks: () => [track] } as unknown as MediaStream)) } as unknown as MediaDevices;
-  const phone = await joinAsPhone({ room: "r", token: "t", video: false, origin: "https://x", mediaDevices, onState: () => {}, ...impls });
+  const phone = await joinAsPhone({ room: "r", token: "t", origin: "https://x", mediaDevices, onState: () => {}, ...impls });
   await phone.setCamera(true);
   assert.equal(offers(FakeSocket.last).length, 0);
   FakeSocket.last.receive({ type: "peer", state: "joined" });
