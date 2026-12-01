@@ -22,9 +22,11 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import IO
 
 import httpx
 
+from scripts.cover_art import find_art
 from shared.separation_options import get_option, option_names
 
 logger = logging.getLogger("batch_runner")
@@ -175,15 +177,29 @@ class Api:
         rows = self._check(self.client.get("/api/v1/songs", params={"source_ref": ref})).json()
         return str(rows[0]["song_id"]) if rows else None
 
-    def ingest(self, song: ListedSong, audio: Path, option: str, ref: str, duration: float | None = None) -> str:
-        """Upload the song, to be separated with ``option``; its id."""
+    def ingest(
+        self,
+        song: ListedSong,
+        audio: Path,
+        option: str,
+        ref: str,
+        duration: float | None = None,
+        cover: tuple[bytes, str] | None = None,
+    ) -> str:
+        """Upload the song, with its cover (bytes and media type) when it has one, to be separated with ``option``; its id."""
         manifest: dict[str, object] = {"title": song.title, "artist": song.artist, "quality": option}
         if duration:
             manifest["duration"] = duration
         with audio.open("rb") as upload:
+            parts: list[tuple[str, tuple[str, IO[bytes] | bytes | str, str | None]]] = [
+                ("manifest", ("manifest.json", json.dumps(manifest), "application/json")),
+                ("audio", (audio.name, upload, None)),
+            ]
+            if cover:
+                parts.append(("cover", ("cover", cover[0], cover[1])))
             response = self.client.post(
                 "/api/v1/songs",
-                files={"manifest": ("manifest.json", json.dumps(manifest), "application/json"), "audio": (audio.name, upload)},
+                files=parts,
                 data={"source_ref": ref},
                 timeout=300,
             )
@@ -383,7 +399,7 @@ class Runner:
         if song.song_id is None:
             self.start(current)
             with prepared_audio(audio) as upload:
-                song.song_id = self.api.ingest(listed, upload, option, song.ref, probe_duration(upload))
+                song.song_id = self.api.ingest(listed, upload, option, song.ref, probe_duration(upload), find_art(audio))
             self.save()
             return
         status = self.api.status(song.song_id).status
