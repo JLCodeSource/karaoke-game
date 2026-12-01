@@ -2,7 +2,7 @@
 
 * ``POST   /api/v1/recordings?song_id=&kind=audio|video&offset_ms=``  the take as the request body (its Content-Type
   is kept; 201 with the take's details, 413 when too large)
-* ``GET    /api/v1/me/recordings[?song_id=]``                           the player's takes, newest first
+* ``GET    /api/v1/me/recordings[?song_id=&kind=]``                     the player's takes, newest first
 * ``GET    /api/v1/recordings/{id}``                                    the take's bytes (Range supported)
 * ``DELETE /api/v1/recordings/{id}``                                    remove it
 * ``DELETE /api/v1/me/recordings``                                      remove all of the player's takes (``{"deleted": n}``)
@@ -44,11 +44,13 @@ async def upload(
     kind: Annotated[str, Query(pattern="^(audio|video)$")] = "audio",
     offset_ms: Annotated[int, Query(ge=0, le=3_600_000)] = 0,
 ) -> RecordingInfo:
-    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    # Keep the codecs parameter (audio/webm;codecs=opus) so the page can play it back the way it was made
+    full_type = request.headers.get("content-type", "")
+    content_type = full_type.split(";")[0].strip().lower()
     if not content_type.startswith(MEDIA_TYPES):
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Send audio/* or video/*")
-    # Keep the codecs parameter (audio/webm;codecs=opus) so the page can play it back the way it was made
-    full_type = request.headers["content-type"]
+    if kind == "video" and not content_type.startswith("video/"):
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "A video take must be sent as video/*")
     try:
         return await store.save(str(player.player_id), song_id, kind, RequestSource(request, full_type), offset_ms=offset_ms)
     except TooLargeError as err:
@@ -59,9 +61,12 @@ async def upload(
 
 @router.get("/api/v1/me/recordings")
 async def mine(
-    player: PlayerDep, store: StoreDep, song_id: Annotated[str | None, Query(pattern=SONG_ID_PATTERN)] = None
+    player: PlayerDep,
+    store: StoreDep,
+    song_id: Annotated[str | None, Query(pattern=SONG_ID_PATTERN)] = None,
+    kind: Annotated[str | None, Query(pattern="^(audio|video)$")] = None,
 ) -> dict[str, list[RecordingInfo]]:
-    return {"recordings": await store.list_for(str(player.player_id), song_id)}
+    return {"recordings": await store.list_for(str(player.player_id), song_id, kind)}
 
 
 @router.get("/api/v1/recordings/{recording_id}")

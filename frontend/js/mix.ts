@@ -24,6 +24,9 @@ export interface Mixer {
   addSource(element: HTMLMediaElement, level: number): (level: number) => void;
   attachMic(stream: MediaStream): void;
   detachMic(): void;
+  /** The song's sound as a MediaStream (what the speakers get from the bus, without the monitor), made on the first call.
+   * Absent without Web Audio. Used to record the performance. */
+  tap?(): MediaStream | null;
   resume(): Promise<void>;
 }
 
@@ -105,6 +108,7 @@ export function createMixer(context: AudioContext, elements: MixerElements, init
   const bus = context.createGain(); // music + guide, before the optional pitch shifter
   bus.connect(context.destination);
   let shifter: AudioNode | null = null;
+  let tapNode: MediaStreamAudioDestinationNode | null = null; // the recording's copy of the song, once asked for
   for (const name of ["music", "guide"] as const) {
     const element = elements[name];
     if (!element) continue;
@@ -127,13 +131,22 @@ export function createMixer(context: AudioContext, elements: MixerElements, init
     canMonitor: true,
     canShift: true,
     context,
+    tap() {
+      if (!tapNode) {
+        tapNode = context.createMediaStreamDestination();
+        (shifter ?? bus).connect(tapNode);
+      }
+      return tapNode.stream;
+    },
     /** Put a node (the key change's pitch shifter) between the song and the speakers, or take it out with null. */
     setShifter(node: AudioNode | null) {
       bus.disconnect();
       if (shifter && shifter !== node) shifter.disconnect();
       shifter = node;
-      if (node) bus.connect(node).connect(context.destination);
-      else bus.connect(context.destination);
+      const last = node ?? bus; // the end of the song's chain: the speakers, and the tap, hear it from here
+      if (node) bus.connect(node);
+      last.connect(context.destination);
+      if (tapNode) last.connect(tapNode);
     },
     levels: () => ({ ...levels }),
     setLevel(name: Channel, value: number) {

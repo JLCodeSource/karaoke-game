@@ -1,6 +1,7 @@
 // The TV page (tv.html) runs the existing player (player.html?tv=1) in a frame and hears from it here: the player
 // reports its live score and when the song has ended, as window messages to the page that frames it.
 
+import type { RecordingRequest, RecordingState } from "./phone.js";
 import { turnUrl, type Turn } from "./queue.js";
 
 export const REPORT_SOURCE = "karaoke-player";
@@ -58,6 +59,8 @@ export function tvPlayerUrl(turn: Pick<Turn, "song_id" | "singers">, { debug = n
 /** What the TV page offers the player in its frame: somewhere to put the singer's video. */
 export interface VideoSink {
   show(stream: MediaStream | null): void;
+  /** The singer asks for the performance to be recorded (or not); where it stands after that. */
+  record?(request: RecordingRequest): Promise<RecordingState>;
 }
 
 export const VIDEO_SINK = "karaokeTvVideo";
@@ -80,4 +83,52 @@ export function tvVideoPublisher(search: string, parent: object | null): ((strea
       /* the TV page is not there, or not ours: the singer is heard all the same */
     }
   };
+}
+
+/** What the player offers the TV page for the performance video: the song's sound, and its lyrics and score as a canvas. */
+export const BACKING_HOOK = "karaokeBacking";
+
+/** The player's side: lets the TV page ask for the song's sound (a stream), given the player's mixer (once it exists). */
+export function installBackingHook(target: object, mixer: () => { tap?(): MediaStream | null } | null): void {
+  (target as Record<string, unknown>)[BACKING_HOOK] = (): MediaStream | null => mixer()?.tap?.() ?? null;
+}
+
+/** The TV page's side: the song's sound from the player in `frame`, or null when it cannot be had. */
+export function backingOf(frame: object | null): MediaStream | null {
+  try {
+    return (frame as { [BACKING_HOOK]?: () => MediaStream | null } | null)?.[BACKING_HOOK]?.() ?? null;
+  } catch {
+    return null; // the frame is not a player of ours, or it failed: the video is made without the backing
+  }
+}
+
+/**
+ * The player's way to ask the TV page to record: a function (only for a TV player in a frame, like `tvVideoPublisher`)
+ * that answers where recording stands. A TV page that cannot, or fails, answers "off": nothing is being recorded.
+ */
+export function tvRecordingRequester(search: string, parent: object | null): ((request: RecordingRequest) => Promise<RecordingState>) | undefined {
+  if (!new URLSearchParams(search).has("tv") || parent === null) return undefined;
+  return async (request) => {
+    try {
+      return (await (parent as { [VIDEO_SINK]?: VideoSink })[VIDEO_SINK]?.record?.(request)) ?? "off";
+    } catch {
+      return "off"; // the TV page is not there, or not ours, or it failed: nothing is being recorded
+    }
+  };
+}
+
+/** What the player offers the TV page for telling the phone where recording stands (the TV keeper's state changes). */
+export const RECORDING_STATE_HOOK = "karaokeRecordingState";
+
+export function installRecordingStateHook(target: object, send: (state: RecordingState) => void): void {
+  (target as Record<string, unknown>)[RECORDING_STATE_HOOK] = send;
+}
+
+/** The TV page's side: tell the player in `frame` where recording stands, for it to pass on to the phone. */
+export function pushRecordingState(frame: object | null, state: RecordingState): void {
+  try {
+    (frame as { [RECORDING_STATE_HOOK]?: (state: RecordingState) => void } | null)?.[RECORDING_STATE_HOOK]?.(state);
+  } catch {
+    /* the player is gone or failed: the phone keeps showing what it last knew */
+  }
 }
