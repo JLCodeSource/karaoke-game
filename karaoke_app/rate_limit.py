@@ -14,13 +14,16 @@ class SlidingWindow:
     def __init__(self, clock: Clock = time.monotonic) -> None:
         self._clock = clock
         self._hits: dict[str, deque[float]] = {}
-        self._newest = 0.0  # the longest window seen, so idle keys can be dropped without knowing each key's own
+        self._longest = 0.0  # the longest window seen, so idle keys can be dropped without knowing each key's own
+        self._swept = 0.0
 
     def hit(self, key: str, limit: int, window: float) -> int | None:
         """Count a request from ``key``. None: allowed. Otherwise the whole seconds to wait (at least 1); it is not counted."""
         now = self._clock()
-        self._newest = max(self._newest, window)
-        self._forget_idle(now)
+        self._longest = max(self._longest, window)
+        if now - self._swept >= self._longest:  # a sweep per window, not per request
+            self._forget_idle(now)
+            self._swept = now
         times = self._hits.setdefault(key, deque())
         while times and times[0] <= now - window:
             times.popleft()
@@ -36,5 +39,5 @@ class SlidingWindow:
 
     def _forget_idle(self, now: float) -> None:
         for key, times in list(self._hits.items()):
-            if not times or times[-1] <= now - self._newest:
+            if not times or times[-1] <= now - self._longest:
                 del self._hits[key]
