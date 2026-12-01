@@ -245,6 +245,19 @@ def _performances(request: Request) -> Performances:
     return performances
 
 
+async def erase_account(
+    player: PlayerInfo, accounts: Accounts, recordings: RecordingStore, traces: PitchTraceStore, performances: Performances
+) -> Response:
+    """Remove everything of the player's, the account last, so a store that fails leaves them able to try again."""
+    await recordings.delete_all(player.player_id)
+    await traces.delete_all_for(player.player_id)
+    await performances.delete_all(player.player_id)
+    await accounts.delete_account(player.player_id)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    response.delete_cookie(COOKIE, path="/")
+    return response
+
+
 @router.delete("/api/v1/me", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)])
 async def delete_account(
     body: DeleteAccount,
@@ -269,10 +282,4 @@ async def delete_account(
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Wrong password")
     await require_authenticator_code(accounts, player.player_id, body.code, keys, status.HTTP_403_FORBIDDEN)
     limiter.succeeded(keys[0])
-    await recordings.delete_all(player.player_id)
-    await traces.delete_all_for(player.player_id)
-    await performances.delete_all(player.player_id)
-    await accounts.delete_account(player.player_id)
-    response = Response(status_code=status.HTTP_204_NO_CONTENT)
-    response.delete_cookie(COOKIE, path="/")
-    return response
+    return await erase_account(player, accounts, recordings, traces, performances)
