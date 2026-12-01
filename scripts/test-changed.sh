@@ -129,7 +129,8 @@ servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so kar
     "$MINIO_IMAGE" server /data >/dev/null
   started+=("karaoke-test-minio-$tag")
   docker run -d --rm --label karaoke-test --name "karaoke-test-redpanda-$tag" -p "127.0.0.1:$kafka_port:$kafka_port" \
-    -p "127.0.0.1:$registry_port:$registry_port" "$REDPANDA_IMAGE" redpanda start --mode dev-container --smp 1 --max-networking-io-control-blocks=1000 \
+    -p "127.0.0.1:$registry_port:$registry_port" \
+    "$REDPANDA_IMAGE" redpanda start --mode dev-container --smp 1 --max-networking-io-control-blocks=1000 \
     --kafka-addr "0.0.0.0:$kafka_port" --advertise-kafka-addr "127.0.0.1:$kafka_port" \
     --schema-registry-addr "0.0.0.0:$registry_port" >/dev/null
   started+=("karaoke-test-redpanda-$tag")
