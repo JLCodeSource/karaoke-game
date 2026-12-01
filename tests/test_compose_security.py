@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -22,12 +23,13 @@ LAN_ALLOWED = {
 Services = dict[str, dict[str, object]]
 
 
-def compose_services(*, interpolate: bool = True) -> Services:
-    """Every service of the base file plus the e2e override, with the https profile on (so caddy is included)."""
-    files = [arg for name in FILES for arg in ("-f", name)]
+def compose_services(*, interpolate: bool = True, files: Sequence[str] = ()) -> Services:
+    """Every service of ``files`` (default FILES: the base file plus the e2e override), with the https profile on (so
+    caddy is included)."""
+    flag_files = [arg for name in files or FILES for arg in ("-f", name)]
     flags = [] if interpolate else ["--no-interpolate"]
     result = subprocess.run(  # noqa: S603
-        ["docker", "compose", *files, "--profile", "https", "config", "--format", "json", *flags],  # noqa: S607
+        ["docker", "compose", *flag_files, "--profile", "https", "config", "--format", "json", *flags],  # noqa: S607
         cwd=ROOT,
         capture_output=True,
         text=True,
