@@ -1,5 +1,6 @@
 """ops/Caddyfile: HTTPS must work for a phone opening the game by a LAN IP address (browsers send no SNI for those)."""
 
+import http.client
 import re
 import shutil
 import socket
@@ -149,3 +150,70 @@ def test_handshake_gives_up_after_the_timeout_when_the_server_never_becomes_read
     port = flaky_tls_server(10_000)
     with pytest.raises(ssl.SSLError):
         handshake_without_sni(port, timeout=1)
+
+
+MIB = 1024 * 1024
+SETTINGS = ROOT / "karaoke_app" / "settings.py"
+
+
+def caddyfile() -> str:
+    return (ROOT / "ops" / "Caddyfile").read_text()
+
+
+def default_max_upload_mb() -> int:
+    match = re.search(r"^DEFAULT_MAX_UPLOAD_MB = (\d+)$", SETTINGS.read_text(), re.MULTILINE)
+    assert match
+    return int(match.group(1))
+
+
+def caddy_size_in_bytes(size: str) -> int:
+    """A Caddy size such as 302MiB (binary) or 316669952 (bytes); decimal units like MB are not accepted here."""
+    match = re.fullmatch(r"(\d+)(MiB|KiB|GiB)?", size)
+    assert match, f"{size}: use MiB or a plain byte count, so the figure is the one the app uses"
+    return int(match[1]) * {"KiB": 1024, "MiB": MIB, "GiB": 1024 * MIB, None: 1}[match[2]]
+
+
+def test_the_app_route_caps_the_request_body_at_three_uploads_and_two_mib() -> None:
+    """The same total as the app's own body limit (sec-body-limit): 3 x MAX_UPLOAD_MB + 2 MiB."""
+    match = re.search(r"request_body\s*\{\s*max_size\s+(\S+)\s*\}", caddyfile())
+    assert match, "no request_body { max_size } in ops/Caddyfile"
+    assert caddy_size_in_bytes(match[1]) == (3 * default_max_upload_mb() + 2) * MIB
+
+
+def test_caddy_serves_tls_1_2_and_1_3_only() -> None:
+    assert re.search(r"protocols\s+tls1\.2\s+tls1\.3", caddyfile())
+
+
+def test_caddy_accepts_the_caddyfile() -> None:
+    if docker("version").returncode != 0:
+        pytest.skip("docker is not available")
+    check = docker(
+        *("run", "--rm", "-e", f"KARAOKE_HOST={IP_HOST}"),
+        *("-v", f"{ROOT / 'ops' / 'Caddyfile'}:/etc/caddy/Caddyfile:ro", caddy_image()),
+        *("caddy", "validate", "--config", "/etc/caddy/Caddyfile"),
+    )
+    assert check.returncode == 0, check.stderr
+
+
+def https_headers(port: int) -> dict[str, str]:
+    """Response headers of GET / over HTTPS (Caddy's own CA is not trusted here). The app is not behind it, so a 502."""
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            conn = http.client.HTTPSConnection(IP_HOST, port, context=context, timeout=10)
+            conn.request("GET", "/")
+            return {name.lower(): value for name, value in conn.getresponse().getheaders()}
+        except (ssl.SSLError, ConnectionError):
+            assert time.monotonic() < deadline, "Caddy never answered"
+            time.sleep(RETRY_INTERVAL)
+
+
+def test_responses_carry_the_security_headers_and_hide_the_server(caddy_on_ip: int) -> None:
+    headers = https_headers(caddy_on_ip)
+    assert headers["x-content-type-options"] == "nosniff"
+    assert headers["referrer-policy"] == "same-origin"
+    assert headers["strict-transport-security"].startswith("max-age=")
+    assert "server" not in headers
