@@ -25,8 +25,9 @@ const video = createVideoController({
       if (stream) await videoElement.play();
     },
     layout(layout) {
-      $("tv-video-box").hidden = layout === "hidden";
-      $("tv-video-box").dataset["layout"] = layout;
+      const box = $("tv-video-box");
+      box.hidden = layout === "hidden";
+      box.dataset["layout"] = layout;
       $("tv-root").dataset["video"] = layout;
     },
   },
