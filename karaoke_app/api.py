@@ -423,6 +423,7 @@ async def list_songs(
                 status=row.status,
                 source_ref=row.source_ref,
                 has_lyrics=row.doc.has_lyrics,
+                has_cover=row.doc.has_cover,
                 difficulty=row.doc.difficulty,
             )
             for row in rows
@@ -468,7 +469,8 @@ async def get_song(
         raise HTTPException(status.HTTP_409_CONFLICT, "Song data not ready")
     alignment = await store.get_aligned_lyrics(song_id) if aligned else None
     timed = alignment or (await store.get_word_lyrics(song_id) if aligned else None)  # the alignment, else LRCLIB's words
-    lookup = await _lyrics_lookup(catalog, song_id)
+    doc = await _catalog_doc(catalog, song_id)
+    lookup = _lyrics_lookup_of(doc)
     plain = [] if timed else await store.get_plain_lyrics(song_id)
     lyrics = timed.line_items() if timed else await store.get_lyrics(song_id)
     return SongData(
@@ -485,7 +487,8 @@ async def get_song(
         audio_url=f"/data/accompaniment/{song_id}",
         vocal_audio_url=f"/data/vocals/{song_id}" if await store.has_vocals(song_id) else None,
         melody_edited=edited is not None,
-        lyric_offset=await _lyric_offset(catalog, song_id),
+        lyric_offset=doc.lyric_offset if doc is not None else 0.0,
+        cover_url=f"/api/v1/songs/{song_id}/cover" if doc is not None and doc.has_cover else None,
     )
 
 
@@ -512,9 +515,8 @@ async def _catalog_doc(catalog: Catalog | None, song_id: str) -> SongDoc | None:
     return known.doc if known is not None else None
 
 
-async def _lyrics_lookup(catalog: Catalog | None, song_id: str) -> JSONObject | None:
-    """What the last LRCLIB lookup for the song recorded on its catalog row."""
-    doc = await _catalog_doc(catalog, song_id)
+def _lyrics_lookup_of(doc: SongDoc | None) -> JSONObject | None:
+    """What the last LRCLIB lookup for the song recorded on its catalog document."""
     lookup = (doc.model_extra or {}).get("lyrics_lookup") if doc is not None else None
     return lookup if isinstance(lookup, dict) else None
 
