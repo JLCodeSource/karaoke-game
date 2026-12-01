@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fakeStream, fakeTrack, streamOf } from "./fake-rtc.ts";
-import { createPerformanceRecorder, FRAME_HEIGHT, FRAME_RATE, FRAME_WIDTH, VIDEO_BITS_PER_SECOND, type ComposeAudio, type ComposerEnv, type PerformanceParts } from "../js/tv-recording.js";
+import { createPerformanceKeeper, createPerformanceRecorder, FRAME_HEIGHT, FRAME_RATE, FRAME_WIDTH, VIDEO_BITS_PER_SECOND, type ComposeAudio, type ComposerEnv, type ConsentState, type PerformanceKeeperOptions, type PerformanceParts, type PerformanceRecorder as Recorder } from "../js/tv-recording.js";
 
 type Draw = { image: unknown; w: number; h: number; y: number };
 
@@ -126,4 +126,123 @@ test("stopping hands back the video and lets everything go", async () => {
   assert.equal(b.canvasTrack.stops, 1);
   assert.ok(b.log.includes("audio closed"));
   assert.ok(b.log.includes("camera paused"));
+});
+
+// the keeper: who agreed, and when the video is made and kept ---------------------------------------------------
+
+function keeperBench(signedIn = true) {
+  const states: ConsentState[] = [];
+  const composed: { parts: PerformanceParts; started: number; stopped: number; discarded: number }[] = [];
+  const uploads: { songId: string; blob: Blob; video: boolean | undefined }[] = [];
+  const backing = fakeStream(["audio"]);
+  const overlayImage = { id: "roll" } as unknown as CanvasImageSource;
+  let uploadFails = false;
+  const options: PerformanceKeeperOptions = {
+    signedIn: async () => signedIn,
+    backing: () => backing,
+    overlay: () => overlayImage,
+    onState: (state) => void states.push(state),
+    compose: (parts): Recorder => {
+      const made = { parts, started: 0, stopped: 0, discarded: 0 };
+      composed.push(made);
+      return {
+        start: async () => void made.started++,
+        stop: async () => (made.stopped++, { blob: new Blob(["v"], { type: "video/webm" }), offsetMs: 0 }),
+      };
+    },
+    upload: async (songId, blob, opts) => {
+      if (uploadFails) throw new Error("down");
+      uploads.push({ songId, blob, video: opts?.video });
+      return { recording_id: "r1" };
+    },
+  };
+  const keeper = createPerformanceKeeper(options);
+  return { keeper, states, composed, uploads, backing, overlayImage, failUploads: () => (uploadFails = true) };
+}
+
+test("a performance is not recorded unless the singer agreed", async () => {
+  const b = keeperBench();
+  b.keeper.turn("s1");
+  b.keeper.singer(fakeStream(["video", "audio"]));
+  assert.equal(b.keeper.state(), "off");
+  await b.keeper.playing();
+  assert.equal(b.composed.length, 0);
+  assert.equal(await b.keeper.ended(), null);
+  assert.deepEqual(b.uploads, []);
+});
+
+test("asking to record needs someone signed in on the TV: a guest's performance is never kept", async () => {
+  const b = keeperBench(false);
+  b.keeper.turn("s1");
+  b.keeper.singer(fakeStream(["video", "audio"]));
+  assert.equal(await b.keeper.request({ on: true, overlay: false }), "needs-account");
+  await b.keeper.playing();
+  assert.equal(b.composed.length, 0);
+  assert.deepEqual(b.states, ["needs-account"]);
+});
+
+test("the singer agrees, the song starts, the video is made, and it is saved to their account at the end", async () => {
+  const b = keeperBench();
+  const camera = fakeStream(["video", "audio"]);
+  b.keeper.turn("s1");
+  b.keeper.singer(camera);
+  assert.equal(await b.keeper.request({ on: true, overlay: false }), "on");
+  await b.keeper.playing();
+  await b.keeper.playing(); // every score report says "playing": it begins once
+  assert.equal(b.composed.length, 1);
+  assert.equal(b.composed[0]?.started, 1);
+  assert.equal(b.composed[0]?.parts.singer, camera);
+  assert.equal(b.composed[0]?.parts.backing, b.backing);
+  assert.equal(b.composed[0]?.parts.overlay, null, "no lyrics and score unless asked");
+  assert.deepEqual(await b.keeper.ended(), { recording_id: "r1" });
+  assert.equal(b.uploads[0]?.songId, "s1");
+  assert.equal(b.uploads[0]?.video, true);
+  assert.equal(await b.uploads[0]?.blob.text(), "v");
+  assert.equal(b.keeper.state(), "off", "agreeing is for one performance only");
+  assert.equal(b.states.at(-1), "off");
+});
+
+test("with the lyrics and score asked for, they go on the picture", async () => {
+  const b = keeperBench();
+  b.keeper.turn("s1");
+  b.keeper.singer(fakeStream(["video", "audio"]));
+  await b.keeper.request({ on: true, overlay: true });
+  await b.keeper.playing();
+  assert.equal(b.composed[0]?.parts.overlay?.(), b.overlayImage);
+});
+
+test("nothing is made without the singer's camera", async () => {
+  const b = keeperBench();
+  b.keeper.turn("s1");
+  b.keeper.singer(fakeStream(["audio"]));
+  await b.keeper.request({ on: true, overlay: false });
+  await b.keeper.playing();
+  assert.equal(b.composed.length, 0);
+  assert.equal(await b.keeper.ended(), null);
+});
+
+test("withdrawing, skipping to the next turn, or a failed save keeps nothing and says so", async () => {
+  const b = keeperBench();
+  b.keeper.turn("s1");
+  b.keeper.singer(fakeStream(["video", "audio"]));
+  await b.keeper.request({ on: true, overlay: false });
+  await b.keeper.playing();
+  assert.equal(await b.keeper.request({ on: false, overlay: false }), "off");
+  assert.equal(b.composed[0]?.stopped, 1, "the recording stopped");
+  assert.equal(await b.keeper.ended(), null);
+  assert.deepEqual(b.uploads, []);
+
+  await b.keeper.request({ on: true, overlay: false });
+  await b.keeper.playing();
+  b.keeper.turn("s2"); // the singer was skipped
+  assert.equal(b.composed[1]?.stopped, 1);
+  assert.equal(b.keeper.state(), "off");
+  assert.equal(await b.keeper.ended(), null);
+
+  b.keeper.singer(fakeStream(["video", "audio"]));
+  await b.keeper.request({ on: true, overlay: false });
+  await b.keeper.playing();
+  b.failUploads();
+  assert.equal(await b.keeper.ended(), null, "the score is saved either way; a missing video is not worth an error");
+  assert.equal(b.keeper.state(), "off");
 });
