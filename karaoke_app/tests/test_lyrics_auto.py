@@ -9,6 +9,7 @@ import uuid
 
 import httpx
 import pytest
+from audio_fixtures import WAV
 from conftest import API_KEY
 from fakes import FakeCatalog, FakeStorage
 from fastapi import FastAPI
@@ -53,7 +54,7 @@ def catalog(client: TestClient) -> FakeCatalog:
 
 def ingest(client: TestClient, *, lyrics: bool = False) -> str:
     manifest = {"title": "Test Tune", "artist": "Nobody", "duration": 20.0}
-    files = {"manifest": ("manifest.json", io.BytesIO(json.dumps(manifest).encode())), "audio": ("t.wav", io.BytesIO(b"a"))}
+    files = {"manifest": ("manifest.json", io.BytesIO(json.dumps(manifest).encode())), "audio": ("t.wav", io.BytesIO(WAV))}
     if lyrics:
         files["lyrics"] = ("lyrics.json", io.BytesIO(json.dumps([{"text": "mine", "start": 0, "duration": 1}]).encode()))
     response = client.post("/api/v1/songs", files=files, headers=HEADERS)
