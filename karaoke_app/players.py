@@ -223,6 +223,11 @@ class Accounts:
                 return step
         return None
 
+    @classmethod
+    def _step_for(cls, data: dict[str, Any], code: str, now: float | None) -> int | None:
+        """``_matching_step`` at ``now``, or at the present time when ``now`` is None."""
+        return cls._matching_step(data, code, time.time() if now is None else now)
+
     async def confirm_totp(self, player_id: str, code: str, now: float | None = None) -> bool:
         """Switch the app on once it produced a right code."""
         async with self.sessions() as session, session.begin():
@@ -230,7 +235,7 @@ class Accounts:
             if pending is None:
                 return False
             data = json.loads(pending.secret)
-            step = self._matching_step(data, code, time.time() if now is None else now)
+            step = self._step_for(data, code, now)
             if step is None:
                 return False
             old = await self._totp(session, player_id, "totp")
@@ -247,7 +252,7 @@ class Accounts:
             if credential is None or not code:
                 return False
             data = json.loads(credential.secret)
-            step = self._matching_step(data, code, time.time() if now is None else now)
+            step = self._step_for(data, code, now)
             if step is None:
                 return False
             credential.secret = json.dumps({**data, "last_step": step})
