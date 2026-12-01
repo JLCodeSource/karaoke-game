@@ -13,6 +13,10 @@ name: CI
 #         stack, which builds the images, when the pipeline changed), and the player's browser smoke test in the
 #         runner's own Chrome. Runs once per batch of features.
 #
+# Security scans (docs/security/static-scans.md): the fast level runs the secret scan of the new commits (gitleaks) and
+# semgrep's small ruleset, both seconds; ruff's S rules (bandit) are part of Lint. The full level adds what is slower
+# or only worth doing per batch: the dependency audits (pip-audit, npm audit) and the secret scan of the whole history.
+#
 # Beads, Markdown and docs alone run nothing. A newer push cancels the run it replaces.
 
 on:
@@ -109,6 +113,27 @@ jobs:
           uvx ruff@0.12.9 check .
           uvx ruff@0.12.9 format --check .
 
+      # Both tools run from their images, pinned by digest, so CI and a developer's machine run the same version.
+      - name: Secret scan of the new commits (gitleaks)
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT" in
+            pull_request) range="origin/$BASE..HEAD" ;;
+            push) git cat-file -e "$BEFORE^{commit}" 2>/dev/null && range="$BEFORE..HEAD" || range="-n 20 HEAD" ;;
+            *) range="-n 20 HEAD" ;;
+          esac
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --log-opts="$range" --redact --no-banner --exit-code 1
+
+      - name: Static scan (semgrep, .semgrep/rules.yml)
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src semgrep/semgrep@sha256:6e1b04340e60e910fbb4ddbf3c857ab0918f064417ad5ac530014ccb3cf8c8f1 \
+            semgrep scan --config .semgrep/rules.yml --metrics=off --disable-version-check --error \
+            $(git ls-files '*.py' '*.ts' '*.js' ':!:frontend/vendor')
+
       - name: Repo scripts types (mypy --strict on utils, prototypes, tests/e2e)
         run: uv run mypy
 
@@ -176,6 +201,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+
+      # Per batch, not per pull request: known vulnerabilities in what we ship, and a secret anywhere in the history.
+      # Fails fast, before the slow sections. docs/security/dependencies.md says what to do with a finding.
+      - name: Dependency audit (pip-audit on every uv.lock, npm audit on the player)
+        run: |
+          for dir in . karaoke_app notes_service separation_service; do
+            echo "== $dir"
+            (cd "$dir" && uv export --frozen --no-hashes --no-emit-project -o "$RUNNER_TEMP/requirements.txt" >/dev/null \
+              && uvx pip-audit -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip)
+          done
+          (cd frontend && npm ci --ignore-scripts && npm audit --audit-level=moderate)
+
+      - name: Secret scan of the whole history (gitleaks)
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --redact --no-banner --exit-code 1
 
       - name: System packages
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
