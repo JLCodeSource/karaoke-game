@@ -2,7 +2,6 @@
 
 import os
 import re
-import shlex
 import subprocess
 
 import pytest
@@ -39,7 +38,7 @@ def test_the_test_servers_run_the_same_broker_image_as_the_stack() -> None:
 
 def test_the_broker_requires_sasl_and_starts_with_the_login_from_env(services: Services) -> None:
     redpanda = services["redpanda"]
-    command = " ".join(shlex.split(" ".join(str(part) for part in redpanda["command"])))  # type: ignore[attr-defined]
+    command = " ".join(str(part) for part in redpanda["command"])  # type: ignore[attr-defined]
     assert "redpanda.enable_sasl=true" in command
     assert "redpanda.superusers=['rp-user']" in command
     assert environment_of(redpanda)["RP_BOOTSTRAP_USER"] == "rp-user:rp-pw"
