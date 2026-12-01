@@ -2,17 +2,18 @@
 # Only the separator reserves the GPU (a 4 GB card is enough); the notes model is tiny and runs on the CPU.
 # Least privilege for the services we build: no capabilities, no setuid gains, and a read-only root
 # (docs/security/containers-and-network.md). Each one adds its own writable /tmp.
-x-hardened: &hardened
+x-no-privileges: &no-privileges
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
+x-hardened: &hardened
+  <<: *no-privileges
   read_only: true
 
 # The images we do not build (MinIO, Caddy, the backup) run as one unprivileged user, DATA_UID:DATA_GID, which owns
 # their data folders: ops/migrate-data-ownership.sh hands an existing install over once (docs/security/).
 x-unprivileged: &unprivileged
+  <<: *no-privileges
   user: "${DATA_UID:-10001}:${DATA_GID:-10001}"
-  cap_drop: [ALL]
-  security_opt: ["no-new-privileges:true"]
 
 services:
   redpanda:
