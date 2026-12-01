@@ -18,6 +18,7 @@ import os
 import secrets
 import socket
 import time
+from collections import deque
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -42,6 +43,24 @@ CLOSE_RATE_LIMITED = 4429
 MAX_MESSAGES_PER_SECOND = 100
 MAX_BYTES_PER_SECOND = 1024 * 1024
 Role = Literal["player", "phone"]
+
+
+class Flood:
+    """One connection's allowance: ``MAX_MESSAGES_PER_SECOND`` messages and ``MAX_BYTES_PER_SECOND`` bytes in any second."""
+
+    def __init__(self) -> None:
+        self._seen: deque[tuple[float, int]] = deque()
+        self._bytes = 0
+
+    def allows(self, size: int) -> bool:
+        now = time.monotonic()
+        while self._seen and self._seen[0][0] <= now - 1:
+            self._bytes -= self._seen.popleft()[1]
+        if len(self._seen) >= MAX_MESSAGES_PER_SECOND or self._bytes + size > MAX_BYTES_PER_SECOND:
+            return False
+        self._seen.append((now, size))
+        self._bytes += size
+        return True
 
 
 class Room:
@@ -183,13 +202,18 @@ async def _tell(socket: WebSocket | None, state: str) -> None:
 
 async def _relay(room: Room, role: Role, websocket: WebSocket) -> None:
     """Forward frames to the other side until this one leaves. Only the phone sends audio (binary)."""
+    flood = Flood()
     while True:
         message = await websocket.receive()
         if message["type"] == "websocket.disconnect":
             return
         text, data = message.get("text"), message.get("bytes")
-        if len(text.encode() if text is not None else data or b"") > MAX_FRAME_BYTES:  # bytes, not characters
+        size = len(text.encode() if text is not None else data or b"")  # bytes, not characters
+        if size > MAX_FRAME_BYTES:
             await websocket.close(CLOSE_TOO_BIG)
+            return
+        if not flood.allows(size):
+            await websocket.close(CLOSE_RATE_LIMITED)
             return
         target = room.other(role)
         if target is None:
