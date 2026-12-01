@@ -72,3 +72,10 @@ test("normalizeSong says so when the lookup found no lyrics, and only then", () 
   const has = normalizeSong({ song_id: "n", lyrics: [{ text: "x", start: 0, duration: 1 }], lyrics_status: "not_found" });
   assert.equal(has.lyricsMissing, null);
 });
+
+test("normalizeSong carries the cover art's address, if the song has one", () => {
+  assert.equal(normalizeSong({ song_id: "c", cover_url: "/api/v1/songs/c/cover" }).coverUrl, "/api/v1/songs/c/cover");
+  assert.equal(normalizeSong({ song_id: "c", cover_url: "/api/v1/songs/c/cover" }, { base: "http://game" }).coverUrl, "http://game/api/v1/songs/c/cover");
+  assert.equal(normalizeSong({ song_id: "c" }).coverUrl, null);
+  assert.equal(normalizeSong({ song_id: "c", cover_url: null }).coverUrl, null);
+});

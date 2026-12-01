@@ -4,11 +4,10 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from music_files import PNG, make_flac, make_wav
+from music_files import PNG, fake_internet, make_flac, make_wav
 
 from enrich import Enricher
 from lookups import RateLimiter
-from music_scan import MusicScanner
 
 
 @pytest.fixture
@@ -50,41 +49,8 @@ def test_without_a_folder(client: TestClient, monkeypatch: pytest.MonkeyPatch) -
 
 @pytest.fixture
 def offline_internet(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Every enricher gets a fake internet: LRCLIB has timed lyrics, MusicBrainz a release with a cover."""
-    import httpx
-
-    import music_routes
-
-    calls: list[str] = []
-
-    def handle(request: httpx.Request) -> httpx.Response:
-        calls.append(request.url.host)
-        if request.url.host == "lrclib.net":
-            return httpx.Response(
-                200,
-                json=[
-                    {
-                        "trackName": "Quiet Orbit",
-                        "artistName": "Night Choir",
-                        "duration": 3.0,
-                        "syncedLyrics": "[00:00.50]round\n[00:01.50]and round",
-                        "plainLyrics": "x",
-                    }
-                ],
-            )
-        if request.url.host == "musicbrainz.org":
-            return httpx.Response(
-                200, json={"recordings": [{"score": 100, "length": 3000, "releases": [{"id": "r", "title": "x"}]}]}
-            )
-        return httpx.Response(200, content=PNG, headers={"content-type": "image/png"})
-
-    monkeypatch.setattr(music_routes, "_enrichers", {})
-
-    def fake(scanner: MusicScanner, _client: httpx.AsyncClient, _limiter: RateLimiter | None = None) -> Enricher:
-        return Enricher(scanner, httpx.AsyncClient(transport=httpx.MockTransport(handle)), RateLimiter(0))
-
-    monkeypatch.setattr(music_routes, "Enricher", fake)
-    return calls
+    """Every enricher gets a fake internet (music_files.fake_internet): the hosts it is asked are returned."""
+    return fake_internet(monkeypatch, seconds=3.0)
 
 
 @pytest.mark.usefixtures("music")
