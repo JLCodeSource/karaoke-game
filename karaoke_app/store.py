@@ -66,6 +66,11 @@ def image_type(data: bytes) -> str | None:
     return None
 
 
+def lyrics_json(lyrics: list[LyricItem]) -> bytes:
+    """Lyrics as the JSON document the lyrics bucket holds (and the player reads)."""
+    return json.dumps([item.model_dump() for item in lyrics]).encode()
+
+
 class SongStore:
     def __init__(self, storage: ObjectStorage, settings: Settings) -> None:
         self.storage = storage
@@ -113,7 +118,7 @@ class SongStore:
         audio_key = f"{song_id}{audio_ext}"
         await self.storage.put_bytes(s.source_bucket, audio_key, audio, content_type="application/octet-stream")
         if lyrics is not None:
-            payload = json.dumps([item.model_dump() for item in lyrics]).encode()
+            payload = lyrics_json(lyrics)
             await self.storage.put_bytes(s.lyrics_bucket, f"{song_id}.json", payload, content_type="application/json")
         if stems is not None:
             vocals, accompaniment = stems
@@ -162,7 +167,7 @@ class SongStore:
 
     async def put_lyrics(self, song_id: str, lyrics: list[LyricItem]) -> None:
         """Store lyrics for a song that was ingested without any, and mark it as having them."""
-        payload = json.dumps([item.model_dump() for item in lyrics]).encode()
+        payload = lyrics_json(lyrics)
         await self.storage.put_bytes(self.settings.lyrics_bucket, f"{song_id}.json", payload, content_type="application/json")
         await self._mark_has_lyrics(song_id)
 
@@ -419,7 +424,7 @@ class SongStore:
         return await self.storage.get_object(*await self._stem(song_id, "accompaniment", option))
 
     async def get_lyrics_bytes(self, song_id: str) -> bytes:
-        return json.dumps([item.model_dump() for item in await self.get_lyrics(song_id)]).encode()
+        return lyrics_json(await self.get_lyrics(song_id))
 
     async def get_melody_bytes(self, song_id: str) -> bytes:
         return await self.storage.get_object(self.settings.melody_bucket, f"{song_id}.json")
