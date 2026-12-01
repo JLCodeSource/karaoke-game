@@ -97,6 +97,12 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "**/uv.lock"
 
+      # The commits of a pull request into dev follow test -> feat/fix -> refactor (scripts/check_cycles.py, AGENTS.md).
+      # The pre-push hook runs the same check; this catches a push that skipped it.
+      - name: Commit cycles (test, feat/fix, refactor)
+        if: github.event_name == 'pull_request' && github.base_ref == 'dev'
+        run: python3 scripts/check_cycles.py --base origin/dev
+
       # Same version as .pre-commit-config.yaml
       - name: Lint
         run: |
