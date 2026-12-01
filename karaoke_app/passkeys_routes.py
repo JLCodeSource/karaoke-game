@@ -14,6 +14,7 @@ is refused. Each challenge is single-use and expires after five minutes.
 import json
 import secrets
 import time
+from collections import OrderedDict
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -34,29 +35,40 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
-from players_routes import AccountsDep, Me, PlayerDep, _me, _secure, _sign_in, limiter, same_origin
+from players_routes import AccountsDep, Me, PlayerDep, _me, _secure, limiter, same_origin, sign_in_as
 
 router = APIRouter()
 CHALLENGE_SECONDS = 300
+MAX_PENDING = 10_000  # unanswered challenges kept at once
 RP_NAME = "Karaoke"
 
 
 class Challenges:
-    """Challenges handed out and not yet answered; each can be used once, within CHALLENGE_SECONDS."""
+    """Challenges handed out and not yet answered; each can be used once, within CHALLENGE_SECONDS.
+
+    Anyone may ask for sign-in options, so at most MAX_PENDING are kept: the oldest go first.
+    """
 
     def __init__(self) -> None:
-        self._issued: dict[str, tuple[float, str]] = {}  # challenge (base64url) -> (time, what it is for)
+        self._issued: OrderedDict[str, tuple[float, str]] = OrderedDict()  # challenge -> (time, what it is for); oldest first
 
     def issue(self, purpose: str) -> bytes:
         now = time.monotonic()
-        self._issued = {c: v for c, v in self._issued.items() if now - v[0] < CHALLENGE_SECONDS}
+        while self._issued and (
+            len(self._issued) >= MAX_PENDING or now - next(iter(self._issued.values()))[0] >= CHALLENGE_SECONDS
+        ):
+            self._issued.popitem(last=False)
         challenge = secrets.token_bytes(32)
         self._issued[bytes_to_base64url(challenge)] = (now, purpose)
         return challenge
 
+    @staticmethod
+    def _expired(issued: tuple[float, str], now: float) -> bool:
+        return now - issued[0] >= CHALLENGE_SECONDS
+
     def take(self, challenge: str, purpose: str) -> bytes | None:
         issued = self._issued.pop(challenge, None)
-        if issued is None or issued[1] != purpose or time.monotonic() - issued[0] >= CHALLENGE_SECONDS:
+        if issued is None or issued[1] != purpose or self._expired(issued, time.monotonic()):
             return None
         return base64url_to_bytes(challenge)
 
@@ -177,5 +189,5 @@ async def passkey_sign_in(body: CredentialBody, request: Request, response: Resp
         limiter.failed(address)
         raise refused from err
     await accounts.update_sign_count(stored["row"], verified.new_sign_count)
-    _sign_in(response, request, await accounts.start_session(player.player_id))
+    await sign_in_as(response, request, accounts, player.player_id)
     return _me(player)
