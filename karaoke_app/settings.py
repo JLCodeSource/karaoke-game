@@ -10,6 +10,20 @@ DEFAULT_PITCH_TRACE_MAX_BYTES = 2 * 1024 * 1024  # two minutes of 100 frames a s
 DEFAULT_MAX_COUNT = 200  # pitch traces kept; saving another drops the oldest
 DEFAULT_MAX_AGE_DAYS = 7.0  # pitch traces older than this are dropped
 DEFAULT_TRUSTED_PROXIES = "172.16.0.0/12"  # Docker's bridge networks, where Caddy reaches the app; not a home LAN's 192.168
+# The open write routes (no login at a party) are limited per client address. Each address is one phone or laptop, so
+# these allow a busy party but stop a flood.
+DEFAULT_RATE_LIMIT_WINDOW_SECONDS = 60.0
+DEFAULT_RATE_LIMIT_QUEUE = 120  # a few changes a second from one screen
+DEFAULT_RATE_LIMIT_GUEST_SCORES = 30  # a song takes minutes; this is generous
+DEFAULT_RATE_LIMIT_PHONE_ROOMS = 60  # one room per phone pairing; the browser tests open many
+
+
+def _int_env(name: str, default: int) -> int:
+    return int(os.getenv(name, str(default)))
+
+
+def _float_env(name: str, default: float) -> float:
+    return float(os.getenv(name, str(default)))
 
 
 @dataclass(frozen=True)
@@ -35,6 +49,11 @@ class Settings:
     https: bool  # the Caddy https profile is on (KARAOKE_HTTPS): phone links are https on https_port
     https_port: int
     trusted_proxies: list[str]  # addresses or networks whose X-Forwarded-For uvicorn believes (TRUSTED_PROXIES)
+    api_docs: bool  # serve /docs, /redoc and /openapi.json (API_DOCS=1; development only, off by default)
+    rate_limit_window_seconds: float  # the span the open-route limits below count over (RATE_LIMIT_WINDOW_SECONDS)
+    rate_limit_queue: int  # queue changes one address may make per window (RATE_LIMIT_QUEUE)
+    rate_limit_guest_scores: int  # guest scores one address may post per window (RATE_LIMIT_GUEST_SCORES)
+    rate_limit_phone_rooms: int  # phone rooms one address may open per window (RATE_LIMIT_PHONE_ROOMS)
     enrich_online: bool  # look up missing lyrics and cover art on LRCLIB / MusicBrainz (ENRICH_ONLINE=0 to stop)
 
 
@@ -50,17 +69,22 @@ def get_settings() -> Settings:
         audio_commands_topic=os.getenv("AUDIO_COMMAND_TOPIC", config.AUDIO_COMMANDS_TOPIC),
         lyrics_events_topic=os.getenv("LYRICS_EVENT_TOPIC", config.LYRICS_EVENTS_TOPIC),
         api_key=os.getenv("KARAOKE_API_KEY") or None,
-        max_upload_bytes=int(float(os.getenv("MAX_UPLOAD_MB", str(DEFAULT_MAX_UPLOAD_MB))) * 1024 * 1024),
-        pitch_trace_max_bytes=int(os.getenv("PITCH_TRACE_MAX_BYTES", str(DEFAULT_PITCH_TRACE_MAX_BYTES))),
-        pitch_trace_max_count=int(os.getenv("PITCH_TRACE_MAX_COUNT", str(DEFAULT_MAX_COUNT))),
-        pitch_trace_max_age_days=float(os.getenv("PITCH_TRACE_MAX_AGE_DAYS", str(DEFAULT_MAX_AGE_DAYS))),
+        max_upload_bytes=int(_float_env("MAX_UPLOAD_MB", DEFAULT_MAX_UPLOAD_MB) * 1024 * 1024),
+        pitch_trace_max_bytes=_int_env("PITCH_TRACE_MAX_BYTES", DEFAULT_PITCH_TRACE_MAX_BYTES),
+        pitch_trace_max_count=_int_env("PITCH_TRACE_MAX_COUNT", DEFAULT_MAX_COUNT),
+        pitch_trace_max_age_days=_float_env("PITCH_TRACE_MAX_AGE_DAYS", DEFAULT_MAX_AGE_DAYS),
         database_url=os.getenv("DATABASE_URL") or None,
         music_root=os.getenv("MUSIC_ROOT") or None,
         trusted_proxies=[p.strip() for p in os.getenv("TRUSTED_PROXIES", DEFAULT_TRUSTED_PROXIES).split(",") if p.strip()],
+        api_docs=os.getenv("API_DOCS", "").strip().casefold() in ("1", "true", "yes", "on"),
+        rate_limit_window_seconds=_float_env("RATE_LIMIT_WINDOW_SECONDS", DEFAULT_RATE_LIMIT_WINDOW_SECONDS),
+        rate_limit_queue=_int_env("RATE_LIMIT_QUEUE", DEFAULT_RATE_LIMIT_QUEUE),
+        rate_limit_guest_scores=_int_env("RATE_LIMIT_GUEST_SCORES", DEFAULT_RATE_LIMIT_GUEST_SCORES),
+        rate_limit_phone_rooms=_int_env("RATE_LIMIT_PHONE_ROOMS", DEFAULT_RATE_LIMIT_PHONE_ROOMS),
         enrich_online=os.getenv("ENRICH_ONLINE", "1") != "0",
         karaoke_host=os.getenv("KARAOKE_HOST", "").strip() or None,
         https=os.getenv("KARAOKE_HTTPS", "") not in ("", "0"),
-        https_port=int(os.getenv("HTTPS_PORT", "8443")),
+        https_port=_int_env("HTTPS_PORT", 8443),
         cors_origins=[
             o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000").split(",") if o.strip()
         ],

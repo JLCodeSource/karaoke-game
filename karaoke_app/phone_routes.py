@@ -22,9 +22,10 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 import segno
-from fastapi import APIRouter, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Query, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
+from rate_limit import limit_by_address
 from settings import get_settings
 
 router = APIRouter()
@@ -135,7 +136,11 @@ def _origin(request: Request) -> str:
     return f"{proto}://{shown}" + (f":{port}" if port and port != default else "")
 
 
-@router.post("/api/v1/phone/rooms", status_code=201)
+@router.post(
+    "/api/v1/phone/rooms",
+    status_code=201,
+    dependencies=[Depends(limit_by_address("phone-rooms", lambda settings: settings.rate_limit_phone_rooms))],
+)
 async def open_room(request: Request) -> RoomInfo:
     room = get_rooms().open()
     join_url = f"{_origin(request)}/phone.html#room={room.code}&token={room.tokens['phone']}"

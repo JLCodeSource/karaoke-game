@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FakeWakeLock, installPage, setGlobal, settle } from "./fake-dom.ts";
-import { FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
+import { FakePc, FakeSocket, fakeStream, fakeTrack } from "./fake-rtc.ts";
 
-const ids = ["status", "start-box", "start-mic", "start-cam", "stop", "preview", "level", "wake-note", "wake-video"];
+const ids = ["status", "start-box", "start-mic", "camera-box", "camera-toggle", "camera-flip", "camera-note", "stop", "preview", "level", "wake-note", "wake-video"];
 const page = installPage(ids, { preview: "video", "wake-video": "video" });
 page.el("level").append(page.document.createElement("div"));
 let getUserMedia: (constraints: unknown) => Promise<unknown> = async () => fakeStream();
@@ -77,16 +77,72 @@ test("tapping Start microphone joins the room, shows a level bar, and Stop leave
   assert.equal(contexts.at(-1)?.closed, true);
 });
 
-test("Start camera also previews the phone's own video", async () => {
-  const stream = fakeStream(["audio", "video"]);
+test("the camera is off when the phone joins; the singer turns it on, flips it and turns it off, with a preview while it is on", async () => {
+  const stream = fakeStream(["audio"]);
   const asked: { video: unknown }[] = [];
-  getUserMedia = async (c) => (asked.push(c as { video: unknown }), stream);
-  await page.el("start-cam").fire("click");
+  getUserMedia = async (c) => {
+    asked.push(c as { video: unknown });
+    return (c as { audio: unknown }).audio ? stream : ({ getVideoTracks: () => [fakeTrack("video")] } as unknown as MediaStream);
+  };
+  await page.el("stop").fire("click");
+  await page.el("start-mic").fire("click");
   await settle();
-  assert.deepEqual(asked[0]?.video, { facingMode: "user", width: { ideal: 640 } });
+  assert.deepEqual(asked.map((c) => c.video), [false]);
+  assert.equal(page.el("camera-box").hidden, false);
+  assert.equal(page.el("camera-toggle").textContent, "Turn camera on");
+  assert.equal(page.el("camera-flip").textContent, "Use back camera");
+  assert.equal(page.el("preview").hidden, true);
+
+  await page.el("camera-toggle").fire("click");
+  await settle();
+  assert.deepEqual(asked[1]?.video, { facingMode: { ideal: "user" }, width: { ideal: 640 } });
+  assert.equal(page.el("camera-toggle").textContent, "Turn camera off");
   assert.equal(page.el("preview").srcObject, stream);
   assert.equal(page.el("preview").hidden, false);
   assert.equal(page.el("preview").played, 1);
+
+  await page.el("camera-flip").fire("click");
+  await settle();
+  assert.deepEqual((asked[2]?.video as { facingMode: unknown }).facingMode, { ideal: "environment" });
+  assert.equal(page.el("camera-flip").textContent, "Use front camera");
+
+  await page.el("camera-toggle").fire("click");
+  await settle();
+  assert.equal(page.el("camera-toggle").textContent, "Turn camera on");
+  assert.equal(page.el("preview").hidden, true);
+  assert.equal(page.el("preview").srcObject, null);
+  await page.el("camera-flip").fire("click"); // flipping while it is off only chooses the camera for next time
+  assert.equal(asked.length, 3);
+  assert.equal(page.el("camera-flip").textContent, "Use back camera");
+  await page.el("camera-toggle").fire("click");
+  await settle();
+  assert.deepEqual((asked[3]?.video as { facingMode: unknown }).facingMode, { ideal: "user" });
+  await page.el("stop").fire("click");
+  assert.equal(page.el("camera-box").hidden, true);
+  assert.equal(page.el("preview").hidden, true);
+});
+
+test("a camera that cannot start is explained, and the microphone carries on", async () => {
+  const stream = fakeStream(["audio"]);
+  getUserMedia = async (c) => {
+    if ((c as { audio: unknown }).audio) return stream;
+    throw new Error("Permission denied");
+  };
+  await page.el("stop").fire("click");
+  await page.el("start-mic").fire("click");
+  await settle();
+  await page.el("camera-toggle").fire("click");
+  await settle();
+  assert.equal(page.el("camera-note").textContent, "Could not start the camera: Permission denied");
+  assert.equal(page.el("camera-note").hidden, false);
+  assert.equal(page.el("camera-toggle").textContent, "Turn camera on");
+  assert.equal(page.el("preview").hidden, true);
+  assert.equal(page.el("stop").hidden, false, "still connected");
+  getUserMedia = async (c) => ((c as { audio: unknown }).audio ? stream : ({ getVideoTracks: () => [fakeTrack("video")] } as unknown as MediaStream));
+  await page.el("camera-toggle").fire("click");
+  await settle();
+  assert.equal(page.el("camera-note").hidden, true, "the note goes when the camera works");
+  await page.el("stop").fire("click");
 });
 
 test("a refused microphone shows the reason and brings the start buttons back", async () => {
@@ -95,7 +151,7 @@ test("a refused microphone shows the reason and brings the start buttons back", 
   assert.equal(page.el("status").textContent, "Could not use the microphone: Permission denied");
   assert.equal(page.el("start-box").hidden, false);
   getUserMedia = () => Promise.reject("nope");
-  await page.el("start-cam").fire("click");
+  await page.el("start-mic").fire("click");
   assert.equal(page.el("status").textContent, "Could not use the microphone: nope");
 });
 
