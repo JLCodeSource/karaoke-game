@@ -11,6 +11,24 @@ services:
     volumes: !override
       - minio-e2e:/data
 
+  # Base command plus the AIO cap (tests/test_compose_e2e.py says why). A command can't be extended, only replaced, and
+  # tests/test_compose_ports.py checks the listen and advertise ports in this copy still move with HOST_PORT_*.
+  redpanda:
+    command: !override
+      - redpanda
+      - start
+      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:${HOST_PORT_KAFKA:-19092}
+      - --advertise-kafka-addr internal://redpanda:9092,external://localhost:${HOST_PORT_KAFKA:-19092}
+      - --pandaproxy-addr internal://0.0.0.0:8082,external://0.0.0.0:${HOST_PORT_PROXY:-18082}
+      - --advertise-pandaproxy-addr internal://redpanda:8082,external://localhost:${HOST_PORT_PROXY:-18082}
+      - --schema-registry-addr internal://0.0.0.0:8081,external://0.0.0.0:${HOST_PORT_SCHEMA:-18081}
+      - --rpc-addr redpanda:33145
+      - --advertise-rpc-addr redpanda:33145
+      - --mode dev-container
+      - --smp 1
+      - --max-networking-io-control-blocks=1000
+      - --default-log-level=info
+
   postgres:
     volumes: !override
       - postgres-e2e:/var/lib/postgresql
