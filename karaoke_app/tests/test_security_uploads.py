@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 import pytest
-from audio_fixtures import MP3, WAV
+from audio_fixtures import MP3, WAV, wav_declaring
 from fakes import FakePublisher, FakeStorage
 from fastapi.testclient import TestClient
 from helpers import add_song
@@ -354,3 +354,28 @@ def test_a_symlinked_cover_pointing_out_of_the_folder_is_not_served(tmp_path: Pa
     scanner = MusicScanner(root)
     assert scanner.art("tune.wav") is None
     assert scanner.scan()[0].art_from is None
+
+
+# audio that declares more than the pipeline can decode ----------------------------------------------------------------
+
+
+def test_audio_declaring_more_than_its_length_cap_is_refused_by_one_second(
+    client: TestClient, auth: dict[str, str], storage: FakeStorage, publisher: FakePublisher
+) -> None:
+    from api import MAX_AUDIO_SECONDS
+
+    ok = client.post(URL, files=package(("tune.wav", wav_declaring(MAX_AUDIO_SECONDS))), headers=auth)
+    assert ok.status_code == 201, ok.text
+    storage.objects.clear()
+    publisher.sent.clear()
+    over = client.post(URL, files=package(("tune.wav", wav_declaring(MAX_AUDIO_SECONDS + 1))), headers=auth)
+    assert over.status_code == 413, over.text
+    assert "longer" in over.json()["detail"]
+    assert storage.objects == {}
+    assert publisher.sent == []
+
+
+def test_a_header_promising_hours_in_a_few_kilobytes_is_refused(client: TestClient, auth: dict[str, str]) -> None:
+    bomb = wav_declaring(4 * 3600)
+    assert len(bomb) < 4096
+    assert client.post(URL, files=package(("tune.wav", bomb)), headers=auth).status_code == 413
