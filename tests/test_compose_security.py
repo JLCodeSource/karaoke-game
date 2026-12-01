@@ -2,7 +2,11 @@
 
 import json
 import os
+import re
 import subprocess
+from pathlib import Path
+
+import pytest
 
 from tests.compose_support import ROOT, SECRETS
 
@@ -55,3 +59,74 @@ def test_only_the_allow_listed_ports_are_reachable_from_the_lan() -> None:
 
 def test_every_lan_allow_list_entry_has_a_reason() -> None:
     assert all(len(reason) > 10 for reason in LAN_ALLOWED.values())
+
+
+SECRET_NAME = re.compile(r"PASSWORD|SECRET|API_KEY|ACCESS_KEY|TOKEN", re.IGNORECASE)
+REFERENCE = re.compile(r"\$\{(?P<name>\w+)(?P<modifier>[^}]*)\}")
+DOCKERFILES = ["karaoke_app/Dockerfile", "separation_service/Dockerfile", "notes_service/Dockerfile"]
+
+
+def environment_of(service: dict[str, object]) -> dict[str, str]:
+    """The service's variables; compose leaves a list of NAME=value strings when it does not interpolate."""
+    environment = service.get("environment", {})
+    if isinstance(environment, list):
+        return dict(str(entry).split("=", 1) for entry in environment)
+    assert isinstance(environment, dict)
+    return {str(key): str(value) for key, value in environment.items()}
+
+
+def test_secrets_come_from_the_environment_with_no_default_or_literal_value() -> None:
+    """A password, key or token is `${NAME}` or `${NAME:?hint}` (so .env must set it), never a default or a literal."""
+    problems = []
+    for name, service in compose_services(interpolate=False).items():
+        for key, value in environment_of(service).items():
+            references = list(REFERENCE.finditer(value))
+            for reference in references:
+                modifier = reference["modifier"]
+                if SECRET_NAME.search(reference["name"]) and modifier and not modifier.startswith((":?", "?")):
+                    problems.append(f"{name}: {key} gives {reference['name']} a default ({reference['modifier']})")
+            if SECRET_NAME.search(key) and not references:
+                problems.append(f"{name}: {key} is a literal value")
+    assert problems == []
+
+
+def test_images_carry_no_secret_build_arguments_or_variables() -> None:
+    """Build arguments and ENV of the final stage live on in the image history; the test-only first stage's do not."""
+    problems = []
+    for path in DOCKERFILES:
+        final_stage = (ROOT / path).read_text().rsplit("\nFROM ", 1)[1]
+        problems.extend(
+            f"{path}: {line.strip()}"
+            for line in final_stage.splitlines()
+            if re.match(r"\s*(ARG|ENV)\s+\w*(PASSWORD|SECRET|KEY|TOKEN)", line, re.IGNORECASE)
+        )
+        build_args = compose_services()[Path(path).parent.name.replace("_", "-")]["build"]
+        assert isinstance(build_args, dict)
+        problems.extend(f"compose passes {arg} to {path}" for arg in build_args.get("args", {}) if SECRET_NAME.search(arg))
+    assert problems == []
+
+
+def test_env_example_lists_every_variable_compose_requires(tmp_path: Path) -> None:
+    """Copying .env.example to .env and filling its blank secrets is enough to resolve the whole stack."""
+    lines = (ROOT / ".env.example").read_text().splitlines()
+    pairs = [line.split("=", 1) for line in lines if re.match(r"^[A-Z_]+=", line)]
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "".join(f"{key}={value or ('filled-in' if SECRET_NAME.search(key) else '')}\n" for key, value in pairs)
+    )
+    files = [arg for name in FILES for arg in ("-f", name)]
+    result = subprocess.run(  # noqa: S603
+        ["docker", "compose", *files, "--env-file", str(env_file), "--profile", "https", "config", "--quiet"],  # noqa: S607
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        env={"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "")},
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("name", ["POSTGRES_PASSWORD", "MINIO_ROOT_PASSWORD", "MINIO_SECRET_KEY", "KARAOKE_API_KEY"])
+def test_env_example_ships_no_real_secret(name: str) -> None:
+    value = dict(re.findall(r"^(\w+)=(.*)$", (ROOT / ".env.example").read_text(), re.MULTILINE))[name]
+    assert value in {"", "change-me-please"}
