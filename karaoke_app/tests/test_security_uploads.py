@@ -15,7 +15,7 @@ import pytest
 from audio_fixtures import MP3, WAV, wav_declaring
 from fakes import FakePublisher, FakeStorage
 from fastapi.testclient import TestClient
-from helpers import add_song
+from helpers import add_song, padded_json
 from music_files import PNG, make_wav
 
 from music_scan import MusicScanner
@@ -87,12 +87,6 @@ def music(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     make_wav(root / "tune.wav", title="Invented Tune")
     monkeypatch.setenv("MUSIC_ROOT", str(root))
     return root
-
-
-def padded_json(document: object, size: int) -> bytes:
-    """``document`` as JSON followed by spaces, exactly ``size`` bytes long."""
-    body = json.dumps(document).encode()
-    return body + b" " * (size - len(body))
 
 
 @pytest.mark.parametrize("part", ["audio", "vocals", "accompaniment"])

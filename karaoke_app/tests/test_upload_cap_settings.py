@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from audio_fixtures import WAV, wav_declaring
 from fastapi.testclient import TestClient
+from helpers import padded_json
 from music_files import PNG, make_wav
 
 from music_scan import MusicScanner
@@ -20,11 +21,6 @@ def post_song(client: TestClient, auth: dict[str, str], *, audio: bytes = WAV, *
     files = {"manifest": ("manifest.json", json.dumps({"title": "Invented Tune"}).encode()), "audio": ("tune.wav", audio)}
     files |= {name: (f"{name}.json", data) for name, data in parts.items()}
     return client.post(URL, files={k: (v[0], io.BytesIO(v[1])) for k, v in files.items()}, headers=auth).status_code
-
-
-def padded(document: object, size: int) -> bytes:
-    body = json.dumps(document).encode()
-    return body + b" " * (size - len(body))
 
 
 def test_the_defaults_are_the_caps_the_app_shipped_with() -> None:
@@ -43,7 +39,7 @@ def test_max_manifest_bytes_sets_the_manifest_cap(
 
     def post(size: int) -> int:
         files = {
-            "manifest": ("m.json", io.BytesIO(padded({"title": "Invented Tune"}, size))),
+            "manifest": ("m.json", io.BytesIO(padded_json({"title": "Invented Tune"}, size))),
             "audio": ("t.wav", io.BytesIO(WAV)),
         }
         return client.post(URL, files=files, headers=auth).status_code
@@ -57,8 +53,8 @@ def test_max_lyrics_bytes_sets_the_lyrics_cap(
 ) -> None:
     monkeypatch.setenv("MAX_LYRICS_BYTES", str(SMALL_CAP))
     lyrics = [{"text": "la", "start": 0, "duration": 1}]
-    assert post_song(client, auth, lyrics=padded(lyrics, SMALL_CAP)) == 201
-    assert post_song(client, auth, lyrics=padded(lyrics, SMALL_CAP + 1)) == 413
+    assert post_song(client, auth, lyrics=padded_json(lyrics, SMALL_CAP)) == 201
+    assert post_song(client, auth, lyrics=padded_json(lyrics, SMALL_CAP + 1)) == 413
 
 
 def test_max_audio_seconds_sets_the_declared_length_cap_of_an_upload(
