@@ -11,6 +11,7 @@ export interface SongSummary {
   artist?: string | null;
   status?: string;
   has_lyrics?: boolean | null;
+  has_cover?: boolean | null;
   created_at?: number | null;
   difficulty?: Difficulty | null;
 }
@@ -53,6 +54,10 @@ export function applyLibrary(songs: readonly SongSummary[], { q = "", sort = "ne
   const by = comparers[sort in SORTS ? sort : "newest"] ?? comparers.newest!;
   return [...matches].sort(by);
 }
+
+/** Where the song's cover art is, or null when it has none (or the server does not say). */
+export const coverUrl = (song: SongSummary, base = ""): string | null =>
+  song.has_cover ? `${base}/api/v1/songs/${encodeURIComponent(song.song_id)}/cover` : null;
 
 const STATUS_TEXT: Record<string, string> = { queued: "waiting", processing: "being prepared", failed: "failed" };
 
