@@ -9,6 +9,7 @@ import re
 import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 from audio_fixtures import MP3, WAV
@@ -287,3 +288,69 @@ def test_an_upload_file_name_never_becomes_part_of_an_object_key(
     response = client.post(URL, files=package((filename, WAV)), headers=auth)
     assert response.status_code in (201, 415), response.text  # a name is used only for its extension
     assert all(SAFE_KEY.match(key) for _, key in storage.objects), list(storage.objects)
+
+
+# music folder paths ---------------------------------------------------------------------------------------------------
+
+HOSTILE_MUSIC_PATHS = [
+    "../outside.wav",
+    "sub/../../outside.wav",
+    "/etc/passwd",
+    "%2e%2e%2foutside.wav",  # encoded separators, sent raw so the server decodes them
+    "..%2f..%2foutside.wav",
+    "sub%2f..%2f..%2foutside.wav",
+    "%2fetc%2fpasswd",
+    "tune.wav%00.png",
+    "%00",
+    "link-to-outside.wav",  # a symlink to a file outside the folder
+    "linked-dir/outside.wav",  # a symlinked folder
+]
+
+
+@pytest.fixture
+def folder_with_outsider(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / "music"
+    make_wav(root / "tune.wav", title="Invented Tune")
+    (root / "sub").mkdir()
+    outside = tmp_path / "outside"
+    make_wav(outside / "outside.wav", title="Elsewhere", art=PNG)
+    make_wav(tmp_path / "outside.wav", title="Elsewhere")
+    (root / "link-to-outside.wav").symlink_to(outside / "outside.wav")
+    (root / "linked-dir").symlink_to(outside, target_is_directory=True)
+    monkeypatch.setenv("MUSIC_ROOT", str(root))
+    monkeypatch.setenv("ENRICH_ONLINE", "1")  # a refused path must never get as far as a lookup
+    return root
+
+
+@pytest.mark.usefixtures("folder_with_outsider")
+@pytest.mark.parametrize("path", HOSTILE_MUSIC_PATHS)
+def test_a_hostile_music_path_is_refused_by_the_art_and_enrich_routes(client: TestClient, path: str) -> None:
+    art = client.get(f"/api/v1/music/art?path={path}")
+    assert art.status_code == 400, art.text
+    enrich = client.post("/api/v1/music/enrich", json={"path": unquote(path)})
+    assert enrich.status_code == 400, enrich.text
+
+
+@pytest.mark.usefixtures("folder_with_outsider")
+def test_the_listing_leaves_symlinks_out_of_the_folder_out(client: TestClient) -> None:
+    assert [f["path"] for f in client.get("/api/v1/music").json()["files"]] == ["tune.wav"]
+
+
+def test_a_symlinked_lyrics_sidecar_pointing_out_of_the_folder_is_not_read(tmp_path: Path) -> None:
+    root = tmp_path / "music"
+    song = make_wav(root / "tune.wav", title="Invented Tune")
+    secret = tmp_path / "secret.lrc"
+    secret.write_text("[00:01.00]not for you\n")
+    song.with_suffix(".lrc").symlink_to(secret)
+    assert MusicScanner(root).scan()[0].lyrics_from is None
+
+
+def test_a_symlinked_cover_pointing_out_of_the_folder_is_not_served(tmp_path: Path) -> None:
+    root = tmp_path / "music"
+    make_wav(root / "tune.wav", title="Invented Tune")
+    secret = tmp_path / "private.png"
+    secret.write_bytes(PNG)
+    (root / "cover.png").symlink_to(secret)
+    scanner = MusicScanner(root)
+    assert scanner.art("tune.wav") is None
+    assert scanner.scan()[0].art_from is None
