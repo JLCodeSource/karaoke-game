@@ -148,7 +148,7 @@ test("a player with a passkey can confirm with it instead of the password", asyn
   await tick("delete-sure", true);
   await el("delete-passkey").fire("click");
   await settle(8);
-  assert.deepEqual(sent.slice(-4, -2), ["POST /api/v1/me/delete/options", "POST /api/v1/me/delete/passkey"]);
+  assert.deepEqual(sent.slice(-3, -1), ["POST /api/v1/me/delete/options", "POST /api/v1/me/delete/passkey"]);
   assert.equal(el("signed-in").hidden, true);
   assert.equal(el("form").hidden, false);
 });
