@@ -14,7 +14,7 @@ _TYPE = re.compile(r"^(\w+)(?:\([^()\s]+\))?!?:")
 _FIELD, _END = "\x1f", "\x1e"
 CYCLE_KINDS = ("test", "feat", "fix", "refactor")  # docs:, chore: and ci: commits are not part of a cycle
 _CHARACTERISATION = re.compile(r"characteri[sz]ation", re.IGNORECASE)
-_TEST_FILE = re.compile(r"^(?:test_(?P<prefix>.+)\.py|(?P<suffix>.+)_test\.py|(?P<dotted>.+)\.(?:test|spec)\.\w+)$")
+_TEST_NAMES = (re.compile(r"^test_(.+)\.py$"), re.compile(r"^(.+)_test\.py$"), re.compile(r"^(.+)\.(?:test|spec)\.\w+$"))
 _FAILURE_OUTPUT = re.compile(r"fail|error|assert|traceback|exception|not ok|expected", re.IGNORECASE)
 
 
@@ -42,8 +42,8 @@ class FileChange:
     @property
     def tested_name(self) -> str | None:
         """For a test file, the name of the module it tests (test_foo.py -> foo); None for any other file."""
-        found = _TEST_FILE.match(PurePosixPath(self.path).name)
-        return None if found is None else next(group for group in found.groups() if group)
+        name = PurePosixPath(self.path).name
+        return next((found.group(1) for pattern in _TEST_NAMES if (found := pattern.match(name))), None)
 
 
 @dataclass(frozen=True)
