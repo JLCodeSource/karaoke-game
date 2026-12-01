@@ -39,7 +39,7 @@ from music_scan import MAX_COVER_BYTES, MusicFile, MusicScanner, OutsideFolderEr
 from players_routes import same_origin
 from publisher import Publisher
 from settings import Settings, get_settings
-from shared.schemas.song_package import LyricItem, SongManifest
+from shared.schemas.song_package import SONG_ID_PATTERN, LyricItem, SongManifest
 from store import SongStore, image_type
 
 router = APIRouter()
@@ -291,5 +291,12 @@ async def import_songs(
 
 
 @router.get("/api/v1/songs/{song_id}/cover")
-async def song_cover(song_id: str, store: Store) -> Response:  # noqa: ARG001 - stub until the feat commit
-    raise HTTPException(status.HTTP_404_NOT_FOUND, "No cover art")
+async def song_cover(song_id: str, store: Store) -> Response:
+    """The cover art stored with a song (it came from the music folder or from a lookup)."""
+    stored = await store.get_cover(song_id) if SONG_ID_PATTERN.fullmatch(song_id) else None
+    if stored is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No cover art")
+    data, media_type = stored
+    return Response(
+        data, media_type=media_type, headers={"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"}
+    )
