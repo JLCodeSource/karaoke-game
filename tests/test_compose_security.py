@@ -130,3 +130,41 @@ def test_env_example_lists_every_variable_compose_requires(tmp_path: Path) -> No
 def test_env_example_ships_no_real_secret(name: str) -> None:
     value = dict(re.findall(r"^(\w+)=(.*)$", (ROOT / ".env.example").read_text(), re.MULTILINE))[name]
     assert value in {"", "change-me-please"}
+
+
+OWN_SERVICES = ["karaoke-app", "separation-service", "notes-service"]
+
+
+def final_stage(path: str) -> list[str]:
+    """The instructions of a Dockerfile's last stage, the one that ships."""
+    return [line.strip() for line in (ROOT / path).read_text().rsplit("\nFROM ", 1)[1].splitlines()]
+
+
+@pytest.mark.parametrize("path", DOCKERFILES)
+def test_our_images_end_as_a_non_root_user(path: str) -> None:
+    users = [line.split()[1] for line in final_stage(path) if line.startswith("USER ")]
+    assert users, f"{path} never drops root"
+    assert users[-1].split(":")[0] not in {"root", "0"}
+
+
+@pytest.mark.parametrize("path", DOCKERFILES)
+def test_our_images_give_their_user_no_way_back_to_root(path: str) -> None:
+    text = "\n".join(final_stage(path))
+    assert "sudo" not in text
+    assert "NOPASSWD" not in text
+
+
+@pytest.mark.parametrize("name", OWN_SERVICES)
+def test_our_containers_drop_every_capability_and_cannot_gain_privileges(name: str) -> None:
+    service = compose_services()[name]
+    assert service.get("cap_drop") == ["ALL"]
+    assert service.get("security_opt") == ["no-new-privileges:true"]
+
+
+@pytest.mark.parametrize("name", OWN_SERVICES)
+def test_our_containers_have_a_read_only_filesystem_with_a_writable_tmp(name: str) -> None:
+    service = compose_services()[name]
+    assert service.get("read_only") is True
+    volumes = [str(volume["target"]) for volume in service.get("volumes", [])]  # type: ignore[attr-defined]
+    tmpfs = [str(path).split(":")[0] for path in service.get("tmpfs", [])]  # type: ignore[attr-defined]
+    assert "/tmp" in volumes + tmpfs  # noqa: S108
