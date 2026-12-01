@@ -154,6 +154,22 @@ async def create_player(body: Credentials, request: Request, response: Response,
     return _me(player)
 
 
+async def require_authenticator_code(
+    accounts: Accounts, player_id: str, code: str | None, keys: tuple[str, ...], refused: int
+) -> None:
+    """When the player has an authenticator app on, refuse (with ``refused``) unless ``code`` is right and unused.
+
+    A missing code only asks for one; a wrong one counts against the failure limiter under ``keys``.
+    """
+    if await accounts.totp_state(player_id) != "on":
+        return
+    if not code:
+        raise HTTPException(refused, {"message": "Enter the code from your authenticator app", "code_required": True})
+    if not await accounts.check_totp(player_id, code):
+        limiter.failed(*keys)
+        raise HTTPException(refused, {"message": "Wrong or used code", "code_required": True})
+
+
 @router.post("/api/v1/sessions", dependencies=[Depends(same_origin)])
 async def sign_in(body: Credentials, request: Request, response: Response, accounts: AccountsDep) -> Me:
     keys = (f"name:{body.name.strip().casefold()}", address_key(request))
@@ -164,15 +180,7 @@ async def sign_in(body: Credentials, request: Request, response: Response, accou
     if player is None:
         limiter.failed(*keys)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong name or password")
-    if await accounts.totp_state(player.player_id) == "on":
-        if not body.code:
-            raise HTTPException(
-                status.HTTP_401_UNAUTHORIZED,
-                {"message": "Enter the code from your authenticator app", "code_required": True},
-            )
-        if not await accounts.check_totp(player.player_id, body.code):
-            limiter.failed(*keys)
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, {"message": "Wrong or used code", "code_required": True})
+    await require_authenticator_code(accounts, player.player_id, body.code, keys, status.HTTP_401_UNAUTHORIZED)
     limiter.succeeded(keys[0])
     await sign_in_as(response, request, accounts, player.player_id)
     return _me(player)
@@ -259,14 +267,7 @@ async def delete_account(
     if await accounts.check_password(player.name, body.password) is None:
         limiter.failed(*keys)
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Wrong password")
-    if await accounts.totp_state(player.player_id) == "on":
-        if not body.code:
-            raise HTTPException(
-                status.HTTP_403_FORBIDDEN, {"message": "Enter the code from your authenticator app", "code_required": True}
-            )
-        if not await accounts.check_totp(player.player_id, body.code):
-            limiter.failed(*keys)
-            raise HTTPException(status.HTTP_403_FORBIDDEN, {"message": "Wrong or used code", "code_required": True})
+    await require_authenticator_code(accounts, player.player_id, body.code, keys, status.HTTP_403_FORBIDDEN)
     limiter.succeeded(keys[0])
     await recordings.delete_all(player.player_id)
     await traces.delete_all_for(player.player_id)
