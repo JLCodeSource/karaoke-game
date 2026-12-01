@@ -41,3 +41,6 @@ class SlidingWindow:
         for key, times in list(self._hits.items()):
             if not times or times[-1] <= now - self._longest:
                 del self._hits[key]
+
+
+windows = SlidingWindow()  # stub position: the one limiter the routes share

@@ -36,6 +36,10 @@ class Settings:
     https_port: int
     trusted_proxies: list[str]  # addresses or networks whose X-Forwarded-For uvicorn believes (TRUSTED_PROXIES)
     api_docs: bool  # serve /docs, /redoc and /openapi.json (API_DOCS=1; development only, off by default)
+    rate_limit_window_seconds: float  # stub
+    rate_limit_queue: int  # stub
+    rate_limit_guest_scores: int  # stub
+    rate_limit_phone_rooms: int  # stub
     enrich_online: bool  # look up missing lyrics and cover art on LRCLIB / MusicBrainz (ENRICH_ONLINE=0 to stop)
 
 
@@ -59,6 +63,10 @@ def get_settings() -> Settings:
         music_root=os.getenv("MUSIC_ROOT") or None,
         trusted_proxies=[p.strip() for p in os.getenv("TRUSTED_PROXIES", DEFAULT_TRUSTED_PROXIES).split(",") if p.strip()],
         api_docs=os.getenv("API_DOCS", "").strip().casefold() in ("1", "true", "yes", "on"),
+        rate_limit_window_seconds=0.0,
+        rate_limit_queue=0,
+        rate_limit_guest_scores=0,
+        rate_limit_phone_rooms=0,
         enrich_online=os.getenv("ENRICH_ONLINE", "1") != "0",
         karaoke_host=os.getenv("KARAOKE_HOST", "").strip() or None,
         https=os.getenv("KARAOKE_HTTPS", "") not in ("", "0"),

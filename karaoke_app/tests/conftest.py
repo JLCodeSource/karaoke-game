@@ -16,6 +16,7 @@ import pytest
 from fakes import FakePublisher, FakeStorage
 from fastapi.testclient import TestClient
 
+import rate_limit
 from settings import get_settings
 from store import SongStore
 
@@ -49,6 +50,10 @@ SETTINGS_ENV = (
     "HTTPS_PORT",
     "CORS_ORIGINS",
     "API_DOCS",
+    "RATE_LIMIT_WINDOW_SECONDS",
+    "RATE_LIMIT_QUEUE",
+    "RATE_LIMIT_GUEST_SCORES",
+    "RATE_LIMIT_PHONE_ROOMS",
 )
 
 
@@ -57,6 +62,12 @@ def _env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in SETTINGS_ENV:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("KARAOKE_API_KEY", API_KEY)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each test starts with no requests counted against any address."""
+    monkeypatch.setattr(rate_limit, "windows", rate_limit.SlidingWindow())
 
 
 @pytest.fixture
