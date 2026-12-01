@@ -62,9 +62,11 @@ function byScore(a: BoardEntry, b: BoardEntry): number {
   return b.score - a.score || a.at - b.at; // ties: the earlier score stays ahead
 }
 
+const asText = (value: unknown): string => String((value as string | null | undefined) ?? "");
+
 /** A name to show: trimmed, at most 24 characters, "Singer" when empty. */
 export function cleanName(name: unknown): string {
-  const trimmed = String((name as string | null | undefined) ?? "").trim().replace(/\s+/g, " ").slice(0, 24);
+  const trimmed = asText(name).trim().replace(/\s+/g, " ").slice(0, 24);
   return trimmed || "Singer";
 }
 
@@ -96,5 +98,5 @@ export function loadSingerName(storage: KeyValueStorage | undefined = globalThis
 }
 
 export function saveSingerName(name: unknown, storage: KeyValueStorage | undefined = globalThis.localStorage): void {
-  write(storage, NAME_KEY, String((name as string | null | undefined) ?? "").slice(0, 24));
+  write(storage, NAME_KEY, asText(name).slice(0, 24));
 }
