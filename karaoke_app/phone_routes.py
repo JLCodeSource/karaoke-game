@@ -96,6 +96,12 @@ def lan_address() -> str | None:
     return None if ipaddress.ip_address(address).is_loopback else address
 
 
+class RemoteInfo(BaseModel):
+    url: str
+    https: bool
+    qr_svg: str
+
+
 class RoomInfo(BaseModel):
     room: str
     player_token: str
@@ -146,6 +152,18 @@ async def open_room(request: Request) -> RoomInfo:
     join_url = f"{_origin(request)}/phone.html#room={room.code}&token={room.tokens['phone']}"
     qr = segno.make(join_url, error="m").svg_inline(scale=4, dark="#111827", light="#ffffff")
     return RoomInfo(room=room.code, player_token=room.tokens["player"], join_url=join_url, qr_svg=qr)
+
+
+@router.get("/api/v1/phone/remote")
+async def remote_link(request: Request) -> RemoteInfo:
+    """Where a guest's phone opens the remote, and a QR code of it for the TV to show.
+
+    The QR code is made here, with the same segno the join link uses, rather than by a second encoder in the page.
+    It carries a ``viewBox`` and no fixed size, so it scales to any screen without being cropped.
+    """
+    url = f"{_origin(request)}/remote.html"
+    qr = segno.make(url, error="m").svg_inline(omitsize=True, dark="#111827", light="#ffffff")
+    return RemoteInfo(url=url, https=url.startswith("https://"), qr_svg=qr)
 
 
 async def _tell(socket: WebSocket | None, state: str) -> None:
