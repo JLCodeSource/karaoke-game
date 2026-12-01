@@ -18,6 +18,12 @@ export interface ComboState {
   score: number;
 }
 
+/** What is kept with a result: the best combo and the combo score. */
+export interface ComboResult {
+  best: number;
+  score: number;
+}
+
 export const emptyCombo = (): ComboState => ({ combo: 0, best: 0, score: 0 });
 
 /** The multiplier a combo earns: one more step per COMBO_PER_TIER notes, up to MAX_MULTIPLIER. */

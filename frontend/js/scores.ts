@@ -1,5 +1,6 @@
 // Best scores per song, kept in this browser: a small leaderboard for a karaoke night on one machine.
 
+import type { ComboResult } from "./combo.js";
 import { JUDGEMENTS, type Tally } from "./judgement.js";
 import type { KeyValueStorage } from "./types.js";
 
@@ -9,6 +10,7 @@ export interface BoardEntry {
   score: number;
   at: number;
   judgements?: Tally; // the per-note judgements of that performance, when it had them
+  combo?: ComboResult; // its best combo and combo score, when it had them
 }
 
 export interface RecordedScore {
@@ -76,7 +78,7 @@ export function cleanName(name: unknown): string {
  */
 export function recordScore(
   songId: string,
-  { name, score, at = Date.now(), judgements }: { name: unknown; score: number; at?: number; judgements?: Tally },
+  { name, score, at = Date.now(), judgements }: { name: unknown; score: number; at?: number; judgements?: Tally; combo?: ComboResult },
   storage: KeyValueStorage | undefined = globalThis.localStorage,
 ): RecordedScore {
   const entry: BoardEntry = { name: cleanName(name), score: Math.round(score), at, ...(judgements && { judgements }) };
