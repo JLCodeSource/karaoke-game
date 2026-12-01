@@ -6,7 +6,7 @@ import { listSongs } from "./ingest.js";
 import { wordTimingOutcome } from "./word-timing.js";
 import { SORTS, applyLibrary, debounce, describeSong, libraryParams, type SongSummary } from "./library.js";
 import { createReporter } from "./tv-bridge.js";
-import { QueueUnavailable, createQueueClient, describeTurn, nextWaiting, parseSingers, turnUrl } from "./queue.js";
+import { createQueueClient, describeQueueError, describeTurn, nextWaiting, parseSingers, turnUrl } from "./queue.js";
 
 const queue = createQueueClient();
 
@@ -604,7 +604,7 @@ async function renderQueue(): Promise<void> {
   } catch (err) {
     box.hidden = false;
     $("queue-list").textContent = "";
-    $("queue-error").textContent = err instanceof QueueUnavailable ? "The shared queue needs the catalog database." : describeError(err);
+    $("queue-error").textContent = describeQueueError(err);
     $("queue-error").hidden = false;
     $<HTMLButtonElement>("queue-start").disabled = true;
     return;
