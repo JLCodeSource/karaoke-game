@@ -18,9 +18,11 @@ export type Judgement = "perfect" | "great" | "good" | "miss";
 /** Best first. */
 export const JUDGEMENTS: readonly Judgement[] = ["perfect", "great", "good", "miss"];
 
-// Stubs: filled in by the next commit.
-export const JUDGEMENT_LABELS: Readonly<Record<Judgement, string>> = { perfect: "", great: "", good: "", miss: "" };
-export const formatTally = (_tally: Tally): string => "";
+/** What the player shows for each judgement. */
+export const JUDGEMENT_LABELS: Readonly<Record<Judgement, string>> = { perfect: "Perfect", great: "Great", good: "Good", miss: "Miss" };
+
+/** "Perfect 3 · Great 2 · Good 1 · Miss 0". */
+export const formatTally = (tally: Tally): string => JUDGEMENTS.map((j) => `${JUDGEMENT_LABELS[j]} ${tally[j]}`).join(" · ");
 
 /** The most a judgement tolerates of the mean pitch error, as a fraction of the scorer's tolerance. */
 export const PITCH_WINDOWS: Readonly<Record<Exclude<Judgement, "miss">, number>> = {

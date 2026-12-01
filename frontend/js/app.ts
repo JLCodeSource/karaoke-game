@@ -15,6 +15,7 @@ import { DEFAULTS as ROLL, drawRoll, pitchRange } from "./roll.js";
 import { createTrail, trailPath } from "./trail.js";
 import { createTraceSession, toTraceFrame, traceDownload, traceRequested, type TraceOutcome, type TraceSource } from "./pitch-trace.js";
 import { createRecorder, ghostRuns, loadGhost, saveIfBest } from "./ghost.js";
+import { JUDGEMENT_LABELS, createJudgementTracker, formatTally, tallyJudgements, type Judgement, type Tally } from "./judgement.js";
 import { breakdown, createLineJudge, type LineRow } from "./line-score.js";
 import { SPEEDS, createPractice, describeLoop, loopFor, playFrom, type PassResult } from "./practice.js";
 import { createLyricsView } from "./lyrics-view.js";
@@ -118,6 +119,15 @@ function setup(song: Song): void {
     el.className = `show rating-${rating}`;
     clearTimeout(flashTimer);
     flashTimer = setTimeout(() => el.classList.remove("show"), 1200);
+  };
+  const noteJudge = createJudgementTracker(song.notes, scorer);
+  let noteFlashTimer: ReturnType<typeof setTimeout> | undefined;
+  const flashNote = (judgement: Judgement): void => {
+    const el = $("note-flash");
+    el.textContent = JUDGEMENT_LABELS[judgement];
+    el.className = `show judgement-${judgement}`;
+    clearTimeout(noteFlashTimer);
+    noteFlashTimer = setTimeout(() => el.classList.remove("show"), 700);
   };
   const trail = createTrail({ tolerance: scorer.options.tolerance, octaveForgiving: scorer.options.octaveForgiving });
   let nudge = loadNudge(song.id); // this browser's adjustment, on top of the song's own lyric offset
@@ -287,6 +297,8 @@ function setup(song: Song): void {
     if (mic && !audio.paused) {
       const finished = judge.update(t).at(-1);
       if (finished) flash(finished);
+      const ended = noteJudge.update(t).at(-1);
+      if (ended) flashNote(ended.judgement);
     }
     if (mic) {
       const { score } = scorer.summary(t);
@@ -457,12 +469,14 @@ function setup(song: Song): void {
   const showResults = () => {
     if (!mic) return;
     const r = scorer.summary();
-    const recorded = recordScore(song.id, { name: $<HTMLInputElement>("singer").value, score: r.score });
+    const judgements = tallyJudgements(song.notes, scorer);
+    const recorded = recordScore(song.id, { name: $<HTMLInputElement>("singer").value, score: r.score, judgements });
     showBoard(recorded.board, recorded.rank ? recorded.board[recorded.rank - 1] : null);
     $("result-badge").textContent = recorded.best && recorded.board.length > 1
       ? "New best for this song!"
       : recorded.personalBest ? "Your best yet!" : "";
     $("final-score").textContent = String(r.score);
+    $("judgement-tally").textContent = formatTally(judgements);
     $("result-detail").textContent = `${r.counts.perfect} perfect, ${r.counts.good} good, ${r.counts.ok} ok, ${r.counts.miss} missed - longest streak ${r.bestStreak}`;
     const kept = saveIfBest(song.id, recorder.points(), r.score);
     if (kept.saved) {
@@ -473,8 +487,8 @@ function setup(song: Song): void {
     renderBreakdown(breakdown(song.lines, song.notes, scorer));
     $("results").hidden = false;
     if (!useMock && singerVoiced()) { // nothing sung: nothing to keep
-      if (signedIn) saveAndShowBoard(song.id, r);
-      else saveAsGuest(song.id, r);
+      if (signedIn) saveAndShowBoard(song.id, r, judgements);
+      else saveAsGuest(song.id, r, judgements);
     }
   };
   // Practice: loop lyric lines, slow down.
@@ -518,7 +532,7 @@ function setup(song: Song): void {
   };
   practiseLine = (index: number) => loopLines(index, { play: true });
 
-  const restart = () => { takes.discard(); scorer.reset(); trail.reset(); judge.reset(); recorder.reset(); $("results").hidden = true; transport.seek(0); };
+  const restart = () => { takes.discard(); scorer.reset(); trail.reset(); judge.reset(); noteJudge.reset(); recorder.reset(); $("results").hidden = true; transport.seek(0); };
 
   const togglePlay = async (): Promise<void> => {
     if (!audio.paused) return audio.pause();
@@ -760,9 +774,9 @@ async function init(): Promise<void> {
 void init();
 
 /** Save a signed-in player's result and show the song's board, with them marked. */
-async function saveAndShowBoard(songId: string, summary: Summary): Promise<void> {
+async function saveAndShowBoard(songId: string, summary: Summary, judgements: Tally): Promise<void> {
   try {
-    const saved = await saveResult(songId, summary.score, { counts: summary.counts, best_streak: summary.bestStreak });
+    const saved = await saveResult(songId, summary.score, { counts: summary.counts, best_streak: summary.bestStreak, judgements });
     $("saved").textContent = describeSaved(saved);
     const entries = await songBoard(songId);
     $("board").replaceChildren(
@@ -822,12 +836,12 @@ function renderBreakdown(rows: LineRow[]): void {
 }
 
 /** A guest's result is kept under a name until they sign in and claim it (see account.html). */
-async function saveAsGuest(songId: string, summary: Summary): Promise<void> {
+async function saveAsGuest(songId: string, summary: Summary, judgements: Tally): Promise<void> {
   const name = (prompt("Keep this score under a name (cancel to skip):", localStorage.getItem("karaoke.guest-name") ?? "") ?? "").trim();
   if (!name) return;
   try {
     localStorage.setItem("karaoke.guest-name", name);
-    await saveGuestResult(name, songId, summary.score, { counts: summary.counts, best_streak: summary.bestStreak });
+    await saveGuestResult(name, songId, summary.score, { counts: summary.counts, best_streak: summary.bestStreak, judgements });
     $("saved").textContent = `Saved as ${name}: sign in later to claim your scores.`;
   } catch (err) {
     $("saved").textContent = describeError(err);
