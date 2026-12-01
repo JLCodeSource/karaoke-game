@@ -114,3 +114,35 @@ export const saveEffectsSound = (on: boolean, storage: KeyValueStorage | undefin
 
 /** Effects draw only when the player wants them and the system has not asked for less motion. */
 export const effectsActive = (wanted: boolean, reducedMotion: boolean): boolean => wanted && !reducedMotion;
+
+/** The lowest note of a milestone chime (Hz), and the ratios of the notes above it: a rising major arpeggio. */
+export const CHIME_BASE_HZ = 523.25;
+export const CHIME_RATIOS: readonly number[] = [1, 5 / 4, 3 / 2, 2, 5 / 2];
+/** Seconds between chime notes, and how long each rings. */
+export const CHIME_GAP = 0.07;
+export const CHIME_RING = 0.25;
+
+/** The pitches (Hz) of the chime for a milestone: more notes the longer the combo, up to all CHIME_RATIOS. */
+export function chimeNotes(_combo: number): number[] {
+  return [];
+}
+
+/** The slice of an AudioContext the chime uses. */
+export interface ChimeContext {
+  readonly currentTime: number;
+  readonly destination: object;
+  createOscillator(): {
+    type: string;
+    frequency: { value: number };
+    connect(node: object): unknown;
+    start(when: number): void;
+    stop(when: number): void;
+  };
+  createGain(): {
+    gain: { setValueAtTime(value: number, when: number): unknown; exponentialRampToValueAtTime(value: number, when: number): unknown };
+    connect(node: object): unknown;
+  };
+}
+
+/** Play the milestone chime, synthesised: no audio files. */
+export function playChime(_audio: ChimeContext | undefined, _combo: number): void {}
