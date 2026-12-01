@@ -14,6 +14,7 @@ expire after ``ROOM_HOURS``; the room code is 8 characters and each side has its
 
 import contextlib
 import ipaddress
+import json
 import os
 import secrets
 import socket
@@ -33,6 +34,7 @@ from settings import get_settings
 router = APIRouter()
 ROOM_HOURS = 6
 MAX_ROOMS = 200
+Role = Literal["player", "phone"]
 MAX_FRAME_BYTES = 256 * 1024
 CLOSE_BAD_TOKEN = 4401
 CLOSE_NO_ROOM = 4404
@@ -41,9 +43,12 @@ CLOSE_BAD_ORIGIN = 4403
 CLOSE_TOO_BIG = 1009  # the standard code: message too big
 CLOSE_RATE_LIMITED = 4429
 CLOSE_BAD_MESSAGE = 4400
+SIGNALS: dict[Role, frozenset[str]] = {  # the JSON message types each side's page sends (frontend/js/phone.ts)
+    "phone": frozenset({"offer", "answer", "candidate", "record"}),
+    "player": frozenset({"offer", "answer", "candidate", "record-state"}),
+}
 MAX_MESSAGES_PER_SECOND = 100
 MAX_BYTES_PER_SECOND = 1024 * 1024
-Role = Literal["player", "phone"]
 
 
 class Flood:
@@ -206,6 +211,15 @@ def _frame_size(text: str | None, data: bytes | None) -> int:
     return len(text.encode()) if text is not None else len(data or b"")
 
 
+def _is_signal(text: str, role: Role) -> bool:
+    """True when ``text`` is a JSON object whose ``type`` is one this side's page sends."""
+    try:
+        message = json.loads(text)
+    except ValueError:
+        return False
+    return isinstance(message, dict) and message.get("type") in SIGNALS[role]
+
+
 async def _relay(room: Room, role: Role, websocket: WebSocket) -> None:
     """Forward frames to the other side until this one leaves. Only the phone sends audio (binary)."""
     flood = Flood()
@@ -224,6 +238,9 @@ async def _relay(room: Room, role: Role, websocket: WebSocket) -> None:
         target = room.other(role)
         if target is None:
             continue
+        if text is not None and not _is_signal(text, role):
+            await websocket.close(CLOSE_BAD_MESSAGE)
+            return
         if text is not None:
             await target.send_text(text)
         elif data is not None and role == "phone":
