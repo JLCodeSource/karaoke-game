@@ -805,10 +805,18 @@ async function init(): Promise<void> {
 }
 void init();
 
+/** What is saved with a score besides the number: the grade counts, the longest streak, the tally and the combo. */
+const resultDetails = (summary: Summary, judgements: Tally, combo: ComboResult): object => ({
+  counts: summary.counts,
+  best_streak: summary.bestStreak,
+  judgements,
+  combo,
+});
+
 /** Save a signed-in player's result and show the song's board, with them marked. */
 async function saveAndShowBoard(songId: string, summary: Summary, judgements: Tally, combo: ComboResult): Promise<void> {
   try {
-    const saved = await saveResult(songId, summary.score, { counts: summary.counts, best_streak: summary.bestStreak, judgements, combo });
+    const saved = await saveResult(songId, summary.score, resultDetails(summary, judgements, combo));
     $("saved").textContent = describeSaved(saved);
     const entries = await songBoard(songId);
     $("board").replaceChildren(
@@ -873,7 +881,7 @@ async function saveAsGuest(songId: string, summary: Summary, judgements: Tally, 
   if (!name) return;
   try {
     localStorage.setItem("karaoke.guest-name", name);
-    await saveGuestResult(name, songId, summary.score, { counts: summary.counts, best_streak: summary.bestStreak, judgements, combo });
+    await saveGuestResult(name, songId, summary.score, resultDetails(summary, judgements, combo));
     $("saved").textContent = `Saved as ${name}: sign in later to claim your scores.`;
   } catch (err) {
     $("saved").textContent = describeError(err);
