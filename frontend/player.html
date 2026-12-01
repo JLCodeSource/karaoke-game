@@ -14,13 +14,6 @@
     #line-flash { position: absolute; top: 10px; right: 14px; font-size: 1.6rem; font-weight: 800; pointer-events: none;
       opacity: 0; transform: translateY(6px); transition: opacity .25s, transform .25s; text-shadow: 0 2px 6px #000; }
     #line-flash.show { opacity: 1; transform: none; }
-    #note-flash { position: absolute; left: 25%; bottom: 8px; padding: 2px 12px; border-radius: 999px; font-weight: 800; font-size: 1.1rem;
-      background: #0b1020cc; border: 2px solid currentColor; pointer-events: none; opacity: 0;
-      transform: translateX(-50%) translateY(8px) scale(.9); transition: opacity .2s, transform .2s; }
-    #note-flash.show { opacity: 1; transform: translateX(-50%); }
-    .judgement-perfect { color: #fbbf24; } .judgement-great { color: #34d399; } .judgement-good { color: #60a5fa; } .judgement-miss { color: #94a3b8; }
-    @media (prefers-reduced-motion: reduce) { #note-flash, #note-flash.show { transition: none; transform: translateX(-50%); } }
-    #judgement-tally { margin: 4px 0; color: #a0aec0; }
     .rating-Perfect { color: #34d399; } .rating-Great { color: #a3e635; } .rating-OK { color: #facc15; } .rating-Missed { color: #9ca3af; }
     #line-breakdown { list-style: none; padding: 0; margin: 12px auto 0; max-width: 640px; text-align: left; }
     .lyric-line { cursor: pointer; }
@@ -86,7 +79,6 @@
     body.tv .lyric-line.active { font-size: 3.2rem; }
     body.tv #cue-count { font-size: 4rem; }
     body.tv #line-flash { font-size: 3rem; }
-    body.tv #note-flash { font-size: 2.2rem; padding: 4px 22px; }
     body.tv #final-score { font-size: 7rem; }
     body.tv #phone-box { justify-content: center; }
     [hidden] { display: none !important; }
@@ -126,7 +118,6 @@
     <div id="stage">
       <canvas id="roll" aria-label="Piano roll"></canvas>
       <div id="line-flash" aria-live="polite"></div>
-      <div id="note-flash" aria-hidden="true"></div>
     </div>
     <div id="lyrics" aria-label="Lyrics"></div>
     <div id="lyrics-note" hidden>Lyrics have no timestamps - timing shown is approximate (evenly spread).</div>
@@ -213,7 +204,6 @@
       <div>Final score</div>
       <div id="final-score">0</div>
       <div id="result-detail"></div>
-      <div id="judgement-tally"></div>
       <p id="saved"></p>
       <div id="board-box" hidden><div>Best on this song</div><ol id="board"></ol></div>
       <ol id="line-breakdown" aria-label="Score for each line"></ol>
