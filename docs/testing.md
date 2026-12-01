@@ -51,6 +51,11 @@ A test that passes only on a rerun has a cause; find it, never raise a timeout o
   Check with `cat /proc/sys/fs/aio-nr /proc/sys/fs/aio-max-nr`. A killed run can leave its containers behind (they have the
   label `karaoke-test`; `docker ps --filter label=karaoke-test`), and each Redpanda among them holds its slots until
   it is removed.
+- **Redpanda log says `full nodes: 1` with the disk nearly empty.** Its partition balancer (status `stalled`,
+  `over_disk_limit_nodes`) counts the space partitions may take, not what they hold: ten one-partition topics on the
+  512 MiB tmpfs did it with 168 KiB written. It is the balancer's warning, not a refusal (a single node has nowhere to move
+  anything, and e2e passed while it was showing), but the e2e stack's `redpanda-data` is 2 GiB so it stays quiet: the tmpfs
+  only holds what is written. Watch it with `curl localhost:9644/v1/cluster/partition_balancer/status` inside the container.
 - **e2e starts before the broker is reachable.** After `compose up` the e2e section waits for `rpk cluster health`, then for
   the published Kafka port to answer an ApiVersions request (`scripts/kafka_ready.py`), then for the API; if one never
   comes it prints `compose ps -a` and Redpanda's last log lines.
