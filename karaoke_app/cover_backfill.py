@@ -7,15 +7,18 @@ Archive, through ``lookups.find_cover``), stored with the song like any imported
 cover is skipped, so a second run only looks again for the songs that were not found.
 """
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
 import httpx
 
-from catalog import CatalogStore
-from music_scan import MusicScanner
-from store import SongStore
+from catalog import CatalogStore, Song
+from lookups import RateLimiter, find_cover
+from music_scan import MAX_COVER_BYTES, MusicScanner
+from shared.utils.logger import logger
+from store import SongStore, image_type
 
 Outcome = Literal["from_folder", "found_online", "not_found", "skipped", "failed"]
 
@@ -39,6 +42,7 @@ class CoverSummary:
 
 
 CoverProgress = Callable[[CoverSummary, int, int], None]
+MUSICBRAINZ_INTERVAL = 1.1  # seconds between lookups: MusicBrainz asks for at most one request a second
 
 
 async def backfill_covers(
@@ -47,9 +51,80 @@ async def backfill_covers(
     client: httpx.AsyncClient | None,
     scanner: MusicScanner | None,
     *,
-    interval: float = 1.1,
+    interval: float = MUSICBRAINZ_INTERVAL,
     on_progress: CoverProgress | None = None,
 ) -> CoverSummary:
-    """Find a cover for every catalog song without one (``client`` None: no online lookups; ``scanner`` None: no folder)."""
-    del store, catalog, client, scanner, interval, on_progress  # stub
-    return CoverSummary()
+    """
+    Find a cover for every catalog song without one (``client`` None: no online lookups; ``scanner`` None: no folder).
+
+    ``on_progress(summary so far, songs done, songs in all)`` is called up front and after each song.
+    """
+    limiter = RateLimiter(interval)
+    summary = CoverSummary()
+    rows = await catalog.all_songs()
+    if on_progress:
+        on_progress(summary, 0, len(rows))
+    for done, row in enumerate(rows, 1):
+        result = await _cover_one(store, catalog, client, scanner, limiter, row)
+        setattr(summary, result.outcome, getattr(summary, result.outcome) + 1)
+        summary.results.append(result)
+        if on_progress:
+            on_progress(summary, done, len(rows))
+    return summary
+
+
+def _usable(data: bytes | None) -> bytes | None:
+    return data if data and len(data) <= MAX_COVER_BYTES and image_type(data) else None
+
+
+async def _cover_one(
+    store: SongStore,
+    catalog: CatalogStore,
+    client: httpx.AsyncClient | None,
+    scanner: MusicScanner | None,
+    limiter: RateLimiter,
+    row: Song,
+) -> CoverResult:
+    """What became of one catalog song: its cover is stored when one was found."""
+    song_id, title = str(row.song_id), row.doc.title
+    if row.doc.has_cover:
+        return CoverResult(song_id, title, "skipped")
+    try:
+        cover = await _folder_cover(row, scanner)
+        if cover is not None:
+            outcome: Outcome = "from_folder"
+            reason = None
+        else:
+            cover, reason = await _online_cover(row, client, limiter)
+            outcome = "found_online"
+        if cover is None:
+            return CoverResult(song_id, title, "not_found", reason)
+        await store.put_cover(song_id, cover)
+        await catalog.update_doc(song_id, has_cover=True)
+    except Exception as err:  # one song's trouble must not stop the rest
+        logger.exception("cover backfill: %s failed", song_id)
+        return CoverResult(song_id, title, "failed", f"{type(err).__name__}: {err}")
+    return CoverResult(song_id, title, outcome)
+
+
+async def _folder_cover(row: Song, scanner: MusicScanner | None) -> bytes | None:
+    """The cover of the folder file whose audio is this song's (the stored audio, or the file it was made from)."""
+    if scanner is None:
+        return None
+    hashes = {file.sha256 for role, file in row.doc.files.items() if role == "source"}
+    if row.source_ref and row.source_ref.startswith("file:"):
+        hashes.add(row.source_ref.removeprefix("file:"))
+    art = await asyncio.to_thread(scanner.art_for_hashes, hashes) if hashes else None
+    return _usable(art[0]) if art else None
+
+
+async def _online_cover(row: Song, client: httpx.AsyncClient | None, limiter: RateLimiter) -> tuple[bytes | None, str]:
+    """The cover MusicBrainz and the Cover Art Archive have for the song, or None and why not."""
+    if client is None:
+        return None, "online lookups are off"
+    if not row.doc.artist:
+        return None, "no artist to look up"
+    found = await find_cover(client, limiter, row.doc.artist, row.doc.title, None, row.doc.duration)
+    if found is None:
+        return None, "no cover found online"
+    return _usable(found.data), "the answer was not an image"
