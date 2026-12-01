@@ -18,6 +18,10 @@ export type Judgement = "perfect" | "great" | "good" | "miss";
 /** Best first. */
 export const JUDGEMENTS: readonly Judgement[] = ["perfect", "great", "good", "miss"];
 
+// Stubs: filled in by the next commit.
+export const JUDGEMENT_LABELS: Readonly<Record<Judgement, string>> = { perfect: "", great: "", good: "", miss: "" };
+export const formatTally = (_tally: Tally): string => "";
+
 /** The most a judgement tolerates of the mean pitch error, as a fraction of the scorer's tolerance. */
 export const PITCH_WINDOWS: Readonly<Record<Exclude<Judgement, "miss">, number>> = {
   perfect: 0.25, // a quarter of the tolerance: a quarter of a semitone at the default
