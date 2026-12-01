@@ -11,11 +11,15 @@ const PORT = 8098, ORIGIN = `http://127.0.0.1:${PORT}`;
 const library = [["s1", "Tune one", "completed"], ["s2", "Tune two", "completed"], ["s3", "Tune three", "processing"]];
 const titleOf = (id) => library.find((s) => s[0] === id)?.[1];
 let turns = [], version = 1, ids = 0; const streams = new Set();
+// the recordings store as recordings_routes.py keeps it: private to the owner, who must be signed in
+let signedIn = true, recIds = 0; const recordings = new Map();
+const ME = { player_id: "p1", name: "Tester" };
 const bump = () => { version++; for (const res of streams) res.write(`event: queue\ndata: ${version}\n\n`); };
 const startNext = () => { turns = turns.filter((t) => t.status !== "singing"); const t = turns.find((x) => x.status === "waiting"); if (t) t.status = "singing"; bump(); return t ?? null; };
 // a short invented tune: eight notes from 1 s, with a sine backing that ends at 6.5 s
 const notes = [62, 64, 66, 67, 66, 64, 62, 59].map((pitch, i) => ({ pitch, start: 1 + i * 0.6, duration: 0.5 }));
 const songJson = (id) => ({ song_id: id, title: titleOf(id), artist: "Nobody", melody_notes: notes, lyrics: notes.map((n, i) => ({ text: `la${i}`, start: n.start, duration: 0.5 })), vocal_audio_url: null });
+const LONG_SONG = "s1"; // the recording scenario needs time for the singer to join and agree after the song has begun
 function wav(seconds = 6.5, rate = 8000) {
   const n = Math.floor(seconds * rate), buf = Buffer.alloc(44 + n * 2);
   buf.write("RIFF", 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write("WAVEfmt ", 8); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
@@ -26,7 +30,18 @@ function wav(seconds = 6.5, rate = 8000) {
 const answer = (res, body, status = 200) => { res.writeHead(status, { "content-type": "application/json" }); res.end(body === null ? "" : JSON.stringify(body)); };
 const srv = http.createServer((q, res) => {
   const url = new URL(q.url, ORIGIN), p = url.pathname;
+  if (p === "/api/v1/recordings" && q.method === "POST") { // binary body: not the JSON path below
+    const parts = []; q.on("data", (c) => parts.push(c));
+    return q.on("end", () => {
+      if (!signedIn) return answer(res, { detail: "Sign in first" }, 401);
+      const id = `rec${++recIds}`, query = Object.fromEntries(url.searchParams);
+      recordings.set(id, { owner: ME.player_id, type: q.headers["content-type"], bytes: Buffer.concat(parts), query });
+      answer(res, { recording_id: id, player_id: ME.player_id, song_id: query.song_id, kind: query.kind, content_type: q.headers["content-type"], size: Buffer.concat(parts).length, created_at: Date.now() / 1000, offset_ms: Number(query.offset_ms) }, 201);
+    });
+  }
   let raw = ""; q.on("data", (c) => (raw += c)); q.on("end", () => {
+    const own = p.match(/^\/api\/v1\/recordings\/([^/]+)$/);
+    if (own && q.method === "GET") { const r = signedIn && recordings.get(own[1]); if (!r || r.owner !== ME.player_id) return answer(res, { detail: "Recording not found" }, 404); res.writeHead(200, { "content-type": r.type, "content-length": r.bytes.length }); return res.end(r.bytes); }
     const body = raw ? JSON.parse(raw) : {};
     if (p === "/api/v1/queue/events") { res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" }); res.write(`event: queue\ndata: ${version}\n\n`); streams.add(res); return res.on("close", () => streams.delete(res)); }
     if (p === "/api/v1/queue" && q.method === "GET") return answer(res, { version, turns });
@@ -38,11 +53,11 @@ const srv = http.createServer((q, res) => {
     if (del && q.method === "DELETE") { turns = turns.filter((t) => t.entry_id !== del[1]); bump(); return answer(res, null, 204); }
     if (p === "/api/v1/songs") return answer(res, library.map(([song_id, title, status]) => ({ song_id, title, artist: "Nobody", status, has_lyrics: true })));
     if (p === "/api/v1/phone/rooms") return answer(res, { room: "r", player_token: "t", join_url: `${ORIGIN}/phone.html#room=r&token=t`, qr_svg: "<svg/>" });
-    if (p === "/api/v1/me") return answer(res, { player_id: "p1", name: "Tester" });
+    if (p === "/api/v1/me") return signedIn ? answer(res, ME) : answer(res, { detail: "Not signed in" }, 401);
     if (p === "/api/v1/performances") return answer(res, { rank: 1, personal_best: true });
     if (/^\/api\/v1\/songs\/[^/]+\/leaderboard$/.test(p)) return answer(res, { entries: [] });
     if (/^\/songs\/s\d$/.test(p)) return answer(res, songJson(p.slice(7)));
-    if (p.startsWith("/data/accompaniment/")) { res.writeHead(200, { "content-type": "audio/wav" }); return res.end(wav()); }
+    if (p.startsWith("/data/accompaniment/")) { res.writeHead(200, { "content-type": "audio/wav" }); return res.end(wav(p.endsWith(`/${LONG_SONG}`) ? 16 : 6.5)); }
     if (p.startsWith("/api/")) return answer(res, { detail: "not here" }, 404);
     serveFile(root, p, res);
   });
@@ -52,8 +67,8 @@ const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL 
 const errs = [];
 const watch = (page, name) => {
   page.on("pageerror", (e) => errs.push(`${name}: ${e.message}`));
-  page.on("console", (m) => m.type() === "error" && !/status of 404/.test(m.text()) && errs.push(`${name}: ${m.text()}`));
-  page.on("response", (r) => r.status() >= 400 && !/\/stems$/.test(r.url()) && errs.push(`${name}: ${r.status()} ${new URL(r.url()).pathname}`));
+  page.on("console", (m) => m.type() === "error" && !/status of 40[14]/.test(m.text()) && errs.push(`${name}: ${m.text()}`));
+  page.on("response", (r) => r.status() >= 400 && !/\/stems$/.test(r.url()) && !(r.status() === 401 && /\/api\/v1\/me$/.test(r.url())) && errs.push(`${name}: ${r.status()} ${new URL(r.url()).pathname}`));
 };
 const tv = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
 const phone = await (await browser.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true })).newPage();
@@ -183,6 +198,66 @@ await tv2.waitForFunction(() => document.getElementById("tv-video-box").hidden);
 await song().waitForFunction((t) => Number(document.getElementById("roll").dataset.time) > t, before);
 if ((await singer.textContent("#status")).startsWith("Connected") === false) throw new Error("the microphone dropped when the camera went off");
 if (await rollTime() <= before) throw new Error("the song stopped");
+
+
+// --- the performance on video: the singer asks from the phone, the TV makes one video and keeps it for their account
+step("recording is the singer's choice: a guest is told to sign in, a signed-in singer is recorded and the video is theirs and plays");
+await phone.click("#remote-next"); // skip the turn on screen (two taps)
+if ((await text(phone, "#remote-next")) === "Tap again to skip") await phone.click("#remote-next");
+await phone.fill("#remote-singers", "Dee");
+await phone.click('#remote-results li:has-text("Tune one") button:has-text("Add")');
+await phone.waitForFunction(() => !document.getElementById("remote-next").disabled);
+if ((await text(phone, "#remote-next")).startsWith("Start")) await phone.click("#remote-next");
+await tv2.waitForFunction(() => document.getElementById("tv-who").textContent === "Dee", null, { timeout: 15000 });
+await tv2.waitForFunction(() => !!document.getElementById("tv-frame").contentDocument.getElementById("phone-qr")?.innerHTML);
+await song().waitForFunction(() => document.getElementById("phone-status").textContent === "Phone connected.", null, { timeout: 15000 });
+if (await singer.isVisible("#record-box")) throw new Error("recording is offered before the camera is on");
+await singer.click("#camera-toggle");
+await videoOnTv();
+if (await singer.isVisible("#record-badge") || await tv2.isVisible("#tv-rec")) throw new Error("recording must be off until the singer asks");
+signedIn = false;
+await singer.click("#record-toggle");
+await singer.waitForSelector("#record-note:not([hidden])");
+if (!/sign in on the TV/i.test(await singer.textContent("#record-note"))) throw new Error("a guest is not told to sign in");
+if (await singer.isVisible("#record-badge") || await tv2.isVisible("#tv-rec")) throw new Error("a guest must not be recorded");
+signedIn = true;
+await singer.check("#record-overlay");
+await singer.click("#record-toggle");
+await singer.waitForSelector("#record-badge:not([hidden])", { timeout: 15000 });
+if (!/Recording/.test(await singer.textContent("#record-badge"))) throw new Error("the phone does not say it is recording");
+await tv2.waitForSelector("#tv-rec:not([hidden])");
+await tv2.waitForTimeout(3000); // a few seconds of singing, to the camera
+await tv2.screenshot({ path: process.env.SHOT_RECORDING || "/tmp/night-recording.png" });
+await tv2.waitForFunction(() => document.getElementById("tv-score-label").textContent === "Final score", null, { timeout: 40000 });
+const uploaded = async () => { for (let i = 0; i < 60 && recordings.size === 0; i++) await new Promise((r) => setTimeout(r, 250)); return [...recordings.entries()]; };
+const [[id, rec] = []] = await uploaded();
+if (!rec) throw new Error("the video was not uploaded when the song ended");
+if (recordings.size !== 1) throw new Error(`${recordings.size} videos were uploaded`);
+if (rec.owner !== ME.player_id) throw new Error("the video is not the singer's");
+if (rec.query.kind !== "video" || rec.query.song_id !== "s1") throw new Error("upload query: " + JSON.stringify(rec.query));
+if (!/^video\/(webm|mp4)/.test(rec.type) || rec.bytes.length < 5000) throw new Error(`not a video: ${rec.type}, ${rec.bytes.length} bytes`);
+await singer.waitForSelector("#record-badge", { state: "hidden" }); // one performance only: the phone is back to off
+if (await singer.textContent("#record-toggle") !== "Record this performance") throw new Error("the phone is not back to off");
+const played = await tv2.evaluate(async (recId) => {
+  const blob = await (await fetch(`/api/v1/recordings/${recId}`)).blob();
+  const v = document.createElement("video"); v.muted = false; v.src = URL.createObjectURL(blob);
+  const ctx = new AudioContext(), source = ctx.createMediaElementSource(v), analyser = ctx.createAnalyser(); source.connect(analyser);
+  await ctx.resume(); await v.play();
+  const samples = new Float32Array(analyser.fftSize); let loud = 0, until = performance.now() + 2500;
+  while (performance.now() < until) { analyser.getFloatTimeDomainData(samples); loud = Math.max(loud, Math.sqrt(samples.reduce((a, x) => a + x * x, 0) / samples.length)); await new Promise((r) => setTimeout(r, 50)); }
+  const canvas = Object.assign(document.createElement("canvas"), { width: 96, height: 54 }), c = canvas.getContext("2d"); c.drawImage(v, 0, 0, 96, 54);
+  const lit = c.getImageData(0, 0, 96, 54).data.reduce((a, x, i) => a + (i % 4 === 3 ? 0 : x), 0);
+  v.currentTime = 1e9; await new Promise((r) => (v.onseeked = v.ondurationchange = r)); // a recorder's file has no length until the end is found
+  return { w: v.videoWidth, h: v.videoHeight, t: v.currentTime, duration: v.duration, loud, lit, type: blob.type };
+}, id);
+console.log("  the saved video:", JSON.stringify(played), rec.bytes.length, "bytes");
+if (played.w !== 960 || played.h !== 540) throw new Error("size " + played.w + "x" + played.h);
+if (!(played.duration >= 2 || played.t >= 2)) throw new Error("too short to be the performance: " + JSON.stringify(played));
+if (played.lit < 5000) throw new Error("the picture is black: the camera is not in it");
+if (played.loud < 0.005) throw new Error("the video is silent: neither the song nor the voice is in it");
+signedIn = false; // private: nobody who is not signed in gets it back
+if ((await fetch(`${ORIGIN}/api/v1/recordings/${id}`)).status !== 404) throw new Error("the video was served to a guest"); // asked from here, not a page: its 404 is the answer wanted
+signedIn = true;
 
 if (errs.length) throw new Error("errors: " + errs.join("|"));
 console.log("NIGHT OK"); await browser.close(); srv.close(); for (const res of streams) res.end();
