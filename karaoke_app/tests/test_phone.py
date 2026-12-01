@@ -12,7 +12,16 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 import phone_routes
-from phone_routes import CLOSE_BAD_ORIGIN, CLOSE_BAD_TOKEN, CLOSE_NO_ROOM, CLOSE_REPLACED, MAX_ROOMS, get_rooms
+from phone_routes import (
+    CLOSE_BAD_ORIGIN,
+    CLOSE_BAD_TOKEN,
+    CLOSE_NO_ROOM,
+    CLOSE_REPLACED,
+    CLOSE_TOO_BIG,
+    MAX_FRAME_BYTES,
+    MAX_ROOMS,
+    get_rooms,
+)
 
 PEER = "/api/v1/phone/rooms/{}/ws?role={}&token={}"
 
@@ -84,6 +93,26 @@ def test_signalling_and_audio_are_relayed_and_joins_announced(client: TestClient
             guest.send_bytes(b"\x1aE\xdf\xa3 chunk")
             assert host.receive_bytes() == b"\x1aE\xdf\xa3 chunk"
         assert host.receive_json() == {"type": "peer", "state": "left"}
+
+
+@pytest.mark.parametrize("oversized", ["text", "bytes"])
+def test_an_oversized_message_closes_the_connection_and_is_not_relayed(client: TestClient, oversized: str) -> None:
+    room, player, phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(room, "player", player)) as host,
+        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
+    ):
+        host.receive_json()
+        guest.receive_json()
+        if oversized == "text":
+            guest.send_text('{"type":"candidate","pad":"' + "x" * MAX_FRAME_BYTES + '"}')
+        else:
+            guest.send_bytes(b"x" * (MAX_FRAME_BYTES + 1))
+        guest.send_text('{"type":"candidate"}')  # after the close: never relayed
+        assert host.receive_json() == {"type": "peer", "state": "left"}
+        with pytest.raises(WebSocketDisconnect) as closed:
+            guest.receive_json()
+        assert closed.value.code == CLOSE_TOO_BIG
 
 
 def test_the_player_cannot_push_binary_to_the_phone(client: TestClient) -> None:
