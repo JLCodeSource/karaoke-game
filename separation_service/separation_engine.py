@@ -27,6 +27,7 @@ from shared.utils.logger import logger
 
 QUALITY_FAST = "fast"
 QUALITY_HIGH = "high"
+MAX_AUDIO_SECONDS = 30 * 60  # stub: not enforced yet
 MIN_SECONDS = 1.0  # the RoFormer STFT fails on inputs shorter than its window, so shorter clips are padded with silence
 OUTPUT_FORMAT = "MP3"
 
