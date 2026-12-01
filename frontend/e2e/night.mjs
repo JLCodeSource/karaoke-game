@@ -70,6 +70,13 @@ const srv = http.createServer((q, res) => {
   });
 }).listen(PORT);
 
+// Playwright's waitForFunction compiles its predicate with eval, which the page policy forbids (these pages are served
+// under the policy Caddy sends), so wait by polling evaluate, which does not. Same arguments after the target.
+const until = async (target, predicate, arg = null, { timeout = 30000 } = {}) => {
+  for (const end = Date.now() + timeout; !(await target.evaluate(predicate, arg)); await new Promise((done) => setTimeout(done, 100))) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${predicate}`);
+  }
+};
 const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: ["--autoplay-policy=no-user-gesture-required", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
 const errs = [];
 const watch = (page, name) => {
@@ -90,7 +97,7 @@ process.on("uncaughtException", async (e) => { console.error(e.message.split("\n
 await tv.goto(`${ORIGIN}/tv.html?fakemic=1&results=1`);
 await phone.goto(`${ORIGIN}/remote.html`);
 step("the TV tells phones where the remote is");
-await tv.waitForFunction(() => document.getElementById("tv-remote-link").textContent.endsWith("/remote.html"));
+await until(tv, () => document.getElementById("tv-remote-link").textContent.endsWith("/remote.html"));
 
 // A QR code must be whole (inside the screen, square, not cropped), big enough to scan across a room, and a decoder must
 // read the remote's address from a screenshot of it.
@@ -115,7 +122,7 @@ watch(tv800, "tv800");
 await tv800.addInitScript(() => { navigator.getAutoplayPolicy = () => "disallowed"; }); // a browser that wants one press first
 await tv800.goto(`${ORIGIN}/tv.html`);
 await tv800.waitForSelector("#tv-start-box:not([hidden])");
-await tv800.waitForFunction(() => document.getElementById("tv-start-link").textContent !== "");
+await until(tv800, () => document.getElementById("tv-start-link").textContent !== "");
 await checkQr(tv800, "#tv-start-qr", 200, "start screen 800x600");
 if ((await text(tv800, "#tv-start-link")) !== REMOTE_URL) throw new Error("the address on the start screen: " + (await text(tv800, "#tv-start-link")));
 await tv800.screenshot({ path: process.env.SHOT_TV_START || "/tmp/night-tv-start.png" });
@@ -131,30 +138,30 @@ if (!(await phone.isDisabled("#remote-next"))) throw new Error("the remote shoul
 const add = async (song, singers) => {
   await phone.fill("#remote-singers", singers);
   await phone.click(`#remote-results li:has-text("${song}") button:has-text("Add")`);
-  await phone.waitForFunction((s) => document.getElementById("remote-notice").textContent.includes(s), song);
+  await until(phone, (s) => document.getElementById("remote-notice").textContent.includes(s), song);
 };
 await add("Tune one", "Ann"); await add("Tune two", "Bob"); await add("Tune one", "Cat");
 const upNext = () => tv.$$eval("#tv-upnext li", (lis) => lis.map((li) => li.textContent));
-await tv.waitForFunction(() => document.querySelectorAll("#tv-upnext li").length === 3);
+await until(tv, () => document.querySelectorAll("#tv-upnext li").length === 3);
 if ((await upNext()).join("|") !== "Ann - Tune one|Bob - Tune two|Cat - Tune one") throw new Error("TV order: " + (await upNext()));
 step("a song that is still being prepared cannot be added");
 if (await phone.$('#remote-results li:has-text("Tune three") button')) throw new Error("an unready song has an Add button");
 
 step("reorder and remove from the phone");
 await phone.click('#remote-queue li:has-text("Cat") button[aria-label^="Earlier"]');
-await tv.waitForFunction(() => document.querySelector("#tv-upnext li:nth-child(2)")?.textContent.startsWith("Cat"));
+await until(tv, () => document.querySelector("#tv-upnext li:nth-child(2)")?.textContent.startsWith("Cat"));
 await phone.click('#remote-queue li:has-text("Cat") button[aria-label^="Remove"]');
-await tv.waitForFunction(() => document.querySelectorAll("#tv-upnext li").length === 2);
+await until(tv, () => document.querySelectorAll("#tv-upnext li").length === 2);
 
 step("start the night from the phone: the TV plays Ann's song and scores her");
 if ((await text(phone, "#remote-next")) !== "Start the first turn") throw new Error("big button: " + (await text(phone, "#remote-next")));
 await phone.click("#remote-next");
 if (await tv.isVisible("#tv-start-box")) await tv.click("#tv-start"); // a browser that wants a press first
-await tv.waitForFunction(() => document.getElementById("tv-who").textContent === "Ann");
-await tv.waitForFunction(() => document.getElementById("tv-frame").src.includes("tv=1") && !document.getElementById("tv-frame").hidden);
+await until(tv, () => document.getElementById("tv-who").textContent === "Ann");
+await until(tv, () => document.getElementById("tv-frame").src.includes("tv=1") && !document.getElementById("tv-frame").hidden);
 const frame = tv.frames().find((f) => f.url().includes("player.html"));
-await frame.waitForFunction(() => Number(document.getElementById("roll").dataset.time) > 1.5);
-await tv.waitForFunction(() => Number(document.getElementById("tv-score").textContent) > 20, null, { timeout: 15000 });
+await until(frame, () => Number(document.getElementById("roll").dataset.time) > 1.5);
+await until(tv, () => Number(document.getElementById("tv-score").textContent) > 20, null, { timeout: 15000 });
 if (await tv.isVisible("#tv-frame") === false) throw new Error("the song is not on screen");
 if (await frame.isVisible("#play")) throw new Error("the player's controls should be hidden on the TV");
 await tv.screenshot({ path: process.env.SHOT_TV || "/tmp/night-tv.png" });
@@ -163,13 +170,13 @@ step("the phone skips Ann (two taps): the TV moves to Bob without anyone touchin
 await phone.click("#remote-next");
 if ((await text(phone, "#remote-next")) !== "Tap again to skip") throw new Error("skip should ask for a second tap");
 await phone.click("#remote-next");
-await tv.waitForFunction(() => document.getElementById("tv-who").textContent === "Bob");
-await phone.waitForFunction(() => document.getElementById("remote-who").textContent === "Bob");
+await until(tv, () => document.getElementById("tv-who").textContent === "Bob");
+await until(phone, () => document.getElementById("remote-who").textContent === "Bob");
 
 step("Bob's song plays to its end: final score, then the TV goes idle by itself");
-await tv.waitForFunction(() => document.getElementById("tv-score-label").textContent === "Final score", null, { timeout: 30000 });
+await until(tv, () => document.getElementById("tv-score-label").textContent === "Final score", null, { timeout: 30000 });
 await tv.waitForSelector("#tv-idle:not([hidden])", { timeout: 15000 });
-await phone.waitForFunction(() => document.getElementById("remote-next").disabled);
+await until(phone, () => document.getElementById("remote-next").disabled);
 
 step("the remote is fit for a phone: no sideways scroll, big targets");
 if (await phone.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) throw new Error("the remote scrolls sideways");
@@ -200,22 +207,22 @@ await relay(tv2.context());
 watch(tv2, "tv2");
 seen.tv2 = tv2;
 await tv2.goto(`${ORIGIN}/tv.html?video=box&results=120`);
-await phone.waitForFunction(() => !document.getElementById("remote-next").disabled);
+await until(phone, () => !document.getElementById("remote-next").disabled);
 await phone.click("#remote-next");
 if (await tv2.isVisible("#tv-start-box")) await tv2.click("#tv-start");
-await tv2.waitForFunction(() => document.getElementById("tv-frame").src.includes("tv=1") && !document.getElementById("tv-frame").hidden);
+await until(tv2, () => document.getElementById("tv-frame").src.includes("tv=1") && !document.getElementById("tv-frame").hidden);
 const song = () => tv2.frames().find((f) => f.url().includes("player.html"));
-await tv2.waitForFunction(() => !!document.getElementById("tv-frame").contentDocument.getElementById("phone-qr")?.innerHTML);
+await until(tv2, () => !!document.getElementById("tv-frame").contentDocument.getElementById("phone-qr")?.innerHTML);
 const singer = await singerContext.newPage();
 watch(singer, "singer");
 seen.singer = singer;
 await singer.goto(`${ORIGIN}/phone.html#room=r&token=t`);
 await singer.click("#start-mic");
-await singer.waitForFunction(() => document.getElementById("status").textContent.startsWith("Connected"), null, { timeout: 15000 });
-await song().waitForFunction(() => document.getElementById("phone-status").textContent === "Phone connected.");
+await until(singer, () => document.getElementById("status").textContent.startsWith("Connected"), null, { timeout: 15000 });
+await until(song(), () => document.getElementById("phone-status").textContent === "Phone connected.");
 if (await singer.isVisible("#preview")) throw new Error("the camera should be off until the singer turns it on");
 if (await tv2.isVisible("#tv-video-box")) throw new Error("the TV shows video from a phone whose camera is off");
-const videoOnTv = () => tv2.waitForFunction(() => { const v = document.getElementById("tv-video"); return !document.getElementById("tv-video-box").hidden && v.videoWidth > 0 && !v.paused; }, null, { timeout: 15000 });
+const videoOnTv = () => until(tv2, () => { const v = document.getElementById("tv-video"); return !document.getElementById("tv-video-box").hidden && v.videoWidth > 0 && !v.paused; }, null, { timeout: 15000 });
 await tv2.evaluate(() => { const s = window.karaokeTvVideo; const o = s.show; window.__log = []; s.show = (x) => { window.__log.push((x ? "stream" : "null") + " " + new Date().toISOString().slice(17)); o.call(s, x); }; document.getElementById("tv-video").addEventListener("error", () => window.__log.push("error")); });
 await singer.click("#camera-toggle");
 await videoOnTv();
@@ -229,13 +236,13 @@ await singer.click("#camera-flip");
 await videoOnTv();
 await tv2.selectOption("#tv-video-mode", "background");
 await tv2.waitForTimeout(1000); // the first dimmed frame needs a moment to be painted before the screenshot
-await tv2.waitForFunction(() => document.getElementById("tv-root").dataset.video === "background");
+await until(tv2, () => document.getElementById("tv-root").dataset.video === "background");
 await videoOnTv();
 await tv2.screenshot({ path: process.env.SHOT_VIDEO_BACK || "/tmp/night-video-background.png" });
 step("camera off: the video goes, the singer is still heard, the song carries on");
 await singer.click("#camera-toggle");
-await tv2.waitForFunction(() => document.getElementById("tv-video-box").hidden);
-await song().waitForFunction((t) => Number(document.getElementById("roll").dataset.time) > t, before);
+await until(tv2, () => document.getElementById("tv-video-box").hidden);
+await until(song(), (t) => Number(document.getElementById("roll").dataset.time) > t, before);
 if ((await singer.textContent("#status")).startsWith("Connected") === false) throw new Error("the microphone dropped when the camera went off");
 if (await rollTime() <= before) throw new Error("the song stopped");
 
@@ -246,11 +253,11 @@ await phone.click("#remote-next"); // skip the turn on screen (two taps)
 if ((await text(phone, "#remote-next")) === "Tap again to skip") await phone.click("#remote-next");
 await phone.fill("#remote-singers", "Dee");
 await phone.click('#remote-results li:has-text("Tune one") button:has-text("Add")');
-await phone.waitForFunction(() => !document.getElementById("remote-next").disabled);
+await until(phone, () => !document.getElementById("remote-next").disabled);
 if ((await text(phone, "#remote-next")).startsWith("Start")) await phone.click("#remote-next");
-await tv2.waitForFunction(() => document.getElementById("tv-who").textContent === "Dee", null, { timeout: 15000 });
-await tv2.waitForFunction(() => !!document.getElementById("tv-frame").contentDocument.getElementById("phone-qr")?.innerHTML);
-await song().waitForFunction(() => document.getElementById("phone-status").textContent === "Phone connected.", null, { timeout: 15000 });
+await until(tv2, () => document.getElementById("tv-who").textContent === "Dee", null, { timeout: 15000 });
+await until(tv2, () => !!document.getElementById("tv-frame").contentDocument.getElementById("phone-qr")?.innerHTML);
+await until(song(), () => document.getElementById("phone-status").textContent === "Phone connected.", null, { timeout: 15000 });
 await mustBeHidden("recording is offered before the camera is on", [singer, "#record-box"]);
 await singer.click("#camera-toggle");
 await videoOnTv();
@@ -268,7 +275,7 @@ if (!/Recording/.test(await singer.textContent("#record-badge"))) throw new Erro
 await tv2.waitForSelector("#tv-rec:not([hidden])");
 await tv2.waitForTimeout(3000); // a few seconds of singing, to the camera
 await tv2.screenshot({ path: process.env.SHOT_RECORDING || "/tmp/night-recording.png" });
-await tv2.waitForFunction(() => document.getElementById("tv-score-label").textContent === "Final score", null, { timeout: 40000 });
+await until(tv2, () => document.getElementById("tv-score-label").textContent === "Final score", null, { timeout: 40000 });
 const uploaded = async () => { for (let i = 0; i < 60 && recordings.size === 0; i++) await new Promise((r) => setTimeout(r, 250)); return [...recordings.entries()]; };
 const [[id, rec] = []] = await uploaded();
 if (!rec) throw new Error("the video was not uploaded when the song ended");
