@@ -6,7 +6,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from shared.utils.logger import logger, redact, redact_uvicorn_logs
+from shared.utils.logger import RedactingFilter, logger, redact, redact_uvicorn_logs
 
 SECRET = "s3cr3t-Value_abc123"  # noqa: S105 - a made-up value the log must not repeat
 
@@ -104,3 +104,17 @@ def test_uvicorns_access_log_does_not_carry_the_phone_token() -> None:
     assert SECRET not in stream.getvalue()
     assert "198.51.100.7" not in stream.getvalue()
     assert "/api/v1/phone/rooms/ab/ws" in stream.getvalue()
+
+
+def test_a_secret_in_a_stack_dump_is_not_written() -> None:
+    record = logging.LogRecord("karaoke", logging.INFO, __file__, 1, "here", None, None)
+    record.stack_info = f"Stack (most recent call last):\n  token={SECRET}"
+    assert RedactingFilter().filter(record)
+    assert SECRET not in (record.stack_info or "")
+
+
+def test_redacting_uvicorns_logs_twice_adds_one_filter() -> None:
+    redact_uvicorn_logs()
+    redact_uvicorn_logs()
+    for name in ("uvicorn.access", "uvicorn.error"):
+        assert sum(isinstance(f, RedactingFilter) for f in logging.getLogger(name).filters) == 1
