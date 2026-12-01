@@ -143,6 +143,16 @@ function showImported(tr: FileRow, result: ImportResult): void {
   tr.pick.checked = false;
 }
 
+/** Import one song; a missing or refused key is thrown (KeyRefusedError), any other trouble is that song's result. */
+async function importOne(file: MusicFile, apiKey: string): Promise<ImportResult> {
+  try {
+    return (await importSongs([file.path], { apiKey }))[0] ?? { path: file.path, status: "failed", reason: "The server gave no answer" };
+  } catch (err) {
+    if (err instanceof KeyRefusedError) throw err; // every other song would meet the same answer
+    return { path: file.path, status: "failed", reason: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 /** Import the chosen songs one at a time, so each one's result shows as it comes. */
 async function importChosen(): Promise<void> {
   const chosen = importable().filter((tr) => tr.pick.checked);
@@ -150,23 +160,18 @@ async function importChosen(): Promise<void> {
   const apiKey = $<HTMLInputElement>("import-key").value.trim();
   importing = true;
   showChosen();
-  for (const [i, tr] of chosen.entries()) {
-    $("status").textContent = `Importing ${i + 1} of ${chosen.length}…`;
-    let result: ImportResult;
-    try {
-      result = (await importSongs([tr.file.path], { apiKey }))[0] ?? { path: tr.file.path, status: "failed", reason: "The server gave no answer" };
-    } catch (err) {
-      if (err instanceof KeyRefusedError) {
-        // every other song would meet the same answer: stop, and leave the songs chosen for another try
-        importing = false;
-        showChosen();
-        $("status").textContent = err.message;
-        return;
-      }
-      result = { path: tr.file.path, status: "failed", reason: err instanceof Error ? err.message : String(err) };
+  try {
+    for (const [i, tr] of chosen.entries()) {
+      $("status").textContent = `Importing ${i + 1} of ${chosen.length}…`;
+      const result = await importOne(tr.file, apiKey);
+      results.push(result);
+      showImported(tr, result);
     }
-    results.push(result);
-    showImported(tr, result);
+  } catch (err) {
+    importing = false; // a refused key: stop, and leave the rest chosen for another try
+    showChosen();
+    $("status").textContent = err instanceof Error ? err.message : String(err);
+    return;
   }
   importing = false;
   $<HTMLInputElement>("select-all").checked = false;
