@@ -1,8 +1,10 @@
 // The TV page (tv.html): the night on a big screen. Wiring only: tv.ts decides, this draws.
 import { byId as $ } from "./dom.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
-import { installVideoSink, parseReport, tvPlayerUrl } from "./tv-bridge.js";
+import { whoAmI } from "./account.js";
+import { backingOf, installVideoSink, parseReport, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
 import { createDirector, headline, remoteUrl, type TvScreen } from "./tv.js";
+import { createPerformanceKeeper } from "./tv-recording.js";
 import { createVideoController, nextVideoMode, parseVideoMode, videoStore } from "./tv-video.js";
 
 const params = new URLSearchParams(location.search);
@@ -45,9 +47,29 @@ window.addEventListener("keydown", (event) => {
   video.setMode(nextVideoMode(video.mode()));
   videoSelect.value = video.mode();
 });
-installVideoSink(window, { show: (stream) => video.show(stream) });
+
+/** The performance on video: only when the singer's phone asks, and only for someone signed in on this TV. */
+const keeper = createPerformanceKeeper({
+  signedIn: async () => (await whoAmI()) !== null,
+  backing: () => backingOf(frame.contentWindow),
+  overlay: () => frame.contentDocument?.getElementById("roll") as HTMLCanvasElement | null, // the player's lyrics and score
+  onState: (state) => {
+    $("tv-rec").hidden = state !== "on";
+    $("tv-rec").textContent = state === "on" ? "\u25CF Recording" : "";
+    pushRecordingState(frame.contentWindow, state); // the phone shows it too
+  },
+});
+installVideoSink(window, {
+  show(stream) {
+    video.show(stream);
+    keeper.singer(stream);
+  },
+  record: (request) => keeper.request(request),
+});
 
 function open(turn: Turn | null): void {
+  keeper.turn(turn?.song_id ?? null); // and without the last singer's say-so to record
+  keeper.singer(null);
   video.show(null); // a new turn starts without the last singer's video; its own phone sends its own
   frame.src = turn ? tvPlayerUrl(turn, { debug: params.get("debug"), fakemic: params.has("fakemic") }) : "about:blank";
   frame.hidden = turn === null;
@@ -97,7 +119,10 @@ $("tv-start").onclick = () => {
 
 window.addEventListener("message", (event: MessageEvent) => {
   const report = event.origin === location.origin ? parseReport(event.data) : null;
-  if (report) director.report(report);
+  if (!report) return;
+  director.report(report);
+  if (report.type === "score") void keeper.playing();
+  else void keeper.ended();
 });
 
 void remoteUrl({ origin: location.origin }).then((url) => {
