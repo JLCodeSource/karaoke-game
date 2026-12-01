@@ -44,13 +44,13 @@ async def upload(
     kind: Annotated[str, Query(pattern="^(audio|video)$")] = "audio",
     offset_ms: Annotated[int, Query(ge=0, le=3_600_000)] = 0,
 ) -> RecordingInfo:
-    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    # Keep the codecs parameter (audio/webm;codecs=opus) so the page can play it back the way it was made
+    full_type = request.headers.get("content-type", "")
+    content_type = full_type.split(";")[0].strip().lower()
     if not content_type.startswith(MEDIA_TYPES):
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Send audio/* or video/*")
     if kind == "video" and not content_type.startswith("video/"):
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "A video take must be sent as video/*")
-    # Keep the codecs parameter (audio/webm;codecs=opus) so the page can play it back the way it was made
-    full_type = request.headers["content-type"]
     try:
         return await store.save(str(player.player_id), song_id, kind, RequestSource(request, full_type), offset_ms=offset_ms)
     except TooLargeError as err:
