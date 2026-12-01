@@ -275,3 +275,52 @@ async def test_an_app_that_hangs_up_on_the_refusal_does_not_raise_or_answer_twic
     scope: Scope = {"type": "http", "method": "POST", "path": "/api/v1/queue", "headers": []}
     await BodyLimitMiddleware(inner)(scope, receive, send)
     assert statuses == [413]
+
+
+async def overrun(inner: ASGIApp, *, first: Message | None = None) -> list[Message]:
+    """Send a body that passes the default cap in one piece (after ``first``, if given); return what the client got."""
+    sent: list[Message] = []
+    queue = [first] if first else []
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    async def receive() -> Message:
+        return queue.pop(0) if queue else {"type": "http.request", "body": b"x" * (MIB + 1), "more_body": True}
+
+    scope: Scope = {"type": "http", "method": "POST", "path": "/api/v1/queue", "headers": []}
+    await BodyLimitMiddleware(inner)(scope, receive, send)
+    return sent
+
+
+@pytest.mark.asyncio
+async def test_reading_again_after_the_refusal_sees_a_hang_up_not_more_body() -> None:
+    seen: list[str] = []
+
+    async def inner(_scope: Scope, receive: Receive, _send: Send) -> None:
+        seen.extend([(await receive())["type"], (await receive())["type"]])
+
+    await overrun(inner)
+    assert seen == ["http.disconnect", "http.disconnect"]
+
+
+@pytest.mark.asyncio
+async def test_a_client_hang_up_before_the_cap_reaches_the_app() -> None:
+    seen: list[str] = []
+
+    async def inner(_scope: Scope, receive: Receive, _send: Send) -> None:
+        seen.append((await receive())["type"])
+
+    await overrun(inner, first={"type": "http.disconnect"})
+    assert seen == ["http.disconnect"]
+
+
+@pytest.mark.asyncio
+async def test_an_app_that_already_began_its_response_is_not_given_a_second_one() -> None:
+    async def inner(_scope: Scope, receive: Receive, send: Send) -> None:
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await receive()
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    sent = await overrun(inner)
+    assert [m["status"] for m in sent if m["type"] == "http.response.start"] == [200]
