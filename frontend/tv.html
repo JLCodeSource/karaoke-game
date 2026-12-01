@@ -22,6 +22,7 @@
   #tv-root[data-video="box"] #tv-video-box { grid-row: 1; grid-column: 2; align-self: start; aspect-ratio: 4 / 3; background: #000; }
   #tv-root[data-video="background"] #tv-video-box { position: absolute; inset: 0; pointer-events: none; opacity: .35; mix-blend-mode: screen; z-index: 1; }
   #tv-video-mode { font: inherit; font-size: clamp(1rem, 1.6vw, 2rem); background: var(--bg); color: var(--ink); border: 1px solid var(--dim); border-radius: .4em; padding: .2em .5em; }
+  #tv-rec { margin-left: auto; font-size: clamp(1rem, 1.8vw, 2.4rem); font-weight: 700; color: #fff; background: #b91c1c; border-radius: .4em; padding: .15em .6em; }
   #tv-idle { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 1.5vw; padding: 4vw; }
   #tv-idle strong { font-size: clamp(2rem, 5vw, 6rem); color: var(--hot); }
   #tv-idle span { font-size: clamp(1.2rem, 2.4vw, 3rem); color: var(--dim); }
@@ -47,6 +48,7 @@
     <span class="tag">Now singing</span>
     <span id="tv-who"></span>
     <span id="tv-song"></span>
+    <span id="tv-rec" role="status" hidden></span>
   </header>
   <main>
     <iframe id="tv-frame" title="The song" allow="autoplay" hidden></iframe>
