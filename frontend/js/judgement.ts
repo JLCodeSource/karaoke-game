@@ -92,9 +92,7 @@ export function judgementsUpTo(notes: readonly Note[], scorer: Scorer, t = Infin
 /** How many of the notes that have ended by song time t got each judgement (every note if t is omitted). */
 export function tallyJudgements(notes: readonly Note[], scorer: Scorer, t = Infinity): Tally {
   const tally = emptyTally();
-  notes.forEach((note, i) => {
-    if (hasEnded(note, t, scorer)) tally[judgementOf(scorer, i)] += 1;
-  });
+  for (const judgement of judgementsUpTo(notes, scorer, t)) tally[judgement] += 1;
   return tally;
 }
 
