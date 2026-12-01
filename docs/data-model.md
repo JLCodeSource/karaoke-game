@@ -37,6 +37,7 @@ Indexes: `ix_songs_status`; a GIN `jsonb_path_ops` index on `doc`; trigram GIN i
 |---|---|
 | `title` (required), `artist`, `language`, `duration`, `notes` | copied from the manifest at ingest |
 | `has_lyrics` | the song has stored lyrics (supplied at ingest, or found by the LRCLIB lookup) |
+| `has_cover` | the song has cover art, stored as `{id}.cover` in `karaoke-source` (set when a song is imported from the music folder) |
 | `files` | `{role: {key, sha256, size}}` for `source` (the original audio) and, when stems were uploaded, `vocals` and `accompaniment`; `karaoke_app/verify.py` re-reads them and compares the hashes |
 | `processing` | `{stage: version}` the song was queued with (`separation`, `melody`), compared with `SEPARATION_VERSION` and `MELODY_VERSION` in `shared/config.py` to find songs made by an older model |
 | `lyric_offset` | seconds added to every lyric time (`PUT /api/v1/songs/{id}/lyric-offset`) |
@@ -93,6 +94,7 @@ reads and writes them.
 |---|---|---|---|
 | `karaoke-source` | `{id}.{mp3,flac,wav,m4a,ogg}` | ingest | the uploaded audio |
 | `karaoke-source` | `{id}.manifest.json` | ingest | `StoredSong`: manifest, audio key, `has_lyrics`, `has_stems`, `active_option` (the separation option whose stems play), `created_at` |
+| `karaoke-source` | `{id}.cover` | music import | the cover art: PNG, JPEG or WebP, its type read from the bytes |
 | `karaoke-source` | `{id}.status.json` | status tracker | `{"stages": {"separation": "processing"}, "error": null}` |
 | `karaoke-lyrics` | `{id}.json` | ingest, or the LRCLIB lookup | list of `{text, start, duration}` |
 | `karaoke-lyrics` | `{id}.plain.json` | LRCLIB lookup | untimed lines, when LRCLIB had only plain lyrics |
