@@ -584,6 +584,11 @@ function setup(song: Song): void {
   }
 }
 
+/** Say on the page's status line what went wrong. */
+const showStatusError = (err: unknown): void => {
+  $("status").textContent = describeError(err);
+};
+
 /** Finish the current turn on the server, start the next and open it. */
 async function startNextTurn(): Promise<void> {
   try {
@@ -591,7 +596,7 @@ async function startNextTurn(): Promise<void> {
     if (turn) location.href = turnUrl(turn, debugParam);
     else $("status").textContent = "Nobody is waiting in the queue.";
   } catch (err) {
-    $("status").textContent = describeError(err);
+    showStatusError(err);
   }
 }
 
@@ -628,7 +633,7 @@ async function renderQueue(): Promise<void> {
         const button = document.createElement("button");
         button.textContent = text;
         button.setAttribute("aria-label", `${label}: ${describeTurn(turn)}`);
-        button.onclick = () => change().catch((err: unknown) => ($("status").textContent = describeError(err))); // the event redraws
+        button.onclick = () => change().catch(showStatusError); // the event redraws
         li.append(button);
       }
     }
@@ -658,7 +663,7 @@ function renderSongList(songs: SongSummary[]): void {
       add.onclick = () =>
         queue
           .add(song.song_id, parseSingers($<HTMLInputElement>("queue-singer").value), { fair: $<HTMLInputElement>("queue-fair").checked })
-          .catch((err: unknown) => ($("status").textContent = describeError(err))); // the queue event redraws the list
+          .catch(showStatusError); // the queue event redraws the list
       li.append(a, add);
     } else {
       li.className = "unplayable";
