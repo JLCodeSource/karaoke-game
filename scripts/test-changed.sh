@@ -50,13 +50,20 @@ fi
 wants() { [ -n "$everything" ] || echo "$files" | grep -q "^$1/"; }
 # The root tests: tests/ outside its e2e, shared and utils folders (those run in the pipeline and shared sections), and scripts/
 root_wanted() { [ -n "$everything" ] || echo "$files" | grep -qE '^(scripts/|tests/[^/]+$)'; }
-pipeline_changed() { [ -n "$everything" ] || echo "$files" | grep -qE '^(karaoke_app|separation_service|notes_service|tests/e2e)/'; }
+container=''
+if echo "$files" | container_changed; then container=1; fi
+pipeline_changed() { [ -n "$everything" ] || echo "$files" | grep -qE '^(karaoke_app|separation_service|notes_service|tests/e2e)/' || [ -n "$container" ]; }
+# A change to the containers runs the pipeline whatever the flags, so it can't be skipped by accident (a read-only container
+# once passed every check but the release one). --e2e only adds it for code changes, where CI's full level asks for it.
+if [ -n "$container" ]; then e2e=1; fi
 
 if [ -n "$plan" ]; then
   areas=()
   for area in shared karaoke_app separation_service notes_service frontend; do wants "$area" && areas+=("$area"); done
   if root_wanted; then areas+=(root); fi
-  echo "base=$base project=$(run_name) areas=${areas[*]:-none}"
+  run=skip
+  if [ -n "$e2e" ] && pipeline_changed; then run=run; fi
+  echo "base=$base project=$(run_name) areas=${areas[*]:-none} e2e=$run"
   exit 0
 fi
 

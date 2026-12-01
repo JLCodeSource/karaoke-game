@@ -108,6 +108,51 @@ def test_a_dirty_tree_never_counts_as_passed(repo: Path) -> None:
     assert sh(repo, "passed_before quick").returncode != 0
 
 
+def needs_e2e(repo: Path, *files: str) -> bool:
+    """Whether the shell function container_changed accepts this list of changed files."""
+    return sh(repo, f"printf '%s\\n' {' '.join(files)} | container_changed").returncode == 0
+
+
+@pytest.mark.parametrize(
+    "changed_file",
+    [
+        "docker-compose.yml",
+        "docker-compose.e2e.yml",
+        "docker-compose.cache.yml",
+        "karaoke_app/Dockerfile",
+        "separation_service/Dockerfile",
+        "notes_service/Dockerfile",
+        "ops/Caddyfile",
+        "ops/deploy/run.sh",
+        ".env.example",
+        "tests/e2e/test_pipeline.py",
+    ],
+)
+def test_a_container_path_needs_the_e2e_pipeline(repo: Path, changed_file: str) -> None:
+    assert needs_e2e(repo, "README.md", changed_file)
+
+
+@pytest.mark.parametrize(
+    "changed_file",
+    [
+        "karaoke_app/main.py",
+        "frontend/js/app.ts",
+        "docs/testing.md",
+        "tests/test_caddyfile.py",
+        "scripts/push.sh",
+        "shared/a.py",
+        "opsy/x",
+        "x/ops/y",
+    ],
+)
+def test_other_paths_stay_on_the_fast_level(repo: Path, changed_file: str) -> None:
+    assert not needs_e2e(repo, changed_file)
+
+
+def test_a_change_list_with_no_files_needs_no_e2e(repo: Path) -> None:
+    assert not needs_e2e(repo)
+
+
 SCRIPTS = LIB.parent
 
 
@@ -303,3 +348,39 @@ def test_a_failing_step_names_itself_even_when_the_tool_prints_nothing(repo: Pat
     assert result.returncode == 243
     assert "test-changed: FAILED (exit 243) in section 'lint'" in result.stderr
     assert "uvx" in result.stderr
+
+
+def e2e_of(line: str) -> str:
+    return line.partition("e2e=")[2].split()[0] if "e2e=" in line else "(no e2e= in the plan)"
+
+
+@pytest.mark.parametrize("changed_file", ["ops/Caddyfile", "docker-compose.yml", "notes_service/Dockerfile", ".env.example"])
+def test_a_container_change_runs_the_e2e_section_without_any_flag(repo: Path, changed_file: str) -> None:
+    branch_changing(repo, changed_file)
+    assert e2e_of(plan(repo)) == "run"
+
+
+def test_a_code_only_change_skips_the_e2e_section_without_the_flag(repo: Path) -> None:
+    feature_branch(repo)
+    assert e2e_of(plan(repo)) == "skip"
+
+
+def test_the_e2e_flag_still_runs_the_pipeline_when_the_code_changed(repo: Path) -> None:
+    feature_branch(repo)
+    assert e2e_of(plan(repo, "--e2e")) == "run"
+
+
+def test_the_e2e_flag_skips_the_pipeline_when_nothing_it_covers_changed(repo: Path) -> None:
+    branch_changing(repo, "frontend/js/app.ts")
+    assert e2e_of(plan(repo, "--e2e", BASE="origin/dev")) == "skip"
+
+
+CI = LIB.parent.parent / ".github" / "workflows" / "ci.yml"
+
+
+def test_ci_asks_the_script_whether_a_pull_request_into_dev_needs_e2e() -> None:
+    """One rule, in container_changed: the workflow runs the script's plan and keeps no path list of its own."""
+    text = CI.read_text()
+    assert "scripts/test-changed.sh --plan" in text
+    assert "e2e=run" in text
+    assert "Dockerfile" not in text.replace("Dockerfiles", "")  # no second copy of the container paths
