@@ -104,7 +104,7 @@ class StoredSong(BaseModel):
     @field_validator("song_id")
     @classmethod
     def _uuid_like(cls, value: str) -> str:
-        if not SONG_ID_PATTERN.match(value):
+        if not SONG_ID_PATTERN.fullmatch(value):
             msg = "song_id must be a lower-case UUID"
             raise ValueError(msg)
         return value
