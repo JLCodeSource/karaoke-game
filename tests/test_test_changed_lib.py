@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.git_support import without_git_env
+
 LIB = Path(__file__).resolve().parent.parent / "scripts" / "test-changed-lib.sh"
 
 
@@ -27,14 +29,10 @@ def as_a_pre_push_hook_runs_it(tmp_path_factory: pytest.TempPathFactory, monkeyp
     assert not (real / ".git" / "refs" / "remotes").exists()
 
 
-def without_git_env() -> dict[str, str]:
-    return dict(os.environ)
-
-
 def git(repo: Path, *args: str) -> str:
     result = subprocess.run(  # noqa: S603
         ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],  # noqa: S607
-        cwd=repo, check=True, capture_output=True, text=True,
+        cwd=repo, check=True, capture_output=True, text=True, env=without_git_env(),
     )  # fmt: skip
     return result.stdout.strip()
 
@@ -65,7 +63,7 @@ def repo(tmp_path: Path) -> Path:
     commit(origin, "shared/utils/a.py")
     git(origin, "checkout", "-q", "main")
     clone = tmp_path / "clone"
-    subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)  # noqa: S603, S607
+    subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True, env=without_git_env())  # noqa: S603, S607
     git(clone, "fetch", "-q", "origin")
     return clone
 
@@ -179,8 +177,8 @@ SCRIPTS = LIB.parent
 
 
 def clean_env(**env: str) -> dict[str, str]:
-    """The environment without the caller's TEST_EVERYTHING or BASE, which a full pre-push run exports into the tests."""
-    kept = {k: v for k, v in os.environ.items() if k not in ("TEST_EVERYTHING", "BASE")}
+    """The environment without TEST_EVERYTHING and BASE (a full pre-push run exports them) and git's GIT_DIR and kin."""
+    kept = {k: v for k, v in without_git_env().items() if k not in ("TEST_EVERYTHING", "BASE")}
     return {**kept, **env}
 
 
