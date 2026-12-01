@@ -2,8 +2,7 @@
 // to scan, and a QR decoder must read the same otpauth link the API sent. Checked at desktop and at phone width.
 // Needs the game running with a database at GAME_URL (default http://localhost:8000).
 import { chromium } from "playwright";
-import jsQR from "jsqr";
-import { PNG } from "pngjs";
+import { decodeQrIn } from "./qr.mjs";
 
 const base = process.env.GAME_URL ?? "http://localhost:8000";
 const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
@@ -33,10 +32,9 @@ for (const [label, width] of [["desktop", 1280], ["phone", 360]]) {
   if (box.x < 0 || box.x + box.width > viewport.width) fail(`${label}: QR runs off the side of the screen`);
   if ((await page.textContent("#totp-secret")) !== secret) fail(`${label}: the key to type by hand is missing`);
 
-  const png = PNG.sync.read(await page.locator("#totp-qr svg").screenshot());
-  const read = jsQR(new Uint8ClampedArray(png.data), png.width, png.height);
-  if (!read) fail(`${label}: no QR code could be read from the screenshot (cropped?)`);
-  else if (read.data !== uri) fail(`${label}: QR says ${read.data}, the API sent ${uri}`);
+  const read = await decodeQrIn(page.locator("#totp-qr svg"));
+  if (read === null) fail(`${label}: no QR code could be read from the screenshot (cropped?)`);
+  else if (read !== uri) fail(`${label}: QR says ${read}, the API sent ${uri}`);
   else console.log(`${label}: QR decodes to the otpauth link`);
   await context.close();
 }
