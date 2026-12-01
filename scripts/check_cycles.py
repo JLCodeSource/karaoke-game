@@ -31,6 +31,10 @@ class FileChange:
     added: int
 
     @property
+    def is_test_file(self) -> bool:
+        return self.tested_name is not None
+
+    @property
     def tested_name(self) -> str | None:
         """For a test file, the name of the module it tests (test_foo.py -> foo); None for any other file."""
         found = _TEST_FILE.match(PurePosixPath(self.path).name)
@@ -86,7 +90,7 @@ def _own_problems(commit: Commit) -> list[str]:
     problems = []
     if not commit.changed:
         problems.append(f"{commit.label}: is empty (no file changes)")
-    elif commit.kind in ("fix", "refactor") and all(change.tested_name for change in commit.changed):
+    elif commit.kind in ("fix", "refactor") and all(change.is_test_file for change in commit.changed):
         problems.append(f"{commit.label}: {commit.kind}: changes only test files")
     if commit.kind == "test" and not _has_failure_output(commit.body):
         problems.append(f"{commit.label}: body has no failure output (or the word Characterisation)")
@@ -105,12 +109,12 @@ def _adds_to_targets(refactor: Commit, tests: list[Commit]) -> list[str]:
     if any(_CHARACTERISATION.search(test.body) for test in tests):
         return []  # a characterisation test passes on arrival, and its seam goes in a refactor:
     changes = [change for test in tests for change in test.changed]
-    stubs = {change.path for change in changes if change.tested_name is None}
+    stubs = {change.path for change in changes if not change.is_test_file}
     tested = {change.tested_name for change in changes}
     return [
         f"{refactor.label}: adds code to {change.path}, which the cycle's test: targets, with no feat:/fix: in the cycle"
         for change in refactor.changed
-        if change.added and change.tested_name is None and (change.path in stubs or PurePosixPath(change.path).stem in tested)
+        if change.added and not change.is_test_file and (change.path in stubs or PurePosixPath(change.path).stem in tested)
     ]
 
 
