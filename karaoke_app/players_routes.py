@@ -23,6 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
 from client_guards import address_key as address_key  # re-exported: other routes import these from here
+from client_guards import refuse_too_many_requests
 from client_guards import same_origin as same_origin
 from players import SESSION_DAYS, Accounts, BadInputError, NameTakenError, PlayerInfo
 from rate_limit import same_origin_and_limited
@@ -149,9 +150,7 @@ async def sign_in(body: Credentials, request: Request, response: Response, accou
     keys = (f"name:{body.name.strip().casefold()}", address_key(request))
     wait = limiter.retry_after(*keys)
     if wait is not None:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS, "Too many failed attempts: try again later", headers={"Retry-After": str(wait)}
-        )
+        refuse_too_many_requests("Too many failed attempts: try again later", wait)
     player = await accounts.check_password(body.name, body.password)
     if player is None:
         limiter.failed(*keys)
