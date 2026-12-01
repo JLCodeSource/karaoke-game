@@ -4,29 +4,19 @@ Every history here is built in a temp repo: `main` holds the base, `feature` the
 """
 
 import importlib
-import importlib.util
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from types import ModuleType
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
 from tests.git_support import GIT_ENV_VARS, commit, git, init_repo
+from tests.script_support import ROOT, load_script
 
-SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "check_cycles.py"
+if TYPE_CHECKING:
+    from types import ModuleType
 
-
-def _load() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("check_cycles", SCRIPT)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_module = _load()
+_module = load_script("check_cycles")
 check_history: Callable[[str, Path], list[str]] = _module.check_history
 pick_base: Callable[[Path, Mapping[str, str]], str] = _module.pick_base
 main: Callable[[list[str]], int] = _module.main
@@ -343,9 +333,6 @@ def test_a_refactor_that_only_extends_the_e2e_test_in_a_cycle_without_a_feat_cha
     commit(repo, "refactor: tidy", {"frontend/e2e/night.mjs": "// a\n// b\n// c\n"})
     (found,) = problems(repo)
     assert "changes only test files" in found
-
-
-ROOT = SCRIPT.parent.parent
 
 
 def _yaml(name: str) -> dict[str, object]:

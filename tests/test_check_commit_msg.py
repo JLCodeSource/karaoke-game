@@ -4,26 +4,17 @@ import importlib
 import importlib.util
 from collections.abc import Callable
 from pathlib import Path
-from types import ModuleType
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
 from tests.git_support import GIT_ENV_VARS, commit, init_repo, write_files
+from tests.script_support import ROOT, load_script
 
-SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "check_commit_msg.py"
+if TYPE_CHECKING:
+    from types import ModuleType
 
-
-def _load() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("check_commit_msg", SCRIPT)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_module = _load()
+_module = load_script("check_commit_msg")
 check: Callable[..., list[str]] = _module.check
 main: Callable[[list[str]], int] = _module.main
 
@@ -110,7 +101,7 @@ def test_main_needs_the_message_file() -> None:
 
 def test_pre_commit_installs_the_hook() -> None:
     yaml: ModuleType = importlib.import_module("yaml")  # no stubs installed
-    config: dict[str, object] = yaml.safe_load((SCRIPT.parent.parent / ".pre-commit-config.yaml").read_text())
+    config: dict[str, object] = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text())
     assert "commit-msg" in cast("list[str]", config["default_install_hook_types"])
     repos = cast("list[dict[str, list[dict[str, object]]]]", config["repos"])
     hooks = [hook for repo in repos for hook in repo["hooks"]]
