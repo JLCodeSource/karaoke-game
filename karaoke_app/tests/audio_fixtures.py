@@ -1,6 +1,7 @@
 """Small real audio for upload tests, synthesised so no recording is committed, and broken copies of it."""
 
 import io
+import struct
 import wave
 
 import numpy as np
@@ -29,3 +30,19 @@ def synth_mp3(frames: int = 3) -> bytes:
 
 WAV = synth_wav()
 MP3 = synth_mp3()
+
+
+def wav_declaring(seconds: float, *, real_seconds: float = 0.05) -> bytes:
+    """A WAV whose header promises ``seconds`` of audio but which holds only ``real_seconds`` of it.
+
+    Decoders trust the header to size their buffers, so a few KB can claim hours: the cheapest way to exhaust a server.
+    """
+    real = synth_wav(real_seconds)[44:]  # the PCM of the real note, without its own 44-byte header
+    declared = int(seconds * SAMPLE_RATE) * 2
+    header = (
+        b"RIFF"
+        + struct.pack("<I", 36 + declared)
+        + b"WAVEfmt "
+        + struct.pack("<IHHIIHH", 16, 1, 1, SAMPLE_RATE, SAMPLE_RATE * 2, 2, 16)
+    )
+    return header + b"data" + struct.pack("<I", declared) + real
