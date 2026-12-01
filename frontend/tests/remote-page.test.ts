@@ -1,0 +1,138 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { FakeElement, installPage, manualTimers, setGlobal, settle } from "./fake-dom.ts";
+import { fetchStub, reply } from "./helpers.ts";
+
+const ids = ["remote-who", "remote-song", "remote-next", "remote-queue", "remote-queue-empty", "remote-form", "remote-search", "remote-singers", "remote-fair", "remote-results", "remote-results-empty", "remote-notice", "remote-problem"];
+const page = installPage(ids, { "remote-next": "button", "remote-queue": "ol", "remote-results": "ul", "remote-search": "input", "remote-singers": "input", "remote-fair": "input" });
+for (const id of ["remote-notice", "remote-problem", "remote-results-empty"]) page.el(id).hidden = true;
+const timers = manualTimers();
+
+let queue = {
+  version: 1,
+  turns: [
+    { entry_id: "a", song_id: "s-a", title: "Song a", artist: null, singers: ["Ann"], status: "singing" },
+    { entry_id: "b", song_id: "s-b", title: "Song b", artist: null, singers: [], status: "waiting" },
+    { entry_id: "c", song_id: "s-c", title: "Song c", artist: null, singers: ["Cat"], status: "waiting" },
+  ],
+};
+const songs = [
+  { song_id: "s1", title: "Tune one", artist: "Nobody", status: "completed", has_lyrics: true },
+  { song_id: "s2", title: "Tune two", artist: null, status: "processing", has_lyrics: null },
+];
+const requests: { method: string; url: string; body: unknown }[] = [];
+let queueStatus = 200;
+setGlobal(
+  "fetch",
+  fetchStub((url, init) => {
+    requests.push({ method: init?.method ?? "GET", url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (url === "/api/v1/queue" && !init?.method) return queueStatus === 200 ? reply(queue) : reply({}, { status: queueStatus });
+    if (url === "/api/v1/queue") return reply({ entry_id: "new" }, { status: 201 });
+    if (url === "/api/v1/queue/next") return reply({ turn: queue.turns[1] });
+    if (url.startsWith("/api/v1/queue/")) return reply(null, { status: 204 });
+    if (url.startsWith("/api/v1/songs")) return reply(songs);
+    return reply({}, { status: 404 });
+  }),
+);
+class FakeSource {
+  static last: FakeSource;
+  listeners: Record<string, () => void> = {};
+  constructor() {
+    FakeSource.last = this;
+  }
+  addEventListener(name: string, fn: () => void): void {
+    this.listeners[name] = fn;
+  }
+  close(): void {}
+}
+setGlobal("EventSource", FakeSource);
+await import("../js/remote-page.js");
+await settle();
+const writes = () => requests.filter((r) => r.method !== "GET");
+const buttonsOf = (li: FakeElement) => li.querySelectorAll("button");
+
+test("the page declares every element the script uses", () => {
+  const html = readFileSync(new URL("../remote.html", import.meta.url), "utf8");
+  for (const id of ids) assert.match(html, new RegExp(`id="${id}"`), id);
+  assert.match(html, /name="viewport"/, "it is made for a phone");
+});
+
+test("the queue: who sings now, and each waiting turn with earlier, later and remove buttons", () => {
+  assert.equal(page.el("remote-who").textContent, "Ann");
+  assert.equal(page.el("remote-song").textContent, "Song a");
+  const rows = page.el("remote-queue").children;
+  assert.deepEqual(rows.map((li) => li.querySelector(".turn")?.textContent), ["Anyone - Song b", "Cat - Song c"]);
+  assert.deepEqual(buttonsOf(rows[0] as FakeElement).map((b) => [b.textContent, b.disabled]), [["↑", true], ["↓", false], ["✕", false]]);
+  assert.deepEqual(buttonsOf(rows[1] as FakeElement).map((b) => [b.textContent, b.disabled]), [["↑", false], ["↓", true], ["✕", false]]);
+  assert.equal(buttonsOf(rows[0] as FakeElement)[1]?.attributes["aria-label"], "Later: Anyone - Song b");
+  assert.equal(page.el("remote-queue-empty").hidden, true);
+});
+
+test("the library is listed, and only a song that is ready has an Add button", () => {
+  const rows = page.el("remote-results").children;
+  assert.deepEqual(rows.map((li) => li.querySelector(".song")?.textContent), ["Tune one - Nobody", "Tune two"]);
+  assert.equal(buttonsOf(rows[0] as FakeElement).length, 1);
+  assert.equal(buttonsOf(rows[0] as FakeElement)[0]?.textContent, "Add");
+  assert.equal(buttonsOf(rows[1] as FakeElement).length, 0);
+  assert.equal(rows[1]?.className, "unplayable");
+});
+
+test("typing in the search waits for a pause, then asks for those songs", async () => {
+  page.el("remote-search").value = "tune";
+  await page.el("remote-search").fire("input");
+  assert.ok(!requests.some((r) => r.url.includes("q=tune")), "not yet: the person is still typing");
+  await timers.run();
+  assert.ok(requests.some((r) => r.url === "/api/v1/songs?q=tune&sort=title"));
+});
+
+test("Add queues the song for the names typed, with fair rotation as ticked, and says so", async () => {
+  page.el("remote-singers").value = "Ann, Bob";
+  page.el("remote-fair").checked = true;
+  await buttonsOf(page.el("remote-results").children[0] as FakeElement)[0]?.fire("click");
+  await settle();
+  assert.deepEqual(writes().at(-1), { method: "POST", url: "/api/v1/queue", body: { song_id: "s1", singers: ["Ann", "Bob"], fair: true } });
+  assert.equal(page.el("remote-notice").hidden, false);
+  assert.equal(page.el("remote-notice").textContent, "Added Tune one - Nobody for Ann & Bob");
+});
+
+test("earlier, later and remove act on that turn", async () => {
+  const row = page.el("remote-queue").children[1] as FakeElement;
+  const [up, down, remove] = buttonsOf(row);
+  await up?.fire("click");
+  assert.deepEqual(writes().at(-1), { method: "POST", url: "/api/v1/queue/c/move", body: { by: -1 } });
+  await down?.fire("click"); // the last turn has no later place: the button is disabled, and a press is still harmless
+  await remove?.fire("click");
+  assert.deepEqual(writes().at(-1), { method: "DELETE", url: "/api/v1/queue/c", body: undefined });
+});
+
+test("Skip asks for a second tap while someone sings, then moves on", async () => {
+  const next = page.el("remote-next");
+  assert.equal(next.textContent, "Skip to the next turn");
+  const before = writes().length;
+  await next.fire("click");
+  assert.equal(next.textContent, "Tap again to skip");
+  assert.equal(writes().length, before);
+  await next.fire("click");
+  assert.deepEqual(writes().at(-1), { method: "POST", url: "/api/v1/queue/next", body: undefined });
+  assert.equal(next.textContent, "Skip to the next turn");
+});
+
+test("a change anywhere redraws the queue; an empty queue says so and disables the big button", async () => {
+  queue = { version: 2, turns: [] };
+  FakeSource.last.listeners["queue"]?.();
+  await settle();
+  assert.equal(page.el("remote-queue").children.length, 0);
+  assert.equal(page.el("remote-queue-empty").hidden, false);
+  assert.equal(page.el("remote-who").textContent, "");
+  assert.equal(page.el("remote-next").disabled, true);
+  assert.equal(page.el("remote-next").textContent, "Nobody is waiting");
+});
+
+test("trouble is shown on the page", async () => {
+  queueStatus = 503;
+  FakeSource.last.listeners["queue"]?.();
+  await settle();
+  assert.equal(page.el("remote-problem").hidden, false);
+  assert.match(page.el("remote-problem").textContent, /catalog database/);
+});
