@@ -15,19 +15,22 @@ NO_ERROR = 0
 
 def reply(request: bytes, error: int = NO_ERROR, correlation: int | None = None) -> bytes:
     """A broker's ApiVersions v0 answer to REQUEST: its correlation id, an error code, and an empty list of APIs."""
-    sent_correlation = struct.unpack(">i", request[4:8])[0] if correlation is None else correlation
+    sent_correlation = struct.unpack(">i", request[8:12])[0] if correlation is None else correlation
     body = struct.pack(">ihi", sent_correlation, error, 0)
     return struct.pack(">i", len(body)) + body
 
 
 @pytest.fixture
 def broker() -> Iterator[Callable[[Callable[[bytes], bytes | None]], int]]:
-    """Start a one-connection-at-a-time server whose HANDLER maps each request to its answer (None: just close)."""
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    listener.listen()
+    """Start a server on a new port whose HANDLER maps each request to its answer (None: just close); returns the port."""
+    listeners: list[socket.socket] = []
 
     def serve(handler: Callable[[bytes], bytes | None]) -> int:
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listeners.append(listener)
+
         def loop() -> None:
             while True:
                 try:
@@ -45,7 +48,8 @@ def broker() -> Iterator[Callable[[Callable[[bytes], bytes | None]], int]]:
         return int(listener.getsockname()[1])
 
     yield serve
-    listener.close()
+    for listener in listeners:
+        listener.close()
 
 
 def test_a_broker_that_answers_api_versions_is_ready(broker: Callable[[Callable[[bytes], bytes | None]], int]) -> None:
