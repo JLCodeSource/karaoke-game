@@ -13,6 +13,12 @@ _SUBJECT = re.compile(rf"^(?:{'|'.join(TYPES)})(?:\([^()\s]+\))?!?: \S")
 _VAGUE = re.compile(r"^(?:\w+(?:\([^()\s]+\))?!?: )?(?:wip\b|fix stuff$)", re.IGNORECASE)
 
 
+def _subject(message: str) -> str:
+    """The first line of MESSAGE that is not a comment."""
+    lines = [line for line in message.splitlines() if not line.startswith("#")]
+    return lines[0].rstrip() if lines else ""
+
+
 def _subject_problems(subject: str) -> list[str]:
     """What is wrong with a subject line on its own."""
     problems: list[str] = []
@@ -27,8 +33,7 @@ def _subject_problems(subject: str) -> list[str]:
 
 def check(message: str, *, empty: bool = False) -> list[str]:
     """Return what is wrong with a commit message (empty when it is fine). EMPTY: the commit changes no file."""
-    lines = [line for line in message.splitlines() if not line.startswith("#")]
-    subject = lines[0].rstrip() if lines else ""
+    subject = _subject(message)
     if subject.startswith("Merge "):
         return []
     problems = _subject_problems(subject)
@@ -38,17 +43,21 @@ def check(message: str, *, empty: bool = False) -> list[str]:
     return problems
 
 
+def _staged_diff_status(*options: str) -> int:
+    """Exit status of `git diff --cached --quiet`: 0 nothing staged, 1 changes, anything else not a repo."""
+    return subprocess.run(["git", "diff", "--cached", "--quiet", *options], check=False).returncode  # noqa: S603, S607 -- git from PATH
+
+
 def _staged_state() -> tuple[bool, bool]:
     """(nothing is staged, only whitespace is) for the commit being made. An amend, or no repo, says (False, False)."""
     if "amend" in os.environ.get("GIT_REFLOG_ACTION", ""):
         return False, False
-    changed = subprocess.run(["git", "diff", "--cached", "--quiet"], check=False).returncode  # noqa: S607 -- git from PATH
+    changed = _staged_diff_status()
     if changed == 0:
         return True, False
     if changed != 1:
         return False, False
-    ignoring_space = subprocess.run(["git", "diff", "--cached", "-w", "--quiet"], check=False).returncode  # noqa: S607 -- git from PATH
-    return False, ignoring_space == 0
+    return False, _staged_diff_status("-w") == 0
 
 
 def main(argv: list[str]) -> int:
@@ -59,7 +68,7 @@ def main(argv: list[str]) -> int:
     message = Path(argv[0]).read_text()
     empty, whitespace_only = _staged_state()
     problems = check(message, empty=empty)
-    if whitespace_only and message.startswith("refactor"):
+    if whitespace_only and _subject(message).startswith("refactor"):
         print("commit message warning: this refactor: only changes whitespace; fix something real", file=sys.stderr)
     for problem in problems:
         print(f"commit message rejected: {problem}", file=sys.stderr)
