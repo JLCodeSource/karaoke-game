@@ -18,6 +18,7 @@ from cover_routes import router as cover_router
 from db import make_engine, make_sessions, upgrade
 from deps import get_publisher, shutdown_publisher
 from difficulty import rate_unrated
+from error_handlers import register as register_error_handlers
 from lyrics_fetch import BackfillSummary
 from lyrics_jobs import BackfillJobs
 from music_routes import router as music_router
@@ -136,6 +137,7 @@ def make_app(*, api_docs: bool) -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["*"],
     )
+    register_error_handlers(app)
     DefaultEndpoints(service_name="karaoke-app").register_endpoints(app)
     app.include_router(api_router)
     app.include_router(music_router)
