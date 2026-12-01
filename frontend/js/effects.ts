@@ -1,6 +1,7 @@
 // Hit effects (pure rules first: no DOM). Which effect a judgement earns, given the combo it leaves behind.
 
 import type { Judgement } from "./judgement.js";
+import { DEFAULTS } from "./roll.js";
 import type { KeyValueStorage } from "./types.js";
 
 /** How big a moment is, smallest first. */
@@ -15,6 +16,9 @@ export function effectFor(judgement: Judgement, combo: number): EffectKind {
   if (judgement === "good") return "small"; // Good holds the combo, so it never reaches a new milestone
   return combo > 0 && combo % MILESTONE_EVERY === 0 ? "milestone" : "big";
 }
+
+/** Every effect, smallest first: a particle remembers its effect as an index into this. */
+export const KINDS: readonly EffectKind[] = ["none", "small", "big", "milestone"];
 
 /** Particles a burst throws, by effect. */
 export const BURST_SIZE: Readonly<Record<EffectKind, number>> = { none: 0, small: 6, big: 14, milestone: 36 };
@@ -31,8 +35,11 @@ export interface Particles {
   readonly vy: Float32Array;
   /** 1 as a particle is thrown, falling to 0; a particle at 0 or less is free. */
   readonly life: Float32Array;
+  /** Index into KINDS of the effect that threw each particle, for its colour. */
+  readonly tint: Uint8Array;
   count(): number;
-  burst(kind: EffectKind, x: number, y: number, rand?: () => number): void;
+  /** `scale` makes the particles fly faster, for a bigger screen. */
+  burst(kind: EffectKind, x: number, y: number, rand?: () => number, scale?: number): void;
   step(seconds: number): void;
 }
 
@@ -48,6 +55,7 @@ export function createParticles(max = MAX_PARTICLES): Particles {
   const vx = new Float32Array(max);
   const vy = new Float32Array(max);
   const life = new Float32Array(max);
+  const tint = new Uint8Array(max);
   let next = 0; // the slot the next particle takes: a ring, so a full pool recycles its oldest
   return {
     x,
@@ -55,20 +63,23 @@ export function createParticles(max = MAX_PARTICLES): Particles {
     vx,
     vy,
     life,
+    tint,
     count() {
       let alive = 0;
       for (let i = 0; i < max; i++) if (life[i]! > 0) alive++;
       return alive;
     },
-    burst(kind, originX, originY, rand = Math.random) {
+    burst(kind, originX, originY, rand = Math.random, scale = 1) {
+      const tintOf = KINDS.indexOf(kind);
       for (let n = BURST_SIZE[kind]; n > 0; n--) {
         const angle = rand() * 2 * Math.PI;
-        const speed = MIN_SPEED + rand() * SPEED_SPREAD;
+        const speed = (MIN_SPEED + rand() * SPEED_SPREAD) * scale;
         x[next] = originX;
         y[next] = originY;
         vx[next] = Math.cos(angle) * speed;
         vy[next] = Math.sin(angle) * speed;
         life[next] = 1;
+        tint[next] = tintOf;
         next = (next + 1) % max;
       }
     },
@@ -196,6 +207,48 @@ export interface EffectsRig {
   reset(): void;
 }
 
-export function createEffects(_options: EffectsOptions): EffectsRig {
-  return { judged: () => {}, frame: () => {}, reset: () => {} };
+/** What each effect's particles are painted. */
+export const TINTS: Readonly<Record<EffectKind, string>> = { none: "#ffffff", small: "#60a5fa", big: "#34d399", milestone: "#fbbf24" };
+/** The side of a particle in CSS pixels at scale 1. */
+export const PARTICLE_SIZE = 4;
+
+export function createEffects({ ctx, size, wanted, reducedMotion, sound, audio, scale }: EffectsOptions): EffectsRig {
+  const particles = createParticles();
+  let dirty = false; // something is on the canvas that has to be moved or wiped
+  return {
+    judged(judgement, combo) {
+      if (!ctx || !effectsActive(wanted(), reducedMotion())) return;
+      const kind = effectFor(judgement, combo);
+      if (kind === "none") return;
+      const { width, height } = size();
+      particles.burst(kind, width * DEFAULTS.playheadFrac, height / 2, Math.random, scale);
+      dirty = true;
+      if (kind === "milestone" && sound()) playChime(audio(), combo);
+    },
+    frame(seconds) {
+      if (!ctx || !dirty) return;
+      const { width, height } = size();
+      particles.step(seconds);
+      ctx.clearRect(0, 0, width, height);
+      let alive = false;
+      let painted = -1;
+      const side = PARTICLE_SIZE * scale;
+      for (let i = 0; i < particles.life.length; i++) {
+        const life = particles.life[i]!;
+        if (life <= 0) continue;
+        alive = true;
+        const tint = particles.tint[i]!;
+        if (tint !== painted) ctx.fillStyle = TINTS[KINDS[(painted = tint)]!];
+        ctx.globalAlpha = life;
+        ctx.fillRect(particles.x[i]! - side / 2, particles.y[i]! - side / 2, side, side);
+      }
+      ctx.globalAlpha = 1;
+      dirty = alive;
+    },
+    reset() {
+      particles.life.fill(0);
+      if (dirty) ctx?.clearRect(0, 0, size().width, size().height);
+      dirty = false;
+    },
+  };
 }
