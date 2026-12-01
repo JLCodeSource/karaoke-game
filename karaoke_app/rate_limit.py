@@ -8,7 +8,7 @@ from collections.abc import Callable
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.params import Depends as DependsParam
 
-from players_routes import address_key, same_origin
+from client_guards import address_key, same_origin
 from settings import Settings, get_settings
 
 Clock = Callable[[], float]
