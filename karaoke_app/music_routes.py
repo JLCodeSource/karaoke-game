@@ -32,6 +32,7 @@ from api import (
     existing_song,
     ingest_package,
 )
+from auth import require_api_key
 from catalog import Catalog
 from enrich import Enricher, Enrichment
 from lookups import parse_lrc, plain_lines
@@ -277,11 +278,11 @@ async def _import_one(
     return ImportResult(path=path, status="imported", song_id=song_id)
 
 
-@router.post("/api/v1/music/import", dependencies=[Depends(same_origin)])
+@router.post("/api/v1/music/import", dependencies=[Depends(same_origin), Depends(require_api_key)])
 async def import_songs(
     body: ImportRequest, scanner: Scanner, store: Store, publisher: Pub, settings: Config, catalog: Cat
 ) -> ImportResults:
-    """Put the chosen songs of the music folder in the catalog, one result per path (the files are only read)."""
+    """Put the chosen songs of the music folder in the catalog, one result per path (the files are only read). API key."""
     folder = _folder(scanner)
     if catalog is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "the song catalog is not configured")
