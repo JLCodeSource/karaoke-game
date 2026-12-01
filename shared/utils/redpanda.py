@@ -164,6 +164,11 @@ def command_from_message(message: Message) -> AudioProcessingCommand | None:
     return command
 
 
+def kafka_auth_settings() -> dict[str, str]:
+    """The SCRAM login settings every kafka-python client takes."""
+    return {}
+
+
 def _at_shutdown(err: BaseException) -> bool:
     """True for the error asyncio raises when a thread is started while the interpreter is exiting."""
     text = str(err)
