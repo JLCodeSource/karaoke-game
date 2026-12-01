@@ -4,12 +4,13 @@ import re
 import subprocess
 from dataclasses import dataclass
 from enum import Enum
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 _TYPE = re.compile(r"^(\w+)(?:\([^()\s]+\))?!?:")
 _FIELD, _END = "\x1f", "\x1e"
 CYCLE_KINDS = ("test", "feat", "fix", "refactor")  # docs:, chore: and ci: commits are not part of a cycle
 _CHARACTERISATION = re.compile(r"characteri[sz]ation", re.IGNORECASE)
+_TEST_FILE = re.compile(r"^(?:test_(?P<prefix>.+)\.py|(?P<suffix>.+)_test\.py|(?P<dotted>.+)\.(?:test|spec)\.\w+)$")
 _FAILURE_OUTPUT = re.compile(r"fail|error|assert|traceback|exception|not ok|expected", re.IGNORECASE)
 
 
@@ -23,13 +24,27 @@ class Phase(Enum):
 
 
 @dataclass(frozen=True)
+class FileChange:
+    """One path a commit touches, and how many lines it adds there."""
+
+    path: str
+    added: int
+
+    @property
+    def tested_name(self) -> str | None:
+        """For a test file, the name of the module it tests (test_foo.py -> foo); None for any other file."""
+        found = _TEST_FILE.match(PurePosixPath(self.path).name)
+        return None if found is None else next(group for group in found.groups() if group)
+
+
+@dataclass(frozen=True)
 class Commit:
     """A commit that is not a merge."""
 
     sha: str
     subject: str
     body: str
-    changed: tuple[str, ...]  # the paths the commit touches
+    changed: tuple[FileChange, ...]
 
     @property
     def kind(self) -> str:
@@ -51,7 +66,11 @@ def _git(repo: Path, *args: str) -> str:
 def _commit_of(record: str, repo: Path) -> Commit:
     """The Commit that one record of `git log` (hash, subject and body, split by _FIELD) describes."""
     sha, subject, body = record.split(_FIELD)
-    changed = _git(repo, "diff-tree", "--no-commit-id", "--name-only", "-r", sha).split()
+    numstat = _git(repo, "diff-tree", "--no-commit-id", "--numstat", "--no-renames", "-r", sha).splitlines()
+    changed = []
+    for line in numstat:
+        added, _deleted, path = line.split("\t", 2)
+        changed.append(FileChange(path, int(added) if added.isdigit() else 0))  # a binary file counts "-"
     return Commit(sha, subject, body, tuple(changed))
 
 
@@ -67,6 +86,8 @@ def _own_problems(commit: Commit) -> list[str]:
     problems = []
     if not commit.changed:
         problems.append(f"{commit.label}: is empty (no file changes)")
+    elif commit.kind in ("fix", "refactor") and all(change.tested_name for change in commit.changed):
+        problems.append(f"{commit.label}: {commit.kind}: changes only test files")
     if commit.kind == "test" and not _has_failure_output(commit.body):
         problems.append(f"{commit.label}: body has no failure output (or the word Characterisation)")
     return problems
@@ -79,27 +100,70 @@ def _has_failure_output(body: str) -> bool:
     return _FAILURE_OUTPUT.search(text) is not None
 
 
+def _adds_to_targets(refactor: Commit, tests: list[Commit]) -> list[str]:
+    """Problems for a refactor: that follows TESTS (a cycle with no feat:/fix:) and adds code to what they target."""
+    if any(_CHARACTERISATION.search(test.body) for test in tests):
+        return []  # a characterisation test passes on arrival, and its seam goes in a refactor:
+    changes = [change for test in tests for change in test.changed]
+    stubs = {change.path for change in changes if change.tested_name is None}
+    tested = {change.tested_name for change in changes}
+    return [
+        f"{refactor.label}: adds code to {change.path}, which the cycle's test: targets, with no feat:/fix: in the cycle"
+        for change in refactor.changed
+        if change.added and change.tested_name is None and (change.path in stubs or PurePosixPath(change.path).stem in tested)
+    ]
+
+
+class _Walk:
+    """The commits of a branch, oldest first, run through the cycle state machine."""
+
+    def __init__(self) -> None:
+        self.problems: list[str] = []
+        self.phase = Phase.NONE
+        self.last_green: Commit | None = None
+        self.tests: list[Commit] = []  # the test: commits of the cycle in progress
+
+    def see(self, commit: Commit) -> None:
+        if commit.kind not in CYCLE_KINDS:
+            return
+        self.problems += _own_problems(commit)
+        if commit.kind == "test":
+            self._test(commit)
+        elif commit.kind == "refactor":
+            self._refactor(commit)
+        else:
+            self._green(commit)
+
+    def _test(self, commit: Commit) -> None:
+        if self.phase is Phase.GREEN and self.last_green:
+            self.problems.append(f"{self.last_green.label}: cycle has no refactor: before the next test:")
+        if self.phase is not Phase.RED:  # a test: right after a test: corrects it and stays in the cycle
+            self.tests = []
+        self.tests.append(commit)
+        self.phase = Phase.RED
+
+    def _green(self, commit: Commit) -> None:
+        if self.phase in (Phase.NONE, Phase.DONE):
+            self.problems.append(f"{commit.label}: has no test: before it in its cycle")
+            self.phase = Phase.DONE  # reported once: no second complaint that this cycle lacks a refactor:
+        else:
+            self.phase, self.last_green = Phase.GREEN, commit
+
+    def _refactor(self, commit: Commit) -> None:
+        if self.phase is Phase.RED:
+            self.problems += _adds_to_targets(commit, self.tests)
+        if self.phase in (Phase.RED, Phase.GREEN):
+            self.phase = Phase.DONE
+
+    def finish(self) -> list[str]:
+        if self.phase is Phase.GREEN and self.last_green:
+            self.problems.append(f"{self.last_green.label}: cycle has no refactor: before the end of the branch")
+        return self.problems
+
+
 def check_history(rev_range: str, repo: Path) -> list[str]:
     """What is wrong with the commits in REV_RANGE of REPO, one line each (empty when the history is fine)."""
-    problems: list[str] = []
-    state = Phase.NONE
-    last_green: Commit | None = None
+    walk = _Walk()
     for commit in _commits(rev_range, repo):
-        if commit.kind not in CYCLE_KINDS:
-            continue
-        problems += _own_problems(commit)
-        if commit.kind == "test":
-            if state is Phase.GREEN and last_green:
-                problems.append(f"{last_green.label}: cycle has no refactor: before the next test:")
-            state = Phase.RED
-        elif commit.kind in ("feat", "fix"):
-            if state in (Phase.NONE, Phase.DONE):
-                problems.append(f"{commit.label}: has no test: before it in its cycle")
-                state = Phase.DONE  # reported once: no second complaint that this cycle lacks a refactor:
-            else:
-                state, last_green = Phase.GREEN, commit
-        elif commit.kind == "refactor" and state in (Phase.RED, Phase.GREEN):
-            state = Phase.DONE
-    if state is Phase.GREEN and last_green:
-        problems.append(f"{last_green.label}: cycle has no refactor: before the end of the branch")
-    return problems
+        walk.see(commit)
+    return walk.finish()
