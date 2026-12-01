@@ -35,6 +35,10 @@ export function setupPhoneBox(
   const forwarded = new WeakSet<MediaStream>(); // streams the app has been handed
   const watched = new WeakSet<MediaStream>(); // streams whose track changes we follow
   const button = $<HTMLButtonElement>("phone");
+  /** Ask the TV page to record (or stop) and tell the phone where that leaves it; without a TV page nothing is recorded. */
+  const answerRecording = async (request: RecordingRequest): Promise<void> => {
+    link?.recordingState((await requestRecording?.(request)) ?? "off");
+  };
   // the TV page tells the phone, through the player, when recording starts or stops of itself (the performance ended)
   if (typeof window !== "undefined") installRecordingStateHook(window, (state) => link?.recordingState(state));
   /** Show the stream's video where it goes: the TV page when there is one, else the small preview here. */
@@ -51,7 +55,7 @@ export function setupPhoneBox(
     button.disabled = true;
     try {
       link = await openPhoneLink({
-        onRecordingRequest: (request) => void (requestRecording?.(request) ?? Promise.resolve("off" as const)).then((state) => link?.recordingState(state)),
+        onRecordingRequest: (request) => void answerRecording(request),
         onState: (state) => {
           $("phone-status").textContent = STATES[state];
           if (state === "left") showVideo(null);
