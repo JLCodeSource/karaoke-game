@@ -20,14 +20,17 @@ export interface ComboState {
 
 export const emptyCombo = (): ComboState => ({ combo: 0, best: 0, score: 0 });
 
-/** The multiplier a combo earns. */
-export function comboMultiplier(_combo: number): number {
-  return 1;
+/** The multiplier a combo earns: one more step per COMBO_PER_TIER notes, up to MAX_MULTIPLIER. */
+export function comboMultiplier(combo: number): number {
+  return Math.min(MAX_MULTIPLIER, 1 + Math.floor(combo / COMBO_PER_TIER));
 }
 
-/** The state after one more judged note. */
-export function advanceCombo(state: ComboState, _judgement: Judgement): ComboState {
-  return state;
+/** The state after one more judged note: it scores at the multiplier the combo had before it. */
+export function advanceCombo({ combo, best, score }: ComboState, judgement: Judgement): ComboState {
+  const points = NOTE_POINTS[judgement] * comboMultiplier(combo);
+  if (judgement === "miss") return { combo: 0, best, score: score + points };
+  const next = judgement === "good" ? combo : combo + 1; // Good holds the combo
+  return { combo: next, best: Math.max(best, next), score: score + points };
 }
 
 /** The state after a whole run of judgements, in the order the notes ended. */
