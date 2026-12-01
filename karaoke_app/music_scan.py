@@ -135,7 +135,7 @@ def _small_file(path: Path, cap: int, base: Path) -> bool:
 
 
 def _sidecar_text(song: Path, base: Path) -> str | None:
-    """The text of the ``.lrc`` file beside ``song`` (inside ``base``, at most MAX_SIDECAR_BYTES); None if there is none."""
+    """The text of the ``.lrc`` file beside ``song`` (inside ``base``, at most the max_sidecar_bytes setting); None if none."""
     sidecar = song.with_suffix(".lrc")
     if not _small_file(sidecar, get_settings().max_sidecar_bytes, base):
         return None
