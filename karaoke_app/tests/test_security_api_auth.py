@@ -188,6 +188,7 @@ INVENTORY = {
     ("GET", "/api/v1/me/performances"): "session",
     ("DELETE", "/api/v1/me/performances"): "session+same-origin",
     ("DELETE", "/api/v1/me/performances/{performance_id}"): "session+same-origin",
+    ("GET", "/api/v1/phone/remote"): "open",  # the TV is not signed in: it only learns the address phones use
     ("POST", "/api/v1/phone/rooms"): "open",  # karaoke-security-phone-rooms-websocket
     ("WS", "/api/v1/phone/rooms/{code}/ws"): "open",  # the room's token is checked in the handler
     ("POST", "/api/v1/debug/pitch-traces"): "session+same-origin",

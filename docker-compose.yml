@@ -204,6 +204,7 @@ services:
     environment:
       - KARAOKE_HOST=${KARAOKE_HOST:-localhost}
       - CADDY_TLS=${CADDY_TLS:-internal}
+      - HTTPS_PORT=${HTTPS_PORT:-8443}  # where the http -> https redirect sends phones
     volumes:
       - ./ops/Caddyfile:/etc/caddy/Caddyfile:ro
       # certificates, and the local certificate authority phones install (keep it: re-created means re-installed)
