@@ -65,7 +65,7 @@ kept in that case).
 
 ## `GET /api/v1/songs`
 
-`[{"song_id", "title", "artist", "created_at", "status", "source_ref", "has_lyrics", "difficulty"}]`, newest first. `status` is
+`[{"song_id", "title", "artist", "created_at", "status", "source_ref", "has_lyrics", "has_cover", "difficulty"}]`, newest first. `status` is
 `queued`, `processing`, `completed` or `failed`.
 
 With the catalog (Postgres) these query parameters apply, and the `X-Total-Count` header gives the number of matches
@@ -264,6 +264,8 @@ When `MUSIC_ROOT` is set (compose mounts `MUSIC_DIR` there, read-only), the "You
 | `GET /api/v1/music/art?path=` | the file's cover art (`404` if none, `400` for a path outside the folder) |
 | `POST /api/v1/music/enrich` | `{path}`: looks up timed lyrics on LRCLIB and cover art on the Cover Art Archive, answers `{path, looked_for, lyrics, art}`; `503` when `ENRICH_ONLINE=0` |
 | `GET /api/v1/music/found-art?path=` | the cover art `enrich` found |
+| `POST /api/v1/music/import` (same-origin) | `{paths: [1 to 50 music-folder paths]}`: puts each song in the catalog like an upload and answers `{results: [{path, status, song_id, reason}]}`, one per path. `status` is `imported` (stored, separation and notes queued), `already_there` (the audio's hash is already a song's `source_ref`) or `failed` (`reason` says why: outside the folder, not readable audio, over `MAX_UPLOAD_MB`, longer than 30 minutes, ...). `source_ref` is `file:<sha256 of the audio>`, so importing a file twice (or a copy of it) returns the first song and queues nothing. Lyrics (the file's own, else those an earlier `enrich` found) and cover art (embedded, the folder's, else the one `enrich` found) go in with the song; an import never starts a lookup itself. `404` without a folder, `503` without the catalog |
+| `GET /api/v1/songs/{id}/cover` | the song's cover art (`404` if it has none) |
 
 ## Pitch traces (debug)
 
