@@ -5,3 +5,13 @@ export function byId<T extends HTMLElement = HTMLElement>(id: string): T {
   if (!el) throw new Error(`The page has no element #${id}`);
   return el as T;
 }
+
+/** A button with its text, its spoken name and what a press does. */
+export function makeButton(text: string, label: string, onclick: () => unknown, disabled = false): HTMLButtonElement {
+  const el = document.createElement("button");
+  el.textContent = text;
+  el.setAttribute("aria-label", label);
+  el.disabled = disabled;
+  el.onclick = onclick;
+  return el;
+}

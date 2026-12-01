@@ -35,7 +35,7 @@ import { heldNote, loadRange, saveRange, suggestShift, type VoiceRange } from ".
 import { SHOW, loadSingerName, recordScore, saveSingerName, type BoardEntry } from "./scores.js";
 import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
-import { byId as $ } from "./dom.js";
+import { byId as $, makeButton } from "./dom.js";
 import { describeError } from "./errors.js";
 import type { StretchNode } from "../vendor/signalsmith-stretch/SignalsmithStretch.mjs";
 import type { Song } from "./types.js";
@@ -629,11 +629,7 @@ async function renderQueue(): Promise<void> {
         ["\u2715", "Remove", () => queue.remove(turn.entry_id)],
       ];
       for (const [text, label, change] of controls) {
-        const button = document.createElement("button");
-        button.textContent = text;
-        button.setAttribute("aria-label", `${label}: ${describeTurn(turn)}`);
-        button.onclick = () => change().catch(showStatusError); // the event redraws
-        li.append(button);
+        li.append(makeButton(text, `${label}: ${describeTurn(turn)}`, () => change().catch(showStatusError))); // the event redraws
       }
     }
     list.append(li);

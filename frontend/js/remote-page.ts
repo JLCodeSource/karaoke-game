@@ -1,5 +1,5 @@
 // The phone remote's page (remote.html). Wiring only: remote.ts decides, this draws.
-import { byId as $ } from "./dom.js";
+import { byId as $, makeButton } from "./dom.js";
 import { listSongs } from "./ingest.js";
 import { debounce } from "./library.js";
 import { createQueueClient, describeTurn, describeSingers } from "./queue.js";
@@ -12,15 +12,6 @@ const showNext = (): void => {
   $("remote-next").textContent = confirming ? SKIP_TEXT : nextText;
   $("remote-next").className = confirming ? "confirming" : "";
 };
-
-function button(text: string, label: string, onclick: () => void, disabled = false): HTMLButtonElement {
-  const el = document.createElement("button");
-  el.textContent = text;
-  el.setAttribute("aria-label", label);
-  el.disabled = disabled;
-  el.onclick = onclick;
-  return el;
-}
 
 const screen: RemoteScreen = {
   show({ now, waiting, next }) {
@@ -35,13 +26,13 @@ const screen: RemoteScreen = {
         const li = document.createElement("li");
         const text = document.createElement("span");
         text.className = "turn";
-        text.textContent = describeTurn(turn);
         const name = describeTurn(turn);
+        text.textContent = name;
         li.append(
           text,
-          button("↑", `Earlier: ${name}`, () => void remote.move(turn.entry_id, -1), !canUp),
-          button("↓", `Later: ${name}`, () => void remote.move(turn.entry_id, 1), !canDown),
-          button("✕", `Remove: ${name}`, () => void remote.remove(turn.entry_id)),
+          makeButton("↑", `Earlier: ${name}`, () => void remote.move(turn.entry_id, -1), !canUp),
+          makeButton("↓", `Later: ${name}`, () => void remote.move(turn.entry_id, 1), !canDown),
+          makeButton("✕", `Remove: ${name}`, () => void remote.remove(turn.entry_id)),
         );
         return li;
       }),
@@ -62,7 +53,7 @@ const screen: RemoteScreen = {
           badge.textContent = text;
           li.append(badge);
         }
-        if (song.playable) li.append(button("Add", `Add ${song.label}`, () => void remote.add(song, $<HTMLInputElement>("remote-singers").value, $<HTMLInputElement>("remote-fair").checked)));
+        if (song.playable) li.append(makeButton("Add", `Add ${song.label}`, () => void remote.add(song, $<HTMLInputElement>("remote-singers").value, $<HTMLInputElement>("remote-fair").checked)));
         else li.className = "unplayable";
         return li;
       }),
