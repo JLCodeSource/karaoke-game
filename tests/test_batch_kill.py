@@ -1,6 +1,5 @@
 """kill -9 on a real runner process: the state file alone brings the next process to the right (song, option)."""
 
-import json
 import os
 import signal
 import subprocess
@@ -58,13 +57,6 @@ def start(
     )
     runners.append(process)
     return process
-
-
-def high_state(tmp_path: Path, name: str) -> str | None:
-    try:
-        return StateFile(tmp_path / "state.json").load()[name].options["high"].state
-    except (FileNotFoundError, KeyError, json.JSONDecodeError):
-        return None
 
 
 def report(tmp_path: Path) -> str:
