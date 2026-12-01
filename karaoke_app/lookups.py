@@ -48,6 +48,8 @@ class Refusal(StrEnum):
     PORT = "port other than 443"
     HOST = "host not on the allow-list"
     REDIRECTS = "too many redirects"
+    SIZE = "answer over the size cap"
+    TIME = "answer not finished in time"
 
 
 class OutboundBlocked(httpx.HTTPError):
@@ -74,19 +76,43 @@ def _check_url(url: str) -> None:
         raise OutboundBlocked(Refusal.HOST, host)
 
 
-async def safe_get(client: httpx.AsyncClient, url: str, params: dict[str, str] | None = None) -> httpx.Response:
-    """GET one allow-listed URL. Redirects are followed here, not by the client: at most ``MAX_REDIRECTS``, and each
-    hop must pass the same checks as the first URL, so a third party's redirect cannot lead to a private address."""
+async def _read_capped(response: httpx.Response, host: str) -> httpx.Response:
+    """The response with its body read, up to ``MAX_BODY_BYTES`` (counted after decompression)."""
+    declared = response.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
+        raise OutboundBlocked(Refusal.SIZE, host)
+    body = bytearray()
+    async for chunk in response.aiter_bytes():
+        body += chunk
+        if len(body) > MAX_BODY_BYTES:
+            raise OutboundBlocked(Refusal.SIZE, host)
+    headers = [(k, v) for k, v in response.headers.multi_items() if k.lower() not in ("content-encoding", "content-length")]
+    return httpx.Response(response.status_code, headers=headers, content=bytes(body), request=response.request)
+
+
+async def _get_following(client: httpx.AsyncClient, url: str, params: dict[str, str] | None) -> httpx.Response:
     for _ in range(MAX_REDIRECTS + 1):
         _check_url(url)
-        response = await client.get(
-            url, params=params, headers={"User-Agent": user_agent()}, timeout=TIMEOUT, follow_redirects=False
-        )
-        location = response.headers.get("location")
-        if not response.is_redirect or not location:
-            return response
-        url, params = urljoin(str(response.url), location), None
+        async with client.stream(
+            "GET", url, params=params, headers={"User-Agent": user_agent()}, timeout=TIMEOUT, follow_redirects=False
+        ) as response:
+            location = response.headers.get("location")
+            if not response.is_redirect or not location:
+                return await _read_capped(response, response.url.host)
+            url, params = urljoin(str(response.url), location), None
     raise OutboundBlocked(Refusal.REDIRECTS, url)
+
+
+async def safe_get(client: httpx.AsyncClient, url: str, params: dict[str, str] | None = None) -> httpx.Response:
+    """GET one allow-listed URL, read in full but never more than ``MAX_BODY_BYTES`` and never for longer than
+    ``DEADLINE_SECONDS`` (all hops together). Redirects are followed here, not by the client: at most
+    ``MAX_REDIRECTS``, and each hop must pass the same checks as the first URL, so a third party's redirect cannot
+    lead to a private address."""
+    try:
+        async with asyncio.timeout(DEADLINE_SECONDS):
+            return await _get_following(client, url, params)
+    except TimeoutError as err:
+        raise OutboundBlocked(Refusal.TIME, url) from err
 
 
 def user_agent() -> str:
