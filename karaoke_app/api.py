@@ -101,7 +101,7 @@ Pub = Annotated[Publisher, Depends(get_publisher)]
 Config = Annotated[Settings, Depends(get_settings)]
 Cat = Annotated[Catalog | None, Depends(get_catalog)]
 Lookup = Annotated[httpx.AsyncClient, Depends(get_lookup_client)]
-Jobs = Annotated[BackfillJobs, Depends(get_backfill_jobs)]
+Jobs = Annotated[BackfillJobs[BackfillSummary], Depends(get_backfill_jobs)]
 SOURCE_REF_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,199}$"
 MAX_MANIFEST_BYTES = 64 * 1024
 MAX_AUDIO_SECONDS = 30 * 60  # what the header may declare: decoders size their buffers from it
@@ -594,7 +594,7 @@ class BackfillStatus(BaseModel):
     error: str | None = None
 
     @classmethod
-    def of(cls, job: BackfillJob) -> "BackfillStatus":
+    def of(cls, job: BackfillJob[BackfillSummary]) -> "BackfillStatus":
         return cls(
             job_id=job.job_id, state=job.state, total=job.total, processed=job.processed, error=job.error, **asdict(job.counts)
         )
@@ -622,7 +622,7 @@ async def backfill_all_lyrics(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "the song catalog is not configured")
     _require_online(settings)
 
-    def work(progress: Progress) -> Awaitable[BackfillSummary]:
+    def work(progress: Progress[BackfillSummary]) -> Awaitable[BackfillSummary]:
         return backfill_lyrics(store, catalog, client, retry_missing=retry_missing, on_progress=progress)
 
     try:
