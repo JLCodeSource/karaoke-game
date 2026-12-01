@@ -34,7 +34,7 @@ def get_publisher() -> Publisher:
 
 @lru_cache(maxsize=1)
 def _lookup_client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(follow_redirects=True)
+    return httpx.AsyncClient(follow_redirects=False)  # lookups.safe_get follows, and checks, redirects itself
 
 
 def get_lookup_client() -> httpx.AsyncClient:
