@@ -197,13 +197,13 @@ def test_each_path_has_its_own_result_and_a_bad_one_stops_nothing(
     (music / "broken.wav").write_bytes(b"RIFF not really a wave file")
     (music / "long.wav").write_bytes(wav_declaring(31 * 60))
     monkeypatch.setenv("MAX_UPLOAD_MB", "0.1")  # the upload limit applies to every imported file
-    paths = ["../secret.wav", "link.wav", "/etc/passwd", "missing.wav", "notes.txt", "broken.wav", "long.wav", LANTERNS]
+    paths = ["../secret.wav", "link.wav", "/etc/passwd", "missing.wav", "notes.txt", "broken.wav"]
+    paths += ["long.wav", LANTERNS]
     results = client.post(URL, json={"paths": paths}).json()["results"]
     assert [(r["path"], r["status"]) for r in results] == [(p, "failed") for p in paths[:-1]] + [(LANTERNS, "imported")]
     reasons = {r["path"]: r["reason"] for r in results}
     assert reasons["../secret.wav"] == reasons["link.wav"] == reasons["/etc/passwd"] == "Not a path inside the music folder"
-    assert reasons["missing.wav"] == reasons["notes.txt"] == "Not readable audio"
-    assert "not readable wav audio" in reasons["broken.wav"]
+    assert reasons["missing.wav"] == reasons["notes.txt"] == reasons["broken.wav"] == "Not readable audio"
     assert "longer than the 30 minute limit" in reasons["long.wav"]
 
 
