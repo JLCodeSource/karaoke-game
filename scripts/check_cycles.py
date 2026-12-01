@@ -121,10 +121,15 @@ def _adds_to_targets(refactor: Commit, tests: list[Commit]) -> list[str]:
     changes = [change for test in tests for change in test.changed]
     stubs = {change.path for change in changes if not change.is_test_file}
     tested = {change.tested_name for change in changes}
+
+    def targeted(change: FileChange) -> bool:
+        """Whether CHANGE is a stub a test: committed, or the module a test file is named after."""
+        return not change.is_test_file and (change.path in stubs or PurePosixPath(change.path).stem in tested)
+
     return [
         f"{refactor.label}: adds code to {change.path}, which the cycle's test: targets, with no feat:/fix: in the cycle"
         for change in refactor.changed
-        if change.added and not change.is_test_file and (change.path in stubs or PurePosixPath(change.path).stem in tested)
+        if change.added and targeted(change)
     ]
 
 
