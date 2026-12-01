@@ -111,3 +111,16 @@ def test_pre_commit_installs_the_hook() -> None:
     hooks = [hook for repo in repos for hook in repo["hooks"]]
     (hook,) = [hook for hook in hooks if "check_commit_msg.py" in str(hook.get("entry", ""))]
     assert hook["stages"] == ["commit-msg"]
+
+
+@pytest.mark.parametrize("message", ["feat: add a thing", "test: pin a thing\n\nFailed.", "docs: reword", "chore: bump ruff"])
+def test_rejects_an_empty_commit_of_any_type(message: str) -> None:
+    assert any("empty" in problem for problem in check(message, empty=True))
+
+
+def test_rejects_an_empty_refactor_and_says_so() -> None:
+    assert any("refactor" in problem and "empty" in problem for problem in check("refactor: tidy", empty=True))
+
+
+def test_an_empty_merge_commit_is_fine() -> None:
+    assert check("Merge branch 'dev' into feat/x", empty=True) == []
