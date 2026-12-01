@@ -215,9 +215,8 @@ async def totp_state(player: PlayerDep, accounts: AccountsDep) -> TotpState:
 @router.post("/api/v1/me/totp", dependencies=[Depends(same_origin)])
 async def totp_start(player: PlayerDep, accounts: AccountsDep) -> TotpSetup:
     secret, uri = await accounts.start_totp(player.player_id, player.name)
-    return TotpSetup(
-        secret=secret, uri=uri, qr_svg=segno.make(uri, error="m").svg_inline(scale=4, dark="#111827", light="#ffffff")
-    )
+    qr = segno.make(uri, error="m").svg_inline(scale=4, omitsize=True, dark="#111827", light="#ffffff")
+    return TotpSetup(secret=secret, uri=uri, qr_svg=qr)
 
 
 @router.post("/api/v1/me/totp/confirm", dependencies=[Depends(same_origin)])
