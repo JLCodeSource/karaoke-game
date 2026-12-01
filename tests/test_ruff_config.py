@@ -76,3 +76,29 @@ def test_bare_ruff_in_service_agrees_with_hook(service: str) -> None:
     bare = ruff_in_service(version, service, "--output-format=concise")
     assert bare.stdout == hook.stdout.replace(f"{service}/", "")
     assert bare.returncode == hook.returncode
+
+
+PROBE = "def probe(x: int | None) -> int:\n    assert x is not None\n    return x\n"
+
+
+@pytest.mark.parametrize(
+    ("path", "flagged"),
+    [
+        ("karaoke_app/routes_probe.py", True),  # shipped code: `python -O` strips an assert, so it is no check
+        ("shared/utils/probe.py", True),
+        ("karaoke_app/tests/test_probe.py", False),  # pytest rewrites asserts
+        ("tests/test_probe.py", False),
+        ("scripts/probe.py", False),  # developer tooling, in no image
+    ],
+)
+def test_assert_is_flagged_only_in_shipped_code(path: str, *, flagged: bool) -> None:
+    """S101 (bandit B101) guards shipped code; tests and developer scripts use `assert` freely."""
+    version, args = hook_ruff_args()
+    probe = ROOT / path
+    assert not probe.exists()
+    probe.write_text(PROBE)
+    try:
+        result = ruff_check_path(version, path, *args)
+    finally:
+        probe.unlink()
+    assert ("S101" in result.stdout) is flagged, result.stdout + result.stderr
