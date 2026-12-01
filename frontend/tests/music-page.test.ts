@@ -32,6 +32,7 @@ setGlobal("fetch", async (url: string, init?: RequestInit) => {
 
 await import("../js/music-page.js");
 await settle(3);
+const keyAtLoad = page.el("import-key").value; // before any test types in the field
 
 const rows = () => page.el("music-rows").children;
 const cell = (row: number, col: number) => rows()[row]?.children[col];
@@ -281,7 +282,7 @@ const importCalls = () => calls.filter((c) => c.url === "/api/v1/music/import");
 const keyOf = (init?: RequestInit) => new Headers(init?.headers).get("X-API-Key");
 
 test("the key field starts with the key the player already keeps for this browser tab", () => {
-  assert.equal(page.el("import-key").value, "remembered-key");
+  assert.equal(keyAtLoad, "remembered-key");
 });
 
 test("Import sends the typed key with every request and keeps it for the next page", async () => {
