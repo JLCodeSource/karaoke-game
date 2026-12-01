@@ -77,6 +77,15 @@ class Room:
         self.tokens: dict[Role, str] = {"player": secrets.token_urlsafe(24), "phone": secrets.token_urlsafe(24)}
         self.sockets: dict[Role, WebSocket] = {}
         self.expires = time.monotonic() + ROOM_HOURS * 3600
+        self.last_active = time.monotonic()
+
+    def alive(self) -> bool:
+        """Not past its hours, and not idle: nobody in it for ``IDLE_MINUTES``."""
+        now = time.monotonic()
+        return now < self.expires and (bool(self.sockets) or now - self.last_active < IDLE_MINUTES * 60)
+
+    def touch(self) -> None:
+        self.last_active = time.monotonic()
 
     def other(self, role: Role) -> WebSocket | None:
         return self.sockets.get(OTHER_SIDE[role])
@@ -87,8 +96,7 @@ class Rooms:
         self._rooms: dict[str, Room] = {}
 
     def open(self) -> Room:
-        now = time.monotonic()
-        self._rooms = {code: room for code, room in self._rooms.items() if room.expires > now}
+        self._rooms = {code: room for code, room in self._rooms.items() if room.alive()}
         if len(self._rooms) >= MAX_ROOMS:
             oldest = min(self._rooms.values(), key=lambda room: room.expires)
             del self._rooms[oldest.code]
@@ -98,7 +106,7 @@ class Rooms:
 
     def get(self, code: str) -> Room | None:
         room = self._rooms.get(code)
-        return room if room is not None and room.expires > time.monotonic() else None
+        return room if room is not None and room.alive() else None
 
 
 _rooms = Rooms()
@@ -229,6 +237,10 @@ async def _relay(room: Room, role: Role, websocket: WebSocket) -> None:
         message = await websocket.receive()
         if message["type"] == "websocket.disconnect":
             return
+        if not room.alive():
+            await websocket.close(CLOSE_NO_ROOM)
+            return
+        room.touch()
         text, data = message.get("text"), message.get("bytes")
         size = _frame_size(text, data)
         if size > MAX_FRAME_BYTES:
@@ -278,4 +290,5 @@ async def room_socket(websocket: WebSocket, code: str, role: Annotated[Role, Que
     finally:
         if room.sockets.get(role) is websocket:  # not when a reconnect already replaced it
             del room.sockets[role]
+            room.touch()
             await _tell(room.other(role), "left")
