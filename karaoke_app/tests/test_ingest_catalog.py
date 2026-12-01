@@ -7,6 +7,7 @@ import json
 
 import httpx2
 import pytest
+from audio_fixtures import WAV, synth_mp3
 from conftest import API_KEY
 from fakes import FakeCatalog, FakePublisher, FakeStorage
 from fastapi.testclient import TestClient
@@ -16,7 +17,8 @@ from catalog import Catalog, Song
 from shared.config import SOURCE_BUCKET
 
 URL = "/api/v1/songs"
-AUDIO = b"RIFF....WAVEfmt fake audio bytes"
+AUDIO = WAV  # real (synthesised) audio: the API checks that the content is the type it claims
+VOCALS, BACKING = synth_mp3(3), synth_mp3(4)
 HEADERS = {"X-API-Key": API_KEY}
 
 
@@ -54,10 +56,10 @@ def test_ingest_records_the_song_with_file_hashes(cat_client: TestClient, fake_c
 
 
 def test_stems_are_recorded_too(cat_client: TestClient, fake_catalog: FakeCatalog) -> None:
-    body = upload(cat_client, vocals=("v.mp3", b"vocals"), accompaniment=("a.mp3", b"backing")).json()
+    body = upload(cat_client, vocals=("v.mp3", VOCALS), accompaniment=("a.mp3", BACKING)).json()
     files = fake_catalog.songs[body["song_id"]].doc.files
-    assert files["vocals"].sha256 == hashlib.sha256(b"vocals").hexdigest()
-    assert files["accompaniment"].size == len(b"backing")
+    assert files["vocals"].sha256 == hashlib.sha256(VOCALS).hexdigest()
+    assert files["accompaniment"].size == len(BACKING)
     song_id = body["song_id"]
     assert (files["vocals"].key, files["accompaniment"].key) == (
         f"{song_id}_supplied_vocals.mp3",
