@@ -18,7 +18,7 @@ setGlobal(
     requests.push(`${init?.method ?? "GET"} ${url}`);
     if (url === "/api/v1/queue") return reply(queue);
     if (url === "/api/v1/queue/next") return reply({ turn: null });
-    if (url.endsWith("/api/v1/phone/rooms")) return reply({ join_url: "http://192.168.1.20:8080/phone.html#room=r&token=t" });
+    if (url.endsWith("/api/v1/phone/remote")) return reply({ url: "http://192.168.1.20:8080/remote.html", https: false, qr_svg: '<svg viewBox="0 0 33 33"></svg>' });
     return reply({}, { status: 404 });
   }),
 );
@@ -61,8 +61,19 @@ test("the queue is on screen: who sings, the song, and what is up next", () => {
   assert.equal(page.el("tv-idle").hidden, true);
 });
 
-test("a phone is told where to find the remote", () => {
-  assert.equal(page.el("tv-remote-link").textContent, "http://192.168.1.20:8080/remote.html");
+test("a phone is told where to find the remote: a QR code and the address, on the page and on the start screen", () => {
+  for (const [link, qr] of [["tv-remote-link", "tv-qr"], ["tv-start-link", "tv-start-qr"]] as const) {
+    assert.equal(page.el(link).textContent, "http://192.168.1.20:8080/remote.html");
+    assert.equal(page.el(link).href, "http://192.168.1.20:8080/remote.html");
+    assert.equal(page.el(qr).innerHTML, '<svg viewBox="0 0 33 33"></svg>');
+  }
+});
+
+test("without https the TV says phones need it for the microphone and camera, and still offers the plain link", () => {
+  for (const note of ["tv-remote-note", "tv-start-note"]) {
+    assert.equal(page.el(note).hidden, false);
+    assert.match(page.el(note).textContent, /HTTPS.*microphone and camera/);
+  }
 });
 
 test("the browser may refuse sound, so one press starts the night, full screen, and then the song plays", async () => {
