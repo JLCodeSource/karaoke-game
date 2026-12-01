@@ -1,7 +1,7 @@
 // Keeping a performance as one video, made on the TV page: the singer's camera, their voice and the backing track, with
 // the lyrics and score on top when the singer asked. See tv-recording.test.ts for how the parts come together.
 
-import { createRecorder, type TakeResult } from "./recordings.js";
+import { createRecorder, uploadRecording, type Recording, type TakeResult } from "./recordings.js";
 
 /** What goes into a performance's video. */
 export interface PerformanceParts {
@@ -159,5 +159,54 @@ export function createPerformanceRecorder(parts: PerformanceParts, env: Composer
       };
     },
     stop: () => stop(),
+  };
+}
+
+/** Where the singer's say-so stands: "on" (this performance is kept), "off" (it is not: the way every one starts), or
+ * "needs-account" (they asked, but nobody is signed in on the TV, so there is nobody to keep it for). */
+export type ConsentState = "off" | "on" | "needs-account";
+
+/** What the singer's phone asks for. */
+export interface RecordingRequest {
+  on: boolean;
+  /** Put the lyrics and score on the picture. */
+  overlay: boolean;
+}
+
+export interface PerformanceKeeperOptions {
+  /** Whether someone is signed in on this TV (a guest's performance is never kept). */
+  signedIn: () => Promise<boolean>;
+  /** The song's sound, when the player can offer it. */
+  backing: () => MediaStream | null;
+  /** The player's lyrics and score, as an image. */
+  overlay: () => CanvasImageSource | null;
+  /** Told whenever the state changes, so the phone can show it. */
+  onState: (state: ConsentState) => void;
+  compose?: typeof createPerformanceRecorder;
+  upload?: typeof uploadRecording;
+}
+
+export interface PerformanceKeeper {
+  /** A new turn begins (its song id), or none: whatever was being kept is dropped and consent starts over at "off". */
+  turn(songId: string | null): void;
+  /** The singer's stream (camera and voice), or null when there is none. */
+  singer(stream: MediaStream | null): void;
+  /** The singer agrees or withdraws; the state it leads to. */
+  request(request: RecordingRequest): Promise<ConsentState>;
+  /** The song is playing: the recording begins if the singer agreed and their camera is there. */
+  playing(): Promise<void>;
+  /** The song has ended: the video is saved to the singer's account; null when nothing was kept or it could not be saved. */
+  ended(): Promise<Recording | null>;
+  state(): ConsentState;
+}
+
+export function createPerformanceKeeper(_options: PerformanceKeeperOptions): PerformanceKeeper {
+  return {
+    turn() {},
+    singer() {},
+    request: async () => "off",
+    playing: async () => {},
+    ended: async () => null,
+    state: () => "off",
   };
 }
