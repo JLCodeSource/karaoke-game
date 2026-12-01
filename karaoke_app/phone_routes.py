@@ -27,7 +27,8 @@ import segno
 from fastapi import APIRouter, Depends, Query, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
-from client_guards import is_cross_origin
+import rate_limit
+from client_guards import address_key, is_cross_origin
 from rate_limit import limit_by_address
 from settings import get_settings
 
@@ -266,6 +267,10 @@ async def _relay(room: Room, role: Role, websocket: WebSocket) -> None:
 async def room_socket(websocket: WebSocket, code: str, role: Annotated[Role, Query()], token: Annotated[str, Query()]) -> None:
     if is_cross_origin(websocket.headers):
         await websocket.close(CLOSE_BAD_ORIGIN)  # a page on another site; scripts and apps send no Origin
+        return
+    key = f"phone-join:{address_key(websocket)}"
+    if rate_limit.windows.hit(key, JOIN_ATTEMPTS_PER_WINDOW, get_settings().rate_limit_window_seconds) is not None:
+        await websocket.close(CLOSE_RATE_LIMITED)
         return
     room = get_rooms().get(code)
     if room is None:

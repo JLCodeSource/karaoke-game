@@ -5,9 +5,10 @@ from typing import NoReturn
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request, status
+from starlette.requests import HTTPConnection
 
 
-def address_key(request: Request) -> str:
+def address_key(request: HTTPConnection) -> str:
     """The limiter key for the caller's address: the real client's, as uvicorn resolved it from the trusted proxy."""
     return f"addr:{request.client.host if request.client else '?'}"
 
