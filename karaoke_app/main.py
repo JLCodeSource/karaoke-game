@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from api import router as api_router
 from backfill import backfill
+from body_limit import BodyLimitMiddleware
 from catalog import Catalog
 from db import make_engine, make_sessions, upgrade
 from deps import get_publisher, shutdown_publisher
@@ -116,6 +117,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Karaoke API", lifespan=lifespan)
 
+app.add_middleware(BodyLimitMiddleware)  # inside CORS, so a 413 still carries the CORS headers
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_origins,
