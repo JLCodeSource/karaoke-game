@@ -1,8 +1,8 @@
 // The player's "Use phone" box: shows the QR code, and hands the phone's stream to `onStream(stream, link)`.
 import { byId as $ } from "./dom.js";
 import { describeError } from "./errors.js";
-import { tvVideoPublisher } from "./tv-bridge.js";
-import { openPhoneLink, type LinkState, type PhoneLink } from "./phone.js";
+import { installRecordingStateHook, tvRecordingRequester, tvVideoPublisher } from "./tv-bridge.js";
+import { openPhoneLink, type LinkState, type PhoneLink, type RecordingRequest, type RecordingState } from "./phone.js";
 
 const STATES: Record<LinkState, string> = {
   waiting: "Scan with your phone's camera, then tap Start microphone.",
@@ -14,7 +14,13 @@ const STATES: Record<LinkState, string> = {
 const framingTvPage = (): PhoneBoxOptions["publishVideo"] =>
   typeof window === "undefined" ? undefined : tvVideoPublisher(location.search, window.parent !== window ? window.parent : null);
 
+/** Where a player framed by the TV page sends the singer's request to record; nothing for any other player. */
+const framingTvRecorder = (): PhoneBoxOptions["requestRecording"] =>
+  typeof window === "undefined" ? undefined : tvRecordingRequester(location.search, window.parent !== window ? window.parent : null);
+
 export interface PhoneBoxOptions {
+  /** Ask the TV page to record the performance; where recording stands after that. Default: the TV page that frames this player. */
+  requestRecording?: (request: RecordingRequest) => Promise<RecordingState>;
   /** Where the phone's video goes (the TV page); null withdraws it. Default: the TV page that frames this player, if any. */
   publishVideo?: (stream: MediaStream | null) => void;
   /** A stream of just these tracks (default `new MediaStream(tracks)`). */
@@ -23,12 +29,18 @@ export interface PhoneBoxOptions {
 
 export function setupPhoneBox(
   onStream: (stream: MediaStream, link: PhoneLink | null) => void,
-  { publishVideo = framingTvPage(), makeStream = (tracks) => new MediaStream(tracks) }: PhoneBoxOptions = {},
+  { publishVideo = framingTvPage(), requestRecording = framingTvRecorder(), makeStream = (tracks) => new MediaStream(tracks) }: PhoneBoxOptions = {},
 ): void {
   let link: PhoneLink | null = null;
   const forwarded = new WeakSet<MediaStream>(); // streams the app has been handed
   const watched = new WeakSet<MediaStream>(); // streams whose track changes we follow
   const button = $<HTMLButtonElement>("phone");
+  /** Ask the TV page to record (or stop) and tell the phone where that leaves it; without a TV page nothing is recorded. */
+  const answerRecording = async (request: RecordingRequest): Promise<void> => {
+    link?.recordingState((await requestRecording?.(request)) ?? "off");
+  };
+  // the TV page tells the phone, through the player, when recording starts or stops of itself (the performance ended)
+  if (typeof window !== "undefined") installRecordingStateHook(window, (state) => link?.recordingState(state));
   /** Show the stream's video where it goes: the TV page when there is one, else the small preview here. */
   const showVideo = (stream: MediaStream | null): void => {
     const hasVideo = (stream?.getVideoTracks().length ?? 0) > 0;
@@ -43,6 +55,7 @@ export function setupPhoneBox(
     button.disabled = true;
     try {
       link = await openPhoneLink({
+        onRecordingRequest: (request) => void answerRecording(request),
         onState: (state) => {
           $("phone-status").textContent = STATES[state];
           if (state === "left") showVideo(null);

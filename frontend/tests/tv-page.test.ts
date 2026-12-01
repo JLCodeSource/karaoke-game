@@ -12,16 +12,16 @@ const timers = manualTimers();
 const turns = (...list: [string, string, string[], string?][]) => ({ version: 1, turns: list.map(([entry_id, status, singers, artist]) => ({ entry_id, song_id: `s-${entry_id}`, title: `Song ${entry_id}`, artist: artist ?? null, singers, status })) });
 let queue = turns(["a", "singing", ["Ann", "Bob"], "Nobody"], ["b", "waiting", []], ["c", "waiting", ["Cat"]]);
 const requests: string[] = [];
-setGlobal(
-  "fetch",
-  fetchStub((url, init) => {
+let someoneSignedIn = true;
+const answer = (url: string, init?: RequestInit): Response => {
     requests.push(`${init?.method ?? "GET"} ${url}`);
     if (url === "/api/v1/queue") return reply(queue);
     if (url === "/api/v1/queue/next") return reply({ turn: null });
+    if (url === "/api/v1/me") return someoneSignedIn ? reply({ player_id: "p1", name: "Ann" }) : reply({}, { status: 401 });
     if (url.endsWith("/api/v1/phone/remote")) return reply({ url: "http://192.168.1.20:8080/remote.html", https: false, qr_svg: '<svg viewBox="0 0 33 33"></svg>' });
     return reply({}, { status: 404 });
-  }),
-);
+};
+setGlobal("fetch", fetchStub(answer));
 class FakeSource {
   static last: FakeSource;
   listeners: Record<string, () => void> = {};
@@ -179,4 +179,26 @@ test("trouble with the queue is shown", async () => {
   await settle();
   assert.equal(page.el("tv-problem").hidden, false);
   assert.match(page.el("tv-problem").textContent, /catalog database/);
+});
+
+test("the singer's request to record is answered by the TV, shown on screen and told to the phone, and each turn starts unrecorded", async () => {
+  const sink = tvWindow["karaokeTvVideo"] as { record(request: { on: boolean; overlay: boolean }): Promise<string> };
+  setGlobal("fetch", fetchStub(answer)); // an earlier test left a server that is down
+  const pushed: string[] = [];
+  (frame as unknown as { contentWindow: object }).contentWindow = { karaokeRecordingState: (state: string) => void pushed.push(state) };
+  assert.equal(page.el("tv-rec").hidden, true, "nothing is recorded unless asked");
+  someoneSignedIn = false;
+  assert.equal(await sink.record({ on: true, overlay: false }), "needs-account");
+  assert.deepEqual(pushed, ["needs-account"]);
+  assert.equal(page.el("tv-rec").hidden, true);
+  someoneSignedIn = true;
+  assert.equal(await sink.record({ on: true, overlay: true }), "on");
+  assert.equal(pushed.at(-1), "on");
+  assert.equal(page.el("tv-rec").hidden, false, "the screen says it is recording too");
+  assert.match(page.el("tv-rec").textContent, /Recording/);
+  queue = turns(["z", "singing", []]);
+  FakeSource.last.listeners["queue"]?.();
+  await settle();
+  assert.equal(pushed.at(-1), "off", "a new turn: the phone is told it is off again");
+  assert.equal(page.el("tv-rec").hidden, true);
 });

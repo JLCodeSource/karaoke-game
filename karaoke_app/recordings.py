@@ -109,13 +109,18 @@ class RecordingStore:
     async def get_media(self, player_id: str, recording_id: str) -> bytes:
         return await self.storage.get_object(self.bucket, self.media_key(player_id, recording_id))
 
-    async def list_for(self, player_id: str, song_id: str | None = None) -> list[RecordingInfo]:
+    async def list_for(
+        self,
+        player_id: str,
+        song_id: str | None = None,
+        kind: str | None = None,
+    ) -> list[RecordingInfo]:
         """The player's takes, newest first (only theirs: the name starts with their id)."""
         found = []
         for name in await list_names(self.storage, self.bucket):
             if name and name.startswith(f"{player_id}.") and name.endswith(".json"):
                 info = await self.get_info(player_id, name.removeprefix(f"{player_id}.").removesuffix(".json"))
-                if info and (song_id is None or info.song_id == song_id):
+                if info and (song_id is None or info.song_id == song_id) and (kind is None or info.kind == kind):
                     found.append(info)
         return sorted(found, key=lambda i: i.created_at, reverse=True)
 

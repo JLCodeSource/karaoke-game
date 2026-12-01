@@ -41,6 +41,12 @@ test("singing reports the live score to the TV page, then the final score when t
   assert.equal(posted.at(-1)?.message.score, Number(page.el("final-score").textContent));
 });
 
+test("the player offers the TV page the song's sound for the performance video (nothing without Web Audio)", () => {
+  const hook = (globalThis as unknown as { window: Record<string, unknown> }).window["karaokeBacking"];
+  assert.equal(typeof hook, "function");
+  assert.equal((hook as () => unknown)(), null, "this page has no Web Audio mixer to tap");
+});
+
 test("the player's own 'next up' bar stays hidden: the TV page runs the queue", () => {
   assert.equal(page.el("next-up").hidden, true);
   assert.ok(!requests.includes("/api/v1/queue"));

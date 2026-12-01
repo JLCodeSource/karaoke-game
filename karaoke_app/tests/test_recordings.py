@@ -67,6 +67,16 @@ async def test_save_list_get_delete_and_privacy() -> None:
 
 
 @pytest.mark.asyncio
+async def test_list_can_be_narrowed_to_videos() -> None:
+    store = RecordingStore(FakeStorage(), "recs", max_bytes=10_000_000)
+    audio = await store.save("ann", SONG, "audio", StreamSource(b"a" * 10, "audio/webm"))
+    video = await store.save("ann", SONG, "video", StreamSource(b"v" * 10, "video/webm"))
+    assert {i.recording_id for i in await store.list_for("ann")} == {audio.recording_id, video.recording_id}
+    assert [i.recording_id for i in await store.list_for("ann", kind="video")] == [video.recording_id]
+    assert [i.recording_id for i in await store.list_for("ann", kind="audio")] == [audio.recording_id]
+
+
+@pytest.mark.asyncio
 async def test_limits() -> None:
     store = RecordingStore(FakeStorage(), "recs", max_bytes=100)
     with pytest.raises(TooLargeError):
@@ -173,3 +183,23 @@ def test_refusals(api: TestClient) -> None:
     assert api.get("/api/v1/recordings/..%2Fother").status_code == 404
     other_site = {"Origin": "http://evil.test", "Content-Type": "audio/wav"}
     assert api.post("/api/v1/recordings", params={"song_id": SONG}, content=b"abc", headers=other_site).status_code == 403
+
+
+def test_a_video_take_is_video_and_can_be_listed_apart(api: TestClient) -> None:
+    sign_in_as(api, "Ann")
+    take = synthetic_take()
+    assert upload(api, take) == 201  # an audio take
+    headers = {"Content-Type": "video/webm;codecs=vp8,opus"}
+    sound_as_video = api.post(
+        "/api/v1/recordings", params={"song_id": SONG, "kind": "video"}, content=take, headers={"Content-Type": "audio/webm"}
+    )
+    assert sound_as_video.status_code == 415, "a take called video must be a video type"
+    assert (
+        api.post("/api/v1/recordings", params={"song_id": SONG, "kind": "video"}, content=take, headers=headers).status_code
+        == 201
+    )
+    videos = api.get("/api/v1/me/recordings", params={"kind": "video"}).json()["recordings"]
+    assert [r["kind"] for r in videos] == ["video"]
+    assert sorted(r["kind"] for r in api.get("/api/v1/me/recordings").json()["recordings"]) == ["audio", "video"]
+    assert api.get("/api/v1/me/recordings", params={"kind": "film"}).status_code == 422
+    assert api.delete("/api/v1/me/recordings").json() == {"deleted": 2}, "delete-all covers videos"

@@ -5,7 +5,7 @@ import { describeDifficulty, stars } from "./difficulty.js";
 import { listSongs } from "./ingest.js";
 import { wordTimingOutcome } from "./word-timing.js";
 import { SORTS, applyLibrary, coverUrl, debounce, describeSong, libraryParams, type SongSummary } from "./library.js";
-import { createReporter } from "./tv-bridge.js";
+import { createReporter, installBackingHook } from "./tv-bridge.js";
 import { createQueueClient, describeQueueError, inOrder, describeTurn, nextWaiting, parseSingers, turnUrl } from "./queue.js";
 
 const queue = createQueueClient();
@@ -193,6 +193,7 @@ function setup(song: Song): void {
     rig.attach(mixer);
     return mixer;
   };
+  if (tvMode) installBackingHook(window, () => mixer); // the TV page may record the song's sound with the singer
   const remember = (): void => saveLevels(levels, undefined, song.id);
   const mixMode = $<HTMLSelectElement>("mix-mode");
   const bindLevel = (id: string, name: Channel, after?: (level: number) => void): void => {
