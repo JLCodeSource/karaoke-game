@@ -48,6 +48,8 @@ COPY --chown=$USERNAME:$USER_GID shared /app/shared
 COPY --chown=$USERNAME:$USER_GID --from=player /app /app/frontend
 USER $USERNAME
 EXPOSE 5000
+# ~/.cache is on the read-only root: pooch, torch.hub and platformdirs cache under /tmp instead
+ENV XDG_CACHE_HOME=/tmp/.cache
 # Listen on every interface inside the container (main.py defaults to 127.0.0.1 for local runs)
 ENV HOST=0.0.0.0
 CMD ["/app/.venv/bin/python", "main.py"]

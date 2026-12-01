@@ -1,0 +1,56 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { REPORT_SOURCE, createReporter, parseReport, tvPlayerUrl } from "../js/tv-bridge.js";
+
+function target(): { posted: { message: unknown; origin: string }[]; postMessage(message: unknown, origin: string): void } {
+  const posted: { message: unknown; origin: string }[] = [];
+  return { posted, postMessage: (message, origin) => void posted.push({ message, origin }) };
+}
+
+test("the player reports its score to the page that frames it, only to its own origin", () => {
+  const t = target();
+  const report = createReporter(t, "https://game.test");
+  report.score(42);
+  report.ended(77);
+  assert.deepEqual(t.posted, [
+    { message: { source: REPORT_SOURCE, type: "score", score: 42 }, origin: "https://game.test" },
+    { message: { source: REPORT_SOURCE, type: "ended", score: 77 }, origin: "https://game.test" },
+  ]);
+});
+
+test("a score that has not changed is not sent again", () => {
+  const t = target();
+  const report = createReporter(t, "https://game.test");
+  report.score(10);
+  report.score(10);
+  report.score(11);
+  assert.deepEqual(
+    t.posted.map((p) => (p.message as { score: number }).score),
+    [10, 11],
+  );
+});
+
+test("a player that is not on a TV reports to nobody", () => {
+  const report = createReporter(null, "https://game.test");
+  assert.doesNotThrow(() => {
+    report.score(1);
+    report.ended(1);
+  });
+});
+
+test("reports are told from other messages", () => {
+  assert.deepEqual(parseReport({ source: REPORT_SOURCE, type: "score", score: 5 }), { source: REPORT_SOURCE, type: "score", score: 5 });
+  assert.deepEqual(parseReport({ source: REPORT_SOURCE, type: "ended", score: 0 }), { source: REPORT_SOURCE, type: "ended", score: 0 });
+  assert.equal(parseReport({ source: "other", type: "score", score: 5 }), null);
+  assert.equal(parseReport({ source: REPORT_SOURCE, type: "dance", score: 5 }), null);
+  assert.equal(parseReport({ source: REPORT_SOURCE, type: "score", score: "5" }), null);
+  assert.equal(parseReport({ source: REPORT_SOURCE, type: "score", score: Number.NaN }), null);
+  assert.equal(parseReport("score"), null);
+  assert.equal(parseReport(null), null);
+});
+
+test("the TV opens the player on a turn, in TV mode", () => {
+  assert.equal(tvPlayerUrl({ song_id: "s1", singers: ["Ann", "Bob"] }), "player.html?id=s1&singer=Ann+%26+Bob&queue=1&tv=1");
+  assert.equal(tvPlayerUrl({ song_id: "s1", singers: [] }), "player.html?id=s1&queue=1&tv=1");
+  assert.equal(tvPlayerUrl({ song_id: "s1", singers: [] }, { debug: "pitch", fakemic: true }), "player.html?id=s1&queue=1&debug=pitch&tv=1&fakemic=1");
+});
