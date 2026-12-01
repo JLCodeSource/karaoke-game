@@ -50,3 +50,21 @@ outbound fetches (`karaoke-security-outbound-fetches`), and which routes need a 
 - MP3 length comes from the file size unless there is a Xing header, so a hostile Xing header can lie; the separator's own 30-minute check (on the decoded length) is the backstop.
 - A real separation of a corrupt file was not run: the engine tests mock the separator, and loading a model needs the GPU. Probes with the loaders (soundfile, librosa) showed junk and empty files fail in under 0.1 s; a 30-byte truncated WAV took 6 s in librosa's fallback decoder before failing, and the API refuses it first.
 - Songs uploaded before these checks are not re-checked.
+
+## Request body caps (`karaoke-security-upload-body-limit`)
+
+Starlette's multipart parser writes every file part to a temp file (spooled to disk past 1 MiB) before the route runs, so the per-part caps in `api.py` only fired after a hostile client had already filled the disk. `karaoke_app/body_limit.py` is an ASGI middleware (registered in `main.py`, inside CORS) that caps the whole request body first:
+
+- A declared `Content-Length` over the cap is refused with 413 without reading a byte: the route and the parser never run, and no temp file is opened.
+- A chunked body, or one that under-declares its length, is counted as it arrives. The first chunk that takes the total past the cap is answered with 413 and the app is shown a client that hung up, so the parser stops. The middleware sends the 413 itself because FastAPI turns an exception raised from `receive()` into a 400.
+- Bytes up to the cap are still read, so an oversize chunked upload can spool at most the cap to disk before it is cut off, and Starlette deletes the temp files when the parser stops. Only a declared oversize body is refused with nothing written at all; Caddy's `request_body max_size` (same figures) stops both before the app is reached.
+
+| Route | Cap | Why |
+| --- | --- | --- |
+| `POST /api/v1/songs` | 3 × `MAX_UPLOAD_MB` + 2 MiB (default 302 MiB) | Three audio parts (original, vocals, accompaniment) at `MAX_UPLOAD_MB` each, plus the manifest (64 KiB cap) and lyrics (1 MiB cap), rounded up to 2 MiB for multipart framing. |
+| `POST /api/v1/recordings` | `MAX_UPLOAD_MB` (default 100 MiB) | The take is the raw body, and the store refuses more than `MAX_UPLOAD_MB` itself. |
+| `POST /api/v1/debug/pitch-traces` | `PITCH_TRACE_MAX_BYTES` | Same figure the route enforces. |
+| `PUT /api/v1/songs/{id}/melody` | 4 MiB | `MelodyEdit` allows 20,000 notes; at about 100 bytes of JSON a note that is 2 MiB. |
+| Everything else | 1 MiB | Small JSON bodies. |
+
+The 2 MiB, 4 MiB and 1 MiB figures are constants in `body_limit.py`, not settings. A request exactly at the cap is accepted; one byte over is refused. Tests: `karaoke_app/tests/test_body_limit.py`.
