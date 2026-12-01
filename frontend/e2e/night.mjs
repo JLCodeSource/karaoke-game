@@ -74,6 +74,8 @@ const tv = await (await browser.newContext({ viewport: { width: 1280, height: 72
 const phone = await (await browser.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true })).newPage();
 watch(tv, "tv"); watch(phone, "remote");
 const text = (page, sel) => page.textContent(sel);
+/** Fail with `why` when any of these `[page, selector]` is on screen. */
+const mustBeHidden = async (why, ...targets) => { for (const [page, sel] of targets) if (await page.isVisible(sel)) throw new Error(why); };
 const step = (what) => console.log("-", what);
 const seen = { remote: phone, tv }; // the pages to show when a step fails
 process.on("uncaughtException", async (e) => { console.error(e.message.split("\n")[0]); console.error("errors so far:", errs); for (const [name, page] of Object.entries(seen)) console.error(`${name}:`, await page.evaluate(() => document.body.innerText).catch(() => "?")); if (seen.tv2) console.error("video:", await seen.tv2.evaluate(() => { const v = document.getElementById("tv-video"); const f = document.getElementById("tv-frame").contentDocument; const pv = f.getElementById("phone-video"); return JSON.stringify({ box: document.getElementById("tv-video-box").hidden, layout: document.getElementById("tv-video-box").dataset.layout, log: window.__log, w: v.videoWidth, paused: v.paused, src: !!v.srcObject, tracks: v.srcObject?.getTracks().map((t) => t.kind + t.readyState), pvHidden: pv.hidden, pvTracks: pv.srcObject?.getTracks().map((t) => t.kind), status: f.getElementById("phone-status").textContent }); }).catch((x) => String(x))); process.exit(1); });
@@ -211,15 +213,15 @@ if ((await text(phone, "#remote-next")).startsWith("Start")) await phone.click("
 await tv2.waitForFunction(() => document.getElementById("tv-who").textContent === "Dee", null, { timeout: 15000 });
 await tv2.waitForFunction(() => !!document.getElementById("tv-frame").contentDocument.getElementById("phone-qr")?.innerHTML);
 await song().waitForFunction(() => document.getElementById("phone-status").textContent === "Phone connected.", null, { timeout: 15000 });
-if (await singer.isVisible("#record-box")) throw new Error("recording is offered before the camera is on");
+await mustBeHidden("recording is offered before the camera is on", [singer, "#record-box"]);
 await singer.click("#camera-toggle");
 await videoOnTv();
-if (await singer.isVisible("#record-badge") || await tv2.isVisible("#tv-rec")) throw new Error("recording must be off until the singer asks");
+await mustBeHidden("recording must be off until the singer asks", [singer, "#record-badge"], [tv2, "#tv-rec"]);
 signedIn = false;
 await singer.click("#record-toggle");
 await singer.waitForSelector("#record-note:not([hidden])");
 if (!/sign in on the TV/i.test(await singer.textContent("#record-note"))) throw new Error("a guest is not told to sign in");
-if (await singer.isVisible("#record-badge") || await tv2.isVisible("#tv-rec")) throw new Error("a guest must not be recorded");
+await mustBeHidden("a guest must not be recorded", [singer, "#record-badge"], [tv2, "#tv-rec"]);
 signedIn = true;
 await singer.check("#record-overlay");
 await singer.click("#record-toggle");
