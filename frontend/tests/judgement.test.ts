@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULTS, createScorer, type Scorer } from "../js/score.js";
-import { createJudgementTracker, emptyTally, judgeNote, tallyJudgements, type JudgementOptions } from "../js/judgement.js";
+import { JUDGEMENT_LABELS, JUDGEMENTS, createJudgementTracker, emptyTally, formatTally, judgeNote, tallyJudgements, type JudgementOptions } from "../js/judgement.js";
 
 const normal: JudgementOptions = { tolerance: DEFAULTS.tolerance, grades: DEFAULTS.grades };
 const judge = (coverage: number, meanError: number | null, options: JudgementOptions = normal) => judgeNote({ coverage, meanError }, options);
@@ -131,4 +131,9 @@ test("the tracker follows the scorer's latency", () => {
   const tracker = createJudgementTracker(notes, createScorer(notes, { latency: 0.5 }));
   assert.deepEqual(tracker.update(1.2), []);
   assert.deepEqual(tracker.update(1.5), [{ index: 0, judgement: "miss" }]);
+});
+
+test("every judgement has a label, and a tally reads best first", () => {
+  assert.deepEqual(JUDGEMENTS.map((j) => JUDGEMENT_LABELS[j]), ["Perfect", "Great", "Good", "Miss"]);
+  assert.equal(formatTally({ perfect: 3, great: 2, good: 1, miss: 0 }), "Perfect 3 · Great 2 · Good 1 · Miss 0");
 });
