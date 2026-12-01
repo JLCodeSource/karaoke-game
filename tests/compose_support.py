@@ -13,25 +13,26 @@ SECRETS = {
 }  # fmt: skip
 
 
-def e2e_resolved(env: dict[str, str]) -> dict[str, dict[str, object]]:
-    """`docker compose config` of the base file plus the e2e override, as compose resolves them under ENV (the stack's
-    required secrets are filled in unless ENV sets them)."""
-    result = subprocess.run(
-        ["docker", "compose", "-f", "docker-compose.yml", "-f", "docker-compose.e2e.yml", "config", "--format", "json"],  # noqa: S607
+def resolved(files: tuple[str, ...], env: dict[str, str]) -> dict[str, dict[str, object]]:
+    """`docker compose config` of FILES as compose resolves them under ENV (the stack's required secrets are filled in
+    unless ENV sets them)."""
+    flags = [arg for name in files for arg in ("-f", name)]
+    result = subprocess.run(  # noqa: S603 - FILES are this repository's compose files
+        ["docker", "compose", *flags, "config", "--format", "json"],  # noqa: S607
         cwd=ROOT, capture_output=True, text=True, check=True, env=SECRETS | env,
     )  # fmt: skip
-    resolved: dict[str, dict[str, object]] = json.loads(result.stdout)
-    return resolved
+    config: dict[str, dict[str, object]] = json.loads(result.stdout)
+    return config
+
+
+def e2e_resolved(env: dict[str, str]) -> dict[str, dict[str, object]]:
+    """The base file plus the e2e override, resolved under ENV."""
+    return resolved(("docker-compose.yml", "docker-compose.e2e.yml"), env)
 
 
 def base_resolved(env: dict[str, str]) -> dict[str, dict[str, object]]:
-    """`docker compose config` of the base file alone, as compose resolves it under ENV."""
-    result = subprocess.run(
-        ["docker", "compose", "-f", "docker-compose.yml", "config", "--format", "json"],  # noqa: S607
-        cwd=ROOT, capture_output=True, text=True, check=True, env=SECRETS | env,
-    )  # fmt: skip
-    resolved: dict[str, dict[str, object]] = json.loads(result.stdout)
-    return resolved
+    """The base file alone, resolved under ENV."""
+    return resolved(("docker-compose.yml",), env)
 
 
 def e2e_config(env: dict[str, str]) -> dict[str, dict[str, list[dict[str, str]]]]:
