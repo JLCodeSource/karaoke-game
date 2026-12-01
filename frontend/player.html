@@ -44,7 +44,7 @@
     #song-list { list-style: none; padding: 0; }
     #song-list li { padding: 4px 0; }
     #song-list .badge { font-size: .75rem; margin-left: 8px; padding: 1px 6px; border-radius: 8px; background: #2d3748; color: #a0aec0; }
-    h1 img.cover { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; vertical-align: middle; margin-right: 12px; }
+    img#cover { float: right; width: 56px; height: 56px; object-fit: cover; border-radius: 6px; margin-left: 12px; }
     #song-list img.cover { width: 28px; height: 28px; object-fit: cover; border-radius: 4px; vertical-align: middle; margin-right: 8px; }
     #song-list .unplayable { color: #718096; }
     #queue-list li { padding: 3px 0; }
@@ -75,6 +75,7 @@
     body.tv h1, body.tv #song-form, body.tv #queue-box, body.tv #song-list-box, body.tv .controls:not(#phone-box), body.tv #practice,
     body.tv #word-timing, body.tv #lyrics-note, body.tv #lyrics-aligned, body.tv #lyrics-none, body.tv #score-box, body.tv #pitch-debug,
     body.tv #pitch-trace-note, body.tv #pitch-trace-download, body.tv #next-up, body.tv #again { display: none !important; }
+    body.tv #cover { position: fixed; top: 16px; right: 24px; width: 14vh; height: 14vh; border-radius: 12px; box-shadow: 0 4px 24px #0008; }
     body.tv #roll { height: 36vh; }
     body.tv #lyrics { height: 30vh; }
     body.tv .lyric-line { font-size: 2rem; }
@@ -89,7 +90,8 @@
 </head>
 <body>
 <main>
-  <h1><img id="cover" class="cover" alt="" hidden>Karaoke Player <small id="title"></small> <a id="check-notes" class="small" hidden>Check the notes</a> <small id="account" class="account"><a id="account-link" href="account.html">Sign in</a></small></h1>
+  <img id="cover" class="cover" alt="" hidden>
+  <h1>Karaoke Player <small id="title"></small> <a id="check-notes" class="small" hidden>Check the notes</a> <small id="account" class="account"><a id="account-link" href="account.html">Sign in</a></small></h1>
   <form id="song-form" class="controls">
     <input id="song-id" placeholder="Song id" aria-label="Song id">
     <button type="submit">Load</button>
