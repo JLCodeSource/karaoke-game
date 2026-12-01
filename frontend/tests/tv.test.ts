@@ -1,0 +1,191 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { fetchStub, reply } from "./helpers.ts";
+import { QueueUnavailable, type QueueClient, type Turn } from "../js/queue.js";
+import { RESULTS_MS, UPCOMING_SHOWN, createDirector, headline, remoteUrl, tvView, type TvScreen, type TvView } from "../js/tv.js";
+
+const turn = (id: string, status: string, singers: string[] = [], artist: string | null = null): Turn => ({ entry_id: id, song_id: `s-${id}`, title: `Song ${id}`, artist, singers, status });
+
+test("the TV shows the turn being sung, the next few, and how many more wait", () => {
+  const turns = [turn("a", "singing"), ...["b", "c", "d", "e", "f", "g"].map((id) => turn(id, "waiting"))];
+  const view = tvView(turns);
+  assert.equal(view.now?.entry_id, "a");
+  assert.deepEqual(view.upcoming.map((t) => t.entry_id), ["b", "c", "d", "e"].slice(0, UPCOMING_SHOWN));
+  assert.equal(view.more, 2);
+});
+
+test("with nobody singing, the waiting turns are all up next", () => {
+  const view = tvView([turn("b", "waiting")]);
+  assert.equal(view.now, null);
+  assert.deepEqual(view.upcoming.map((t) => t.entry_id), ["b"]);
+  assert.equal(view.more, 0);
+  assert.deepEqual(tvView([]), { now: null, upcoming: [], more: 0 });
+});
+
+test("the big lines: who sings, and the song with its artist", () => {
+  assert.deepEqual(headline(turn("a", "singing", ["Ann", "Bob"], "Nobody")), { who: "Ann & Bob", song: "Song a - Nobody" });
+  assert.deepEqual(headline(turn("a", "singing")), { who: "Anyone", song: "Song a" });
+});
+
+/** A queue the test changes by hand, and a screen that records what it was told. */
+function setup(initial: Turn[] = []) {
+  let turns = initial;
+  let fail: Error | null = null;
+  const listeners: (() => void)[] = [];
+  const calls: string[] = [];
+  let stopped = 0;
+  const queue = {
+    list: async () => {
+      if (fail) throw fail;
+      return { version: 1, turns };
+    },
+    next: async () => {
+      calls.push("next");
+      return null;
+    },
+    subscribe: (fn: () => void) => {
+      listeners.push(fn);
+      return () => void stopped++;
+    },
+  } as unknown as QueueClient;
+  const shown: TvView[] = [];
+  const played: (string | null)[] = [];
+  const scores: [number | null, boolean][] = [];
+  const problems: (string | null)[] = [];
+  const screen: TvScreen = {
+    show: (view) => void shown.push(view),
+    play: (t) => void played.push(t?.entry_id ?? null),
+    score: (value, final) => void scores.push([value, final]),
+    problem: (text) => void problems.push(text),
+  };
+  const timers: { fn: () => void; ms: number; live: boolean }[] = [];
+  const director = createDirector({
+    queue,
+    screen,
+    setTimer: (fn, ms) => timers.push({ fn, ms, live: true }) - 1,
+    clearTimer: (h) => {
+      const t = timers[h as number];
+      if (t) t.live = false;
+    },
+  });
+  return {
+    director,
+    shown,
+    played,
+    scores,
+    problems,
+    calls,
+    timers,
+    set: (next: Turn[]) => void (turns = next),
+    breakQueue: (error: Error | null) => void (fail = error),
+    event: () => listeners.forEach((fn) => fn()),
+    stopped: () => stopped,
+    fireTimer: async () => {
+      for (const t of timers.filter((x) => x.live)) {
+        t.live = false;
+        t.fn();
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+  };
+}
+
+test("each change of the singing turn starts it once in the player; an empty queue shows the idle screen", async () => {
+  const t = setup([turn("a", "singing"), turn("b", "waiting")]);
+  await t.director.refresh();
+  await t.director.refresh(); // nothing changed: the song keeps playing
+  assert.deepEqual(t.played, ["a"]);
+  assert.equal(t.shown.length, 2);
+  assert.deepEqual(t.scores, [[null, false]], "a new turn clears the score");
+  t.set([turn("b", "singing")]);
+  await t.director.refresh();
+  assert.deepEqual(t.played, ["a", "b"]);
+  t.set([]);
+  await t.director.refresh();
+  assert.deepEqual(t.played, ["a", "b", null]);
+});
+
+test("the live score goes to the screen, and when the song ends the final score stays up before the next turn", async () => {
+  const t = setup([turn("a", "singing"), turn("b", "waiting")]);
+  await t.director.refresh();
+  t.director.report({ source: "karaoke-player", type: "score", score: 40 });
+  t.director.report({ source: "karaoke-player", type: "ended", score: 85 });
+  t.director.report({ source: "karaoke-player", type: "ended", score: 85 }); // a second one changes nothing
+  assert.deepEqual(t.scores.slice(1), [[40, false], [85, true], [85, true]]);
+  assert.equal(t.timers.length, 1);
+  assert.equal(t.timers[0]?.ms, RESULTS_MS);
+  assert.deepEqual(t.calls, []);
+  await t.fireTimer();
+  assert.deepEqual(t.calls, ["next"]);
+});
+
+test("a skip from a phone during the results cancels the TV's own move to the next turn", async () => {
+  const t = setup([turn("a", "singing"), turn("b", "waiting")]);
+  await t.director.refresh();
+  t.director.report({ source: "karaoke-player", type: "ended", score: 85 });
+  t.set([turn("b", "singing")]); // the phone pressed Next
+  await t.director.refresh();
+  assert.equal(t.timers[0]?.live, false);
+  await t.fireTimer();
+  assert.deepEqual(t.calls, []);
+  assert.deepEqual(t.played, ["a", "b"]);
+});
+
+test("reports with no turn playing are ignored", () => {
+  const t = setup();
+  t.director.report({ source: "karaoke-player", type: "score", score: 3 });
+  t.director.report({ source: "karaoke-player", type: "ended", score: 3 });
+  assert.deepEqual(t.scores, []);
+  assert.equal(t.timers.length, 0);
+});
+
+test("trouble with the queue is shown, and gone when it works again", async () => {
+  const t = setup([turn("a", "singing")]);
+  t.breakQueue(new QueueUnavailable("x"));
+  await t.director.refresh();
+  assert.deepEqual(t.problems, ["The shared queue needs the catalog database."]);
+  t.breakQueue(new Error("down"));
+  await t.director.refresh();
+  assert.equal(t.problems.at(-1), "down");
+  t.breakQueue(null);
+  await t.director.refresh();
+  assert.equal(t.problems.at(-1), null);
+  assert.deepEqual(t.played, ["a"], "a turn is not restarted by the trouble");
+});
+
+test("when the TV cannot move on, it says so", async () => {
+  const queue = { list: async () => ({ version: 1, turns: [turn("a", "singing")] }), next: async () => Promise.reject(new Error("no way")), subscribe: () => () => {} } as unknown as QueueClient;
+  const problems: (string | null)[] = [];
+  let fire: () => void = () => {};
+  const director = createDirector({ queue, screen: { show() {}, play() {}, score() {}, problem: (x) => void problems.push(x) }, setTimer: (fn) => (fire = fn) });
+  await director.refresh();
+  director.report({ source: "karaoke-player", type: "ended", score: 1 });
+  fire();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(problems.at(-1), "no way");
+});
+
+test("following the queue: refresh now and on every event, and stop when told", async () => {
+  const t = setup([turn("a", "singing")]);
+  const stop = t.director.start();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(t.played, ["a"]);
+  t.set([turn("b", "singing")]);
+  t.event();
+  t.event(); // a burst: the refreshes do not overlap
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(t.played, ["a", "b"]);
+  stop();
+  assert.equal(t.stopped(), 1);
+});
+
+test("the remote's link uses the address the server gives phones, and falls back to this page's own", async () => {
+  const ok = fetchStub(() => reply({ join_url: "http://192.168.1.20:8080/phone.html#room=r&token=t" }));
+  assert.equal(await remoteUrl({ fetchImpl: ok, origin: "http://localhost:8080" }), "http://192.168.1.20:8080/remote.html");
+  const bad = fetchStub(() => reply({}, { status: 500 }));
+  assert.equal(await remoteUrl({ fetchImpl: bad, origin: "http://localhost:8080" }), "http://localhost:8080/remote.html");
+  const down: typeof fetch = async () => Promise.reject(new Error("offline"));
+  assert.equal(await remoteUrl({ fetchImpl: down, origin: "http://tv.test" }), "http://tv.test/remote.html");
+  const odd = fetchStub(() => reply({ join_url: "not a url" }));
+  assert.equal(await remoteUrl({ fetchImpl: odd, origin: "http://tv.test" }), "http://tv.test/remote.html");
+});

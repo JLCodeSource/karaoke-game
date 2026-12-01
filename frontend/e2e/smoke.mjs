@@ -1,8 +1,8 @@
 import { chromium } from "playwright";
-import http from "node:http"; import fs from "node:fs"; import path from "node:path";
+import http from "node:http";
+import { serveFile } from "./static.mjs";
 const root = new URL("..", import.meta.url).pathname;
-const types = { ".js": "text/javascript", ".html": "text/html", ".css": "text/css" };
-const srv = http.createServer((q, r) => { if (q.url === "/favicon.ico") { r.writeHead(204); r.end(); return; } /* Chrome asks for it; the pages have none */ const f = path.join(root, q.url.split("?")[0]); fs.readFile(f, (e, d) => { if (e) { r.writeHead(404); r.end(); } else { r.writeHead(200, { "content-type": types[path.extname(f)] ?? "application/octet-stream" }); r.end(d); } }); }).listen(8099);
+const srv = http.createServer((q, r) => serveFile(root, q.url, r)).listen(8099);
 // PLAYWRIGHT_CHANNEL=chrome uses the installed Chrome instead of a downloaded browser (CI, scripts/test-changed.sh)
 const b = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: ["--autoplay-policy=no-user-gesture-required"] });
 const p = await b.newPage({ viewport: { width: 1000, height: 760 } });

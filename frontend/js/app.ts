@@ -5,7 +5,8 @@ import { describeDifficulty, stars } from "./difficulty.js";
 import { listSongs } from "./ingest.js";
 import { wordTimingOutcome } from "./word-timing.js";
 import { SORTS, applyLibrary, debounce, describeSong, libraryParams, type SongSummary } from "./library.js";
-import { QueueUnavailable, createQueueClient, describeTurn, nextWaiting, parseSingers, turnUrl } from "./queue.js";
+import { createReporter } from "./tv-bridge.js";
+import { createQueueClient, describeQueueError, inOrder, describeTurn, nextWaiting, parseSingers, turnUrl } from "./queue.js";
 
 const queue = createQueueClient();
 
@@ -34,13 +35,15 @@ import { heldNote, loadRange, saveRange, suggestShift, type VoiceRange } from ".
 import { SHOW, loadSingerName, recordScore, saveSingerName, type BoardEntry } from "./scores.js";
 import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
-import { byId as $ } from "./dom.js";
+import { byId as $, makeButton } from "./dom.js";
 import { describeError } from "./errors.js";
 import type { StretchNode } from "../vendor/signalsmith-stretch/SignalsmithStretch.mjs";
 import type { Song } from "./types.js";
 const params = new URLSearchParams(location.search);
 const useMock = params.has("mock");
 const fakeMic = params.has("fakemic");
+const tvMode = params.has("tv"); // inside the TV page's frame (tv.html): starts by itself and reports to that page
+const report = createReporter(tvMode && window.parent !== window ? window.parent : null, location.origin);
 /** One report of what the singer is doing: the microphone's, or the pretend singer's (which has no pitch details). */
 interface Frame {
   midi: number | null;
@@ -286,8 +289,10 @@ function setup(song: Song): void {
       if (finished) flash(finished);
     }
     if (mic) {
-      $("score").textContent = String(scorer.summary(t).score);
+      const { score } = scorer.summary(t);
+      $("score").textContent = String(score);
       $("score").dataset.value = $("score").textContent;
+      report.score(score);
     }
   };
   window.addEventListener("resize", () => { dims = size(); render(songTime()); });
@@ -515,12 +520,13 @@ function setup(song: Song): void {
 
   const restart = () => { takes.discard(); scorer.reset(); trail.reset(); judge.reset(); recorder.reset(); $("results").hidden = true; transport.seek(0); };
 
-  $("play").onclick = async () => {
+  const togglePlay = async (): Promise<void> => {
     if (!audio.paused) return audio.pause();
     await getMixer().resume();
     await applyKeyAudio().catch((err: unknown) => ($("status").textContent = `Key change unavailable: ${describeError(err)}`));
     return audio.play();
   };
+  $("play").onclick = togglePlay;
   audio.addEventListener("play", () => {
     $("play").textContent = "Pause";
     takes.begin(audio.currentTime); // a phone's stream is recorded from the start of a run
@@ -531,13 +537,16 @@ function setup(song: Song): void {
   });
   audio.addEventListener("ended", () => {
     const loop = practice.loop();
-    if (!loop) takes.finish().then((saved) => saved && ($("saved").textContent += " Your take was saved."));
-    if (!loop) return showResults();
-    transport.seek(playFrom(loop)); // the loop ran to the end of the song: go round again
-    return audio.play();
+    if (loop) {
+      transport.seek(playFrom(loop)); // the loop ran to the end of the song: go round again
+      return audio.play();
+    }
+    takes.finish().then((saved) => saved && ($("saved").textContent += " Your take was saved."));
+    report.ended(mic ? scorer.summary().score : 0);
+    return showResults();
   });
   audio.addEventListener("ended", async () => {
-    if (useMock || practice.loop()) return; // a practice loop goes round again instead
+    if (useMock || tvMode || practice.loop()) return; // a practice loop goes round again; on the TV, its page runs the queue
     const turn = await queue.list().then(({ turns }) => nextWaiting(turns), () => null);
     if (!turn) return;
     $("next-up-text").textContent = describeTurn(turn);
@@ -568,7 +577,17 @@ function setup(song: Song): void {
   };
   render(0);
   if (fakeMic) enableMic();
+  if (tvMode) {
+    document.body.classList.add("tv"); // player.html's stylesheet hides the controls nobody can reach
+    if (!fakeMic && !useMock) $("phone").click(); // a singer joins by scanning its QR code
+    togglePlay().catch((err: unknown) => ($("status").textContent = `Autoplay was blocked: press Play (${describeError(err)})`));
+  }
 }
+
+/** Say on the page's status line what went wrong. */
+const showStatusError = (err: unknown): void => {
+  $("status").textContent = describeError(err);
+};
 
 /** Finish the current turn on the server, start the next and open it. */
 async function startNextTurn(): Promise<void> {
@@ -577,11 +596,10 @@ async function startNextTurn(): Promise<void> {
     if (turn) location.href = turnUrl(turn, debugParam);
     else $("status").textContent = "Nobody is waiting in the queue.";
   } catch (err) {
-    $("status").textContent = describeError(err);
+    showStatusError(err);
   }
 }
 
-let queueBusy: Promise<void> | null = null; // the last refresh, so bursts of events do not overlap
 async function renderQueue(): Promise<void> {
   const box = $("queue-box");
   let turns;
@@ -590,7 +608,7 @@ async function renderQueue(): Promise<void> {
   } catch (err) {
     box.hidden = false;
     $("queue-list").textContent = "";
-    $("queue-error").textContent = err instanceof QueueUnavailable ? "The shared queue needs the catalog database." : describeError(err);
+    $("queue-error").textContent = describeQueueError(err);
     $("queue-error").hidden = false;
     $<HTMLButtonElement>("queue-start").disabled = true;
     return;
@@ -611,11 +629,7 @@ async function renderQueue(): Promise<void> {
         ["\u2715", "Remove", () => queue.remove(turn.entry_id)],
       ];
       for (const [text, label, change] of controls) {
-        const button = document.createElement("button");
-        button.textContent = text;
-        button.setAttribute("aria-label", `${label}: ${describeTurn(turn)}`);
-        button.onclick = () => change().catch((err: unknown) => ($("status").textContent = describeError(err))); // the event redraws
-        li.append(button);
+        li.append(makeButton(text, `${label}: ${describeTurn(turn)}`, () => change().catch(showStatusError))); // the event redraws
       }
     }
     list.append(li);
@@ -626,7 +640,7 @@ async function renderQueue(): Promise<void> {
   $<HTMLButtonElement>("queue-start").onclick = startNextTurn;
   box.hidden = false;
 }
-const refreshQueue = () => (queueBusy = (queueBusy ?? Promise.resolve()).then(renderQueue, renderQueue));
+const refreshQueue = inOrder(renderQueue);
 
 function renderSongList(songs: SongSummary[]): void {
   const ul = $("song-list");
@@ -644,7 +658,7 @@ function renderSongList(songs: SongSummary[]): void {
       add.onclick = () =>
         queue
           .add(song.song_id, parseSingers($<HTMLInputElement>("queue-singer").value), { fair: $<HTMLInputElement>("queue-fair").checked })
-          .catch((err: unknown) => ($("status").textContent = describeError(err))); // the queue event redraws the list
+          .catch(showStatusError); // the queue event redraws the list
       li.append(a, add);
     } else {
       li.className = "unplayable";

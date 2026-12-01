@@ -56,3 +56,8 @@ js/lab-page.js
 js/stem-options.js
 js/stem-mixer.js
 js/stem-rig.js
+js/tv-bridge.js
+js/tv.js
+js/tv-page.js
+js/remote.js
+js/remote-page.js
