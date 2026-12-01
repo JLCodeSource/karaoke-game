@@ -47,6 +47,9 @@ MAX_LISTED = 2000
 MAX_IMPORT = 50  # paths in one request
 NOT_INSIDE = "Not a path inside the music folder"
 
+MusicPath = Annotated[str, Field(min_length=1, max_length=1000)]  # a path in the music folder (in a body)
+QueryPath = Annotated[str, Query(min_length=1, max_length=1000)]  # the same, in a query string
+
 _scanners: dict[str, MusicScanner] = {}
 _enrichers: dict[str, Enricher] = {}
 _lock = asyncio.Lock()  # one scan at a time; the scanner's cache makes the next one quick
@@ -103,7 +106,7 @@ async def list_music(scanner: Scanner, q: Annotated[str | None, Query(max_length
 
 
 @router.get("/api/v1/music/art")
-async def music_art(scanner: Scanner, path: Annotated[str, Query(min_length=1, max_length=1000)]) -> Response:
+async def music_art(scanner: Scanner, path: QueryPath) -> Response:
     folder = _folder(scanner)
     try:
         found = await asyncio.to_thread(folder.art, path)
@@ -116,7 +119,7 @@ async def music_art(scanner: Scanner, path: Annotated[str, Query(min_length=1, m
 
 
 class EnrichRequest(BaseModel):
-    path: str = Field(min_length=1, max_length=1000)
+    path: MusicPath
 
 
 class FoundLyrics(BaseModel):
@@ -180,14 +183,11 @@ async def enrich_file(
 
 
 @router.get("/api/v1/music/found-art")
-async def found_art(scanner: Scanner, path: Annotated[str, Query(min_length=1, max_length=1000)]) -> Response:
+async def found_art(scanner: Scanner, path: QueryPath) -> Response:
     art = _enricher(scanner).found_art(path) if scanner is not None else None
     if art is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No cover art found for this file yet")
     return Response(art.data, media_type=art.mime, headers={"Cache-Control": "private, max-age=300"})
-
-
-MusicPath = Annotated[str, Field(min_length=1, max_length=1000)]  # a path in the music folder, as every music route takes it
 
 
 class ImportRequest(BaseModel):
