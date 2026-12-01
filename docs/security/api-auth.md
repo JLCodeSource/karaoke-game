@@ -59,6 +59,7 @@ Files: `api` = `karaoke_app/api.py`, and so on. "Gap" means a bead has been rais
 | GET | `/api/v1/music` | music_routes | open | the music folder browser (lists file names) |
 | GET | `/api/v1/music/art`, `/api/v1/music/found-art` | music_routes | open | cover art |
 | POST | `/api/v1/music/enrich` | music_routes | open | **gap**: no same-origin guard and triggers outbound lookups |
+| POST | `/api/v1/music/import` | music_routes | same-origin | puts chosen files of the music folder in the catalog; reads only paths inside the folder (`music_scan.inside`) |
 | POST | `/api/v1/players` | players_routes | same-origin | sign-up is open to anyone who can reach the game |
 | POST | `/api/v1/sessions` | players_routes | same-origin | sign-in |
 | DELETE | `/api/v1/sessions` | players_routes | same-origin | sign-out |

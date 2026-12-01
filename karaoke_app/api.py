@@ -108,10 +108,22 @@ MAX_AUDIO_SECONDS = 30 * 60  # what the header may declare: decoders size their 
 MAX_LYRICS_BYTES = 1024 * 1024  # the audio caps are MAX_UPLOAD_MB (settings)
 
 
+def check_size(size: int, limit: int, name: str) -> None:
+    if size > limit:
+        raise HTTPException(413, f"{name} is larger than the {limit:,} byte limit")
+
+
+def audio_ext_or_415(filename: str | None) -> str:
+    """The extension of an audio file the game accepts; HTTP 415 for any other."""
+    ext = audio_extension(filename)
+    if ext is None:
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"audio must be one of {', '.join(AUDIO_EXTENSIONS)}")
+    return ext
+
+
 async def _read_limited(upload: UploadFile, limit: int, name: str) -> bytes:
     data = await upload.read(limit + 1)
-    if len(data) > limit:
-        raise HTTPException(413, f"{name} is larger than the {limit:,} byte limit")
+    check_size(len(data), limit, name)
     if not data:
         raise HTTPException(422, f"{name} is empty")
     return data
@@ -140,7 +152,7 @@ def _audio_length(data: bytes, ext: str) -> float | None:
     return float(getattr(found.info, "length", 0.0))
 
 
-async def _check_content(data: bytes, ext: str, name: str) -> None:
+async def check_content(data: bytes, ext: str, name: str) -> None:
     length = await asyncio.to_thread(_audio_length, data, ext)
     if length is None:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"{name} is not readable {ext[1:]} audio")
@@ -154,7 +166,7 @@ def _stored_file(key: str, data: bytes) -> StoredFile:
     return StoredFile(key=key, sha256=hashlib.sha256(data).hexdigest(), size=len(data))
 
 
-def _existing(song_id: object, song_status: SongStatusName) -> IngestResponse:
+def existing_response(song_id: object, song_status: SongStatusName) -> IngestResponse:
     return IngestResponse(
         song_id=str(song_id),
         status=song_status,
@@ -172,12 +184,13 @@ def _song_id(song_id: str) -> str:
 
 
 @dataclass(frozen=True)
-class _Package:
+class Package:
     manifest: SongManifest
     ext: str
     audio: bytes
     lyrics: list[LyricItem] | None
     stems: tuple[bytes, bytes] | None
+    cover: bytes | None = None  # a PNG, JPEG or WebP image: set when the song is imported from the music folder
 
 
 async def _read_package(
@@ -187,18 +200,16 @@ async def _read_package(
     vocals: UploadFile | None,
     accompaniment: UploadFile | None,
     limit: int,
-) -> _Package:
+) -> Package:
     """Read and check every part of an upload; HTTP errors for anything wrong."""
     try:
         parsed_manifest = SongManifest.model_validate_json(await _read_limited(manifest, MAX_MANIFEST_BYTES, "manifest"))
     except ValidationError as err:
         raise HTTPException(422, json.loads(err.json())) from err
 
-    ext = audio_extension(audio.filename)
-    if ext is None:
-        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"audio must be one of {', '.join(AUDIO_EXTENSIONS)}")
+    ext = audio_ext_or_415(audio.filename)
     audio_bytes = await _read_limited(audio, limit, "audio")
-    await _check_content(audio_bytes, ext, "audio")
+    await check_content(audio_bytes, ext, "audio")
 
     parsed_lyrics = None
     if lyrics is not None:
@@ -218,12 +229,12 @@ async def _read_package(
             raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "stems must be mp3 files")
         stems = (await _read_limited(vocals, limit, "vocals"), await _read_limited(accompaniment, limit, "accompaniment"))
         for name, data in zip(("vocals", "accompaniment"), stems, strict=True):
-            await _check_content(data, STEM_EXTENSION, name)
-    return _Package(parsed_manifest, ext, audio_bytes, parsed_lyrics, stems)
+            await check_content(data, STEM_EXTENSION, name)
+    return Package(parsed_manifest, ext, audio_bytes, parsed_lyrics, stems)
 
 
 async def _record(
-    catalog: Catalog, store: SongStore, song_id: str, audio_key: str, package: _Package, source_ref: str | None
+    catalog: Catalog, store: SongStore, song_id: str, audio_key: str, package: Package, source_ref: str | None
 ) -> tuple[str, SongStatusName] | None:
     """
     Add the stored song to the catalog with its files' hashes.
@@ -243,6 +254,7 @@ async def _record(
         duration=m.duration,
         notes=m.notes,
         has_lyrics=package.lyrics is not None,
+        has_cover=package.cover is not None,
         files=files,
         processing=processing.versions(m.quality, stems_supplied=package.stems is not None),
     )
@@ -286,17 +298,47 @@ async def ingest_song(
         known = await catalog.get_by_source_ref(source_ref)
         if known is not None:
             response.status_code = status.HTTP_200_OK
-            return _existing(known.song_id, known.status)
+            return existing_response(known.song_id, known.status)
     package = await _read_package(manifest, audio, lyrics, vocals, accompaniment, settings.max_upload_bytes)
-    parsed_manifest, parsed_lyrics, stems = package.manifest, package.lyrics, package.stems
+    ingested = await ingest_package(
+        package, source_ref, store=store, publisher=publisher, settings=settings, catalog=catalog, lookup=(background, client)
+    )
+    if not ingested.created:  # the same source_ref arrived twice at once: the first one won
+        response.status_code = status.HTTP_200_OK
+    return ingested.response
 
+
+@dataclass(frozen=True)
+class Ingested:
+    response: IngestResponse
+    created: bool  # False when the song was already in the catalog (same source_ref)
+
+
+async def ingest_package(
+    package: Package,
+    source_ref: str | None,
+    *,
+    store: SongStore,
+    publisher: Publisher,
+    settings: Settings,
+    catalog: Catalog | None,
+    lookup: tuple[BackgroundTasks, httpx.AsyncClient] | None = None,
+) -> Ingested:
+    """
+    Store a checked package, record it in the catalog and queue its processing: what both an upload and an import do.
+
+    ``lookup`` (the response's background tasks and a client) asks LRCLIB for lyrics after answering when the package
+    has none. HTTP 503 if processing cannot be queued; nothing is kept then.
+    """
+    parsed_manifest, parsed_lyrics, stems = package.manifest, package.lyrics, package.stems
     song_id = str(uuid.uuid4())
     stored = await store.put_song(song_id, parsed_manifest, package.audio, package.ext, lyrics=parsed_lyrics, stems=stems)
+    if package.cover is not None:
+        await store.put_cover(song_id, package.cover)
     if catalog is not None:
         known_id = await _record(catalog, store, song_id, stored.audio_key, package, source_ref)
-        if known_id is not None:  # the same source_ref arrived twice at once: the first one won
-            response.status_code = status.HTTP_200_OK
-            return _existing(*known_id)
+        if known_id is not None:
+            return Ingested(existing_response(*known_id), created=False)
 
     try:
         command_type = await processing.queue(
@@ -322,13 +364,16 @@ async def ingest_song(
             await catalog.delete(song_id)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"Could not queue processing: {err}") from err
 
-    if parsed_lyrics is None and settings.enrich_online:  # no lyrics file: look the song up on LRCLIB after answering
+    if parsed_lyrics is None and settings.enrich_online and lookup is not None:  # look the song up on LRCLIB after answering
+        background, client = lookup
         background.add_task(fetch_in_background, store, catalog, client, song_id)
 
     command: Literal["split", "extract_melody"] = (
         "split" if command_type is AudioProcessingCommandType.SPLIT else "extract_melody"
     )
-    return IngestResponse(song_id=song_id, status="queued", command=command, status_url=f"/songs/{song_id}/status")
+    return Ingested(
+        IngestResponse(song_id=song_id, status="queued", command=command, status_url=f"/songs/{song_id}/status"), created=True
+    )
 
 
 @router.get("/api/v1/songs")
