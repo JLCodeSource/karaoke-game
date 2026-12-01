@@ -219,3 +219,59 @@ def test_the_real_app_turns_a_body_that_overruns_mid_stream_into_413() -> None:
 
     response = TestClient(real_app).post("/api/v1/queue", content=chunks())
     assert response.status_code == 413
+
+
+class RouteBrokeError(Exception):
+    pass
+
+
+class ClientGoneError(Exception):
+    pass
+
+
+@pytest.mark.asyncio
+async def test_an_error_in_the_app_is_not_swallowed_when_the_body_was_within_the_cap() -> None:
+    async def failing(_scope: Scope, _receive: Receive, _send: Send) -> None:
+        raise RouteBrokeError
+
+    with pytest.raises(RouteBrokeError):
+        await Drive(BodyLimitMiddleware(failing)).send(OTHER, [b"x"], content_length=1)
+
+
+@pytest.mark.asyncio
+async def test_non_http_scopes_pass_straight_through() -> None:
+    seen: list[str] = []
+
+    async def inner(scope: Scope, _receive: Receive, _send: Send) -> None:
+        seen.append(scope["type"])
+
+    async def receive() -> Message:
+        return {"type": "lifespan.startup"}
+
+    async def send(_message: Message) -> None:
+        return None
+
+    await BodyLimitMiddleware(inner)({"type": "websocket"}, receive, send)
+    assert seen == ["websocket"]
+
+
+@pytest.mark.asyncio
+async def test_an_app_that_hangs_up_on_the_refusal_does_not_raise_or_answer_twice() -> None:
+    statuses: list[int] = []
+
+    async def inner(_scope: Scope, receive: Receive, send: Send) -> None:
+        while (await receive())["type"] == "http.request":
+            pass
+        await send({"type": "http.response.start", "status": 400, "headers": []})
+        raise ClientGoneError
+
+    async def send(message: Message) -> None:
+        if message["type"] == "http.response.start":
+            statuses.append(message["status"])
+
+    async def receive() -> Message:
+        return {"type": "http.request", "body": b"x" * (MIB + 1), "more_body": True}
+
+    scope: Scope = {"type": "http", "method": "POST", "path": "/api/v1/queue", "headers": []}
+    await BodyLimitMiddleware(inner)(scope, receive, send)
+    assert statuses == [413]
