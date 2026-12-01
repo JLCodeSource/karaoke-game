@@ -207,3 +207,12 @@ def test_numba_caches_compiled_code_inside_a_writable_mount(path: str) -> None:
     cache = (image_environment(path) | environment_of(service)).get("NUMBA_CACHE_DIR")
     assert cache, f"{path}: numba has no NUMBA_CACHE_DIR"
     assert any(cache.startswith(mount.rstrip("/") + "/") for mount in writable_mounts(service)), cache
+
+
+@pytest.mark.parametrize("path", DOCKERFILES)
+def test_user_caches_go_to_a_writable_mount_not_the_read_only_home(path: str) -> None:
+    """pooch, torch.hub and anything using platformdirs cache under ~/.cache, which a read-only root cannot hold."""
+    service = compose_services()[Path(path).parent.name.replace("_", "-")]
+    cache = (image_environment(path) | environment_of(service)).get("XDG_CACHE_HOME")
+    assert cache, f"{path}: nothing moves ~/.cache off the read-only root"
+    assert any(cache.startswith(mount.rstrip("/") + "/") for mount in writable_mounts(service)), cache
