@@ -2,6 +2,8 @@
 """Every Redpanda client authenticates with SCRAM when REDPANDA_SASL_USER and REDPANDA_SASL_PASSWORD are set."""
 
 import pytest
+from kafka import KafkaAdminClient
+from kafka.errors import KafkaTimeoutError
 
 from shared.utils import redpanda
 from shared.utils.redpanda import RedpandaClient, kafka_auth_settings
@@ -73,3 +75,30 @@ async def test_the_admin_client_producer_and_consumer_all_log_in(attribute: str,
     else:
         client._get_consumer(["t"], group_id="g")
     assert {key: Built.built[key] for key in SCRAM} == SCRAM
+
+
+# The test Redpanda (shared/testing/servers.py) runs with SASL on, like the game's.
+
+
+def test_a_client_with_no_login_is_refused_by_the_real_broker(redpanda: str) -> None:
+    with pytest.raises(KafkaTimeoutError):
+        KafkaAdminClient(bootstrap_servers=redpanda.split(","), request_timeout_ms=3000)
+
+
+def test_a_client_with_the_wrong_password_is_refused_by_the_real_broker(
+    redpanda: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("REDPANDA_SASL_USER", "karaoke")
+    monkeypatch.setenv("REDPANDA_SASL_PASSWORD", "not-the-password")
+    with pytest.raises(KafkaTimeoutError):
+        KafkaAdminClient(bootstrap_servers=redpanda.split(","), request_timeout_ms=3000, **kafka_auth_settings())
+
+
+@pytest.mark.asyncio
+async def test_a_client_with_the_login_works_against_the_real_broker(redpanda: str) -> None:
+    client = RedpandaClient(brokers=[redpanda], schema_registry_url=None)
+    try:
+        await client.connect()
+        assert await client.list_topics() is not None
+    finally:
+        await client.disconnect()
