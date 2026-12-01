@@ -3,6 +3,8 @@
 import os
 import re
 import socket
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
@@ -10,6 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 import segno
 from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketTestSession
 from starlette.websockets import WebSocketDisconnect
 
 import phone_routes
@@ -38,6 +41,19 @@ def _open(client: TestClient) -> tuple[str, str, str]:
     body = client.post("/api/v1/phone/rooms", headers={"host": "192.168.1.50:8443"}).json()
     fragment = parse_qs(urlsplit(body["join_url"]).fragment)
     return body["room"], body["player_token"], fragment["token"][0]
+
+
+@contextmanager
+def _paired(client: TestClient) -> Iterator[tuple[WebSocketTestSession, WebSocketTestSession]]:
+    """The player's and the phone's connections to a new room, both past the "joined" announcements."""
+    room, player, phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(room, "player", player)) as host,
+        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
+    ):
+        host.receive_json()
+        guest.receive_json()
+        yield host, guest
 
 
 def test_opening_a_room_gives_a_join_link_and_qr_code(client: TestClient) -> None:
@@ -104,13 +120,7 @@ def test_signalling_and_audio_are_relayed_and_joins_announced(client: TestClient
 
 @pytest.mark.parametrize("oversized", ["text", "bytes"])
 def test_an_oversized_message_closes_the_connection_and_is_not_relayed(client: TestClient, oversized: str) -> None:
-    room, player, phone = _open(client)
-    with (
-        client.websocket_connect(PEER.format(room, "player", player)) as host,
-        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
-    ):
-        host.receive_json()
-        guest.receive_json()
+    with _paired(client) as (host, guest):
         if oversized == "text":
             guest.send_text('{"type":"candidate","pad":"' + "x" * MAX_FRAME_BYTES + '"}')
         else:
@@ -124,13 +134,7 @@ def test_an_oversized_message_closes_the_connection_and_is_not_relayed(client: T
 
 @pytest.mark.parametrize("kind", ["many small messages", "a few big ones"])
 def test_a_flood_closes_the_connection_after_the_allowance(client: TestClient, kind: str) -> None:
-    room, player, phone = _open(client)
-    with (
-        client.websocket_connect(PEER.format(room, "player", player)) as host,
-        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
-    ):
-        host.receive_json()
-        guest.receive_json()
+    with _paired(client) as (host, guest):
         if kind == "many small messages":
             allowed = MAX_MESSAGES_PER_SECOND
             for _ in range(allowed + 20):
@@ -161,13 +165,7 @@ def test_a_flood_closes_the_connection_after_the_allowance(client: TestClient, k
     ],
 )
 def test_a_frame_that_is_not_for_that_side_closes_the_connection(client: TestClient, sender: str, frame: str) -> None:
-    room, player, phone = _open(client)
-    with (
-        client.websocket_connect(PEER.format(room, "player", player)) as host,
-        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
-    ):
-        host.receive_json()
-        guest.receive_json()
+    with _paired(client) as (host, guest):
         rogue, victim = (guest, host) if sender == "phone" else (host, guest)
         rogue.send_text(frame)
         rogue.send_text('{"type":"candidate"}')  # after the close: never relayed
@@ -178,13 +176,7 @@ def test_a_frame_that_is_not_for_that_side_closes_the_connection(client: TestCli
 
 
 def test_the_player_cannot_push_binary_to_the_phone(client: TestClient) -> None:
-    room, player, phone = _open(client)
-    with (
-        client.websocket_connect(PEER.format(room, "player", player)) as host,
-        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
-    ):
-        host.receive_json()
-        guest.receive_json()
+    with _paired(client) as (host, guest):
         host.send_bytes(b"nope")
         host.send_text('{"type":"offer"}')
         assert guest.receive_json() == {"type": "offer"}
@@ -408,13 +400,7 @@ def test_a_room_in_use_is_not_idle(client: TestClient, monkeypatch: pytest.Monke
 
 def test_a_room_ends_after_its_hours_even_while_connected(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     clock = Clock(monkeypatch)
-    room, player, phone = _open(client)
-    with (
-        client.websocket_connect(PEER.format(room, "player", player)) as host,
-        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
-    ):
-        host.receive_json()
-        guest.receive_json()
+    with _paired(client) as (host, guest):
         clock.now += ROOM_HOURS * 3600 + 1
         guest.send_text('{"type":"candidate"}')  # the room is over: not relayed
         assert host.receive_json() == {"type": "peer", "state": "left"}
