@@ -133,6 +133,16 @@ def _small_file(path: Path, cap: int, base: Path) -> bool:
     return path.is_file() and path.resolve().is_relative_to(base) and path.stat().st_size <= cap
 
 
+def _sidecar_text(song: Path, base: Path) -> str | None:
+    """The text of the ``.lrc`` file beside ``song`` (inside ``base``, at most MAX_SIDECAR_BYTES); None if there is none."""
+    sidecar = song.with_suffix(".lrc")
+    if not _small_file(sidecar, MAX_SIDECAR_BYTES, base):
+        return None
+    with contextlib.suppress(OSError):
+        return sidecar.read_text(errors="replace") or None
+    return None
+
+
 def _folder_cover(folder: Path, base: Path) -> Path | None:
     try:
         images = sorted(
@@ -187,10 +197,9 @@ class MusicScanner:
         tags = _read_tags(audio)
         guessed_artist, guessed_title = names_from_filename(path)
         lyrics, lyrics_from = tags["lyrics"], "embedded" if tags["lyrics"] else None
-        sidecar = path.with_suffix(".lrc")
-        if _small_file(sidecar, MAX_SIDECAR_BYTES, base):
-            with contextlib.suppress(OSError):
-                lyrics, lyrics_from = lyrics_kind(sidecar.read_text(errors="replace")) or lyrics, "lrc file"
+        sidecar_kind = lyrics_kind(_sidecar_text(path, base))
+        if sidecar_kind:
+            lyrics, lyrics_from = sidecar_kind, "lrc file"
         art_from = "embedded" if tags["art"] else ("folder" if _folder_cover(path.parent, base) else None)
         length = getattr(audio.info, "length", None)
         return MusicFile(
@@ -249,11 +258,8 @@ class MusicScanner:
         path = inside(self.root, relative)
         if not path.is_file() or path.suffix.lower() not in AUDIO_EXTENSIONS:
             return None
-        sidecar = path.with_suffix(".lrc")
-        if _small_file(sidecar, MAX_SIDECAR_BYTES, self.root.resolve()):
-            with contextlib.suppress(OSError):
-                if text := sidecar.read_text(errors="replace"):
-                    return text
+        if text := _sidecar_text(path, self.root.resolve()):
+            return text
         try:
             audio = mutagen.File(path)
         except (mutagen.MutagenError, OSError):  # not audio mutagen can read
