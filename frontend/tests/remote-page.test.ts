@@ -27,7 +27,7 @@ setGlobal(
   "fetch",
   fetchStub((url, init) => {
     requests.push({ method: init?.method ?? "GET", url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-    if (url === "/api/v1/queue" && !init?.method) return queueStatus === 200 ? reply(queue) : reply({}, { status: queueStatus });
+    if (url === "/api/v1/queue" && (init?.method ?? "GET") === "GET") return queueStatus === 200 ? reply(queue) : reply({}, { status: queueStatus });
     if (url === "/api/v1/queue") return reply({ entry_id: "new" }, { status: 201 });
     if (url === "/api/v1/queue/next") return reply({ turn: queue.turns[1] });
     if (url.startsWith("/api/v1/queue/")) return reply(null, { status: 204 });
