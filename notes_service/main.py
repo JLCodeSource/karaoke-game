@@ -14,17 +14,20 @@ notes_handler = None
 background_task = None  # Store reference to background task
 
 
+def _service_state() -> tuple[str, str]:
+    """The notes handler's (status, message): ``ok`` once it is initialised."""
+    if notes_handler is None:
+        return "error", "Service not initialized"
+    return "ok", "Notes service is running"
+
+
 class NotesEndpoints(DefaultEndpoints):
     """Custom endpoints for Notes service with service-specific health checks."""
 
     def health_endpoint(self) -> dict[str, str]:
         """Override health endpoint to include service status."""
-        base_health = super().health_endpoint()
-        if notes_handler is None:
-            base_health.update({"service_status": "error", "service_message": "Service not initialized"})
-        else:
-            base_health.update({"service_status": "ok", "service_message": "Notes service is running"})
-        return base_health
+        status, message = _service_state()
+        return {**super().health_endpoint(), "service_status": status, "service_message": message}
 
     def register_additional_endpoints(self, app: FastAPI) -> None:
         """Register service-specific endpoints."""
@@ -32,9 +35,8 @@ class NotesEndpoints(DefaultEndpoints):
         @app.get("/health/service")
         async def service_health() -> dict[str, str]:
             """Dedicated service health endpoint."""
-            if notes_handler is None:
-                return {"status": "error", "message": "Service not initialized"}
-            return {"status": "ok", "message": "Notes service is running"}
+            status, message = _service_state()
+            return {"status": status, "message": message}
 
 
 async def _stop_listener() -> None:
