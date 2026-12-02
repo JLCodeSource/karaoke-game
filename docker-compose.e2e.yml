@@ -21,6 +21,7 @@ services:
       - caddy-e2e:/data/caddy
       - backups-e2e:/data/backups
       - ${REDPANDA_TLS_DIR:-${KARAOKE_DATA_DIR:-./data}/redpanda-tls}:/tls
+      - redpanda-ca:/ca
 
   # Throwaway storage for test runs, never the real data folder.
   minio:
@@ -109,12 +110,10 @@ services:
   karaoke-app:
     volumes: !override
       - music-e2e:/music:ro
-      - type: bind
-        source: ${REDPANDA_TLS_DIR:-${KARAOKE_DATA_DIR:-./data}/redpanda-tls}/ca.pem
-        target: /tls/ca.pem
+      - type: volume
+        source: redpanda-ca
+        target: /tls
         read_only: true
-        bind:
-          create_host_path: false
     build:
       args:
         RUN_TESTS: "0"
