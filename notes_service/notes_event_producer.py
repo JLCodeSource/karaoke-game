@@ -58,21 +58,19 @@ class NotesEventProducer(BaseProducer[MelodyEvent]):
             logger.error("No topic specified and no default topic set")
             return False
 
+        message = event.model_dump_json()  # the client sends text
         try:
-            # Convert event to JSON string for RedpandaClient
-            message = event.model_dump_json()
-            # Send the event using the Redpanda client
             await self.client.send_message(target_topic, message, key if key is not None else event.song_id)
-            logger.info(
-                "Sent Melody event to topic %s: song_id=%s, status=%s, request_id=%s",
-                target_topic,
-                event.song_id,
-                event.status,
-                event.request_id,
-            )
         except RedpandaClientError:
             logger.exception("Failed to send Melody event to topic %s", target_topic)
             return False
+        logger.info(
+            "Sent Melody event to topic %s: song_id=%s, status=%s, request_id=%s",
+            target_topic,
+            event.song_id,
+            event.status,
+            event.request_id,
+        )
         return True
 
     async def create_topic(self, topic: str, partitions: int = 1, replication_factor: int = 1) -> bool:
