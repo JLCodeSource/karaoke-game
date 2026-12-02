@@ -62,11 +62,11 @@ def test_an_email_address_is_not_written(written: io.StringIO) -> None:
 
 
 def test_a_whole_ip_address_is_not_written(written: io.StringIO) -> None:
-    logger.info("request from %s and %s", "192.168.1.57", "203.0.113.9:51234")
+    logger.info("request from %s and %s", "192.0.2.57", "203.0.113.9:51234")
     text = written.getvalue()
-    assert "192.168.1.57" not in text
+    assert "192.0.2.57" not in text
     assert "203.0.113.9" not in text
-    assert "192.168.1.x" in text
+    assert "192.0.2.x" in text
     assert "203.0.113.x" in text
 
 
