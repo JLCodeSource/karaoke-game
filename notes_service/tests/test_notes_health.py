@@ -13,6 +13,10 @@ def test_health_endpoint() -> None:
     assert data["service"] == "notes-service"
 
 
+def test_public_health_has_only_the_allowed_keys() -> None:
+    assert set(client.get("/health").json()) == {"status", "service", "service_status", "service_message"}
+
+
 def test_metrics_endpoint() -> None:
     response = client.get("/metrics")
     assert response.status_code == 200

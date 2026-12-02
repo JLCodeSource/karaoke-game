@@ -164,15 +164,13 @@ What the redeploy then does:
 
 ## Health endpoints
 
-`/health`, `/ready`, `/status`, `/metrics` answer without a login. They return the service name and status; the
-separator's `/health` also returns the device and GPU name. None returned a version, a path or a
-stack trace, and the separation and notes ones are now loopback-only. The GPU name is a low-value leak on a path the
-LAN can no longer reach. The app's own `/health` returns only its name and status. Raised as a low-priority
-bead rather than changed here, since those files belong to the services.
+`/health`, `/ready`, `/status`, `/metrics` answer without a login. They return the service name and status (the notes
+service adds whether its handler is running). None returns a version, a path, a stack trace or the hardware: the
+separator's device and GPU name were removed from `/health` (`karaoke-security-health-detail`, see
+`attempt-limits-and-health.md`), and the separation and notes ones are loopback-only.
 
 ## Follow-ups (beads)
 
 - Authenticate or remove the other Redpanda HTTP APIs (schema registry, HTTP proxy, admin API) and add TLS to the
   broker: today the login is SCRAM over plain TCP, and the HTTP APIs have none; all are loopback or compose-network only.
 - Content-Security-Policy and `X-Frame-Options` for the player, once its inline scripts are removed.
-- Trim `gpu_name` and `device` from the public `/health` of the separation service.
