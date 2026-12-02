@@ -58,6 +58,7 @@ interface Impls {
 interface SocketHandlers {
   onPeer: (state: PeerState) => void;
   onMessage: (message: SignalMessage) => void | Promise<void>;
+  onResume?: (secret: string) => void;
   onClose?: (code: number) => void;
   WebSocketImpl?: typeof WebSocket | undefined;
 }
@@ -75,11 +76,11 @@ export interface StatsReport {
 export const ROOMS_URL = "/api/v1/phone/rooms";
 export const RTC_CONFIG = { iceServers: [] }; // host candidates only: same network
 
-/** `ws(s)://host/api/v1/phone/rooms/<room>/ws?role=...&token=...` for a page at `origin`. */
-export function roomSocketUrl(origin: string, room: string, role: string, token: string, _resume?: string): string {
+/** `ws(s)://host/api/v1/phone/rooms/<room>/ws?role=...&token=...[&resume=...]` for a page at `origin`. */
+export function roomSocketUrl(origin: string, room: string, role: string, token: string, resume?: string): string {
   const url = new URL(`${ROOMS_URL}/${encodeURIComponent(room)}/ws`, origin);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  url.search = new URLSearchParams({ role, token }).toString();
+  url.search = new URLSearchParams(resume ? { role, token, resume } : { role, token }).toString();
   return url.toString();
 }
 
@@ -104,13 +105,23 @@ export function delayFromStats(reports: Iterable<StatsReport>): number {
   return rtt / 2 + jitterBuffer;
 }
 
+/** The page's `sessionStorage`, or null where a browser blocks it. */
+function sessionStorageOrNull(): ResumeStorage | null {
+  try {
+    return globalThis.sessionStorage ?? null;
+  } catch {
+    return null; // storage blocked: the phone still joins, it just cannot resume
+  }
+}
+
 /** A socket that tells `onPeer("joined"|"left")` and `onMessage(object)`; `send(object)`; `close()`. */
-function openSocket(url: string, { onPeer, onMessage, onClose, WebSocketImpl = WebSocket }: SocketHandlers): { send(object: unknown): void; close(): void } {
+function openSocket(url: string, { onPeer, onMessage, onResume, onClose, WebSocketImpl = WebSocket }: SocketHandlers): { send(object: unknown): void; close(): void } {
   const socket = new WebSocketImpl(url);
   socket.onmessage = ({ data }) => {
     if (typeof data !== "string") return;
-    const message = JSON.parse(data) as SignalMessage | { type: "peer"; state: PeerState };
+    const message = JSON.parse(data) as SignalMessage | { type: "peer"; state: PeerState } | { type: "resume"; secret: string };
     if (message.type === "peer") onPeer(message.state);
+    else if (message.type === "resume") onResume?.(message.secret);
     else void onMessage(message);
   };
   socket.onclose = (event) => onClose?.(event.code);
@@ -213,7 +224,7 @@ export async function joinAsPhone({
   onRecording,
   origin = location.origin,
   mediaDevices = navigator.mediaDevices,
-  storage: _storage,
+  storage = sessionStorageOrNull(),
   ...impls
 }: {
   room: string;
@@ -258,8 +269,22 @@ export async function joinAsPhone({
     cameraSender = null;
     return true;
   };
-  const socket = openSocket(roomSocketUrl(origin, room, "phone", token), {
+  const resumeKey = `phone-resume:${room}`;
+  let resume: string | undefined;
+  try {
+    resume = storage?.getItem(resumeKey) ?? undefined;
+  } catch {
+    resume = undefined; // storage blocked
+  }
+  const socket = openSocket(roomSocketUrl(origin, room, "phone", token, resume), {
     WebSocketImpl: impls.WebSocketImpl,
+    onResume: (secret) => {
+      try {
+        storage?.setItem(resumeKey, secret);
+      } catch {
+        // storage blocked: the secret only lasts as long as this connection
+      }
+    },
     onPeer: (state) => {
       onRecording?.("off"); // a player that comes or goes knows nothing of an earlier say-so: every performance starts unrecorded
       if (state === "joined") void offer();
@@ -270,7 +295,7 @@ export async function joinAsPhone({
       else if (message.type === "candidate" && pc) await pc.addIceCandidate(message.candidate);
       else if (message.type === "record-state" && RECORDING_STATES.includes(message.state)) onRecording?.(message.state);
     },
-    onClose: (code) => onState(code === 4401 || code === 4404 ? "refused" : "closed"),
+    onClose: (code) => onState(code === 4401 || code === 4404 ? "refused" : code === 4423 ? "taken" : "closed"),
   });
   onState("waiting");
   return {
