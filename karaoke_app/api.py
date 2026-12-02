@@ -49,6 +49,7 @@ from auth import require_api_key
 from catalog import MAX_PAGE_SIZE, Catalog, SongDoc, Sort, StoredFile
 from cover_backfill import usable_cover
 from deps import get_backfill_jobs, get_catalog, get_lookup_client, get_publisher, get_store
+from error_handlers import refusal
 from lookups import find_lyrics
 from lyric_alignment import AlignError, align_song
 from lyrics_fetch import (
@@ -104,6 +105,7 @@ Cat = Annotated[Catalog | None, Depends(get_catalog)]
 Lookup = Annotated[httpx.AsyncClient, Depends(get_lookup_client)]
 Jobs = Annotated[BackfillJobs[BackfillSummary], Depends(get_backfill_jobs)]
 SOURCE_REF_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,199}$"
+QUEUE_FAILED = "Could not queue processing"  # said to the caller; the cause goes to the log
 
 
 def check_size(size: int, limit: int, name: str) -> None:
@@ -240,7 +242,7 @@ async def _read_package(
         try:
             parsed_lyrics = parse_lyrics(await _read_limited(lyrics, settings.max_lyrics_bytes, "lyrics"))
         except LyricsError as err:
-            raise HTTPException(422, str(err)) from err
+            raise refusal(422, "The lyrics could not be read", err, "song upload lyrics") from err
 
     stems = await _read_stems(vocals, accompaniment, settings.max_upload_bytes)
     cover_bytes = None
@@ -382,7 +384,7 @@ async def ingest_package(
         await store.delete_song(song_id)
         if catalog is not None:
             await catalog.delete(song_id)
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"Could not queue processing: {err}") from err
+        raise refusal(status.HTTP_503_SERVICE_UNAVAILABLE, QUEUE_FAILED, err, f"song upload {song_id}") from err
 
     if parsed_lyrics is None and settings.enrich_online and lookup is not None:  # look the song up on LRCLIB after answering
         background, client = lookup
@@ -549,7 +551,9 @@ async def align_lyrics(song_id: str, store: Store) -> AlignmentSummary:
     try:
         result = await align_song(store, song_id)
     except AlignError as err:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
+        raise refusal(
+            status.HTTP_409_CONFLICT, "The lyrics could not be aligned to the vocal stem", err, f"align of {song_id}"
+        ) from err
     return AlignmentSummary(offset=result.offset, confidence=result.confidence, lines=len(result.lines))
 
 
@@ -809,9 +813,11 @@ async def choose_stems(
     except processing.NotFoundError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found") from err
     except processing.NoStemsError as err:
-        raise HTTPException(status.HTTP_409_CONFLICT, f"The song has no stems made with {body.option!r}") from err
+        raise refusal(
+            status.HTTP_409_CONFLICT, "The song has no stems made with that option", err, f"stems choice of {song_id}"
+        ) from err
     except Exception as err:  # the broker is away
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"Could not queue processing: {err}") from err
+        raise refusal(status.HTTP_503_SERVICE_UNAVAILABLE, QUEUE_FAILED, err, f"stems choice of {song_id}") from err
     return IngestResponse(song_id=song_id, status="queued", command="extract_melody", status_url=f"/songs/{song_id}/status")
 
 
@@ -836,7 +842,7 @@ async def reprocess_song(
     except processing.NotFoundError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found") from err
     except Exception as err:  # the broker is away: nothing was queued
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"Could not queue processing: {err}") from err
+        raise refusal(status.HTTP_503_SERVICE_UNAVAILABLE, QUEUE_FAILED, err, f"reprocess of {song_id}") from err
     return IngestResponse(
         song_id=song_id,
         status="queued",
