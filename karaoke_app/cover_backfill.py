@@ -58,6 +58,7 @@ class CoverSummary:
 
 
 CoverProgress = Callable[[CoverSummary, int, int], None]
+COVER_FAILED = "The cover could not be fetched; the server log says why"  # never the exception: it can name hosts and paths
 MUSICBRAINZ_INTERVAL = 1.1  # seconds between lookups: MusicBrainz asks for at most one request a second
 
 
@@ -117,9 +118,9 @@ async def _cover_one(
             return CoverResult(song_id, title, "not_found", reason)
         await store.put_cover(song_id, cover)
         await catalog.update_doc(song_id, has_cover=True)
-    except Exception as err:  # one song's trouble must not stop the rest
+    except Exception:  # one song's trouble must not stop the rest
         logger.exception("cover backfill: %s failed", song_id)
-        return CoverResult(song_id, title, "failed", f"{type(err).__name__}: {err}")
+        return CoverResult(song_id, title, "failed", COVER_FAILED)
     return CoverResult(song_id, title, outcome)
 
 

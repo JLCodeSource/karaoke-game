@@ -42,7 +42,7 @@ does: `KARAOKE_HOST` (else the address the TV was opened by, else the laptop's L
 `HTTPS_PORT` only when `KARAOKE_HTTPS` is on, that is, when the Caddy `https` profile runs (see [https.md](https.md)).
 Without it the TV shows the plain address, and says that phones need HTTPS to use the microphone and camera; the plain
 link still opens the remote. The QR code is an SVG the server makes with segno, so the page has no QR code of its own.
-With Caddy running, `http://<laptop address>:8180/` (`HTTP_PORT`) redirects to `https://<laptop address>:8443/`
+With Caddy running, `http://<laptop address>:8088/` (`HTTP_PORT`, default 8088) redirects to `https://<laptop address>:8443/`
 (`HTTPS_PORT`), keeping the port.
 
 ## The singer's camera on the TV

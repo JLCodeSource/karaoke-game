@@ -255,5 +255,5 @@ def test_a_backfill_that_blows_up_ends_as_failed_and_frees_the_slot(
 
     monkeypatch.setattr("api.backfill_lyrics", boom)
     body = run_backfill(client)
-    assert (body["state"], body["error"]) == ("failed", "RuntimeError: catalog went away")
+    assert (body["state"], body["error"]) == ("failed", "The job failed; the server log says why")
     assert client.post(BACKFILL, headers=HEADERS).status_code == 202
