@@ -54,7 +54,7 @@ PerformancesDep = Annotated[Performances, Depends(get_performances)]
 @router.post("/api/v1/performances", status_code=status.HTTP_201_CREATED, dependencies=[Depends(same_origin)])
 async def record_performance(body: Result, player: PlayerDep, performances: PerformancesDep) -> dict[str, Any]:
     if len(str(body.details)) > 20_000:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "details too large")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "details too large")
     try:
         recorded = await performances.record(player.player_id, body.song_id, body.score, body.details)
     except UnknownSongError as err:
@@ -65,7 +65,7 @@ async def record_performance(body: Result, player: PlayerDep, performances: Perf
 @router.post("/api/v1/guest-performances", status_code=status.HTTP_201_CREATED, dependencies=guest_score_guards)
 async def record_guest_performance(body: GuestResult, performances: PerformancesDep) -> dict[str, Any]:
     if len(str(body.details)) > 20_000:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "details too large")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "details too large")
     try:
         performance_id, token = await performances.record_guest(
             body.name, body.song_id, body.score, body.details, body.claim_token
@@ -74,7 +74,7 @@ async def record_guest_performance(body: GuestResult, performances: Performances
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found") from err
     except ValueError as err:
         raise refusal(
-            status.HTTP_422_UNPROCESSABLE_ENTITY, "A name is needed", err, f"guest score for {body.song_id}"
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "A name is needed", err, f"guest score for {body.song_id}"
         ) from err
     return {"performance_id": performance_id, "claim_token": token}
 

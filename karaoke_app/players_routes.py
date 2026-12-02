@@ -150,7 +150,9 @@ async def create_player(body: Credentials, request: Request, response: Response,
     except NameTakenError as err:
         raise HTTPException(status.HTTP_409_CONFLICT, "That name is taken") from err
     except BadInputError as err:
-        raise refusal(status.HTTP_422_UNPROCESSABLE_ENTITY, "A name and a longer password are needed", err, "sign-up") from err
+        raise refusal(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "A name and a longer password are needed", err, "sign-up"
+        ) from err
     await sign_in_as(response, request, accounts, player.player_id)
     return _me(player)
 
