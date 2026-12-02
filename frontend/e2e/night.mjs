@@ -6,6 +6,7 @@ import http from "node:http";
 import fs from "node:fs";
 import { decodeQrIn } from "./qr.mjs";
 import { serveFile } from "./static.mjs";
+import { until } from "./poll.mjs";
 const root = new URL("..", import.meta.url).pathname;
 const PORT = 8098, ORIGIN = `http://127.0.0.1:${PORT}`;
 // what GET /api/v1/phone/remote answers: a real QR code made by the server's own helper (segno, omitsize), of this address
@@ -70,13 +71,6 @@ const srv = http.createServer((q, res) => {
   });
 }).listen(PORT);
 
-// Playwright's waitForFunction compiles its predicate with eval, which the page policy forbids (these pages are served
-// under the policy Caddy sends), so wait by polling evaluate, which does not. Same arguments after the target.
-const until = async (target, predicate, arg = null, { timeout = 30000 } = {}) => {
-  for (const end = Date.now() + timeout; !(await target.evaluate(predicate, arg)); await new Promise((done) => setTimeout(done, 100))) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${predicate}`);
-  }
-};
 const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: ["--autoplay-policy=no-user-gesture-required", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
 const errs = [];
 const watch = (page, name) => {
