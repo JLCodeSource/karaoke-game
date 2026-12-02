@@ -39,6 +39,7 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=karaoke-redpanda-ca" \
+    -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
     -keyout "$work/ca.key" -out "$work/ca.pem" 2>/dev/null
 openssl req -newkey rsa:3072 -nodes -subj "/CN=redpanda" -keyout "$work/broker.key" -out "$work/broker.csr" 2>/dev/null
 printf 'subjectAltName=DNS:redpanda,DNS:localhost,IP:127.0.0.1\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' \
