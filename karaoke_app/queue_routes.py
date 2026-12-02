@@ -19,6 +19,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from deps import get_queue
+from error_handlers import refusal
 from rate_limit import same_origin_and_limited
 from shared.schemas.song_package import SONG_ID_PATTERN
 from singing_queue import SingingQueue, SongNotReadyError, Turn, UnknownSongError
@@ -82,7 +83,7 @@ async def add_turn(body: AddTurn, queue: Queue) -> QueueTurn:
     except UnknownSongError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found") from err
     except SongNotReadyError as err:
-        raise HTTPException(status.HTTP_409_CONFLICT, f"Song is not ready to sing ({err})") from err
+        raise refusal(status.HTTP_409_CONFLICT, "Song is not ready to sing", err, f"queue add of {body.song_id}") from err
 
 
 @router.post("/api/v1/queue/next", dependencies=queue_changes)
