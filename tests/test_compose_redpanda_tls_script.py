@@ -2,6 +2,7 @@
 
 import os
 import re
+import ssl
 import stat
 import subprocess
 from pathlib import Path
@@ -47,6 +48,16 @@ def test_the_certificate_names_every_address_the_broker_is_reached_by(tls: Path)
     """`redpanda` inside the compose network, `localhost` and 127.0.0.1 from this machine (and the test servers)."""
     text = openssl("x509", "-in", str(tls / "broker.pem"), "-noout", "-ext", "subjectAltName")
     assert {"DNS:redpanda", "DNS:localhost", "IP Address:127.0.0.1"} <= set(re.findall(r"(?:DNS|IP Address):[\w.]+", text))
+
+
+def test_the_ca_is_one_that_python_trusts_for_the_certificate(tls: Path) -> None:
+    """ssl.create_default_context checks strictly (Python 3.13): a CA needs the keyCertSign usage, or every client that
+    builds its context that way refuses the broker, with "CA cert does not include key usage extension"."""
+    text = openssl("x509", "-in", str(tls / "ca.pem"), "-noout", "-ext", "keyUsage,basicConstraints")
+    assert "Certificate Sign" in text
+    assert "CA:TRUE" in text
+    context = ssl.create_default_context(cafile=str(tls / "ca.pem"))
+    assert context.verify_mode == ssl.CERT_REQUIRED
 
 
 def test_the_certificate_cannot_sign_other_certificates(tls: Path) -> None:
