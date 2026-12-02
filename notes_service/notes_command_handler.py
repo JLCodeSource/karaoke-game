@@ -102,7 +102,7 @@ class NotesCommandHandler:
     async def _emit_message(self, topic: str, message: MelodyEvent) -> None:
         """Emit a message to a topic if producer is available."""
         if self.producer:
-            logger.debug("Emitting %s to %s: %s", type(message).__name__, topic, message)
+            logger.debug("Emitting %s to %s", type(message).__name__, topic)
             await self.producer.send(topic, message)
 
     async def handle(self, command: AudioProcessingCommand) -> None:
@@ -238,10 +238,8 @@ class NotesCommandHandler:
             audio_path_param = command.params.get("audio_path") if command.params else None
             if isinstance(audio_path_param, str):
                 vocals_path = audio_path_param
-                logger.debug("Using provided vocals path: %s", vocals_path)
             else:
                 vocals_path = f"minio://{self.vocal_bucket}/{command.song_id}_vocals.mp3"
-                logger.debug("Constructed vocals path: %s", vocals_path)
 
             # Extract melody
             result = await self.extractor.extract_melody(
@@ -265,7 +263,7 @@ class NotesCommandHandler:
             )
             await self._emit_message(self.event_topic, complete_event)
 
-            logger.info("Successfully completed melody extraction for %s: %s", command.song_id, result)
+            logger.info("Completed melody extraction for %s (%d notes)", command.song_id, len(melody or []))
 
         except Exception as e:
             logger.exception("Error processing EXTRACT_MELODY command %s", command.request_id)
