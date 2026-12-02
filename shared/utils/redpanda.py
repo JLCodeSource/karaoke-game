@@ -166,29 +166,35 @@ def command_from_message(message: Message) -> AudioProcessingCommand | None:
 
 def kafka_auth_settings() -> dict[str, str]:
     """
-    The SCRAM login settings every kafka-python client takes, from REDPANDA_SASL_USER and REDPANDA_SASL_PASSWORD.
+    The login and TLS settings every kafka-python client takes.
 
-    No login set gives no settings (a broker without SASL, as in unit tests). A user without a password, or the
-    reverse, is a mistake in .env and raises rather than connecting without a login.
+    The login is SCRAM, from REDPANDA_SASL_USER and REDPANDA_SASL_PASSWORD. No login set gives a connection without one
+    (a broker without SASL, as in unit tests). A user without a password, or the reverse, is a mistake in .env and
+    raises rather than connecting without a login. REDPANDA_TLS_CA, a PEM file holding the CA the broker's certificate
+    was signed by, moves the connection onto TLS.
     """
     user = os.getenv("REDPANDA_SASL_USER")
     password = os.getenv("REDPANDA_SASL_PASSWORD")
+    ca_file = os.getenv("REDPANDA_TLS_CA") or None
     if not user and not password:
-        return {}
+        return {"security_protocol": "SSL", "ssl_cafile": ca_file} if ca_file else {}
     if not user or not password:
         msg = "Set both REDPANDA_SASL_USER and REDPANDA_SASL_PASSWORD, or neither"
         raise RedpandaClientError(msg)
-    return scram_settings(user, password)
+    return scram_settings(user, password, ca_file=ca_file)
 
 
-def scram_settings(user: str, password: str) -> dict[str, str]:
-    """kafka-python's settings for a SCRAM-SHA-256 login over the broker's plain (not TLS) listener."""
-    return {
+def scram_settings(user: str, password: str, ca_file: str | None = None) -> dict[str, str]:
+    """kafka-python's settings for a SCRAM-SHA-256 login, over TLS trusting CA_FILE when given, else over plain TCP."""
+    settings = {
         "security_protocol": "SASL_PLAINTEXT",
         "sasl_mechanism": "SCRAM-SHA-256",
         "sasl_plain_username": user,
         "sasl_plain_password": password,
     }
+    if ca_file:
+        settings |= {"security_protocol": "SASL_SSL", "ssl_cafile": ca_file}
+    return settings
 
 
 def _at_shutdown(err: BaseException) -> bool:
