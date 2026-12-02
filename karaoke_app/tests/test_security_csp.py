@@ -26,6 +26,12 @@ def test_the_policy_is_the_one_caddy_sends() -> None:
     assert CSP_FILE.read_text().strip() == CONTENT_SECURITY_POLICY
 
 
+def test_the_policy_allows_only_same_origin_styles() -> None:
+    """The pages carry no inline style (frontend/css/), so style-src needs no 'unsafe-inline'."""
+    styles = next(part for part in CONTENT_SECURITY_POLICY.split("; ") if part.startswith("style-src"))
+    assert styles == "style-src 'self'"
+
+
 def test_the_frame_header_is_the_one_caddy_sends() -> None:
     assert caddy_header("X-Frame-Options") == FRAME_OPTIONS
 
