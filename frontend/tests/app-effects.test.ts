@@ -43,9 +43,10 @@ test("the sound setting starts off and is remembered once turned on", async () =
 });
 
 const html = readFileSync(new URL("../player.html", import.meta.url), "utf8");
+const css = readFileSync(new URL("../css/player.css", import.meta.url), "utf8"); // the page's rules
 
 test("the effects canvas sits over the roll without catching the pointer, and the TV scales nothing away", () => {
   assert.ok(html.indexOf('id="fx"') > html.indexOf('id="roll"') && html.indexOf('id="fx"') < html.indexOf('id="lyrics"'));
-  assert.match(html, /#fx \{[^}]*pointer-events: none/);
-  assert.doesNotMatch(html, /body\.tv[^{]*#fx[^{]*\{[^}]*display:\s*none/);
+  assert.match(css, /#fx \{[^}]*pointer-events: none/);
+  assert.doesNotMatch(css, /body\.tv[^{]*#fx[^{]*\{[^}]*display:\s*none/);
 });

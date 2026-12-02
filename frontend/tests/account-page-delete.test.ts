@@ -5,25 +5,19 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { installPage, setGlobal, settle } from "./fake-dom.ts";
 import { reply } from "./helpers.ts";
+import { ACCOUNT_IDS } from "./account-page-fake.ts";
 
-const IDS = [
-  "signed-in", "form", "me", "claimed", "sign-out", "passkeys-box", "passkey-list", "passkey-add", "passkey-message", "passkey-sign-in",
-  "totp-off", "totp-start", "totp-setup", "totp-qr", "totp-secret", "totp-code", "totp-confirm", "totp-on", "totp-off-code", "totp-remove", "totp-message",
-  "name", "password", "code-box", "code", "create", "error",
-  "delete-start", "delete-confirm", "delete-password", "delete-code-box", "delete-code", "delete-sure", "delete-go", "delete-cancel",
-  "delete-passkey", "delete-message",
-];
 const html = readFileSync(new URL("../account.html", import.meta.url), "utf8");
 
 test("account.html has every element the page script and this test use, and a plain warning", () => {
-  for (const id of IDS) assert.match(html, new RegExp(`id="${id}"`), id);
+  for (const id of ACCOUNT_IDS) assert.match(html, new RegExp(`id="${id}"`), id);
   const warning = html.slice(html.indexOf('id="delete-start"') - 700, html.indexOf('id="delete-start"'));
   assert.match(warning, /cannot be undone/i);
   assert.match(warning, /recordings/i);
   assert.match(html, /<button[^>]*id="delete-go"[^>]*disabled/, "confirming stays off until the box is ticked");
 });
 
-const page = installPage(IDS, {
+const page = installPage(ACCOUNT_IDS, {
   name: "input", password: "input", code: "input", "totp-code": "input", "totp-off-code": "input",
   "delete-password": "input", "delete-code": "input", "delete-sure": "input",
   "sign-out": "button", create: "button", "delete-start": "button", "delete-go": "button", "delete-cancel": "button", "delete-passkey": "button",

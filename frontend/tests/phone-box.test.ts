@@ -30,7 +30,7 @@ test("the QR box shows the link without its secret, then the phone's stream reac
   page.el("phone-box").hidden = true;
   await page.el("phone").fire("click");
   assert.equal(page.el("phone").disabled, true);
-  assert.equal(page.el("phone-qr").innerHTML, "<svg/>");
+  assert.equal(page.el("phone-qr").children[0]?.tagName, "svg");
   assert.equal(page.el("phone-link").textContent, "https://game.test:8443/phone.html");
   assert.equal(page.el("phone-box").hidden, false);
   assert.equal(page.el("phone-status").textContent, "Scan with your phone's camera, then tap Start microphone.");
