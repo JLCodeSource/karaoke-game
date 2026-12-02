@@ -1,0 +1,59 @@
+"""scripts/test-changed.sh starts its test Redpanda and e2e stack as the game runs: TLS and a login on every API."""
+
+import subprocess
+import sys
+
+from shared.testing.servers import broker_options
+from tests.compose_support import ROOT
+from tests.test_compose_ports import e2e_step
+
+SCRIPT = ROOT / "scripts" / "test-changed.sh"
+ARGS_SCRIPT = ROOT / "scripts" / "redpanda_test_args.py"
+
+
+def servers_function() -> str:
+    text = SCRIPT.read_text()
+    return text[text.index("servers() {") : text.index("compose_name() {")]
+
+
+def test_the_args_script_prints_the_options_the_python_test_servers_use() -> None:
+    """One definition (shared/testing/servers.py): the shell script asks for it instead of keeping a copy that drifts."""
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, str(ARGS_SCRIPT), "1001", "1002", "1003", "me", "pw"], capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines() == broker_options(1001, 1002, 1003, "me", "pw")
+
+
+def test_the_throwaway_test_servers_get_a_certificate_and_start_the_broker_with_the_shared_options() -> None:
+    servers = servers_function()
+    assert "ops/redpanda-tls.sh" in servers
+    assert "redpanda_test_args.py" in servers
+    assert '-v "$tls_dir:/tls:ro"' in servers
+    assert "--set redpanda.enable_sasl=true" not in servers  # the options come from the shared definition, not a copy
+
+
+def test_the_throwaway_test_servers_tell_the_suites_about_the_ca_and_the_http_apis() -> None:
+    servers = servers_function()
+    for name in ("TEST_REDPANDA_TLS_CA", "TEST_REDPANDA_PROXY_URL", "TEST_REDPANDA_ADMIN_URL"):
+        assert name in servers
+
+
+def test_the_throwaway_test_servers_wait_for_the_registry_with_its_login() -> None:
+    wait = next(line for line in servers_function().splitlines() if 'wait_for "the schema registry"' in line)
+    assert "-u " in wait
+
+
+def test_the_e2e_step_makes_a_certificate_folder_before_it_starts_the_stack() -> None:
+    step = e2e_step()
+    assert "ops/redpanda-tls.sh" in step
+    assert step.index("ops/redpanda-tls.sh") < step.index('"${COMPOSE[@]}" up')
+    assert "export REDPANDA_TLS_DIR=" in step
+    assert "REDPANDA_TLS_CA=" in step  # the tests and the readiness probe trust it
+
+
+def test_the_e2e_tests_connect_over_tls() -> None:
+    text = (ROOT / "tests" / "e2e" / "test_pipeline.py").read_text()
+    assert '"SASL_SSL"' in text
+    assert "REDPANDA_TLS_CA" in text
+    assert "SASL_PLAINTEXT" not in text
