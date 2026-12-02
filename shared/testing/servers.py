@@ -33,7 +33,6 @@ import socket
 import subprocess
 import tempfile
 import time
-import urllib.request
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -177,9 +176,7 @@ def minio() -> Iterator[MinioServer]:
         server = MinioServer(f"127.0.0.1:{port}", "test-user", "test-password-not-a-secret")
 
         def ready() -> bool:
-            with urllib.request.urlopen(f"http://{server.endpoint}/minio/health/live", timeout=2) as reply:
-                healthy: bool = reply.status == 200
-                return healthy
+            return httpx.get(f"http://{server.endpoint}/minio/health/live", timeout=2).status_code == 200
 
         args = ["-p", f"127.0.0.1:{port}:9000", "-e", f"MINIO_ROOT_USER={server.access_key}"]
         args += ["-e", f"MINIO_ROOT_PASSWORD={server.secret_key}", MINIO_IMAGE, "server", "/data"]
