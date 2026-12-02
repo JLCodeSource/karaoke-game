@@ -16,6 +16,11 @@ SCRIPT = ROOT / "ops" / "init-data.sh"
 FOLDERS = ("minio", "caddy", "backups")
 
 
+def lines_of(log: Path) -> list[str]:
+    """The lines a shim wrote to LOG, none when it was never called."""
+    return log.read_text().splitlines() if log.exists() else []
+
+
 class Machine:
     """Scratch data folders, a shim `chown` that logs its arguments, and a stand-in `redpanda-tls.sh` that logs its own."""
 
@@ -46,10 +51,10 @@ class Machine:
         return subprocess.run(["sh", str(SCRIPT)], capture_output=True, text=True, check=False, env=settings)  # noqa: S603, S607
 
     def chowned(self) -> list[str]:
-        return self.chown_log.read_text().splitlines() if self.chown_log.exists() else []
+        return lines_of(self.chown_log)
 
     def tls_runs(self) -> list[str]:
-        return self.tls_log.read_text().splitlines() if self.tls_log.exists() else []
+        return lines_of(self.tls_log)
 
 
 @pytest.fixture
