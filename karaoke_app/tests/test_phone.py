@@ -3,16 +3,36 @@
 import os
 import re
 import socket
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import segno
 from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketTestSession
 from starlette.websockets import WebSocketDisconnect
 
 import phone_routes
-from phone_routes import CLOSE_BAD_TOKEN, CLOSE_NO_ROOM, CLOSE_REPLACED, MAX_ROOMS, get_rooms
+from phone_routes import (
+    CLOSE_BAD_MESSAGE,
+    CLOSE_BAD_ORIGIN,
+    CLOSE_BAD_TOKEN,
+    CLOSE_NO_ROOM,
+    CLOSE_RATE_LIMITED,
+    CLOSE_REPLACED,
+    CLOSE_TOO_BIG,
+    IDLE_MINUTES,
+    JOIN_ATTEMPTS_PER_WINDOW,
+    MAX_BYTES_PER_SECOND,
+    MAX_FRAME_BYTES,
+    MAX_MESSAGES_PER_SECOND,
+    MAX_ROOMS,
+    ROOM_HOURS,
+    get_rooms,
+)
 
 PEER = "/api/v1/phone/rooms/{}/ws?role={}&token={}"
 
@@ -22,6 +42,19 @@ def _open(client: TestClient) -> tuple[str, str, str]:
     body = client.post("/api/v1/phone/rooms", headers={"host": "192.168.1.50:8443"}).json()
     fragment = parse_qs(urlsplit(body["join_url"]).fragment)
     return body["room"], body["player_token"], fragment["token"][0]
+
+
+@contextmanager
+def _paired(client: TestClient) -> Iterator[tuple[WebSocketTestSession, WebSocketTestSession]]:
+    """The player's and the phone's connections to a new room, both past the "joined" announcements."""
+    room, player, phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(room, "player", player)) as host,
+        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
+    ):
+        host.receive_json()
+        guest.receive_json()
+        yield host, guest
 
 
 def test_opening_a_room_gives_a_join_link_and_qr_code(client: TestClient) -> None:
@@ -50,6 +83,27 @@ def test_wrong_token_and_unknown_room_are_refused(client: TestClient) -> None:
         assert refused.value.code == code
 
 
+@pytest.mark.parametrize("origin", ["https://evil.example", "null", "http://testserver.evil.example"])
+def test_a_cross_origin_upgrade_is_refused_even_with_the_right_token(client: TestClient, origin: str) -> None:
+    room, player, _ = _open(client)
+    with (
+        pytest.raises(WebSocketDisconnect) as refused,
+        client.websocket_connect(PEER.format(room, "player", player), headers={"origin": origin}),
+    ):
+        pass
+    assert refused.value.code == CLOSE_BAD_ORIGIN
+
+
+def test_a_same_origin_upgrade_and_one_without_an_origin_are_accepted(client: TestClient) -> None:
+    room, player, phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(room, "player", player), headers={"origin": "http://testserver"}) as host,
+        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,  # a script sends no Origin
+    ):
+        assert host.receive_json() == {"type": "peer", "state": "joined"}
+        assert guest.receive_json() == {"type": "peer", "state": "joined"}
+
+
 def test_signalling_and_audio_are_relayed_and_joins_announced(client: TestClient) -> None:
     room, player, phone = _open(client)
     with client.websocket_connect(PEER.format(room, "player", player)) as host:
@@ -65,14 +119,65 @@ def test_signalling_and_audio_are_relayed_and_joins_announced(client: TestClient
         assert host.receive_json() == {"type": "peer", "state": "left"}
 
 
+@pytest.mark.parametrize("oversized", ["text", "bytes"])
+def test_an_oversized_message_closes_the_connection_and_is_not_relayed(client: TestClient, oversized: str) -> None:
+    with _paired(client) as (host, guest):
+        if oversized == "text":
+            guest.send_text('{"type":"candidate","pad":"' + "x" * MAX_FRAME_BYTES + '"}')
+        else:
+            guest.send_bytes(b"x" * (MAX_FRAME_BYTES + 1))
+        guest.send_text('{"type":"candidate"}')  # after the close: never relayed
+        assert host.receive_json() == {"type": "peer", "state": "left"}
+        with pytest.raises(WebSocketDisconnect) as closed:
+            guest.receive_json()
+        assert closed.value.code == CLOSE_TOO_BIG
+
+
+@pytest.mark.parametrize("kind", ["many small messages", "a few big ones"])
+def test_a_flood_closes_the_connection_after_the_allowance(client: TestClient, kind: str) -> None:
+    with _paired(client) as (host, guest):
+        if kind == "many small messages":
+            allowed = MAX_MESSAGES_PER_SECOND
+            for _ in range(allowed + 20):
+                guest.send_text('{"type":"candidate"}')
+            relayed = [host.receive_json() for _ in range(allowed)]
+        else:
+            allowed = MAX_BYTES_PER_SECOND // MAX_FRAME_BYTES
+            for _ in range(allowed + 2):
+                guest.send_bytes(b"x" * MAX_FRAME_BYTES)
+            relayed = [host.receive_bytes() for _ in range(allowed)]
+        assert len(relayed) == allowed
+        assert host.receive_json() == {"type": "peer", "state": "left"}  # the flood past the allowance was cut off
+        with pytest.raises(WebSocketDisconnect) as closed:
+            guest.receive_json()
+        assert closed.value.code == CLOSE_RATE_LIMITED
+
+
+@pytest.mark.parametrize(
+    ("sender", "frame"),
+    [
+        ("phone", "not json"),
+        ("phone", "[1, 2]"),
+        ("phone", '{"no":"type"}'),
+        ("phone", '{"type":"pitch","hz":440}'),  # the phone sends no pitch: the player works it out from the audio
+        ("phone", '{"type":"record-state","state":"on"}'),  # the player's word, not the phone's
+        ("player", '{"type":"record","on":true}'),  # the phone's word, not the player's
+        ("player", '{"type":"shell","cmd":"x"}'),
+    ],
+)
+def test_a_frame_that_is_not_for_that_side_closes_the_connection(client: TestClient, sender: str, frame: str) -> None:
+    with _paired(client) as (host, guest):
+        rogue, victim = (guest, host) if sender == "phone" else (host, guest)
+        rogue.send_text(frame)
+        rogue.send_text('{"type":"candidate"}')  # after the close: never relayed
+        assert victim.receive_json() == {"type": "peer", "state": "left"}
+        with pytest.raises(WebSocketDisconnect) as closed:
+            rogue.receive_json()
+        assert closed.value.code == CLOSE_BAD_MESSAGE
+
+
 def test_the_player_cannot_push_binary_to_the_phone(client: TestClient) -> None:
-    room, player, phone = _open(client)
-    with (
-        client.websocket_connect(PEER.format(room, "player", player)) as host,
-        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
-    ):
-        host.receive_json()
-        guest.receive_json()
+    with _paired(client) as (host, guest):
         host.send_bytes(b"nope")
         host.send_text('{"type":"offer"}')
         assert guest.receive_json() == {"type": "offer"}
@@ -89,8 +194,8 @@ def test_a_reconnecting_phone_replaces_the_old_connection(client: TestClient) ->
                 with pytest.raises(WebSocketDisconnect) as replaced:
                     old.receive_json()
                 assert replaced.value.code == CLOSE_REPLACED
-                new.send_text('{"type":"hello"}')
-                assert host.receive_json() == {"type": "hello"}
+                new.send_text('{"type":"candidate"}')
+                assert host.receive_json() == {"type": "candidate"}
         assert host.receive_json() == {"type": "peer", "state": "left"}
 
 
@@ -259,3 +364,58 @@ def test_the_browser_tests_qr_fixture_is_what_the_server_makes() -> None:
     """frontend/e2e/night.mjs serves this file as the remote's QR code and decodes it, so it must not drift."""
     fixture = Path(__file__).resolve().parents[2] / "frontend" / "e2e" / "remote-qr.svg"
     assert fixture.read_text() == phone_routes._qr_svg("http://192.168.1.20:8098/remote.html", omitsize=True)  # noqa: SLF001
+
+
+class Clock:
+    """A clock the room code reads instead of the real one (only ``phone_routes`` sees it: the event loop keeps real time)."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.now = 1000.0
+        monkeypatch.setattr(phone_routes, "time", SimpleNamespace(monotonic=lambda: self.now))
+
+
+def test_a_room_nobody_is_in_ends_when_it_has_been_idle(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Clock(monkeypatch)
+    room, player, _ = _open(client)
+    clock.now += IDLE_MINUTES * 60 + 1
+    with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(PEER.format(room, "player", player)):
+        pass
+    assert refused.value.code == CLOSE_NO_ROOM
+
+
+def test_a_room_in_use_is_not_idle(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Clock(monkeypatch)
+    room, player, phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(room, "player", player)) as host,
+        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
+    ):
+        host.receive_json()
+        guest.receive_json()
+        clock.now += IDLE_MINUTES * 60 + 1
+        guest.send_text('{"type":"candidate"}')
+        assert host.receive_json() == {"type": "candidate"}
+    with client.websocket_connect(PEER.format(room, "player", player)):  # just left: the room is still there
+        pass
+
+
+def test_a_room_ends_after_its_hours_even_while_connected(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Clock(monkeypatch)
+    with _paired(client) as (host, guest):
+        clock.now += ROOM_HOURS * 3600 + 1
+        guest.send_text('{"type":"candidate"}')  # the room is over: not relayed
+        assert host.receive_json() == {"type": "peer", "state": "left"}
+        with pytest.raises(WebSocketDisconnect) as closed:
+            guest.receive_json()
+        assert closed.value.code == CLOSE_NO_ROOM
+
+
+def test_guessing_tokens_is_throttled_per_address(client: TestClient) -> None:
+    room, player, _ = _open(client)
+    for _ in range(JOIN_ATTEMPTS_PER_WINDOW):
+        with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(PEER.format(room, "player", "guess")):
+            pass
+        assert refused.value.code == CLOSE_BAD_TOKEN
+    with pytest.raises(WebSocketDisconnect) as throttled, client.websocket_connect(PEER.format(room, "player", player)):
+        pass  # even the right token waits: the address is over its allowance
+    assert throttled.value.code == CLOSE_RATE_LIMITED
