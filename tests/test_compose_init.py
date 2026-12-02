@@ -5,8 +5,7 @@ import re
 
 import pytest
 
-from tests.compose_support import ROOT, base_resolved, e2e_resolved, stack_environment
-from tests.test_compose_redpanda import mounts_of
+from tests.compose_support import ROOT, base_resolved, e2e_resolved, mounts_of, stack_environment
 from tests.test_compose_security import FILES, Services, compose_services
 
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")

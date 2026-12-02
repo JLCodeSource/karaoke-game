@@ -86,3 +86,8 @@ def module_constants(path: Path) -> dict[str, int]:
             except (AssertionError, KeyError):
                 continue  # not a plain integer constant
     return found
+
+
+def mounts_of(service: dict[str, object]) -> dict[str, dict[str, object]]:
+    """The service's bind mounts by container path."""
+    return {str(m["target"]): m for m in service["volumes"] if m["type"] == "bind"}  # type: ignore[attr-defined,index]
