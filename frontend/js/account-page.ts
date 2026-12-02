@@ -69,7 +69,7 @@ async function showTotp(message = ""): Promise<void> {
 }
 $("totp-start").onclick = async () => {
   const setup = await startTotp();
-  $("totp-qr").innerHTML = setup.qr_svg; // drawn by the server from our own otpauth link
+  $("totp-qr").innerHTML = setup.qr_svg; // drawn by the server from our own otpauth link  // nosemgrep: player-dom-html-sink
   $("totp-secret").textContent = setup.secret;
   $("totp-setup").hidden = false;
   $("totp-off").hidden = true;

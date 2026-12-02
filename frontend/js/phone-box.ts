@@ -74,7 +74,7 @@ export function setupPhoneBox(
           }
         },
       });
-      $("phone-qr").innerHTML = link.qrSvg;
+      $("phone-qr").innerHTML = link.qrSvg;  // nosemgrep: player-dom-html-sink (our own server draws the QR SVG, never page text)
       $("phone-link").textContent = link.joinUrl.split("#")[0] ?? "";
       $("phone-box").hidden = false;
     } catch (e) {
