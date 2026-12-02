@@ -1,6 +1,5 @@
 """ops/Caddyfile: HTTPS must work for a phone opening the game by a LAN IP address (browsers send no SNI for those)."""
 
-import ast
 import http.client
 import re
 import socket
@@ -12,6 +11,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+
+from tests.compose_support import module_constants
 
 ROOT = Path(__file__).resolve().parent.parent
 IP_HOST = "127.0.0.1"
@@ -137,29 +138,6 @@ def caddyfile() -> str:
 
 
 BODY_LIMIT = ROOT / "karaoke_app" / "body_limit.py"
-
-
-def module_constants(path: Path) -> dict[str, int]:
-    """The integer constants a module defines at its top level, such as ``X = 3 * 2 * MIB``, read without importing it."""
-    found: dict[str, int] = {}
-
-    def value(node: ast.expr) -> int:
-        if isinstance(node, ast.Constant) and isinstance(node.value, int):
-            return node.value
-        if isinstance(node, ast.Name):
-            return found[node.id]
-        assert isinstance(node, ast.BinOp), ast.dump(node)
-        left, right = value(node.left), value(node.right)
-        assert isinstance(node.op, ast.Mult | ast.Add), ast.dump(node)
-        return left * right if isinstance(node.op, ast.Mult) else left + right
-
-    for node in ast.parse(path.read_text()).body:
-        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
-            try:
-                found[node.targets[0].id] = value(node.value)
-            except (AssertionError, KeyError):
-                continue  # not a plain integer constant
-    return found
 
 
 def caddy_size_in_bytes(size: str) -> int:

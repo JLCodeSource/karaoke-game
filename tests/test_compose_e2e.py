@@ -2,16 +2,21 @@
 
 import re
 
+from shared.testing.redpanda_options import broker_options
 from tests.compose_support import ROOT, e2e_config, e2e_volumes, environ_without
 
 HOST_FOLDER_SETTINGS = ("MUSIC_DIR", "KARAOKE_DATA_DIR", "MINIO_DATA_DIR", "POSTGRES_DATA_DIR")
 
 
 def test_the_e2e_stack_bind_mounts_no_data_folder_from_the_worktree() -> None:
-    """With nothing set, the base file would mount ./data/music, and docker would create it as root."""
+    """With nothing set, the base file would mount ./data/music, and docker would create it as root.
+
+    The certificate folder is the exception: the stack cannot start without one, so scripts/test-changed.sh always sets
+    REDPANDA_TLS_DIR to a private temporary folder (and compose does not create a missing one)."""
+    env = environ_without(*HOST_FOLDER_SETTINGS) | {"REDPANDA_TLS_DIR": "/nonexistent/tls"}
     mounts = [
         (name, volume["source"])
-        for name, service in e2e_config(environ_without(*HOST_FOLDER_SETTINGS)).items()
+        for name, service in e2e_config(env).items()
         for volume in service.get("volumes", [])
         if volume["type"] == "bind" and volume["source"].startswith(str(ROOT / "data"))
     ]
@@ -29,10 +34,9 @@ def test_the_e2e_redpanda_reserves_few_kernel_aio_slots() -> None:
     assert AIO_CAP in command
 
 
-def test_the_throwaway_test_servers_redpanda_reserves_few_kernel_aio_slots() -> None:
-    script = (ROOT / "scripts" / "test-changed.sh").read_text()
-    start = next(line for line in script.splitlines() if "redpanda start" in line)
-    assert AIO_CAP in start
+def test_every_test_broker_reserves_few_kernel_aio_slots() -> None:
+    """The throwaway servers of scripts/test-changed.sh and the pytest-started broker take their options from one place."""
+    assert AIO_CAP in broker_options(1, 2, 3, "u", "p")
 
 
 GIB = 1024**3
