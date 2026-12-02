@@ -45,26 +45,20 @@ Two settings you may want:
   the `https` profile, Caddy (`8443` and `8088`) listen on all interfaces. Everything else, including Redpanda, MinIO
   and the console, listens on `127.0.0.1` only.
 
-## 3. Give the data folders an owner
+## 3. Folders, certificate and CPU-only setup
 
-MinIO, Caddy and the nightly backup run as an unprivileged user (`DATA_UID:DATA_GID`, default `10001:10001`) with no
-capabilities, and that user must own the folders they write. Left to Docker, the folders are created as root and MinIO
-stops with `Unable to initialize backend: file access denied`. Pick one:
+A one-shot `init` service starts before everything else. On a fresh clone it creates the data folders under `./data`,
+gives the empty MinIO, Caddy and backup folders to the unprivileged user they run as (`DATA_UID:DATA_GID`, default
+`10001:10001`), and makes the broker's TLS certificate (`data/redpanda-tls`). There is no `chown` and no script to run
+first.
 
-**A. Run them as you** (simplest, no root needed):
-
-```bash
-mkdir -p data/minio data/backups data/caddy data/music data/postgres
-sed -i '/^DATA_UID=$/d;/^DATA_GID=$/d' .env    # drop the empty lines from .env.example
-printf 'DATA_UID=%s\nDATA_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
-```
-
-**B. Keep the default user** and hand the folders over once, as root:
-
-```bash
-sudo ops/migrate-data-ownership.sh --dry-run   # what it would do
-sudo ops/migrate-data-ownership.sh
-```
+- It only touches what is **empty or missing**: a folder that already has data, and a certificate that is already there,
+  are left exactly as they are, so it is safe on an existing install. Handing an existing root-owned folder over is
+  still `sudo ops/migrate-data-ownership.sh` ([containers-and-network.md](security/containers-and-network.md)).
+- The folders belong to `DATA_UID` afterwards, so reading them by hand needs `sudo`. To keep them yours instead, put
+  your own ids in `.env` before the first start: `DATA_UID=$(id -u)` and `DATA_GID=$(id -g)`.
+- Your music folder (`data/music` by default) is mounted read-only and is not touched: put songs in it as you like.
+  If Docker created it, it is root's: `sudo cp` into it, or set `MUSIC_DIR` in `.env` to a folder of yours.
 
 Where the data lives, and how to move it, is in [storage.md](storage.md).
 
@@ -155,7 +149,7 @@ catalog live in the `data/` folders, which compose never deletes.
 | You see | Cause and fix |
 |---|---|
 | `set REDPANDA_SASL_PASSWORD in .env` (or `POSTGRES_PASSWORD`, `MINIO_ROOT_PASSWORD`) | A required secret is empty (step 2). |
-| MinIO restarts, log says `file access denied` | The data folders belong to root (step 3). |
+| MinIO restarts, log says `file access denied` | An existing data folder with data in it belongs to root: `sudo ops/migrate-data-ownership.sh` (step 3). A fresh folder is handled by the `init` service. |
 | Uploads answer `401` | The key you sent isn't `KARAOKE_API_KEY`; or `503`: it is empty. |
 | `could not select device driver "nvidia"` | No GPU runtime: use the CPU setup in step 3. |
 | `Pool overlaps with other one on this address space` | Set another `COMPOSE_SUBNET` (step 2). |

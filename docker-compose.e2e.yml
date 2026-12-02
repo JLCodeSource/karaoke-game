@@ -10,6 +10,19 @@ x-tmpfs: &tmpfs
   device: tmpfs
 
 services:
+  # The e2e run keeps its data in named volumes and makes its certificate folder itself (scripts/test-changed.sh sets
+  # REDPANDA_TLS_DIR to a private one), so its init has the worktree's ./data nowhere in it: the certificate folder only,
+  # which already holds ca.pem, so it changes nothing.
+  init:
+    volumes: !override
+      - ./ops/init-data.sh:/ops/init-data.sh:ro
+      - ./ops/redpanda-tls.sh:/ops/redpanda-tls.sh:ro
+      - minio-e2e:/data/minio
+      - caddy-e2e:/data/caddy
+      - backups-e2e:/data/backups
+      - ${REDPANDA_TLS_DIR:-${KARAOKE_DATA_DIR:-./data}/redpanda-tls}:/tls
+      - redpanda-ca:/ca
+
   # Throwaway storage for test runs, never the real data folder.
   minio:
     volumes: !override
@@ -97,12 +110,10 @@ services:
   karaoke-app:
     volumes: !override
       - music-e2e:/music:ro
-      - type: bind
-        source: ${REDPANDA_TLS_DIR:-${KARAOKE_DATA_DIR:-./data}/redpanda-tls}/ca.pem
-        target: /tls/ca.pem
+      - type: volume
+        source: redpanda-ca
+        target: /tls
         read_only: true
-        bind:
-          create_host_path: false
     build:
       args:
         RUN_TESTS: "0"
@@ -135,3 +146,8 @@ volumes:
     driver_opts:
       <<: *tmpfs
       o: size=256m,uid=${DATA_UID:-10001},gid=${DATA_GID:-10001}
+  caddy-e2e:  # Caddy is not started here: the init service just needs a folder to look at
+    driver: local
+    driver_opts:
+      <<: *tmpfs
+      o: size=16m,uid=${DATA_UID:-10001},gid=${DATA_GID:-10001}
