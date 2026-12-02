@@ -3,7 +3,7 @@
 import subprocess
 import sys
 
-from shared.testing.servers import broker_options
+from shared.testing.redpanda_options import broker_options
 from tests.compose_support import ROOT
 from tests.test_compose_ports import e2e_step
 
