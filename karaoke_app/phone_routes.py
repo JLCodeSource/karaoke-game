@@ -54,6 +54,11 @@ SIGNALS: dict[Role, frozenset[str]] = {  # the JSON message types each side's pa
 }
 
 
+def _same_secret(shown: str, secret: str) -> bool:
+    """Whether ``shown`` is ``secret``, compared in constant time."""
+    return secrets.compare_digest(shown.encode(), secret.encode())
+
+
 class Flood:
     """One connection's allowance: ``PHONE_MAX_MESSAGES_PER_SECOND`` frames and ``PHONE_MAX_BYTES_PER_SECOND`` bytes."""
 
@@ -99,9 +104,7 @@ class Room:
         A phone that shows the room's secret is the one it was given to (a reconnect) and keeps it. Any other phone is
         admitted only when no phone is connected, and is then the room's phone with a new secret.
         """
-        resumed = (
-            shown is not None and self.resume is not None and secrets.compare_digest(shown.encode(), self.resume.encode())
-        )
+        resumed = shown is not None and self.resume is not None and _same_secret(shown, self.resume)
         if "phone" in self.sockets and not resumed:
             return None
         if not resumed:
@@ -303,7 +306,7 @@ def _admit(websocket: WebSocket, code: str, role: Role, token: str) -> Room | in
     room = get_rooms().get(code)
     if room is None:
         return CLOSE_NO_ROOM
-    if not secrets.compare_digest(token.encode(), room.tokens[role].encode()):
+    if not _same_secret(token, room.tokens[role]):
         return CLOSE_BAD_TOKEN
     return room
 
