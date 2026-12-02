@@ -24,7 +24,10 @@ const RECORDING_STATES: readonly RecordingState[] = ["off", "on", "needs-account
 
 export type PeerState = "joined" | "left";
 export type LinkState = "waiting" | "connected" | "left";
-export type PhoneState = LinkState | "closed" | "refused";
+export type PhoneState = LinkState | "closed" | "refused" | "taken";
+
+/** Where the phone page keeps its resume secret: `sessionStorage`, or a stand-in. */
+export type ResumeStorage = Pick<Storage, "getItem" | "setItem">;
 
 export interface PhoneLink {
   joinUrl: string;
@@ -73,7 +76,7 @@ export const ROOMS_URL = "/api/v1/phone/rooms";
 export const RTC_CONFIG = { iceServers: [] }; // host candidates only: same network
 
 /** `ws(s)://host/api/v1/phone/rooms/<room>/ws?role=...&token=...` for a page at `origin`. */
-export function roomSocketUrl(origin: string, room: string, role: string, token: string): string {
+export function roomSocketUrl(origin: string, room: string, role: string, token: string, _resume?: string): string {
   const url = new URL(`${ROOMS_URL}/${encodeURIComponent(room)}/ws`, origin);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   url.search = new URLSearchParams({ role, token }).toString();
@@ -210,10 +213,12 @@ export async function joinAsPhone({
   onRecording,
   origin = location.origin,
   mediaDevices = navigator.mediaDevices,
+  storage: _storage,
   ...impls
 }: {
   room: string;
   token: string;
+  storage?: ResumeStorage | null;
   onState: (state: PhoneState) => void;
   onRecording?: (state: RecordingState) => void;
   origin?: string;
