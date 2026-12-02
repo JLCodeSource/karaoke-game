@@ -29,6 +29,7 @@ test("on the TV a note's judgement flashes as it ends", async () => {
 
 test("the TV styles keep the flash visible and make it larger", () => {
   const html = readFileSync(new URL("../player.html", import.meta.url), "utf8");
-  assert.match(html, /body\.tv #note-flash \{[^}]*font-size/);
-  assert.doesNotMatch(html, /body\.tv[^{]*#note-flash[^{]*\{[^}]*display:\s*none/);
+  const css = readFileSync(new URL("../css/player.css", import.meta.url), "utf8"); // the page's rules
+  assert.match(css, /body\.tv #note-flash \{[^}]*font-size/);
+  assert.doesNotMatch(css, /body\.tv[^{]*#note-flash[^{]*\{[^}]*display:\s*none/);
 });

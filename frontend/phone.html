@@ -4,18 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Phone microphone</title>
-<style>
-  body { font-family: system-ui, sans-serif; margin: 0; padding: 1.5rem; background: #111827; color: #f9fafb; text-align: center; }
-  button { font-size: 1.2rem; padding: .8rem 1.4rem; margin: .5rem; border-radius: .6rem; border: 0; background: #6366f1; color: white; }
-  .hint { color: #9ca3af; max-width: 24rem; margin: 1rem auto; font-size: .9rem; }
-  #camera-note { color: #fca5a5; max-width: 24rem; margin: 1rem auto; }
-  #record-badge { background: #b91c1c; color: #fff; font-weight: 700; max-width: 24rem; margin: 1rem auto; padding: .7rem 1rem; border-radius: .6rem; }
-  #record-note { color: #fcd34d; max-width: 24rem; margin: 1rem auto; }
-  #wake-note { color: #fcd34d; max-width: 24rem; margin: 1rem auto; }
-  video { max-width: 100%; border-radius: .6rem; }
-  #level { height: .6rem; background: #374151; border-radius: .3rem; overflow: hidden; margin: 1rem auto; max-width: 20rem; }
-  #level div { height: 100%; width: 0; background: #34d399; }
-</style>
+<link rel="stylesheet" href="css/phone.css">
 </head>
 <body>
 <h1>Use this phone as the microphone</h1>
@@ -40,7 +29,7 @@
 <video id="preview" muted playsinline hidden></video>
 <p id="wake-note" hidden></p>
 <!-- plays only where the Wake Lock API is missing: a moving video keeps the screen on -->
-<video id="wake-video" src="wake.mp4" muted loop playsinline style="position:absolute;width:1px;height:1px;opacity:0"></video>
+<video id="wake-video" src="wake.mp4" muted loop playsinline></video>
 <p><button id="stop" hidden>Stop</button></p>
 <script type="module" src="js/phone-page.js"></script>
 </body>
