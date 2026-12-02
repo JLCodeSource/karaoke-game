@@ -20,14 +20,13 @@ x-after-init: &after-init
   init:
     condition: service_completed_successfully
 
-# Every client of the broker trusts its CA, and only that file of the folder (the key stays with the broker).
+# Every client of the broker trusts its CA, and only that: the init service copies ca.pem into this volume (the key
+# stays in the certificate folder, which only the broker mounts).
 x-redpanda-ca: &redpanda-ca
-  type: bind
-  source: ${REDPANDA_TLS_DIR:-${KARAOKE_DATA_DIR:-./data}/redpanda-tls}/ca.pem
-  target: /tls/ca.pem
+  type: volume
+  source: redpanda-ca
+  target: /tls
   read_only: true
-  bind:
-    create_host_path: false
 
 services:
   # One-shot, before everything: gives empty data folders to the user MinIO, Caddy and the backup run as, and makes the
@@ -53,6 +52,7 @@ services:
       - ${CADDY_DATA_DIR:-${KARAOKE_DATA_DIR:-./data}/caddy}:/data/caddy
       - ${BACKUP_DATA_DIR:-${KARAOKE_DATA_DIR:-./data}/backups}:/data/backups
       - ${REDPANDA_TLS_DIR:-${KARAOKE_DATA_DIR:-./data}/redpanda-tls}:/tls
+      - redpanda-ca:/ca
 
   redpanda:
     depends_on:
@@ -118,14 +118,11 @@ services:
       - RP_BOOTSTRAP_USER=${REDPANDA_SASL_USER}:${REDPANDA_SASL_PASSWORD:?set REDPANDA_SASL_PASSWORD in .env (openssl rand -hex 24)}
     volumes:
       - redpanda-data:/var/lib/redpanda/data
-      # The certificate, its key and the CA (ops/redpanda-tls.sh makes them once). A missing folder stops the stack
-      # rather than being created as root's.
+      # The certificate, its key and the CA (the init service makes them when they are missing: ops/redpanda-tls.sh)
       - type: bind
         source: ${REDPANDA_TLS_DIR:-${KARAOKE_DATA_DIR:-./data}/redpanda-tls}
         target: /tls
         read_only: true
-        bind:
-          create_host_path: false
     ports:
       # Only this machine reaches these (127.0.0.1): the LAN has no use for the broker or its admin APIs.
       # The external listeners are advertised to clients, so host and container ports are the same number
@@ -382,6 +379,7 @@ networks:
         - subnet: ${COMPOSE_SUBNET:-10.201.164.0/24}
 
 volumes:
+  redpanda-ca:
   separation-tmp:
   # RAM-backed and ephemeral: topics are transient, and Redpanda v26 asserts on
   # filesystems with 128K records (ZFS default), where it needs 4K DMA alignment.
