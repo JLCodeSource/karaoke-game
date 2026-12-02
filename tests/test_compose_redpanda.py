@@ -9,7 +9,7 @@ import subprocess
 import pytest
 
 from shared.testing.servers import REDPANDA_IMAGE
-from tests.compose_support import ROOT, base_resolved, stack_environment
+from tests.compose_support import ROOT, base_resolved, mounts_of, stack_environment
 from tests.test_compose_security import FILES, Services, compose_services, environment_of
 
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
@@ -92,11 +92,6 @@ def broker_settings(services: Services) -> dict[str, str]:
 def listeners(services: Services, key: str) -> list[dict[str, object]]:
     found: list[dict[str, object]] = json.loads(broker_settings(services)[key])
     return found
-
-
-def mounts_of(service: dict[str, object]) -> dict[str, dict[str, object]]:
-    """The service's bind mounts by container path."""
-    return {str(m["target"]): m for m in service["volumes"] if m["type"] == "bind"}  # type: ignore[attr-defined,index]
 
 
 @pytest.mark.parametrize("key", ["schema_registry.schema_registry_api", "pandaproxy.pandaproxy_api"])

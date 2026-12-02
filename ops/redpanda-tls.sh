@@ -15,7 +15,8 @@
 # Valid for ten years. The broker runs as uid 101 in its image and reads the mounted folder, so the folder is 0755 and
 # the key 0644: only your own login may change them, but any local user can read the key. That matters only on a machine
 # other people log in to: the broker's ports are 127.0.0.1 and the private compose network only.
-# Nothing in the stack calls this script: you run it once per install, before the first start.
+# The compose `init` service runs it by itself when ca.pem is missing (ops/init-data.sh, never with --force), so a fresh
+# clone needs no manual step; run it yourself to put the certificate somewhere else first, or with --force to rotate.
 set -eu
 
 force=''
