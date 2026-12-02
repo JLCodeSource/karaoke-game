@@ -73,13 +73,13 @@ when `KARAOKE_HOST` is a name.
 
 Caddy also sends a `Content-Security-Policy` and `X-Frame-Options: SAMEORIGIN`. The pages have no inline script or
 event handler (a test checks), so `script-src` has no `unsafe-inline` or `unsafe-eval`. `frame-ancestors 'self'` lets
-TV mode frame the player on the same origin and nothing else. What is looser than `default-src 'self'`, and why:
+TV mode frame the player on the same origin and nothing else. `style-src` is `'self'` too: the pages' inline styles
+live in stylesheets, so there is no `unsafe-inline` anywhere. What is looser than `default-src 'self'`, and why:
 
 | Directive | Allowed | Why |
 | --- | --- | --- |
 | `script-src` | `blob:` | The vendored key shifter (Signalsmith Stretch) builds its audio worklet from a Blob URL. |
 | `script-src` | `'wasm-unsafe-eval'` | The shifter's WebAssembly. Without it the shifter stalls silently, so the smoke test asks it for its latency. |
-| `style-src` | `'unsafe-inline'` | Every page has an inline `<style>` block and a few `style=` attributes. Moving them out is a follow-up. |
 | `media-src` | `blob:` | Mock mode and the lab play audio from a Blob URL. |
 
 WebAudio, the microphone's `AudioWorklet` (a file on the same origin), WebRTC (a peer connection is not governed by
@@ -244,5 +244,4 @@ separator's device and GPU name were removed from `/health` (`karaoke-security-h
 
 - TLS on Redpanda's HTTP APIs (registry, proxy, admin): they now need the login, but still carry it over plain HTTP on
   `127.0.0.1` and the compose network.
-- Send the same policy from the app for the plain-HTTP port (needs a middleware line in `karaoke_app/main.py`), and move
-  the inline `<style>` blocks into a stylesheet so `style-src` can drop `'unsafe-inline'`.
+- Send the same policy from the app for the plain-HTTP port (needs a middleware line in `karaoke_app/main.py`).
