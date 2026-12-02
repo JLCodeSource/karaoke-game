@@ -4,15 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { installPage, setGlobal, settle } from "./fake-dom.ts";
 import { reply } from "./helpers.ts";
+import { ACCOUNT_IDS } from "./account-page-fake.ts";
 
-const IDS = [
-  "signed-in", "form", "me", "claimed", "sign-out", "passkeys-box", "passkey-list", "passkey-add", "passkey-message", "passkey-sign-in",
-  "totp-off", "totp-start", "totp-setup", "totp-qr", "totp-secret", "totp-code", "totp-confirm", "totp-on", "totp-off-code", "totp-remove", "totp-message",
-  "name", "password", "code-box", "code", "create", "error",
-  "delete-start", "delete-confirm", "delete-password", "delete-code-box", "delete-code", "delete-sure", "delete-go", "delete-cancel",
-  "delete-passkey", "delete-message",
-];
-const page = installPage(IDS, { name: "input", password: "input", code: "input", "totp-code": "input", "totp-off-code": "input", "delete-password": "input", "delete-code": "input", "delete-sure": "input" });
+const page = installPage(ACCOUNT_IDS, { name: "input", password: "input", code: "input", "totp-code": "input", "totp-off-code": "input", "delete-password": "input", "delete-code": "input", "delete-sure": "input" });
 let qr = '<svg viewBox="0 0 33 33"><path d="M0 0h1v1z"/></svg>';
 setGlobal("PublicKeyCredential", class {});
 setGlobal("isSecureContext", true);
