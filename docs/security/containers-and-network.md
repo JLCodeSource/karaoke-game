@@ -117,11 +117,10 @@ Not applied to the running stack. When the user redeploys (`docker compose up -d
 
 ## Health endpoints
 
-`/health`, `/ready`, `/status`, `/metrics` answer without a login. They return the service name and status; the
-separator's `/health` also returns the device and GPU name. None returned a version, a path or a
-stack trace, and the separation and notes ones are now loopback-only. The GPU name is a low-value leak on a path the
-LAN can no longer reach. The app's own `/health` returns only its name and status. Raised as a low-priority
-bead rather than changed here, since those files belong to the services.
+`/health`, `/ready`, `/status`, `/metrics` answer without a login. They return the service name and status (the notes
+service adds whether its handler is running). None returns a version, a path, a stack trace or the hardware: the
+separator's device and GPU name were removed from `/health` (`karaoke-security-health-detail`, see
+`attempt-limits-and-health.md`), and the separation and notes ones are loopback-only.
 
 ## Follow-ups (beads)
 
@@ -130,4 +129,3 @@ bead rather than changed here, since those files belong to the services.
 - Run MinIO, Caddy and `postgres-backup` as non-root, with a data-folder ownership migration.
 - Send the same policy from the app for the plain-HTTP port (needs a middleware line in `karaoke_app/main.py`), and move
   the inline `<style>` blocks into a stylesheet so `style-src` can drop `'unsafe-inline'`.
-- Trim `gpu_name` and `device` from the public `/health` of the separation service.

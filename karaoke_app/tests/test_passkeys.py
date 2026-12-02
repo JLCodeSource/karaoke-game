@@ -110,3 +110,15 @@ def test_adding_needs_a_signed_in_player_and_a_fresh_challenge(api: TestClient) 
     assert api.post("/api/v1/me/passkeys", json={"credential": answer}).status_code == 400, "the challenge is used up"
     api.delete("/api/v1/sessions")
     assert api.post("/api/v1/me/passkeys/options").status_code == 401
+
+
+def test_removing_unknown_passkeys_is_slowed_down_and_the_real_one_then_waits(api: TestClient) -> None:
+    add_passkey(api)
+    [passkey] = api.get("/api/v1/me/passkeys").json()["passkeys"]
+    unknown = "00000000-0000-4000-8000-000000000000"
+    assert [api.post(f"/api/v1/me/passkeys/{unknown}/remove").status_code for _ in range(5)] == [404] * 5
+
+    over = api.post(f"/api/v1/me/passkeys/{passkey['id']}/remove")
+    assert over.status_code == 429, "even the right id waits"
+    assert int(over.headers["Retry-After"]) >= 1
+    assert len(api.get("/api/v1/me/passkeys").json()["passkeys"]) == 1
