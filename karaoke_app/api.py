@@ -104,6 +104,7 @@ Cat = Annotated[Catalog | None, Depends(get_catalog)]
 Lookup = Annotated[httpx.AsyncClient, Depends(get_lookup_client)]
 Jobs = Annotated[BackfillJobs[BackfillSummary], Depends(get_backfill_jobs)]
 SOURCE_REF_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,199}$"
+QUEUE_FAILED = "Could not queue processing"  # said to the caller; the cause goes to the log
 
 
 def check_size(size: int, limit: int, name: str) -> None:
@@ -382,7 +383,7 @@ async def ingest_package(
         await store.delete_song(song_id)
         if catalog is not None:
             await catalog.delete(song_id)
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"Could not queue processing: {err}") from err
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, QUEUE_FAILED) from err
 
     if parsed_lyrics is None and settings.enrich_online and lookup is not None:  # look the song up on LRCLIB after answering
         background, client = lookup
@@ -811,7 +812,7 @@ async def choose_stems(
     except processing.NoStemsError as err:
         raise HTTPException(status.HTTP_409_CONFLICT, f"The song has no stems made with {body.option!r}") from err
     except Exception as err:  # the broker is away
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"Could not queue processing: {err}") from err
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, QUEUE_FAILED) from err
     return IngestResponse(song_id=song_id, status="queued", command="extract_melody", status_url=f"/songs/{song_id}/status")
 
 
@@ -836,7 +837,7 @@ async def reprocess_song(
     except processing.NotFoundError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found") from err
     except Exception as err:  # the broker is away: nothing was queued
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"Could not queue processing: {err}") from err
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, QUEUE_FAILED) from err
     return IngestResponse(
         song_id=song_id,
         status="queued",
