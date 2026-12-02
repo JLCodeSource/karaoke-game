@@ -28,10 +28,11 @@ class Machine:
         self.data = tmp_path / "data"
         self.tls = tmp_path / "tls"
         self.ops = tmp_path / "ops"
+        self.ca = tmp_path / "ca"
         self.chown_log = tmp_path / "chown.log"
         self.tls_log = tmp_path / "tls.log"
         bin_dir = tmp_path / "bin"
-        for folder in (self.data, self.tls, self.ops, bin_dir):
+        for folder in (self.data, self.tls, self.ops, self.ca, bin_dir):
             folder.mkdir()
         for name in FOLDERS:
             (self.data / name).mkdir()
@@ -46,6 +47,7 @@ class Machine:
             "INIT_DATA_DIR": str(self.data),
             "INIT_TLS_DIR": str(self.tls),
             "INIT_OPS_DIR": str(self.ops),
+            "INIT_CA_DIR": str(self.ca),
             **env,
         }
         return subprocess.run(["sh", str(SCRIPT)], capture_output=True, text=True, check=False, env=settings)  # noqa: S603, S607
@@ -114,3 +116,18 @@ def test_running_it_twice_changes_nothing_the_second_time(machine: Machine) -> N
     machine.run()
     machine.run()
     assert machine.tls_runs() == [str(machine.tls)]  # the certificate is there now
+
+
+def test_the_ca_is_copied_for_the_clients_whether_it_was_just_made_or_was_already_there(machine: Machine) -> None:
+    machine.run()
+    assert (machine.ca / "ca.pem").exists()  # made by the stand-in script just now
+    (machine.tls / "ca.pem").write_text("rotated by hand")
+    machine.run()
+    assert (machine.ca / "ca.pem").read_text() == "rotated by hand"  # a certificate that was already there is published too
+
+
+def test_only_the_ca_is_published_never_the_key(machine: Machine) -> None:
+    (machine.tls / "broker.key").write_text("secret")
+    (machine.tls / "ca.pem").write_text("the CA")
+    machine.run()
+    assert sorted(path.name for path in machine.ca.iterdir()) == ["ca.pem"]

@@ -62,6 +62,12 @@ def test_init_mounts_the_data_folders_the_unprivileged_images_write() -> None:
     assert mounts["/ops/redpanda-tls.sh"]["read_only"] is True
 
 
+def test_init_fills_the_volume_the_clients_read_the_ca_from(services: Services) -> None:
+    mount = mounts_of(init_of(services), "volume")["/ca"]
+    assert mount["source"] == "redpanda-ca"
+    assert not mount.get("read_only")
+
+
 def test_the_folders_it_owns_move_with_the_environment() -> None:
     env = {
         "MINIO_DATA_DIR": "/srv/minio",

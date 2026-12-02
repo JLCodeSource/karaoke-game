@@ -136,28 +136,30 @@ def test_the_registry_and_proxy_reach_the_broker_over_tls_with_the_login(client:
     assert settings[f"{client}.scram_password"] == "rp-pw"
 
 
-def test_the_broker_mounts_its_certificate_folder_read_only_and_must_find_it(services: Services) -> None:
+def test_the_broker_mounts_its_certificate_folder_read_only(services: Services) -> None:
     mount = mounts_of(services["redpanda"])["/tls"]
     assert mount["read_only"] is True
     assert str(mount["source"]).endswith("/data/redpanda-tls")
 
 
 @pytest.mark.parametrize("name", [*CLIENTS, "console"])
-def test_every_client_trusts_the_ca_and_sees_nothing_else_of_the_folder(name: str, services: Services) -> None:
-    mount = mounts_of(services[name])["/tls/ca.pem"]
+def test_every_client_trusts_the_ca_from_a_volume_and_never_sees_the_key(name: str, services: Services) -> None:
+    """The init service copies ca.pem into the `redpanda-ca` volume. It is not a bind of the file: compose creates every
+    container before init has run, and Docker makes a missing bind source a directory (or refuses it)."""
+    mount = mounts_of(services[name], "volume")["/tls"]
+    assert mount["source"] == "redpanda-ca"
     assert mount["read_only"] is True
-    assert str(mount["source"]).endswith("/redpanda-tls/ca.pem")
     assert "/tls" not in mounts_of(services[name])  # not the folder, which holds the broker's key
+    assert "/tls/ca.pem" not in mounts_of(services[name])
 
 
-@pytest.mark.parametrize("name", ["docker-compose.yml", "docker-compose.e2e.yml"])
-def test_a_missing_certificate_folder_stops_the_stack_instead_of_being_made_as_roots(name: str) -> None:
-    """`docker compose config` drops `create_host_path: false` from its output, so the files themselves are read: every
-    mount of the certificate folder or its CA says it must already exist (checked by hand: compose refuses to create it)."""
-    text = (ROOT / name).read_text()
-    mounts = len(re.findall(r"source: \$\{REDPANDA_TLS_DIR", text))
-    assert mounts >= 1
-    assert len(re.findall(r"create_host_path: false", text)) == mounts
+def test_only_the_broker_and_init_mount_the_certificate_folder() -> None:
+    holders = [
+        name
+        for name, service in compose_services().items()
+        if any("redpanda-tls" in str(m["source"]) for m in mounts_of(service).values())
+    ]
+    assert sorted(holders) == ["init", "redpanda"]
 
 
 @pytest.mark.parametrize("name", CLIENTS)
@@ -168,7 +170,6 @@ def test_every_service_names_the_ca_it_trusts(name: str, services: Services) -> 
 def test_the_certificate_folder_moves_with_the_environment() -> None:
     moved: Services = base_resolved(stack_environment(REDPANDA_TLS_DIR="/srv/tls"))["services"]  # type: ignore[assignment]
     assert mounts_of(moved["redpanda"])["/tls"]["source"] == "/srv/tls"
-    assert mounts_of(moved["karaoke-app"])["/tls/ca.pem"]["source"] == "/srv/tls/ca.pem"
 
 
 def test_the_console_trusts_the_ca_and_logs_in_to_every_api_it_uses(services: Services) -> None:
