@@ -290,7 +290,7 @@ def caddy_http_port() -> Iterator[int]:
 
 
 def test_http_redirects_to_https_on_the_published_port(caddy_http_port: int) -> None:
-    """Without the port a phone sent from http://<LAN>:8180/ landed on https://<LAN>/, where nothing listens."""
+    """Without the port a phone sent from http://<LAN>:8088/ landed on https://<LAN>/, where nothing listens."""
     conn = http.client.HTTPConnection(IP_HOST, caddy_http_port, timeout=10)
     conn.request("GET", "/remote.html?x=1")
     response = conn.getresponse()
