@@ -4,29 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Your music</title>
-  <style>
-    body { margin: 0; font-family: system-ui, sans-serif; background: #1a202c; color: #e2e8f0; }
-    main { max-width: 1000px; margin: 0 auto; padding: 20px; }
-    h1 { font-size: 1.5rem; }
-    input { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid #4a5568; background: #2d3748; color: inherit; width: 100%; max-width: 420px; box-sizing: border-box; }
-    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
-    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #2d3748; vertical-align: middle; }
-    th { color: #a0aec0; font-weight: 500; font-size: .85rem; }
-    td.cover { width: 48px; }
-    td.cover img { width: 40px; height: 40px; object-fit: cover; border-radius: 4px; display: block; }
-    .hint { font-size: .8rem; color: #a0aec0; }
-    .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-    button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid #4a5568; background: #2d3748; color: inherit; cursor: pointer; }
-    button:disabled { opacity: .5; cursor: default; }
-    td.found, .found { color: #90cdf4; }
-    td.cover.found img { outline: 2px solid #90cdf4; }
-    .good { color: #68d391; } .some { color: #f6e05e; } .none { color: #a0aec0; }
-    #status { min-height: 1.4em; color: #a0aec0; }
-    code { background: #2d3748; padding: 1px 5px; border-radius: 4px; }
-    [hidden] { display: none !important; }
-    a { color: #90cdf4; }
-    @media (max-width: 600px) { th:nth-child(3), td:nth-child(3) { display: none; } }
-  </style>
+  <link rel="stylesheet" href="css/music.css">
 </head>
 <body>
 <main>

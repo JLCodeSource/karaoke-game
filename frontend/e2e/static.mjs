@@ -3,7 +3,7 @@ import fs from "node:fs"; import path from "node:path";
 // The pages are served under the policy Caddy sends (ops/Caddyfile; tests/test_caddyfile.py keeps this copy equal to it),
 // so a script, style, media or socket the policy forbids fails these tests as it would for a player: CSP violations
 // are console errors, which both tests count.
-const policy = fs.readFileSync(new URL("csp.txt", import.meta.url), "utf8").trim();
+export const policy = fs.readFileSync(new URL("csp.txt", import.meta.url), "utf8").trim();
 const types = { ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm", ".html": "text/html", ".css": "text/css" };
 
 export function serveFile(root, url, res) {
