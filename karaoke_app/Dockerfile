@@ -1,6 +1,6 @@
 # Stage 1: Build and test
 # Base images are pinned by digest (docs/security/dependencies.md); Dependabot bumps the digests.
-# python:3.15-slim-bookworm built 2026-11-24, node:25-slim built 2026-05-19 (checked 2026-12-01).
+# python:3.15-slim-bookworm built 2026-11-24, node:26-slim (Node 26 LTS) checked 2026-12-02.
 FROM python:3.15-slim-bookworm@sha256:498829c717b1e59fc42f0e7865eafe4e04ca0f70a3769d4ae70ba218df54507c AS builder
 ENV UV_PYTHON_PREFERENCE=only-system
 ENV PYTHONPATH=/app
@@ -26,7 +26,7 @@ ARG PYTEST_ARGS=""
 RUN if [ "$RUN_TESTS" = "1" ]; then uv run pytest --maxfail=1 --disable-warnings -m "not api and not slow" $PYTEST_ARGS; fi
 
 # Stage 2: Compile the player's TypeScript next to its sources (the pages load the .js as ES modules)
-FROM node:25-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370 AS player
+FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS player
 WORKDIR /app
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
