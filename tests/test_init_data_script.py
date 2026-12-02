@@ -80,7 +80,7 @@ def test_a_folder_that_already_holds_data_is_left_alone(machine: Machine) -> Non
     (machine.data / "minio" / "some-bucket").mkdir()
     machine.run()
     assert str(machine.data / "minio") not in " ".join(machine.chowned())
-    assert sorted(machine.chowned()) == sorted(f"10001:10001 {machine.data / name}" for name in ("caddy", "backups"))
+    assert sorted(machine.chowned()) == sorted(f"10001:10001 {machine.data / name}" for name in FOLDERS if name != "minio")
 
 
 def test_a_folder_that_does_not_exist_is_made_and_owned(machine: Machine) -> None:
