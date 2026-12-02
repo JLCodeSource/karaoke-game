@@ -1,7 +1,6 @@
 """Error responses are generic: no traceback, path, internal host or echoed input (karaoke-security-logging-and-pii)."""
 
 import logging
-from collections.abc import Iterator
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -70,22 +69,6 @@ def test_an_unhandled_error_is_a_generic_json_500(client: TestClient) -> None:
         assert leak not in response.text
     assert isinstance(body["error_id"], str)
     assert len(body["error_id"]) >= 8
-
-
-@pytest.fixture
-def logged() -> Iterator[list[logging.LogRecord]]:
-    """The records the shared logger gets while a test runs."""
-    records: list[logging.LogRecord] = []
-
-    class Collect(logging.Handler):
-        def emit(self, record: logging.LogRecord) -> None:
-            records.append(record)
-
-    logger = logging.getLogger("karaoke")
-    handler = Collect()
-    logger.addHandler(handler)
-    yield records
-    logger.removeHandler(handler)
 
 
 def test_the_error_id_ties_the_response_to_the_logged_traceback(client: TestClient, logged: list[logging.LogRecord]) -> None:

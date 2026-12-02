@@ -8,9 +8,10 @@ checks on both.
 
 import importlib
 import json
+import logging
 import os
 import uuid
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
 
 import pytest
 from fakes import FakePublisher, FakeStorage
@@ -117,3 +118,19 @@ def lyrics_json() -> bytes:
 @pytest.fixture
 def melody_notes() -> list[dict[str, float]]:
     return [{"pitch": 60, "start": 0.0, "duration": 1.0}, {"pitch": 62, "start": 1.0, "duration": 1.0}]
+
+
+@pytest.fixture
+def logged() -> Iterator[list[logging.LogRecord]]:
+    """The records the shared logger gets while a test runs."""
+    records: list[logging.LogRecord] = []
+
+    class Collect(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    logger = logging.getLogger("karaoke")
+    handler = Collect()
+    logger.addHandler(handler)
+    yield records
+    logger.removeHandler(handler)
