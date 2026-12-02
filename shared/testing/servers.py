@@ -9,6 +9,9 @@ A server is reused instead of started when its variable points at one that is al
 TEST_MINIO_ENDPOINT    host:port, with TEST_MINIO_ACCESS_KEY and TEST_MINIO_SECRET_KEY
 TEST_REDPANDA_BROKERS  host:port[,host:port]
 TEST_SCHEMA_REGISTRY_URL  http://host:port (the same Redpanda's schema registry)
+TEST_REDPANDA_SASL_USER, TEST_REDPANDA_SASL_PASSWORD  its login (the registry, proxy and admin API take it as basic auth)
+TEST_REDPANDA_TLS_CA   the PEM file of the CA that signed its Kafka listener's certificate
+TEST_REDPANDA_PROXY_URL, TEST_REDPANDA_ADMIN_URL  http://host:port of its HTTP proxy and admin API
 TEST_DATABASE_URL      postgresql+asyncpg://user:password@host:port/postgres (karaoke_app/tests/pg.py)
 =====================  ==========================================================================
 
@@ -22,18 +25,22 @@ the variable) the tests that need a server are skipped. If a run is killed, its 
 """
 
 import contextlib
+import json
 import os
 import secrets
 import shutil
 import socket
 import subprocess
+import tempfile
 import time
 import urllib.request
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Generic, TypeVar
 
+import httpx
 import pytest
 from kafka import KafkaAdminClient
 from kafka.admin import NewTopic
@@ -156,7 +163,7 @@ def container(what: str, args: list[str], ready: Callable[[], bool]) -> Iterator
 def _quietly(check: Callable[[], bool]) -> bool:
     try:
         return check()
-    except (OSError, KafkaError):  # not listening yet (refused, reset, starting up)
+    except (OSError, KafkaError, httpx.HTTPError):  # not listening yet (refused, reset, starting up)
         return False
 
 
@@ -201,7 +208,45 @@ def redpanda_server() -> Iterator[RedpandaServer]:
         if server.user and server.password:
             patch.setenv("REDPANDA_SASL_USER", server.user)
             patch.setenv("REDPANDA_SASL_PASSWORD", server.password)
+        if server.ca_file:
+            patch.setenv("REDPANDA_TLS_CA", server.ca_file)
         yield server
+
+
+TLS_SCRIPT = Path(__file__).resolve().parents[2] / "ops" / "redpanda-tls.sh"
+LISTENER = "main"  # the one listener of the test broker (the game's has an internal and an external one)
+
+
+def _json(value: object) -> str:
+    """Compact JSON, the form rpk's --set takes as a YAML flow value (spaces after the colons broke its parser)."""
+    return json.dumps(value, separators=(",", ":"))
+
+
+def broker_options(kafka_port: int, registry_port: int, proxy_port: int, user: str, password: str) -> list[str]:
+    """Redpanda's arguments for a test broker set up like the game's: SCRAM login, TLS on the Kafka listener, HTTP basic
+    auth on the registry and proxy, auth on the admin API. The certificate folder is mounted at /tls."""
+    sasl = ["--set", "redpanda.enable_sasl=true", "--set", f"redpanda.superusers=['{user}']"]
+    sasl += ["--set", "redpanda.admin_api_require_auth=true"]
+    tls = {"name": LISTENER, "enabled": True, "cert_file": "/tls/broker.pem", "key_file": "/tls/broker.key"}
+    http = {"name": LISTENER, "address": "0.0.0.0", "authentication_method": "http_basic"}  # noqa: S104 - in a container
+    options = [
+        ("redpanda.kafka_api_tls", [{**tls, "require_client_auth": False}]),
+        ("schema_registry.schema_registry_api", [{**http, "port": registry_port}]),
+        ("pandaproxy.pandaproxy_api", [{**http, "port": proxy_port}]),
+    ]
+    args = [arg for key, value in options for arg in ("--set", f"{key}={_json(value)}")]
+    broker_tls = _json({"enabled": True, "truststore_file": "/tls/ca.pem", "require_client_auth": False})
+    for client in ("schema_registry_client", "pandaproxy_client"):  # the registry and proxy are Kafka clients of it
+        login = {
+            "brokers": _json([{"address": "127.0.0.1", "port": kafka_port}]),  # they default to the game's internal port, 9092
+            "broker_tls": broker_tls,
+            "sasl_mechanism": "SCRAM-SHA-256",
+            "scram_username": user,
+            "scram_password": password,
+        }
+        args += [arg for key, value in login.items() for arg in ("--set", f"{client}.{key}={value}")]
+    kafka = [f"--kafka-addr={LISTENER}://0.0.0.0:{kafka_port}", f"--advertise-kafka-addr={LISTENER}://127.0.0.1:{kafka_port}"]
+    return [*sasl, *args, *kafka]
 
 
 @contextlib.contextmanager
@@ -212,36 +257,51 @@ def _redpanda_server() -> Iterator[RedpandaServer]:
             os.getenv("TEST_SCHEMA_REGISTRY_URL"),
             os.getenv("TEST_REDPANDA_SASL_USER"),
             os.getenv("TEST_REDPANDA_SASL_PASSWORD"),
+            os.getenv("TEST_REDPANDA_PROXY_URL"),
+            os.getenv("TEST_REDPANDA_ADMIN_URL"),
+            os.getenv("TEST_REDPANDA_TLS_CA"),
         )
         return
     password = secrets.token_hex(16)
+    tls_dir = Path(tempfile.mkdtemp(prefix="karaoke-test-tls-"))
+    subprocess.run([str(TLS_SCRIPT), str(tls_dir)], check=True, capture_output=True)  # noqa: S603 - our own script
+    ca_file = str(tls_dir / "ca.pem")
 
     def build(port: int) -> Spec[RedpandaServer]:
-        registry_port = free_port()
-        server = RedpandaServer(f"127.0.0.1:{port}", f"http://127.0.0.1:{registry_port}", REDPANDA_USER, password)
+        registry_port, proxy_port, admin_port = free_port(), free_port(), free_port()
+        server = RedpandaServer(
+            f"127.0.0.1:{port}",
+            f"http://127.0.0.1:{registry_port}",
+            REDPANDA_USER,
+            password,
+            f"http://127.0.0.1:{proxy_port}",
+            f"http://127.0.0.1:{admin_port}",
+            ca_file,
+        )
 
         def ready() -> bool:
             admin = KafkaAdminClient(
-                bootstrap_servers=[server.brokers], request_timeout_ms=3000, **scram_settings(REDPANDA_USER, password)
+                bootstrap_servers=[server.brokers],
+                request_timeout_ms=3000,
+                **scram_settings(REDPANDA_USER, password, ca_file=ca_file),
             )
             try:
                 admin.list_topics()
             finally:
                 admin.close()
-            with urllib.request.urlopen(f"http://127.0.0.1:{registry_port}/subjects", timeout=2) as reply:
-                healthy: bool = reply.status == 200
-                return healthy
+            return httpx.get(f"{server.registry_url}/subjects", auth=(REDPANDA_USER, password), timeout=2).status_code == 200
 
-        args = ["-p", f"127.0.0.1:{port}:{port}", "-p", f"127.0.0.1:{registry_port}:{registry_port}"]
-        args += ["-e", f"RP_BOOTSTRAP_USER={REDPANDA_USER}:{password}"]
+        args = [f"-p=127.0.0.1:{n}:{n}" for n in (port, registry_port, proxy_port)] + [f"-p=127.0.0.1:{admin_port}:9644"]
+        args += [f"-v={tls_dir}:/tls:ro", "-e", f"RP_BOOTSTRAP_USER={REDPANDA_USER}:{password}"]
         args += [REDPANDA_IMAGE, "redpanda", "start", "--mode", "dev-container", "--smp", "1"]
-        args += ["--set", "redpanda.enable_sasl=true", "--set", f"redpanda.superusers=['{REDPANDA_USER}']"]
-        args += ["--kafka-addr", f"0.0.0.0:{port}", "--advertise-kafka-addr", server.brokers]
-        args += ["--schema-registry-addr", f"0.0.0.0:{registry_port}"]
+        args += broker_options(port, registry_port, proxy_port, REDPANDA_USER, password)
         return Spec(args, ready, server)
 
-    with served("redpanda", build) as server:
-        yield server
+    try:
+        with served("redpanda", build) as server:
+            yield server
+    finally:
+        shutil.rmtree(tls_dir, ignore_errors=True)
 
 
 @pytest.fixture(scope="session")
