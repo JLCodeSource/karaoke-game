@@ -21,6 +21,15 @@ DEFAULT_RATE_LIMIT_QUEUE = 120  # a few changes a second from one screen
 DEFAULT_RATE_LIMIT_GUEST_SCORES = 30  # a song takes minutes; this is generous
 DEFAULT_RATE_LIMIT_PHONE_ROOMS = 60  # one room per phone pairing; the browser tests open many
 DEFAULT_RATE_LIMIT_SIGN_UP = 10  # accounts per address per window: a table of friends signing up, not a bot
+# Phone rooms and their WebSocket (docs/security/phone-rooms.md). A room joins the TV's player page and a guest's phone.
+DEFAULT_PHONE_ROOM_HOURS = 6  # a room ends this long after it opened, even while connected
+DEFAULT_PHONE_IDLE_MINUTES = 30  # ... or this long after the last connection left
+DEFAULT_PHONE_MAX_ROOMS = 200  # live rooms in all; the oldest goes first
+DEFAULT_PHONE_MAX_ROOMS_PER_ADDRESS = 20  # live rooms one address holds; its own oldest goes first
+DEFAULT_PHONE_MAX_FRAME_BYTES = 256 * 1024  # a larger frame closes the connection
+DEFAULT_PHONE_MAX_MESSAGES_PER_SECOND = 100  # per connection
+DEFAULT_PHONE_MAX_BYTES_PER_SECOND = 1024 * 1024  # per connection
+DEFAULT_PHONE_JOIN_ATTEMPTS_PER_WINDOW = 60  # WebSocket joins (right or wrong) per address per rate-limit window
 
 
 def _int_env(name: str, default: int) -> int:
@@ -60,6 +69,14 @@ class Settings:
     rate_limit_guest_scores: int  # guest scores one address may post per window (RATE_LIMIT_GUEST_SCORES)
     rate_limit_phone_rooms: int  # phone rooms one address may open per window (RATE_LIMIT_PHONE_ROOMS)
     rate_limit_sign_up: int  # accounts one address may create per window (RATE_LIMIT_SIGN_UP)
+    phone_room_hours: float  # PHONE_ROOM_HOURS
+    phone_idle_minutes: float  # PHONE_IDLE_MINUTES
+    phone_max_rooms: int  # PHONE_MAX_ROOMS
+    phone_max_rooms_per_address: int  # PHONE_MAX_ROOMS_PER_ADDRESS
+    phone_max_frame_bytes: int  # PHONE_MAX_FRAME_BYTES
+    phone_max_messages_per_second: int  # PHONE_MAX_MESSAGES_PER_SECOND
+    phone_max_bytes_per_second: int  # PHONE_MAX_BYTES_PER_SECOND
+    phone_join_attempts_per_window: int  # PHONE_JOIN_ATTEMPTS_PER_WINDOW
     max_manifest_bytes: int
     max_lyrics_bytes: int
     max_audio_seconds: int
@@ -93,6 +110,14 @@ def get_settings() -> Settings:
         rate_limit_guest_scores=_int_env("RATE_LIMIT_GUEST_SCORES", DEFAULT_RATE_LIMIT_GUEST_SCORES),
         rate_limit_phone_rooms=_int_env("RATE_LIMIT_PHONE_ROOMS", DEFAULT_RATE_LIMIT_PHONE_ROOMS),
         rate_limit_sign_up=_int_env("RATE_LIMIT_SIGN_UP", DEFAULT_RATE_LIMIT_SIGN_UP),
+        phone_room_hours=_float_env("PHONE_ROOM_HOURS", DEFAULT_PHONE_ROOM_HOURS),
+        phone_idle_minutes=_float_env("PHONE_IDLE_MINUTES", DEFAULT_PHONE_IDLE_MINUTES),
+        phone_max_rooms=_int_env("PHONE_MAX_ROOMS", DEFAULT_PHONE_MAX_ROOMS),
+        phone_max_rooms_per_address=_int_env("PHONE_MAX_ROOMS_PER_ADDRESS", DEFAULT_PHONE_MAX_ROOMS_PER_ADDRESS),
+        phone_max_frame_bytes=_int_env("PHONE_MAX_FRAME_BYTES", DEFAULT_PHONE_MAX_FRAME_BYTES),
+        phone_max_messages_per_second=_int_env("PHONE_MAX_MESSAGES_PER_SECOND", DEFAULT_PHONE_MAX_MESSAGES_PER_SECOND),
+        phone_max_bytes_per_second=_int_env("PHONE_MAX_BYTES_PER_SECOND", DEFAULT_PHONE_MAX_BYTES_PER_SECOND),
+        phone_join_attempts_per_window=_int_env("PHONE_JOIN_ATTEMPTS_PER_WINDOW", DEFAULT_PHONE_JOIN_ATTEMPTS_PER_WINDOW),
         max_manifest_bytes=_int_env("MAX_MANIFEST_BYTES", DEFAULT_MAX_MANIFEST_BYTES),
         max_lyrics_bytes=_int_env("MAX_LYRICS_BYTES", DEFAULT_MAX_LYRICS_BYTES),
         max_audio_seconds=config.max_audio_seconds(),
