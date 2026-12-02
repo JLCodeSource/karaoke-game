@@ -26,6 +26,22 @@ if (!(t > 1)) throw new Error("playhead did not advance");
 if (!(await p.$(".lyric-line.active"))) throw new Error("no active lyric");
 if (!(score > 30)) throw new Error("fake singer should score well, got " + score);
 
+// Key change: the pitch shifter is a WASM audio worklet made from a blob, which a strict page policy can forbid
+await p.click("#key-up");
+await p.waitForFunction(() => document.getElementById("key-value").textContent !== "Original key");
+await p.waitForTimeout(2500); // the shifter loads on the first change; a refusal shows in #status and the console
+const keyStatus = await p.textContent("#status");
+console.log("status after key change:", keyStatus);
+if (/Key change unavailable|cannot change the key/.test(keyStatus)) throw new Error("key change failed: " + keyStatus);
+await p.click("#key-down");
+// A shifter the policy stalls never answers (no error, no console message), so ask it for its latency
+const latency = await p.evaluate(() => Promise.race([(async () => {
+  const { default: SignalsmithStretch } = await import("/vendor/signalsmith-stretch/SignalsmithStretch.mjs");
+  const node = await SignalsmithStretch(new AudioContext());
+  return node.latency();
+})(), new Promise((resolve) => setTimeout(() => resolve(null), 5000))]));
+if (latency === null) throw new Error("the key shifter (WASM audio worklet) did not start under the page policy");
+
 // Phone width: same order on screen (roll, lyrics, controls, phone link) and no sideways scroll
 await p.setViewportSize({ width: 375, height: 812 });
 await p.evaluate(() => { document.getElementById("phone-box").hidden = false; }); // layout only: no phone session here

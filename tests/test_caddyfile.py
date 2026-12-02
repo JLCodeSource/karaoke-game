@@ -1,5 +1,6 @@
 """ops/Caddyfile: HTTPS must work for a phone opening the game by a LAN IP address (browsers send no SNI for those)."""
 
+import ast
 import http.client
 import re
 import socket
@@ -135,10 +136,30 @@ def caddyfile() -> str:
     return (ROOT / "ops" / "Caddyfile").read_text()
 
 
-def default_max_upload_mb() -> int:
-    match = re.search(r"^DEFAULT_MAX_UPLOAD_MB = (\d+)$", SETTINGS.read_text(), re.MULTILINE)
-    assert match
-    return int(match.group(1))
+BODY_LIMIT = ROOT / "karaoke_app" / "body_limit.py"
+
+
+def module_constants(path: Path) -> dict[str, int]:
+    """The integer constants a module defines at its top level, such as ``X = 3 * 2 * MIB``, read without importing it."""
+    found: dict[str, int] = {}
+
+    def value(node: ast.expr) -> int:
+        if isinstance(node, ast.Constant) and isinstance(node.value, int):
+            return node.value
+        if isinstance(node, ast.Name):
+            return found[node.id]
+        assert isinstance(node, ast.BinOp), ast.dump(node)
+        left, right = value(node.left), value(node.right)
+        assert isinstance(node.op, ast.Mult | ast.Add), ast.dump(node)
+        return left * right if isinstance(node.op, ast.Mult) else left + right
+
+    for node in ast.parse(path.read_text()).body:
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+            try:
+                found[node.targets[0].id] = value(node.value)
+            except (AssertionError, KeyError):
+                continue  # not a plain integer constant
+    return found
 
 
 def caddy_size_in_bytes(size: str) -> int:
@@ -148,11 +169,19 @@ def caddy_size_in_bytes(size: str) -> int:
     return int(match[1]) * {"KiB": 1024, "MiB": MIB, "GiB": 1024 * MIB, None: 1}[match[2]]
 
 
-def test_the_app_route_caps_the_request_body_at_three_uploads_and_two_mib() -> None:
-    """The same total as the app's own body limit (sec-body-limit): 3 x MAX_UPLOAD_MB + 2 MiB."""
+def test_the_app_route_caps_the_request_body_at_the_song_upload_cap() -> None:
+    """The same total as the app's own body limit (body_limit.body_cap) with every setting at its default.
+
+    Three audio parts, the manifest and lyrics with the form framing, and the optional cover. If the app's cap or
+    one of its defaults changes, this fails until Caddy's max_size follows.
+    """
     match = re.search(r"request_body\s*\{\s*max_size\s+(\S+)\s*\}", caddyfile())
     assert match, "no request_body { max_size } in ops/Caddyfile"
-    assert caddy_size_in_bytes(match[1]) == (3 * default_max_upload_mb() + 2) * MIB
+    defaults, limits = module_constants(SETTINGS), module_constants(BODY_LIMIT)
+    song_upload_cap = (
+        3 * defaults["DEFAULT_MAX_UPLOAD_MB"] * MIB + limits["SONG_UPLOAD_EXTRA"] + defaults["DEFAULT_MAX_COVER_BYTES"]
+    )
+    assert caddy_size_in_bytes(match[1]) == song_upload_cap
 
 
 def test_caddy_serves_tls_1_2_and_1_3_only() -> None:
@@ -193,6 +222,49 @@ def test_responses_carry_the_security_headers_and_hide_the_server(caddy_on_ip: i
     assert headers["referrer-policy"] == "same-origin"
     assert headers["strict-transport-security"].startswith("max-age=")
     assert "server" not in headers
+
+
+CSP_FILE = ROOT / "frontend" / "e2e" / "csp.txt"  # the policy the browser tests serve the pages under
+
+
+def csp_policy() -> str:
+    return CSP_FILE.read_text().strip()
+
+
+def csp_directives(policy: str) -> dict[str, list[str]]:
+    """``a 'self'; b x y`` as ``{"a": ["'self'"], "b": ["x", "y"]}``."""
+    parts = [part.split() for part in policy.split(";") if part.strip()]
+    return {name: sources for name, *sources in parts}
+
+
+def test_the_policy_allows_no_inline_or_eval_script() -> None:
+    directives = csp_directives(csp_policy())
+    scripts = directives["script-src"]
+    assert "'self'" in scripts
+    assert not {"'unsafe-inline'", "'unsafe-eval'", "*", "https:", "http:", "data:"} & set(scripts)
+    assert directives["default-src"] == ["'self'"]
+    assert directives["object-src"] == ["'none'"]
+
+
+def test_the_policy_lets_only_the_same_origin_frame_the_player() -> None:
+    """TV mode frames the player on the same origin, so 'self'; any other site is refused."""
+    assert csp_directives(csp_policy())["frame-ancestors"] == ["'self'"]
+
+
+def test_the_pages_have_no_inline_script_or_event_handler_attribute() -> None:
+    """A strict script-src means every script is a module file and every handler is attached from one."""
+    for page in sorted((ROOT / "frontend").glob("*.html")):
+        html = page.read_text()
+        inline = re.findall(r"<script(?![^>]*\ssrc=)[^>]*>", html)
+        handlers = re.findall(r"<[^>]+\son[a-z]+\s*=", html)
+        assert not inline, f"{page.name} has an inline script"
+        assert not handlers, f"{page.name} has an inline event handler"
+
+
+def test_responses_carry_the_content_security_policy_and_forbid_framing(caddy_on_ip: int) -> None:
+    headers = https_headers(caddy_on_ip)
+    assert headers["content-security-policy"] == csp_policy()
+    assert headers["x-frame-options"] == "SAMEORIGIN"
 
 
 def test_caddy_tells_the_app_the_client_address_in_x_forwarded_for() -> None:
