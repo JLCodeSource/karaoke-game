@@ -70,7 +70,7 @@ def test_the_limits_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -
 @pytest.mark.parametrize("send", [_add_song, _next, _move, _remove])
 def test_queue_changes_are_refused_over_the_limit(monkeypatch: pytest.MonkeyPatch, send: Send) -> None:
     monkeypatch.setenv("RATE_LIMIT_QUEUE", "3")
-    client = _from("10.0.0.1")
+    client = _from("198.51.100.1")
     assert [send(client).status_code for _ in range(3)] == [503, 503, 503]
     over = send(client)
     assert over.status_code == 429
@@ -79,14 +79,14 @@ def test_queue_changes_are_refused_over_the_limit(monkeypatch: pytest.MonkeyPatc
 
 def test_the_four_queue_changes_share_one_allowance(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RATE_LIMIT_QUEUE", "3")
-    client = _from("10.0.0.1")
+    client = _from("198.51.100.1")
     assert [send(client).status_code for send in (_add_song, _next, _move)] == [503, 503, 503]
     assert _remove(client).status_code == 429
 
 
 def test_requests_from_other_sites_do_not_use_up_the_allowance(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RATE_LIMIT_QUEUE", "2")
-    client = _from("10.0.0.1")
+    client = _from("198.51.100.1")
     for _ in range(5):
         assert client.post("/api/v1/queue", json={"song_id": "a" * 36}, headers=EVIL).status_code == 403
     assert _add_song(client).status_code == 503
@@ -94,7 +94,7 @@ def test_requests_from_other_sites_do_not_use_up_the_allowance(monkeypatch: pyte
 
 def test_reading_the_queue_is_not_limited(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RATE_LIMIT_QUEUE", "1")
-    client = _from("10.0.0.1")
+    client = _from("198.51.100.1")
     assert [client.get("/api/v1/queue").status_code for _ in range(5)] == [503] * 5
 
 
@@ -107,14 +107,14 @@ def _guest_score(client: TestClient, headers: dict[str, str] = OWN) -> httpx2.Re
 
 def test_guest_scores_and_queue_changes_have_separate_allowances(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RATE_LIMIT_GUEST_SCORES", "1")
-    client = _from("10.0.0.1")
+    client = _from("198.51.100.1")
     _guest_score(client)
     assert _add_song(client).status_code == 503
 
 
 def test_cross_site_guest_scores_do_not_use_up_the_allowance(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RATE_LIMIT_GUEST_SCORES", "1")
-    client = _from("10.0.0.1")
+    client = _from("198.51.100.1")
     assert _guest_score(client, EVIL).status_code == 403
     assert _guest_score(client).status_code == 503
 
@@ -129,7 +129,7 @@ def _sign_up(client: TestClient, headers: dict[str, str] = OWN) -> httpx2.Respon
 
 def test_cross_site_sign_ups_do_not_use_up_the_allowance(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RATE_LIMIT_SIGN_UP", "1")
-    client = _from("10.0.0.1")
+    client = _from("198.51.100.1")
     assert _sign_up(client, EVIL).status_code == 403
     assert _sign_up(client).status_code == 503
 
@@ -148,7 +148,7 @@ def test_just_under_the_limit_passes_and_one_over_is_refused(
     monkeypatch: pytest.MonkeyPatch, variable: str, send: Send, passed: int
 ) -> None:
     monkeypatch.setenv(variable, "3")
-    client = _from("10.0.0.1")
+    client = _from("198.51.100.1")
     assert [send(client).status_code for _ in range(3)] == [passed] * 3
     over = send(client)
     assert over.status_code == 429
@@ -158,7 +158,7 @@ def test_just_under_the_limit_passes_and_one_over_is_refused(
 @pytest.mark.parametrize(("variable", "send", "passed"), OPEN_ROUTES)
 def test_two_addresses_are_limited_separately(monkeypatch: pytest.MonkeyPatch, variable: str, send: Send, passed: int) -> None:
     monkeypatch.setenv(variable, "1")
-    first, second = _from("10.0.0.1"), _from("10.0.0.2")
+    first, second = _from("198.51.100.1"), _from("198.51.100.2")
     send(first)
     assert send(first).status_code == 429
     assert send(second).status_code == passed

@@ -18,7 +18,7 @@ const answer = (url: string, init?: RequestInit): Response => {
     if (url === "/api/v1/queue") return reply(queue);
     if (url === "/api/v1/queue/next") return reply({ turn: null });
     if (url === "/api/v1/me") return someoneSignedIn ? reply({ player_id: "p1", name: "Ann" }) : reply({}, { status: 401 });
-    if (url.endsWith("/api/v1/phone/remote")) return reply({ url: "http://192.168.1.20:8080/remote.html", https: false, qr_svg: '<svg viewBox="0 0 33 33"></svg>' });
+    if (url.endsWith("/api/v1/phone/remote")) return reply({ url: "http://192.0.2.20:8080/remote.html", https: false, qr_svg: '<svg viewBox="0 0 33 33"></svg>' });
     return reply({}, { status: 404 });
 };
 setGlobal("fetch", fetchStub(answer));
@@ -63,8 +63,8 @@ test("the queue is on screen: who sings, the song, and what is up next", () => {
 
 test("a phone is told where to find the remote: a QR code and the address, on the page and on the start screen", () => {
   for (const [link, qr] of [["tv-remote-link", "tv-qr"], ["tv-start-link", "tv-start-qr"]] as const) {
-    assert.equal(page.el(link).textContent, "http://192.168.1.20:8080/remote.html");
-    assert.equal(page.el(link).href, "http://192.168.1.20:8080/remote.html");
+    assert.equal(page.el(link).textContent, "http://192.0.2.20:8080/remote.html");
+    assert.equal(page.el(link).href, "http://192.0.2.20:8080/remote.html");
     assert.equal(page.el(qr).innerHTML, '<svg viewBox="0 0 33 33"></svg>');
   }
 });

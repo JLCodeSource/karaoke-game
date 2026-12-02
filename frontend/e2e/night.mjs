@@ -10,7 +10,7 @@ const root = new URL("..", import.meta.url).pathname;
 const PORT = 8098, ORIGIN = `http://127.0.0.1:${PORT}`;
 // what GET /api/v1/phone/remote answers: a real QR code made by the server's own helper (segno, omitsize), of this address
 // (karaoke_app/tests/test_phone.py checks the file still is what the server makes)
-const REMOTE_URL = "http://192.168.1.20:8098/remote.html";
+const REMOTE_URL = "http://192.0.2.20:8098/remote.html";
 const REMOTE_QR = fs.readFileSync(new URL("remote-qr.svg", import.meta.url), "utf8");
 
 // --- the fake server: the queue the way queue_routes.py keeps it

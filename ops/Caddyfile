@@ -1,7 +1,7 @@
 # HTTPS in front of the game, so phones may use their microphone and camera (browsers only allow them on secure
 # pages). Started only with `docker compose --profile https up`; see docs/https.md.
 #
-#   KARAOKE_HOST  the name or LAN address phones use: 192.168.1.50, karaoke.example.org (default: localhost)
+#   KARAOKE_HOST  the name or LAN address phones use: 192.0.2.50, karaoke.example.org (default: localhost)
 #   HTTPS_PORT    the port the stack publishes HTTPS on, for the http -> https redirect (default 8443)
 #   CADDY_TLS     "internal" (default): Caddy's own certificate authority, installed once on each phone
 #                 an email address: a real Let's Encrypt certificate (the host must be a public name that
@@ -13,7 +13,7 @@
 	default_sni {$KARAOKE_HOST:localhost}
 }
 
-# The plain-HTTP side. Caddy's own redirect drops the port, so a phone sent from http://<LAN>:8180/ would land on
+# The plain-HTTP side. Caddy's own redirect drops the port, so a phone sent from http://<LAN>:8088/ would land on
 # https://<LAN>/ where nothing listens. HTTPS_PORT is the port the stack publishes HTTPS on (default 8443).
 http://{$KARAOKE_HOST:localhost} {
 	redir https://{host}:{$HTTPS_PORT:8443}{uri} permanent

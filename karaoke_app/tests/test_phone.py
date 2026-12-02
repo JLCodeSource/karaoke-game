@@ -39,7 +39,7 @@ PEER = "/api/v1/phone/rooms/{}/ws?role={}&token={}"
 
 def _open(client: TestClient) -> tuple[str, str, str]:
     """(room, player token, phone token), the phone's from the join link as the QR code carries it."""
-    body = client.post("/api/v1/phone/rooms", headers={"host": "192.168.1.50:8443"}).json()
+    body = client.post("/api/v1/phone/rooms", headers={"host": "192.0.2.50:8443"}).json()
     fragment = parse_qs(urlsplit(body["join_url"]).fragment)
     return body["room"], body["player_token"], fragment["token"][0]
 
@@ -60,12 +60,12 @@ def _paired(client: TestClient) -> Iterator[tuple[WebSocketTestSession, WebSocke
 def test_opening_a_room_gives_a_join_link_and_qr_code(client: TestClient) -> None:
     response = client.post(
         "/api/v1/phone/rooms",
-        headers={"host": "internal:5000", "x-forwarded-proto": "https", "x-forwarded-host": "192.168.1.50:8443"},
+        headers={"host": "internal:5000", "x-forwarded-proto": "https", "x-forwarded-host": "192.0.2.50:8443"},
     )
     assert response.status_code == 201
     body = response.json()
     link = urlsplit(body["join_url"])
-    assert (link.scheme, link.netloc, link.path) == ("https", "192.168.1.50:8443", "/phone.html")
+    assert (link.scheme, link.netloc, link.path) == ("https", "192.0.2.50:8443", "/phone.html")
     assert parse_qs(link.fragment)["room"] == [body["room"]]
     assert "?" not in body["join_url"], "the token travels in the fragment, not the query"
     assert re.match(r"<svg", body["qr_svg"])
@@ -232,14 +232,14 @@ def test_a_player_opened_on_localhost_gives_the_lan_address(client: TestClient, 
 
 @pytest.mark.usefixtures("lan")
 def test_a_player_opened_by_its_lan_address_keeps_it(client: TestClient) -> None:
-    assert urlsplit(_join(client, "192.168.1.9:8000")).netloc == "192.168.1.9:8000"
+    assert urlsplit(_join(client, "192.0.2.9:8000")).netloc == "192.0.2.9:8000"
 
 
 @pytest.mark.usefixtures("lan")
 def test_karaoke_host_overrides_the_detected_address(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("KARAOKE_HOST", "sing.example.org")
     assert urlsplit(_join(client, "localhost:8000")).netloc == "sing.example.org:8000"
-    assert urlsplit(_join(client, "192.168.1.9:8000")).hostname == "sing.example.org"
+    assert urlsplit(_join(client, "192.0.2.9:8000")).hostname == "sing.example.org"
 
 
 def test_a_loopback_karaoke_host_is_ignored(client: TestClient, lan: str, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -254,10 +254,10 @@ def test_with_https_on_the_link_uses_https_on_the_https_port(
     monkeypatch.setenv("HTTPS_PORT", "9443")
     link = urlsplit(_join(client, "localhost:8000"))
     assert (link.scheme, link.hostname, link.port) == ("https", lan, 9443)
-    monkeypatch.setenv("KARAOKE_HOST", "192.168.1.50")
-    assert urlsplit(_join(client, "localhost:8000")).netloc == "192.168.1.50:9443"
+    monkeypatch.setenv("KARAOKE_HOST", "192.0.2.50")
+    assert urlsplit(_join(client, "localhost:8000")).netloc == "192.0.2.50:9443"
     monkeypatch.setenv("HTTPS_PORT", "443")
-    assert urlsplit(_join(client, "localhost:8000")).netloc == "192.168.1.50"
+    assert urlsplit(_join(client, "localhost:8000")).netloc == "192.0.2.50"
 
 
 def test_a_player_reached_through_caddy_on_localhost_gets_the_lan_address(client: TestClient, lan: str) -> None:
@@ -295,7 +295,7 @@ class _FakeProbe:
         return (str(self.address), 0)
 
 
-@pytest.mark.parametrize(("answer", "expected"), [("192.168.1.7", "192.168.1.7"), ("127.0.0.1", None), (None, None)])
+@pytest.mark.parametrize(("answer", "expected"), [("192.0.2.7", "192.0.2.7"), ("127.0.0.1", None), (None, None)])
 def test_lan_address_is_the_default_route_address(
     monkeypatch: pytest.MonkeyPatch, answer: str | None, expected: str | None
 ) -> None:
@@ -336,14 +336,14 @@ def test_the_remote_link_is_https_on_the_https_port_when_https_is_on(
     body = _remote(client, "localhost:8000")
     assert body["url"] == f"https://{lan}:9443/remote.html"
     assert body["https"] is True
-    monkeypatch.setenv("KARAOKE_HOST", "192.168.1.50")
-    assert _remote(client, "localhost:8000")["url"] == "https://192.168.1.50:9443/remote.html"
+    monkeypatch.setenv("KARAOKE_HOST", "192.0.2.50")
+    assert _remote(client, "localhost:8000")["url"] == "https://192.0.2.50:9443/remote.html"
 
 
 @pytest.mark.usefixtures("lan")
 def test_a_tv_reached_through_caddy_without_the_https_setting_still_gets_an_https_link(client: TestClient) -> None:
-    body = _remote(client, "internal:5000", **{"x-forwarded-proto": "https", "x-forwarded-host": "192.168.1.9:8443"})
-    assert (body["url"], body["https"]) == ("https://192.168.1.9:8443/remote.html", True)
+    body = _remote(client, "internal:5000", **{"x-forwarded-proto": "https", "x-forwarded-host": "192.0.2.9:8443"})
+    assert (body["url"], body["https"]) == ("https://192.0.2.9:8443/remote.html", True)
 
 
 @pytest.mark.usefixtures("lan")
@@ -363,7 +363,7 @@ def test_the_remote_qr_code_is_a_complete_svg_that_scales(client: TestClient) ->
 def test_the_browser_tests_qr_fixture_is_what_the_server_makes() -> None:
     """frontend/e2e/night.mjs serves this file as the remote's QR code and decodes it, so it must not drift."""
     fixture = Path(__file__).resolve().parents[2] / "frontend" / "e2e" / "remote-qr.svg"
-    assert fixture.read_text() == phone_routes._qr_svg("http://192.168.1.20:8098/remote.html", omitsize=True)  # noqa: SLF001
+    assert fixture.read_text() == phone_routes._qr_svg("http://192.0.2.20:8098/remote.html", omitsize=True)  # noqa: SLF001
 
 
 class Clock:
