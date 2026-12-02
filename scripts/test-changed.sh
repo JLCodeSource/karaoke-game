@@ -38,6 +38,7 @@ if [ -z "$plan" ] && [ -z "${TEST_EVERYTHING:-}" ] && passed_before "$level"; th
 fi
 base=$(pick_base "$level")
 files=$( (git diff --name-only "$base...HEAD"; git diff --name-only HEAD) | sort -u)
+real_files=$files  # the container rule below needs the real paths, even when everything is tested
 if [ -n "${TEST_EVERYTHING:-}" ]; then files=everything; fi  # a run by hand: test it all
 if [ -z "$files" ]; then
   echo "test-changed: nothing differs from $base"
@@ -51,7 +52,7 @@ wants() { [ -n "$everything" ] || echo "$files" | grep -q "^$1/"; }
 # The root tests: tests/ outside its e2e, shared and utils folders (those run in the pipeline and shared sections), and scripts/
 root_wanted() { [ -n "$everything" ] || echo "$files" | grep -qE '^(scripts/|tests/[^/]+$)'; }
 container=''
-if echo "$files" | container_changed; then container=1; fi
+if echo "$real_files" | container_changed; then container=1; fi
 pipeline_changed() { [ -n "$everything" ] || echo "$files" | grep -qE '^(karaoke_app|separation_service|notes_service|tests/e2e)/' || [ -n "$container" ]; }
 # A change to the containers runs the pipeline whatever the flags, so it can't be skipped by accident (a read-only container
 # once passed every check but the release one). --e2e only adds it for code changes, where CI's full level asks for it.
