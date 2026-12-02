@@ -164,6 +164,33 @@ def command_from_message(message: Message) -> AudioProcessingCommand | None:
     return command
 
 
+def kafka_auth_settings() -> dict[str, str]:
+    """
+    The SCRAM login settings every kafka-python client takes, from REDPANDA_SASL_USER and REDPANDA_SASL_PASSWORD.
+
+    No login set gives no settings (a broker without SASL, as in unit tests). A user without a password, or the
+    reverse, is a mistake in .env and raises rather than connecting without a login.
+    """
+    user = os.getenv("REDPANDA_SASL_USER")
+    password = os.getenv("REDPANDA_SASL_PASSWORD")
+    if not user and not password:
+        return {}
+    if not user or not password:
+        msg = "Set both REDPANDA_SASL_USER and REDPANDA_SASL_PASSWORD, or neither"
+        raise RedpandaClientError(msg)
+    return scram_settings(user, password)
+
+
+def scram_settings(user: str, password: str) -> dict[str, str]:
+    """kafka-python's settings for a SCRAM-SHA-256 login over the broker's plain (not TLS) listener."""
+    return {
+        "security_protocol": "SASL_PLAINTEXT",
+        "sasl_mechanism": "SCRAM-SHA-256",
+        "sasl_plain_username": user,
+        "sasl_plain_password": password,
+    }
+
+
 def _at_shutdown(err: BaseException) -> bool:
     """True for the error asyncio raises when a thread is started while the interpreter is exiting."""
     text = str(err)
@@ -247,6 +274,15 @@ class RedpandaClient:
         else:
             return result
 
+    def _connection_settings(self) -> dict[str, Any]:
+        """What the admin client, producer and consumer all need: where the brokers are, who we are, and the login."""
+        return {
+            "bootstrap_servers": self.brokers,
+            "client_id": self.client_id,
+            "request_timeout_ms": self.request_timeout_ms,
+            **kafka_auth_settings(),
+        }
+
     async def connect(self) -> None:
         """
         Establish connection to Redpanda cluster.
@@ -256,9 +292,7 @@ class RedpandaClient:
         """
         logger.info("Connecting to Redpanda brokers: %s", self.brokers)
         try:
-            self._admin_client = KafkaAdminClient(
-                bootstrap_servers=self.brokers, client_id=self.client_id, request_timeout_ms=self.request_timeout_ms
-            )
+            self._admin_client = KafkaAdminClient(**self._connection_settings())
         except KafkaConnectionError as err:
             logger.exception("No Redpanda brokers available")
             msg = f"Cannot connect to Redpanda brokers: {self.brokers}"
@@ -313,13 +347,11 @@ class RedpandaClient:
         """Get or create producer instance."""
         if not self._producer:
             self._producer = KafkaProducer(
-                bootstrap_servers=self.brokers,
-                client_id=self.client_id,
+                **self._connection_settings(),
                 value_serializer=lambda v: json.dumps(v).encode("utf-8"),
                 key_serializer=lambda k: k.encode("utf-8") if k else None,
                 acks="all",
                 retries=3,
-                request_timeout_ms=self.request_timeout_ms,
             )
         return self._producer
 
@@ -421,13 +453,11 @@ class RedpandaClient:
             consumer_topics = [] if (group_id or self.group_id) else topics
             self._consumer = KafkaConsumer(
                 *consumer_topics,
-                bootstrap_servers=self.brokers,
-                client_id=self.client_id,
+                **self._connection_settings(),
                 group_id=group_id or self.group_id,
                 auto_offset_reset=self.auto_offset_reset,
                 enable_auto_commit=self.enable_auto_commit,
                 session_timeout_ms=self.session_timeout_ms,
-                request_timeout_ms=self.request_timeout_ms,
                 value_deserializer=lambda v: json.loads(v.decode("utf-8")),
                 key_deserializer=lambda k: k.decode("utf-8") if k else None,
             )
