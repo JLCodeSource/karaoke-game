@@ -104,6 +104,9 @@ class Rooms:
 
     def open(self, owner: str = "") -> Room:
         self._rooms = {code: room for code, room in self._rooms.items() if room.alive()}
+        mine = [room for room in self._rooms.values() if room.owner == owner]
+        if len(mine) >= MAX_ROOMS_PER_ADDRESS:  # its own oldest goes, so it cannot push out other guests' rooms
+            del self._rooms[min(mine, key=lambda room: room.expires).code]
         if len(self._rooms) >= MAX_ROOMS:
             oldest = min(self._rooms.values(), key=lambda room: room.expires)
             del self._rooms[oldest.code]
@@ -201,7 +204,7 @@ def _origin(request: Request) -> str:
     dependencies=[Depends(limit_by_address("phone-rooms", lambda settings: settings.rate_limit_phone_rooms))],
 )
 async def open_room(request: Request) -> RoomInfo:
-    room = get_rooms().open()
+    room = get_rooms().open(address_key(request))
     join_url = f"{_origin(request)}/phone.html#room={room.code}&token={room.tokens['phone']}"
     return RoomInfo(room=room.code, player_token=room.tokens["player"], join_url=join_url, qr_svg=_qr_svg(join_url, scale=4))
 
