@@ -23,7 +23,7 @@ def api_versions_request() -> bytes:
     return struct.pack(">i", len(header)) + header
 
 
-def kafka_answers(host: str, port: int, timeout: float = 2.0) -> bool:
+def kafka_answers(host: str, port: int, timeout: float = 2.0, ca_file: str | None = None) -> bool:  # noqa: ARG001 - stub
     """True when the broker at HOST:PORT answers an ApiVersions request, within TIMEOUT seconds, without an error."""
     try:
         with socket.create_connection((host, port), timeout=timeout) as conn:
