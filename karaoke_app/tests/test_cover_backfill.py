@@ -1,6 +1,7 @@
 """The cover backfill: a cover from the music folder (by audio hash) or the internet, stored with the song, safe to repeat."""
 
 import hashlib
+import logging
 import uuid
 from pathlib import Path
 
@@ -155,12 +156,16 @@ async def test_an_answer_that_is_not_an_image_is_not_stored(store: SongStore, ca
     assert await store.get_cover(song) is None
 
 
-async def test_one_song_failing_is_reported_and_the_rest_carry_on(store: SongStore, catalog: FakeCatalog) -> None:
+async def test_one_song_failing_is_reported_and_the_rest_carry_on(
+    store: SongStore, catalog: FakeCatalog, logged: list[logging.LogRecord]
+) -> None:
     await add(store, catalog, synth_wav(0.2), "Quiet Orbit")
     summary = await backfill_covers(store, catalog, Internet(boom=True).client, None, interval=0)
     assert summary.failed == 1
     assert summary.results[0].outcome == "failed"
-    assert summary.results[0].reason == f"RuntimeError: {BROKEN}"
+    assert summary.results[0].reason == "The cover could not be fetched; the server log says why"
+    assert BROKEN not in str(summary.results[0])
+    assert any(BROKEN in (r.exc_text or "") or r.exc_info for r in logged)
 
 
 async def test_progress_is_reported_up_front_and_after_each_song(store: SongStore, catalog: FakeCatalog) -> None:

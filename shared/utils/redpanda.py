@@ -158,7 +158,7 @@ def command_from_message(message: Message) -> AudioProcessingCommand | None:
     try:
         command = AudioProcessingCommand.model_validate(payload)
     except ValidationError as err:
-        logger.warning("Ignored an invalid command on %s: %s", message["topic"], err)
+        logger.warning("Ignored an invalid command on %s: %d invalid fields", message["topic"], err.error_count())
         return None
     logger.debug("Parsed command: %s for song_id=%s", command.command, command.song_id)
     return command
