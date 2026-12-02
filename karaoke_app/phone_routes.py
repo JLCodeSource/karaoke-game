@@ -106,13 +106,15 @@ class Rooms:
         self._rooms = {code: room for code, room in self._rooms.items() if room.alive()}
         mine = [room for room in self._rooms.values() if room.owner == owner]
         if len(mine) >= MAX_ROOMS_PER_ADDRESS:  # its own oldest goes, so it cannot push out other guests' rooms
-            del self._rooms[min(mine, key=lambda room: room.expires).code]
+            self._drop_oldest(mine)
         if len(self._rooms) >= MAX_ROOMS:
-            oldest = min(self._rooms.values(), key=lambda room: room.expires)
-            del self._rooms[oldest.code]
+            self._drop_oldest(list(self._rooms.values()))
         room = Room(owner)
         self._rooms[room.code] = room
         return room
+
+    def _drop_oldest(self, rooms: list[Room]) -> None:
+        del self._rooms[min(rooms, key=lambda room: room.expires).code]
 
     def get(self, code: str) -> Room | None:
         room = self._rooms.get(code)
