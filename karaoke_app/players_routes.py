@@ -154,6 +154,13 @@ async def create_player(body: Credentials, request: Request, response: Response,
     return _me(player)
 
 
+def refuse_if_limited(*keys: str) -> None:
+    """Answer 429 with Retry-After when any of the keys has failed too often."""
+    wait = limiter.retry_after(*keys)
+    if wait is not None:
+        refuse_too_many_requests("Too many failed attempts: try again later", wait)
+
+
 async def require_authenticator_code(
     accounts: Accounts, player_id: str, code: str | None, keys: tuple[str, ...], refused: int
 ) -> None:
@@ -173,9 +180,7 @@ async def require_authenticator_code(
 @router.post("/api/v1/sessions", dependencies=[Depends(same_origin)])
 async def sign_in(body: Credentials, request: Request, response: Response, accounts: AccountsDep) -> Me:
     keys = (f"name:{body.name.strip().casefold()}", address_key(request))
-    wait = limiter.retry_after(*keys)
-    if wait is not None:
-        refuse_too_many_requests("Too many failed attempts: try again later", wait)
+    refuse_if_limited(*keys)
     player = await accounts.check_password(body.name, body.password)
     if player is None:
         limiter.failed(*keys)
@@ -224,16 +229,38 @@ async def totp_start(player: PlayerDep, accounts: AccountsDep) -> TotpSetup:
     return TotpSetup(secret=secret, uri=uri, qr_svg=qr)
 
 
+def account_change_key(player: PlayerInfo) -> str:
+    """The limiter key for the wrong proofs behind an account change (an authenticator code, a passkey to remove)."""
+    return f"change:{player.player_id}"
+
+
+def record_failure(*keys: str) -> None:
+    """Count a failed proof under each key, on whichever limiter the app is using."""
+    limiter.failed(*keys)
+
+
+def record_failed_change(player: PlayerInfo) -> None:
+    record_failure(account_change_key(player))
+
+
+def refuse_if_too_many_changes(player: PlayerInfo) -> None:
+    refuse_if_limited(account_change_key(player))
+
+
 @router.post("/api/v1/me/totp/confirm", dependencies=[Depends(same_origin)])
 async def totp_confirm(body: Code, player: PlayerDep, accounts: AccountsDep) -> TotpState:
+    refuse_if_too_many_changes(player)
     if not await accounts.confirm_totp(player.player_id, body.code):
+        record_failed_change(player)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "That code is not right: check the app and try the next one")
     return TotpState(state="on")
 
 
 @router.post("/api/v1/me/totp/remove", dependencies=[Depends(same_origin)])
 async def totp_remove(body: Code, player: PlayerDep, accounts: AccountsDep) -> TotpState:
+    refuse_if_too_many_changes(player)
     if not await accounts.remove_totp(player.player_id, body.code):
+        record_failed_change(player)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "That code is not right")
     return TotpState(state="off")
 
@@ -274,9 +301,7 @@ async def delete_account(
     count against the same limiter, so a borrowed session cannot be used to guess the password.
     """
     keys = (f"name:{player.name.casefold()}", address_key(request))
-    wait = limiter.retry_after(*keys)
-    if wait is not None:
-        refuse_too_many_requests("Too many failed attempts: try again later", wait)
+    refuse_if_limited(*keys)
     if await accounts.check_password(player.name, body.password) is None:
         limiter.failed(*keys)
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Wrong password")
