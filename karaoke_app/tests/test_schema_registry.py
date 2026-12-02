@@ -18,7 +18,7 @@ from shared.utils.redpanda import (
     kafka_auth_settings,
     message_payload,
 )
-from shared.utils.schema_registry import SCHEMA_ID_HEADER, SchemaRegistry, SchemaRegistryError, subject_for
+from shared.utils.schema_registry import SCHEMA_ID_HEADER, SchemaRegistry, SchemaRegistryError, basic_auth, subject_for
 
 
 class Ping(BaseModel):
@@ -36,7 +36,7 @@ class PingRetyped(BaseModel):
 
 
 def subjects(registry_url: str) -> list[str]:
-    listed: list[str] = httpx.get(f"{registry_url}/subjects", timeout=5).json()
+    listed: list[str] = httpx.get(f"{registry_url}/subjects", auth=basic_auth(), timeout=5).json()
     return listed
 
 
