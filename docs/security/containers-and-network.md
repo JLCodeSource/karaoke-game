@@ -131,7 +131,8 @@ bootstrap setting, so use hex (`openssl rand -hex 24`). Redpanda's data is a tmp
 effect on the next start with nothing to migrate.
 
 **TLS on the Kafka API.** Both listeners (the compose network's and the one published on `127.0.0.1`) are TLS, so the
-login is never sent in the clear. `ops/redpanda-tls.sh` makes the certificate, once, by hand:
+login is never sent in the clear. `ops/redpanda-tls.sh` makes the certificate: the `init` service runs it when `ca.pem`
+is missing, or you run it by hand:
 
 - a private CA signs a certificate for `redpanda`, `localhost` and `127.0.0.1`; the CA's own key is deleted at once, so
   nobody can mint another certificate for the stack. Valid ten years; re-run with `--force` to replace it
@@ -160,21 +161,37 @@ registry, proxy and admin API are all refused, and the right login works. `scrip
 make their own throwaway CA, and the e2e pipeline runs through all of it. The options a test broker is started with are
 one definition, `shared/testing/redpanda_options.py`, which the shell script asks for through `scripts/redpanda_test_args.py`.
 
+## The init service: a fresh clone needs no manual step
+
+`docker compose up -d --build` works from a clean clone. A one-shot `init` service (the broker's image, which has
+openssl) runs `ops/init-data.sh` before anything else; every other service has
+`depends_on: init: condition: service_completed_successfully` (an anchor, `x-after-init`), so nothing starts first or
+without it.
+
+- It is root, because it hands folders to another user, with every capability dropped but `CHOWN`, `DAC_OVERRIDE` and
+  `FOWNER`, `no-new-privileges` and a read-only root. It mounts only the MinIO, Caddy and backup folders, the certificate
+  folder and its two scripts.
+- Each of the three data folders that is **empty** (Docker has just created it as root) is given to
+  `DATA_UID:DATA_GID`. A folder with data in it is not touched. Postgres and the music folder are not its business.
+- If `ca.pem` is missing it runs `ops/redpanda-tls.sh` for the certificate folder, never with `--force`. A certificate
+  that is there is never replaced.
+- Running it again changes nothing, so on an existing install such as the live stack it is a no-op: the folders already
+  hold data (or are already owned), and the certificate exists. The e2e override gives it the RAM volumes and the
+  certificate folder, never the worktree's `./data`.
+- Tests: `tests/test_init_data_script.py` (what the script does, with shims), `tests/test_compose_init.py` (the service,
+  its privileges, its mounts and that everything waits for it) and `tests/e2e/test_fresh_install.py`, which copies the
+  repository into a scratch folder with a throwaway `.env`, its own compose project and subnet and free ports, and checks
+  that it comes up healthy with no manual step and that bringing it up again changes nothing.
+
 ## What a redeploy changes
 
 Not applied to the running stack. Before the next `docker compose up -d --build` (plus `--profile https` if on), the
 user does these, in this order:
 
-0. **Make the broker's certificate, once** (new with the TLS bead; the stack refuses to start without it):
-
-   ```bash
-   ops/redpanda-tls.sh
-   ```
-
-   It writes `ca.pem`, `broker.pem` and `broker.key` into `./data/redpanda-tls` (`REDPANDA_TLS_DIR` in `.env` moves it;
-   the script reads the same variable). Nothing else to put in `.env` for this: `REDPANDA_TLS_DIR` is optional, and the
-   caps below are optional too (blank means the built-in default). Run it with `--force` to rotate the certificate later,
-   then restart the stack.
+0. **The broker's certificate** is made by the `init` service (below) when `data/redpanda-tls/ca.pem` is missing, so there
+   is nothing to run by hand. If you already made one with `ops/redpanda-tls.sh`, it is left alone. `REDPANDA_TLS_DIR`
+   in `.env` moves the folder, and so does running the script yourself first; `ops/redpanda-tls.sh --force` rotates the
+   certificate (then restart the stack). The caps in `.env` are optional too (blank means the built-in default).
 1. **Add the Redpanda login to `.env`** (copy the two new lines from `.env.example`): `REDPANDA_SASL_USER=karaoke` and
    `REDPANDA_SASL_PASSWORD=$(openssl rand -hex 24)`. Without them compose refuses to start the stack.
 2. **Stop the stack, then migrate the data folders once, as root:**
@@ -192,6 +209,8 @@ user does these, in this order:
 
 What the redeploy then does:
 
+- **A new one-shot `init` container runs first** (`docker compose ps -a init` shows it `Exited (0)`): on the live stack it
+  changes nothing, because the data folders hold data and the certificate exists. Its log says what it left alone.
 - **Redpanda is recreated**, with SASL on, from the pinned image (v25.3.18) instead of `:latest`. Its data is a tmpfs,
   so topics and anything queued are lost, as on every recreation. Tools of yours that talk to the broker on
   `localhost:19092` (the `utils/` CLI, a script using `kafka-python`) need the same two variables in their environment.
