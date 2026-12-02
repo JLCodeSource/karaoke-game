@@ -8,10 +8,14 @@ HOST_FOLDER_SETTINGS = ("MUSIC_DIR", "KARAOKE_DATA_DIR", "MINIO_DATA_DIR", "POST
 
 
 def test_the_e2e_stack_bind_mounts_no_data_folder_from_the_worktree() -> None:
-    """With nothing set, the base file would mount ./data/music, and docker would create it as root."""
+    """With nothing set, the base file would mount ./data/music, and docker would create it as root.
+
+    The certificate folder is the exception: the stack cannot start without one, so scripts/test-changed.sh always sets
+    REDPANDA_TLS_DIR to a private temporary folder (and compose does not create a missing one)."""
+    env = environ_without(*HOST_FOLDER_SETTINGS) | {"REDPANDA_TLS_DIR": "/nonexistent/tls"}
     mounts = [
         (name, volume["source"])
-        for name, service in e2e_config(environ_without(*HOST_FOLDER_SETTINGS)).items()
+        for name, service in e2e_config(env).items()
         for volume in service.get("volumes", [])
         if volume["type"] == "bind" and volume["source"].startswith(str(ROOT / "data"))
     ]

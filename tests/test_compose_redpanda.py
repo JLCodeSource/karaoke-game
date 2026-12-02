@@ -146,7 +146,6 @@ def test_the_broker_mounts_its_certificate_folder_read_only_and_must_find_it(ser
     mount = mounts_of(services["redpanda"])["/tls"]
     assert mount["read_only"] is True
     assert str(mount["source"]).endswith("/data/redpanda-tls")
-    assert mount["bind"] == {"create_host_path": False}  # a missing folder stops the stack, it is not made as root's
 
 
 @pytest.mark.parametrize("name", [*CLIENTS, "console"])
@@ -154,8 +153,17 @@ def test_every_client_trusts_the_ca_and_sees_nothing_else_of_the_folder(name: st
     mount = mounts_of(services[name])["/tls/ca.pem"]
     assert mount["read_only"] is True
     assert str(mount["source"]).endswith("/redpanda-tls/ca.pem")
-    assert mount["bind"] == {"create_host_path": False}
     assert "/tls" not in mounts_of(services[name])  # not the folder, which holds the broker's key
+
+
+@pytest.mark.parametrize("name", ["docker-compose.yml", "docker-compose.e2e.yml"])
+def test_a_missing_certificate_folder_stops_the_stack_instead_of_being_made_as_roots(name: str) -> None:
+    """`docker compose config` drops `create_host_path: false` from its output, so the files themselves are read: every
+    mount of the certificate folder or its CA says it must already exist (checked by hand: compose refuses to create it)."""
+    text = (ROOT / name).read_text()
+    mounts = len(re.findall(r"source: \$\{REDPANDA_TLS_DIR", text))
+    assert mounts >= 1
+    assert len(re.findall(r"create_host_path: false", text)) == mounts
 
 
 @pytest.mark.parametrize("name", CLIENTS)
