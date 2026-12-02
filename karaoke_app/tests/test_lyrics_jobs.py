@@ -54,8 +54,8 @@ async def breaks(_: Progress[BackfillSummary]) -> BackfillSummary:
 async def test_a_failed_job_says_nothing_of_the_error_and_the_log_has_it(logged: list[logging.LogRecord]) -> None:
     jobs = BackfillJobs(BackfillSummary)
     job = jobs.start(breaks)
-    await jobs.stop()
     await asyncio.sleep(0)
+    await asyncio.sleep(0)  # let it run and end
     assert job.state == "failed"
     assert job.error == "The job failed; the server log says why"
     assert not any(word in (job.error or "") for word in ("redpanda", "/app/", "ConnectionError"))
