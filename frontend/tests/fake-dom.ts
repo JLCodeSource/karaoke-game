@@ -393,6 +393,7 @@ export class FakeDOMParser {
       top.append(el);
       if (!selfClosing) open.push(el);
     }
-    return { documentElement: (root.children[0] as FakeSvgElement | undefined) ?? root };
+    const broken = open.length > 1 || markup.replace(/<[^>]*>/g, "").includes("<"); // an unclosed tag, as XML sees it
+    return { documentElement: (!broken && (root.children[0] as FakeSvgElement | undefined)) || root };
   }
 }
