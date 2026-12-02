@@ -5,9 +5,10 @@ import re
 
 from tests.compose_support import ROOT, base_resolved, e2e_resolved, stack_environment
 
-DEFAULT_SUBNET = "172.31.250.0/24"
-# karaoke_app/settings.py's own default: Docker's bridge networks, which the pinned subnet must sit inside
-SETTINGS_DEFAULT = ipaddress.ip_network("172.16.0.0/12")
+DEFAULT_SUBNET = "10.201.164.0/24"
+# Docker hands its own networks out of 172.17.0.0/16 to 172.31.0.0/16, then 192.168.0.0/16: on a machine with a few
+# compose projects every one of those is taken, and Docker refuses a network whose pool overlaps another's
+DOCKERS_POOLS = [ipaddress.ip_network("172.16.0.0/12"), ipaddress.ip_network("192.168.0.0/16")]
 
 
 def trusted_proxies(**env: str) -> str:
@@ -21,10 +22,16 @@ def subnet(**env: str) -> str:
     return str(base_resolved(stack_environment(**env))["networks"]["default"]["ipam"]["config"][0]["subnet"])  # type: ignore[index]
 
 
-def test_the_compose_network_is_pinned_inside_dockers_bridge_range() -> None:
+def test_the_compose_network_is_pinned_outside_the_ranges_dockers_own_networks_use() -> None:
     pinned = ipaddress.ip_network(subnet())
-    assert pinned.subnet_of(SETTINGS_DEFAULT)
+    assert not any(pinned.overlaps(pool) for pool in DOCKERS_POOLS)
+    assert pinned.prefixlen >= 24  # small: it holds a dozen containers, and leaves room for other 10.x networks
     assert str(pinned) == DEFAULT_SUBNET
+
+
+def test_the_subnet_is_read_from_the_environment_not_fixed_in_the_file() -> None:
+    assert subnet(COMPOSE_SUBNET="10.99.0.0/24") == "10.99.0.0/24"
+    assert subnet() != subnet(COMPOSE_SUBNET="10.99.0.0/24")
 
 
 def test_by_default_the_app_trusts_the_pinned_subnet_and_nothing_wider() -> None:
