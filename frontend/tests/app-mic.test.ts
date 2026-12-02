@@ -151,7 +151,7 @@ test("Calibrate with no taps heard says so and leaves the latency", async () => 
 test("the phone link takes over from the laptop microphone, with its network delay", async () => {
   await page.el("phone").fire("click");
   await settle();
-  assert.equal(page.el("phone-qr").innerHTML, "<svg/>");
+  assert.equal(page.el("phone-qr").children[0]?.tagName, "svg");
   FakeSocket.last.receive({ type: "offer", description: { type: "offer", sdp: "x" } });
   await settle();
   const phone = fakeStream(["audio", "video"]);

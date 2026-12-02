@@ -30,7 +30,7 @@ test("the QR box shows the link without its secret, then the phone's stream reac
   page.el("phone-box").hidden = true;
   await page.el("phone").fire("click");
   assert.equal(page.el("phone").disabled, true);
-  assert.equal(page.el("phone-qr").innerHTML, "<svg/>");
+  assert.equal(page.el("phone-qr").children[0]?.tagName, "svg");
   assert.equal(page.el("phone-link").textContent, "https://game.test:8443/phone.html");
   assert.equal(page.el("phone-box").hidden, false);
   assert.equal(page.el("phone-status").textContent, "Scan with your phone's camera, then tap Start microphone.");
@@ -64,4 +64,15 @@ test("pressing the button again while a link is open does nothing", async () => 
   const before = FakeSocket.all.length;
   await page.el("phone").fire("click");
   assert.equal(FakeSocket.all.length, before);
+});
+
+test("a QR the server drew with a script in it is not shown, and the link still is", async () => {
+  roomReply = () => reply({ room: "r1", player_token: "tk", join_url: "https://game.test:8443/phone.html#room=r1&token=pt", qr_svg: '<svg onload="alert(1)"><script>alert(2)</script></svg>' });
+  page.el("phone-qr").replaceChildren();
+  page.el("phone-box").hidden = true;
+  await page.el("phone").fire("click");
+  assert.deepEqual(page.el("phone-qr").nodes, []);
+  assert.equal(page.el("phone-qr").innerHTML, "", "nothing went in as markup either");
+  assert.equal(page.el("phone-link").textContent, "https://game.test:8443/phone.html");
+  assert.equal(page.el("phone-box").hidden, false);
 });
