@@ -65,7 +65,9 @@ test("a phone is told where to find the remote: a QR code and the address, on th
   for (const [link, qr] of [["tv-remote-link", "tv-qr"], ["tv-start-link", "tv-start-qr"]] as const) {
     assert.equal(page.el(link).textContent, "http://192.0.2.20:8080/remote.html");
     assert.equal(page.el(link).href, "http://192.0.2.20:8080/remote.html");
-    assert.equal(page.el(qr).innerHTML, '<svg viewBox="0 0 33 33"></svg>');
+    assert.equal(page.el(qr).children.length, 1);
+    assert.equal(page.el(qr).children[0]?.tagName, "svg");
+    assert.equal(page.el(qr).children[0]?.attributes["viewBox"], "0 0 33 33");
   }
 });
 

@@ -33,5 +33,5 @@ test("the page is marked as a TV page, for the stylesheet that hides the control
 test("the phone's QR code is up without anyone pressing anything", () => {
   assert.ok(requests.includes("POST /api/v1/phone/rooms"));
   assert.equal(page.el("phone-box").hidden, false);
-  assert.equal(page.el("phone-qr").innerHTML, "<svg/>");
+  assert.equal(page.el("phone-qr").children[0]?.tagName, "svg");
 });

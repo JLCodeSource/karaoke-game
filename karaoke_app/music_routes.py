@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlencode
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
@@ -35,6 +34,7 @@ from api import (
 from auth import require_api_key
 from catalog import Catalog
 from cover_backfill import usable_cover
+from deps import get_lookup_client
 from enrich import Enricher, Enrichment
 from lookups import parse_lrc, plain_lines
 from music_scan import MusicFile, MusicScanner, OutsideFolderError, inside
@@ -151,7 +151,7 @@ class EnrichResult(BaseModel):
 def _enricher(scanner: MusicScanner) -> Enricher:
     key = str(scanner.root)
     if key not in _enrichers:
-        _enrichers[key] = Enricher(scanner, httpx.AsyncClient(follow_redirects=True))
+        _enrichers[key] = Enricher(scanner, get_lookup_client())  # the one outbound client, built without redirects (deps.py)
     return _enrichers[key]
 
 
