@@ -113,10 +113,15 @@ def test_the_command_exits_0_for_a_ready_broker_and_1_otherwise(
 # TLS: the broker's Kafka listener is TLS, so the probe trusts the stack's CA (REDPANDA_TLS_CA) -------------------------
 
 
+def make_certificate(folder: Path) -> None:
+    """ca.pem, broker.pem and broker.key in FOLDER, from the one-off script."""
+    subprocess.run([str(ROOT / "ops" / "redpanda-tls.sh"), str(folder)], check=True, capture_output=True)  # noqa: S603
+
+
 @pytest.fixture
 def tls_broker(tmp_path: Path, broker: Callable[..., int]) -> tuple[int, str]:
     """A broker that answers ApiVersions inside TLS, with a certificate from ops/redpanda-tls.sh; (port, its CA file)."""
-    subprocess.run([str(ROOT / "ops" / "redpanda-tls.sh"), str(tmp_path)], check=True, capture_output=True)  # noqa: S603
+    make_certificate(tmp_path)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(tmp_path / "broker.pem", tmp_path / "broker.key")
     return broker(reply, tls=context), str(tmp_path / "ca.pem")
@@ -135,7 +140,7 @@ def test_a_tls_broker_whose_certificate_is_signed_by_another_ca_is_not_ready(
     tls_broker: tuple[int, str], tmp_path: Path
 ) -> None:
     other = tmp_path / "other"
-    subprocess.run([str(ROOT / "ops" / "redpanda-tls.sh"), str(other)], check=True, capture_output=True)  # noqa: S603
+    make_certificate(other)
     assert not kafka_answers("127.0.0.1", tls_broker[0], ca_file=str(other / "ca.pem"))
 
 
