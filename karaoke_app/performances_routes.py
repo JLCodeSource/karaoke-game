@@ -16,6 +16,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 
+from error_handlers import refusal
 from performances import Performances, UnknownSongError
 from players_routes import PlayerDep, same_origin
 from rate_limit import same_origin_and_limited
@@ -72,7 +73,9 @@ async def record_guest_performance(body: GuestResult, performances: Performances
     except UnknownSongError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found") from err
     except ValueError as err:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(err)) from err
+        raise refusal(
+            status.HTTP_422_UNPROCESSABLE_ENTITY, "A name is needed", err, f"guest score for {body.song_id}"
+        ) from err
     return {"performance_id": performance_id, "claim_token": token}
 
 
