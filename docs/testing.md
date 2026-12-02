@@ -30,6 +30,18 @@ cache); only the release check, which runs audio through the real containers, ca
   level; the fast job asks `scripts/test-changed.sh --plan`, so CI and the script can't disagree. Every other pull
   request into `dev` stays on the fast level, because CI minutes cost money. A draft pull request runs the fast level only.
 
+## The browser tests run under the page policy
+
+`frontend/e2e/smoke.mjs` and `night.mjs` serve the pages with the Content-Security-Policy in `frontend/e2e/csp.txt`
+(`tests/test_caddyfile.py` keeps it equal to `ops/Caddyfile`), so a script, style or socket the policy forbids is a console
+error that fails them. `passkeys.mjs` drives a running game with a database (`GAME_URL`, default `http://localhost:8000`)
+and adds the same policy to each response itself, because Caddy, which sends it in production, is not in front of that game.
+The policy forbids eval, so these scripts wait by polling `evaluate` (`frontend/e2e/poll.mjs`), not `waitForFunction`.
+
+```bash
+cd frontend && npm run build && node e2e/passkeys.mjs   # with playwright installed, as for smoke.mjs
+```
+
 ## The cycle check
 
 `scripts/check_cycles.py` walks `<base>..HEAD` (the base is `BASE`, else `origin/dev`, else `origin/main`, as

@@ -4,24 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Check the notes</title>
-  <style>
-    body { margin: 0; font-family: system-ui, sans-serif; background: #1a202c; color: #e2e8f0; }
-    main { max-width: 1100px; margin: 0 auto; padding: 20px; }
-    h1 { font-size: 1.5rem; margin: 0 0 6px; }
-    h1 small { font-size: 1rem; font-weight: 400; color: #a0aec0; }
-    .hint { font-size: .85rem; color: #a0aec0; }
-    #status { min-height: 1.4em; color: #fbbf24; }
-    #roll { width: 100%; height: 360px; display: block; border-radius: 8px; background: #111827; cursor: pointer; }
-    .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
-    button, input { font: inherit; padding: 5px 12px; border-radius: 6px; border: 1px solid #4a5568; background: #2d3748; color: inherit; }
-    button:disabled { opacity: .5; }
-    input[type="range"] { flex: 1; min-width: 200px; padding: 0; }
-    .legend span { margin-right: 14px; }
-    .swatch { display: inline-block; width: 12px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
-    kbd { background: #2d3748; border: 1px solid #4a5568; border-radius: 4px; padding: 0 5px; font-size: .8rem; }
-    [hidden] { display: none !important; }
-    a { color: #90cdf4; }
-  </style>
+  <link rel="stylesheet" href="css/melody.css">
 </head>
 <body>
 <main>
@@ -42,10 +25,10 @@
     <button id="delete" disabled title="Delete the note (Delete)">Delete</button>
     <button id="undo" disabled title="Undo (Ctrl+Z)">Undo</button>
     <span class="legend hint">
-      <span><span class="swatch" style="background:#818cf8"></span>note</span>
-      <span><span class="swatch" style="background:#f59e0b"></span>suspect</span>
-      <span><span class="swatch" style="background:#f472b6"></span>selected</span>
-      <span><span class="swatch" style="background:#7dd3fc"></span>vocal</span>
+      <span><span class="swatch swatch-note"></span>note</span>
+      <span><span class="swatch swatch-suspect"></span>suspect</span>
+      <span><span class="swatch swatch-selected"></span>selected</span>
+      <span><span class="swatch swatch-vocal"></span>vocal</span>
     </span>
   </div>
   <div class="controls">

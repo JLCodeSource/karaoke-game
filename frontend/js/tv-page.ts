@@ -1,5 +1,6 @@
 // The TV page (tv.html): the night on a big screen. Wiring only: tv.ts decides, this draws.
 import { byId as $ } from "./dom.js";
+import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
 import { whoAmI } from "./account.js";
 import { backingOf, installVideoSink, parseReport, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
@@ -131,7 +132,7 @@ window.addEventListener("message", (event: MessageEvent) => {
 /** The remote's address, QR code and (when it is not https) the note: on the page and on the start screen. */
 function showRemote(link: RemoteLink): void {
   for (const [qr, anchor, note] of [["tv-qr", "tv-remote-link", "tv-remote-note"], ["tv-start-qr", "tv-start-link", "tv-start-note"]] as const) {
-    $(qr).innerHTML = link.qrSvg; // drawn by our own server (segno), never page text  // nosemgrep: player-dom-html-sink
+    showQr($(qr), link.qrSvg);
     const address = $<HTMLAnchorElement>(anchor);
     address.textContent = link.url;
     address.href = link.url;
