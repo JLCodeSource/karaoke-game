@@ -1,10 +1,12 @@
 # Phone rooms and the WebSocket: audit and fixes
 
 Bead `karaoke-security-phone-rooms-websocket`, part of the security sweep (`karaoke-security-sweep`).
-Code: `karaoke_app/phone_routes.py`. Tests: `karaoke_app/tests/test_phone.py`.
+Code: `karaoke_app/phone_routes.py` (limits in `karaoke_app/settings.py`). Tests: `karaoke_app/tests/test_phone.py`,
+`frontend/tests/phone-resume.test.ts`. The three follow-ups the audit left (a per-address room quota, takeover protection
+for the phone side, settings for the limits) are done: see below.
 
 A room joins the TV's player page and a guest's phone. `POST /api/v1/phone/rooms` opens one; the phone then opens
-`WS /api/v1/phone/rooms/{code}/ws?role=player|phone&token=...`. The server only relays: signalling text (JSON) both ways,
+`WS /api/v1/phone/rooms/{code}/ws?role=player|phone&token=...[&resume=...]`. The server only relays: signalling text (JSON) both ways,
 and audio chunks (binary, the fallback when WebRTC cannot connect) from the phone to the player.
 The player works the singer's pitch out from the audio it receives; **no message carries a pitch**.
 
@@ -14,17 +16,17 @@ The player works the singer's pitch out from the audio it receives; **no message
 | --- | --- |
 | Room code entropy | `secrets.token_urlsafe(6)`: 8 characters, 48 bits. The code only names the room; the tokens are the secret. No change. |
 | Token entropy and comparison | Each side has its own `secrets.token_urlsafe(24)` (192 bits). The upgrade needs **both** the code (room) and the token for the claimed role, compared with `secrets.compare_digest`. No change. |
-| Who may join | Anyone holding the room's phone token: it is in the QR code (in the `#` fragment, so it never reaches a log or a Referer). Anyone holding the player token: only the page that opened the room. See "A second phone" below. |
-| Expiry | Fixed: a room used to live a flat six hours even when empty. It now ends after 30 minutes with nobody in it (`IDLE_MINUTES`), and at six hours (`ROOM_HOURS`) even while connected: the next frame closes the connection with 4404. At most 200 rooms exist (`MAX_ROOMS`); the oldest goes first. |
+| Who may join | Anyone holding the room's phone token: it is in the QR code (in the `#` fragment, so it never reaches a log or a Referer). Anyone holding the player token: only the page that opened the room. A second phone is refused while the first is live: see "A second phone taking over" below. |
+| Expiry | Fixed: a room used to live a flat six hours even when empty. It now ends after 30 minutes with nobody in it (`PHONE_IDLE_MINUTES`), and at six hours (`PHONE_ROOM_HOURS`) even while connected: the next frame closes the connection with 4404. At most 200 rooms exist (`PHONE_MAX_ROOMS`); the oldest goes first, and no address holds more than 20 (see "Per address"). |
 | `Origin` on the upgrade | Fixed: a browser sends no CORS check for a WebSocket, so a page on another site could join with a stolen token. An upgrade whose `Origin` is `null` or whose host is not the request's `Host` is refused with 4403, before the room is looked up. No `Origin` (an app or script) passes, like `same_origin` for HTTP. The check is `client_guards.is_cross_origin`, shared with `same_origin`. |
-| Per message | Fixed: a frame over `MAX_FRAME_BYTES` (256 KiB, counted in bytes) used to be dropped without a word. It now closes the connection with 1009 (message too big). |
-| Per connection | Fixed: nothing limited frame rate. A connection may send `MAX_MESSAGES_PER_SECOND` (100) frames and `MAX_BYTES_PER_SECOND` (1 MiB) in any second; past that it is closed with 4429. Real traffic is far below this: a few signalling messages and small audio chunks. |
-| Per room | At most one connection per side, so two in all. A second connection on a side replaces the first (see below). |
-| Per address | Fixed: join attempts (right or wrong) are counted per client address, `JOIN_ATTEMPTS_PER_WINDOW` (60) per `RATE_LIMIT_WINDOW_SECONDS`; past that even a correct token gets 4429. Opening rooms was already limited (#202). |
+| Per message | Fixed: a frame over `PHONE_MAX_FRAME_BYTES` (256 KiB, counted in bytes) used to be dropped without a word. It now closes the connection with 1009 (message too big). |
+| Per connection | Fixed: nothing limited frame rate. A connection may send `PHONE_MAX_MESSAGES_PER_SECOND` (100) frames and `PHONE_MAX_BYTES_PER_SECOND` (1 MiB) in any second; past that it is closed with 4429. Real traffic is far below this: a few signalling messages and small audio chunks. |
+| Per room | At most one connection per side, so two in all: fixed by the design, not a setting. A second *player* connection replaces the first. A second *phone* is refused while the first is live, unless it shows the resume secret (see below). |
+| Per address | Fixed: join attempts (right or wrong) are counted per client address, `PHONE_JOIN_ATTEMPTS_PER_WINDOW` (60) per `RATE_LIMIT_WINDOW_SECONDS`; past that even a correct token gets 4429. Opening rooms was already limited (#202). Live rooms are capped too: fixed, an address holds at most `PHONE_MAX_ROOMS_PER_ADDRESS` (20) rooms and opening another ends its own oldest, so it can no longer push other guests' rooms out of the table (it used to be able to reach the 200-room cap in four minutes). |
 | What's logged | The phone routes log nothing. uvicorn's access log did write the whole upgrade URL, `?token=` included: now redacted (see `logging-and-pii.md`). |
 
 Close codes: 4400 bad message, 4401 wrong token, 4403 other site, 4404 no such room or ended, 4409 replaced,
-4429 too fast, 1009 too big.
+4423 a phone is already in the room, 4429 too fast, 1009 too big.
 
 ## What a rogue client can do to a running song
 
@@ -39,18 +41,35 @@ A rogue **phone** is anyone who scanned the QR code (or saw the TV).
   a `record-state`, nor the player a `record`.
 - **Floods:** a flood of frames, or of huge ones, is cut off (1009, 4429), and the other side is told the peer left.
 - **Binary to the phone:** the player's binary frames were already dropped; they still are.
-- **A second phone taking over:** *not fixed, by design, recorded as a follow-up.* A phone that joins again replaces the
-  first, because a phone that reloads or loses signal reconnects before the server notices the old connection is dead.
-  The cost is that anyone with the phone token (the QR code) can take the phone's place. The player is told
-  (`peer joined`), the old phone is closed (4409), and the guest sees "Phone disconnected. Scan again". They cannot read
-  the player's pitch or score, cannot change a song and cannot reach another room. They can send audio in place of the
-  singer's. The fix that keeps reconnects working is a resume secret the first phone holds
-  (bead `karaoke-security-phone-takeover-resume`).
-- **Filling the room table:** one address can open 60 rooms a minute, so it can push the 200-room cap and evict other
-  guests' rooms (bead `karaoke-security-phone-room-quota`).
+- **A second phone taking over:** fixed. The first phone to join is sent a **resume secret** (192 bits, its first
+  message, `{"type":"resume","secret":...}`). The phone page keeps it in `sessionStorage`, per room, and shows it
+  (`&resume=`) when it joins again, so a reload or a dropped connection still gets back in. A phone that joins while
+  the first is live without that secret is closed with 4423 before it is accepted: the player is not told, the first
+  phone is untouched, and the new phone's page says another phone is already connected. A phone that shows the secret
+  replaces its own old connection (4409), which is how a reconnect gets in before the server notices the old one died.
+  *What remains:* once the first phone has really gone (its connection closed, and no resume yet), a fresh scan is
+  admitted and gets a new secret, so someone with the QR code can take the place of a phone that has dropped, in the
+  gap before it resumes. That is the price of letting a guest whose browser lost its storage back in. It still does
+  not reach the player's pitch or score, another room or any song: it can only send audio in the singer's place.
+- **Filling the room table:** fixed by the per-address quota above. An address that keeps opening rooms only loses its
+  own oldest, never another address's.
 
 ## Settings
 
-The limits are constants in `phone_routes.py` (no setting reads them yet): `ROOM_HOURS`, `IDLE_MINUTES`, `MAX_ROOMS`,
-`MAX_FRAME_BYTES`, `MAX_MESSAGES_PER_SECOND`, `MAX_BYTES_PER_SECOND`, `JOIN_ATTEMPTS_PER_WINDOW`
-(`karaoke-security-phone-limits-settings`).
+Every limit is an environment setting read in `karaoke_app/settings.py`, with the defaults the audit chose. Set it in
+`.env` or the compose environment of the `karaoke_app` service; a change needs a restart (rooms are in memory).
+
+| Setting | Default | Limit |
+| --- | --- | --- |
+| `PHONE_ROOM_HOURS` | 6 | A room ends this long after it opened, even while connected. |
+| `PHONE_IDLE_MINUTES` | 30 | A room with nobody in it ends after this long. |
+| `PHONE_MAX_ROOMS` | 200 | Live rooms in all; the oldest goes first. |
+| `PHONE_MAX_ROOMS_PER_ADDRESS` | 20 | Live rooms one address holds; its own oldest goes first. |
+| `PHONE_MAX_FRAME_BYTES` | 262144 | A larger frame closes the connection (1009). |
+| `PHONE_MAX_MESSAGES_PER_SECOND` | 100 | Frames per connection per second (4429 past it). |
+| `PHONE_MAX_BYTES_PER_SECOND` | 1048576 | Bytes per connection per second (4429 past it). |
+| `PHONE_JOIN_ATTEMPTS_PER_WINDOW` | 60 | WebSocket joins per address per `RATE_LIMIT_WINDOW_SECONDS` (4429 past it). |
+
+A room reads `PHONE_ROOM_HOURS` and `PHONE_IDLE_MINUTES` when it opens, a connection reads the frame and rate limits when
+it joins, and the room table reads the room counts each time a room opens. Opening rooms is limited separately by
+`RATE_LIMIT_PHONE_ROOMS` (`api-auth.md`).
