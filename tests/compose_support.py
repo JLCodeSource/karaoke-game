@@ -38,7 +38,8 @@ def base_resolved(env: dict[str, str]) -> dict[str, dict[str, object]]:
 
 def service_environment(service: str, **env: str) -> dict[str, str]:
     """What the base file gives SERVICE as its environment under ENV."""
-    environment = base_resolved(stack_environment(**env))["services"][service]["environment"]
+    services = base_resolved(stack_environment(**env))["services"]
+    environment = services[service]["environment"]  # type: ignore[index]
     assert isinstance(environment, dict)
     return {str(k): str(v) for k, v in environment.items()}
 
