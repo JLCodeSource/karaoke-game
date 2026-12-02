@@ -64,23 +64,15 @@ class NotesEventProducer(BaseProducer[MelodyEvent]):
             # Send the event using the Redpanda client
             await self.client.send_message(target_topic, message, key if key is not None else event.song_id)
             logger.info(
-                "Successfully sent Melody event to topic %s - song_id: %s, user_id: %s, midi_minio_key: %s, "
-                "json_minio_key: %s, status: %s, timestamp: %s, error: %s, request_id: %s, version: %s",
+                "Sent Melody event to topic %s: song_id=%s, status=%s, request_id=%s",
                 target_topic,
                 event.song_id,
-                event.user_id,
-                event.midi_minio_key,
-                event.json_minio_key,
                 event.status,
-                event.timestamp,
-                event.error,
                 event.request_id,
-                event.version,
             )
         except RedpandaClientError:
             logger.exception("Failed to send Melody event to topic %s", target_topic)
             return False
-        logger.debug("Successfully sent Melody event to topic %s: %s", target_topic, message)
         return True
 
     async def create_topic(self, topic: str, partitions: int = 1, replication_factor: int = 1) -> bool:
