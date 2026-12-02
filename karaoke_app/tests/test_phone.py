@@ -23,6 +23,7 @@ from phone_routes import (
     CLOSE_NO_ROOM,
     CLOSE_RATE_LIMITED,
     CLOSE_REPLACED,
+    CLOSE_TAKEN,
     CLOSE_TOO_BIG,
     Room,
     Rooms,
@@ -50,6 +51,13 @@ def _open(client: TestClient) -> tuple[str, str, str]:
     return body["room"], body["player_token"], fragment["token"][0]
 
 
+def _resume_secret(guest: WebSocketTestSession) -> str:
+    """The first message a phone is sent: the secret it must show to reconnect while it is the live phone."""
+    hello = guest.receive_json()
+    assert hello["type"] == "resume"
+    return str(hello["secret"])
+
+
 @contextmanager
 def _paired(client: TestClient) -> Iterator[tuple[WebSocketTestSession, WebSocketTestSession]]:
     """The player's and the phone's connections to a new room, both past the "joined" announcements."""
@@ -59,6 +67,7 @@ def _paired(client: TestClient) -> Iterator[tuple[WebSocketTestSession, WebSocke
         client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
     ):
         host.receive_json()
+        _resume_secret(guest)
         guest.receive_json()
         yield host, guest
 
@@ -107,6 +116,7 @@ def test_a_same_origin_upgrade_and_one_without_an_origin_are_accepted(client: Te
         client.websocket_connect(PEER.format(room, "phone", phone)) as guest,  # a script sends no Origin
     ):
         assert host.receive_json() == {"type": "peer", "state": "joined"}
+        _resume_secret(guest)
         assert guest.receive_json() == {"type": "peer", "state": "joined"}
 
 
@@ -115,6 +125,7 @@ def test_signalling_and_audio_are_relayed_and_joins_announced(client: TestClient
     with client.websocket_connect(PEER.format(room, "player", player)) as host:
         with client.websocket_connect(PEER.format(room, "phone", phone)) as guest:
             assert host.receive_json() == {"type": "peer", "state": "joined"}
+            _resume_secret(guest)
             assert guest.receive_json() == {"type": "peer", "state": "joined"}
             host.send_text('{"type":"offer","sdp":"x"}')
             assert guest.receive_json() == {"type": "offer", "sdp": "x"}
@@ -189,20 +200,78 @@ def test_the_player_cannot_push_binary_to_the_phone(client: TestClient) -> None:
         assert guest.receive_json() == {"type": "offer"}
 
 
-def test_a_reconnecting_phone_replaces_the_old_connection(client: TestClient) -> None:
+def test_the_first_phone_is_given_a_resume_secret_that_is_not_the_token(client: TestClient) -> None:
+    room, player, phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(room, "player", player)),
+        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
+    ):
+        secret = _resume_secret(guest)
+    assert len(secret) >= 32
+    assert secret != phone
+    other_room, other_player, other_phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(other_room, "player", other_player)),
+        client.websocket_connect(PEER.format(other_room, "phone", other_phone)) as guest,
+    ):
+        assert _resume_secret(guest) != secret
+
+
+def test_a_second_scan_is_refused_while_the_first_phone_is_live(client: TestClient) -> None:
+    room, player, phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(room, "player", player)) as host,
+        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
+    ):
+        host.receive_json()
+        _resume_secret(guest)
+        guest.receive_json()
+        for url in (PEER.format(room, "phone", phone), PEER.format(room, "phone", phone) + "&resume=guess"):
+            with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(url):
+                pass
+            assert refused.value.code == CLOSE_TAKEN
+        guest.send_text('{"type":"candidate"}')  # the first phone is still the one in the room
+        assert host.receive_json() == {"type": "candidate"}
+
+
+def test_a_phone_that_shows_its_secret_replaces_its_own_dead_connection(client: TestClient) -> None:
     room, player, phone = _open(client)
     with client.websocket_connect(PEER.format(room, "player", player)) as host:
         with client.websocket_connect(PEER.format(room, "phone", phone)) as old:
             assert host.receive_json()["state"] == "joined"
+            secret = _resume_secret(old)
             assert old.receive_json()["state"] == "joined"
-            with client.websocket_connect(PEER.format(room, "phone", phone)) as new:
+            with client.websocket_connect(PEER.format(room, "phone", phone) + f"&resume={secret}") as new:
                 assert host.receive_json()["state"] == "joined"
                 with pytest.raises(WebSocketDisconnect) as replaced:
                     old.receive_json()
                 assert replaced.value.code == CLOSE_REPLACED
+                assert _resume_secret(new) == secret, "the phone keeps the one secret it holds"
                 new.send_text('{"type":"candidate"}')
                 assert host.receive_json() == {"type": "candidate"}
         assert host.receive_json() == {"type": "peer", "state": "left"}
+
+
+def test_once_the_first_phone_has_gone_a_new_scan_is_admitted_with_a_new_secret(client: TestClient) -> None:
+    room, player, phone = _open(client)
+    with client.websocket_connect(PEER.format(room, "player", player)):
+        with client.websocket_connect(PEER.format(room, "phone", phone)) as first:
+            first_secret = _resume_secret(first)
+        with client.websocket_connect(PEER.format(room, "phone", phone)) as second:  # a fresh scan, no secret
+            assert _resume_secret(second) != first_secret
+            url = PEER.format(room, "phone", phone) + f"&resume={first_secret}"
+            with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(url):
+                pass  # the first phone's secret no longer opens the room
+            assert refused.value.code == CLOSE_TAKEN
+
+
+def test_a_phone_that_dropped_resumes_with_its_secret(client: TestClient) -> None:
+    room, player, phone = _open(client)
+    with client.websocket_connect(PEER.format(room, "player", player)):
+        with client.websocket_connect(PEER.format(room, "phone", phone)) as first:
+            secret = _resume_secret(first)
+        with client.websocket_connect(PEER.format(room, "phone", phone) + f"&resume={secret}") as again:
+            assert _resume_secret(again) == secret
 
 
 def _open_rooms(monkeypatch: pytest.MonkeyPatch, owners: list[str]) -> tuple[Rooms, list[Room]]:
@@ -433,6 +502,7 @@ def test_a_room_in_use_is_not_idle(client: TestClient, monkeypatch: pytest.Monke
         client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
     ):
         host.receive_json()
+        _resume_secret(guest)
         guest.receive_json()
         clock.now += DEFAULT_PHONE_IDLE_MINUTES * 60 + 1
         guest.send_text('{"type":"candidate"}')
