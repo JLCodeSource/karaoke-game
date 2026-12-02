@@ -2,10 +2,18 @@
 # Only the separator reserves the GPU (a 4 GB card is enough); the notes model is tiny and runs on the CPU.
 # Least privilege for the services we build: no capabilities, no setuid gains, and a read-only root
 # (docs/security/containers-and-network.md). Each one adds its own writable /tmp.
-x-hardened: &hardened
+x-no-privileges: &no-privileges
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
+x-hardened: &hardened
+  <<: *no-privileges
   read_only: true
+
+# The images we do not build (MinIO, Caddy, the backup) run as one unprivileged user, DATA_UID:DATA_GID, which owns
+# their data folders: ops/migrate-data-ownership.sh hands an existing install over once (docs/security/).
+x-unprivileged: &unprivileged
+  <<: *no-privileges
+  user: "${DATA_UID:-10001}:${DATA_GID:-10001}"
 
 services:
   redpanda:
@@ -31,7 +39,17 @@ services:
       # Tells Seastar (the framework Redpanda uses under the hood) to use 1 core on the system.
       - --smp 1
       - --default-log-level=info
-    image: docker.redpanda.com/redpandadata/redpanda:latest
+      # SASL (SCRAM) on the Kafka API: every client logs in as the one superuser that RP_BOOTSTRAP_USER creates at start
+      - --set
+      - redpanda.enable_sasl=true
+      - --set
+      - redpanda.superusers=['${REDPANDA_SASL_USER:?set REDPANDA_SASL_USER in .env}']
+    # v25.3.18, pinned by digest (as shared/testing/servers.py): a new release is a change to this file
+    image: docker.redpanda.com/redpandadata/redpanda@sha256:f932b4ebedf5711d4c19d3f38c428ee10208a162f232a313aa741e0271212f8a
+    environment:
+      # The first user, created at startup (a superuser, see --set above). Redpanda's data is a tmpfs, so a changed
+      # password in .env takes effect on the next start. Split at the first ":": use hex, no ":" in the password.
+      - RP_BOOTSTRAP_USER=${REDPANDA_SASL_USER}:${REDPANDA_SASL_PASSWORD:?set REDPANDA_SASL_PASSWORD in .env (openssl rand -hex 24)}
     volumes:
       - redpanda-data:/var/lib/redpanda/data
     ports:
@@ -43,7 +61,8 @@ services:
       - "127.0.0.1:${HOST_PORT_ADMIN:-19644}:9644"
 
   console:
-    image: docker.redpanda.com/redpandadata/console:latest
+    # Pinned by digest: the :latest published on 2026-12-01
+    image: docker.redpanda.com/redpandadata/console@sha256:aa055a971965606f89c00cc2367e38c95f93f0cb3a4ff96701cbb117af8e23f8
     entrypoint: /bin/sh
     command: -c 'echo "$$CONSOLE_CONFIG_FILE" > /tmp/config.yml; /app/console'
     environment:
@@ -51,6 +70,11 @@ services:
       CONSOLE_CONFIG_FILE: |
         kafka:
           brokers: ["redpanda:9092"]
+          sasl:
+            enabled: true
+            username: "${REDPANDA_SASL_USER}"
+            password: "${REDPANDA_SASL_PASSWORD}"
+            mechanism: SCRAM-SHA-256
         schemaRegistry:
           enabled: true
           urls: ["http://redpanda:8081"]
@@ -64,6 +88,7 @@ services:
       - redpanda
 
   minio:
+    <<: *unprivileged
     # minio/minio is no longer published; pgsty/silo is the community fork (RELEASE.2026-10-26T00-00-00Z)
     image: pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
     command: server --console-address ":9001" /data
@@ -94,6 +119,7 @@ services:
       retries: 20
 
   postgres-backup:
+    <<: *unprivileged
     # Nightly pg_dump of the catalog into BACKUP_DATA_DIR (ops/pg-backup.sh; restoring: docs/storage.md).
     image: postgres:18-alpine
     entrypoint: ["/bin/sh", "/ops/pg-backup.sh"]
@@ -127,6 +153,8 @@ services:
       - SEPARATION_OVERLAP=${SEPARATION_OVERLAP:-2}
       - SEPARATION_HALF_PRECISION=${SEPARATION_HALF_PRECISION:-auto}
       - REDPANDA_BROKERS=${REDPANDA_BROKERS}
+      - REDPANDA_SASL_USER=${REDPANDA_SASL_USER:?set REDPANDA_SASL_USER in .env}
+      - REDPANDA_SASL_PASSWORD=${REDPANDA_SASL_PASSWORD:?set REDPANDA_SASL_PASSWORD in .env (openssl rand -hex 24)}
       - SCHEMA_REGISTRY_URL=${SCHEMA_REGISTRY_URL:-http://redpanda:8081}
       - MINIO_ENDPOINT=${MINIO_ENDPOINT}
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
@@ -152,6 +180,8 @@ services:
       dockerfile: ./notes_service/Dockerfile
     environment:
       - REDPANDA_BROKERS=${REDPANDA_BROKERS}
+      - REDPANDA_SASL_USER=${REDPANDA_SASL_USER:?set REDPANDA_SASL_USER in .env}
+      - REDPANDA_SASL_PASSWORD=${REDPANDA_SASL_PASSWORD:?set REDPANDA_SASL_PASSWORD in .env (openssl rand -hex 24)}
       - SCHEMA_REGISTRY_URL=${SCHEMA_REGISTRY_URL:-http://redpanda:8081}
       - MINIO_ENDPOINT=${MINIO_ENDPOINT}
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
@@ -170,11 +200,14 @@ services:
       dockerfile: ./karaoke_app/Dockerfile
     environment:
       - REDPANDA_BROKERS=${REDPANDA_BROKERS}
+      - REDPANDA_SASL_USER=${REDPANDA_SASL_USER:?set REDPANDA_SASL_USER in .env}
+      - REDPANDA_SASL_PASSWORD=${REDPANDA_SASL_PASSWORD:?set REDPANDA_SASL_PASSWORD in .env (openssl rand -hex 24)}
       - SCHEMA_REGISTRY_URL=${SCHEMA_REGISTRY_URL:-http://redpanda:8081}
       - MINIO_ENDPOINT=${MINIO_ENDPOINT}
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
       - KARAOKE_API_KEY=${KARAOKE_API_KEY}
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-${COMPOSE_SUBNET:-10.201.164.0/24}}  # who X-Forwarded-For is believed from
       - API_DOCS=${API_DOCS:-0}  # 1: serve /docs, /redoc and /openapi.json (development only)
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-karaoke}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-karaoke}
       - MUSIC_ROOT=/music
@@ -201,6 +234,12 @@ services:
     # Optional HTTPS for phones: `docker compose --profile https up -d`. See docs/https.md.
     image: caddy:2.11.9-alpine
     profiles: ["https"]
+    <<: *unprivileged
+    # Ports 80 and 443 for a process with no capabilities (no-new-privileges rules out a file capability on the binary)
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    # The image's /config is root's; Caddy keeps its autosaved config there, and loses nothing when it is re-created
+    tmpfs: ["/config:uid=${DATA_UID:-10001},gid=${DATA_GID:-10001}"]
     environment:
       - KARAOKE_HOST=${KARAOKE_HOST:-localhost}
       - CADDY_TLS=${CADDY_TLS:-internal}
@@ -215,6 +254,15 @@ services:
     depends_on:
       karaoke-app:
         condition: service_started
+
+# The network is pinned so that the address Caddy reaches the app from is known: the app believes X-Forwarded-For only
+# from TRUSTED_PROXIES, which defaults to exactly this subnet. If it clashes with a network you already use, set
+# COMPOSE_SUBNET in .env (docs/security/containers-and-network.md).
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${COMPOSE_SUBNET:-10.201.164.0/24}
 
 volumes:
   separation-tmp:

@@ -4,11 +4,12 @@ import json
 import os
 import re
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
-from tests.compose_support import ROOT, SECRETS
+from tests.compose_support import ROOT, stack_environment
 
 FILES = ["docker-compose.yml", "docker-compose.e2e.yml"]
 LOOPBACK = "127.0.0.1"
@@ -22,24 +23,21 @@ LAN_ALLOWED = {
 Services = dict[str, dict[str, object]]
 
 
-def compose_services(*, interpolate: bool = True) -> Services:
-    """Every service of the base file plus the e2e override, with the https profile on (so caddy is included)."""
-    files = [arg for name in FILES for arg in ("-f", name)]
+def compose_services(*, interpolate: bool = True, files: Sequence[str] = ()) -> Services:
+    """Every service of ``files`` (default FILES: the base file plus the e2e override), with the https profile on (so
+    caddy is included)."""
+    flag_files = [arg for name in files or FILES for arg in ("-f", name)]
     flags = [] if interpolate else ["--no-interpolate"]
     result = subprocess.run(  # noqa: S603
-        ["docker", "compose", *files, "--profile", "https", "config", "--format", "json", *flags],  # noqa: S607
+        ["docker", "compose", *flag_files, "--profile", "https", "config", "--format", "json", *flags],  # noqa: S607
         cwd=ROOT,
         capture_output=True,
         text=True,
         check=True,
-        env=_environment(),
+        env=stack_environment(),
     )
     services: Services = json.loads(result.stdout)["services"]
     return services
-
-
-def _environment() -> dict[str, str]:
-    return {k: v for k, v in os.environ.items() if not k.startswith("HOST_PORT_")} | SECRETS
 
 
 def published_ports(services: Services) -> list[tuple[str, int, str]]:

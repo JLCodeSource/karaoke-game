@@ -23,6 +23,7 @@ the variable) the tests that need a server are skipped. If a run is killed, its 
 
 import contextlib
 import os
+import secrets
 import shutil
 import socket
 import subprocess
@@ -40,9 +41,14 @@ from kafka.errors import KafkaError
 from minio import Minio
 
 from shared.utils.minio import MinioClient
+from shared.utils.redpanda import kafka_auth_settings, scram_settings
 
 MINIO_IMAGE = "pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329"  # as docker-compose.yml
-REDPANDA_IMAGE = "docker.redpanda.com/redpandadata/redpanda:v25.3.18"
+# v25.3.18, as docker-compose.yml
+REDPANDA_IMAGE = (
+    "docker.redpanda.com/redpandadata/redpanda@sha256:f932b4ebedf5711d4c19d3f38c428ee10208a162f232a313aa741e0271212f8a"
+)
+REDPANDA_USER = "karaoke-test"
 T = TypeVar("T")
 LABEL = "karaoke-test"
 STARTUP_SECONDS = 90
@@ -180,20 +186,41 @@ def minio() -> Iterator[MinioServer]:
 class RedpandaServer:
     brokers: str
     registry_url: str | None  # None when a server given by TEST_REDPANDA_BROKERS has no TEST_SCHEMA_REGISTRY_URL
+    user: str | None = None  # the SASL login (as the game's broker, which refuses clients without one)
+    password: str | None = None
 
 
 @pytest.fixture(scope="session")
 def redpanda_server() -> Iterator[RedpandaServer]:
+    """The test Redpanda, with its login in REDPANDA_SASL_USER and REDPANDA_SASL_PASSWORD for the whole run, so every
+    client built by the code under test (and ``kafka_auth_settings()`` in tests) logs in."""
+    with _redpanda_server() as server, pytest.MonkeyPatch.context() as patch:
+        if server.user and server.password:
+            patch.setenv("REDPANDA_SASL_USER", server.user)
+            patch.setenv("REDPANDA_SASL_PASSWORD", server.password)
+        yield server
+
+
+@contextlib.contextmanager
+def _redpanda_server() -> Iterator[RedpandaServer]:
     if brokers := os.getenv("TEST_REDPANDA_BROKERS"):
-        yield RedpandaServer(brokers, os.getenv("TEST_SCHEMA_REGISTRY_URL"))
+        yield RedpandaServer(
+            brokers,
+            os.getenv("TEST_SCHEMA_REGISTRY_URL"),
+            os.getenv("TEST_REDPANDA_SASL_USER"),
+            os.getenv("TEST_REDPANDA_SASL_PASSWORD"),
+        )
         return
+    password = secrets.token_hex(16)
 
     def build(port: int) -> Spec[RedpandaServer]:
         registry_port = free_port()
-        server = RedpandaServer(f"127.0.0.1:{port}", f"http://127.0.0.1:{registry_port}")
+        server = RedpandaServer(f"127.0.0.1:{port}", f"http://127.0.0.1:{registry_port}", REDPANDA_USER, password)
 
         def ready() -> bool:
-            admin = KafkaAdminClient(bootstrap_servers=[server.brokers], request_timeout_ms=3000)
+            admin = KafkaAdminClient(
+                bootstrap_servers=[server.brokers], request_timeout_ms=3000, **scram_settings(REDPANDA_USER, password)
+            )
             try:
                 admin.list_topics()
             finally:
@@ -203,7 +230,9 @@ def redpanda_server() -> Iterator[RedpandaServer]:
                 return healthy
 
         args = ["-p", f"127.0.0.1:{port}:{port}", "-p", f"127.0.0.1:{registry_port}:{registry_port}"]
+        args += ["-e", f"RP_BOOTSTRAP_USER={REDPANDA_USER}:{password}"]
         args += [REDPANDA_IMAGE, "redpanda", "start", "--mode", "dev-container", "--smp", "1"]
+        args += ["--set", "redpanda.enable_sasl=true", "--set", f"redpanda.superusers=['{REDPANDA_USER}']"]
         args += ["--kafka-addr", f"0.0.0.0:{port}", "--advertise-kafka-addr", server.brokers]
         args += ["--schema-registry-addr", f"0.0.0.0:{registry_port}"]
         return Spec(args, ready, server)
@@ -254,7 +283,7 @@ def minio_storage(minio: MinioServer, monkeypatch: pytest.MonkeyPatch) -> Iterat
 def new_topic(redpanda: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str], str]]:
     """Makes topics for this test only: ``new_topic("audio-commands")`` returns the real name. Deleted afterwards."""
     monkeypatch.setenv("REDPANDA_BROKERS", redpanda)
-    admin = KafkaAdminClient(bootstrap_servers=redpanda.split(","))
+    admin = KafkaAdminClient(bootstrap_servers=redpanda.split(","), **kafka_auth_settings())
     made: list[str] = []
 
     def make(role: str) -> str:

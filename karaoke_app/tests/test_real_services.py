@@ -28,7 +28,7 @@ from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessing
 from shared.schemas.song_package import LyricItem, SongManifest
 from shared.testing.servers import MinioServer
 from shared.utils.minio import MinioClient
-from shared.utils.redpanda import RedpandaClient, message_payload, message_with
+from shared.utils.redpanda import RedpandaClient, kafka_auth_settings, message_payload, message_with
 from store import SongStore
 from tracker import StatusTracker
 
@@ -45,7 +45,11 @@ async def eventually(check: Callable[[], Awaitable[bool]], seconds: float = 30.0
 
 def consume(brokers: str, topic: str, count: int, seconds: float = 20.0) -> list[JSONObject]:
     consumer = KafkaConsumer(
-        topic, bootstrap_servers=brokers.split(","), auto_offset_reset="earliest", group_id=f"t-{uuid.uuid4().hex[:8]}"
+        topic,
+        bootstrap_servers=brokers.split(","),
+        auto_offset_reset="earliest",
+        group_id=f"t-{uuid.uuid4().hex[:8]}",
+        **kafka_auth_settings(),
     )
     try:
         got: list[JSONObject] = []
@@ -160,7 +164,7 @@ async def test_the_tracker_follows_a_song_to_completed(
         await minio_storage.put_bytes(s.vocals_bucket, store.vocals_key(song_id), b"vox")
         await minio_storage.put_bytes(s.accompaniment_bucket, store.accompaniment_key(song_id), b"band")
         await minio_storage.put_bytes(s.melody_bucket, f"{song_id}.json", json.dumps(NOTES).encode())
-        producer = KafkaProducer(bootstrap_servers=redpanda.split(","))
+        producer = KafkaProducer(bootstrap_servers=redpanda.split(","), **kafka_auth_settings())
         for topic in (separated, melody):
             envelope = {"content": json.dumps({"song_id": song_id, "status": "complete"})}
             producer.send(topic, json.dumps(envelope).encode())

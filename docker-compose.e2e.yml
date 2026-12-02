@@ -5,6 +5,10 @@
 # Only the services the pipeline needs are started (no console), the images are built without running their
 # own unit tests (the docker CI job does that), and the GPU reservation is dropped so the stack runs on
 # CPU-only hosts such as CI runners.
+x-tmpfs: &tmpfs
+  type: tmpfs
+  device: tmpfs
+
 services:
   # Throwaway storage for test runs, never the real data folder.
   minio:
@@ -28,6 +32,10 @@ services:
       - --smp 1
       - --max-networking-io-control-blocks=1000
       - --default-log-level=info
+      - --set
+      - redpanda.enable_sasl=true
+      - --set
+      - redpanda.superusers=['${REDPANDA_SASL_USER:?set REDPANDA_SASL_USER in .env}']
 
   postgres:
     volumes: !override
@@ -69,13 +77,28 @@ services:
       - REDPANDA_BROKERS=redpanda:9092
       - SCHEMA_REGISTRY_URL=http://redpanda:8081
 
+# Not pinned like the base file's: a second project cannot hold the live stack's subnet, so Docker picks one.
+networks:
+  default:
+    ipam: !reset null
+
 volumes:
   # Bigger than the base file's 512m: Redpanda's partition balancer counts what partitions may take, so ten topics on 512m
   # made it report "full nodes: 1" while 168 KiB were written (tests/test_compose_e2e.py). A tmpfs only holds what is written.
   redpanda-data:
     driver_opts:
       o: size=2g,uid=101,gid=101
+  # The unprivileged containers (MinIO, the backup) cannot write to a new named volume, which is root's: these are
+  # RAM-backed like redpanda-data, owned by their user, and gone with `down -v`.
   minio-e2e:
+    driver: local
+    driver_opts:
+      <<: *tmpfs
+      o: size=1g,uid=${DATA_UID:-10001},gid=${DATA_GID:-10001}
   postgres-e2e:
   music-e2e:
   backups-e2e:
+    driver: local
+    driver_opts:
+      <<: *tmpfs
+      o: size=256m,uid=${DATA_UID:-10001},gid=${DATA_GID:-10001}
