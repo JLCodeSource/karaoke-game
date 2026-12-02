@@ -390,6 +390,18 @@ def test_a_code_only_change_skips_the_e2e_section_without_the_flag(repo: Path) -
     assert e2e_of(plan(repo)) == "skip"
 
 
+@pytest.mark.parametrize("changed_file", ["ops/Caddyfile", "docker-compose.yml", "notes_service/Dockerfile", ".env.example"])
+def test_testing_everything_still_runs_e2e_when_the_branch_changes_a_container(repo: Path, changed_file: str) -> None:
+    branch_changing(repo, changed_file)
+    assert e2e_of(plan(repo, TEST_EVERYTHING="1")) == "run"
+
+
+def test_testing_everything_without_a_container_change_skips_e2e_unless_asked(repo: Path) -> None:
+    feature_branch(repo)
+    assert e2e_of(plan(repo, TEST_EVERYTHING="1")) == "skip"
+    assert e2e_of(plan(repo, "--e2e", TEST_EVERYTHING="1")) == "run"
+
+
 def test_the_e2e_flag_still_runs_the_pipeline_when_the_code_changed(repo: Path) -> None:
     feature_branch(repo)
     assert e2e_of(plan(repo, "--e2e")) == "run"
