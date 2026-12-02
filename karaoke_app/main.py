@@ -34,6 +34,7 @@ from queue_routes import router as queue_router
 from ratings import Ratings
 from ratings_routes import router as ratings_router
 from recordings_routes import router as recordings_router
+from security_headers import SecurityHeadersMiddleware
 from settings import get_settings
 from shared.utils.endpoints import DefaultEndpoints
 from shared.utils.logger import logger, redact_uvicorn_logs
@@ -137,6 +138,7 @@ def make_app(*, api_docs: bool) -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["*"],
     )
+    app.add_middleware(SecurityHeadersMiddleware)  # outermost, so a 413 or a CORS answer carries the policy too
     redact_uvicorn_logs()  # uvicorn logs every request URL, and the phone WebSocket's carries its token
     register_error_handlers(app)
     DefaultEndpoints(service_name="karaoke-app").register_endpoints(app)

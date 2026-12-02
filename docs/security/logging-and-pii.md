@@ -1,6 +1,7 @@
 # Logs and error responses: audit and fixes
 
-Bead `karaoke-security-logging-and-pii`, part of the security sweep (`karaoke-security-sweep`).
+Beads `karaoke-security-logging-and-pii`, `karaoke-security-error-detail-call-sites`, `karaoke-security-log-paths-and-dumps` and
+`karaoke-security-csp-app`, part of the security sweep (`karaoke-security-sweep`).
 Code: `shared/utils/logger.py`, `karaoke_app/error_handlers.py`, `karaoke_app/main.py`.
 Tests: `tests/shared/test_logger_redaction.py`, `karaoke_app/tests/test_security_errors.py`.
 
@@ -15,9 +16,9 @@ A read of every `logger.*` call in the game server, the separation and notes ser
 | Tokens, API keys, session cookies | Not logged by a call site. **uvicorn's access log wrote the phone WebSocket URL with `?token=`** and every client address. Fixed below. |
 | Lyrics | Never logged. |
 | Song ids | Logged (`lyrics for <id>: <status>`): an opaque id, kept. |
-| File and object paths | Logged at INFO by the separation and notes services and the shared MinIO helpers (`Uploading ... to bucket/key`, temp-file paths). Paths inside the containers, not the host. Kept: they are what an operator debugs with, and those services are not reachable from outside. Follow-up `karaoke-security-log-paths-and-dumps`. |
+| File and object paths | Were logged at INFO by the separation and notes services and the shared MinIO helpers (bucket keys, temp-file paths). **Fixed below**: they log ids, sizes and counts. |
 | IP addresses | Only in uvicorn's access log (the real client's, from Caddy). Now masked. |
-| Message dumps | `shared/utils/redpanda.py` logs whole event messages at DEBUG (off at INFO). Follow-up, same bead as above. |
+| Message dumps | Were logged whole (sent events, emitted messages, unparseable messages, a finished command's result with its notes, an invalid command's input). **Fixed below.** |
 
 ## Fixes
 
@@ -49,9 +50,44 @@ internal, nothing outside the compose network reaches them, and their access lin
 - `/docs`, `/redoc` and `/openapi.json` are off by default (`karaoke-security-docs-exposure`); debug is off, so Starlette
   never renders a traceback page.
 
-## Not fixed here (other files, raised as beads)
+## Error details and job errors
 
-- `karaoke-security-error-detail-call-sites`: 4xx details built from `str(err)` (`api.py`, `queue_routes.py`,
-  `performances_routes.py`, `players_routes.py`) and job errors stored as `"{type}: {err}"` (`lyrics_jobs.py`,
-  `cover_backfill.py`) and returned by the API. The handler covers 5xx only.
-- `karaoke-security-log-paths-and-dumps`: path and message-dump logging above.
+No response body carries the text of a caught error, a path or the input the caller sent:
+
+- `error_handlers.refusal(status, detail, err, what)` builds the `HTTPException` a route raises when a lower layer
+  refuses. `detail` is a fixed sentence written for the caller; `err` goes to the log with its traceback, and `what`
+  names the request or job with its id (`queue add of <song id>`, `align of <song id>`), so an operator finds it from
+  the id the caller already has. Used for the 4xx details in `api.py`, `queue_routes.py`, `performances_routes.py`
+  and `players_routes.py`, and for the three "could not queue processing" answers.
+- A failed backfill job (`lyrics_jobs.py`) stores `The job failed; the server log says why`, and a cover that failed
+  (`cover_backfill.py`) answers `The cover could not be fetched; the server log says why`. The exception, with the job
+  or song id, is logged by `logger.exception`. Both used to store `Type: text of the exception`, which the API returned.
+- Tests: `karaoke_app/tests/test_security_error_details.py`, `test_lyrics_jobs.py`, `test_cover_backfill.py`.
+
+## Log hygiene
+
+The services and the shared helpers log ids (song, request, job, user), counts, sizes and kinds. They do not log:
+
+- file paths, temp-file paths or bucket/object keys (the separation and notes services, `shared/utils/minio.py`);
+- whole messages or events (producers, command handlers, `shared/utils/redpanda.py`), a finished command's result, or
+  pydantic's validation text, which repeats the rejected input (an invalid command logs the topic and the number of
+  invalid fields).
+
+Tracebacks are unchanged (they carry paths of the code, redacted for secrets). Tests use the shared logger's capture,
+the `logged` fixture of `shared/testing/logs.py`: `tests/shared/test_logs_hold_no_paths.py`,
+`separation_service/tests/test_logs_hold_no_paths.py`, `notes_service/tests/test_logs_hold_no_paths.py`.
+
+## The policy from the app
+
+The player is also served straight from the app on its plain-HTTP port (no Caddy). `karaoke_app/security_headers.py`
+adds the same `Content-Security-Policy` and `X-Frame-Options: SAMEORIGIN` to every HTTP answer, errors and static files
+included (the outermost middleware). Caddy sets the same two headers and replaces them. The app cannot read
+`ops/Caddyfile` at run time (it is not in the image), so `karaoke_app/tests/test_security_csp.py` reads the Caddyfile
+and `frontend/e2e/csp.txt` and fails if the app's copy differs.
+
+## Not fixed here
+
+- `separation_service/separation_engine.py` still logs the model cache directory and, on failure, the audio path.
+- `karaoke_app/lookups.py` logs the URL of an outbound lookup (it carries a song title), and `store.py` the key of an
+  object it could not remove.
+- A stem separation error's message embeds the audio path in the exception text the service raises.
