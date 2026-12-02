@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 // The page is plain HTML, so the order of the elements in the source is the order on screen.
 const html = readFileSync(new URL("../player.html", import.meta.url), "utf8");
+const css = readFileSync(new URL("../css/player.css", import.meta.url), "utf8"); // the page's rules
 
 function position(marker: string): number {
   const at = html.indexOf(marker);
@@ -40,6 +41,6 @@ test("the phone link is the last thing in the player", () => {
 
 test("nothing forces the page wider than a phone", () => {
   assert.match(html, /name="viewport" content="width=device-width/);
-  assert.match(html, /#roll \{ width: 100%/);
-  assert.doesNotMatch(html, /min-width:\s*\d{3,}px/);
+  assert.match(css, /#roll \{ width: 100%/);
+  assert.doesNotMatch(css, /min-width:\s*\d{3,}px/);
 });
