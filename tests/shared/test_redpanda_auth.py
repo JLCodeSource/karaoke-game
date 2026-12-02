@@ -20,17 +20,41 @@ SCRAM = {
 def credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("REDPANDA_SASL_USER", "karaoke")
     monkeypatch.setenv("REDPANDA_SASL_PASSWORD", "pw")
+    monkeypatch.delenv("REDPANDA_TLS_CA", raising=False)
 
 
 @pytest.fixture
 def no_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("REDPANDA_SASL_USER", raising=False)
     monkeypatch.delenv("REDPANDA_SASL_PASSWORD", raising=False)
+    monkeypatch.delenv("REDPANDA_TLS_CA", raising=False)
 
 
 @pytest.mark.usefixtures("credentials")
 def test_credentials_in_the_environment_become_scram_settings() -> None:
     assert kafka_auth_settings() == SCRAM
+
+
+@pytest.mark.usefixtures("credentials")
+def test_a_trusted_ca_in_the_environment_moves_the_login_onto_tls(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The broker's Kafka listener is TLS: the clients trust the stack's own CA (REDPANDA_TLS_CA is a PEM file)."""
+    monkeypatch.setenv("REDPANDA_TLS_CA", "/tls/ca.pem")
+    assert kafka_auth_settings() == {**SCRAM, "security_protocol": "SASL_SSL", "ssl_cafile": "/tls/ca.pem"}
+
+
+@pytest.mark.usefixtures("no_credentials")
+def test_a_trusted_ca_without_a_login_is_plain_tls(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REDPANDA_TLS_CA", "/tls/ca.pem")
+    assert kafka_auth_settings() == {"security_protocol": "SSL", "ssl_cafile": "/tls/ca.pem"}
+
+
+@pytest.mark.usefixtures("credentials")
+def test_scram_settings_over_tls_name_the_ca_it_trusts() -> None:
+    assert redpanda.scram_settings("karaoke", "pw", ca_file="/x/ca.pem") == {
+        **SCRAM,
+        "security_protocol": "SASL_SSL",
+        "ssl_cafile": "/x/ca.pem",
+    }
 
 
 @pytest.mark.usefixtures("no_credentials")
