@@ -10,7 +10,7 @@ The server only relays. Text frames (JSON: WebRTC ``offer``/``answer``/``candida
 the WebSocket fallback when WebRTC cannot connect) from the phone go to the player, and text frames from the player
 go to the phone. It tells each side when the other joins or leaves: ``{"type": "peer", "state": "joined"|"left"}``.
 One phone per room: a phone that joins again (a reconnect) replaces the old connection. Rooms live in memory and
-end after ``ROOM_HOURS``, or ``IDLE_MINUTES`` with nobody in them; the room code is 8 characters and each side has
+end after ``PHONE_ROOM_HOURS``, or ``PHONE_IDLE_MINUTES`` with nobody in them; the room code is 8 characters and each side has
 its own random token.
 """
 
@@ -35,12 +35,7 @@ from rate_limit import limit_by_address
 from settings import get_settings
 
 router = APIRouter()
-ROOM_HOURS = 6
-IDLE_MINUTES = 30
-MAX_ROOMS = 200
-MAX_ROOMS_PER_ADDRESS = 20
 Role = Literal["player", "phone"]
-MAX_FRAME_BYTES = 256 * 1024
 CLOSE_BAD_TOKEN = 4401
 CLOSE_NO_ROOM = 4404
 CLOSE_REPLACED = 4409
@@ -53,15 +48,15 @@ SIGNALS: dict[Role, frozenset[str]] = {  # the JSON message types each side's pa
     "phone": frozenset({"offer", "answer", "candidate", "record"}),
     "player": frozenset({"offer", "answer", "candidate", "record-state"}),
 }
-MAX_MESSAGES_PER_SECOND = 100
-JOIN_ATTEMPTS_PER_WINDOW = 60
-MAX_BYTES_PER_SECOND = 1024 * 1024
 
 
 class Flood:
-    """One connection's allowance: ``MAX_MESSAGES_PER_SECOND`` messages and ``MAX_BYTES_PER_SECOND`` bytes in any second."""
+    """One connection's allowance: ``PHONE_MAX_MESSAGES_PER_SECOND`` frames and ``PHONE_MAX_BYTES_PER_SECOND`` bytes."""
 
     def __init__(self) -> None:
+        settings = get_settings()
+        self._max_messages = settings.phone_max_messages_per_second
+        self._max_bytes = settings.phone_max_bytes_per_second
         self._seen: deque[tuple[float, int]] = deque()
         self._bytes = 0
 
@@ -69,7 +64,7 @@ class Flood:
         now = time.monotonic()
         while self._seen and self._seen[0][0] <= now - 1:
             self._bytes -= self._seen.popleft()[1]
-        if len(self._seen) >= MAX_MESSAGES_PER_SECOND or self._bytes + size > MAX_BYTES_PER_SECOND:
+        if len(self._seen) >= self._max_messages or self._bytes + size > self._max_bytes:
             return False
         self._seen.append((now, size))
         self._bytes += size
@@ -82,14 +77,16 @@ class Room:
         self.code = secrets.token_urlsafe(6)
         self.tokens: dict[Role, str] = {"player": secrets.token_urlsafe(24), "phone": secrets.token_urlsafe(24)}
         self.sockets: dict[Role, WebSocket] = {}
+        settings = get_settings()
         now = time.monotonic()
-        self.expires = now + ROOM_HOURS * 3600
+        self.expires = now + settings.phone_room_hours * 3600
+        self.idle_seconds = settings.phone_idle_minutes * 60
         self.last_active = now
 
     def alive(self) -> bool:
-        """Not past its hours, and not idle: nobody in it for ``IDLE_MINUTES``."""
+        """Not past its hours, and not idle: nobody in it for ``PHONE_IDLE_MINUTES``."""
         now = time.monotonic()
-        return now < self.expires and (bool(self.sockets) or now - self.last_active < IDLE_MINUTES * 60)
+        return now < self.expires and (bool(self.sockets) or now - self.last_active < self.idle_seconds)
 
     def touch(self) -> None:
         self.last_active = time.monotonic()
@@ -104,10 +101,11 @@ class Rooms:
 
     def open(self, owner: str = "") -> Room:
         self._rooms = {code: room for code, room in self._rooms.items() if room.alive()}
+        settings = get_settings()
         mine = [room for room in self._rooms.values() if room.owner == owner]
-        if len(mine) >= MAX_ROOMS_PER_ADDRESS:  # its own oldest goes, so it cannot push out other guests' rooms
+        if len(mine) >= settings.phone_max_rooms_per_address:  # its own oldest goes, so it cannot push out other guests' rooms
             self._drop_oldest(mine)
-        if len(self._rooms) >= MAX_ROOMS:
+        if len(self._rooms) >= settings.phone_max_rooms:
             self._drop_oldest(list(self._rooms.values()))
         room = Room(owner)
         self._rooms[room.code] = room
@@ -245,6 +243,7 @@ def _is_signal(text: str, role: Role) -> bool:
 async def _relay(room: Room, role: Role, websocket: WebSocket) -> None:
     """Forward frames to the other side until this one leaves. Only the phone sends audio (binary)."""
     flood = Flood()
+    max_frame = get_settings().phone_max_frame_bytes
     while True:
         message = await websocket.receive()
         if message["type"] == "websocket.disconnect":
@@ -255,7 +254,7 @@ async def _relay(room: Room, role: Role, websocket: WebSocket) -> None:
         room.touch()
         text, data = message.get("text"), message.get("bytes")
         size = _frame_size(text, data)
-        if size > MAX_FRAME_BYTES:
+        if size > max_frame:
             await websocket.close(CLOSE_TOO_BIG)
             return
         if not flood.allows(size):
@@ -278,7 +277,8 @@ def _admit(websocket: WebSocket, code: str, role: Role, token: str) -> Room | in
     if is_cross_origin(websocket.headers):  # a page on another site; scripts and apps send no Origin
         return CLOSE_BAD_ORIGIN
     key = f"phone-join:{address_key(websocket)}"
-    if rate_limit.windows.hit(key, JOIN_ATTEMPTS_PER_WINDOW, get_settings().rate_limit_window_seconds) is not None:
+    settings = get_settings()
+    if rate_limit.windows.hit(key, settings.phone_join_attempts_per_window, settings.rate_limit_window_seconds) is not None:
         return CLOSE_RATE_LIMITED
     room = get_rooms().get(code)
     if room is None:
