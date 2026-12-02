@@ -1,5 +1,6 @@
 """Helpers for the tests that read the resolved docker-compose files."""
 
+import ast
 import json
 import os
 import subprocess
@@ -54,3 +55,26 @@ def environ_without(*prefixes_or_names: str) -> dict[str, str]:
 def stack_environment(**extra: str) -> dict[str, str]:
     """The environment a compose test runs under: ours without any HOST_PORT_*, plus the stack's required secrets."""
     return environ_without("HOST_PORT_") | SECRETS | extra
+
+
+def module_constants(path: Path) -> dict[str, int]:
+    """The integer constants a module defines at its top level, such as ``X = 3 * 2 * MIB``, read without importing it."""
+    found: dict[str, int] = {}
+
+    def value(node: ast.expr) -> int:
+        if isinstance(node, ast.Constant) and isinstance(node.value, int):
+            return node.value
+        if isinstance(node, ast.Name):
+            return found[node.id]
+        assert isinstance(node, ast.BinOp), ast.dump(node)
+        left, right = value(node.left), value(node.right)
+        assert isinstance(node.op, ast.Mult | ast.Add), ast.dump(node)
+        return left * right if isinstance(node.op, ast.Mult) else left + right
+
+    for node in ast.parse(path.read_text()).body:
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+            try:
+                found[node.targets[0].id] = value(node.value)
+            except (AssertionError, KeyError):
+                continue  # not a plain integer constant
+    return found
