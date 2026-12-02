@@ -8,8 +8,8 @@ contract in `docs/worker-prompt.md`. `CLAUDE.md` only imports this file, because
 This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` for the workflow.
 
 - `bd ready` lists unblocked work. `bd create "Title" -t task -p 2` adds an issue, and `bd close <id>` completes one.
-- **This project has its own beads database.** It holds karaoke-game's beads only and syncs to
-  `JLCodeSource/karaoke-game-beads`. `bd` is a wrapper (`~/.local/bin/bd`) that runs the beads CLI in Docker and picks
+- **This project has its own beads database.** It holds karaoke-game's beads only and syncs to this
+  repository's own `refs/dolt/data` (a Dolt ref, not a branch: a plain `git clone` doesn't fetch it). `bd` is a wrapper (`~/.local/bin/bd`) that runs the beads CLI in Docker and picks
   the database from the repo you run it in, so from this repo or any of its worktrees it always reaches this
   project's database.
   - **Run `bd` outside the Bash sandbox** (`dangerouslyDisableSandbox: true`), because Docker is unavailable inside it.
@@ -24,7 +24,12 @@ This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` 
     - `bd rename <old id> <new id>` fixes a bead made with a random id, and updates references in other beads.
     - Old ids (including `pf-*` ones) stay as they are, because commits and PR titles cite them.
     - The branch is still `beads/<bead id>`, and the PR title still carries the id.
-  - The database lives outside this repo. This repo tracks only beads' settings: `.beads/config.yaml`,
+  - **Bead text is public.** The repository is public, and so is its beads database. Never put private paths, real
+    LAN addresses, hostnames, e-mail addresses, other private projects or tooling, sourcing details or real song
+    titles in a bead's title, description, notes, comments or close reason. Use invented examples and documentation
+    addresses (`192.0.2.x`), and say "kept privately" for anything that has to stay private. Beads are never edited out of
+    history afterwards, so get it right when you write it.
+  - The database lives outside the working tree (in `refs/dolt/data`). This repo tracks only beads' settings: `.beads/config.yaml`,
     `metadata.json`, `README.md` and `.gitignore`.
   - Never commit issue data, and never open a beads-only PR. `.beads/issues.jsonl` is a local export only (ignored by
     git).
@@ -142,7 +147,7 @@ refactor.
     (`--no-track`, so a bare push can't go to `dev`), and push the first time with
     `scripts/push.sh -u origin beads/<bead id>`.
   - Its PR targets `dev`. Dependabot's PRs target `dev` too.
-  - **Put the bead id in every PR title**, for example `docs: portfolio beads rules (pf-buc)`.
+  - **Put the bead id in every PR title**, for example `docs: beads rules (pf-buc)`.
 - **Every push has a PR.** Open the PR into `dev` on the branch's first push. Later pushes update that PR.
   - Work never sits on a pushed branch without a PR.
   - The worker never merges its own PR: the coordinator integrates it.
