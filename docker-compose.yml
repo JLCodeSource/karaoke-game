@@ -15,6 +15,11 @@ x-unprivileged: &unprivileged
   <<: *no-privileges
   user: "${DATA_UID:-10001}:${DATA_GID:-10001}"
 
+# A fresh clone has no data folders and no certificate: the `init` service makes them, and nothing else starts first.
+x-after-init: &after-init
+  init:
+    condition: service_completed_successfully
+
 # Every client of the broker trusts its CA, and only that file of the folder (the key stays with the broker).
 x-redpanda-ca: &redpanda-ca
   type: bind
@@ -25,7 +30,33 @@ x-redpanda-ca: &redpanda-ca
     create_host_path: false
 
 services:
+  # One-shot, before everything: gives empty data folders to the user MinIO, Caddy and the backup run as, and makes the
+  # broker's certificate when there is none (ops/init-data.sh). Folders with data and an existing certificate are left
+  # alone. It is root, with only the capabilities that needs, and uses the broker's image because that has openssl.
+  init:
+    image: docker.redpanda.com/redpandadata/redpanda@sha256:f932b4ebedf5711d4c19d3f38c428ee10208a162f232a313aa741e0271212f8a
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/ops/init-data.sh"]
+    restart: "no"
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    environment:
+      - DATA_UID=${DATA_UID:-10001}
+      - DATA_GID=${DATA_GID:-10001}
+    volumes:
+      - ./ops/init-data.sh:/ops/init-data.sh:ro
+      - ./ops/redpanda-tls.sh:/ops/redpanda-tls.sh:ro
+      - ${MINIO_DATA_DIR:-${KARAOKE_DATA_DIR:-./data}/minio}:/data/minio
+      - ${CADDY_DATA_DIR:-${KARAOKE_DATA_DIR:-./data}/caddy}:/data/caddy
+      - ${BACKUP_DATA_DIR:-${KARAOKE_DATA_DIR:-./data}/backups}:/data/backups
+      - ${REDPANDA_TLS_DIR:-${KARAOKE_DATA_DIR:-./data}/redpanda-tls}:/tls
+
   redpanda:
+    depends_on:
+      <<: *after-init
     command:
       - redpanda
       - start
@@ -141,9 +172,13 @@ services:
     ports:
       - "127.0.0.1:${HOST_PORT_CONSOLE:-8080}:8080"
     depends_on:
-      - redpanda
+      <<: *after-init
+      redpanda:
+        condition: service_started
 
   minio:
+    depends_on:
+      <<: *after-init
     <<: *unprivileged
     # minio/minio is no longer published; pgsty/silo is the community fork (RELEASE.2026-10-26T00-00-00Z)
     image: pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
@@ -160,6 +195,8 @@ services:
       - ${MINIO_DATA_DIR:-${KARAOKE_DATA_DIR:-./data}/minio}:/data
 
   postgres:
+    depends_on:
+      <<: *after-init
     # The song catalog. Data lives in a host folder like MinIO's (docs/storage.md).
     image: postgres:18-alpine
     environment:
@@ -190,6 +227,7 @@ services:
       - ./ops/pg-backup.sh:/ops/pg-backup.sh:ro
       - ${BACKUP_DATA_DIR:-${KARAOKE_DATA_DIR:-./data}/backups}:/backups
     depends_on:
+      <<: *after-init
       postgres:
         condition: service_healthy
 
@@ -219,8 +257,11 @@ services:
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
     depends_on:
-      - redpanda
-      - minio
+      <<: *after-init
+      redpanda:
+        condition: service_started
+      minio:
+        condition: service_started
     ports:
       - "127.0.0.1:${HOST_PORT_SEPARATION:-5002}:5000"  # host:container healthcheck
     deploy:
@@ -249,8 +290,11 @@ services:
     volumes:
       - *redpanda-ca
     depends_on:
-      - redpanda
-      - minio
+      <<: *after-init
+      redpanda:
+        condition: service_started
+      minio:
+        condition: service_started
     ports:
       - "127.0.0.1:${HOST_PORT_NOTES:-5003}:5000"  # host:container healthcheck
 
@@ -292,6 +336,7 @@ services:
       - ${MUSIC_DIR:-${KARAOKE_DATA_DIR:-./data}/music}:/music:ro
       - *redpanda-ca
     depends_on:
+      <<: *after-init
       redpanda:
         condition: service_started
       minio:
@@ -323,6 +368,7 @@ services:
       - "${HTTPS_PORT:-8443}:443"
       - "${HTTP_PORT:-8088}:80"
     depends_on:
+      <<: *after-init
       karaoke-app:
         condition: service_started
 
