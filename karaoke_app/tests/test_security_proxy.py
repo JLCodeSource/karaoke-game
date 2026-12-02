@@ -19,8 +19,8 @@ PASSWORD = secrets.token_urlsafe(16)  # a fresh one each run: nothing secret in 
 LIMIT = 3
 CADDY = ("172.18.0.2", 41000)  # the proxy, on the compose network
 LAN_ATTACKER = ("203.0.113.9", 41000)  # talks to the app directly, not through the proxy
-ANN_ADDRESS = "192.168.1.20"
-BOB_ADDRESS = "192.168.1.21"
+ANN_ADDRESS = "192.0.2.20"
+BOB_ADDRESS = "192.0.2.21"
 SIGN_IN = "/api/v1/sessions"
 
 
@@ -65,8 +65,8 @@ def test_two_clients_behind_the_proxy_are_limited_separately(served: TestClient)
 def test_a_client_that_is_not_the_proxy_cannot_dodge_the_limit_with_a_forged_address(served: TestClient) -> None:
     with TestClient(served.app, base_url="http://game.test", client=LAN_ATTACKER) as direct:
         for n in range(LIMIT):
-            assert wrong_guess(direct, f"10.9.8.{n}", f"Guess{n}") == 401
-        assert wrong_guess(direct, "10.9.8.99", "Guess9") == 429, "a new forged address each time did not help"
+            assert wrong_guess(direct, f"198.51.100.{n}", f"Guess{n}") == 401
+        assert wrong_guess(direct, "198.51.100.99", "Guess9") == 429, "a new forged address each time did not help"
 
 
 def test_a_client_that_is_not_the_proxy_cannot_lock_out_someone_else_with_their_address(served: TestClient) -> None:
