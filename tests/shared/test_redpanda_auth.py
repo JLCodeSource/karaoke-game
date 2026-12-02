@@ -1,12 +1,14 @@
 # ruff: noqa: SLF001 - these tests check how the client builds its kafka-python objects
 """Every Redpanda client authenticates with SCRAM when REDPANDA_SASL_USER and REDPANDA_SASL_PASSWORD are set."""
 
+import httpx
 import pytest
 from kafka import KafkaAdminClient
 from kafka.errors import KafkaTimeoutError
 
+from shared.testing.servers import RedpandaServer
 from shared.utils import redpanda
-from shared.utils.redpanda import RedpandaClient, kafka_auth_settings
+from shared.utils.redpanda import RedpandaClient, kafka_auth_settings, scram_settings
 
 SCRAM = {
     "security_protocol": "SASL_PLAINTEXT",
@@ -130,3 +132,55 @@ async def test_a_client_with_the_login_works_against_the_real_broker(redpanda: s
         assert await client.list_topics() is not None
     finally:
         await client.disconnect()
+
+
+# TLS, and the HTTP APIs' login: all against the real broker (shared/testing/servers.py starts it like the game's) ---
+
+
+def test_a_client_that_logs_in_over_plain_tcp_is_refused_by_the_real_broker(redpanda_server: RedpandaServer) -> None:
+    """The right user and password, but sent in the clear: the Kafka listener is TLS only."""
+    assert redpanda_server.user
+    assert redpanda_server.password
+    login = scram_settings(redpanda_server.user, redpanda_server.password)
+    with pytest.raises(KafkaTimeoutError):
+        KafkaAdminClient(bootstrap_servers=redpanda_server.brokers.split(","), request_timeout_ms=3000, **login)
+
+
+def test_a_client_that_does_not_trust_the_brokers_ca_is_refused_by_the_real_broker(redpanda_server: RedpandaServer) -> None:
+    """TLS, but with no CA to check the certificate against: a stranger's certificate would be refused the same way."""
+    assert redpanda_server.user
+    assert redpanda_server.password
+    login = {**scram_settings(redpanda_server.user, redpanda_server.password), "security_protocol": "SASL_SSL"}
+    with pytest.raises(KafkaTimeoutError):
+        KafkaAdminClient(bootstrap_servers=redpanda_server.brokers.split(","), request_timeout_ms=3000, **login)
+
+
+HTTP_APIS = {
+    "schema registry": ("registry_url", "/subjects"),
+    "HTTP proxy": ("proxy_url", "/topics"),
+    "admin API": ("admin_url", "/v1/brokers"),
+}
+
+
+def http_status(redpanda_server: RedpandaServer, api: str, auth: tuple[str, str] | None) -> int:
+    attribute, path = HTTP_APIS[api]
+    base = getattr(redpanda_server, attribute)
+    assert base, f"the test broker publishes no {api}"
+    return httpx.get(base + path, auth=auth, timeout=10).status_code
+
+
+@pytest.mark.parametrize("api", HTTP_APIS)
+def test_the_http_apis_refuse_a_call_with_no_login(api: str, redpanda_server: RedpandaServer) -> None:
+    assert http_status(redpanda_server, api, None) in {401, 403}
+
+
+@pytest.mark.parametrize("api", HTTP_APIS)
+def test_the_http_apis_refuse_a_wrong_password(api: str, redpanda_server: RedpandaServer) -> None:
+    assert http_status(redpanda_server, api, (redpanda_server.user or "", "not-the-password")) in {401, 403}
+
+
+@pytest.mark.parametrize("api", HTTP_APIS)
+def test_the_http_apis_accept_the_broker_login(api: str, redpanda_server: RedpandaServer) -> None:
+    assert redpanda_server.user
+    assert redpanda_server.password
+    assert http_status(redpanda_server, api, (redpanda_server.user, redpanda_server.password)) == 200

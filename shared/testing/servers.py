@@ -188,6 +188,9 @@ class RedpandaServer:
     registry_url: str | None  # None when a server given by TEST_REDPANDA_BROKERS has no TEST_SCHEMA_REGISTRY_URL
     user: str | None = None  # the SASL login (as the game's broker, which refuses clients without one)
     password: str | None = None
+    proxy_url: str | None = None  # the HTTP proxy, which wants the same login as basic auth
+    admin_url: str | None = None  # the admin API, which wants it too
+    ca_file: str | None = None  # the CA that signed the broker's certificate: clients trust it (REDPANDA_TLS_CA)
 
 
 @pytest.fixture(scope="session")
