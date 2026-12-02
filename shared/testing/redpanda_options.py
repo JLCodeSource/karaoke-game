@@ -17,14 +17,14 @@ def broker_options(kafka_port: int, registry_port: int, proxy_port: int, user: s
     """Redpanda's arguments for a test broker set up like the game's: SCRAM login, TLS on the Kafka listener, HTTP basic
     auth on the registry and proxy, auth on the admin API. The certificate folder is mounted at /tls."""
     # Each Redpanda reserves ~11,000 of the kernel's 65,536 async I/O slots; capped, a run beside others still starts
-    sasl = [
+    general = [
         "--max-networking-io-control-blocks=1000",
         "--set",
         "redpanda.enable_sasl=true",
         "--set",
         f"redpanda.superusers=['{user}']",
     ]
-    sasl += ["--set", "redpanda.admin_api_require_auth=true"]
+    general += ["--set", "redpanda.admin_api_require_auth=true"]
     tls = {"name": LISTENER, "enabled": True, "cert_file": "/tls/broker.pem", "key_file": "/tls/broker.key"}
     http = {"name": LISTENER, "address": "0.0.0.0", "authentication_method": "http_basic"}  # noqa: S104 - in a container
     options = [
@@ -44,4 +44,4 @@ def broker_options(kafka_port: int, registry_port: int, proxy_port: int, user: s
         }
         args += [arg for key, value in login.items() for arg in ("--set", f"{client}.{key}={value}")]
     kafka = [f"--kafka-addr={LISTENER}://0.0.0.0:{kafka_port}", f"--advertise-kafka-addr={LISTENER}://127.0.0.1:{kafka_port}"]
-    return [*sasl, *args, *kafka]
+    return [*general, *args, *kafka]
