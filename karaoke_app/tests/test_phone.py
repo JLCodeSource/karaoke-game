@@ -363,7 +363,7 @@ def test_the_remote_qr_code_is_a_complete_svg_that_scales(client: TestClient) ->
 def test_the_browser_tests_qr_fixture_is_what_the_server_makes() -> None:
     """frontend/e2e/night.mjs serves this file as the remote's QR code and decodes it, so it must not drift."""
     fixture = Path(__file__).resolve().parents[2] / "frontend" / "e2e" / "remote-qr.svg"
-    assert fixture.read_text() == phone_routes._qr_svg("http://192.168.1.20:8098/remote.html", omitsize=True)  # noqa: SLF001
+    assert fixture.read_text() == phone_routes._qr_svg("http://192.0.2.20:8098/remote.html", omitsize=True)  # noqa: SLF001
 
 
 class Clock:
