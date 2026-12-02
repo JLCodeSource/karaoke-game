@@ -94,7 +94,9 @@ class Clone:
             **{name: str(port) for name, port in self.ports.items()},
         }
         for name, value in values.items():
-            text = re.sub(rf"^{name}=.*$", f"{name}={value}", text, flags=re.MULTILINE)
+            text, replaced = re.subn(rf"^{name}=.*$", f"{name}={value}", text, flags=re.MULTILINE)
+            if not replaced:  # .env.example does not list every setting (the ports): append it
+                text += f"\n{name}={value}\n"
         (self.root / ".env").write_text(text)
 
     def compose(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
