@@ -2,12 +2,15 @@
 
 import asyncio
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import httpx
 import pytest
 
 import lookups
+import music_routes
 from lookups import MAX_REDIRECTS, OutboundBlocked, find_lyrics, safe_get
+from music_scan import MusicScanner
 
 OK = httpx.Response(200, content=b"ok")
 
@@ -212,3 +215,11 @@ async def test_every_request_sends_that_user_agent(monkeypatch: pytest.MonkeyPat
 def test_an_operator_can_still_set_their_own_user_agent(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ENRICH_USER_AGENT", "my-karaoke/2 (ops@example.test)")
     assert lookups.user_agent() == "my-karaoke/2 (ops@example.test)"
+
+
+def test_the_music_routes_enricher_client_does_not_follow_redirects_by_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """safe_get follows (and checks) redirects per request; the client's own default must not."""
+    monkeypatch.setattr(music_routes, "_enrichers", {})
+    assert music_routes._enricher(MusicScanner(tmp_path)).client.follow_redirects is False  # noqa: SLF001
