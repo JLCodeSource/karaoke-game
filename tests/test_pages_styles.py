@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend"
-PAGES = sorted(FRONTEND.glob("*.html"))
+PAGES = {page.name: page.read_text() for page in sorted(FRONTEND.glob("*.html"))}  # name -> markup
 CSP_FILE = FRONTEND / "e2e" / "csp.txt"  # the policy the browser tests serve the pages under
 
 
@@ -26,18 +26,17 @@ def test_there_are_pages_to_check() -> None:
 
 
 def test_no_page_has_an_inline_style_block_or_style_attribute() -> None:
-    for page in PAGES:
-        html = page.read_text()
-        assert "<style" not in html, f"{page.name} has an inline <style> block"
-        assert not re.search(r"<[^>]+\sstyle\s*=", html), f"{page.name} has a style= attribute"
+    for name, html in PAGES.items():
+        assert "<style" not in html, f"{name} has an inline <style> block"
+        assert not re.search(r"<[^>]+\sstyle\s*=", html), f"{name} has a style= attribute"
 
 
 def test_every_page_links_a_stylesheet_that_exists() -> None:
-    for page in PAGES:
-        links = re.findall(r'<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"', page.read_text())
-        assert links, f"{page.name} links no stylesheet"
+    for name, html in PAGES.items():
+        links = re.findall(r'<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"', html)
+        assert links, f"{name} links no stylesheet"
         for href in links:
-            assert (FRONTEND / href).is_file(), f"{page.name} links {href}, which is missing"
+            assert (FRONTEND / href).is_file(), f"{name} links {href}, which is missing"
 
 
 def test_scripts_never_write_a_style_attribute_as_markup() -> None:
