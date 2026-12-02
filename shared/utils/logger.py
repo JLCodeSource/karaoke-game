@@ -5,8 +5,8 @@ exception cannot leak by accident. ``redact_uvicorn_logs`` covers uvicorn's own 
 URL (the phone WebSocket carries its token in the query).
 
 What is removed: the value of anything named like a token, API key, secret, password, session, cookie or
-``Authorization``; ``Bearer`` credentials; e-mail addresses; and the last part of an IPv4 address (``192.168.1.57``
-becomes ``192.168.1.x``). What is kept: everything else, including the traceback itself.
+``Authorization``; ``Bearer`` credentials; e-mail addresses; and the last part of an IPv4 address (``192.0.2.57``
+becomes ``192.0.2.x``). What is kept: everything else, including the traceback itself.
 """
 
 import logging

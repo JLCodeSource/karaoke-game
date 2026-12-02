@@ -12,7 +12,7 @@ import secrets
 from http import HTTPStatus
 from typing import cast
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
@@ -26,6 +26,15 @@ async def unhandled_error(request: Request, exc: Exception) -> JSONResponse:
     error_id = secrets.token_hex(6)
     logger.error("unhandled error %s on %s %s", error_id, request.method, request.url.path, exc_info=exc)
     return JSONResponse({"detail": "Internal server error", "error_id": error_id}, status_code=500)
+
+
+def refusal(status_code: int, detail: str, err: Exception, what: str) -> HTTPException:
+    """An HTTP error that says ``detail`` (written for the caller) and logs ``err``, which may hold paths or input.
+
+    ``what`` names the request or job, with its id, so the log line is found from the song or job in hand.
+    """
+    logger.warning("%s refused: %s", what, detail, exc_info=err)
+    return HTTPException(status_code, detail)
 
 
 async def http_error(request: Request, error: Exception) -> Response:

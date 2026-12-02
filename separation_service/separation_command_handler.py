@@ -64,7 +64,7 @@ class SeparationCommandHandler:
     async def _emit_message(self, topic: str, message: SeparatedEvent | AudioProcessingCommand) -> None:
         """Emit a message to a topic if producer is available."""
         if self.producer:
-            logger.debug("Emitting %s to %s: %s", type(message).__name__, topic, message)
+            logger.debug("Emitting %s to %s", type(message).__name__, topic)
             await self.producer.send(topic, message)
 
     def _create_extract_melody_command(
@@ -174,7 +174,7 @@ class SeparationCommandHandler:
                 background_tasks.add(task)
                 task.add_done_callback(background_tasks.discard)
             else:
-                logger.warning("Could not parse command from message: %s", message)
+                logger.warning("Could not parse a command from a message on %s", message["topic"])
         except Exception:
             logger.exception("Failed to process message")
 
@@ -269,7 +269,6 @@ class SeparationCommandHandler:
             # without it the song is expected at <source_bucket>/<song_id>.mp3
             source_key = str((command.params or {}).get("source_key") or f"{command.song_id}.mp3")
             audio_path = f"minio://{self.source_bucket}/{source_key}"
-            logger.debug("Constructed audio path: %s", audio_path)
 
             # Perform audio separation
             separated_parts = await self.separator.separate_audio(command.song_id, audio_path, quality)
@@ -294,7 +293,7 @@ class SeparationCommandHandler:
             )
             await self._emit_message(self.command_topic, melody_command)
 
-            logger.info("Successfully completed split for %s: %s", command.song_id, separated_parts)
+            logger.info("Completed split for %s (%d parts)", command.song_id, len(separated_parts))
 
         except Exception as e:
             logger.exception("Error in handle_split for request_id=%s", command.request_id)

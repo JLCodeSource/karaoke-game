@@ -100,10 +100,9 @@ class MinioClient:
         return base64.b64decode(value).hex() if value else None
 
     async def download_file(self, bucket_name: str, object_key: str, file_path: str) -> None:
-        logger.debug("Downloading %s/%s to %s", bucket_name, object_key, file_path)
         await self.create_bucket(bucket_name)
         await asyncio.to_thread(self.client.fget_object, bucket_name, object_key, file_path)
-        logger.debug("Downloaded %s/%s to %s", bucket_name, object_key, file_path)
+        logger.debug("Downloaded an object of %d bytes", os.path.getsize(file_path))  # never its key or path
 
     async def list_objects(self, bucket_name: str) -> list[str | None]:
         """The object names in a bucket; S3Error with code NoSuchBucket when there is no such bucket."""

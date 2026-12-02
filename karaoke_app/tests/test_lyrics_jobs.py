@@ -1,6 +1,7 @@
 """The background job registry for the lyrics backfill: one at a time, a bounded history, cancelled at shutdown."""
 
 import asyncio
+import logging
 
 import pytest
 
@@ -40,3 +41,23 @@ async def test_stopping_cancels_the_running_job_and_says_why() -> None:
     assert refused.value.job is job
     await jobs.stop()
     assert (job.state, job.error) == ("failed", "cancelled: the app was shutting down")
+
+
+INTERNAL = "connect to redpanda:9092 failed in /app/karaoke_app/store.py"
+
+
+async def breaks(_: Progress[BackfillSummary]) -> BackfillSummary:
+    raise ConnectionError(INTERNAL)
+
+
+@pytest.mark.asyncio
+async def test_a_failed_job_says_nothing_of_the_error_and_the_log_has_it(logged: list[logging.LogRecord]) -> None:
+    jobs = BackfillJobs(BackfillSummary)
+    job = jobs.start(breaks)
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)  # let it run and end
+    assert job.state == "failed"
+    assert job.error == "The job failed; the server log says why"
+    assert not any(word in (job.error or "") for word in ("redpanda", "/app/", "ConnectionError"))
+    record = next(r for r in logged if job.job_id in r.getMessage())
+    assert record.exc_info is not None
