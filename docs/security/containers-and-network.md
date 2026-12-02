@@ -3,7 +3,8 @@
 Bead `karaoke-security-containers-and-network`, part of the security sweep (`karaoke-security-sweep`).
 Goal: every container runs with the least it needs, and only the app is reachable from the home LAN.
 Tests: `tests/test_compose_security.py` (ports, secrets, users, filesystems), `tests/test_caddyfile.py` (Caddy),
-`tests/test_compose_redpanda.py` (broker login, pinned images), `tests/test_compose_nonroot.py` and
+`tests/test_compose_redpanda.py` (broker login, TLS, the HTTP logins, pinned images), `tests/test_compose_redpanda_tls_script.py`
+(the certificate script), `tests/test_compose_redpanda_test_servers.py` (the test script's broker), `tests/test_compose_caps.py` (the upload caps), `tests/test_compose_nonroot.py` and
 `tests/test_compose_migration.py` (MinIO, Caddy and the backup as non-root, and the one-off ownership script), and
 `tests/test_compose_proxy.py` (trusted proxies and the pinned network).
 
@@ -18,8 +19,8 @@ Everything else talks over the compose network, where nothing is published.
 | `caddy` (profile `https`) | phones that need HTTPS for microphone and camera | `HTTPS_PORT` (8443) → 443, `HTTP_PORT` (8088) → 80 | **yes, on purpose** | `DATA_UID` (10001), no capabilities | writable `/data` (certificates), `/config` tmpfs | none |
 | `separation-service` | the game's own broker traffic; health for humans | `HOST_PORT_SEPARATION` (5002) → 5000 | no: `127.0.0.1` | `vscode` (uid 1000), no sudo | read-only, `/tmp` on a disk volume (the model cache) | `.env`: `MINIO_*`, `REDPANDA_SASL_*` |
 | `notes-service` | broker traffic; health for humans | `HOST_PORT_NOTES` (5003) → 5000 | no: `127.0.0.1` | `app` (uid 1001) | read-only, `/tmp` tmpfs 256 MB | `.env`: `MINIO_*`, `REDPANDA_SASL_*` |
-| `redpanda` | the three services above; tools on this machine | Kafka `HOST_PORT_KAFKA` (19092), schema registry `HOST_PORT_SCHEMA` (18081), HTTP proxy `HOST_PORT_PROXY` (18082), admin `HOST_PORT_ADMIN` (19644 → 9644) | no: all `127.0.0.1` | `redpanda` (image) | writable, data on tmpfs (`redpanda-data`) | `.env`: `REDPANDA_SASL_USER`, `REDPANDA_SASL_PASSWORD` (SCRAM; every client logs in) |
-| `console` | whoever debugs topics, on this machine | `HOST_PORT_CONSOLE` (8080) | no: `127.0.0.1` | `redpandaconsole` (image) | writable | `.env`: `REDPANDA_SASL_*` (logs in to the broker) |
+| `redpanda` | the three services above; tools on this machine | Kafka `HOST_PORT_KAFKA` (19092), schema registry `HOST_PORT_SCHEMA` (18081), HTTP proxy `HOST_PORT_PROXY` (18082), admin `HOST_PORT_ADMIN` (19644 → 9644) | no: all `127.0.0.1` | `redpanda` (image) | writable, data on tmpfs (`redpanda-data`) | `.env`: `REDPANDA_SASL_USER`, `REDPANDA_SASL_PASSWORD` (SCRAM; every client logs in, and the HTTP APIs take it as basic auth); the certificate folder `REDPANDA_TLS_DIR` (mounted read-only) |
+| `console` | whoever debugs topics, on this machine | `HOST_PORT_CONSOLE` (8080) | no: `127.0.0.1` | `redpandaconsole` (image) | writable | `.env`: `REDPANDA_SASL_*` (logs in to the broker, registry and admin API); mounts only the CA |
 | `minio` | the services; this machine's browser for its console | API `HOST_PORT_MINIO` (9000), console `HOST_PORT_MINIO_CONSOLE` (9001) | no: both `127.0.0.1` | `DATA_UID` (10001), no capabilities | writable, data in `MINIO_DATA_DIR` | `.env`: `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` |
 | `postgres` | `karaoke-app`, `postgres-backup` | none | no: not published at all | `postgres` (the image starts as root, then drops to it) | writable, data in `POSTGRES_DATA_DIR` | `.env`: `POSTGRES_PASSWORD` |
 | `postgres-backup` | nightly dump | none | no | `DATA_UID` (10001), no capabilities | writable `/backups` (`BACKUP_DATA_DIR`) | `.env`: `POSTGRES_PASSWORD` |
@@ -50,14 +51,18 @@ Adding a LAN-wide port means adding it there with a reason, which a reviewer see
 | 6 | Redpanda took any client on its Kafka port, and its image and the console's were `:latest`. | SASL/SCRAM on the Kafka API: one superuser, created at start from `REDPANDA_SASL_USER` / `REDPANDA_SASL_PASSWORD` (required in `.env`). `shared/utils/redpanda.py`, the three services, the console, the e2e stack and the test servers log in (`kafka_auth_settings()`); a test proves a client with no login, or a wrong one, is refused by the real broker. Both images are pinned by digest (Redpanda v25.3.18, the version the tests already ran). |
 | 7 | MinIO, Caddy and `postgres-backup` ran as root. | They run as `DATA_UID:DATA_GID` (10001 by default) with `cap_drop: [ALL]` and `no-new-privileges` (an anchor, `x-unprivileged`). Caddy binds 80/443 with the `net.ipv4.ip_unprivileged_port_start=0` sysctl, and has a tmpfs `/config`. Existing data folders are handed over by `ops/migrate-data-ownership.sh`, run once by hand. |
 | 8 | `karaoke-app` reads `TRUSTED_PROXIES`, but compose never passed it, and the network's subnet moved with Docker's pool, so a default of "Docker's bridge range" was a guess. | `TRUSTED_PROXIES` is forwarded from `.env`. The compose network is pinned to `COMPOSE_SUBNET` (10.201.164.0/24, a small private 10.x network outside every range Docker hands out: on a machine with a few projects each 172.17-172.31 /16 and the 192.168 blocks are taken, and Docker refuses a network that overlaps another), and unset `TRUSTED_PROXIES` means exactly that subnet. |
+| 9 | The Kafka login travelled in the clear, and the schema registry, HTTP proxy and admin API had no login at all. | TLS on the Kafka listeners (a private CA and certificate from `ops/redpanda-tls.sh`); `http_basic` on every registry and proxy listener; `admin_api_require_auth`. The registry and proxy are Kafka clients of the broker too, so they get the CA and the login. Every client trusts the CA only (`REDPANDA_TLS_CA`). Tests against a real broker prove plain TCP, a client that does not trust the CA, and unauthenticated or wrong-password HTTP calls are refused. |
+| 10 | The upload caps (`MAX_UPLOAD_MB`, `MAX_MANIFEST_BYTES`, `MAX_LYRICS_BYTES`, `MAX_SIDECAR_BYTES`, `MAX_COVER_BYTES`, `MAX_AUDIO_SECONDS`) are settings in the app, but compose never passed them, so an override in `.env` did nothing. | Forwarded from `.env` to the app (and `MAX_AUDIO_SECONDS` to the separator too), with the code's defaults; documented in `.env.example`. Caddy's `max_size` is a fixed figure: see the body limit below. |
+| 11 | The player was built on `node:25-slim`, a short-lived "current" line. | `node:26-slim` (Node 26, an LTS line), pinned by digest: see `dependencies.md`. A test fails on an odd major. |
 
 ### The body limit
 
 `312MiB` is 3 × `MAX_UPLOAD_MB` + 2 MiB + `MAX_COVER_BYTES` with the defaults (`DEFAULT_MAX_UPLOAD_MB` and
 `DEFAULT_MAX_COVER_BYTES` in `karaoke_app/settings.py`, which the test reads): a song upload can carry three audio parts,
 the optional cover (10 MiB), plus the manifest (64 KiB), lyrics (1 MiB) and form framing. `body_limit.py` enforces the
-same total inside the app. If you raise `MAX_UPLOAD_MB` or `MAX_COVER_BYTES` in `.env`, raise this figure too, or Caddy
-refuses uploads the app would accept (the test only guards the defaults).
+same total inside the app. If you raise `MAX_UPLOAD_MB` or `MAX_COVER_BYTES` in `.env` (they reach the app now: see finding 10), raise this figure in
+`ops/Caddyfile` too, or Caddy refuses uploads the app would accept (the test only guards the defaults). `.env.example` says so
+next to the settings.
 Caddy's limit also covers the player's other POSTs, which are all tiny.
 
 ### TLS and headers
@@ -118,22 +123,58 @@ created as root). It never touches Postgres's or the music folder, refuses to ru
 what it would do and needs no root. Nothing calls it: not compose, not `scripts/`, not CI (a test checks), so it runs
 only when you type it. It is needed on a fresh install too, once, before the first start.
 
-## Redpanda's login
+## Redpanda's login and TLS
 
-Every client reads `REDPANDA_SASL_USER` and `REDPANDA_SASL_PASSWORD`; both set means SCRAM-SHA-256 over the broker's
-plain listener, neither means no login (the unit tests' fakes), one of them is an error. The password is split from the
-user at the first `:` by Redpanda's bootstrap setting, so use hex (`openssl rand -hex 24`). Redpanda's data is a tmpfs, so
-a new password in `.env` takes effect on the next start with nothing to migrate.
+Every client reads `REDPANDA_SASL_USER` and `REDPANDA_SASL_PASSWORD`; both set means SCRAM-SHA-256, neither means no login
+(the unit tests' fakes), one of them is an error. The password is split from the user at the first `:` by Redpanda's
+bootstrap setting, so use hex (`openssl rand -hex 24`). Redpanda's data is a tmpfs, so a new password in `.env` takes
+effect on the next start with nothing to migrate.
 
-What is **not** covered: the schema registry (`18081`), the HTTP proxy (`18082`) and the admin API (`19644`) stay
-unauthenticated, and the Kafka login travels in the clear. All of them are bound to `127.0.0.1` or the private compose
-network, so only this machine can reach them; see the follow-ups.
+**TLS on the Kafka API.** Both listeners (the compose network's and the one published on `127.0.0.1`) are TLS, so the
+login is never sent in the clear. `ops/redpanda-tls.sh` makes the certificate, once, by hand:
+
+- a private CA signs a certificate for `redpanda`, `localhost` and `127.0.0.1`; the CA's own key is deleted at once, so
+  nobody can mint another certificate for the stack. Valid ten years; re-run with `--force` to replace it
+- it writes `ca.pem`, `broker.pem` and `broker.key` into `REDPANDA_TLS_DIR` (default `$KARAOKE_DATA_DIR/redpanda-tls`,
+  that is `./data/redpanda-tls`). The folder is `0755` and the key `0644`, because the broker runs as uid 101 in its image;
+  only you can change them, but any other user of the machine can read the key. That matters only on a machine others log
+  in to: the broker's ports are `127.0.0.1` and the private compose network
+- the broker mounts the whole folder read-only; the app, separator, notes service and console mount only `ca.pem`, and the
+  three services set `REDPANDA_TLS_CA=/tls/ca.pem`. `kafka_auth_settings()` then uses `SASL_SSL` and checks the
+  certificate against that CA (and the host name)
+- every mount of the folder says `create_host_path: false`, so a missing folder stops the stack with "bind source path does
+  not exist" instead of Docker making an empty root-owned one (`docker compose config` drops that setting from its
+  output, so the test reads the files)
+
+**Logins on the HTTP APIs.** The schema registry and HTTP proxy have `authentication_method: http_basic` on every listener
+and the admin API has `admin_api_require_auth`; all take the Kafka user and password as HTTP basic auth. These are set with
+`--set` (not the `--schema-registry-addr` flags, which cannot name an authentication method). The registry and proxy are
+Kafka clients of the broker too, so they get the CA and the login in `schema_registry_client` and `pandaproxy_client`. Our
+own `SchemaRegistry` client sends the login, and the console logs in to the registry and the admin API. What is left open
+on purpose: the admin API's `/v1/status/ready` and `/public_metrics` answer without a login (they carry no data), and the
+HTTP APIs are still plain HTTP, so their basic auth is only as private as `127.0.0.1` and the compose network are.
+
+**Tests.** `tests/shared/test_redpanda_auth.py` runs against a real broker that `shared/testing/servers.py` starts with
+all of this: plain TCP with the right login, TLS without the CA, and unauthenticated or wrong-password calls to the
+registry, proxy and admin API are all refused, and the right login works. `scripts/test-changed.sh` and the e2e stack
+make their own throwaway CA, and the e2e pipeline runs through all of it. The options a test broker is started with are
+one definition, `shared/testing/redpanda_options.py`, which the shell script asks for through `scripts/redpanda_test_args.py`.
 
 ## What a redeploy changes
 
 Not applied to the running stack. Before the next `docker compose up -d --build` (plus `--profile https` if on), the
 user does these, in this order:
 
+0. **Make the broker's certificate, once** (new with the TLS bead; the stack refuses to start without it):
+
+   ```bash
+   ops/redpanda-tls.sh
+   ```
+
+   It writes `ca.pem`, `broker.pem` and `broker.key` into `./data/redpanda-tls` (`REDPANDA_TLS_DIR` in `.env` moves it;
+   the script reads the same variable). Nothing else to put in `.env` for this: `REDPANDA_TLS_DIR` is optional, and the
+   caps below are optional too (blank means the built-in default). Run it with `--force` to rotate the certificate later,
+   then restart the stack.
 1. **Add the Redpanda login to `.env`** (copy the two new lines from `.env.example`): `REDPANDA_SASL_USER=karaoke` and
    `REDPANDA_SASL_PASSWORD=$(openssl rand -hex 24)`. Without them compose refuses to start the stack.
 2. **Stop the stack, then migrate the data folders once, as root:**
@@ -172,12 +213,25 @@ What the redeploy then does:
     volume, `separation-tmp`, holds the separator's `/tmp`, including its downloaded models: they download once more.
     Caddy picks up the new headers and body limit.
   - Check those too: `docker compose exec karaoke-app touch /app/x` fails with "Read-only file system".
-- **Not changed by this bead:** the published ports, the app, notes and separator containers (they only gain the login's
-  two environment variables), and the data of Postgres and MinIO.
+- **TLS and the HTTP logins (the Redpanda HTTP/TLS bead):** the broker restarts with TLS on its Kafka listeners and a login
+  on the registry, proxy and admin API (its data is a tmpfs, so topics and anything queued are lost, as on every recreation).
+  The app, separator, notes service and console are recreated with `ca.pem` mounted at `/tls/ca.pem` and `REDPANDA_TLS_CA`
+  set. Tools of yours on `localhost:19092` (the `utils/` CLI, `kafka-python`, `rpk`) now need TLS as well as the login:
+  `REDPANDA_TLS_CA=./data/redpanda-tls/ca.pem` for ours, or `-X tls.enabled=true -X tls.ca=./data/redpanda-tls/ca.pem`
+  for `rpk`. A call to `http://localhost:18081` (registry), `18082` (proxy) or `19644` (admin) now needs
+  `-u "$REDPANDA_SASL_USER:$REDPANDA_SASL_PASSWORD"`.
+- **The upload caps (the caps bead):** `MAX_UPLOAD_MB`, `MAX_MANIFEST_BYTES`, `MAX_LYRICS_BYTES`, `MAX_SIDECAR_BYTES`,
+  `MAX_COVER_BYTES` and `MAX_AUDIO_SECONDS` in `.env` now reach the containers. They are blank in `.env.example` (the
+  defaults apply); if you already set any of them in `.env` they were being ignored until now and start to count. Raising
+  `MAX_UPLOAD_MB` or `MAX_COVER_BYTES` also needs Caddy's `max_size` raised in `ops/Caddyfile`.
+- **The player image** is rebuilt on `node:26-slim` (Node LTS) with the app image: nothing to do but the build.
+- **Not changed by this bead:** the published ports, and the data of Postgres and MinIO.
 - **Check afterwards:** `docker compose ps` shows everything up; `curl http://localhost:8000/health`;
   `docker compose exec minio id` shows uid 10001; `docker compose logs redpanda | grep -i sasl` shows no refusals from
   our services; and a client with no login is refused:
-  `docker compose exec redpanda rpk topic list -X brokers=localhost:9092` fails with an authentication error.
+  `docker compose exec redpanda rpk topic list -X brokers=localhost:9092` fails with an authentication error (plain TCP to a
+  TLS listener). Unauthenticated HTTP is refused too: `curl -s -o /dev/null -w '%{http_code}\n' http://localhost:18081/subjects`
+  prints 401. The console at `http://localhost:8080` still lists topics.
 
 ## Health endpoints
 
@@ -188,7 +242,7 @@ separator's device and GPU name were removed from `/health` (`karaoke-security-h
 
 ## Follow-ups (beads)
 
-- Authenticate or remove the other Redpanda HTTP APIs (schema registry, HTTP proxy, admin API) and add TLS to the
-  broker: today the login is SCRAM over plain TCP, and the HTTP APIs have none; all are loopback or compose-network only.
+- TLS on Redpanda's HTTP APIs (registry, proxy, admin): they now need the login, but still carry it over plain HTTP on
+  `127.0.0.1` and the compose network.
 - Send the same policy from the app for the plain-HTTP port (needs a middleware line in `karaoke_app/main.py`), and move
   the inline `<style>` blocks into a stylesheet so `style-src` can drop `'unsafe-inline'`.
