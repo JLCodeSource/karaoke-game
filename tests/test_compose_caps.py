@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from tests.compose_support import ROOT, base_resolved, module_constants, stack_environment
+from tests.compose_support import ROOT, module_constants, service_environment
 
 # setting -> the constant in karaoke_app/settings.py that holds its default
 APP_CAPS = {
@@ -19,30 +19,25 @@ SETTINGS = ROOT / "karaoke_app" / "settings.py"
 CONFIG = ROOT / "shared" / "config.py"
 
 
-def environment_of(service: str, **env: str) -> dict[str, str]:
-    """What the base file gives SERVICE as its environment under ENV."""
-    return base_resolved(stack_environment(**env))["services"][service]["environment"]  # type: ignore[index,return-value]
-
-
 @pytest.mark.parametrize("name", [*APP_CAPS, AUDIO_SECONDS])
 def test_an_override_in_env_reaches_the_app(name: str) -> None:
-    assert environment_of("karaoke-app", **{name: "7"})[name] == "7"
+    assert service_environment("karaoke-app", **{name: "7"})[name] == "7"
 
 
 def test_an_override_of_the_audio_length_reaches_the_separator_too() -> None:
     """Both refuse audio longer than the cap, and shared/config.py keeps them to one value."""
-    assert environment_of("separation-service", **{AUDIO_SECONDS: "90"})[AUDIO_SECONDS] == "90"
+    assert service_environment("separation-service", **{AUDIO_SECONDS: "90"})[AUDIO_SECONDS] == "90"
 
 
 @pytest.mark.parametrize("name", list(APP_CAPS))
 def test_with_nothing_set_the_app_gets_the_code_default(name: str) -> None:
     default = module_constants(SETTINGS)[APP_CAPS[name]]
-    assert environment_of("karaoke-app")[name] == str(default)
+    assert service_environment("karaoke-app")[name] == str(default)
 
 
 @pytest.mark.parametrize("service", ["karaoke-app", "separation-service"])
 def test_with_nothing_set_the_audio_length_is_the_code_default(service: str) -> None:
-    assert environment_of(service)[AUDIO_SECONDS] == str(module_constants(CONFIG)["DEFAULT_MAX_AUDIO_SECONDS"])
+    assert service_environment(service)[AUDIO_SECONDS] == str(module_constants(CONFIG)["DEFAULT_MAX_AUDIO_SECONDS"])
 
 
 @pytest.mark.parametrize("name", [*APP_CAPS, AUDIO_SECONDS])
