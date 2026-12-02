@@ -10,6 +10,7 @@ const MESSAGES: Record<PhoneState, string> = {
   left: "The player left. Reconnecting when it is back.",
   closed: "Disconnected from the game.",
   refused: "This link has expired. Scan the QR code on the player again.",
+  taken: "Another phone is already connected to this player.",
 };
 
 const join = parseJoinHash(location.hash);
