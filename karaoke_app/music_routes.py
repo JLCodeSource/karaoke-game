@@ -151,7 +151,7 @@ class EnrichResult(BaseModel):
 def _enricher(scanner: MusicScanner) -> Enricher:
     key = str(scanner.root)
     if key not in _enrichers:
-        _enrichers[key] = Enricher(scanner, httpx.AsyncClient(follow_redirects=True))
+        _enrichers[key] = Enricher(scanner, httpx.AsyncClient(follow_redirects=False))
     return _enrichers[key]
 
 
