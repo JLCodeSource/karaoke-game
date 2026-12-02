@@ -16,18 +16,22 @@ SCRAM = {
 }
 
 
-@pytest.fixture
-def credentials(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("REDPANDA_SASL_USER", "karaoke")
-    monkeypatch.setenv("REDPANDA_SASL_PASSWORD", "pw")
-    monkeypatch.delenv("REDPANDA_TLS_CA", raising=False)
+def clear_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No login and no TLS CA in the environment (the test servers set them for the whole run)."""
+    for name in ("REDPANDA_SASL_USER", "REDPANDA_SASL_PASSWORD", "REDPANDA_TLS_CA"):
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture
 def no_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("REDPANDA_SASL_USER", raising=False)
-    monkeypatch.delenv("REDPANDA_SASL_PASSWORD", raising=False)
-    monkeypatch.delenv("REDPANDA_TLS_CA", raising=False)
+    clear_login(monkeypatch)
+
+
+@pytest.fixture
+def credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    clear_login(monkeypatch)
+    monkeypatch.setenv("REDPANDA_SASL_USER", "karaoke")
+    monkeypatch.setenv("REDPANDA_SASL_PASSWORD", "pw")
 
 
 @pytest.mark.usefixtures("credentials")
