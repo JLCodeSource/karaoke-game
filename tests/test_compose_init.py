@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from tests.compose_support import ROOT, base_resolved, stack_environment
+from tests.compose_support import ROOT, base_resolved, e2e_resolved, stack_environment
 from tests.test_compose_redpanda import mounts_of
 from tests.test_compose_security import FILES, Services, compose_services
 
@@ -84,5 +84,6 @@ def test_it_is_given_the_user_the_images_run_as() -> None:
 
 def test_the_e2e_stack_runs_it_without_touching_the_worktree() -> None:
     """The e2e run keeps its data in named volumes, so its init only has the certificate folder to look after."""
-    mounts = mounts_of(init_of(compose_services()))
+    e2e: Services = e2e_resolved(stack_environment(REDPANDA_TLS_DIR="/nonexistent/tls"))["services"]  # type: ignore[assignment]
+    mounts = mounts_of(init_of(e2e))
     assert not [m["source"] for m in mounts.values() if str(m["source"]).startswith(str(ROOT / "data"))]
