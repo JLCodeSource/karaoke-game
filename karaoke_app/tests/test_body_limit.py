@@ -16,6 +16,7 @@ from body_limit import BodyLimitMiddleware, body_cap
 from main import app as real_app
 
 MIB = 1024 * 1024
+COVER = 10 * MIB  # MAX_COVER_BYTES, the optional cover part of a song upload
 CHUNK = 64 * 1024
 SONGS = ("POST", "/api/v1/songs")
 RECORDINGS = ("POST", "/api/v1/recordings")
@@ -41,7 +42,7 @@ def small_limits(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 EXPECTED_CAPS = [
-    (SONGS, 3 * 2 * MIB + 2 * MIB),
+    (SONGS, 3 * 2 * MIB + 2 * MIB + COVER),
     (RECORDINGS, 2 * MIB),
     (PITCH, 5000),
     (MELODY, 4 * MIB),
@@ -54,6 +55,11 @@ EXPECTED_CAPS = [
 @pytest.mark.parametrize(("route", "cap"), EXPECTED_CAPS)
 def test_each_route_has_its_cap(route: tuple[str, str], cap: int) -> None:
     assert body_cap(*route) == cap
+
+
+def test_the_song_upload_cap_follows_the_cover_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MAX_COVER_BYTES", str(3 * MIB))
+    assert body_cap(*SONGS) == 3 * 2 * MIB + 2 * MIB + 3 * MIB
 
 
 class Drive:

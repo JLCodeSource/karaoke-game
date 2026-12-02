@@ -1,5 +1,7 @@
 # Stage 1: Build and test
-FROM python:3.15-slim-bookworm AS builder
+# Base images are pinned by digest (docs/security/dependencies.md); Dependabot bumps the digests.
+# python:3.15-slim-bookworm built 2026-11-24, node:25-slim built 2026-05-19 (checked 2026-12-01).
+FROM python:3.15-slim-bookworm@sha256:498829c717b1e59fc42f0e7865eafe4e04ca0f70a3769d4ae70ba218df54507c AS builder
 ENV UV_PYTHON_PREFERENCE=only-system
 ENV PYTHONPATH=/app
 RUN apt-get update && apt-get -y install --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
@@ -24,7 +26,7 @@ ARG PYTEST_ARGS=""
 RUN if [ "$RUN_TESTS" = "1" ]; then uv run pytest --maxfail=1 --disable-warnings -m "not api and not slow" $PYTEST_ARGS; fi
 
 # Stage 2: Compile the player's TypeScript next to its sources (the pages load the .js as ES modules)
-FROM node:25-slim AS player
+FROM node:25-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370 AS player
 WORKDIR /app
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
@@ -32,7 +34,7 @@ COPY frontend /app
 RUN npm run build && rm -rf node_modules
 
 # Stage 3: Final runtime image (serves the API and the static player)
-FROM python:3.15-slim-bookworm
+FROM python:3.15-slim-bookworm@sha256:498829c717b1e59fc42f0e7865eafe4e04ca0f70a3769d4ae70ba218df54507c
 ENV UV_PYTHON_PREFERENCE=only-system
 RUN apt-get update && apt-get -y install --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*  # decodes the vocal stem for lyric alignment
 RUN pip3 install uv

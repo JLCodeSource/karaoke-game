@@ -14,5 +14,9 @@
     "jsqr": "^1.4.0",
     "pngjs": "^7.0.0",
     "typescript": "~5.9.3"
+  },
+  "overrides": {
+    "glob": "^15.0.0",
+    "minimatch": "^11.0.10"
   }
 }

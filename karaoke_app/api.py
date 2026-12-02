@@ -73,7 +73,6 @@ from models import (
     SongSummary,
     StemOptions,
 )
-from music_scan import MAX_COVER_BYTES
 from publisher import Publisher
 from ranged import ranged_response
 from settings import Settings, get_settings
@@ -105,9 +104,6 @@ Cat = Annotated[Catalog | None, Depends(get_catalog)]
 Lookup = Annotated[httpx.AsyncClient, Depends(get_lookup_client)]
 Jobs = Annotated[BackfillJobs[BackfillSummary], Depends(get_backfill_jobs)]
 SOURCE_REF_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,199}$"
-MAX_MANIFEST_BYTES = 64 * 1024
-MAX_AUDIO_SECONDS = 30 * 60  # what the header may declare: decoders size their buffers from it
-MAX_LYRICS_BYTES = 1024 * 1024  # the audio caps are MAX_UPLOAD_MB (settings)
 
 
 def check_size(size: int, limit: int, name: str) -> None:
@@ -158,10 +154,9 @@ async def check_content(data: bytes, ext: str, name: str) -> None:
     length = await asyncio.to_thread(_audio_length, data, ext)
     if length is None:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"{name} is not readable {ext[1:]} audio")
-    if length > MAX_AUDIO_SECONDS:
-        raise HTTPException(
-            status.HTTP_413_CONTENT_TOO_LARGE, f"{name} is longer than the {MAX_AUDIO_SECONDS // 60} minute limit"
-        )
+    cap = get_settings().max_audio_seconds  # what the header may declare: decoders size their buffers from it
+    if length > cap:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, f"{name} is longer than the {cap // 60} minute limit")
 
 
 def _stored_file(key: str, data: bytes) -> StoredFile:
@@ -226,29 +221,31 @@ async def _read_package(
     vocals: UploadFile | None,
     accompaniment: UploadFile | None,
     cover: UploadFile | None,
-    limit: int,
+    settings: Settings,
 ) -> Package:
     """Read and check every part of an upload; HTTP errors for anything wrong."""
     try:
-        parsed_manifest = SongManifest.model_validate_json(await _read_limited(manifest, MAX_MANIFEST_BYTES, "manifest"))
+        parsed_manifest = SongManifest.model_validate_json(
+            await _read_limited(manifest, settings.max_manifest_bytes, "manifest")
+        )
     except ValidationError as err:
         raise HTTPException(422, json.loads(err.json())) from err
 
     ext = audio_ext_or_415(audio.filename)
-    audio_bytes = await _read_limited(audio, limit, "audio")
+    audio_bytes = await _read_limited(audio, settings.max_upload_bytes, "audio")
     await check_content(audio_bytes, ext, "audio")
 
     parsed_lyrics = None
     if lyrics is not None:
         try:
-            parsed_lyrics = parse_lyrics(await _read_limited(lyrics, MAX_LYRICS_BYTES, "lyrics"))
+            parsed_lyrics = parse_lyrics(await _read_limited(lyrics, settings.max_lyrics_bytes, "lyrics"))
         except LyricsError as err:
             raise HTTPException(422, str(err)) from err
 
-    stems = await _read_stems(vocals, accompaniment, limit)
+    stems = await _read_stems(vocals, accompaniment, settings.max_upload_bytes)
     cover_bytes = None
     if cover is not None:
-        cover_bytes = usable_cover(await _read_limited(cover, MAX_COVER_BYTES, "cover"))
+        cover_bytes = usable_cover(await _read_limited(cover, settings.max_cover_bytes, "cover"))
         if cover_bytes is None:
             raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "cover must be a PNG, JPEG or WebP image")
     return Package(parsed_manifest, ext, audio_bytes, parsed_lyrics, stems, cover_bytes)
@@ -320,7 +317,7 @@ async def ingest_song(
     if known is not None:
         response.status_code = status.HTTP_200_OK
         return known
-    package = await _read_package(manifest, audio, lyrics, vocals, accompaniment, cover, settings.max_upload_bytes)
+    package = await _read_package(manifest, audio, lyrics, vocals, accompaniment, cover, settings)
     ingested = await ingest_package(
         package, source_ref, store=store, publisher=publisher, settings=settings, catalog=catalog, lookup=(background, client)
     )

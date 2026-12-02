@@ -2,22 +2,26 @@
 
 * ``POST /api/v1/phone/rooms``                   open a room: ``{room, player_token, join_url, qr_svg}``. The join URL
   carries the phone's token in its ``#`` fragment, so it never reaches a server log or a Referer header.
-* ``WS   /api/v1/phone/rooms/{room}/ws``         ``?role=player|phone&token=...``; closes with 4401 for a wrong token
-  and 4404 for an unknown or expired room.
+* ``WS   /api/v1/phone/rooms/{room}/ws``         ``?role=player|phone&token=...``; closes with 4401 for a wrong token,
+  4404 for an unknown or ended room, 4403 for a page on another site, 4429 for too many joins or frames, 4400 for a
+  frame its side does not send and 1009 for one that is too big. docs/security/phone-rooms.md says why.
 
 The server only relays. Text frames (JSON: WebRTC ``offer``/``answer``/``candidate``) and binary frames (audio chunks,
 the WebSocket fallback when WebRTC cannot connect) from the phone go to the player, and text frames from the player
 go to the phone. It tells each side when the other joins or leaves: ``{"type": "peer", "state": "joined"|"left"}``.
 One phone per room: a phone that joins again (a reconnect) replaces the old connection. Rooms live in memory and
-expire after ``ROOM_HOURS``; the room code is 8 characters and each side has its own random token.
+end after ``ROOM_HOURS``, or ``IDLE_MINUTES`` with nobody in them; the room code is 8 characters and each side has
+its own random token.
 """
 
 import contextlib
 import ipaddress
+import json
 import os
 import secrets
 import socket
 import time
+from collections import deque
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -25,17 +29,50 @@ import segno
 from fastapi import APIRouter, Depends, Query, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
+import rate_limit
+from client_guards import address_key, is_cross_origin
 from rate_limit import limit_by_address
 from settings import get_settings
 
 router = APIRouter()
 ROOM_HOURS = 6
+IDLE_MINUTES = 30
 MAX_ROOMS = 200
+Role = Literal["player", "phone"]
 MAX_FRAME_BYTES = 256 * 1024
 CLOSE_BAD_TOKEN = 4401
 CLOSE_NO_ROOM = 4404
 CLOSE_REPLACED = 4409
-Role = Literal["player", "phone"]
+CLOSE_BAD_ORIGIN = 4403
+CLOSE_TOO_BIG = 1009  # the standard code: message too big
+CLOSE_RATE_LIMITED = 4429
+CLOSE_BAD_MESSAGE = 4400
+OTHER_SIDE: dict[Role, Role] = {"phone": "player", "player": "phone"}
+SIGNALS: dict[Role, frozenset[str]] = {  # the JSON message types each side's page sends (frontend/js/phone.ts)
+    "phone": frozenset({"offer", "answer", "candidate", "record"}),
+    "player": frozenset({"offer", "answer", "candidate", "record-state"}),
+}
+MAX_MESSAGES_PER_SECOND = 100
+JOIN_ATTEMPTS_PER_WINDOW = 60
+MAX_BYTES_PER_SECOND = 1024 * 1024
+
+
+class Flood:
+    """One connection's allowance: ``MAX_MESSAGES_PER_SECOND`` messages and ``MAX_BYTES_PER_SECOND`` bytes in any second."""
+
+    def __init__(self) -> None:
+        self._seen: deque[tuple[float, int]] = deque()
+        self._bytes = 0
+
+    def allows(self, size: int) -> bool:
+        now = time.monotonic()
+        while self._seen and self._seen[0][0] <= now - 1:
+            self._bytes -= self._seen.popleft()[1]
+        if len(self._seen) >= MAX_MESSAGES_PER_SECOND or self._bytes + size > MAX_BYTES_PER_SECOND:
+            return False
+        self._seen.append((now, size))
+        self._bytes += size
+        return True
 
 
 class Room:
@@ -43,10 +80,20 @@ class Room:
         self.code = secrets.token_urlsafe(6)
         self.tokens: dict[Role, str] = {"player": secrets.token_urlsafe(24), "phone": secrets.token_urlsafe(24)}
         self.sockets: dict[Role, WebSocket] = {}
-        self.expires = time.monotonic() + ROOM_HOURS * 3600
+        now = time.monotonic()
+        self.expires = now + ROOM_HOURS * 3600
+        self.last_active = now
+
+    def alive(self) -> bool:
+        """Not past its hours, and not idle: nobody in it for ``IDLE_MINUTES``."""
+        now = time.monotonic()
+        return now < self.expires and (bool(self.sockets) or now - self.last_active < IDLE_MINUTES * 60)
+
+    def touch(self) -> None:
+        self.last_active = time.monotonic()
 
     def other(self, role: Role) -> WebSocket | None:
-        return self.sockets.get("player" if role == "phone" else "phone")
+        return self.sockets.get(OTHER_SIDE[role])
 
 
 class Rooms:
@@ -54,8 +101,7 @@ class Rooms:
         self._rooms: dict[str, Room] = {}
 
     def open(self) -> Room:
-        now = time.monotonic()
-        self._rooms = {code: room for code, room in self._rooms.items() if room.expires > now}
+        self._rooms = {code: room for code, room in self._rooms.items() if room.alive()}
         if len(self._rooms) >= MAX_ROOMS:
             oldest = min(self._rooms.values(), key=lambda room: room.expires)
             del self._rooms[oldest.code]
@@ -65,7 +111,7 @@ class Rooms:
 
     def get(self, code: str) -> Room | None:
         room = self._rooms.get(code)
-        return room if room is not None and room.expires > time.monotonic() else None
+        return room if room is not None and room.alive() else None
 
 
 _rooms = Rooms()
@@ -175,30 +221,71 @@ async def _tell(socket: WebSocket | None, state: str) -> None:
             await socket.send_json({"type": "peer", "state": state})
 
 
+def _frame_size(text: str | None, data: bytes | None) -> int:
+    """A frame's size in bytes (a text frame's characters can take several each)."""
+    return len(text.encode()) if text is not None else len(data or b"")
+
+
+def _is_signal(text: str, role: Role) -> bool:
+    """True when ``text`` is a JSON object whose ``type`` is one this side's page sends."""
+    try:
+        message = json.loads(text)
+    except ValueError:
+        return False
+    return isinstance(message, dict) and message.get("type") in SIGNALS[role]
+
+
 async def _relay(room: Room, role: Role, websocket: WebSocket) -> None:
     """Forward frames to the other side until this one leaves. Only the phone sends audio (binary)."""
+    flood = Flood()
     while True:
         message = await websocket.receive()
         if message["type"] == "websocket.disconnect":
             return
-        target = room.other(role)
+        if not room.alive():
+            await websocket.close(CLOSE_NO_ROOM)
+            return
+        room.touch()
         text, data = message.get("text"), message.get("bytes")
+        size = _frame_size(text, data)
+        if size > MAX_FRAME_BYTES:
+            await websocket.close(CLOSE_TOO_BIG)
+            return
+        if not flood.allows(size):
+            await websocket.close(CLOSE_RATE_LIMITED)
+            return
+        target = room.other(role)
         if target is None:
             continue
-        if text is not None and len(text) <= MAX_FRAME_BYTES:
+        if text is not None and not _is_signal(text, role):
+            await websocket.close(CLOSE_BAD_MESSAGE)
+            return
+        if text is not None:
             await target.send_text(text)
-        elif data is not None and role == "phone" and len(data) <= MAX_FRAME_BYTES:
+        elif data is not None and role == "phone":
             await target.send_bytes(data)
+
+
+def _admit(websocket: WebSocket, code: str, role: Role, token: str) -> Room | int:
+    """The room this upgrade may join, or the close code that refuses it (checked cheapest and least revealing first)."""
+    if is_cross_origin(websocket.headers):  # a page on another site; scripts and apps send no Origin
+        return CLOSE_BAD_ORIGIN
+    key = f"phone-join:{address_key(websocket)}"
+    if rate_limit.windows.hit(key, JOIN_ATTEMPTS_PER_WINDOW, get_settings().rate_limit_window_seconds) is not None:
+        return CLOSE_RATE_LIMITED
+    room = get_rooms().get(code)
+    if room is None:
+        return CLOSE_NO_ROOM
+    if not secrets.compare_digest(token.encode(), room.tokens[role].encode()):
+        return CLOSE_BAD_TOKEN
+    return room
 
 
 @router.websocket("/api/v1/phone/rooms/{code}/ws")
 async def room_socket(websocket: WebSocket, code: str, role: Annotated[Role, Query()], token: Annotated[str, Query()]) -> None:
-    room = get_rooms().get(code)
-    if room is None:
-        await websocket.close(CLOSE_NO_ROOM)
-        return
-    if not secrets.compare_digest(token.encode(), room.tokens[role].encode()):
-        await websocket.close(CLOSE_BAD_TOKEN)
+    room = _admit(websocket, code, role, token)
+    if isinstance(room, int):
+        await websocket.close(room)
         return
     await websocket.accept()
     previous = room.sockets.get(role)
@@ -206,8 +293,10 @@ async def room_socket(websocket: WebSocket, code: str, role: Annotated[Role, Que
     if previous is not None:
         with contextlib.suppress(RuntimeError):  # already closed
             await previous.close(CLOSE_REPLACED)
-    await _tell(room.other(role), "joined")
-    await _tell(websocket if room.other(role) is not None else None, "joined")  # the other side was here first
+    other = room.other(role)
+    if other is not None:  # both sides now know the other is here
+        await _tell(other, "joined")
+        await _tell(websocket, "joined")
     try:
         await _relay(room, role, websocket)
     except (WebSocketDisconnect, RuntimeError):
@@ -215,4 +304,5 @@ async def room_socket(websocket: WebSocket, code: str, role: Annotated[Role, Que
     finally:
         if room.sockets.get(role) is websocket:  # not when a reconnect already replaced it
             del room.sockets[role]
+            room.touch()
             await _tell(room.other(role), "left")

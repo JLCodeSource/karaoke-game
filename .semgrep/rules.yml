@@ -1,0 +1,70 @@
+# A small semgrep ruleset for what ruff's S rules (bandit) can't see: the player's JavaScript, and a few Python
+# patterns that are easy to get wrong in a FastAPI service. See docs/security/static-scans.md.
+rules:
+  - id: player-dom-html-sink
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Assigning to innerHTML/outerHTML or calling insertAdjacentHTML/document.write puts a string into the page as
+      markup. Use textContent or createElement, or escape the value first.
+    pattern-either:
+      - pattern: $EL.innerHTML = $X
+      - pattern: $EL.outerHTML = $X
+      - pattern: $EL.insertAdjacentHTML($POS, $X)
+      - pattern: document.write($X)
+    paths:
+      include: ["**/frontend/js/", "**/frontend/services/"]
+
+  - id: player-dynamic-code
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: eval() and new Function() run a string as code. Never build code from data.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+    paths:
+      include: ["**/frontend/js/", "**/frontend/services/"]
+
+  - id: player-postmessage-any-origin
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: postMessage with target origin "*" lets any page that holds the window read the message. Name the origin.
+    pattern: $W.postMessage($MSG, "*")
+    paths:
+      include: ["**/frontend/js/", "**/frontend/services/"]
+
+  - id: python-tls-verification-off
+    languages: [python]
+    severity: ERROR
+    message: Turning TLS certificate verification off (verify=False, ssl._create_unverified_context) allows interception.
+    pattern-either:
+      - pattern: $F(..., verify=False, ...)
+      - pattern: ssl._create_unverified_context(...)
+    paths:
+      exclude: ["**/tests/**"]
+
+  - id: python-jwt-unverified
+    languages: [python]
+    severity: ERROR
+    message: Decoding a token without checking its signature trusts whatever the client sent.
+    pattern-either:
+      - pattern: 'jwt.decode(..., options={"verify_signature": False}, ...)'
+      - pattern: jwt.decode(..., verify=False, ...)
+
+  - id: python-cors-wildcard-with-credentials
+    languages: [python]
+    severity: ERROR
+    message: CORS allowing every origin together with credentials lets any site act as the logged-in user.
+    pattern: $APP.add_middleware(CORSMiddleware, ..., allow_origins=["*"], ..., allow_credentials=True, ...)
+
+  - id: python-unsafe-deserialisation
+    languages: [python]
+    severity: ERROR
+    message: pickle, marshal and yaml.load run or build arbitrary objects from their input. Use json or yaml.safe_load.
+    pattern-either:
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)
+      - pattern: marshal.loads(...)
+      - pattern: yaml.load($X)
+    paths:
+      exclude: ["**/tests/**"]
