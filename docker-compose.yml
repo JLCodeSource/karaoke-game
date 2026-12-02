@@ -152,6 +152,7 @@ services:
       - FORCE_CPU_MODE=${SEPARATION_FORCE_CPU:-false}
       - SEPARATION_OVERLAP=${SEPARATION_OVERLAP:-2}
       - SEPARATION_HALF_PRECISION=${SEPARATION_HALF_PRECISION:-auto}
+      - MAX_AUDIO_SECONDS=${MAX_AUDIO_SECONDS:-1800}  # audio that decodes to more is refused
       - REDPANDA_BROKERS=${REDPANDA_BROKERS}
       - REDPANDA_SASL_USER=${REDPANDA_SASL_USER:?set REDPANDA_SASL_USER in .env}
       - REDPANDA_SASL_PASSWORD=${REDPANDA_SASL_PASSWORD:?set REDPANDA_SASL_PASSWORD in .env (openssl rand -hex 24)}
@@ -208,6 +209,13 @@ services:
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
       - KARAOKE_API_KEY=${KARAOKE_API_KEY}
       - TRUSTED_PROXIES=${TRUSTED_PROXIES:-${COMPOSE_SUBNET:-10.201.164.0/24}}  # who X-Forwarded-For is believed from
+      # Upload caps (docs/security/uploads-and-paths.md). Raising MAX_UPLOAD_MB or MAX_COVER_BYTES also needs Caddy's max_size raised.
+      - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-100}
+      - MAX_MANIFEST_BYTES=${MAX_MANIFEST_BYTES:-65536}
+      - MAX_LYRICS_BYTES=${MAX_LYRICS_BYTES:-1048576}
+      - MAX_SIDECAR_BYTES=${MAX_SIDECAR_BYTES:-1048576}
+      - MAX_COVER_BYTES=${MAX_COVER_BYTES:-10485760}
+      - MAX_AUDIO_SECONDS=${MAX_AUDIO_SECONDS:-1800}  # longer audio is refused here and by the separator
       - API_DOCS=${API_DOCS:-0}  # 1: serve /docs, /redoc and /openapi.json (development only)
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-karaoke}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-karaoke}
       - MUSIC_ROOT=/music
