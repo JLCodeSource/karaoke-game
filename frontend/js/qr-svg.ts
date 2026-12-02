@@ -8,6 +8,11 @@ const REFUSED_ELEMENTS = new Set(["script", "foreignobject", "parsererror"]);
 /** A value a browser would run as a script link: it ignores spaces, tabs and newlines in the scheme, and its case. */
 const runsScript = (value: string): boolean => value.replace(/[\u0000- ]/g, "").toLowerCase().startsWith("javascript:");
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+/** segno draws its SVG with no `xmlns`, which an XML parser reads as no namespace at all: the page would not draw it. */
+const inSvgNamespace = (svg: string): string => (/^\s*<svg\b[^>]*\sxmlns\s*=/.test(svg) ? svg : svg.replace(/^(\s*<svg\b)/, `$1 xmlns="${SVG_NS}"`));
+
 function isSafe(el: Element): boolean {
   if (REFUSED_ELEMENTS.has(el.localName.toLowerCase())) return false;
   for (const name of el.getAttributeNames()) {
@@ -18,7 +23,7 @@ function isSafe(el: Element): boolean {
 
 /** The SVG as a node that is safe to insert, or `null` when it is not an SVG or holds anything that could run. */
 export function qrNode(svg: string): Element | null {
-  const root = new DOMParser().parseFromString(svg, "image/svg+xml").documentElement;
+  const root = new DOMParser().parseFromString(inSvgNamespace(svg), "image/svg+xml").documentElement;
   return root.localName === "svg" && isSafe(root) ? root : null;
 }
 
