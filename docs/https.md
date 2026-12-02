@@ -2,7 +2,7 @@
 
 Browsers only let a page use the **microphone or camera on a secure page**: HTTPS, or `localhost` on the same
 machine. The player works over plain HTTP on the computer running the game. A phone on your network opening
-`http://192.168.1.50:8000` can load the page, but the browser will refuse the microphone. To sing from a phone you
+`http://192.0.2.50:8000` can load the page, but the browser will refuse the microphone. To sing from a phone you
 need one of the options below.
 
 The phone page opened from the player's QR code ("Use phone") is the usual reason to need this.
@@ -13,7 +13,7 @@ The "Use phone" link and QR code never point at `localhost` (a phone's own `loca
 in order:
 
 1. `KARAOKE_HOST`, when set to something other than `localhost`.
-2. The address you opened the player by. Open it at `http://192.168.101.101:8000` and phones get that address.
+2. The address you opened the player by. Open it at `http://192.0.2.10:8000` and phones get that address.
 3. When the player is opened on `localhost`, this computer's LAN address (the one its default route uses).
 
 Inside Docker the container only sees its own bridge address, not the laptop's, so step 3 cannot work there. **With
@@ -27,7 +27,7 @@ through Caddy (`https://<host>:8443`) keeps `https` and its port even without `K
 
 ```bash
 # .env
-KARAOKE_HOST=192.168.1.50     # the address phones use (or a name your network resolves)
+KARAOKE_HOST=192.0.2.50     # the address phones use (or a name your network resolves)
 KARAOKE_HTTPS=1               # phone links use https on HTTPS_PORT
 CADDY_TLS=internal
 HTTPS_PORT=8443
@@ -37,7 +37,7 @@ HTTPS_PORT=8443
 docker compose --profile https up -d
 ```
 
-The game is then at `https://192.168.1.50:8443`. Caddy creates a small certificate authority of its own the first
+The game is then at `https://192.0.2.50:8443`. Caddy creates a small certificate authority of its own the first
 time; each phone has to trust it once:
 
 1. Copy the root certificate out (Caddy's folder belongs to its own user, uid 10001, so ask the container):
@@ -63,7 +63,7 @@ every phone already trusts, with nothing to install. Let's Encrypt has to check 
 
 - **The name points at this machine and ports 80 and 443 are reachable from the internet:** it works as is (set
   `HTTP_PORT=80` and `HTTPS_PORT=443`).
-- **A name that only works on your network** (for example `karaoke.example.org` pointing at `192.168.1.50`): use the
+- **A name that only works on your network** (for example `karaoke.example.org` pointing at `192.0.2.50`): use the
   DNS check instead. That needs a Caddy build with your DNS provider's plugin (`xcaddy build --with
   github.com/caddy-dns/<provider>`) and an API token. It is not set up here.
 
@@ -77,4 +77,4 @@ every phone already trusts, with nothing to install. Let's Encrypt has to check 
   the Tailscale app and has to be on your tailnet.
 - **mkcert:** like option 1, but with a certificate authority you make on your computer.
 - **Chrome on Android, for a quick personal test only:** `chrome://flags` → *Insecure origins treated as secure* →
-  add `http://192.168.1.50:8000`. iPhones have no such setting.
+  add `http://192.0.2.50:8000`. iPhones have no such setting.

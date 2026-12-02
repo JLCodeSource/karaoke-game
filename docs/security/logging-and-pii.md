@@ -29,7 +29,7 @@ call site needs editing:
   (`token=abc`, `"api_key": "abc"`, `X-API-Key: abc`, `Cookie: session=abc`) becomes `[redacted]`;
 - `Bearer <credential>` becomes `Bearer [redacted]`;
 - e-mail addresses become `[email]`;
-- the last part of an IPv4 address is masked (`192.168.1.57` becomes `192.168.1.x`).
+- the last part of an IPv4 address is masked (`192.0.2.57` becomes `192.0.2.x`).
 
 Nothing else changes, tracebacks included. `redact_uvicorn_logs()` (called when the game server is made) attaches
 the filter to `uvicorn.access` (each argument redacted on its own, because uvicorn's formatter unpacks them) and
