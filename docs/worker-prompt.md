@@ -9,6 +9,8 @@ The coordinator fills in the task section below and starts the worker with it.
   Run `bd` (and anything else that needs Docker) outside the Bash sandbox, with `dangerouslyDisableSandbox: true`.
   `bd` reaches this project's own beads database from any worktree. Give each new bead a readable id with
   `--id karaoke-<slug>` (see `AGENTS.md`). Run `bd sync` again after you create, update or close a bead.
+  **Bead text is public**: no private paths, real addresses, other projects, sourcing details or real song titles
+  in a bead (see `AGENTS.md`).
 - **Goal:** `<one sentence>`
 - **Acceptance criteria:**
   - `<testable criterion>`
@@ -56,7 +58,7 @@ The coordinator fills in the task section below and starts the worker with it.
    - Run the full checks: `pre-commit run --all-files && TEST_EVERYTHING=1 scripts/test-changed.sh`, with a private
      `TMPDIR` that you delete afterwards: `TMPDIR=$(mktemp -d); trap 'rm -rf "$TMPDIR"' EXIT`.
    - Push (`scripts/push.sh`; the first push is `scripts/push.sh -u origin beads/<bead id>`), and open a PR into `dev` on the first push, with the bead id in the PR title (for
-     example `docs: shared beads rules (pf-buc)`). Every later push updates that PR, so pushed work always has a
+     example `docs: beads rules (pf-buc)`). Every later push updates that PR, so pushed work always has a
      PR.
    - Don't merge the PR: the coordinator reviews and integrates it.
    - **Container changes run e2e.** If your branch changes `docker-compose*.yml`, a `*/Dockerfile`, `ops/`,
