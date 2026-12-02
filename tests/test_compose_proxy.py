@@ -3,7 +3,7 @@
 import ipaddress
 import re
 
-from tests.compose_support import ROOT, base_resolved, e2e_resolved, stack_environment
+from tests.compose_support import ROOT, base_resolved, e2e_resolved, service_environment, stack_environment
 
 DEFAULT_SUBNET = "10.201.164.0/24"
 # Docker hands its own networks out of 172.17.0.0/16 to 172.31.0.0/16, then 192.168.0.0/16: on a machine with a few
@@ -13,8 +13,7 @@ DOCKERS_POOLS = [ipaddress.ip_network("172.16.0.0/12"), ipaddress.ip_network("19
 
 def trusted_proxies(**env: str) -> str:
     """What the base file gives karaoke-app as TRUSTED_PROXIES under ENV."""
-    environment = base_resolved(stack_environment(**env))["services"]["karaoke-app"]["environment"]  # type: ignore[index]
-    return str(environment["TRUSTED_PROXIES"])  # type: ignore[index]
+    return service_environment("karaoke-app", **env)["TRUSTED_PROXIES"]
 
 
 def subnet(**env: str) -> str:

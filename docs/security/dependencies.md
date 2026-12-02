@@ -39,10 +39,10 @@ ecosystem keeps opening PRs that bump the digest (and the tag, where its rules a
 | --- | --- | --- | --- |
 | `python:3.15-slim-bookworm` | `karaoke_app` | 2026-11-24 | 7 days |
 | `python:3.11-slim-bookworm` | `notes_service`, `separation_service` | 2026-11-24 | 7 days |
-| `node:25-slim` | `karaoke_app` (builds the player) | 2026-05-19 | about 6 months |
+| `node:26-slim` | `karaoke_app` (builds the player) | 2026-12-02 | 0 days |
 
-- `node:25-slim` is the old one: Node 25 is a short-lived "current" line with no long-term support. A move to the
-  LTS line (24 today) is a small follow-up (`karaoke-security-node-image-lts`).
+- `node:26-slim` is on a long-term-support line (Node 26, "Lithium"; the even-numbered majors are LTS). It replaced
+  `node:25-slim`, a short-lived "current" line, in `karaoke-security-node-image-lts`; a test fails on an odd major.
 - The compose files' third-party images (Postgres, MinIO, Redpanda, Caddy) are pinned in the compose files, which
   the infrastructure workers own (`karaoke-security-containers-and-network`).
 

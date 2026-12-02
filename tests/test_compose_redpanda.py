@@ -1,5 +1,7 @@
 """The broker refuses clients without a login, and every client of it has one (docs/security/containers-and-network.md)."""
 
+import itertools
+import json
 import os
 import re
 import subprocess
@@ -7,7 +9,7 @@ import subprocess
 import pytest
 
 from shared.testing.servers import REDPANDA_IMAGE
-from tests.compose_support import ROOT
+from tests.compose_support import ROOT, base_resolved, stack_environment
 from tests.test_compose_security import FILES, Services, compose_services, environment_of
 
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
@@ -37,11 +39,10 @@ def test_the_test_servers_run_the_same_broker_image_as_the_stack() -> None:
 
 
 def test_the_broker_requires_sasl_and_starts_with_the_login_from_env(services: Services) -> None:
-    redpanda = services["redpanda"]
-    command = " ".join(str(part) for part in redpanda["command"])  # type: ignore[attr-defined]
-    assert "redpanda.enable_sasl=true" in command
-    assert "redpanda.superusers=['rp-user']" in command
-    assert environment_of(redpanda)["RP_BOOTSTRAP_USER"] == "rp-user:rp-pw"
+    settings = broker_settings(services)
+    assert settings["redpanda.enable_sasl"] == "true"
+    assert settings["redpanda.superusers"] == "['rp-user']"
+    assert environment_of(services["redpanda"])["RP_BOOTSTRAP_USER"] == "rp-user:rp-pw"
 
 
 @pytest.mark.parametrize("name", CLIENTS)
@@ -77,3 +78,114 @@ def test_env_example_has_the_login() -> None:
     values = dict(re.findall(r"^(\w+)=(.*)$", (ROOT / ".env.example").read_text(), re.MULTILINE))
     assert values["REDPANDA_SASL_USER"]
     assert values["REDPANDA_SASL_PASSWORD"] in {"", "change-me-please"}
+
+
+# TLS and HTTP login (docs/security/containers-and-network.md) ---------------------------------------------------
+
+
+def broker_settings(services: Services) -> dict[str, str]:
+    """The `--set key=value` options of the broker's command."""
+    command = [str(part) for part in services["redpanda"]["command"]]  # type: ignore[attr-defined]
+    return dict(value.split("=", 1) for flag, value in itertools.pairwise(command) if flag == "--set")
+
+
+def listeners(services: Services, key: str) -> list[dict[str, object]]:
+    found: list[dict[str, object]] = json.loads(broker_settings(services)[key])
+    return found
+
+
+def mounts_of(service: dict[str, object]) -> dict[str, dict[str, object]]:
+    """The service's bind mounts by container path."""
+    return {str(m["target"]): m for m in service["volumes"] if m["type"] == "bind"}  # type: ignore[attr-defined,index]
+
+
+@pytest.mark.parametrize("key", ["schema_registry.schema_registry_api", "pandaproxy.pandaproxy_api"])
+def test_the_schema_registry_and_the_http_proxy_require_a_login_on_every_listener(key: str, services: Services) -> None:
+    """The login is the broker's own (http_basic checks the SCRAM user): no listener of either is left open."""
+    found = listeners(services, key)
+    assert len(found) == 2  # the compose network's, and the one published on this machine
+    assert {entry["authentication_method"] for entry in found} == {"http_basic"}
+
+
+def test_the_registry_and_proxy_listeners_still_move_with_their_host_ports(services: Services) -> None:
+    ports = {key: {entry["port"] for entry in listeners(services, key)} for key in (
+        "schema_registry.schema_registry_api", "pandaproxy.pandaproxy_api")}  # fmt: skip
+    assert ports == {"schema_registry.schema_registry_api": {8081, 18081}, "pandaproxy.pandaproxy_api": {8082, 18082}}
+
+
+def test_the_admin_api_requires_a_login(services: Services) -> None:
+    assert broker_settings(services)["redpanda.admin_api_require_auth"] == "true"
+
+
+def test_the_kafka_api_is_tls_on_both_listeners(services: Services) -> None:
+    found = listeners(services, "redpanda.kafka_api_tls")
+    assert {entry["name"] for entry in found} == {"internal", "external"}
+    for entry in found:
+        assert entry["enabled"] is True
+        assert entry["cert_file"] == "/tls/broker.pem"
+        assert entry["key_file"] == "/tls/broker.key"
+        assert entry["require_client_auth"] is False  # the login is SCRAM: clients have no certificate of their own
+
+
+@pytest.mark.parametrize("client", ["schema_registry_client", "pandaproxy_client"])
+def test_the_registry_and_proxy_reach_the_broker_over_tls_with_the_login(client: str, services: Services) -> None:
+    """They are Kafka clients of the broker inside the same process; without this they could not connect to it at all."""
+    settings = broker_settings(services)
+    assert json.loads(settings[f"{client}.broker_tls"]) == {
+        "enabled": True,
+        "truststore_file": "/tls/ca.pem",
+        "require_client_auth": False,
+    }
+    assert settings[f"{client}.sasl_mechanism"] == "SCRAM-SHA-256"
+    assert settings[f"{client}.scram_username"] == "rp-user"
+    assert settings[f"{client}.scram_password"] == "rp-pw"
+
+
+def test_the_broker_mounts_its_certificate_folder_read_only_and_must_find_it(services: Services) -> None:
+    mount = mounts_of(services["redpanda"])["/tls"]
+    assert mount["read_only"] is True
+    assert str(mount["source"]).endswith("/data/redpanda-tls")
+
+
+@pytest.mark.parametrize("name", [*CLIENTS, "console"])
+def test_every_client_trusts_the_ca_and_sees_nothing_else_of_the_folder(name: str, services: Services) -> None:
+    mount = mounts_of(services[name])["/tls/ca.pem"]
+    assert mount["read_only"] is True
+    assert str(mount["source"]).endswith("/redpanda-tls/ca.pem")
+    assert "/tls" not in mounts_of(services[name])  # not the folder, which holds the broker's key
+
+
+@pytest.mark.parametrize("name", ["docker-compose.yml", "docker-compose.e2e.yml"])
+def test_a_missing_certificate_folder_stops_the_stack_instead_of_being_made_as_roots(name: str) -> None:
+    """`docker compose config` drops `create_host_path: false` from its output, so the files themselves are read: every
+    mount of the certificate folder or its CA says it must already exist (checked by hand: compose refuses to create it)."""
+    text = (ROOT / name).read_text()
+    mounts = len(re.findall(r"source: \$\{REDPANDA_TLS_DIR", text))
+    assert mounts >= 1
+    assert len(re.findall(r"create_host_path: false", text)) == mounts
+
+
+@pytest.mark.parametrize("name", CLIENTS)
+def test_every_service_names_the_ca_it_trusts(name: str, services: Services) -> None:
+    assert environment_of(services[name])["REDPANDA_TLS_CA"] == "/tls/ca.pem"
+
+
+def test_the_certificate_folder_moves_with_the_environment() -> None:
+    moved: Services = base_resolved(stack_environment(REDPANDA_TLS_DIR="/srv/tls"))["services"]  # type: ignore[assignment]
+    assert mounts_of(moved["redpanda"])["/tls"]["source"] == "/srv/tls"
+    assert mounts_of(moved["karaoke-app"])["/tls/ca.pem"]["source"] == "/srv/tls/ca.pem"
+
+
+def test_the_console_trusts_the_ca_and_logs_in_to_every_api_it_uses(services: Services) -> None:
+    config = environment_of(services["console"])["CONSOLE_CONFIG_FILE"]
+    assert re.search(r"tls:\s+enabled: true\s+caFilepath: /tls/ca.pem", config)
+    assert re.search(
+        r"schemaRegistry:(?:.|\n)*?authentication:\s+basic:\s+username: \"rp-user\"\s+password: \"rp-pw\"", config
+    )
+    assert re.search(r"adminApi:(?:.|\n)*?authentication:\s+basic:\s+username: \"rp-user\"\s+password: \"rp-pw\"", config)
+
+
+def test_env_example_documents_the_certificate_folder() -> None:
+    text = (ROOT / ".env.example").read_text()
+    assert re.search(r"^#? ?REDPANDA_TLS_DIR=", text, re.MULTILINE)
+    assert "ops/redpanda-tls.sh" in text
