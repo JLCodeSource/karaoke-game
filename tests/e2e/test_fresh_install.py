@@ -139,6 +139,11 @@ def wait_for(what: str, check: Callable[[], bool], seconds: int = STARTUP_SECOND
     pytest.fail(f"{what} did not become ready in {seconds}s")
 
 
+def wait_for_the_app(clone: Clone) -> None:
+    url = f"http://localhost:{clone.ports['HOST_PORT_API']}/health"
+    wait_for("the app", lambda: httpx.get(url, timeout=3).status_code == 200)
+
+
 def owner_of(path: Path) -> int:
     return path.stat().st_uid
 
@@ -157,7 +162,7 @@ def test_a_fresh_clone_comes_up_healthy_with_no_manual_step(clone: Clone) -> Non
     ca = data / "redpanda-tls" / "ca.pem"
     assert ca.is_file()
 
-    wait_for("the app", lambda: httpx.get(f"http://localhost:{ports['HOST_PORT_API']}/health", timeout=3).status_code == 200)
+    wait_for_the_app(clone)
     wait_for(
         "MinIO", lambda: httpx.get(f"http://localhost:{ports['HOST_PORT_MINIO']}/minio/health/live", timeout=3).is_success
     )
@@ -170,9 +175,7 @@ def test_bringing_it_up_again_changes_nothing(clone: Clone) -> None:
     """An existing install: the certificate is never replaced, and data that is there stays with its owner."""
     clone.compose("up", "-d", "--build", *SERVICES)
     data = clone.root / "data"
-    wait_for(
-        "the app", lambda: httpx.get(f"http://localhost:{clone.ports['HOST_PORT_API']}/health", timeout=3).status_code == 200
-    )
+    wait_for_the_app(clone)
     ca_before = (data / "redpanda-tls" / "ca.pem").read_bytes()
     minio_entries = sorted(path.name for path in (data / "minio").iterdir())
     assert minio_entries, "MinIO wrote nothing into its folder"
