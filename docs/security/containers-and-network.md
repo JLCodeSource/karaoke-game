@@ -46,25 +46,42 @@ Adding a LAN-wide port means adding it there with a reason, which a reviewer see
 | 2 | `docker-compose.e2e.yml` gave `KARAOKE_API_KEY` a built-in default (`e2e-api-key`). | Removed: the key comes from the environment like the live stack's. `scripts/test-changed.sh` and CI already export one. |
 | 3 | The separator's image gave its user `sudo` with no password, so any code execution in it was root. | Removed `sudo` and the sudoers entry. The user stays `vscode`/1000 so file ownership does not change. |
 | 4 | None of our containers dropped capabilities or forbade privilege gain; their roots were writable. | `cap_drop: [ALL]`, `no-new-privileges`, `read_only: true` with a writable `/tmp` (an anchor, `x-hardened`). The app and notes images now start `/app/.venv/bin/python` directly, because `uv run` needs a writable `~/.cache/uv` and the containers exit without it. |
+| 5 | Caddy had no cap on request bodies and no security headers. | `request_body { max_size 312MiB }` on the app route, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, and no `Server` header. TLS stays at Caddy's defaults, now written down as `protocols tls1.2 tls1.3`. |
 | 6 | Redpanda took any client on its Kafka port, and its image and the console's were `:latest`. | SASL/SCRAM on the Kafka API: one superuser, created at start from `REDPANDA_SASL_USER` / `REDPANDA_SASL_PASSWORD` (required in `.env`). `shared/utils/redpanda.py`, the three services, the console, the e2e stack and the test servers log in (`kafka_auth_settings()`); a test proves a client with no login, or a wrong one, is refused by the real broker. Both images are pinned by digest (Redpanda v25.3.18, the version the tests already ran). |
 | 7 | MinIO, Caddy and `postgres-backup` ran as root. | They run as `DATA_UID:DATA_GID` (10001 by default) with `cap_drop: [ALL]` and `no-new-privileges` (an anchor, `x-unprivileged`). Caddy binds 80/443 with the `net.ipv4.ip_unprivileged_port_start=0` sysctl, and has a tmpfs `/config`. Existing data folders are handed over by `ops/migrate-data-ownership.sh`, run once by hand. |
 | 8 | `karaoke-app` reads `TRUSTED_PROXIES`, but compose never passed it, and the network's subnet moved with Docker's pool, so a default of "Docker's bridge range" was a guess. | `TRUSTED_PROXIES` is forwarded from `.env`. The compose network is pinned to `COMPOSE_SUBNET` (10.201.164.0/24, a small private 10.x network outside every range Docker hands out: on a machine with a few projects each 172.17-172.31 /16 and the 192.168 blocks are taken, and Docker refuses a network that overlaps another), and unset `TRUSTED_PROXIES` means exactly that subnet. |
-| 5 | Caddy had no cap on request bodies and no security headers. | `request_body { max_size 302MiB }` on the app route, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, and no `Server` header. TLS stays at Caddy's defaults, now written down as `protocols tls1.2 tls1.3`. |
 
 ### The body limit
 
-`302MiB` is 3 × `MAX_UPLOAD_MB` + 2 MiB with the default `MAX_UPLOAD_MB` of 100 (`DEFAULT_MAX_UPLOAD_MB` in
-`karaoke_app/settings.py`, which the test reads): a song upload can carry three audio parts, plus the manifest (64 KiB),
-lyrics (1 MiB) and form framing. `sec-body-limit` enforces the same total inside the app. If you raise `MAX_UPLOAD_MB`
-in `.env`, raise this figure too, or Caddy refuses uploads the app would accept (the test only guards the default).
+`312MiB` is 3 × `MAX_UPLOAD_MB` + 2 MiB + `MAX_COVER_BYTES` with the defaults (`DEFAULT_MAX_UPLOAD_MB` and
+`DEFAULT_MAX_COVER_BYTES` in `karaoke_app/settings.py`, which the test reads): a song upload can carry three audio parts,
+the optional cover (10 MiB), plus the manifest (64 KiB), lyrics (1 MiB) and form framing. `body_limit.py` enforces the
+same total inside the app. If you raise `MAX_UPLOAD_MB` or `MAX_COVER_BYTES` in `.env`, raise this figure too, or Caddy
+refuses uploads the app would accept (the test only guards the defaults).
 Caddy's limit also covers the player's other POSTs, which are all tiny.
 
 ### TLS and headers
 
 Caddy's defaults are already TLS 1.2 and 1.3 with modern ciphers, and `admin off` keeps its admin API closed.
 HSTS lasts 180 days; browsers ignore it for an IP address (phones usually open the game by LAN IP), so it only matters
-when `KARAOKE_HOST` is a name. No `Content-Security-Policy` or `X-Frame-Options` is set: the player pages use inline
-scripts and a CSP needs a change in the frontend, which this bead does not own (follow-up).
+when `KARAOKE_HOST` is a name.
+
+Caddy also sends a `Content-Security-Policy` and `X-Frame-Options: SAMEORIGIN`. The pages have no inline script or
+event handler (a test checks), so `script-src` has no `unsafe-inline` or `unsafe-eval`. `frame-ancestors 'self'` lets
+TV mode frame the player on the same origin and nothing else. What is looser than `default-src 'self'`, and why:
+
+| Directive | Allowed | Why |
+| --- | --- | --- |
+| `script-src` | `blob:` | The vendored key shifter (Signalsmith Stretch) builds its audio worklet from a Blob URL. |
+| `script-src` | `'wasm-unsafe-eval'` | The shifter's WebAssembly. Without it the shifter stalls silently, so the smoke test asks it for its latency. |
+| `style-src` | `'unsafe-inline'` | Every page has an inline `<style>` block and a few `style=` attributes. Moving them out is a follow-up. |
+| `media-src` | `blob:` | Mock mode and the lab play audio from a Blob URL. |
+
+WebAudio, the microphone's `AudioWorklet` (a file on the same origin), WebRTC (a peer connection is not governed by
+`connect-src`), the queue's `EventSource` and the phone's same-origin WebSocket all run under it: `smoke.mjs` and
+`night.mjs` serve every page under the policy in `frontend/e2e/csp.txt`, and `tests/test_caddyfile.py` keeps that copy equal to
+the Caddyfile's. Old browsers that do not let `'self'` cover a WebSocket (Safari before 15) would need `ws:` added.
+The plain-HTTP port (the app itself, without Caddy) sends no policy yet: see the follow-ups.
 The microphone and camera must stay allowed, so there is no `Permissions-Policy`.
 
 ## Caches go to `/tmp`
@@ -173,4 +190,5 @@ separator's device and GPU name were removed from `/health` (`karaoke-security-h
 
 - Authenticate or remove the other Redpanda HTTP APIs (schema registry, HTTP proxy, admin API) and add TLS to the
   broker: today the login is SCRAM over plain TCP, and the HTTP APIs have none; all are loopback or compose-network only.
-- Content-Security-Policy and `X-Frame-Options` for the player, once its inline scripts are removed.
+- Send the same policy from the app for the plain-HTTP port (needs a middleware line in `karaoke_app/main.py`), and move
+  the inline `<style>` blocks into a stylesheet so `style-src` can drop `'unsafe-inline'`.

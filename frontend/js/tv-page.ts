@@ -131,7 +131,7 @@ window.addEventListener("message", (event: MessageEvent) => {
 /** The remote's address, QR code and (when it is not https) the note: on the page and on the start screen. */
 function showRemote(link: RemoteLink): void {
   for (const [qr, anchor, note] of [["tv-qr", "tv-remote-link", "tv-remote-note"], ["tv-start-qr", "tv-start-link", "tv-start-note"]] as const) {
-    $(qr).innerHTML = link.qrSvg; // drawn by our own server (segno), never page text
+    $(qr).innerHTML = link.qrSvg; // drawn by our own server (segno), never page text  // nosemgrep: player-dom-html-sink
     const address = $<HTMLAnchorElement>(anchor);
     address.textContent = link.url;
     address.href = link.url;

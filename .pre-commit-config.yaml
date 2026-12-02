@@ -17,6 +17,13 @@ repos:
       args: [ --config, ruff.toml ]
 
 
+# Secret scan of what is about to be committed (.gitleaks.toml, .gitleaksignore; docs/security/static-scans.md).
+# CI scans each pull request's commits too.
+- repo: https://github.com/gitleaks/gitleaks
+  rev: v8.30.1
+  hooks:
+    - id: gitleaks
+
 - repo: local
   hooks:
     - id: mypy-karaoke-app

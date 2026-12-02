@@ -96,8 +96,6 @@ select = [
 ]
 
 ignore = [
-# Use of assert
-"S101",
 # Avoid format conflict with flake8-commas/format
 "COM812",
 # Use of implicit namespace
@@ -110,6 +108,14 @@ ignore = [
 # Ignore UP017 as python 3.10 doesn't support
 "UP017"
 ]
+
+# `assert` (S101, bandit B101) is a real check only until `python -O` strips it, so it is flagged in shipped code.
+# Tests (pytest rewrites asserts) and developer scripts (in no image) use it freely.
+[lint.per-file-ignores]
+"**/tests/**" = ["S101"]
+"**/test_*.py" = ["S101"]
+"**/conftest.py" = ["S101"]
+"scripts/**" = ["S101"]
 
 # isort-specific configuration
 [lint.isort]
