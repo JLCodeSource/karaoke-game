@@ -26,6 +26,7 @@ from client_guards import address_key as address_key  # re-exported: other route
 from client_guards import refuse_too_many_requests
 from client_guards import same_origin as same_origin
 from deps import get_pitch_traces, get_recordings
+from error_handlers import refusal
 from performances import Performances
 from pitch_traces import PitchTraceStore
 from players import SESSION_DAYS, Accounts, BadInputError, NameTakenError, PlayerInfo
@@ -149,7 +150,9 @@ async def create_player(body: Credentials, request: Request, response: Response,
     except NameTakenError as err:
         raise HTTPException(status.HTTP_409_CONFLICT, "That name is taken") from err
     except BadInputError as err:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(err)) from err
+        raise refusal(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "A name and a longer password are needed", err, "sign-up"
+        ) from err
     await sign_in_as(response, request, accounts, player.player_id)
     return _me(player)
 

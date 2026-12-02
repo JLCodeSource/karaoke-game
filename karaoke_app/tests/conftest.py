@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 import rate_limit
 from settings import get_settings
+from shared.testing.logs import logged  # noqa: F401 - a fixture, found by name
 from store import SongStore
 
 pytest_plugins = ("shared.testing.servers", "pg")  # real servers for the integration tests, and the throwaway database

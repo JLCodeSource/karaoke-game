@@ -65,7 +65,7 @@ class MelodyExtractor:
 
             # Download vocal file from MinIO
             vocals_local_path = temp_dir_path / f"{song_id}_vocals.mp3"
-            logger.info("Downloading vocals from %s to %s", vocals_path, vocals_local_path)
+            logger.info("Downloading the vocals of %s", song_id)
 
             # Parse MinIO path
             if vocals_path.startswith("minio://"):
@@ -82,7 +82,7 @@ class MelodyExtractor:
             )
 
             # Extract melody using SwiftF0 pitch tracking
-            logger.info("Extracting melody from %s", vocals_local_path)
+            logger.info("Extracting melody for %s", song_id)
             midi_local_path = temp_dir_path / f"{song_id}.mid"
             json_local_path = temp_dir_path / f"{song_id}.json"
 
@@ -103,14 +103,14 @@ class MelodyExtractor:
                 raise
 
             # Upload files to MinIO
-            logger.info("Uploading MIDI file to %s/%s", bucket_name, midi_key)
+            logger.info("Uploading the MIDI file of %s", song_id)
             await self.minio_client.upload_file(
                 bucket_name=bucket_name,
                 object_key=midi_key,
                 file_path=str(midi_local_path),
             )
 
-            logger.info("Uploading JSON file to %s/%s", bucket_name, json_key)
+            logger.info("Uploading the JSON file of %s", song_id)
             await self.minio_client.upload_file(
                 bucket_name=bucket_name,
                 object_key=json_key,
@@ -121,7 +121,7 @@ class MelodyExtractor:
             midi_minio_path = f"minio://{bucket_name}/{midi_key}"
             json_minio_path = f"minio://{bucket_name}/{json_key}"
 
-            logger.info("Melody extraction complete: MIDI=%s, JSON=%s", midi_minio_path, json_minio_path)
+            logger.info("Melody extraction complete for %s", song_id)
 
             return {
                 "midi_file": midi_minio_path,
