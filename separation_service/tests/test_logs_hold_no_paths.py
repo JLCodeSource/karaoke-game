@@ -115,7 +115,7 @@ async def test_an_emitted_message_is_logged_by_kind_and_topic_only(
 ) -> None:
     producer = AsyncMock(spec=BaseProducer)
     handler = SeparationCommandHandler(
-        producer=producer, consumer=AsyncMock(spec=BaseConsumer), vocal_bucket="v", accompaniment_bucket="a"
+        producer=producer, consumer=AsyncMock(spec=BaseConsumer), vocal_bucket="vocals-b", accompaniment_bucket="accomp-b"
     )
     event = SeparatedEvent(song_id=SONG, user_id="someone-private", status=SeparatedEventStatus.COMPLETE, request_id="req-1")
     await handler._emit_message("events", event)
@@ -131,8 +131,8 @@ async def test_a_message_that_is_not_a_command_is_not_dumped(
     handler = SeparationCommandHandler(
         producer=AsyncMock(spec=BaseProducer),
         consumer=AsyncMock(spec=BaseConsumer),
-        vocal_bucket="v",
-        accompaniment_bucket="a",
+        vocal_bucket="vocals-b",
+        accompaniment_bucket="accomp-b",
     )
     message = message_with({"content": "not json {private-words"}, topic="audio-commands")
     await handler._process_single_message(message, set())
