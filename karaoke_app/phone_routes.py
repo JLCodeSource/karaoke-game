@@ -38,6 +38,7 @@ router = APIRouter()
 ROOM_HOURS = 6
 IDLE_MINUTES = 30
 MAX_ROOMS = 200
+MAX_ROOMS_PER_ADDRESS = 20
 Role = Literal["player", "phone"]
 MAX_FRAME_BYTES = 256 * 1024
 CLOSE_BAD_TOKEN = 4401
@@ -76,7 +77,8 @@ class Flood:
 
 
 class Room:
-    def __init__(self) -> None:
+    def __init__(self, owner: str = "") -> None:
+        self.owner = owner  # the address that opened it (``address_key``)
         self.code = secrets.token_urlsafe(6)
         self.tokens: dict[Role, str] = {"player": secrets.token_urlsafe(24), "phone": secrets.token_urlsafe(24)}
         self.sockets: dict[Role, WebSocket] = {}
@@ -100,12 +102,12 @@ class Rooms:
     def __init__(self) -> None:
         self._rooms: dict[str, Room] = {}
 
-    def open(self) -> Room:
+    def open(self, owner: str = "") -> Room:
         self._rooms = {code: room for code, room in self._rooms.items() if room.alive()}
         if len(self._rooms) >= MAX_ROOMS:
             oldest = min(self._rooms.values(), key=lambda room: room.expires)
             del self._rooms[oldest.code]
-        room = Room()
+        room = Room(owner)
         self._rooms[room.code] = room
         return room
 

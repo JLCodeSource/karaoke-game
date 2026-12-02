@@ -30,7 +30,9 @@ from phone_routes import (
     MAX_FRAME_BYTES,
     MAX_MESSAGES_PER_SECOND,
     MAX_ROOMS,
+    MAX_ROOMS_PER_ADDRESS,
     ROOM_HOURS,
+    Rooms,
     get_rooms,
 )
 
@@ -199,10 +201,44 @@ def test_a_reconnecting_phone_replaces_the_old_connection(client: TestClient) ->
         assert host.receive_json() == {"type": "peer", "state": "left"}
 
 
-def test_only_the_newest_rooms_are_kept(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RATE_LIMIT_PHONE_ROOMS", str(MAX_ROOMS + 1))  # one test client opens them all
+def test_only_the_newest_rooms_are_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Clock(monkeypatch)
+    rooms = Rooms()
+    opened = []
+    for number in range(MAX_ROOMS + 1):  # each from its own address, so no quota is reached
+        clock.now += 1
+        opened.append(rooms.open(f"addr:192.0.2.{number}"))
+    assert rooms.get(opened[0].code) is None
+    assert all(rooms.get(room.code) is not None for room in opened[1:])
+
+
+def test_an_address_over_its_quota_loses_its_own_oldest_room(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Clock(monkeypatch)
+    rooms = Rooms()
+    opened = []
+    for _ in range(MAX_ROOMS_PER_ADDRESS + 1):
+        clock.now += 1
+        opened.append(rooms.open("addr:192.0.2.7"))
+    assert rooms.get(opened[0].code) is None
+    assert all(rooms.get(room.code) is not None for room in opened[1:])
+
+
+def test_a_busy_address_never_pushes_out_another_guests_room(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Clock(monkeypatch)
+    rooms = Rooms()
+    guest = rooms.open("addr:192.0.2.1")  # the oldest room of all
+    busy = []
+    for _ in range(MAX_ROOMS_PER_ADDRESS * 3):
+        clock.now += 1
+        busy.append(rooms.open("addr:192.0.2.7"))
+    assert rooms.get(guest.code) is guest
+    live = [room for room in busy if rooms.get(room.code) is not None]
+    assert live == busy[-MAX_ROOMS_PER_ADDRESS:], "the newest rooms stay, the oldest of that address went first"
+
+
+def test_the_quota_counts_the_address_that_opened_the_room(client: TestClient) -> None:
     first, _, _ = _open(client)
-    for _ in range(MAX_ROOMS):
+    for _ in range(MAX_ROOMS_PER_ADDRESS):  # the test client is one address
         _open(client)
     assert get_rooms().get(first) is None
 
