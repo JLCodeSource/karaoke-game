@@ -101,7 +101,8 @@ def test_an_existing_certificate_is_never_replaced(machine: Machine) -> None:
 def test_it_never_asks_for_a_new_certificate_with_force(machine: Machine) -> None:
     machine.run()
     assert "--force" not in " ".join(machine.tls_runs())
-    assert "--force" not in SCRIPT.read_text().replace("never --force", "")
+    code = [line for line in SCRIPT.read_text().splitlines() if not line.lstrip().startswith("#")]
+    assert "--force" not in " ".join(code)
 
 
 def test_running_it_twice_changes_nothing_the_second_time(machine: Machine) -> None:
