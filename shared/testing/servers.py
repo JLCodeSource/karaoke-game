@@ -25,7 +25,6 @@ the variable) the tests that need a server are skipped. If a run is killed, its 
 """
 
 import contextlib
-import json
 import os
 import secrets
 import shutil
@@ -46,6 +45,7 @@ from kafka.admin import NewTopic
 from kafka.errors import KafkaError
 from minio import Minio
 
+from shared.testing.redpanda_options import broker_options
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import kafka_auth_settings, scram_settings
 
@@ -211,39 +211,6 @@ def redpanda_server() -> Iterator[RedpandaServer]:
 
 
 TLS_SCRIPT = Path(__file__).resolve().parents[2] / "ops" / "redpanda-tls.sh"
-LISTENER = "main"  # the one listener of the test broker (the game's has an internal and an external one)
-
-
-def _json(value: object) -> str:
-    """Compact JSON, the form rpk's --set takes as a YAML flow value (spaces after the colons broke its parser)."""
-    return json.dumps(value, separators=(",", ":"))
-
-
-def broker_options(kafka_port: int, registry_port: int, proxy_port: int, user: str, password: str) -> list[str]:
-    """Redpanda's arguments for a test broker set up like the game's: SCRAM login, TLS on the Kafka listener, HTTP basic
-    auth on the registry and proxy, auth on the admin API. The certificate folder is mounted at /tls."""
-    sasl = ["--set", "redpanda.enable_sasl=true", "--set", f"redpanda.superusers=['{user}']"]
-    sasl += ["--set", "redpanda.admin_api_require_auth=true"]
-    tls = {"name": LISTENER, "enabled": True, "cert_file": "/tls/broker.pem", "key_file": "/tls/broker.key"}
-    http = {"name": LISTENER, "address": "0.0.0.0", "authentication_method": "http_basic"}  # noqa: S104 - in a container
-    options = [
-        ("redpanda.kafka_api_tls", [{**tls, "require_client_auth": False}]),
-        ("schema_registry.schema_registry_api", [{**http, "port": registry_port}]),
-        ("pandaproxy.pandaproxy_api", [{**http, "port": proxy_port}]),
-    ]
-    args = [arg for key, value in options for arg in ("--set", f"{key}={_json(value)}")]
-    broker_tls = _json({"enabled": True, "truststore_file": "/tls/ca.pem", "require_client_auth": False})
-    for client in ("schema_registry_client", "pandaproxy_client"):  # the registry and proxy are Kafka clients of it
-        login = {
-            "brokers": _json([{"address": "127.0.0.1", "port": kafka_port}]),  # they default to the game's internal port, 9092
-            "broker_tls": broker_tls,
-            "sasl_mechanism": "SCRAM-SHA-256",
-            "scram_username": user,
-            "scram_password": password,
-        }
-        args += [arg for key, value in login.items() for arg in ("--set", f"{client}.{key}={value}")]
-    kafka = [f"--kafka-addr={LISTENER}://0.0.0.0:{kafka_port}", f"--advertise-kafka-addr={LISTENER}://127.0.0.1:{kafka_port}"]
-    return [*sasl, *args, *kafka]
 
 
 @contextlib.contextmanager

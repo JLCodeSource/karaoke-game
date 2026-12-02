@@ -98,8 +98,9 @@ esac
 started=() stack_up=''
 covdir=$(mktemp -d)  # each suite's coverage report, read by the gate at the end
 gate_areas=()
+tls_dirs=()
 cleanup() {
-  rm -rf "$covdir"
+  rm -rf "$covdir" "${tls_dirs[@]}"
   [ ${#started[@]} -eq 0 ] || docker rm -f "${started[@]}" >/dev/null 2>&1 || true
   [ -z "$stack_up" ] || "${COMPOSE[@]}" down -v >/dev/null 2>&1 || true
 }
@@ -131,18 +132,28 @@ servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so kar
     -e MINIO_ROOT_USER="$TEST_MINIO_ACCESS_KEY" -e MINIO_ROOT_PASSWORD="$TEST_MINIO_SECRET_KEY" \
     "$MINIO_IMAGE" server /data >/dev/null
   started+=("karaoke-test-minio-$tag")
-  # SASL on, as the game's broker: the first user is created at startup from RP_BOOTSTRAP_USER
+  # As the game's broker: a SCRAM login, TLS on the Kafka listener and a login on the registry, proxy and admin API. The
+  # first user is created at startup from RP_BOOTSTRAP_USER; the options are shared/testing/redpanda_options.py's.
+  local tls_dir proxy_port admin_port
+  tls_dir=$(mktemp -d)
+  tls_dirs+=("$tls_dir")
+  ops/redpanda-tls.sh "$tls_dir" >/dev/null
+  proxy_port=$(free_port)
+  admin_port=$(free_port)
+  mapfile -t broker_args < <(python3 scripts/redpanda_test_args.py "$kafka_port" "$registry_port" "$proxy_port" \
+    "$TEST_REDPANDA_SASL_USER" "$TEST_REDPANDA_SASL_PASSWORD")
   docker run -d --rm --label karaoke-test --name "karaoke-test-redpanda-$tag" -p "127.0.0.1:$kafka_port:$kafka_port" \
-    -p "127.0.0.1:$registry_port:$registry_port" \
-    -e "RP_BOOTSTRAP_USER=$TEST_REDPANDA_SASL_USER:$TEST_REDPANDA_SASL_PASSWORD" \
+    -p "127.0.0.1:$registry_port:$registry_port" -p "127.0.0.1:$proxy_port:$proxy_port" -p "127.0.0.1:$admin_port:9644" \
+    -v "$tls_dir:/tls:ro" -e "RP_BOOTSTRAP_USER=$TEST_REDPANDA_SASL_USER:$TEST_REDPANDA_SASL_PASSWORD" \
     "$REDPANDA_IMAGE" redpanda start --mode dev-container --smp 1 --max-networking-io-control-blocks=1000 \
-    --set redpanda.enable_sasl=true --set "redpanda.superusers=['$TEST_REDPANDA_SASL_USER']" \
-    --kafka-addr "0.0.0.0:$kafka_port" --advertise-kafka-addr "127.0.0.1:$kafka_port" \
-    --schema-registry-addr "0.0.0.0:$registry_port" >/dev/null
+    "${broker_args[@]}" >/dev/null
   started+=("karaoke-test-redpanda-$tag")
   wait_for MinIO 90 curl -sf "http://127.0.0.1:$minio_port/minio/health/live"
   wait_for Redpanda 90 sh -c "docker exec karaoke-test-redpanda-$tag rpk cluster health | grep -q 'Healthy:.*true'"
-  wait_for "the schema registry" 90 curl -sf "http://127.0.0.1:$registry_port/subjects"
+  wait_for "the schema registry" 90 curl -sf -u "$TEST_REDPANDA_SASL_USER:$TEST_REDPANDA_SASL_PASSWORD" \
+    "http://127.0.0.1:$registry_port/subjects"
+  export TEST_REDPANDA_TLS_CA=$tls_dir/ca.pem TEST_REDPANDA_PROXY_URL=http://127.0.0.1:$proxy_port
+  export TEST_REDPANDA_ADMIN_URL=http://127.0.0.1:$admin_port
   export TEST_MINIO_ENDPOINT=127.0.0.1:$minio_port TEST_REDPANDA_BROKERS=127.0.0.1:$kafka_port
   export TEST_SCHEMA_REGISTRY_URL=http://127.0.0.1:$registry_port
 }
@@ -211,6 +222,12 @@ if [ -n "$e2e" ] && pipeline_changed; then
   flock 8
   e2e_ports
   stack_up=1
+  # The broker's Kafka listener is TLS: a throwaway CA and certificate for this run, in a folder only it mounts (compose
+  # stops rather than creating one). The tests and the readiness probe trust the CA through REDPANDA_TLS_CA.
+  e2e_tls=$(mktemp -d)
+  tls_dirs+=("$e2e_tls")
+  ops/redpanda-tls.sh "$e2e_tls" >/dev/null
+  export REDPANDA_TLS_DIR=$e2e_tls
   "${COMPOSE[@]}" up -d --build redpanda minio separation-service notes-service karaoke-app
   redpanda_healthy() { "${COMPOSE[@]}" exec -T redpanda rpk cluster health | grep -q 'Healthy:.*true'; }
   # The API's /health says nothing about the broker, and Docker accepts on the published Kafka port before Redpanda
@@ -218,14 +235,14 @@ if [ -n "$e2e" ] && pipeline_changed; then
   # there prints what it was doing, as the failure is usually in Redpanda's own log.
   {
     wait_for Redpanda 120 redpanda_healthy &&
-      wait_for "the Kafka listener on $E2E_BROKER" 60 python3 scripts/kafka_ready.py "$E2E_BROKER" &&
+      wait_for "the Kafka listener on $E2E_BROKER" 60 env REDPANDA_TLS_CA="$e2e_tls/ca.pem" python3 scripts/kafka_ready.py "$E2E_BROKER" &&
       wait_for "the API" 120 curl -sf "$E2E_API_URL/health"
   } || {
     "${COMPOSE[@]}" ps -a >&2 || true
     "${COMPOSE[@]}" logs --tail 40 redpanda >&2 || true
     exit 1
   }
-  FORCE_CPU_MODE=1 timeout 1200 flock /tmp/karaoke-gpu.lock \
+  REDPANDA_TLS_CA="$e2e_tls/ca.pem" FORCE_CPU_MODE=1 timeout 1200 flock /tmp/karaoke-gpu.lock \
     uv run --no-project --with pytest --with httpx --with kafka-python --with minio --with numpy \
     pytest -m e2e tests/e2e -ra -p no:cacheprovider
 elif [ -n "$images" ] && [ ${#built[@]} -gt 0 ]; then

@@ -24,9 +24,10 @@ pytestmark = pytest.mark.e2e
 
 
 BROKER = os.getenv("E2E_BROKER", "localhost:19092")
-# The stack's broker requires a login (scripts/test-changed.sh exports it, as it does for the compose stack)
+# The stack's broker is TLS and requires a login (scripts/test-changed.sh exports both, as it does for the compose stack)
 LOGIN = {
-    "security_protocol": "SASL_PLAINTEXT",
+    "security_protocol": "SASL_SSL",
+    "ssl_cafile": os.environ["REDPANDA_TLS_CA"],
     "sasl_mechanism": "SCRAM-SHA-256",
     "sasl_plain_username": os.environ["REDPANDA_SASL_USER"],
     "sasl_plain_password": os.environ["REDPANDA_SASL_PASSWORD"],
