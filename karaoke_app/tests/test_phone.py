@@ -35,6 +35,7 @@ from phone_routes import (
     Rooms,
     get_rooms,
 )
+from settings import get_settings
 
 PEER = "/api/v1/phone/rooms/{}/ws?role={}&token={}"
 
@@ -444,6 +445,112 @@ def test_a_room_ends_after_its_hours_even_while_connected(client: TestClient, mo
         with pytest.raises(WebSocketDisconnect) as closed:
             guest.receive_json()
         assert closed.value.code == CLOSE_NO_ROOM
+
+
+def test_the_phone_limits_default_to_the_values_the_docs_give() -> None:
+    settings = get_settings()
+    assert (settings.phone_room_hours, settings.phone_idle_minutes) == (6, 30)
+    assert (settings.phone_max_rooms, settings.phone_max_rooms_per_address) == (200, 20)
+    assert (settings.phone_max_frame_bytes, settings.phone_max_messages_per_second) == (256 * 1024, 100)
+    assert (settings.phone_max_bytes_per_second, settings.phone_join_attempts_per_window) == (1024 * 1024, 60)
+
+
+def test_phone_room_hours_setting_ends_a_room_sooner(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PHONE_ROOM_HOURS", "1")
+    clock = Clock(monkeypatch)
+    with _paired(client) as (host, guest):
+        clock.now += 3601  # well under the default six hours
+        guest.send_text('{"type":"candidate"}')  # the room is over: not relayed
+        assert host.receive_json() == {"type": "peer", "state": "left"}
+        with pytest.raises(WebSocketDisconnect) as closed:
+            guest.receive_json()
+        assert closed.value.code == CLOSE_NO_ROOM
+
+
+def test_phone_idle_minutes_setting_ends_an_empty_room_sooner(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PHONE_IDLE_MINUTES", "2")
+    clock = Clock(monkeypatch)
+    room, player, _ = _open(client)
+    clock.now += 121  # well under the default thirty minutes
+    with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(PEER.format(room, "player", player)):
+        pass
+    assert refused.value.code == CLOSE_NO_ROOM
+
+
+def test_phone_max_rooms_setting_caps_all_rooms(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PHONE_MAX_ROOMS", "3")
+    clock = Clock(monkeypatch)
+    rooms = Rooms()
+    opened = []
+    for number in range(4):
+        clock.now += 1
+        opened.append(rooms.open(f"addr:192.0.2.{number}"))
+    assert [rooms.get(room.code) is None for room in opened] == [True, False, False, False]
+
+
+def test_phone_max_rooms_per_address_setting_sets_the_quota(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PHONE_MAX_ROOMS_PER_ADDRESS", "2")
+    clock = Clock(monkeypatch)
+    rooms = Rooms()
+    opened = []
+    for _ in range(3):
+        clock.now += 1
+        opened.append(rooms.open("addr:192.0.2.7"))
+    assert [rooms.get(room.code) is None for room in opened] == [True, False, False]
+
+
+def test_phone_max_frame_bytes_setting_sets_the_frame_limit(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PHONE_MAX_FRAME_BYTES", "1024")
+    with _paired(client) as (host, guest):
+        guest.send_bytes(b"x" * 1025)  # far below the default limit
+        guest.send_text('{"type":"candidate"}')  # after the close: never relayed
+        assert host.receive_json() == {"type": "peer", "state": "left"}
+        with pytest.raises(WebSocketDisconnect) as closed:
+            guest.receive_json()
+        assert closed.value.code == CLOSE_TOO_BIG
+
+
+def test_phone_max_messages_per_second_setting_sets_the_message_allowance(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PHONE_MAX_MESSAGES_PER_SECOND", "3")
+    with _paired(client) as (host, guest):
+        for _ in range(MAX_MESSAGES_PER_SECOND + 20):  # more than the default allowance, so a stuck setting still ends
+            guest.send_text('{"type":"candidate"}')
+        assert [host.receive_json() for _ in range(3)] == [{"type": "candidate"}] * 3
+        assert host.receive_json() == {"type": "peer", "state": "left"}
+        with pytest.raises(WebSocketDisconnect) as closed:
+            guest.receive_json()
+        assert closed.value.code == CLOSE_RATE_LIMITED
+
+
+def test_phone_max_bytes_per_second_setting_sets_the_byte_allowance(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PHONE_MAX_BYTES_PER_SECOND", "500000")
+    chunk = b"x" * (200 * 1024)
+    with _paired(client) as (host, guest):
+        for _ in range(
+            MAX_BYTES_PER_SECOND // len(chunk) + 1
+        ):  # more than the default allowance, so a stuck setting still ends
+            guest.send_bytes(chunk)
+        assert [host.receive_bytes() for _ in range(2)] == [chunk] * 2  # a third would pass 500000
+        assert host.receive_json() == {"type": "peer", "state": "left"}
+        with pytest.raises(WebSocketDisconnect) as closed:
+            guest.receive_json()
+        assert closed.value.code == CLOSE_RATE_LIMITED
+
+
+def test_phone_join_attempts_setting_sets_the_join_allowance(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PHONE_JOIN_ATTEMPTS_PER_WINDOW", "2")
+    room, player, _ = _open(client)
+    for _ in range(2):
+        with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(PEER.format(room, "player", "guess")):
+            pass
+        assert refused.value.code == CLOSE_BAD_TOKEN
+    with pytest.raises(WebSocketDisconnect) as throttled, client.websocket_connect(PEER.format(room, "player", player)):
+        pass
+    assert throttled.value.code == CLOSE_RATE_LIMITED
 
 
 def test_guessing_tokens_is_throttled_per_address(client: TestClient) -> None:
