@@ -13,6 +13,18 @@ test("a QR drawn by the server comes back as an svg node with its children", () 
   assert.deepEqual([...(node?.children ?? [])].map((c) => c.localName), ["path", "g"]);
 });
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+test("a QR with no xmlns (as segno draws it) still becomes an SVG element, children too", () => {
+  const node = qrNode('<svg viewBox="0 0 33 33" class="segno"><path d="M0 0h1v1z"/></svg>');
+  assert.equal(node?.namespaceURI, SVG_NS);
+  assert.equal(node?.children[0]?.namespaceURI, SVG_NS);
+});
+
+test("a QR that has its xmlns keeps it", () => {
+  assert.equal(qrNode(QR)?.namespaceURI, SVG_NS);
+});
+
 const hostile: Record<string, string> = {
   "a script element": '<svg><script>alert(1)</script></svg>',
   "a script element deep inside": '<svg><g><g><SCRIPT>x</SCRIPT></g></g></svg>',

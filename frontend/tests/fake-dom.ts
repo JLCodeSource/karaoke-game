@@ -364,6 +364,8 @@ export class FakeOption extends FakeElement {
 /** An element a parsed SVG document gives: like a `FakeElement`, plus the attribute reads the QR helper uses. */
 export class FakeSvgElement extends FakeElement {
   localName: string;
+  /** What an XML parser gives: the element's own `xmlns`, else its parent's, else none (so not an SVG element in a page). */
+  namespaceURI: string | null = null;
   constructor(name: string) {
     super(name);
     this.localName = name;
@@ -390,6 +392,7 @@ export class FakeDOMParser {
       }
       const el = new FakeSvgElement(name);
       for (const [, attr = "", quoted = ""] of attrs.matchAll(/([\w:-]+)\s*=\s*["']([^"']*)["']/g)) el.attributes[attr] = quoted;
+      el.namespaceURI = el.attributes["xmlns"] ?? (top as FakeSvgElement).namespaceURI;
       top.append(el);
       if (!selfClosing) open.push(el);
     }
