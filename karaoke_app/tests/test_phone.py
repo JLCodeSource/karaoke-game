@@ -24,6 +24,7 @@ from phone_routes import (
     CLOSE_RATE_LIMITED,
     CLOSE_REPLACED,
     CLOSE_TOO_BIG,
+    Room,
     Rooms,
     get_rooms,
 )
@@ -204,24 +205,26 @@ def test_a_reconnecting_phone_replaces_the_old_connection(client: TestClient) ->
         assert host.receive_json() == {"type": "peer", "state": "left"}
 
 
-def test_only_the_newest_rooms_are_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+def _open_rooms(monkeypatch: pytest.MonkeyPatch, owners: list[str]) -> tuple[Rooms, list[Room]]:
+    """A fresh table with one room opened for each owner in turn, a second apart so "oldest" is never a tie."""
     clock = Clock(monkeypatch)
     rooms = Rooms()
     opened = []
-    for number in range(DEFAULT_PHONE_MAX_ROOMS + 1):  # each from its own address, so no quota is reached
+    for owner in owners:
         clock.now += 1
-        opened.append(rooms.open(f"addr:192.0.2.{number}"))
+        opened.append(rooms.open(owner))
+    return rooms, opened
+
+
+def test_only_the_newest_rooms_are_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    # each room from its own address, so no quota is reached
+    rooms, opened = _open_rooms(monkeypatch, [f"addr:192.0.2.{number}" for number in range(DEFAULT_PHONE_MAX_ROOMS + 1)])
     assert rooms.get(opened[0].code) is None
     assert all(rooms.get(room.code) is not None for room in opened[1:])
 
 
 def test_an_address_over_its_quota_loses_its_own_oldest_room(monkeypatch: pytest.MonkeyPatch) -> None:
-    clock = Clock(monkeypatch)
-    rooms = Rooms()
-    opened = []
-    for _ in range(DEFAULT_PHONE_MAX_ROOMS_PER_ADDRESS + 1):
-        clock.now += 1
-        opened.append(rooms.open("addr:192.0.2.7"))
+    rooms, opened = _open_rooms(monkeypatch, ["addr:192.0.2.7"] * (DEFAULT_PHONE_MAX_ROOMS_PER_ADDRESS + 1))
     assert rooms.get(opened[0].code) is None
     assert all(rooms.get(room.code) is not None for room in opened[1:])
 
@@ -481,23 +484,13 @@ def test_phone_idle_minutes_setting_ends_an_empty_room_sooner(client: TestClient
 
 def test_phone_max_rooms_setting_caps_all_rooms(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PHONE_MAX_ROOMS", "3")
-    clock = Clock(monkeypatch)
-    rooms = Rooms()
-    opened = []
-    for number in range(4):
-        clock.now += 1
-        opened.append(rooms.open(f"addr:192.0.2.{number}"))
+    rooms, opened = _open_rooms(monkeypatch, [f"addr:192.0.2.{number}" for number in range(4)])
     assert [rooms.get(room.code) is None for room in opened] == [True, False, False, False]
 
 
 def test_phone_max_rooms_per_address_setting_sets_the_quota(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PHONE_MAX_ROOMS_PER_ADDRESS", "2")
-    clock = Clock(monkeypatch)
-    rooms = Rooms()
-    opened = []
-    for _ in range(3):
-        clock.now += 1
-        opened.append(rooms.open("addr:192.0.2.7"))
+    rooms, opened = _open_rooms(monkeypatch, ["addr:192.0.2.7"] * 3)
     assert [rooms.get(room.code) is None for room in opened] == [True, False, False]
 
 
