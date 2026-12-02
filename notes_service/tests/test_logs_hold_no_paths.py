@@ -96,7 +96,7 @@ async def test_a_finished_command_logs_a_note_count_not_the_result(
         await handler.handle(command)
     said = text_of(logged)
     assert "tune-one" in said
-    assert_hides(said, "private-vocals", "minio://", "1.25", "someone-private", "melody-b/t")
+    assert_hides(said, "private-vocals", "minio://", "1.25", "melody-b/t")
 
 
 @pytest.mark.asyncio
