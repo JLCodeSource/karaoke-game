@@ -8,10 +8,9 @@ checks on both.
 
 import importlib
 import json
-import logging
 import os
 import uuid
-from collections.abc import Generator, Iterator
+from collections.abc import Generator
 
 import pytest
 from fakes import FakePublisher, FakeStorage
@@ -19,6 +18,7 @@ from fastapi.testclient import TestClient
 
 import rate_limit
 from settings import get_settings
+from shared.testing.logs import logged  # noqa: F401 - a fixture, found by name
 from store import SongStore
 
 pytest_plugins = ("shared.testing.servers", "pg")  # real servers for the integration tests, and the throwaway database
@@ -118,19 +118,3 @@ def lyrics_json() -> bytes:
 @pytest.fixture
 def melody_notes() -> list[dict[str, float]]:
     return [{"pitch": 60, "start": 0.0, "duration": 1.0}, {"pitch": 62, "start": 1.0, "duration": 1.0}]
-
-
-@pytest.fixture
-def logged() -> Iterator[list[logging.LogRecord]]:
-    """The records the shared logger gets while a test runs."""
-    records: list[logging.LogRecord] = []
-
-    class Collect(logging.Handler):
-        def emit(self, record: logging.LogRecord) -> None:
-            records.append(record)
-
-    logger = logging.getLogger("karaoke")
-    handler = Collect()
-    logger.addHandler(handler)
-    yield records
-    logger.removeHandler(handler)
