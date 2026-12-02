@@ -36,6 +36,13 @@ def base_resolved(env: dict[str, str]) -> dict[str, dict[str, object]]:
     return resolved(("docker-compose.yml",), env)
 
 
+def service_environment(service: str, **env: str) -> dict[str, str]:
+    """What the base file gives SERVICE as its environment under ENV."""
+    environment = base_resolved(stack_environment(**env))["services"][service]["environment"]
+    assert isinstance(environment, dict)
+    return {str(k): str(v) for k, v in environment.items()}
+
+
 def e2e_config(env: dict[str, str]) -> dict[str, dict[str, list[dict[str, str]]]]:
     """The services of the base file plus the e2e override, as compose resolves them under ENV."""
     services: dict[str, dict[str, list[dict[str, str]]]] = e2e_resolved(env)["services"]  # type: ignore[assignment]
