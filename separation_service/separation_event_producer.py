@@ -63,7 +63,7 @@ class SeparationEventProducer(BaseProducer[SeparatedEvent | AudioProcessingComma
         except RedpandaClientError:
             logger.exception("Failed to send Separated event to topic %s", target_topic)
             return False
-        logger.info("Successfully sent Separated event to topic %s: %s", target_topic, message)
+        logger.info("Sent Separated event to topic %s (%d bytes)", target_topic, len(message))
         return True
 
     async def create_topic(self, topic: str, partitions: int = 1, replication_factor: int = 1) -> bool:
