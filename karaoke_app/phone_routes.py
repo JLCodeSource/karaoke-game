@@ -2,16 +2,19 @@
 
 * ``POST /api/v1/phone/rooms``                   open a room: ``{room, player_token, join_url, qr_svg}``. The join URL
   carries the phone's token in its ``#`` fragment, so it never reaches a server log or a Referer header.
-* ``WS   /api/v1/phone/rooms/{room}/ws``         ``?role=player|phone&token=...``; closes with 4401 for a wrong token,
-  4404 for an unknown or ended room, 4403 for a page on another site, 4429 for too many joins or frames, 4400 for a
-  frame its side does not send and 1009 for one that is too big. docs/security/phone-rooms.md says why.
+* ``WS   /api/v1/phone/rooms/{room}/ws``         ``?role=player|phone&token=...[&resume=...]``; closes with 4401 for a wrong
+  token, 4404 for an unknown or ended room, 4403 for a page on another site, 4423 for a second phone while the first is
+  live, 4429 for too many joins or frames, 4400 for a frame its side does not send and 1009 for one that is too big.
+  docs/security/phone-rooms.md says why.
 
 The server only relays. Text frames (JSON: WebRTC ``offer``/``answer``/``candidate``) and binary frames (audio chunks,
 the WebSocket fallback when WebRTC cannot connect) from the phone go to the player, and text frames from the player
 go to the phone. It tells each side when the other joins or leaves: ``{"type": "peer", "state": "joined"|"left"}``.
-One phone per room: a phone that joins again (a reconnect) replaces the old connection. Rooms live in memory and
-end after ``PHONE_ROOM_HOURS``, or ``PHONE_IDLE_MINUTES`` with nobody in them; the room code is 8 characters and each side has
-its own random token.
+One phone per room: the first phone is given a resume secret (``{"type": "resume", "secret": ...}``, its first
+message). A phone that joins while it is live is refused with 4423 unless it shows that secret (``&resume=``), and then
+it replaces the old connection. Once the phone has gone, any scan may join and gets a new secret. Rooms live in memory
+and end after ``PHONE_ROOM_HOURS``, or ``PHONE_IDLE_MINUTES`` with nobody in them; the room code is 8 characters and
+each side has its own random token.
 """
 
 import contextlib
@@ -39,7 +42,7 @@ Role = Literal["player", "phone"]
 CLOSE_BAD_TOKEN = 4401
 CLOSE_NO_ROOM = 4404
 CLOSE_REPLACED = 4409
-CLOSE_TAKEN = 4423  # stub: not yet sent
+CLOSE_TAKEN = 4423  # a phone is already in this room and this one did not show its resume secret
 CLOSE_BAD_ORIGIN = 4403
 CLOSE_TOO_BIG = 1009  # the standard code: message too big
 CLOSE_RATE_LIMITED = 4429
@@ -78,6 +81,7 @@ class Room:
         self.code = secrets.token_urlsafe(6)
         self.tokens: dict[Role, str] = {"player": secrets.token_urlsafe(24), "phone": secrets.token_urlsafe(24)}
         self.sockets: dict[Role, WebSocket] = {}
+        self.resume: str | None = None  # the secret of the phone that joined first; a reconnect shows it
         settings = get_settings()
         now = time.monotonic()
         self.expires = now + settings.phone_room_hours * 3600
@@ -88,6 +92,21 @@ class Room:
         """Not past its hours, and not idle: nobody in it for ``PHONE_IDLE_MINUTES``."""
         now = time.monotonic()
         return now < self.expires and (bool(self.sockets) or now - self.last_active < self.idle_seconds)
+
+    def claim_phone(self, shown: str | None) -> str | None:
+        """The resume secret for a phone joining now, or None when the live phone holds the room.
+
+        A phone that shows the room's secret is the one it was given to (a reconnect) and keeps it. Any other phone is
+        admitted only when no phone is connected, and is then the room's phone with a new secret.
+        """
+        resumed = (
+            shown is not None and self.resume is not None and secrets.compare_digest(shown.encode(), self.resume.encode())
+        )
+        if "phone" in self.sockets and not resumed:
+            return None
+        if not resumed:
+            self.resume = secrets.token_urlsafe(24)
+        return self.resume
 
     def touch(self) -> None:
         self.last_active = time.monotonic()
@@ -290,10 +309,20 @@ def _admit(websocket: WebSocket, code: str, role: Role, token: str) -> Room | in
 
 
 @router.websocket("/api/v1/phone/rooms/{code}/ws")
-async def room_socket(websocket: WebSocket, code: str, role: Annotated[Role, Query()], token: Annotated[str, Query()]) -> None:
+async def room_socket(
+    websocket: WebSocket,
+    code: str,
+    role: Annotated[Role, Query()],
+    token: Annotated[str, Query()],
+    resume: Annotated[str | None, Query()] = None,
+) -> None:
     room = _admit(websocket, code, role, token)
     if isinstance(room, int):
         await websocket.close(room)
+        return
+    secret = room.claim_phone(resume) if role == "phone" else None
+    if role == "phone" and secret is None:  # a second scan while the first phone is live
+        await websocket.close(CLOSE_TAKEN)
         return
     await websocket.accept()
     previous = room.sockets.get(role)
@@ -301,6 +330,9 @@ async def room_socket(websocket: WebSocket, code: str, role: Annotated[Role, Que
     if previous is not None:
         with contextlib.suppress(RuntimeError):  # already closed
             await previous.close(CLOSE_REPLACED)
+    if secret is not None:
+        with contextlib.suppress(RuntimeError, WebSocketDisconnect):  # already gone: the handler below cleans up
+            await websocket.send_json({"type": "resume", "secret": secret})
     other = room.other(role)
     if other is not None:  # both sides now know the other is here
         await _tell(other, "joined")
