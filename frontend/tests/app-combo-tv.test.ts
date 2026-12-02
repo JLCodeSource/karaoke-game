@@ -29,6 +29,7 @@ test("on the TV the combo shows after a few good notes in a row", async () => {
 
 test("the TV styles keep the combo visible and make it larger", () => {
   const html = readFileSync(new URL("../player.html", import.meta.url), "utf8");
-  assert.match(html, /body\.tv #combo-flash \{[^}]*font-size/);
-  assert.doesNotMatch(html, /body\.tv[^{]*#combo-flash[^{]*\{[^}]*display:\s*none/);
+  const css = readFileSync(new URL("../css/player.css", import.meta.url), "utf8"); // the page's rules
+  assert.match(css, /body\.tv #combo-flash \{[^}]*font-size/);
+  assert.doesNotMatch(css, /body\.tv[^{]*#combo-flash[^{]*\{[^}]*display:\s*none/);
 });

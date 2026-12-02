@@ -32,7 +32,7 @@ test("the song starts at once, with no press and no overlay", () => {
 
 test("the remote's link falls back to this page's own address, with the https note and no QR code", () => {
   assert.equal(page.el("tv-remote-link").textContent, "http://tv.test/remote.html");
-  assert.equal(page.el("tv-qr").innerHTML, "");
+  assert.deepEqual(page.el("tv-qr").nodes, []);
   assert.equal(page.el("tv-remote-note").hidden, false);
 });
 

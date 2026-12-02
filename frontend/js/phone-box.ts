@@ -1,5 +1,6 @@
 // The player's "Use phone" box: shows the QR code, and hands the phone's stream to `onStream(stream, link)`.
 import { byId as $ } from "./dom.js";
+import { showQr } from "./qr-svg.js";
 import { describeError } from "./errors.js";
 import { installRecordingStateHook, tvRecordingRequester, tvVideoPublisher } from "./tv-bridge.js";
 import { openPhoneLink, type LinkState, type PhoneLink, type RecordingRequest, type RecordingState } from "./phone.js";
@@ -74,7 +75,7 @@ export function setupPhoneBox(
           }
         },
       });
-      $("phone-qr").innerHTML = link.qrSvg;  // nosemgrep: player-dom-html-sink (our own server draws the QR SVG, never page text)
+      showQr($("phone-qr"), link.qrSvg);
       $("phone-link").textContent = link.joinUrl.split("#")[0] ?? "";
       $("phone-box").hidden = false;
     } catch (e) {

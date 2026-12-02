@@ -1,5 +1,6 @@
 // The account page (account.html): sign in or create an account, two-step codes and passkeys.
 import { byId as $ } from "./dom.js";
+import { showQr } from "./qr-svg.js";
 import { describeError } from "./errors.js";
 import {
   AccountError, type PasskeyInfo, addPasskey, confirmTotp, createAccount, deleteAccount, deleteAccountWithPasskey, listPasskeys, passkeysAvailable, removePasskey, removeTotp, signIn,
@@ -69,7 +70,7 @@ async function showTotp(message = ""): Promise<void> {
 }
 $("totp-start").onclick = async () => {
   const setup = await startTotp();
-  $("totp-qr").innerHTML = setup.qr_svg; // drawn by the server from our own otpauth link  // nosemgrep: player-dom-html-sink
+  showQr($("totp-qr"), setup.qr_svg);
   $("totp-secret").textContent = setup.secret;
   $("totp-setup").hidden = false;
   $("totp-off").hidden = true;

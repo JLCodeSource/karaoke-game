@@ -182,8 +182,8 @@ test("following the queue: refresh now and on every event, and stop when told", 
 const QR = '<svg viewBox="0 0 33 33"><path d="M0 0"/></svg>';
 
 test("the remote's link is the address and QR code the server serves phones", async () => {
-  const served = fetchStub((url) => (url === "http://localhost:8080/api/v1/phone/remote" ? reply({ url: "https://192.168.1.20:8443/remote.html", https: true, qr_svg: QR }) : reply({}, { status: 404 })));
-  assert.deepEqual(await remoteLink({ fetchImpl: served, origin: "http://localhost:8080" }), { url: "https://192.168.1.20:8443/remote.html", https: true, qrSvg: QR });
+  const served = fetchStub((url) => (url === "http://localhost:8080/api/v1/phone/remote" ? reply({ url: "https://192.0.2.20:8443/remote.html", https: true, qr_svg: QR }) : reply({}, { status: 404 })));
+  assert.deepEqual(await remoteLink({ fetchImpl: served, origin: "http://localhost:8080" }), { url: "https://192.0.2.20:8443/remote.html", https: true, qrSvg: QR });
 });
 
 test("the remote's link falls back to this page's own address, with no QR code and no claim of https", async () => {

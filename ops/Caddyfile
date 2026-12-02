@@ -32,7 +32,7 @@ http://{$KARAOKE_HOST:localhost} {
 		# Scripts only from the page's own files (the pages have no inline script), so injected markup cannot run code.
 		# Why each looser directive is there is in docs/security/containers-and-network.md; frontend/e2e/csp.txt is the
 		# same policy, which the browser tests serve the pages under and tests/test_caddyfile.py keeps equal to this.
-		Content-Security-Policy "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+		Content-Security-Policy "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
 		# The older form of frame-ancestors, for browsers that ignore the policy's. TV mode frames the player on the same origin.
 		X-Frame-Options SAMEORIGIN
 		-Server

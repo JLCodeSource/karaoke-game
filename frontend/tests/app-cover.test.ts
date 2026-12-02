@@ -41,7 +41,8 @@ test("a song without cover art shows none, even after one that had it", async ()
 // TV mode (?tv=1): player.html hides the heading and every control, so the cover must not live in them ----------------
 
 const html = readFileSync(new URL("../player.html", import.meta.url), "utf8");
-const tvRules = [...html.matchAll(/(body\.tv[^{]*)\{([^}]*)\}/g)].map(([, selector = "", body = ""]) => ({ selector, body }));
+const css = readFileSync(new URL("../css/player.css", import.meta.url), "utf8"); // the page's rules
+const tvRules = [...css.matchAll(/(body\.tv[^{]*)\{([^}]*)\}/g)].map(([, selector = "", body = ""]) => ({ selector, body }));
 
 test("the cover is not inside the heading that TV mode hides", () => {
   const heading = html.match(/<h1\b[\s\S]*?<\/h1>/)?.[0] ?? "";
