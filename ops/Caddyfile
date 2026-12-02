@@ -29,12 +29,19 @@ http://{$KARAOKE_HOST:localhost} {
 		Strict-Transport-Security "max-age=15552000"
 		X-Content-Type-Options nosniff
 		Referrer-Policy same-origin
+		# Scripts only from the page's own files (the pages have no inline script), so injected markup cannot run code.
+		# Why each looser directive is there is in docs/security/containers-and-network.md; frontend/e2e/csp.txt is the
+		# same policy, which the browser tests serve the pages under and tests/test_caddyfile.py keeps equal to this.
+		Content-Security-Policy "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+		# The older form of frame-ancestors, for browsers that ignore the policy's. TV mode frames the player on the same origin.
+		X-Frame-Options SAMEORIGIN
 		-Server
 	}
-	# 3 x MAX_UPLOAD_MB (default 100) + 2 MiB: the song upload's three audio parts and the form around them, the same
-	# total the app enforces itself (docs/security/containers-and-network.md). Nothing larger reaches the app.
+	# 3 x MAX_UPLOAD_MB (default 100) + 2 MiB + MAX_COVER_BYTES (default 10 MiB): the song upload's three audio parts,
+	# its optional cover and the form around them, the same total the app enforces itself
+	# (docs/security/containers-and-network.md). Nothing larger reaches the app.
 	request_body {
-		max_size 302MiB
+		max_size 312MiB
 	}
 	reverse_proxy {$KARAOKE_UPSTREAM:karaoke-app:5000} {
 		# the queue's live updates are a long-lived stream: pass it through as it comes

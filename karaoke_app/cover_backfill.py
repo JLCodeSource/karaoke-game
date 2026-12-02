@@ -16,7 +16,8 @@ import httpx
 
 from catalog import CatalogStore, Song
 from lookups import RateLimiter, find_cover
-from music_scan import MAX_COVER_BYTES, MusicScanner
+from music_scan import MusicScanner
+from settings import get_settings
 from shared.utils.logger import logger
 from store import SongStore, image_type
 
@@ -89,7 +90,7 @@ async def backfill_covers(
 
 def usable_cover(data: bytes | None) -> bytes | None:
     """The image bytes if they are a PNG, JPEG or WebP of an acceptable size; otherwise None."""
-    return data if data and len(data) <= MAX_COVER_BYTES and image_type(data) else None
+    return data if data and len(data) <= get_settings().max_cover_bytes and image_type(data) else None
 
 
 async def _cover_one(

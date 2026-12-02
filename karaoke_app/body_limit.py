@@ -14,7 +14,8 @@ from settings import get_settings
 
 MIB = 1024 * 1024
 DEFAULT_CAP = 1 * MIB  # JSON bodies and anything not listed below
-SONG_UPLOAD_EXTRA = 2 * MIB  # manifest (64 KiB) and lyrics (1 MiB) beside the three audio parts of a song upload
+# manifest (64 KiB), lyrics (1 MiB) and framing beside the three audio parts; the cover is added on top
+SONG_UPLOAD_EXTRA = 2 * MIB
 MELODY_CAP = 4 * MIB  # PUT melody: up to 20,000 notes of JSON
 
 _MELODY = re.compile(r"/api/v1/songs/[^/]+/melody")
@@ -25,7 +26,7 @@ def body_cap(method: str, path: str) -> int:
     path = path.rstrip("/")
     settings = get_settings()
     if method == "POST" and path == "/api/v1/songs":
-        return 3 * settings.max_upload_bytes + SONG_UPLOAD_EXTRA
+        return 3 * settings.max_upload_bytes + SONG_UPLOAD_EXTRA + settings.max_cover_bytes
     if method == "POST" and path == "/api/v1/recordings":
         return settings.max_upload_bytes
     if method == "POST" and path == "/api/v1/debug/pitch-traces":
