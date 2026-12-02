@@ -145,7 +145,7 @@ servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so kar
   docker run -d --rm --label karaoke-test --name "karaoke-test-redpanda-$tag" -p "127.0.0.1:$kafka_port:$kafka_port" \
     -p "127.0.0.1:$registry_port:$registry_port" -p "127.0.0.1:$proxy_port:$proxy_port" -p "127.0.0.1:$admin_port:9644" \
     -v "$tls_dir:/tls:ro" -e "RP_BOOTSTRAP_USER=$TEST_REDPANDA_SASL_USER:$TEST_REDPANDA_SASL_PASSWORD" \
-    "$REDPANDA_IMAGE" redpanda start --mode dev-container --smp 1 --max-networking-io-control-blocks=1000 \
+    "$REDPANDA_IMAGE" redpanda start --mode dev-container --smp 1 \
     "${broker_args[@]}" >/dev/null
   started+=("karaoke-test-redpanda-$tag")
   wait_for MinIO 90 curl -sf "http://127.0.0.1:$minio_port/minio/health/live"
