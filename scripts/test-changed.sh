@@ -158,6 +158,15 @@ servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so kar
   export TEST_SCHEMA_REGISTRY_URL=http://127.0.0.1:$registry_port
 }
 
+# measure AREA: the coverage.py data of the commands that follow go to AREA's file. gate AREA DIR [ARGS...]: the coverage
+# json report of that data, run in DIR with ARGS, and AREA added to what the gate checks.
+measure() { export COVERAGE_FILE="$covdir/$1.coverage"; }
+gate() {
+  (cd "$2" && uv run coverage json -q "${@:3}" -o "$covdir/$1.json")
+  gate_areas+=("$1=coveragepy:$covdir/$1.json")
+  unset COVERAGE_FILE
+}
+
 compose_name() { echo "${1//_/-}"; }  # karaoke_app -> karaoke-app (the compose service)
 built=()
 
@@ -167,16 +176,14 @@ for service in karaoke_app separation_service notes_service; do
   servers
   (cd "$service" && uv run mypy .)
   # --cov reads [tool.coverage] in the service's pyproject.toml (line and branch, test code not counted)
-  export COVERAGE_FILE="$covdir/$service.coverage"
+  measure "$service"
   if [ "$service" = karaoke_app ]; then
     (cd "$service" && uv run pytest -q --cov --cov-report=)
   else
     # The suite's MINIO_* and REDPANDA_BROKERS come from the TEST_* servers (shared/testing/servers.py)
     (cd "$service" && FORCE_CPU_MODE=1 timeout 1500 flock /tmp/karaoke-gpu.lock uv run pytest -q -m "not api and not slow" --cov --cov-report=)
   fi
-  (cd "$service" && uv run coverage json -q -o "$covdir/$service.json")
-  gate_areas+=("$service=coveragepy:$covdir/$service.json")
-  unset COVERAGE_FILE
+  gate "$service" "$service"
   built+=("$(compose_name "$service")")
 done
 
@@ -184,11 +191,9 @@ done
 if wants mcp_service; then
   section mcp_service
   (cd mcp_service && uv run mypy .)
-  export COVERAGE_FILE="$covdir/mcp_service.coverage"
+  measure mcp_service
   (cd mcp_service && uv run pytest -q --cov --cov-report=)
-  (cd mcp_service && uv run coverage json -q -o "$covdir/mcp_service.json")
-  gate_areas+=("mcp_service=coveragepy:$covdir/mcp_service.json")
-  unset COVERAGE_FILE
+  gate mcp_service mcp_service
 fi
 
 # shared/ and utils/ have no service of their own: the tests of that code run from the repo's own environment (pyproject.toml,
@@ -198,12 +203,10 @@ if wants shared || wants utils || echo "$files" | grep -qE '^(tests/(shared|util
   section "shared and utils"
   servers
   uv run mypy
-  export COVERAGE_FILE="$covdir/shared.coverage"
+  measure shared
   uv run coverage run -m pytest -q --noconftest -p shared.testing.servers tests/shared tests/utils \
     karaoke_app/tests/shared karaoke_app/tests/test_lyric_align.py karaoke_app/tests/test_schema_registry.py
-  uv run coverage json -q -o "$covdir/shared.json"
-  gate_areas+=("shared=coveragepy:$covdir/shared.json")
-  unset COVERAGE_FILE
+  gate shared .
 fi
 
 # The root tests (tests/test_*.py: the coverage gate, this script's helpers, the batch runner, the commit-message hook, the
@@ -211,11 +214,9 @@ fi
 # branch coverage of scripts/ like every other area. tests/e2e needs the compose stack, tests/shared and tests/utils run above.
 if root_wanted; then
   section "root tests (scripts/)"
-  export COVERAGE_FILE="$covdir/root.coverage"
+  measure root
   uv run coverage run --source=scripts -m pytest -q tests --ignore=tests/e2e --ignore=tests/shared --ignore=tests/utils
-  uv run coverage json -q --include='scripts/*' -o "$covdir/root.json"
-  gate_areas+=("root=coveragepy:$covdir/root.json")
-  unset COVERAGE_FILE
+  gate root . --include='scripts/*'
 fi
 
 # The compose stack needs these; the values only live as long as the run.
