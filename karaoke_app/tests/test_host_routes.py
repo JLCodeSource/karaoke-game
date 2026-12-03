@@ -196,27 +196,34 @@ def test_the_api_key_still_opens_the_key_routes(api: TestClient) -> None:
 # --- granting and revoking hosts -----------------------------------------------------------------------------------
 
 
-def test_the_api_key_makes_the_first_host(api: TestClient) -> None:
-    register(api, "Ann")
+def signed_out_player_with_app(api: TestClient, name: str) -> None:
+    """A player who could be made a host (their authenticator app is on), not signed in on this browser."""
+    register(api, name)
     turn_on_app(api)
     api.cookies.clear()
+
+
+def host_names(api: TestClient, **headers: str) -> list[str]:
+    return [host["name"] for host in api.get("/api/v1/hosts", headers=headers).json()["hosts"]]
+
+
+def test_the_api_key_makes_the_first_host(api: TestClient) -> None:
+    signed_out_player_with_app(api, "Ann")
     key = {"X-API-Key": API_KEY}
     made = api.post("/api/v1/hosts", json={"name": "ann"}, headers=key)
     assert made.status_code == 201, made.text
     assert made.json()["name"] == "Ann"
-    assert [h["name"] for h in api.get("/api/v1/hosts", headers=key).json()["hosts"]] == ["Ann"]
+    assert host_names(api, **key) == ["Ann"]
 
 
 def test_a_host_grants_and_revokes_another_host(api: TestClient, accounts: OnAccounts) -> None:
-    register(api, "Bob")
-    turn_on_app(api)
-    api.cookies.clear()
+    signed_out_player_with_app(api, "Bob")
     signed_in_host(api, accounts, "Ann")
     bob = api.post("/api/v1/hosts", json={"name": "Bob"})
     assert bob.status_code == 201, bob.text
-    assert [h["name"] for h in api.get("/api/v1/hosts").json()["hosts"]] == ["Ann", "Bob"]
+    assert host_names(api) == ["Ann", "Bob"]
     assert api.delete(f"/api/v1/hosts/{bob.json()['player_id']}").status_code == 204
-    assert [h["name"] for h in api.get("/api/v1/hosts").json()["hosts"]] == ["Ann"]
+    assert host_names(api) == ["Ann"]
     assert api.delete(f"/api/v1/hosts/{bob.json()['player_id']}").status_code == 404, "no longer a host"
 
 
