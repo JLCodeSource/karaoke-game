@@ -23,6 +23,13 @@ class SongNotReadyError(ToolError):
         super().__init__("The song is still being processed: song_status says how far it has got")
 
 
+class ApiUnavailableError(ToolError):
+    """The API can't serve this right now (503), for the reason it gives."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+
+
 def build_server(api: httpx.AsyncClient) -> FastMCP:
     """The server, calling the HTTP API through ``api`` (its base URL and API key already set)."""
     mcp = FastMCP("karaoke")
@@ -73,5 +80,15 @@ def build_server(api: httpx.AsyncClient) -> FastMCP:
             "has_vocals": song["vocal_audio_url"] is not None,
             "has_cover": song["cover_url"] is not None,
         }
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def get_queue() -> dict[str, object]:
+        """The shared singing queue: the turn being sung and the waiting turns, in order, with a version number."""
+        response = await api.get("/api/v1/queue")
+        if response.status_code == httpx.codes.SERVICE_UNAVAILABLE:
+            raise ApiUnavailableError(str(response.json()["detail"]))
+        response.raise_for_status()
+        queue: dict[str, object] = response.json()
+        return queue
 
     return mcp
