@@ -7,7 +7,9 @@ from dataclasses import dataclass, field
 
 import httpx
 from fastmcp import Client
+from fastmcp.client.client import CallToolResult
 from fastmcp.client.transports import FastMCPTransport
+from mcp.types import TextContent
 from server import build_server
 
 API_KEY = "test-api-key-not-a-secret"
@@ -43,3 +45,10 @@ async def connect(api: FakeApi) -> AsyncIterator[FastMCPClient]:
     """An MCP client talking to the server in memory, the server talking to ``api``."""
     async with api.client() as http, Client(build_server(http)) as client:
         yield client
+
+
+def text_of(result: CallToolResult) -> str:
+    """The text a tool answered with (an error's message)."""
+    [content] = result.content
+    assert isinstance(content, TextContent)
+    return content.text
