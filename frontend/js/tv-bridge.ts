@@ -154,17 +154,38 @@ export interface RoomKeeper {
 
 export const PHONE_ROOM = "karaokeTvPhoneRoom";
 
-/** The TV page's side: keep the night's phone room on `target` (its window) for every turn's player. */
-export function installRoomKeeper(target: object): void {
+/** The TV page's own hold on the keeper: it says who sings each turn. */
+export interface NightRooms {
+  turn(singers: readonly string[] | null | undefined): void;
+}
+
+/**
+ * The TV page's side: keep the night's phone room on `target` (its window) for every turn's player. When a turn's singers
+ * are not the last turn's, its player is told once (`handover()`) to release the last singer's phone.
+ */
+export function installRoomKeeper(target: object): NightRooms {
   let kept: PhoneRoom | null = null;
+  let singers: string | null = null;
+  let handover = false;
   const keeper: RoomKeeper = {
     get: () => kept,
     set(room) {
       kept = room;
     },
-    handover: () => false,
+    handover() {
+      const now = handover;
+      handover = false;
+      return now;
+    },
   };
   offer(target, PHONE_ROOM, keeper);
+  return {
+    turn(next) {
+      const key = JSON.stringify(next ?? []);
+      handover = singers !== null && key !== singers;
+      singers = key;
+    },
+  };
 }
 
 /**
@@ -178,6 +199,6 @@ export function tvRoomKeeper(search: string, parent: object | null): RoomKeeper 
   return {
     get: () => keeper()?.get() ?? null,
     set: (room) => keeper()?.set(room),
-    handover: () => false,
+    handover: () => keeper()?.handover() ?? false,
   };
 }
