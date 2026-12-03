@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Annotated
 from fastapi import Depends, Header, HTTPException, Request, status
 
 from client_guards import same_origin
+from host_audit import API_KEY_ACTOR, Actor, HostAudit
 from players_routes import COOKIE
 from settings import get_settings
 
@@ -31,22 +32,37 @@ async def require_api_key(x_api_key: str | None = Header(default=None)) -> None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing or invalid API key")
 
 
-async def require_host(
+async def host_or_key(
     request: Request,
     _from_this_site: Annotated[None, Depends(same_origin)],
     x_api_key: str | None = Header(default=None),
-) -> None:
-    """Let through the API key (scripts: the batch runner, ingest) or a signed-in host's session.
+) -> Actor:
+    """Let through the API key (scripts: the batch runner, ingest) or a signed-in host's session, and say which.
 
     A key that is sent is always checked, so a wrong one is refused even from a host's browser. A host session counts
     only from this site's own pages, and only when it was started with the authenticator code or a passkey.
     """
     if x_api_key is not None:
         await require_api_key(x_api_key)
-        return
+        return API_KEY_ACTOR
     accounts: Accounts | None = getattr(request.app.state, "accounts", None)
-    if accounts is None or await accounts.host_for(request.cookies.get(COOKIE)) is None:
+    host = await accounts.host_for(request.cookies.get(COOKIE)) if accounts is not None else None
+    if host is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sign in as a host, or send the API key")
+    return Actor(host.name, host.player_id)
 
 
-host_or_key = require_host  # stub: the guard alone, without the audit log
+def get_host_audit(request: Request) -> HostAudit | None:
+    """The audit log, or None when the app runs without a database (then only the API key can pass the guard)."""
+    return getattr(request.app.state, "host_audit", None)
+
+
+async def require_host(
+    request: Request,
+    actor: Annotated[Actor, Depends(host_or_key)],
+    audit: Annotated[HostAudit | None, Depends(get_host_audit)],
+) -> Actor:
+    """``host_or_key``, and every change (not a read) goes into the audit log: who, which method and path, when."""
+    if audit is not None and request.method not in {"GET", "HEAD"}:
+        await audit.record(actor, f"{request.method} {request.url.path}")
+    return actor

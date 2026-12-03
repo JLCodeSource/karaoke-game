@@ -19,6 +19,7 @@ from db import make_engine, make_sessions, upgrade
 from deps import get_publisher, shutdown_publisher
 from difficulty import rate_unrated
 from error_handlers import register as register_error_handlers
+from host_audit import HostAudit
 from hosts_routes import router as hosts_router
 from lyrics_fetch import BackfillSummary
 from lyrics_jobs import BackfillJobs
@@ -88,6 +89,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.cover_jobs = BackfillJobs(CoverSummary)
     app.state.queue = None
     app.state.accounts = None
+    app.state.host_audit = None
     app.state.performances = None
     app.state.ratings = None
     url = get_settings().database_url
@@ -97,6 +99,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.catalog = Catalog(make_sessions(engine))
         app.state.queue = SingingQueue(make_sessions(engine))
         app.state.accounts = Accounts(make_sessions(engine))
+        app.state.host_audit = HostAudit(make_sessions(engine))
         app.state.performances = Performances(make_sessions(engine))
         app.state.ratings = Ratings(make_sessions(engine))
         logger.info("Song catalog ready")
