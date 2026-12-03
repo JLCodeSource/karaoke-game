@@ -9,12 +9,14 @@ const page = installPage(ids, { "remote-next": "button", "remote-queue": "ol", "
 for (const id of ["remote-notice", "remote-problem", "remote-results-empty"]) page.el(id).hidden = true;
 const timers = manualTimers();
 
-let queue = {
+type QueueTurn = { entry_id: string; song_id: string; title: string; artist: null; singers: string[]; status: string; mine?: boolean };
+let queue: { version: number; turns: QueueTurn[]; host?: boolean } = {
   version: 1,
   turns: [
     { entry_id: "a", song_id: "s-a", title: "Song a", artist: null, singers: ["Ann"], status: "singing" },
-    { entry_id: "b", song_id: "s-b", title: "Song b", artist: null, singers: [], status: "waiting" },
-    { entry_id: "c", song_id: "s-c", title: "Song c", artist: null, singers: ["Cat"], status: "waiting" },
+    // this phone queued both waiting turns: the server marks them mine, so their buttons show
+    { entry_id: "b", song_id: "s-b", title: "Song b", artist: null, singers: [], status: "waiting", mine: true },
+    { entry_id: "c", song_id: "s-c", title: "Song c", artist: null, singers: ["Cat"], status: "waiting", mine: true },
   ],
 };
 const songs = [
@@ -116,6 +118,18 @@ test("Skip asks for a second tap while someone sings, then moves on", async () =
   await next.fire("click");
   assert.deepEqual(writes().at(-1), { method: "POST", url: "/api/v1/queue/next", body: undefined });
   assert.equal(next.textContent, "Skip to the next turn");
+});
+
+test("a guest's phone has no buttons on a turn someone else queued; a host's phone has them on every turn", async () => {
+  const theirs = { entry_id: "d", song_id: "s-d", title: "Song d", artist: null, singers: ["Dan"], status: "waiting", mine: false };
+  const redraw = async (next: typeof queue) => {
+    queue = next;
+    FakeSource.last.listeners["queue"]?.();
+    await settle();
+    return page.el("remote-queue").children[0] as FakeElement;
+  };
+  assert.equal(buttonsOf(await redraw({ version: 3, turns: [theirs] })).length, 0);
+  assert.deepEqual(buttonsOf(await redraw({ version: 4, turns: [theirs], host: true })).map((b) => b.textContent), ["↑", "↓", "✕"]);
 });
 
 test("a change anywhere redraws the queue; an empty queue says so and disables the big button", async () => {
