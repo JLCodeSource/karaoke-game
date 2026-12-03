@@ -128,4 +128,10 @@ def build_server(client: httpx.AsyncClient) -> FastMCP:
         queue: dict[str, object] = (await api.get("/api/v1/queue")).json()
         return queue
 
+    @mcp.resource("karaoke://queue", mime_type="application/json")
+    async def queue_resource() -> dict[str, object]:
+        """The shared singing queue: the turn being sung and the waiting turns, with a version number."""
+        queue: dict[str, object] = (await api.get("/api/v1/queue")).json()
+        return queue
+
     return mcp
