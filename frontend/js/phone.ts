@@ -119,7 +119,7 @@ export function delayFromStats(reports: Iterable<StatsReport>): number {
 export const CLOSE_NO_ROOM = 4404;
 
 /** What the phone page says for the close codes phone_routes.py sends on purpose: a wrong token or ended room, a second scan. */
-const CLOSE_STATES: Readonly<Record<number, PhoneState>> = { 4401: "refused", 4404: "refused", 4423: "taken" };
+const CLOSE_STATES: Readonly<Record<number, PhoneState>> = { 4401: "refused", [CLOSE_NO_ROOM]: "refused", 4423: "taken" };
 
 /** The page's `sessionStorage`, or null where a browser blocks it. */
 function sessionStorageOrNull(): ResumeStorage | null {

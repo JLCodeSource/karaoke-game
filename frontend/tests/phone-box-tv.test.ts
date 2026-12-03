@@ -26,9 +26,15 @@ setGlobal("fetch", fetchStub((url) => {
   return roomReply();
 }));
 
-test("a TV player sends the phone's video to the TV page, not to its own small preview", async () => {
+/** A turn starts: a new player in the frame (with the night's room as the TV page keeps it) presses Use phone. */
+async function newTurn(): Promise<void> {
+  page.el("phone").disabled = false;
   setupPhoneBox(() => {});
   await page.el("phone").fire("click");
+}
+
+test("a TV player sends the phone's video to the TV page, not to its own small preview", async () => {
+  await newTurn();
   FakeSocket.last.receive({ type: "offer", description: { type: "offer", sdp: "x" } });
   await settle();
   const phone = fakeStream(["audio", "video"]);
@@ -42,13 +48,10 @@ test("a TV player sends the phone's video to the TV page, not to its own small p
 test("the first turn's player opens the night's room; the next turn's player joins it, so the singer's phone stays", async () => {
   nightRoom = null;
   opened.length = 0;
-  setupPhoneBox(() => {});
-  await page.el("phone").fire("click");
+  await newTurn();
   assert.deepEqual(opened, ["/api/v1/phone/rooms"]);
   assert.deepEqual(nightRoom, { room: "r1", playerToken: "tk", joinUrl: "https://game.test/phone.html#room=r1&token=pt", qrSvg: "<svg/>" });
-  page.el("phone").disabled = false;
-  setupPhoneBox(() => {}); // the next turn: a new player in the frame
-  await page.el("phone").fire("click");
+  await newTurn();
   assert.deepEqual(opened, ["/api/v1/phone/rooms"], "no second room");
   assert.equal(FakeSocket.last.url, "wss://game.test/api/v1/phone/rooms/r1/ws?role=player&token=tk");
   assert.equal(page.el("phone-qr").children[0]?.tagName, "svg");
@@ -57,9 +60,7 @@ test("the first turn's player opens the night's room; the next turn's player joi
 test("a night's room that has ended (the server closes with 4404) is let go, and the player opens a fresh one", async () => {
   nightRoom = { room: "r0", playerToken: "old", joinUrl: "https://game.test/phone.html#room=r0&token=x", qrSvg: "<svg/>" };
   opened.length = 0;
-  page.el("phone").disabled = false;
-  setupPhoneBox(() => {});
-  await page.el("phone").fire("click");
+  await newTurn();
   assert.equal(FakeSocket.last.url, "wss://game.test/api/v1/phone/rooms/r0/ws?role=player&token=old");
   FakeSocket.last.onclose?.({ code: 4404 });
   await settle();
