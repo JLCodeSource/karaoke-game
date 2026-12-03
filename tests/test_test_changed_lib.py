@@ -346,35 +346,32 @@ def test_the_script_runs_its_node_containers_through_node_docker() -> None:
     assert bare == []
 
 
-def stub_docker(tmp_path: Path) -> tuple[dict[str, str], Path]:
-    """A `docker` on PATH that logs the HOME each container is given; returns the environment to use and the log."""
-    bin_dir, log = tmp_path / "docker-bin", tmp_path / "docker.log"
-    bin_dir.mkdir()
-    stub_tool(bin_dir, "docker", f'while [ $# -gt 0 ]; do [ "$1" = -e ] && echo "$2" >> "{log}"; shift; done')
-    return {"PATH": path_with(bin_dir)}, log
+def npm_homes(docker_log: Path) -> list[str]:
+    """The HOME each node container was given, from the calls the fake docker recorded (see with_fake_docker)."""
+    return [env for call in docker_calls(docker_log) for env in option_values(call, "-e") if env.startswith("HOME=")]
 
 
-def test_concurrent_node_containers_do_not_share_an_npm_cache(repo: Path, tmp_path: Path) -> None:
+def test_concurrent_node_containers_do_not_share_an_npm_cache(repo: Path, tmp_path: Path, docker_log: Path) -> None:
     """HOME=/tmp made every run's npm cache /tmp/.npm: two runs at once raced on it (npm exits with -errno, e.g. 243)."""
-    env, log = stub_docker(tmp_path)
     work = tmp_path / "frontend"
     work.mkdir()
-    sh(repo, f'node_docker node:24 "{work}" true; node_docker node:24 "{work}" true', **env)
-    homes = log.read_text().split()
+    sh(repo, f'node_docker node:24 "{work}" true; node_docker node:24 "{work}" true', **with_fake_docker(docker_log))
+    homes = npm_homes(docker_log)
     assert len(homes) == 2
     assert len(set(homes)) == 2
     assert "HOME=/tmp" not in homes
 
 
-def test_a_node_containers_npm_home_is_made_under_tmpdir_and_removed_after(repo: Path, tmp_path: Path) -> None:
+def test_a_node_containers_npm_home_is_made_under_tmpdir_and_removed_after(
+    repo: Path, tmp_path: Path, docker_log: Path
+) -> None:
     """A hard-coded /tmp filled the per-user /tmp quota though the run had pointed TMPDIR at a disk; the home goes after."""
-    env, log = stub_docker(tmp_path)
     tmpdir = tmp_path / "tmpdir"
     tmpdir.mkdir()
     work = tmp_path / "frontend"
     work.mkdir()
-    sh(repo, f'node_docker node:24 "{work}" true', TMPDIR=str(tmpdir), **env)
-    (home,) = log.read_text().split()
+    sh(repo, f'node_docker node:24 "{work}" true', TMPDIR=str(tmpdir), **with_fake_docker(docker_log))
+    (home,) = npm_homes(docker_log)
     assert Path(home.removeprefix("HOME=")).parent == tmpdir
     assert list(tmpdir.iterdir()) == []
 
