@@ -28,8 +28,8 @@ export interface Reporter {
 /** The player's side: sends reports to `target`, or nowhere when the player is not on a TV. */
 export function createReporter(target: MessageTarget | null, origin: string): Reporter {
   let lastScore: number | null = null;
-  const send = (type: PlayerReport["type"], score: number): void => {
-    const report: PlayerReport = { source: REPORT_SOURCE, type, score };
+  const send = (type: PlayerReport["type"], score: number, details?: object | null): void => {
+    const report: PlayerReport = details ? { source: REPORT_SOURCE, type, score, details } : { source: REPORT_SOURCE, type, score };
     target?.postMessage(report, origin);
   };
   return {
@@ -38,16 +38,17 @@ export function createReporter(target: MessageTarget | null, origin: string): Re
       lastScore = value;
       send("score", value);
     },
-    ended: (value) => send("ended", value),
+    ended: (value, details) => send("ended", value, details),
   };
 }
 
 /** The TV page's side: a report from a message's data, or null for anything else. */
 export function parseReport(data: unknown): PlayerReport | null {
   if (typeof data !== "object" || data === null) return null;
-  const { source, type, score } = data as Record<string, unknown>;
+  const { source, type, score, details } = data as Record<string, unknown>;
   if (source !== REPORT_SOURCE || (type !== "score" && type !== "ended")) return null;
-  return typeof score === "number" && Number.isFinite(score) ? { source, type, score } : null;
+  if (typeof score !== "number" || !Number.isFinite(score)) return null;
+  return typeof details === "object" && details !== null && !Array.isArray(details) ? { source, type, score, details } : { source, type, score };
 }
 
 /** The player's address for a turn on the TV: the turn's own link, in TV mode. */
