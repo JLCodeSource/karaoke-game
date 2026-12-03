@@ -56,6 +56,11 @@ export function tvPlayerUrl(turn: Pick<Turn, "song_id" | "singers">, { debug = n
   return `player.html?${params}`;
 }
 
+/** The TV page that frames a TV player (`?tv=1`), or null for any other player: where the player's hooks reach. */
+function tvParent(search: string, parent: object | null): object | null {
+  return new URLSearchParams(search).has("tv") ? parent : null;
+}
+
 /** What the TV page offers the player in its frame: somewhere to put the singer's video. */
 export interface VideoSink {
   show(stream: MediaStream | null): void;
@@ -75,10 +80,11 @@ export function installVideoSink(target: object, sink: VideoSink): void {
  * the (same-origin) player calls it. A page without a sink, or one that refuses, never reaches the song.
  */
 export function tvVideoPublisher(search: string, parent: object | null): ((stream: MediaStream | null) => void) | undefined {
-  if (!new URLSearchParams(search).has("tv") || parent === null) return undefined;
+  const tv = tvParent(search, parent);
+  if (tv === null) return undefined;
   return (stream) => {
     try {
-      (parent as { [VIDEO_SINK]?: VideoSink })[VIDEO_SINK]?.show(stream);
+      (tv as { [VIDEO_SINK]?: VideoSink })[VIDEO_SINK]?.show(stream);
     } catch {
       /* the TV page is not there, or not ours: the singer is heard all the same */
     }
@@ -107,10 +113,11 @@ export function backingOf(frame: object | null): MediaStream | null {
  * that answers where recording stands. A TV page that cannot, or fails, answers "off": nothing is being recorded.
  */
 export function tvRecordingRequester(search: string, parent: object | null): ((request: RecordingRequest) => Promise<RecordingState>) | undefined {
-  if (!new URLSearchParams(search).has("tv") || parent === null) return undefined;
+  const tv = tvParent(search, parent);
+  if (tv === null) return undefined;
   return async (request) => {
     try {
-      return (await (parent as { [VIDEO_SINK]?: VideoSink })[VIDEO_SINK]?.record?.(request)) ?? "off";
+      return (await (tv as { [VIDEO_SINK]?: VideoSink })[VIDEO_SINK]?.record?.(request)) ?? "off";
     } catch {
       return "off"; // the TV page is not there, or not ours, or it failed: nothing is being recorded
     }
@@ -146,8 +153,9 @@ export const PHONE_ROOM = "karaokeTvPhoneRoom";
  * A page without one keeps nothing: each player then opens its own room, as a player outside the TV does.
  */
 export function tvRoomKeeper(search: string, parent: object | null): RoomKeeper | undefined {
-  if (!new URLSearchParams(search).has("tv") || parent === null) return undefined;
-  const keeper = (): RoomKeeper | undefined => (parent as { [PHONE_ROOM]?: RoomKeeper })[PHONE_ROOM];
+  const tv = tvParent(search, parent);
+  if (tv === null) return undefined;
+  const keeper = (): RoomKeeper | undefined => (tv as { [PHONE_ROOM]?: RoomKeeper })[PHONE_ROOM];
   return {
     get: () => keeper()?.get() ?? null,
     set: (room) => keeper()?.set(room),
