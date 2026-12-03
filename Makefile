@@ -37,7 +37,7 @@ test-changed:  ## Everything the branch's changes need before pushing (vs origin
 	scripts/test-changed.sh
 
 test-services-clean:  ## Remove test servers left behind by a killed test run
-	docker ps -aq --filter label=karaoke-test | xargs -r docker rm -f
+	docker ps -aq --filter label=karaoke-test | xargs -r docker rm -f -v
 
 $(addprefix test-,$(SERVICES)): test-%:  ## Run one service's tests, e.g. make test-separation_service
 	cd $* && uv run pytest
