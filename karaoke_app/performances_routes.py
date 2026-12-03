@@ -12,11 +12,11 @@
 * ``DELETE /api/v1/me/performances``       delete all of their results (``{"deleted": n}``)
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 from error_handlers import refusal
 from performances import Performances, UnknownSongError
@@ -43,6 +43,7 @@ class Claim(BaseModel):
     claim_token: str = Field(min_length=20, max_length=100)
 
 
+LONGEST_NIGHT = timedelta(days=1)  # the night's board is open and names guests: it never reaches further back
 MAX_DETAILS = 20_000  # characters of a result's details, as Python prints them
 
 
@@ -104,9 +105,9 @@ async def leaderboard(
 
 @router.get("/api/v1/scoreboard/night")
 async def night_board(
-    since: datetime, performances: PerformancesDep, limit: Annotated[int, Query(ge=1, le=50)] = 20
+    since: AwareDatetime, performances: PerformancesDep, limit: Annotated[int, Query(ge=1, le=50)] = 20
 ) -> dict[str, Any]:
-    return {"entries": await performances.night(since if since.tzinfo else since.replace(tzinfo=UTC), limit)}
+    return {"entries": await performances.night(max(since, datetime.now(UTC) - LONGEST_NIGHT), limit)}
 
 
 @router.get("/api/v1/me/performances")
