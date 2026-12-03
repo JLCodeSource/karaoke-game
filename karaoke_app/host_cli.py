@@ -14,7 +14,7 @@ import asyncio
 import sys
 
 from db import make_engine, make_sessions
-from host_audit import Actor, HostAudit
+from host_audit import Actor, HostAudit, grant_host, revoke_host
 from players import Accounts, SecondFactorNeededError, UnknownPlayerError, name_key
 from settings import get_settings
 
@@ -28,21 +28,19 @@ def _refuse(message: str) -> int:
 
 async def _grant(accounts: Accounts, audit: HostAudit, name: str) -> int:
     try:
-        host = await accounts.make_host(name)
+        host = await grant_host(accounts, audit, COMMAND_LINE, name)
     except UnknownPlayerError:
         return _refuse(f"No player is called {name}")
     except SecondFactorNeededError:
         return _refuse(f"{name} needs an authenticator app or a passkey on their account first")
-    await audit.record(COMMAND_LINE, "grant host", host.name)
     print(f"{host.name} is now a host")
     return 0
 
 
 async def _revoke(accounts: Accounts, audit: HostAudit, name: str) -> int:
     host = next((h for h in await accounts.hosts() if name_key(h.name) == name_key(name)), None)
-    if host is None or await accounts.revoke_host(host.player_id) is None:
+    if host is None or await revoke_host(accounts, audit, COMMAND_LINE, host.player_id) is None:
         return _refuse(f"{name} is not a host")
-    await audit.record(COMMAND_LINE, "revoke host", host.name)
     print(f"{host.name} is no longer a host")
     return 0
 
