@@ -60,7 +60,7 @@ if [ -n "$container" ]; then e2e=1; fi
 
 if [ -n "$plan" ]; then
   areas=()
-  for area in shared karaoke_app separation_service notes_service frontend; do wants "$area" && areas+=("$area"); done
+  for area in shared karaoke_app separation_service notes_service mcp_service frontend; do wants "$area" && areas+=("$area"); done
   if root_wanted; then areas+=(root); fi
   run=skip
   if [ -n "$e2e" ] && pipeline_changed; then run=run; fi
@@ -179,6 +179,17 @@ for service in karaoke_app separation_service notes_service; do
   unset COVERAGE_FILE
   built+=("$(compose_name "$service")")
 done
+
+# The MCP server is a client of the game's HTTP API: its tests run on a fake of that API, so it needs no test servers
+if wants mcp_service; then
+  section mcp_service
+  (cd mcp_service && uv run mypy .)
+  export COVERAGE_FILE="$covdir/mcp_service.coverage"
+  (cd mcp_service && uv run pytest -q --cov --cov-report=)
+  (cd mcp_service && uv run coverage json -q -o "$covdir/mcp_service.json")
+  gate_areas+=("mcp_service=coveragepy:$covdir/mcp_service.json")
+  unset COVERAGE_FILE
+fi
 
 # shared/ and utils/ have no service of their own: the tests of that code run from the repo's own environment (pyproject.toml,
 # the dev group), under `coverage run` so the modules the test plugin imports early are measured too. --noconftest because
