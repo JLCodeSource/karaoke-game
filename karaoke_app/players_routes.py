@@ -105,6 +105,7 @@ class TotpSetup(BaseModel):
 class Me(BaseModel):
     player_id: str
     name: str
+    host: bool = False  # this session has host powers (docs/security/hosts.md); /me fills it in
 
 
 def get_accounts(request: Request) -> Accounts:
@@ -211,10 +212,11 @@ async def sign_out(request: Request, accounts: AccountsDep) -> Response:
 
 @router.get("/api/v1/me")
 async def who_am_i(request: Request, accounts: AccountsDep) -> Me:
-    player = await accounts.player_for(request.cookies.get(COOKIE))
+    token = request.cookies.get(COOKIE)
+    player = await accounts.player_for(token)
     if player is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in")
-    return _me(player)
+    return _me(player).model_copy(update={"host": await accounts.host_for(token) is not None})
 
 
 async def current_player(request: Request, accounts: AccountsDep) -> PlayerInfo:
