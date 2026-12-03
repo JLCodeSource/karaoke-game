@@ -20,11 +20,13 @@ These are deliberately not MINIO_ENDPOINT and friends, which a developer's .env 
 Each test gets its own buckets (``minio_storage``), topics (``new_topic``) and database rows, and they are removed when
 it ends, so tests cannot see each other's data. Tests that use any of these servers are marked ``integration``
 automatically: ``pytest -m "not integration"`` is the fast unit run on in-memory fakes. Without Docker (and without
-the variable) the tests that need a server are skipped. If a run is killed, its containers carry the label
-``karaoke-test`` (``make test-services-clean`` removes them).
+the variable) the tests that need a server are skipped. The servers keep their data on tmpfs and carry the label
+``karaoke-test`` with their owner's pid; if a run is killed, the next one's session start removes them (reaper.py, and
+docs/testing.md "Test servers leave nothing behind").
 """
 
 import contextlib
+import json
 import os
 import secrets
 import shutil
@@ -45,6 +47,7 @@ from kafka.admin import NewTopic
 from kafka.errors import KafkaError
 from minio import Minio
 
+from shared.testing.reaper import LABEL, owner_labels, reap
 from shared.testing.redpanda_options import broker_options
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import kafka_auth_settings, scram_settings
@@ -56,7 +59,6 @@ REDPANDA_IMAGE = (
 )
 REDPANDA_USER = "karaoke-test"
 T = TypeVar("T")
-LABEL = "karaoke-test"
 STARTUP_SECONDS = 90
 SERVER_FIXTURES = {"minio", "redpanda", "schema_registry_url", "postgres_admin_url", "service_env"}
 BUCKET_SETTINGS = {
@@ -78,6 +80,11 @@ class MinioServer:
 
     def raw(self) -> Minio:
         return Minio(self.endpoint, access_key=self.access_key, secret_key=self.secret_key, secure=False)
+
+
+def pytest_sessionstart() -> None:
+    """Remove the test servers that a killed run left behind (shared/testing/reaper.py) before this run starts its own."""
+    reap()
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -116,6 +123,17 @@ class Spec(Generic[T]):
     args: list[str]
     ready: Callable[[], bool]
     value: T
+    tmpfs: tuple[str, ...] = ()
+
+
+def volumes_of_server(port: int) -> list[str]:
+    """Where volumes are mounted in the ``karaoke-test`` container that publishes host ``port`` (for the tests)."""
+    ids = _docker("ps", "-q", "--filter", f"label={LABEL}", check=True).stdout.split()
+    for info in json.loads(_docker("inspect", *ids, check=True).stdout) if ids else []:
+        published = (info["HostConfig"].get("PortBindings") or {}).values()
+        if str(port) in [binding["HostPort"] for bindings in published for binding in bindings or []]:
+            return [mount["Destination"] for mount in info["Mounts"] if mount["Type"] == "volume"]
+    pytest.fail(f"no {LABEL} container publishes port {port}")
 
 
 def _start(what: str, build: Callable[[], Spec[T]]) -> tuple[str, Spec[T]]:
@@ -125,13 +143,19 @@ def _start(what: str, build: Callable[[], Spec[T]]) -> tuple[str, Spec[T]]:
     errors = []
     for _attempt in range(2):
         spec = build()
-        name = f"{LABEL}-{what}-{uuid.uuid4().hex[:8]}"
-        started = _docker("run", "-d", "--rm", "--name", name, "--label", LABEL, *spec.args)
+        name = f"{LABEL}-{what}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+        tmpfs = [arg for folder in spec.tmpfs for arg in ("--tmpfs", f"{folder}:mode=1777")]
+        started = _docker("run", "-d", "--rm", "--name", name, *_labels(), *tmpfs, *spec.args)
         if started.returncode == 0:
             return name, spec
-        _docker("rm", "-f", name)  # --rm does not remove a container that never started
+        _docker("rm", "-f", "-v", name)  # --rm does not remove a container that never started
         errors.append(started.stderr.strip())
     pytest.fail(f"{what} did not start (docker run failed twice):\n" + "\n".join(errors))
+
+
+def _labels() -> list[str]:
+    """The karaoke-test label, and this process and its pid namespace as the owner the reaper checks is alive."""
+    return ["--label", LABEL, *(arg for key, value in owner_labels().items() for arg in ("--label", f"{key}={value}"))]
 
 
 @contextlib.contextmanager
@@ -149,7 +173,7 @@ def served(what: str, build: Callable[[int], Spec[T]]) -> Iterator[T]:
             time.sleep(0.5)
         yield spec.value
     finally:
-        _docker("rm", "-f", name)
+        _docker("rm", "-f", "-v", name)
 
 
 @contextlib.contextmanager
@@ -180,7 +204,7 @@ def minio() -> Iterator[MinioServer]:
 
         args = ["-p", f"127.0.0.1:{port}:9000", "-e", f"MINIO_ROOT_USER={server.access_key}"]
         args += ["-e", f"MINIO_ROOT_PASSWORD={server.secret_key}", MINIO_IMAGE, "server", "/data"]
-        return Spec(args, ready, server)
+        return Spec(args, ready, server, ("/data",))
 
     with served("minio", build) as server:
         yield server
@@ -259,7 +283,7 @@ def _redpanda_server() -> Iterator[RedpandaServer]:
         args += [f"-v={tls_dir}:/tls:ro", "-e", f"RP_BOOTSTRAP_USER={REDPANDA_USER}:{password}"]
         args += [REDPANDA_IMAGE, "redpanda", "start", "--mode", "dev-container", "--smp", "1"]
         args += broker_options(port, registry_port, proxy_port, REDPANDA_USER, password)
-        return Spec(args, ready, server)
+        return Spec(args, ready, server, ("/var/lib/redpanda/data",))
 
     try:
         with served("redpanda", build) as server:
