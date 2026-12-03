@@ -485,3 +485,16 @@ def test_a_test_server_is_labelled_with_the_script_that_owns_it(tmp_path: Path, 
     labels = [call[i + 1] for i, arg in enumerate(call) if arg == "--label"]
     assert f"karaoke-test.pid={result.stdout.strip()}" in labels
     assert f"karaoke-test.pidns={os.readlink('/proc/self/ns/pid')}" in labels
+
+
+def test_reaping_runs_the_reaper_on_the_test_servers(docker_log: Path) -> None:
+    result = sh(SCRIPTS.parent, "reap_test_servers", **with_fake_docker(docker_log))
+    assert result.returncode == 0, result.stderr
+    assert docker_calls(docker_log) == [["ps", "-a", "-q", "--filter", "label=karaoke-test"]]
+
+
+def test_test_changed_reaps_before_it_starts_anything() -> None:
+    """A killed run's servers are removed by the next run, before it starts its own."""
+    script = (SCRIPTS / "test-changed.sh").read_text()
+    assert "\nreap_test_servers\n" in script
+    assert script.index("\nreap_test_servers\n") < script.index("\nsection lint\n")

@@ -150,3 +150,16 @@ def test_a_test_server_is_labelled_with_the_process_that_owns_it(fake_docker: In
     assert f"karaoke-test.pid={os.getpid()}" in labels
     assert f"karaoke-test.pidns={os.readlink('/proc/self/ns/pid')}" in labels
     assert f"-{os.getpid()}-" in fake.names("run")[0]  # and in the name, for whoever reads `docker ps`
+
+
+def test_every_test_session_starts_by_reaping_abandoned_servers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A killed run's servers are removed by the next run, in whichever suite it starts (shared/testing/reaper.py)."""
+    reaped: list[bool] = []
+
+    def reap() -> list[str]:
+        reaped.append(True)
+        return []
+
+    monkeypatch.setattr(servers, "reap", reap)
+    servers.pytest_sessionstart()
+    assert reaped == [True]
