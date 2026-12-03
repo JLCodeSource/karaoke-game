@@ -92,7 +92,9 @@ export async function uploadRecording(songId: string, blob: Blob, { video = fals
   return (await res.json()) as Recording;
 }
 
-export async function myRecordings(songId: string | undefined, { fetchImpl = fetchDefault }: FetchOptions = {}): Promise<Recording[]> {
+export type RecordingKind = "audio" | "video";
+
+export async function myRecordings(songId: string | undefined, { fetchImpl = fetchDefault }: { kind?: RecordingKind } & FetchOptions = {}): Promise<Recording[]> {
   const query = songId ? `?song_id=${encodeURIComponent(songId)}` : "";
   const res = await fetchImpl(`/api/v1/me/recordings${query}`, { credentials: "same-origin" });
   return res.ok ? ((await res.json()) as { recordings: Recording[] }).recordings : [];
