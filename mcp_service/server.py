@@ -1,7 +1,7 @@
 """The MCP server: tools an AI assistant can call, each a thin call to the game's HTTP API (never the database)."""
 
 import re
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import httpx
 from fastmcp import FastMCP
@@ -12,6 +12,7 @@ PAGE_SIZE = 200  # the most songs GET /api/v1/songs answers at once
 READ_ONLY = {"readOnlyHint": True, "openWorldHint": False}
 SONG_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")  # as the game's song ids
 SongId = Annotated[str, Field(pattern=SONG_ID.pattern, description="the song's id")]  # the tools' argument
+TurnId = Annotated[str, Field(pattern=SONG_ID.pattern, description="the turn's id, from the queue")]  # a UUID too
 
 
 class NotASongIdError(ResourceError):
@@ -227,3 +228,21 @@ def add_queue_actions(mcp: FastMCP, api: KaraokeApi) -> None:
         body = {"song_id": song_id, "singers": singers, "fair": fair}
         turn: dict[str, object] = (await api.act("POST", "/api/v1/queue", body)).json()
         return turn
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False})
+    async def next_turn() -> dict[str, object]:
+        """Finish the turn being sung and start the next waiting one (on the TV too): who is up now, if anyone."""
+        turn: dict[str, object] = (await api.act("POST", "/api/v1/queue/next")).json()
+        return turn
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False})
+    async def move_turn(entry_id: TurnId, by: Literal[-1, 1]) -> dict[str, object]:
+        """Move a waiting turn one place earlier (-1) or later (1) in the queue."""
+        await api.act("POST", f"/api/v1/queue/{entry_id}/move", {"by": by})
+        return {"moved": True}
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
+    async def remove_turn(entry_id: TurnId) -> dict[str, object]:
+        """Take a turn out of the queue, waiting or being sung."""
+        await api.act("DELETE", f"/api/v1/queue/{entry_id}")
+        return {"removed": True}
