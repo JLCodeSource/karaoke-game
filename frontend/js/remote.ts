@@ -14,7 +14,7 @@ export interface WaitingRow {
   turn: Turn;
   canUp: boolean;
   canDown: boolean;
-  /** Stub. */
+  /** Earlier/Later/Remove are allowed: this browser queued it, or the viewer is a host. */
   canChange: boolean;
 }
 
@@ -65,7 +65,7 @@ export interface RemoteOptions {
   clearTimer?: (handle: unknown) => void;
 }
 
-export function remoteView(turns: readonly Turn[], _host = false): RemoteView {
+export function remoteView(turns: readonly Turn[], host = false): RemoteView {
   const now = turns.find((t) => t.status === "singing") ?? null;
   const waiting = turns.filter((t) => t.status === "waiting");
   const next: NextButton = !waiting.length
@@ -73,7 +73,7 @@ export function remoteView(turns: readonly Turn[], _host = false): RemoteView {
       ? { text: "Finish this turn", disabled: false }
       : { text: "Nobody is waiting", disabled: true }
     : { text: now ? "Skip to the next turn" : "Start the first turn", disabled: false };
-  return { now, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1, canChange: false })), next };
+  return { now, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1, canChange: host || turn.mine === true })), next };
 }
 
 export function createRemote({ queue, screen, listSongs, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h as ReturnType<typeof setTimeout>) }: RemoteOptions): Remote {
@@ -97,7 +97,8 @@ export function createRemote({ queue, screen, listSongs, setTimer = (fn, ms) => 
   };
   const refresh = async (): Promise<void> => {
     try {
-      view = remoteView((await queue.list()).turns);
+      const snapshot = await queue.list();
+      view = remoteView(snapshot.turns, snapshot.host === true);
     } catch (err) {
       screen.problem(describeQueueError(err));
       return;
