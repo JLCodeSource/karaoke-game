@@ -22,18 +22,21 @@ const screen: RemoteScreen = {
     showNext();
     $("remote-queue-empty").hidden = waiting.length > 0;
     $("remote-queue").replaceChildren(
-      ...waiting.map(({ turn, canUp, canDown }) => {
+      ...waiting.map(({ turn, canUp, canDown, canChange }) => {
         const li = document.createElement("li");
         const text = document.createElement("span");
         text.className = "turn";
         const name = describeTurn(turn);
         text.textContent = name;
-        li.append(
-          text,
-          makeButton("↑", `Earlier: ${name}`, () => void remote.move(turn.entry_id, -1), !canUp),
-          makeButton("↓", `Later: ${name}`, () => void remote.move(turn.entry_id, 1), !canDown),
-          makeButton("✕", `Remove: ${name}`, () => void remote.remove(turn.entry_id)),
-        );
+        li.append(text);
+        if (canChange) {
+          // someone else's turn on a guest's phone has no buttons: only they, or a host, may change it
+          li.append(
+            makeButton("↑", `Earlier: ${name}`, () => void remote.move(turn.entry_id, -1), !canUp),
+            makeButton("↓", `Later: ${name}`, () => void remote.move(turn.entry_id, 1), !canDown),
+            makeButton("✕", `Remove: ${name}`, () => void remote.remove(turn.entry_id)),
+          );
+        }
         return li;
       }),
     );
