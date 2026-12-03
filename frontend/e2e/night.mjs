@@ -181,8 +181,12 @@ step("the singer's phone sends its camera: it is off until asked, then shows on 
 await tv.close();
 const rooms = {}; // the phone room's signalling relay (the real one is karaoke_app/phone_routes.py): role -> socket
 const relay = (context) => context.routeWebSocket(/\/api\/v1\/phone\/rooms\/r\/ws/, (ws) => {
-  const role = new URL(ws.url()).searchParams.get("role"), other = () => rooms[role === "phone" ? "player" : "phone"];
+  const query = new URL(ws.url()).searchParams, role = query.get("role"), other = () => rooms[role === "phone" ? "player" : "phone"];
   const say = (to, state) => to?.send(JSON.stringify({ type: "peer", state }));
+  if (role === "phone" && rooms.phone) return ws.close({ code: 4423 }); // one live phone per room
+  if (role === "player" && query.has("release") && rooms.phone) { // a new singer's turn: the last singer's phone goes
+    const released = rooms.phone; delete rooms.phone; released.close({ code: 4410 });
+  }
   rooms[role] = ws;
   ws.onMessage((m) => other()?.send(m));
   ws.onClose(() => { if (rooms[role] !== ws) return; delete rooms[role]; say(other(), "left"); }); // a replaced socket is no one's
@@ -241,11 +245,11 @@ if (await rollTime() <= before) throw new Error("the song stopped");
 step("recording is the singer's choice: a guest is told to sign in, a signed-in singer is recorded and the video is theirs and plays");
 await phone.click("#remote-next"); // skip the turn on screen (two taps)
 if ((await text(phone, "#remote-next")) === "Tap again to skip") await phone.click("#remote-next");
-await phone.fill("#remote-singers", "Dee");
+await phone.fill("#remote-singers", "Cat"); // Cat again (the field still held her name for the last turn): her phone stays
 await phone.click('#remote-results li:has-text("Tune one") button:has-text("Add")');
 await until(phone, () => !document.getElementById("remote-next").disabled);
 if ((await text(phone, "#remote-next")).startsWith("Start")) await phone.click("#remote-next");
-await until(tv2, () => document.getElementById("tv-who").textContent === "Dee", null, { timeout: 15000 });
+await until(tv2, (id) => document.getElementById("tv-frame").src.includes(`id=${id}`), LONG_SONG, { timeout: 15000 });
 await until(tv2, () => !!document.getElementById("tv-frame").contentDocument.getElementById("phone-qr")?.innerHTML);
 await until(song(), () => document.getElementById("phone-status").textContent === "Phone connected.", null, { timeout: 15000 });
 step("the singer's phone stayed in the night's one room: the new turn's player joined it, nobody scanned again");
@@ -297,6 +301,28 @@ if (played.loud < 0.005) throw new Error("the video is silent: neither the song 
 signedIn = false; // private: nobody who is not signed in gets it back
 if ((await fetch(`${ORIGIN}/api/v1/recordings/${id}`)).status !== 404) throw new Error("the video was served to a guest"); // asked from here, not a page: its 404 is the answer wanted
 signedIn = true;
+
+step("a new singer's turn: the TV lets Cat's phone go (mic off, told why), and Dee's phone scans in to the same room");
+await phone.click("#remote-next");
+if ((await text(phone, "#remote-next")) === "Tap again to skip") await phone.click("#remote-next");
+await phone.fill("#remote-singers", "Dee");
+await phone.click('#remote-results li:has-text("Tune two") button:has-text("Add")');
+await until(phone, () => !document.getElementById("remote-next").disabled);
+if ((await text(phone, "#remote-next")).startsWith("Start")) await phone.click("#remote-next");
+await until(tv2, () => document.getElementById("tv-who").textContent === "Dee", null, { timeout: 15000 });
+await until(singer, () => /next singer/.test(document.getElementById("status").textContent), null, { timeout: 15000 });
+if (await singer.isVisible("#stop")) throw new Error("Cat's phone still offers Stop: its microphone should be off");
+await until(tv2, () => !!document.getElementById("tv-frame").contentDocument.getElementById("phone-qr")?.innerHTML);
+const deeContext = await browser.newContext({ viewport: { width: 375, height: 812 }, permissions: ["microphone"] });
+await relay(deeContext);
+const dee = await deeContext.newPage();
+watch(dee, "dee");
+seen.dee = dee;
+await dee.goto(`${ORIGIN}/phone.html#room=r&token=t`);
+await dee.click("#start-mic");
+await until(dee, () => document.getElementById("status").textContent.startsWith("Connected"), null, { timeout: 15000 });
+await until(song(), () => document.getElementById("phone-status").textContent === "Phone connected.", null, { timeout: 15000 });
+if (roomsOpened !== 1) throw new Error(`the TV opened ${roomsOpened} phone rooms; one is the night's`);
 
 if (errs.length) throw new Error("errors: " + errs.join("|"));
 console.log("NIGHT OK"); await browser.close(); srv.close(); for (const res of streams) res.end();
