@@ -471,6 +471,23 @@ def test_the_remote_qr_code_is_a_complete_svg_that_scales(client: TestClient) ->
     assert width == expected.symbol_size(border=4)[0], "the viewBox covers the whole symbol and its quiet zone"
 
 
+def _assert_scaling_qr(svg: str, text: str) -> None:
+    """``svg`` is a whole QR code of ``text`` with a ``viewBox`` and no fixed size, so CSS can scale it without cropping."""
+    opening = re.match(r"<svg\b[^>]*>", svg)
+    assert opening, svg[:80]
+    assert not re.search(r"\s(width|height)=", opening[0]), "a fixed size is what cropped the account page's code"
+    box = re.search(r'viewBox="0 0 (\d+) (\d+)"', opening[0])
+    assert box, opening[0]
+    width, height = int(box[1]), int(box[2])
+    assert width == height
+    assert width == segno.make(text, error="m").symbol_size(border=4)[0], "the viewBox covers the symbol and its quiet zone"
+
+
+def test_the_phone_join_qr_code_is_a_complete_svg_that_scales(client: TestClient) -> None:
+    body = client.post("/api/v1/phone/rooms", headers={"host": "192.0.2.50:8443"}).json()
+    _assert_scaling_qr(body["qr_svg"], body["join_url"])
+
+
 def test_the_browser_tests_qr_fixture_is_what_the_server_makes() -> None:
     """frontend/e2e/night.mjs serves this file as the remote's QR code and decodes it, so it must not drift."""
     fixture = Path(__file__).resolve().parents[2] / "frontend" / "e2e" / "remote-qr.svg"
