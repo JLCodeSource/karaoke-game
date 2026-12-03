@@ -19,10 +19,19 @@ export interface RecorderOptions {
   now?: () => number;
 }
 
-/** A saved take as the server lists it. */
+export type RecordingKind = "audio" | "video";
+
+/** A saved take as the server lists it (karaoke_app/recordings.py's RecordingInfo). */
 export interface Recording {
   recording_id: string;
-  [field: string]: unknown;
+  player_id: string;
+  song_id: string;
+  kind: RecordingKind;
+  content_type: string;
+  size: number;
+  /** Seconds since the epoch. */
+  created_at: number;
+  offset_ms: number;
 }
 
 type FetchOptions = { fetchImpl?: typeof fetch };
@@ -81,7 +90,8 @@ function ensureOk(res: Response, doing: "save" | "delete"): void {
 }
 
 export async function uploadRecording(songId: string, blob: Blob, { video = false, offsetMs = 0, fetchImpl = fetchDefault }: { video?: boolean; offsetMs?: number } & FetchOptions = {}): Promise<Recording> {
-  const query = new URLSearchParams({ song_id: songId, kind: video ? "video" : "audio", offset_ms: String(offsetMs) });
+  const kind: RecordingKind = video ? "video" : "audio";
+  const query = new URLSearchParams({ song_id: songId, kind, offset_ms: String(offsetMs) });
   const res = await fetchImpl(`/api/v1/recordings?${query}`, {
     method: "POST",
     credentials: "same-origin",
@@ -91,8 +101,6 @@ export async function uploadRecording(songId: string, blob: Blob, { video = fals
   ensureOk(res, "save");
   return (await res.json()) as Recording;
 }
-
-export type RecordingKind = "audio" | "video";
 
 export async function myRecordings(songId: string | undefined, { kind, fetchImpl = fetchDefault }: { kind?: RecordingKind } & FetchOptions = {}): Promise<Recording[]> {
   const params = new URLSearchParams();
