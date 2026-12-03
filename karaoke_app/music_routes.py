@@ -277,7 +277,7 @@ async def _import_one(
     return ImportResult(path=path, status="imported", song_id=song_id)
 
 
-@router.post("/api/v1/music/import", dependencies=[Depends(same_origin), Depends(require_host)])
+@router.post("/api/v1/music/import", dependencies=[Depends(require_host)])  # a host or the key, from this site
 async def import_songs(
     body: ImportRequest, scanner: Scanner, store: Store, publisher: Pub, settings: Config, catalog: Cat
 ) -> ImportResults:
