@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable, Iterator
 
 import pyotp
 import pytest
+from conftest import API_KEY
 from fastapi.testclient import TestClient
 from soft_authenticator import SoftAuthenticator
 from sqlalchemy import text
@@ -81,6 +82,13 @@ def turn_on_app(api: TestClient) -> App:
     return app
 
 
+def add_passkey(api: TestClient) -> SoftAuthenticator:
+    device = SoftAuthenticator(ORIGIN, "localhost")
+    options = api.post("/api/v1/me/passkeys/options").json()
+    assert api.post("/api/v1/me/passkeys", json={"credential": device.register(options)}).status_code == 200
+    return device
+
+
 def sign_in(api: TestClient, name: str, code: str | None = None) -> None:
     api.cookies.clear()
     signed_in = api.post("/api/v1/sessions", json={"name": name, "password": PASSWORD, "code": code})
@@ -112,9 +120,7 @@ def test_signing_in_with_the_app_code_gives_a_host_session(api: TestClient, acco
 
 def test_signing_in_with_a_passkey_gives_a_host_session(api: TestClient, accounts: OnAccounts) -> None:
     register(api, "Ann")
-    device = SoftAuthenticator(ORIGIN, "localhost")
-    options = api.post("/api/v1/me/passkeys/options").json()
-    assert api.post("/api/v1/me/passkeys", json={"credential": device.register(options)}).status_code == 200
+    device = add_passkey(api)
     make_host(accounts, "Ann")
     sign_in(api, "Ann")
     assert host_now(api, accounts) is None, "a password alone is not enough for a host"
@@ -122,3 +128,66 @@ def test_signing_in_with_a_passkey_gives_a_host_session(api: TestClient, account
     options = api.post("/api/v1/passkeys/options").json()
     assert api.post("/api/v1/passkeys/sign-in", json={"credential": device.sign_in(options)}).status_code == 200
     assert host_now(api, accounts) is not None
+
+
+# --- what a host session opens -------------------------------------------------------------------------------------
+# A key route answers 422 to this nonsense body once its guard lets the request through, and 401 when it does not.
+SONG = "00000000-0000-4000-8000-000000000001"
+KEY_ROUTE = ("PUT", f"/api/v1/songs/{SONG}/lyric-offset")
+NONSENSE = {"offset": "nonsense"}
+
+
+def call_key_route(api: TestClient, **headers: str) -> int:
+    return api.request(*KEY_ROUTE, json=NONSENSE, headers=headers).status_code
+
+
+def signed_in_host(api: TestClient, accounts: OnAccounts, name: str = "Ann") -> App:
+    """A host, signed in on this browser with the authenticator code."""
+    register(api, name)
+    app = turn_on_app(api)
+    make_host(accounts, name)
+    sign_in(api, name, app.code())
+    return app
+
+
+def test_a_host_session_opens_the_key_routes(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_host(api, accounts)
+    assert call_key_route(api) == 422
+
+
+def test_a_host_session_works_without_a_configured_key(
+    api: TestClient, accounts: OnAccounts, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    signed_in_host(api, accounts)
+    monkeypatch.delenv("KARAOKE_API_KEY")
+    assert call_key_route(api) == 422
+
+
+def test_a_password_only_session_of_a_host_does_not(api: TestClient, accounts: OnAccounts) -> None:
+    register(api, "Ann")
+    add_passkey(api)  # a host with a passkey and no app may still sign in with the password alone
+    make_host(accounts, "Ann")
+    sign_in(api, "Ann")
+    assert call_key_route(api) == 401
+
+
+def test_a_player_who_is_not_a_host_is_refused(api: TestClient) -> None:
+    register(api, "Bob")
+    app = turn_on_app(api)
+    sign_in(api, "Bob", app.code())
+    assert call_key_route(api) == 401
+
+
+def test_another_sites_page_cannot_use_a_host_session(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_host(api, accounts)
+    assert call_key_route(api, Origin="http://evil.example") == 403
+    assert call_key_route(api, **{"Sec-Fetch-Site": "cross-site"}) == 403
+
+
+def test_a_wrong_key_is_refused_even_with_a_host_session(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_host(api, accounts)
+    assert call_key_route(api, **{"X-API-Key": "wrong"}) == 401, "a key that is sent is checked, never skipped"
+
+
+def test_the_api_key_still_opens_the_key_routes(api: TestClient) -> None:
+    assert call_key_route(api, **{"X-API-Key": API_KEY}) == 422
