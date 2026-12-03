@@ -5,7 +5,7 @@ import importlib
 import secrets
 import uuid
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -167,3 +167,19 @@ def test_the_nights_board_ranks_each_singer_since_the_night_began(api: TestClien
         {"name": "Ann", "total": 130, "songs": 2, "best_combo": 15, "perfects": 7},
         {"name": "Bob", "total": 85, "songs": 1, "best_combo": 10, "perfects": 9},
     ]
+
+
+def test_a_night_reaches_back_a_day_at_most(api: TestClient, song_ids: list[str], database_url: str) -> None:
+    api.cookies.clear()
+    guest_result(api, song_ids[0], 80, name="Old")
+    guest_result(api, song_ids[0], 40, name="New")
+
+    async def backdate() -> None:
+        engine = make_engine(database_url)
+        async with engine.begin() as conn:
+            await conn.execute(text("UPDATE performances SET created_at = now() - interval '2 days' WHERE guest_name = 'Old'"))
+        await engine.dispose()
+
+    asyncio.run(backdate())
+    week_ago = datetime.now(UTC) - timedelta(days=7)
+    assert [entry["name"] for entry in night_board(api, week_ago)] == ["New"], "an open board never lists older scores"
