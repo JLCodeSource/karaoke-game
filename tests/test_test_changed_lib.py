@@ -1,6 +1,7 @@
 """scripts/test-changed-lib.sh: which base a run diffs against, how a run is named, and when its checks may be skipped."""
 
 import os
+import re
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -526,3 +527,49 @@ def test_a_node_containers_npm_home_names_the_run_that_owns_it(repo: Path, tmp_p
     (home,) = npm_homes(docker_log)
     namespace = "".join(c for c in os.readlink("/proc/self/ns/pid") if c.isdigit())
     assert Path(home.removeprefix("HOME=")).name.split(".")[:3] == ["karaoke-npm-home", result.stdout.strip(), namespace]
+
+
+# The browser workflow tests (frontend/e2e/specs, Playwright Test) run against the e2e stack through browser_e2e.
+OLD_NODE = "#!/usr/bin/env bash\necho 18\n"  # too old to run the harness on the host: the Playwright image runs it
+
+
+def smoke_playwright_version() -> str:
+    """The playwright version scripts/test-changed.sh installs for the smoke and night scripts."""
+    found = re.search(r"playwright@([0-9.]+)", (SCRIPTS / "test-changed.sh").read_text())
+    assert found is not None
+    return found.group(1)
+
+
+def browser_e2e_call(tmp_path: Path, docker_log: Path, **env: str) -> list[str]:
+    work = tmp_path / "frontend"
+    work.mkdir()
+    path = fake_on_path(docker_log.parent, "node", OLD_NODE)
+    path = fake_on_path(docker_log.parent, "docker", FAKE_DOCKER)
+    result = sh(tmp_path, f'browser_e2e "{work}"', PATH=path, DOCKER_LOG=str(docker_log), **env)
+    assert result.returncode == 0, result.stderr
+    (call,) = docker_calls(docker_log)
+    return call
+
+
+def test_the_browser_tests_run_in_the_playwright_image_of_the_smoke_scripts_version(tmp_path: Path, docker_log: Path) -> None:
+    """One playwright for every browser test: Playwright Test pinned to the exact version the smoke and night scripts use."""
+    call = browser_e2e_call(tmp_path, docker_log, E2E_API_URL="http://localhost:41234")
+    version = smoke_playwright_version()
+    assert f"mcr.microsoft.com/playwright:v{version}-jammy" in call
+    command = call[-1]
+    assert f"@playwright/test@{version}" in command
+    assert "playwright test -c e2e/playwright.config.mjs" in command
+
+
+def test_the_browser_tests_reach_the_stack_on_the_hosts_published_port(tmp_path: Path, docker_log: Path) -> None:
+    """The stack publishes karaoke-app on a localhost port, and localhost is the secure origin a microphone needs."""
+    call = browser_e2e_call(tmp_path, docker_log, E2E_API_URL="http://localhost:41234", KARAOKE_API_KEY="k")
+    assert option_values(call, "--network") == ["host"]
+    assert {"E2E_API_URL", "KARAOKE_API_KEY"} <= set(option_values(call, "-e"))
+
+
+def test_the_e2e_step_runs_the_browser_tests_on_its_stack() -> None:
+    """After the pipeline tests, on the same stack, before it is taken down."""
+    script = (SCRIPTS / "test-changed.sh").read_text()
+    step = script[script.index('section "e2e pipeline') : script.index('elif [ -n "$images" ]')]
+    assert step.index("pytest -m e2e tests/e2e") < step.index('browser_e2e "$PWD/frontend"')

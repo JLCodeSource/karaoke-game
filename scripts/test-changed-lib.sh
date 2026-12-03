@@ -93,3 +93,6 @@ remove_test_servers() {
 reap_test_servers() {
   python3 -m shared.testing.reaper || echo "test-changed: the test server reaper failed; carrying on" >&2
 }
+
+# browser_e2e FRONTEND_DIR: the browser workflow tests (frontend/e2e/specs, Playwright Test) against the stack at E2E_API_URL.
+browser_e2e() { :; }
