@@ -18,6 +18,7 @@ def test_there_is_a_mypy_hook_per_service_and_one_for_the_repo_scripts() -> None
         "mypy-karaoke-app",
         "mypy-separation-service",
         "mypy-notes-service",
+        "mypy-mcp-service",
         "mypy-repo-scripts",
     }
 
