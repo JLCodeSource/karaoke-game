@@ -153,3 +153,13 @@ async def test_an_api_that_is_not_running_is_a_tool_error_saying_so(api: FakeApi
 
     assert result.is_error
     assert text_of(result) == "Can't reach the karaoke API: check KARAOKE_API_URL and that the game is running"
+
+
+async def test_pipeline_status_counts_the_songs_in_each_processing_state(api: FakeApi, mcp: FastMCPClient) -> None:
+    states = ["completed", "completed", "processing", "failed", "queued", "queued", "queued"]
+    api.catalog([{"song_id": f"id-{i}", "title": "Tune", "status": state} for i, state in enumerate(states)])
+
+    result = await mcp.call_tool("pipeline_status", {})
+
+    assert result.structured_content == {"queued": 3, "processing": 1, "completed": 2, "failed": 1}
+    assert all(request.url.params["limit"] == "1" for request in api.requests)  # only the counts are wanted
