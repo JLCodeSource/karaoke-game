@@ -27,7 +27,8 @@ class FakeApi:
     songs: list[dict[str, object]] | None = None  # set by catalog(): GET /api/v1/songs pages through these
 
     def catalog(self, songs: list[dict[str, object]]) -> None:
-        """Serve these songs from GET /api/v1/songs as the API pages them: limit, offset and X-Total-Count."""
+        """Serve these songs from GET /api/v1/songs as the API pages and filters them: limit, offset, status and
+        X-Total-Count."""
         self.songs = songs
 
     def answer(self, path: str, body: object, status: int = 200, headers: dict[str, str] | None = None) -> None:
@@ -40,8 +41,9 @@ class FakeApi:
             raise httpx.ConnectError(message, request=request)
         if self.songs is not None and request.url.path == "/api/v1/songs":
             offset, limit = int(request.url.params.get("offset", "0")), int(request.url.params.get("limit", "200"))
-            page = self.songs[offset : offset + limit]
-            return httpx.Response(200, json=page, headers={"X-Total-Count": str(len(self.songs))})
+            wanted = request.url.params.get("status")  # the API's status filter
+            songs = [song for song in self.songs if wanted is None or song.get("status") == wanted]
+            return httpx.Response(200, json=songs[offset : offset + limit], headers={"X-Total-Count": str(len(songs))})
         status, body, headers = self.routes.get(request.url.path, (404, {"detail": "Not Found"}, {}))
         return httpx.Response(
             status, content=json.dumps(body).encode(), headers={"content-type": "application/json", **headers}
