@@ -82,14 +82,9 @@ def reap_npm_homes(max_age: timedelta = MAX_AGE, folders: list[Path] | None = No
 
 
 def _npm_home_abandoned(home: Path, max_age: timedelta) -> bool:
-    if datetime.now(UTC) - datetime.fromtimestamp(home.stat().st_mtime, UTC) > max_age:
-        return True
-    parts = home.name.split(".")  # karaoke-npm-home.<pid>.<pid namespace inode>.<random>
-    if len(parts) != 4 or not parts[1].isdigit():
-        return False
-    if parts[2] != "".join(c for c in _pid_namespace() if c.isdigit()):
-        return False
-    return not _alive(int(parts[1]))
+    parts = home.name.split(".")  # karaoke-npm-home.<pid>.<pid namespace inode>.<random>; older homes have no owner
+    owner = (parts[1], parts[2]) if len(parts) == 4 else (None, None)
+    return _too_old(datetime.fromtimestamp(home.stat().st_mtime, UTC), max_age) or _owner_dead(*owner)
 
 
 def _run(docker: str, *args: str) -> subprocess.CompletedProcess[str]:
@@ -102,12 +97,23 @@ def _abandoned(container: dict[str, object], max_age: timedelta) -> bool:
     if LABEL not in labels:
         return False
     created = datetime.fromisoformat(str(container["Created"]))
-    if datetime.now(UTC) - created > max_age:
-        return True
-    pid, pidns = labels.get(OWNER_PID), labels.get(OWNER_PIDNS)
-    if not pid or pidns != _pid_namespace():
+    return _too_old(created, max_age) or _owner_dead(labels.get(OWNER_PID), labels.get(OWNER_PIDNS))
+
+
+def _too_old(created: datetime, max_age: timedelta) -> bool:
+    return datetime.now(UTC) - created > max_age
+
+
+def _owner_dead(pid: str | None, pidns: str | None) -> bool:
+    """Whether the owning process is gone. Judged only in this process's own pid namespace, which a label gives as
+    ``pid:[<inode>]`` and an npm home's name as the bare inode; elsewhere a pid means nothing, so it counts as alive."""
+    if not pid or not pid.isdigit() or not pidns or _inode(pidns) != _inode(_pid_namespace()):
         return False
     return not _alive(int(pid))
+
+
+def _inode(pidns: str) -> str:
+    return "".join(c for c in pidns if c.isdigit())
 
 
 def _alive(pid: int) -> bool:
