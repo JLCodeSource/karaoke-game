@@ -20,9 +20,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from auth import get_host_audit
 from client_guards import over_https
 from deps import get_queue
 from error_handlers import refusal
+from host_audit import Actor, HostAudit, log_host_action
 from players import Accounts, PlayerInfo
 from players_routes import COOKIE
 from rate_limit import same_origin_and_limited
@@ -85,9 +87,17 @@ async def queue_host(request: Request) -> PlayerInfo | None:
 Host = Annotated[PlayerInfo | None, Depends(queue_host)]
 
 
-async def change_owner(request: Request, host: Host) -> str | None:
-    """Whose turns this caller may move or remove: None for a host (anyone's), else this browser's own."""
-    return None if host else browser_owner(request) or NOBODY
+async def change_owner(
+    request: Request, host: Host, audit: Annotated[HostAudit | None, Depends(get_host_audit)]
+) -> str | None:
+    """Whose turns this caller may move or remove: None for a host (anyone's), else this browser's own.
+
+    A host's change goes into the audit log, as on the managing routes.
+    """
+    if host is None:
+        return browser_owner(request) or NOBODY
+    await log_host_action(audit, Actor(host.name, host.player_id), f"{request.method} {request.url.path}")
+    return None
 
 
 Owner = Annotated[str | None, Depends(change_owner)]
