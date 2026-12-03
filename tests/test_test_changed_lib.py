@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from tests.git_support import without_git_env
+from tests.script_support import fake_on_path
 
 LIB = Path(__file__).resolve().parent.parent / "scripts" / "test-changed-lib.sh"
 
@@ -435,16 +436,12 @@ echo >>"$DOCKER_LOG"
 
 @pytest.fixture
 def docker_log(tmp_path: Path) -> Path:
-    """A fake docker first on PATH that records its calls in the returned file (see docker_calls)."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "docker").write_text(FAKE_DOCKER)
-    (bin_dir / "docker").chmod(0o755)
+    """Where the fake docker that with_fake_docker puts first on PATH records its calls (see docker_calls)."""
     return tmp_path / "docker.log"
 
 
 def with_fake_docker(docker_log: Path) -> dict[str, str]:
-    return {"PATH": f"{docker_log.parent / 'bin'}:{os.environ['PATH']}", "DOCKER_LOG": str(docker_log)}
+    return {"PATH": fake_on_path(docker_log.parent, "docker", FAKE_DOCKER), "DOCKER_LOG": str(docker_log)}
 
 
 def docker_calls(docker_log: Path) -> list[list[str]]:
