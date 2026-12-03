@@ -137,14 +137,20 @@ def _start(what: str, build: Callable[[], Spec[T]]) -> tuple[str, Spec[T]]:
     errors = []
     for _attempt in range(2):
         spec = build()
-        name = f"{LABEL}-{what}-{uuid.uuid4().hex[:8]}"
+        name = f"{LABEL}-{what}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
         tmpfs = [arg for folder in spec.tmpfs for arg in ("--tmpfs", f"{folder}:mode=1777")]
-        started = _docker("run", "-d", "--rm", "--name", name, "--label", LABEL, *tmpfs, *spec.args)
+        started = _docker("run", "-d", "--rm", "--name", name, *_labels(), *tmpfs, *spec.args)
         if started.returncode == 0:
             return name, spec
         _docker("rm", "-f", "-v", name)  # --rm does not remove a container that never started
         errors.append(started.stderr.strip())
     pytest.fail(f"{what} did not start (docker run failed twice):\n" + "\n".join(errors))
+
+
+def _labels() -> list[str]:
+    """The karaoke-test label, and this process and its pid namespace as the owner the reaper checks is alive."""
+    owner = {f"{LABEL}.pid": str(os.getpid()), f"{LABEL}.pidns": os.readlink("/proc/self/ns/pid")}
+    return ["--label", LABEL, *(arg for key, value in owner.items() for arg in ("--label", f"{key}={value}"))]
 
 
 @contextlib.contextmanager
