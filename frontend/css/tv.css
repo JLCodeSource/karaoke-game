@@ -1,4 +1,4 @@
-:root { --bg: #0b1020; --panel: #151b33; --ink: #f4f1ff; --dim: #9aa3c7; --hot: #ff5ca8; --cool: #5eead4; }
+:root { --bg: #0b1020; --panel: #151b33; --ink: #f4f1ff; --dim: #9aa3c7; --hot: #ff5ca8; --cool: #5eead4; --warn: #fbbf24; }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { font-family: system-ui, sans-serif; background: radial-gradient(120% 90% at 20% 0%, #1b2250 0%, var(--bg) 60%); color: var(--ink); overflow: hidden; }
@@ -40,13 +40,21 @@ aside { display: flex; flex-direction: column; gap: 1.2vw; min-height: 0; }
 .qr { width: clamp(9rem, 15vw, 20rem); background: #fff; padding: .6vw; border-radius: .8vw; }
 .qr svg { display: block; width: 100%; height: auto; shape-rendering: crispEdges; }
 .qr:empty { display: none; }
-.note { color: #fbbf24; font-size: clamp(1rem, 1.5vw, 2rem); margin: .4vw 0 0; }
+.note { color: var(--warn); font-size: clamp(1rem, 1.5vw, 2rem); margin: .4vw 0 0; }
 #tv-remote-link, #tv-start-link { display: block; font-size: clamp(1.1rem, 1.9vw, 2.4rem); color: var(--ink); word-break: break-all; font-weight: 600; }
 #tv-start-link { font-size: clamp(1.6rem, 3vw, 4rem); }
 #tv-start-box .qr { width: min(36vh, 30vw); justify-self: center; }
 #tv-start-box .note { font-size: clamp(1.2rem, 2vw, 2.6rem); }
-#tv-problem { color: #fbbf24; font-size: clamp(1rem, 1.6vw, 2rem); margin: 0; }
+#tv-problem { color: var(--warn); font-size: clamp(1rem, 1.6vw, 2rem); margin: 0; }
 #tv-start-box { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; gap: 2vw; background: rgba(6, 9, 19, .94); z-index: 5; }
 #tv-start-box p { font-size: clamp(1.4rem, 3vw, 4rem); margin: 0; }
 #tv-start { font: inherit; font-size: clamp(1.6rem, 3.4vw, 4.4rem); padding: .5em 1.4em; border-radius: .6em; border: 0; background: var(--hot); color: #190a14; font-weight: 800; }
+/* During a song the sidebar holds the score as well, and must still fit the screen: the remote's code keeps a size a
+   phone can scan, the up-next list shows the turns that fit, and the address and note under the code (on the idle and
+   start screens) wait until the song is over. */
+aside > .card { flex: none; }
+aside > .card:has(#tv-upnext) { flex: 0 1 auto; min-height: 0; overflow: hidden; }
+#tv-root:has(#tv-frame:not([hidden])) :is(#tv-remote-link, #tv-remote-note, .card:has(#tv-video-mode) h2) { display: none; }
+#tv-score { font-size: clamp(3rem, min(10vw, 12vh), 13rem); }
+#tv-root:has(#tv-frame:not([hidden])) .join .qr { width: clamp(9rem, min(15vw, 24vh), 20rem); }
 [hidden] { display: none !important; }
