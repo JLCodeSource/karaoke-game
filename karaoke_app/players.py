@@ -18,7 +18,7 @@ from typing import Any
 import pyotp
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, delete, func, select
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, delete, false, func, select, update
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -32,6 +32,7 @@ MAX_PASSWORD = 1024
 SESSION_DAYS = 30
 TOTP_ISSUER = "Karaoke"
 TOTP_STEP = 30  # seconds per code
+SECOND_FACTORS = ("totp", "passkey")  # the credential kinds that let a player be a host
 
 _hasher = PasswordHasher()  # Argon2id with the library's current recommended cost
 _DUMMY_HASH = _hasher.hash("not a real password: equalises timing for unknown names")
@@ -43,6 +44,7 @@ class Player(Base):
     player_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     name: Mapped[str] = mapped_column(String(MAX_NAME))
     name_key: Mapped[str] = mapped_column(String(MAX_NAME), unique=True)
+    is_host: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -189,18 +191,42 @@ class Accounts:
     # --- the host role -----------------------------------------------------------------------------------------
 
     async def is_host(self, player_id: str) -> bool:
-        del player_id
-        return False
+        async with self.sessions() as session:
+            player = await session.get(Player, uuid.UUID(player_id))
+            return player is not None and player.is_host
 
     async def hosts(self) -> list[PlayerInfo]:
-        return []
+        """Every host, by name."""
+        async with self.sessions() as session:
+            rows = (await session.execute(select(Player).where(Player.is_host).order_by(Player.name_key))).scalars()
+            return [_info(player) for player in rows]
 
     async def make_host(self, name: str) -> PlayerInfo:
-        raise UnknownPlayerError(name)
+        """Make the named player (ignoring case) a host. They need an authenticator app or a passkey first."""
+        async with self.sessions() as session, session.begin():
+            player = (
+                await session.execute(select(Player).where(Player.name_key == tidy_name(name).casefold()))
+            ).scalar_one_or_none()
+            if player is None:
+                raise UnknownPlayerError(name)
+            second = select(Credential.credential_id).where(
+                Credential.player_id == player.player_id, Credential.kind.in_(SECOND_FACTORS)
+            )
+            if (await session.execute(second.limit(1))).first() is None:
+                raise SecondFactorNeededError(player.name)
+            player.is_host = True
+            return _info(player)
 
     async def revoke_host(self, player_id: str) -> bool:
-        del player_id
-        return False
+        """End the player's host role; False when they were not a host."""
+        async with self.sessions() as session, session.begin():
+            done = await session.execute(
+                update(Player)
+                .where(Player.player_id == uuid.UUID(player_id), Player.is_host)
+                .values(is_host=False)
+                .returning(Player.player_id)
+            )
+            return done.first() is not None
 
     # --- authenticator app (TOTP) -----------------------------------------------------------------------------
     # The secret is kept as JSON {"secret", "last_step"} in a credential of kind "totp-pending" until the player
