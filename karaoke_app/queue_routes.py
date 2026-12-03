@@ -11,6 +11,8 @@ No API key and no sign-in: every screen at the party edits the queue, guests inc
 when they come from another site's page (same_origin), so a page a guest visits can't edit the queue behind them.
 """
 
+import hashlib
+import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Annotated, Literal
 
@@ -22,11 +24,14 @@ from deps import get_queue
 from error_handlers import refusal
 from rate_limit import same_origin_and_limited
 from shared.schemas.song_package import SONG_ID_PATTERN
-from singing_queue import SingingQueue, SongNotReadyError, Turn, UnknownSongError
+from singing_queue import NotYourTurnError, SingingQueue, SongNotReadyError, Turn, UnknownSongError
 
 router = APIRouter()
 queue_changes = same_origin_and_limited("queue", lambda settings: settings.rate_limit_queue)
 KEEPALIVE_SECONDS = 15.0
+GUEST_COOKIE = "karaoke_guest"  # names a guest's browser, so they can change the turns they queued
+GUEST_DAYS = 30
+NOBODY = "nobody"  # the owner of a browser that has queued nothing: matches no turn
 
 
 class QueueTurn(BaseModel):
@@ -36,6 +41,7 @@ class QueueTurn(BaseModel):
     artist: str | None
     singers: list[str]
     status: str
+    mine: bool = False  # this browser queued it, so it may move or remove it
 
 
 class QueueView(BaseModel):
@@ -66,20 +72,59 @@ def require_queue(queue: Annotated[SingingQueue | None, Depends(get_queue)]) -> 
 Queue = Annotated[SingingQueue, Depends(require_queue)]
 
 
-def _out(turn: Turn) -> QueueTurn:
-    return QueueTurn(**turn.__dict__)
+def _guest(name: str) -> str:
+    """The owner key of a guest's browser: a hash, so the database never holds the cookie itself."""
+    return "guest:" + hashlib.sha256(name.encode()).hexdigest()[:40]
+
+
+def browser_owner(request: Request) -> str | None:
+    name = request.cookies.get(GUEST_COOKIE)
+    return _guest(name) if name else None
+
+
+def name_this_browser(request: Request, response: Response) -> str:
+    """Give a guest's browser its random name, in the cookie; answer the owner key that goes with it."""
+    name = secrets.token_urlsafe(24)
+    response.set_cookie(
+        key=GUEST_COOKIE,
+        value=name,
+        max_age=GUEST_DAYS * 24 * 3600,
+        httponly=True,
+        samesite="lax",
+        secure=request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https",
+        path="/",
+    )
+    return _guest(name)
+
+
+def _out(turn: Turn, me: str | None) -> QueueTurn:
+    return QueueTurn(
+        entry_id=turn.entry_id,
+        song_id=turn.song_id,
+        title=turn.title,
+        artist=turn.artist,
+        singers=turn.singers,
+        status=turn.status,
+        mine=turn.added_by is not None and turn.added_by == me,
+    )
+
+
+def not_yours() -> HTTPException:
+    return HTTPException(status.HTTP_403_FORBIDDEN, "Only the guest who queued this turn, or a host, can change it")
 
 
 @router.get("/api/v1/queue")
-async def get_queue_view(queue: Queue) -> QueueView:
+async def get_queue_view(request: Request, queue: Queue) -> QueueView:
     version = queue.version
-    return QueueView(version=version, turns=[_out(t) for t in await queue.turns()])
+    me = browser_owner(request)
+    return QueueView(version=version, turns=[_out(t, me) for t in await queue.turns()])
 
 
 @router.post("/api/v1/queue", status_code=status.HTTP_201_CREATED, dependencies=queue_changes)
-async def add_turn(body: AddTurn, queue: Queue) -> QueueTurn:
+async def add_turn(body: AddTurn, queue: Queue, request: Request, response: Response) -> QueueTurn:
+    me = browser_owner(request) or name_this_browser(request, response)
     try:
-        return _out(await queue.add(body.song_id, body.singers, fair=body.fair))
+        return _out(await queue.add(body.song_id, body.singers, fair=body.fair, added_by=me), me)
     except UnknownSongError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found") from err
     except SongNotReadyError as err:
@@ -87,22 +132,28 @@ async def add_turn(body: AddTurn, queue: Queue) -> QueueTurn:
 
 
 @router.post("/api/v1/queue/next", dependencies=queue_changes)
-async def next_turn(queue: Queue) -> NextTurn:
+async def next_turn(request: Request, queue: Queue) -> NextTurn:
     turn = await queue.next()
-    return NextTurn(turn=_out(turn) if turn else None)
+    return NextTurn(turn=_out(turn, browser_owner(request)) if turn else None)
 
 
 @router.post("/api/v1/queue/{entry_id}/move", status_code=status.HTTP_204_NO_CONTENT, dependencies=queue_changes)
-async def move_turn(entry_id: str, body: Move, queue: Queue) -> Response:
-    if not await queue.move(entry_id, body.by):
+async def move_turn(entry_id: str, body: Move, queue: Queue, request: Request) -> Response:
+    try:
+        moved = await queue.move(entry_id, body.by, owner=browser_owner(request) or NOBODY)
+    except NotYourTurnError as err:
+        raise not_yours() from err
+    if not moved:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such waiting turn")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.delete("/api/v1/queue/{entry_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=queue_changes)
-async def remove_turn(entry_id: str, queue: Queue) -> Response:
+async def remove_turn(entry_id: str, queue: Queue, request: Request) -> Response:
     try:
-        removed = await queue.remove(entry_id)
+        removed = await queue.remove(entry_id, owner=browser_owner(request) or NOBODY)
+    except NotYourTurnError as err:
+        raise not_yours() from err
     except ValueError:  # not a UUID
         removed = False
     if not removed:
