@@ -4,7 +4,7 @@
 import { chromium } from "playwright";
 import http from "node:http";
 import fs from "node:fs";
-import { decodeQrIn } from "./qr.mjs";
+import { expectQr } from "./qr.mjs";
 import { serveFile } from "./static.mjs";
 import { until } from "./poll.mjs";
 const root = new URL("..", import.meta.url).pathname;
@@ -13,6 +13,9 @@ const PORT = 8098, ORIGIN = `http://127.0.0.1:${PORT}`;
 // (karaoke_app/tests/test_phone.py checks the file still is what the server makes)
 const REMOTE_URL = "http://192.0.2.20:8098/remote.html";
 const REMOTE_QR = fs.readFileSync(new URL("remote-qr.svg", import.meta.url), "utf8");
+// what POST /api/v1/phone/rooms answers: the server's QR code of the join link below (test_phone.py checks this file too)
+const JOIN_URL = `${ORIGIN}/phone.html#room=r&token=t`;
+const JOIN_QR = fs.readFileSync(new URL("phone-qr.svg", import.meta.url), "utf8");
 
 // --- the fake server: the queue the way queue_routes.py keeps it
 const library = [["s1", "Tune one", "completed"], ["s2", "Tune two", "completed"], ["s3", "Tune three", "processing"]];
@@ -60,7 +63,7 @@ const srv = http.createServer((q, res) => {
     if (del && q.method === "DELETE") { turns = turns.filter((t) => t.entry_id !== del[1]); bump(); return answer(res, null, 204); }
     if (p === "/api/v1/songs") return answer(res, library.map(([song_id, title, status]) => ({ song_id, title, artist: "Nobody", status, has_lyrics: true })));
     if (p === "/api/v1/phone/remote") return answer(res, { url: REMOTE_URL, https: false, qr_svg: REMOTE_QR });
-    if (p === "/api/v1/phone/rooms") return answer(res, { room: "r", player_token: "t", join_url: `${ORIGIN}/phone.html#room=r&token=t`, qr_svg: "<svg/>" });
+    if (p === "/api/v1/phone/rooms") return answer(res, { room: "r", player_token: "t", join_url: JOIN_URL, qr_svg: JOIN_QR });
     if (p === "/api/v1/me") return signedIn ? answer(res, ME) : answer(res, { detail: "Not signed in" }, 401);
     if (p === "/api/v1/performances") return answer(res, { rank: 1, personal_best: true });
     if (/^\/api\/v1\/songs\/[^/]+\/leaderboard$/.test(p)) return answer(res, { entries: [] });
@@ -95,16 +98,7 @@ await until(tv, () => document.getElementById("tv-remote-link").textContent.ends
 
 // A QR code must be whole (inside the screen, square, not cropped), big enough to scan across a room, and a decoder must
 // read the remote's address from a screenshot of it.
-const checkQr = async (page, selector, minWidth, what) => {
-  const box = await page.locator(`${selector} svg`).boundingBox(), view = page.viewportSize();
-  if (!box) throw new Error(`${what}: no QR code on screen`);
-  if (Math.abs(box.width - box.height) > 1) throw new Error(`${what}: the QR code is not square (${box.width}x${box.height})`);
-  if (box.width < minWidth) throw new Error(`${what}: the QR code is only ${box.width}px wide`);
-  if (box.x < 0 || box.y < 0 || box.x + box.width > view.width || box.y + box.height > view.height) throw new Error(`${what}: the QR code runs off the screen`);
-  const read = await decodeQrIn(page.locator(`${selector} svg`));
-  if (!read) throw new Error(`${what}: the QR code cannot be read (cropped?)`);
-  if (read !== REMOTE_URL) throw new Error(`${what}: the QR code says ${read}, not ${REMOTE_URL}`);
-};
+const checkQr = (page, selector, minWidth, what) => expectQr(page.locator(`${selector} svg`), page.viewportSize(), { minWidth, expected: REMOTE_URL, what });
 step("the TV shows the remote as a QR code that scans to its address, with the address and the https note beside it");
 await checkQr(tv, "#tv-qr", 150, "tv 1280x720");
 if ((await text(tv, "#tv-remote-link")) !== REMOTE_URL) throw new Error("the address under the QR code: " + (await text(tv, "#tv-remote-link")));
@@ -207,6 +201,8 @@ if (await tv2.isVisible("#tv-start-box")) await tv2.click("#tv-start");
 await until(tv2, () => document.getElementById("tv-frame").src.includes("tv=1") && !document.getElementById("tv-frame").hidden);
 const song = () => tv2.frames().find((f) => f.url().includes("player.html"));
 await until(tv2, () => !!document.getElementById("tv-frame").contentDocument.getElementById("phone-qr")?.innerHTML);
+step("the TV shows the whole join code, square and big enough to scan from the sofa, and it reads as the join link");
+await expectQr(song().locator("#phone-qr svg"), tv2.viewportSize(), { minWidth: 160, expected: JOIN_URL, what: "join code on the TV" });
 const singer = await singerContext.newPage();
 watch(singer, "singer");
 seen.singer = singer;
