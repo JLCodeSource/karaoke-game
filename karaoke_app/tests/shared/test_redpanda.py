@@ -623,9 +623,9 @@ class TestRedpandaErrorHandling:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_topic_not_found_real(self) -> None:
+    async def test_topic_not_found_real(self, missing_topic: str) -> None:
         """Test behavior when consuming from non-existent topic."""
-        topic_name = "nonexistent-topic"
+        topic_name = missing_topic
 
         # Create a local client for this test to avoid fixture state issues
         local_client = create_redpanda_client()

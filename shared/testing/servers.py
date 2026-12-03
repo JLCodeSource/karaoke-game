@@ -327,9 +327,26 @@ def new_topic(redpanda: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callab
 
 
 @contextlib.contextmanager
-def absent_topic(admin: KafkaAdminClient) -> Iterator[str]:  # noqa: ARG001 - the stub
-    """A topic name for a test that needs one nobody has made. Stub: the fixed name, never cleaned up."""
-    yield "nonexistent-topic"
+def absent_topic(admin: KafkaAdminClient) -> Iterator[str]:
+    """A topic name for a test that needs one nobody has made: its own name, so no other test can have made it, and
+    any topic made under it (the broker creates one on first use) is deleted afterwards."""
+    name = f"t{uuid.uuid4().hex[:10]}-missing"
+    try:
+        yield name
+    finally:
+        if name in admin.list_topics():
+            admin.delete_topics([name])
+
+
+@pytest.fixture
+def missing_topic(redpanda: str) -> Iterator[str]:
+    """The name of a topic that doesn't exist on the test Redpanda (see ``absent_topic``)."""
+    admin = KafkaAdminClient(bootstrap_servers=redpanda.split(","), **kafka_auth_settings())
+    try:
+        with absent_topic(admin) as name:
+            yield name
+    finally:
+        admin.close()
 
 
 @pytest.fixture(scope="module")
