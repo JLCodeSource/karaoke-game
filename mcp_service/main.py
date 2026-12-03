@@ -2,11 +2,15 @@
 the actions of the scopes in KARAOKE_MCP_SCOPES."""
 
 import asyncio
+import hmac
 import os
 from collections.abc import Mapping
 
 import httpx
+from fastmcp.server.auth import AccessToken, TokenVerifier
 from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
 
 from server import SCOPES, build_server
 
@@ -35,9 +39,36 @@ def scopes_from_env(env: Mapping[str, str]) -> frozenset[str]:
     return scopes
 
 
-def http_app(env: Mapping[str, str]) -> Starlette:  # noqa: ARG001 - stub until the feat: commit
-    """The server as an ASGI app on streamable HTTP."""
-    return Starlette()
+class BearerToken(TokenVerifier):
+    """Lets in a client that sends the one token the server was given (``Authorization: Bearer <token>``)."""
+
+    def __init__(self, token: str) -> None:
+        super().__init__()
+        self._token = token
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        if not hmac.compare_digest(token.encode(), self._token.encode()):
+            return None
+        return AccessToken(token=token, client_id="karaoke-mcp-client", scopes=[])
+
+
+async def health(_: Request) -> Response:
+    """The compose health check: the server is up (it says nothing about the game's API)."""
+    return JSONResponse({"status": "ok"})
+
+
+def http_app(env: Mapping[str, str]) -> Starlette:
+    """The server as an ASGI app on streamable HTTP at /mcp. Anyone who reaches it could use the API key's actions, so a
+    client must send the token in KARAOKE_MCP_TOKEN; /health needs none."""
+    token = env.get("KARAOKE_MCP_TOKEN")
+    if not token:
+        message = "KARAOKE_MCP_TOKEN is not set: on HTTP the MCP server lets in only clients that send it"
+        raise ConfigError(message)
+    mcp = build_server(client_from_env(env), scopes_from_env(env))
+    mcp.auth = BearerToken(token)
+    mcp.custom_route("/health", methods=["GET"])(health)
+    # Stateless JSON: every request stands alone, so a proxy in front needs no session affinity or streaming
+    return mcp.http_app(path="/mcp", stateless_http=True, json_response=True)
 
 
 async def serve(env: Mapping[str, str]) -> None:
