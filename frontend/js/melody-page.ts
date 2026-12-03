@@ -1,7 +1,6 @@
 // The "Check the notes" page: the melody notes over the vocal track's own pitch, with editing and saving.
 import { byId as $ } from "./dom.js";
-import { isHost } from "./account.js";
-import { HOST_SESSION_REFUSED, KEY_STORE, keyHeader } from "./host-key.js";
+import { HOST_SESSION_REFUSED, hideKeyForHost, KEY_STORE, keyHeader } from "./host-key.js";
 import { analysePitch, createEditor, suspectNotes, type Editor, type PitchPoint } from "./melody-edit.js";
 import { pitchName } from "./roll.js";
 import type { Note } from "./types.js";
@@ -276,8 +275,5 @@ $("next-suspect").onclick = () => {
   scrollTo((current().notes()[after]?.start ?? 0) - SPAN / 3);
 };
 window.addEventListener("resize", () => { size(); draw(); });
-void isHost().then((yes) => {
-  host = yes;
-  $("api-key").hidden = yes;
-});
+void hideKeyForHost($("api-key")).then((yes) => (host = yes));
 init().catch((err: unknown) => ($("status").textContent = `Could not load the song: ${err instanceof Error ? err.message : String(err)}`));
