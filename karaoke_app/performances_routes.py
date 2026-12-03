@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from pydantic import AwareDatetime, BaseModel, Field
 
 from error_handlers import refusal
-from performances import NightEntry, Performances, UnknownSongError
+from performances import NightEntry, Performances, SavedSinger, TurnNotOpenError, UnknownSongError, UnknownTurnError
 from players_routes import PlayerDep, same_origin
 from rate_limit import same_origin_and_limited
 from shared.schemas.song_package import SONG_ID_PATTERN
@@ -28,10 +28,13 @@ router = APIRouter()
 guest_score_guards = same_origin_and_limited("guest-scores", lambda settings: settings.rate_limit_guest_scores)
 
 
-class Result(BaseModel):
-    song_id: str = Field(pattern=SONG_ID_PATTERN)
+class TurnResult(BaseModel):
     score: int = Field(ge=0, le=100)
     details: dict[str, Any] = Field(default_factory=dict)
+
+
+class Result(TurnResult):
+    song_id: str = Field(pattern=SONG_ID_PATTERN)
 
 
 class GuestResult(Result):
@@ -47,7 +50,7 @@ LONGEST_NIGHT = timedelta(days=1)  # the night's board is open and names guests:
 MAX_DETAILS = 20_000  # characters of a result's details, as Python prints them
 
 
-def refuse_large_details(body: Result) -> None:
+def refuse_large_details(body: TurnResult) -> None:
     if len(str(body.details)) > MAX_DETAILS:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "details too large")
 
@@ -86,6 +89,17 @@ async def record_guest_performance(body: GuestResult, performances: Performances
             status.HTTP_422_UNPROCESSABLE_CONTENT, "A name is needed", err, f"guest score for {body.song_id}"
         ) from err
     return {"performance_id": performance_id, "claim_token": token}
+
+
+@router.post("/api/v1/queue/{entry_id}/result", status_code=status.HTTP_201_CREATED, dependencies=guest_score_guards)
+async def record_turn_result(entry_id: str, body: TurnResult, performances: PerformancesDep) -> dict[str, list[SavedSinger]]:
+    refuse_large_details(body)
+    try:
+        return {"saved": await performances.record_turn(entry_id, body.score, body.details)}
+    except UnknownTurnError as err:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such turn") from err
+    except TurnNotOpenError as err:
+        raise refusal(status.HTTP_409_CONFLICT, "This turn has no result to save", err, f"result of turn {entry_id}") from err
 
 
 @router.post("/api/v1/me/claim", dependencies=[Depends(same_origin)])

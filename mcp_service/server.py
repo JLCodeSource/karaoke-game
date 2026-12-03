@@ -1,7 +1,8 @@
 """The MCP server: tools an AI assistant can call, each a thin call to the game's HTTP API (never the database)."""
 
 import re
-from typing import Annotated, Any
+from collections.abc import Callable
+from typing import Annotated, Any, Literal
 
 import httpx
 from fastmcp import FastMCP
@@ -10,8 +11,16 @@ from pydantic import Field
 
 PAGE_SIZE = 200  # the most songs GET /api/v1/songs answers at once
 READ_ONLY = {"readOnlyHint": True, "openWorldHint": False}
-SONG_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")  # as the game's song ids
-SongId = Annotated[str, Field(pattern=SONG_ID.pattern, description="the song's id")]  # the tools' argument
+
+
+def action_hints(*, destructive: bool, idempotent: bool, open_world: bool = False) -> dict[str, bool]:
+    """MCP's hints for a tool that changes something in the game (``open_world``: it also asks outside services)."""
+    return {"readOnlyHint": False, "destructiveHint": destructive, "idempotentHint": idempotent, "openWorldHint": open_world}
+
+
+UUID_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")  # the game's song and turn ids
+SongId = Annotated[str, Field(pattern=UUID_ID.pattern, description="the song's id")]  # the tools' argument
+TurnId = Annotated[str, Field(pattern=UUID_ID.pattern, description="the turn's id, from the queue")]  # a UUID too
 
 
 class NotASongIdError(ResourceError):
@@ -52,9 +61,13 @@ class ApiUnreachableError(ToolError):
 
 def song_path(template: str, song_id: str) -> str:
     """The API path ``template`` names for this song: only an id that is a song id gets into a path."""
-    if not SONG_ID.match(song_id):
+    if not UUID_ID.match(song_id):
         raise NotASongIdError
     return template.format(song_id)
+
+
+class ActionRefusedError(ToolError):
+    """The route said no to an action (a missing song, a song not ready, a full queue): its own reason."""
 
 
 def checked(response: httpx.Response) -> httpx.Response:
@@ -69,17 +82,26 @@ def checked(response: httpx.Response) -> httpx.Response:
 
 
 class KaraokeApi:
-    """GETs on the game's HTTP API, every failure a tool error that says what to check."""
+    """Calls to the game's HTTP API, every failure a tool error that says what to check."""
 
     def __init__(self, client: httpx.AsyncClient) -> None:
         self.client = client
 
-    async def send(self, path: str, params: dict[str, str | int] | None = None) -> httpx.Response:
-        """GET, whatever the answer; only a request that never got one is an error here."""
+    async def send(
+        self, path: str, params: dict[str, str | int] | None = None, *, method: str = "GET", body: object = None
+    ) -> httpx.Response:
+        """The request, whatever the answer; only a request that never got one is an error here."""
         try:
-            return await self.client.get(path, params=params)
+            return await self.client.request(method, path, params=params, json=body)
         except httpx.TransportError as err:
             raise ApiUnreachableError from err
+
+    async def act(self, method: str, path: str, body: object = None) -> httpx.Response:
+        """An action on the API: a refusal by the route (other than of the key) is a tool error with its reason."""
+        response = await self.send(path, method=method, body=body)
+        if response.is_client_error and response.status_code not in {httpx.codes.UNAUTHORIZED, httpx.codes.FORBIDDEN}:
+            raise ActionRefusedError(str(response.json()["detail"]))
+        return checked(response)
 
     async def get(self, path: str, params: dict[str, str | int] | None = None) -> httpx.Response:
         return checked(await self.send(path, params))
@@ -106,10 +128,21 @@ class KaraokeApi:
         return song
 
 
-def build_server(client: httpx.AsyncClient) -> FastMCP:
-    """The server, calling the HTTP API through ``client`` (its base URL and API key already set)."""
+def build_server(client: httpx.AsyncClient, scopes: frozenset[str] = frozenset()) -> FastMCP:
+    """The server, calling the HTTP API through ``client`` (its base URL and API key already set). ``scopes`` names the
+    action tools on offer beside the read-only ones."""
     mcp = FastMCP("karaoke")
     api = KaraokeApi(client)
+
+    add_read_tools(mcp, api)
+    add_resources(mcp, api)
+    for scope in sorted(scopes):
+        ACTIONS[scope](mcp, api)
+    return mcp
+
+
+def add_read_tools(mcp: FastMCP, api: KaraokeApi) -> None:
+    """The read-only tools, offered in every scope: search, song details and status, the queue."""
 
     @mcp.tool(annotations=READ_ONLY)
     async def search_songs(
@@ -151,8 +184,13 @@ def build_server(client: httpx.AsyncClient) -> FastMCP:
         """The shared singing queue: the turn being sung and the waiting turns, in order, with a version number."""
         return await api.queue()
 
-    add_resources(mcp, api)
-    return mcp
+    @mcp.tool(annotations=READ_ONLY)
+    async def pipeline_status() -> dict[str, int]:
+        """How many songs are queued, being processed, ready (completed) and failed: the processing pipeline at a glance."""
+        counts = {}
+        for state in ("queued", "processing", "completed", "failed"):
+            counts[state], _ = await api.songs_page({"status": state, "limit": 1})
+        return counts
 
 
 def add_resources(mcp: FastMCP, api: KaraokeApi) -> None:
@@ -191,3 +229,69 @@ def add_resources(mcp: FastMCP, api: KaraokeApi) -> None:
         melody = await api.song_json(song_path("/api/v1/songs/{}/melody", song_id))
         edited = melody["edited"] is not None
         return {"song_id": song_id, "edited": edited, "notes": melody["edited"] if edited else melody["original"]}
+
+
+def add_queue_actions(mcp: FastMCP, api: KaraokeApi) -> None:
+    """The queue scope: what a guest at the party can do on the shared queue."""
+
+    @mcp.tool(annotations=action_hints(destructive=False, idempotent=False))
+    async def queue_song(
+        song_id: SongId,
+        singers: Annotated[list[str], Field(max_length=10, description="who sings; empty: anyone")] = [],  # noqa: B006 - pydantic copies it
+        fair: Annotated[bool, Field(description="fair rotation: singers take turns")] = False,  # noqa: FBT002 - a tool argument
+    ) -> dict[str, object]:
+        """Add a turn to the shared singing queue: this song, sung by these singers (or anyone)."""
+        body = {"song_id": song_id, "singers": singers, "fair": fair}
+        turn: dict[str, object] = (await api.act("POST", "/api/v1/queue", body)).json()
+        return turn
+
+    @mcp.tool(annotations=action_hints(destructive=True, idempotent=False))
+    async def next_turn() -> dict[str, object]:
+        """Finish the turn being sung and start the next waiting one (on the TV too): who is up now, if anyone."""
+        turn: dict[str, object] = (await api.act("POST", "/api/v1/queue/next")).json()
+        return turn
+
+    @mcp.tool(annotations=action_hints(destructive=False, idempotent=False))
+    async def move_turn(entry_id: TurnId, by: Literal[-1, 1]) -> dict[str, object]:
+        """Move a waiting turn one place earlier (-1) or later (1) in the queue."""
+        await api.act("POST", f"/api/v1/queue/{entry_id}/move", {"by": by})
+        return {"moved": True}
+
+    @mcp.tool(annotations=action_hints(destructive=True, idempotent=True))
+    async def remove_turn(entry_id: TurnId) -> dict[str, object]:
+        """Take a turn out of the queue, waiting or being sung."""
+        await api.act("DELETE", f"/api/v1/queue/{entry_id}")
+        return {"removed": True}
+
+
+MusicPath = Annotated[str, Field(min_length=1, max_length=1000, description="a file's path inside the music folder")]
+
+
+def add_admin_actions(mcp: FastMCP, api: KaraokeApi) -> None:
+    """The admin scope: the music folder. Importing goes through the host-guarded route, so it is in the audit log."""
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def list_music_folder(
+        query: Annotated[str | None, Field(max_length=200, description="words in the title, artist, album or path")] = None,
+    ) -> dict[str, object]:
+        """The audio files in the game's music folder (matching ``query``), with what each already has."""
+        params: dict[str, str | int] = {} if query is None else {"q": query}
+        listing: dict[str, object] = (await api.get("/api/v1/music", params=params)).json()
+        return listing
+
+    @mcp.tool(annotations=action_hints(destructive=False, idempotent=True, open_world=True))
+    async def look_up_song(path: MusicPath) -> dict[str, object]:
+        """Look a music-folder file up online (lyrics on LRCLIB, cover art on MusicBrainz) and say what was found."""
+        found: dict[str, object] = (await api.act("POST", "/api/v1/music/enrich", {"path": path})).json()
+        return found
+
+    @mcp.tool(annotations=action_hints(destructive=False, idempotent=True))
+    async def import_songs(paths: Annotated[list[MusicPath], Field(min_length=1, max_length=50)]) -> dict[str, object]:
+        """Import music-folder files into the catalog (the files are only read): one result per path."""
+        results: dict[str, object] = (await api.act("POST", "/api/v1/music/import", {"paths": paths})).json()
+        return results
+
+
+# The groups of action tools, by scope. The read tools and resources come in every scope.
+ACTIONS: dict[str, Callable[[FastMCP, KaraokeApi], None]] = {"queue": add_queue_actions, "admin": add_admin_actions}
+SCOPES = frozenset(ACTIONS)

@@ -86,11 +86,15 @@ screen.**
 
 - **Who queued a turn.** Queueing a turn gives the browser a `karaoke_guest` cookie if it has none: 192 random bits
   from `secrets`, HttpOnly, SameSite=Lax, Secure over HTTPS, 30 days. It has its own name and is never used for
-  sign-in. The turn keeps only a SHA-256 hash of it (`queue_entries.added_by`, migration 0009), so the database never
+  sign-in. The turn keeps only a SHA-256 hash of it (`queue_entries.added_by`, migration 0010), so the database never
   holds the cookie, and the owner is compared in constant time (`queue_rules.same_owner`). A browser is a guest here
   even when a player is signed in on it.
 - **Guests** may move or remove only the turns their browser queued; anyone else's is `403`. Turns queued before
-  migration 0009 have no owner, so only a host can change them.
+  migration 0010 have no owner, so only a host can change them.
+- **`added_by` is not `player_id`.** `queue_entries.player_id` (migration 0009) is set only when a signed-in player
+  queues a turn with their own name among the singers, so their score reaches their account. It is empty for guests,
+  and for a turn someone queues for other singers, so it cannot say who may change a turn; `added_by` covers every
+  browser that queues.
 - **Hosts** (a second-factor session, as for the managing routes) may move or remove any turn. Each such change goes in
   the audit log as `<METHOD> <path>`, like the managing routes; a guest's changes to their own turns are not logged.
 - **Starting the next turn stays open to every screen.** The TV starts the next turn by itself when a song ends, and

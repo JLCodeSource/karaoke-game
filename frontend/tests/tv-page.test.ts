@@ -12,6 +12,7 @@ const timers = manualTimers();
 const turns = (...list: [string, string, string[], string?][]) => ({ version: 1, turns: list.map(([entry_id, status, singers, artist]) => ({ entry_id, song_id: `s-${entry_id}`, title: `Song ${entry_id}`, artist: artist ?? null, singers, status })) });
 let queue = turns(["a", "singing", ["Ann", "Bob"], "Nobody"], ["b", "waiting", []], ["c", "waiting", ["Cat"]]);
 const requests: string[] = [];
+const bodies: Record<string, unknown> = {};
 let someoneSignedIn = true;
 let nightEntries = [
   { name: "Ann", total: 130, songs: 2, best_combo: 15, perfects: 7 },
@@ -20,8 +21,10 @@ let nightEntries = [
 const nightBegan = Date.now() - 3_600_000; // the TV was opened an hour ago: a reload carries on that night
 const answer = (url: string, init?: RequestInit): Response => {
     requests.push(`${init?.method ?? "GET"} ${url}`);
+    if (init?.body) bodies[url] = JSON.parse(String(init.body)) as unknown;
     if (url === "/api/v1/queue") return reply(queue);
     if (url === "/api/v1/queue/next") return reply({ turn: null });
+    if (url === "/api/v1/queue/a/result") return reply({ saved: [{ name: "Ann", player: false }, { name: "Bob", player: false }] }, { status: 201 });
     if (url.startsWith("/api/v1/scoreboard/night?")) return reply({ entries: nightEntries });
     if (url === "/api/v1/songs/s-a/leaderboard?limit=5") return reply({ entries: [{ name: "Bob", score: 91 }] });
     if (url === "/api/v1/me") return someoneSignedIn ? reply({ player_id: "p1", name: "Ann" }) : reply({}, { status: 401 });
@@ -101,8 +104,9 @@ test("the player's live score is shown big, then the final score, then the TV mo
   assert.equal(page.el("tv-score").textContent, "61");
   assert.equal(page.el("tv-score-label").textContent, "Score");
   assert.equal(page.el("tv-score-box").hidden, false);
-  say(player("ended", 74));
+  say({ ...player("ended", 74), details: { combo: { best: 6 } } });
   assert.equal(page.el("tv-score").textContent, "74");
+  assert.deepEqual(bodies["/api/v1/queue/a/result"], { score: 74, details: { combo: { best: 6 } } }, "the turn's result is kept for its singers");
   assert.equal(page.el("tv-score-label").textContent, "Final score");
   assert.equal(timers.pending[0]?.ms, 2000, "?results=2 sets the pause");
   assert.ok(!requests.includes("POST /api/v1/queue/next"));
