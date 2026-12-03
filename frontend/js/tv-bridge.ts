@@ -149,6 +149,7 @@ export function pushRecordingState(frame: object | null, state: RecordingState):
 export interface RoomKeeper {
   get(): PhoneRoom | null;
   set(room: PhoneRoom | null): void;
+  handover(): boolean;
 }
 
 export const PHONE_ROOM = "karaokeTvPhoneRoom";
@@ -161,6 +162,7 @@ export function installRoomKeeper(target: object): void {
     set(room) {
       kept = room;
     },
+    handover: () => false,
   };
   offer(target, PHONE_ROOM, keeper);
 }
@@ -176,5 +178,6 @@ export function tvRoomKeeper(search: string, parent: object | null): RoomKeeper 
   return {
     get: () => keeper()?.get() ?? null,
     set: (room) => keeper()?.set(room),
+    handover: () => false,
   };
 }

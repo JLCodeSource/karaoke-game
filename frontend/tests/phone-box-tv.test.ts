@@ -11,9 +11,14 @@ import type { PhoneRoom } from "../js/phone.js";
 const page = installPage(["phone", "phone-status", "phone-video", "phone-qr", "phone-link", "phone-box", "status"], { phone: "button", "phone-video": "video" });
 const shown: (MediaStream | null)[] = [];
 let nightRoom: PhoneRoom | null = null; // what the TV page keeps for the night
+let newSinger = false; // the TV page's say: this turn's singer is not the last one's
 const tv = {
   karaokeTvVideo: { show: (stream: MediaStream | null) => void shown.push(stream) },
-  karaokeTvPhoneRoom: { get: () => nightRoom, set: (room: PhoneRoom | null) => void (nightRoom = room) },
+  karaokeTvPhoneRoom: {
+    get: () => nightRoom,
+    set: (room: PhoneRoom | null) => void (nightRoom = room),
+    handover: () => [newSinger, (newSinger = false)][0],
+  },
 };
 setGlobal("window", { parent: tv });
 setGlobal("location", { origin: "https://game.test", search: "?id=s1&tv=1&fakemic=0" });
@@ -66,5 +71,14 @@ test("a night's room that has ended (the server closes with 4404) is let go, and
   await settle();
   assert.deepEqual(opened, ["/api/v1/phone/rooms"]);
   assert.equal(nightRoom?.room, "r1");
+  assert.equal(FakeSocket.last.url, "wss://game.test/api/v1/phone/rooms/r1/ws?role=player&token=tk");
+});
+
+test("a turn with a new singer joins the night's room releasing the last singer's phone; the same singer's turn does not", async () => {
+  nightRoom = { room: "r1", playerToken: "tk", joinUrl: "https://game.test/phone.html#room=r1&token=pt", qrSvg: "<svg/>" };
+  newSinger = true;
+  await newTurn();
+  assert.equal(FakeSocket.last.url, "wss://game.test/api/v1/phone/rooms/r1/ws?role=player&token=tk&release=1");
+  await newTurn();
   assert.equal(FakeSocket.last.url, "wss://game.test/api/v1/phone/rooms/r1/ws?role=player&token=tk");
 });
