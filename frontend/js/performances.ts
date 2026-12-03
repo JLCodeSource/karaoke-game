@@ -42,8 +42,15 @@ export interface SavedSinger {
 
 /** The TV's save of the turn it played: the server keeps it for the turn's singers. */
 export async function saveTurnResult(entryId: string, score: number, details: object, options: FetchOptions = {}): Promise<SavedSinger[]> {
-  void [entryId, score, details, options]; // stub: nothing is saved yet
-  return [];
+  const { fetchImpl = defaultFetch } = options;
+  const res = await fetchImpl(`/api/v1/queue/${encodeURIComponent(entryId)}/result`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ score, details }),
+  });
+  if (!res.ok) throw new Error(`Could not save the score (${res.status})`);
+  return ((await res.json()) as { saved: SavedSinger[] }).saved;
 }
 
 export async function songBoard(songId: string, { limit = 5, fetchImpl = defaultFetch }: FetchOptions & { limit?: number } = {}): Promise<LeaderboardEntry[]> {
