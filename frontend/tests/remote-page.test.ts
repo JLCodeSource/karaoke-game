@@ -53,6 +53,11 @@ await import("../js/remote-page.js");
 await settle();
 const writes = () => requests.filter((r) => r.method !== "GET");
 const buttonsOf = (li: FakeElement) => li.querySelectorAll("button");
+/** The server says the queue changed: the page asks for it again and redraws. */
+const queueChanged = async () => {
+  FakeSource.last.listeners["queue"]?.();
+  await settle();
+};
 
 test("the page declares every element the script uses", () => {
   const html = readFileSync(new URL("../remote.html", import.meta.url), "utf8");
@@ -124,8 +129,7 @@ test("a guest's phone has no buttons on a turn someone else queued; a host's pho
   const theirs = { entry_id: "d", song_id: "s-d", title: "Song d", artist: null, singers: ["Dan"], status: "waiting", mine: false };
   const redraw = async (next: typeof queue) => {
     queue = next;
-    FakeSource.last.listeners["queue"]?.();
-    await settle();
+    await queueChanged();
     return page.el("remote-queue").children[0] as FakeElement;
   };
   assert.equal(buttonsOf(await redraw({ version: 3, turns: [theirs] })).length, 0);
@@ -134,8 +138,7 @@ test("a guest's phone has no buttons on a turn someone else queued; a host's pho
 
 test("a change anywhere redraws the queue; an empty queue says so and disables the big button", async () => {
   queue = { version: 2, turns: [] };
-  FakeSource.last.listeners["queue"]?.();
-  await settle();
+  await queueChanged();
   assert.equal(page.el("remote-queue").children.length, 0);
   assert.equal(page.el("remote-queue-empty").hidden, false);
   assert.equal(page.el("remote-who").textContent, "");
@@ -145,8 +148,7 @@ test("a change anywhere redraws the queue; an empty queue says so and disables t
 
 test("trouble is shown on the page", async () => {
   queueStatus = 503;
-  FakeSource.last.listeners["queue"]?.();
-  await settle();
+  await queueChanged();
   assert.equal(page.el("remote-problem").hidden, false);
   assert.match(page.el("remote-problem").textContent, /catalog database/);
 });
