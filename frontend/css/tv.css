@@ -1,6 +1,5 @@
-* { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
-body { font-family: system-ui, sans-serif; background: radial-gradient(120% 90% at 20% 0%, var(--bg-glow) 0%, var(--bg) 60%); color: var(--ink); overflow: hidden; }
+html, body { height: 100%; }
+body { background: radial-gradient(120% 90% at 20% 0%, var(--bg-glow) 0%, var(--bg) 60%); color: var(--ink); overflow: hidden; }
 #tv-root { height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr) clamp(18rem, 26vw, 34rem); grid-template-rows: auto minmax(0, 1fr); gap: 1.2vw; padding: 1.2vw; }
 header { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 2vw; flex-wrap: wrap; }
 .tag { font-size: clamp(1rem, 1.6vw, 2rem); letter-spacing: .25em; text-transform: uppercase; color: var(--cool); }
@@ -56,4 +55,3 @@ aside > .card:has(#tv-upnext) { flex: 0 1 auto; min-height: 0; overflow: hidden;
 #tv-root:has(#tv-frame:not([hidden])) :is(#tv-remote-link, #tv-remote-note, .card:has(#tv-video-mode) h2) { display: none; }
 #tv-score { font-size: clamp(3rem, min(10vw, 12vh), 13rem); }
 #tv-root:has(#tv-frame:not([hidden])) .join .qr { width: clamp(9rem, min(15vw, 24vh), 20rem); }
-[hidden] { display: none !important; }
