@@ -122,3 +122,12 @@ test("a take is kept from the top of a run and saved at the end, only for a sign
   assert.equal(await keeper.finish(), null);
   assert.equal(uploads.length, 1);
 });
+
+test("the list can be narrowed to one kind, alone or with a song", async () => {
+  const urls: string[] = [];
+  const ok = fetchStub((url) => (urls.push(url), reply({ recordings: [] })));
+  await myRecordings(undefined, { kind: "video", fetchImpl: ok });
+  await myRecordings("s1", { kind: "audio", fetchImpl: ok });
+  await myRecordings(undefined, { fetchImpl: ok });
+  assert.deepEqual(urls, ["/api/v1/me/recordings?kind=video", "/api/v1/me/recordings?song_id=s1&kind=audio", "/api/v1/me/recordings"]);
+});
