@@ -1,10 +1,11 @@
 """The MCP server: tools an AI assistant can call, each a thin call to the game's HTTP API (never the database)."""
 
+import re
 from typing import Annotated, Any
 
 import httpx
 from fastmcp import FastMCP
-from fastmcp.exceptions import ToolError
+from fastmcp.exceptions import ResourceError, ToolError
 from pydantic import Field
 
 PAGE_SIZE = 200  # the most songs GET /api/v1/songs answers at once
@@ -12,6 +13,12 @@ READ_ONLY = {"readOnlyHint": True, "openWorldHint": False}
 SongId = Annotated[
     str, Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", description="the song's id")
 ]
+SONG_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+class NotASongIdError(ResourceError):
+    def __init__(self) -> None:
+        super().__init__("Not a song id")
 
 
 class SongNotFoundError(ToolError):
@@ -139,6 +146,13 @@ def build_server(client: httpx.AsyncClient) -> FastMCP:
         """The shared singing queue: the turn being sung and the waiting turns, in order, with a version number."""
         return await api.queue()
 
+    add_resources(mcp, api)
+    return mcp
+
+
+def add_resources(mcp: FastMCP, api: KaraokeApi) -> None:
+    """The resources an assistant can load as context: the queue, the catalog and a song's lyrics."""
+
     @mcp.resource("karaoke://queue", mime_type="application/json")
     async def queue_resource() -> dict[str, object]:
         """The shared singing queue: the turn being sung and the waiting turns, with a version number."""
@@ -155,4 +169,15 @@ def build_server(client: httpx.AsyncClient) -> FastMCP:
             if len(songs) >= total or not page:  # an empty page: the catalog shrank while it was read
                 return {"total": total, "songs": songs}
 
-    return mcp
+    @mcp.resource("karaoke://songs/{song_id}/lyrics", mime_type="application/json")
+    async def lyrics_resource(song_id: str) -> dict[str, object]:
+        """A song's lyric lines: timed on the recording's clock when they are timed, else the untimed lines."""
+        if not SONG_ID.match(song_id):
+            raise NotASongIdError
+        song = await api.song_json(f"/songs/{song_id}")
+        about = {"song_id": song["song_id"], "title": song["title"], "artist": song["artist"]}
+        if song["lyrics"]:
+            offset = song["lyric_offset"]
+            lines = [{**line, "start": line["start"] + offset} for line in song["lyrics"]]
+            return {**about, "timed": True, "lines": lines}
+        return {**about, "timed": False, "lines": [{"text": text} for text in song["plain_lyrics"]]}
