@@ -34,6 +34,18 @@ export async function saveResult(songId: string, score: number, details: object 
   return (await res.json()) as SavedResult;
 }
 
+/** Whose a turn's result became: a player's account, or a guest's name. */
+export interface SavedSinger {
+  name: string;
+  player: boolean;
+}
+
+/** The TV's save of the turn it played: the server keeps it for the turn's singers. */
+export async function saveTurnResult(entryId: string, score: number, details: object, options: FetchOptions = {}): Promise<SavedSinger[]> {
+  void [entryId, score, details, options]; // stub: nothing is saved yet
+  return [];
+}
+
 export async function songBoard(songId: string, { limit = 5, fetchImpl = defaultFetch }: FetchOptions & { limit?: number } = {}): Promise<LeaderboardEntry[]> {
   const res = await fetchImpl(`/api/v1/songs/${encodeURIComponent(songId)}/leaderboard?limit=${limit}`, { credentials: "same-origin" });
   if (!res.ok) return [];
