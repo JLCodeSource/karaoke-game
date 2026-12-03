@@ -64,19 +64,19 @@ class KaraokeApi:
     def __init__(self, client: httpx.AsyncClient) -> None:
         self.client = client
 
-    async def get(self, path: str, params: dict[str, str | int] | None = None) -> httpx.Response:
+    async def send(self, path: str, params: dict[str, str | int] | None = None) -> httpx.Response:
+        """GET, whatever the answer; only a request that never got one is an error here."""
         try:
-            response = await self.client.get(path, params=params)
+            return await self.client.get(path, params=params)
         except httpx.TransportError as err:
             raise ApiUnreachableError from err
-        return checked(response)
+
+    async def get(self, path: str, params: dict[str, str | int] | None = None) -> httpx.Response:
+        return checked(await self.send(path, params))
 
     async def song_json(self, path: str) -> dict[str, Any]:
         """GET one of a song's routes; the API's 404 and 409 become tool errors that say what they mean."""
-        try:
-            response = await self.client.get(path)
-        except httpx.TransportError as err:
-            raise ApiUnreachableError from err
+        response = await self.send(path)
         if response.status_code == httpx.codes.NOT_FOUND:
             raise SongNotFoundError
         if response.status_code == httpx.codes.CONFLICT:
