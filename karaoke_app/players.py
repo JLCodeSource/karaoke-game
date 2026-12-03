@@ -153,8 +153,9 @@ class Accounts:
                 row[1].secret = _hasher.hash(password)
             return _info(row[0])
 
-    async def start_session(self, player_id: str, *, days: int = SESSION_DAYS) -> str:
+    async def start_session(self, player_id: str, *, days: int = SESSION_DAYS, second_factor: bool = False) -> str:
         """A new sign-in for the player: returns the token for the cookie."""
+        del second_factor  # stub: not stored yet
         token = secrets.token_urlsafe(32)
         async with self.sessions() as session, session.begin():
             await session.execute(delete(PlayerSession).where(PlayerSession.expires_at <= func.now()))
@@ -180,6 +181,10 @@ class Accounts:
                 )
             ).scalar_one_or_none()
             return _info(row) if row else None
+
+    async def host_for(self, token: str | None) -> PlayerInfo | None:
+        del token
+        return None
 
     async def end_session(self, token: str | None) -> None:
         if not token:
