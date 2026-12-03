@@ -24,6 +24,11 @@ class FakeApi:
     routes: dict[str, tuple[int, object, dict[str, str]]] = field(default_factory=dict)
     requests: list[httpx.Request] = field(default_factory=list)
     down: bool = False  # True: every request fails to connect, as when the API is not running
+    songs: list[dict[str, object]] | None = None  # set by catalog(): GET /api/v1/songs pages through these
+
+    def catalog(self, songs: list[dict[str, object]]) -> None:
+        """Serve these songs from GET /api/v1/songs as the API pages them: limit, offset and X-Total-Count."""
+        self.songs = songs
 
     def answer(self, path: str, body: object, status: int = 200, headers: dict[str, str] | None = None) -> None:
         self.routes[path] = (status, body, headers or {})
@@ -33,6 +38,10 @@ class FakeApi:
         if self.down:
             message = "All connection attempts failed"  # httpx's own words when nothing listens
             raise httpx.ConnectError(message, request=request)
+        if self.songs is not None and request.url.path == "/api/v1/songs":
+            offset, limit = int(request.url.params.get("offset", "0")), int(request.url.params.get("limit", "200"))
+            page = self.songs[offset : offset + limit]
+            return httpx.Response(200, json=page, headers={"X-Total-Count": str(len(self.songs))})
         status, body, headers = self.routes.get(request.url.path, (404, {"detail": "Not Found"}, {}))
         return httpx.Response(
             status, content=json.dumps(body).encode(), headers={"content-type": "application/json", **headers}
