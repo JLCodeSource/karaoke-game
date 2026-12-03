@@ -1,6 +1,6 @@
 """The MCP server: tools an AI assistant can call, each a thin call to the game's HTTP API (never the database)."""
 
-from typing import Annotated
+from typing import Annotated, Any
 
 import httpx
 from fastmcp import FastMCP
@@ -27,6 +27,17 @@ def build_server(api: httpx.AsyncClient) -> FastMCP:
     """The server, calling the HTTP API through ``api`` (its base URL and API key already set)."""
     mcp = FastMCP("karaoke")
 
+    async def get_song_json(path: str) -> dict[str, Any]:
+        """GET one of a song's routes; the API's 404 and 409 become tool errors that say what they mean."""
+        response = await api.get(path)
+        if response.status_code == httpx.codes.NOT_FOUND:
+            raise SongNotFoundError
+        if response.status_code == httpx.codes.CONFLICT:
+            raise SongNotReadyError
+        response.raise_for_status()
+        song: dict[str, Any] = response.json()
+        return song
+
     @mcp.tool(annotations=READ_ONLY)
     async def search_songs(
         query: Annotated[str | None, Field(max_length=200, description="text in the title or artist")] = None,
@@ -44,23 +55,12 @@ def build_server(api: httpx.AsyncClient) -> FastMCP:
     @mcp.tool(annotations=READ_ONLY)
     async def song_status(song_id: SongId) -> dict[str, object]:
         """Where a song is in processing (queued, processing, completed or failed), with each stage's state."""
-        response = await api.get(f"/songs/{song_id}/status")
-        if response.status_code == httpx.codes.NOT_FOUND:
-            raise SongNotFoundError
-        response.raise_for_status()
-        result: dict[str, object] = response.json()
-        return result
+        return await get_song_json(f"/songs/{song_id}/status")
 
     @mcp.tool(annotations=READ_ONLY)
     async def song_details(song_id: SongId) -> dict[str, object]:
         """A song ready to sing: its title, artist and lyric lines, and what else it has (notes, vocals, a cover)."""
-        response = await api.get(f"/songs/{song_id}")
-        if response.status_code == httpx.codes.NOT_FOUND:
-            raise SongNotFoundError
-        if response.status_code == httpx.codes.CONFLICT:
-            raise SongNotReadyError
-        response.raise_for_status()
-        song = response.json()
+        song = await get_song_json(f"/songs/{song_id}")
         return {
             "song_id": song["song_id"],
             "title": song["title"],
