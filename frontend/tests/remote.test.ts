@@ -12,6 +12,18 @@ test("the remote shows the singing turn and each waiting turn with the moves it 
   assert.deepEqual(view.waiting.map((w) => [w.turn.entry_id, w.canUp, w.canDown]), [["b", false, true], ["c", true, true], ["d", true, false]]);
 });
 
+test("a guest may change only the turns this browser queued; a host may change any", () => {
+  const turns = [turn("a", "singing"), turn("b", "waiting"), { ...turn("c", "waiting"), mine: true }];
+  assert.deepEqual(remoteView(turns).waiting.map((w) => [w.turn.entry_id, w.canChange]), [["b", false], ["c", true]]);
+  assert.deepEqual(remoteView(turns, true).waiting.map((w) => [w.turn.entry_id, w.canChange]), [["b", true], ["c", true]]);
+});
+
+test("the remote takes the queue's word that this browser is a host's", async () => {
+  const { remote, views } = setup([turn("b", "waiting")], [], { host: true });
+  await remote.refresh();
+  assert.deepEqual(views.at(-1)?.waiting.map((w) => w.canChange), [true]);
+});
+
 test("the big button: skip while someone sings, start when nobody does, nothing when nobody waits", () => {
   assert.deepEqual(remoteView([turn("a", "singing"), turn("b", "waiting")]).next, { text: "Skip to the next turn", disabled: false });
   assert.deepEqual(remoteView([turn("a", "singing")]).next, { text: "Finish this turn", disabled: false });
@@ -20,7 +32,7 @@ test("the big button: skip while someone sings, start when nobody does, nothing 
 });
 
 /** A queue and a song library the test changes by hand, and a screen that records what it was told. */
-function setup(initial: Turn[] = [], songs: SongSummary[] = []) {
+function setup(initial: Turn[] = [], songs: SongSummary[] = [], { host = false } = {}) {
   let turns = initial;
   let fail: Error | null = null;
   const calls: unknown[][] = [];
@@ -28,7 +40,7 @@ function setup(initial: Turn[] = [], songs: SongSummary[] = []) {
   const queue = {
     list: async () => {
       if (fail) throw fail;
-      return { version: 1, turns };
+      return { version: 1, turns, host };
     },
     add: async (...args: unknown[]) => (calls.push(["add", ...args]), (fail ? Promise.reject(fail) : null)),
     move: async (...args: unknown[]) => (calls.push(["move", ...args]), fail ? Promise.reject(fail) : null),
