@@ -61,11 +61,14 @@ export async function isHost(options?: CallOptions): Promise<boolean> {
   return (await whoAmI(options))?.host === true;
 }
 
+/** A request body with the authenticator app's code added, when there is one. */
+const withCode = (body: Record<string, string>, code: string | undefined) => (code ? { ...body, code } : body);
+
 export const createAccount = (name: string, password: string, options?: CallOptions) => call<Player>("/api/v1/players", { method: "POST", body: { name, password }, ...options });
 /** Sign in; `code` is the authenticator app's code, when the player has one (an error with codeRequired asks). */
 export const signIn = (name: string, password: string, options: CallOptions & { code?: string } = {}) => {
   const { code, ...rest } = options;
-  return call<Player>("/api/v1/sessions", { method: "POST", body: code ? { name, password, code } : { name, password }, ...rest });
+  return call<Player>("/api/v1/sessions", { method: "POST", body: withCode({ name, password }, code), ...rest });
 };
 export const signOut = (options?: CallOptions) => call<null>("/api/v1/sessions", { method: "DELETE", ...options });
 
@@ -175,7 +178,7 @@ export const removePasskey = (id: string, options?: CallOptions) =>
 /** Delete the account and all its data, proving it with the password (and the app's code, when the player has one). */
 export const deleteAccount = (password: string, options: CallOptions & { code?: string } = {}) => {
   const { code, ...rest } = options;
-  return call<null>("/api/v1/me", { method: "DELETE", body: code ? { password, code } : { password }, ...rest });
+  return call<null>("/api/v1/me", { method: "DELETE", body: withCode({ password }, code), ...rest });
 };
 
 /** Delete the account and all its data, proving it with one of the player's passkeys. */
