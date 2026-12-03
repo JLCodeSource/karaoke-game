@@ -23,6 +23,8 @@ from pydantic import BaseModel, Field
 from client_guards import over_https
 from deps import get_queue
 from error_handlers import refusal
+from players import Accounts, PlayerInfo
+from players_routes import COOKIE
 from rate_limit import same_origin_and_limited
 from shared.schemas.song_package import SONG_ID_PATTERN
 from singing_queue import NotYourTurnError, SingingQueue, SongNotReadyError, Turn, UnknownSongError
@@ -48,6 +50,7 @@ class QueueTurn(BaseModel):
 class QueueView(BaseModel):
     version: int
     turns: list[QueueTurn]
+    host: bool = False  # the viewer is a host: they may move or remove any turn
 
 
 class AddTurn(BaseModel):
@@ -71,6 +74,15 @@ def require_queue(queue: Annotated[SingingQueue | None, Depends(get_queue)]) -> 
 
 
 Queue = Annotated[SingingQueue, Depends(require_queue)]
+
+
+async def queue_host(request: Request) -> PlayerInfo | None:
+    """The host signed in on this browser (with a second factor), who may change anyone's turn; else None."""
+    accounts: Accounts | None = getattr(request.app.state, "accounts", None)
+    return await accounts.host_for(request.cookies.get(COOKIE)) if accounts is not None else None
+
+
+Host = Annotated[PlayerInfo | None, Depends(queue_host)]
 
 
 def _guest(name: str) -> str:
@@ -115,10 +127,10 @@ def not_yours() -> HTTPException:
 
 
 @router.get("/api/v1/queue")
-async def get_queue_view(request: Request, queue: Queue) -> QueueView:
+async def get_queue_view(request: Request, queue: Queue, host: Host) -> QueueView:
     version = queue.version
     me = browser_owner(request)
-    return QueueView(version=version, turns=[_out(t, me) for t in await queue.turns()])
+    return QueueView(version=version, turns=[_out(t, me) for t in await queue.turns()], host=host is not None)
 
 
 @router.post("/api/v1/queue", status_code=status.HTTP_201_CREATED, dependencies=queue_changes)
@@ -139,9 +151,9 @@ async def next_turn(request: Request, queue: Queue) -> NextTurn:
 
 
 @router.post("/api/v1/queue/{entry_id}/move", status_code=status.HTTP_204_NO_CONTENT, dependencies=queue_changes)
-async def move_turn(entry_id: str, body: Move, queue: Queue, request: Request) -> Response:
+async def move_turn(entry_id: str, body: Move, queue: Queue, request: Request, host: Host) -> Response:
     try:
-        moved = await queue.move(entry_id, body.by, owner=browser_owner(request) or NOBODY)
+        moved = await queue.move(entry_id, body.by, owner=None if host else browser_owner(request) or NOBODY)
     except NotYourTurnError as err:
         raise not_yours() from err
     if not moved:
@@ -150,9 +162,9 @@ async def move_turn(entry_id: str, body: Move, queue: Queue, request: Request) -
 
 
 @router.delete("/api/v1/queue/{entry_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=queue_changes)
-async def remove_turn(entry_id: str, queue: Queue, request: Request) -> Response:
+async def remove_turn(entry_id: str, queue: Queue, request: Request, host: Host) -> Response:
     try:
-        removed = await queue.remove(entry_id, owner=browser_owner(request) or NOBODY)
+        removed = await queue.remove(entry_id, owner=None if host else browser_owner(request) or NOBODY)
     except NotYourTurnError as err:
         raise not_yours() from err
     except ValueError:  # not a UUID
