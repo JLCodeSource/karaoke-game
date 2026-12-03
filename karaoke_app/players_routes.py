@@ -137,8 +137,8 @@ async def sign_in_as(
     )
 
 
-def _me(player: PlayerInfo) -> Me:
-    return Me(player_id=player.player_id, name=player.name)
+def _me(player: PlayerInfo, *, host: bool = False) -> Me:
+    return Me(player_id=player.player_id, name=player.name, host=host)
 
 
 @router.post(
@@ -212,7 +212,7 @@ async def who_am_i(request: Request, accounts: AccountsDep) -> Me:
     player = await accounts.player_for(token)
     if player is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in")
-    return _me(player).model_copy(update={"host": await accounts.host_for(token) is not None})
+    return _me(player, host=await accounts.host_for(token) is not None)
 
 
 async def current_player(request: Request, accounts: AccountsDep) -> PlayerInfo:
