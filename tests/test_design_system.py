@@ -7,11 +7,9 @@ review and for screenshot tests.
 """
 
 import re
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-FRONTEND = ROOT / "frontend"
-CSS = FRONTEND / "css"
+from tests.frontend_support import CSS, FRONTEND, stylesheets, without_comments
+
 TOKENS = CSS / "tokens.css"
 UI = CSS / "ui.css"
 COMPONENTS_PAGE = FRONTEND / "components.html"
@@ -56,7 +54,7 @@ COMPONENTS = {
 
 def _block(css: str, selector: str) -> str:
     """The declarations of the first rule whose selector list is exactly ``selector``."""
-    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    css = without_comments(css)
     match = re.search(r"(?:^|\})\s*" + re.escape(selector) + r"\s*\{([^}]*)\}", css)
     assert match, f"no rule for {selector}"
     return match.group(1)
@@ -93,7 +91,7 @@ def test_the_shared_stylesheet_draws_every_component() -> None:
 
 
 def test_the_components_draw_on_the_tokens_not_raw_values() -> None:
-    css = re.sub(r"/\*.*?\*/", "", UI.read_text(), flags=re.S)
+    css = without_comments(UI.read_text())
     assert "var(--" in css
     raw = re.findall(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(", css)
     assert not raw, f"ui.css uses raw colours {raw}"
@@ -101,8 +99,7 @@ def test_the_components_draw_on_the_tokens_not_raw_values() -> None:
 
 def test_the_components_page_renders_each_component_in_both_themes() -> None:
     html = COMPONENTS_PAGE.read_text()
-    links = re.findall(r'<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"', html)
-    assert links[:2] == ["css/tokens.css", "css/ui.css"]
+    assert stylesheets(html)[:2] == ["css/tokens.css", "css/ui.css"]
     assert 'data-theme="light"' in html
     for name, pattern in COMPONENTS.items():
         cls = pattern.removeprefix(r"\.").removesuffix(r"\b")
