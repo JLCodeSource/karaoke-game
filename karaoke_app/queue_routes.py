@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from deps import get_queue
 from error_handlers import refusal
+from players_routes import MaybePlayerDep
 from rate_limit import same_origin_and_limited
 from shared.schemas.song_package import SONG_ID_PATTERN
 from singing_queue import SingingQueue, SongNotReadyError, Turn, UnknownSongError
@@ -77,9 +78,9 @@ async def get_queue_view(queue: Queue) -> QueueView:
 
 
 @router.post("/api/v1/queue", status_code=status.HTTP_201_CREATED, dependencies=queue_changes)
-async def add_turn(body: AddTurn, queue: Queue) -> QueueTurn:
+async def add_turn(body: AddTurn, queue: Queue, player: MaybePlayerDep) -> QueueTurn:
     try:
-        return _out(await queue.add(body.song_id, body.singers, fair=body.fair))
+        return _out(await queue.add(body.song_id, body.singers, fair=body.fair, player=player))
     except UnknownSongError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found") from err
     except SongNotReadyError as err:
