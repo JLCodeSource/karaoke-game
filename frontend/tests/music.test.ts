@@ -100,10 +100,15 @@ test("the outcome of a run in one line", () => {
   assert.equal(importSummary([]), "Nothing imported");
 });
 
+/** A server that imports nothing and notes the key header of each request (null when there is none). */
+function keyRecorder(): { keys: (string | null)[]; fetchImpl: typeof fetch } {
+  const keys: (string | null)[] = [];
+  return { keys, fetchImpl: fetchStub((_url, init) => (keys.push(new Headers(init?.headers).get("X-API-Key")), reply({ results: [] }))) };
+}
+
 test("an import sends the API key, trimmed, in the header an upload uses", async () => {
-  const keys: (string | undefined)[] = [];
-  const ok = fetchStub((_url, init) => (keys.push(new Headers(init?.headers).get("X-API-Key") ?? undefined), reply({ results: [] })));
-  await importSongs(["a.wav"], { apiKey: "  secret  ", fetchImpl: ok });
+  const { keys, fetchImpl } = keyRecorder();
+  await importSongs(["a.wav"], { apiKey: "  secret  ", fetchImpl });
   assert.deepEqual(keys, ["secret"]);
 });
 
@@ -117,9 +122,8 @@ test("without a key nothing is sent, and the error says what to do", async () =>
 });
 
 test("a signed-in host imports without a key: the request goes on the session, with no key header", async () => {
-  const keys: (string | null)[] = [];
-  const ok = fetchStub((_url, init) => (keys.push(new Headers(init?.headers).get("X-API-Key")), reply({ results: [] })));
-  await importSongs(["a.wav"], { apiKey: "  ", host: true, fetchImpl: ok });
+  const { keys, fetchImpl } = keyRecorder();
+  await importSongs(["a.wav"], { apiKey: "  ", host: true, fetchImpl });
   assert.deepEqual(keys, [null]);
 });
 
