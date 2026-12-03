@@ -1,5 +1,6 @@
 // The song entry page (index.html): upload a song package and follow its processing.
 import { byId as $ } from "./dom.js";
+import { hideKeyForHost } from "./host-key.js";
 import { buildForm, buildManifest, describeStages, pollStatus, uploadSong, type SongStatus } from "./ingest.js";
 
 function showStages(status: SongStatus): void {
@@ -51,3 +52,6 @@ $("song-form").onsubmit = async (event) => {
     submit.disabled = false;
   }
 };
+
+// A signed-in host uploads on their session: the key field goes, and the browser must not demand it.
+void hideKeyForHost($("api-key-box")).then((host) => host && $("api-key").removeAttribute("required"));
