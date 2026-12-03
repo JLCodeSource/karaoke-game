@@ -7,6 +7,7 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from pydantic import Field
 
+PAGE_SIZE = 200  # the most songs GET /api/v1/songs answers at once
 READ_ONLY = {"readOnlyHint": True, "openWorldHint": False}
 SongId = Annotated[
     str, Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", description="the song's id")
@@ -136,5 +137,18 @@ def build_server(client: httpx.AsyncClient) -> FastMCP:
     async def queue_resource() -> dict[str, object]:
         """The shared singing queue: the turn being sung and the waiting turns, with a version number."""
         return await api.queue()
+
+    @mcp.resource("karaoke://songs", mime_type="application/json")
+    async def catalog_resource() -> dict[str, object]:
+        """Every song in the catalog, by title: id, title, artist and whether it is ready to sing."""
+        songs: list[object] = []
+        while True:
+            params: dict[str, str | int] = {"sort": "title", "limit": PAGE_SIZE, "offset": len(songs)}
+            response = await api.get("/api/v1/songs", params=params)
+            page = response.json()
+            songs.extend(page)
+            total = int(response.headers["X-Total-Count"])
+            if len(songs) >= total or not page:  # an empty page: the catalog shrank while it was read
+                return {"total": total, "songs": songs}
 
     return mcp
