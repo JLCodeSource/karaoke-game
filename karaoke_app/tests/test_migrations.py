@@ -121,7 +121,7 @@ def fresh_database(postgres_admin_url: str) -> Iterator[str]:
 def test_each_migration_adds_the_expected_tables(fresh_database: str) -> None:
     config = alembic_config(fresh_database)
     ids = revisions(config)
-    assert ids == ["0001", "0002", "0003", "0004", "0005", "0006"]
+    assert ids == list(MIGRATION_TABLES)
     up, _ = walk(fresh_database, config)
     assert tables(up[0]) == set()
     for rev, schema in zip(ids, up[1:], strict=True):
