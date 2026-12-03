@@ -69,3 +69,9 @@ for s in socks:
 # container_changed: reads changed file names on stdin; succeeds when any is a container path (compose files, Dockerfiles,
 # ops/, .env.example, tests/e2e/), which need the real pipeline run on them.
 container_changed() { grep -qE '^(docker-compose[^/]*\.yml|[^/]+/Dockerfile|ops/|\.env\.example$|tests/e2e/)'; }
+
+# test_server NAME DATA_DIR ARGS...: stub
+test_server() { :; }
+
+# remove_test_servers NAME...: stub
+remove_test_servers() { :; }
