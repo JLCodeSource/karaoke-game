@@ -177,6 +177,22 @@ test("the TV keeps one phone room for the night: the room a turn's player hands 
   assert.deepEqual(keeper?.get(), room);
 });
 
+test("a turn with a new singer asks its player to release the last singer's phone, once; the same singer's next turn does not", async () => {
+  const keeper = tvWindow["karaokeTvPhoneRoom"] as { handover(): boolean };
+  const sing = async (id: string, singers: string[]): Promise<void> => {
+    queue = turns([id, "singing", singers]);
+    FakeSource.last.listeners["queue"]?.();
+    await settle();
+    assert.match(frame.src, new RegExp(`^player\\.html\\?id=s-${id}`));
+  };
+  keeper.handover(); // whatever the turns before this one left
+  await sing("e", ["Dee"]);
+  assert.equal(keeper.handover(), false, "Dee again: her phone stays");
+  await sing("f", ["Eve"]);
+  assert.equal(keeper.handover(), true, "Eve's turn: Dee's phone is let go");
+  assert.equal(keeper.handover(), false, "only the first player of the turn releases it");
+});
+
 test("an empty queue shows the idle screen with the way to add songs", async () => {
   queue = turns();
   FakeSource.last.listeners["queue"]?.();
