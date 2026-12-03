@@ -71,6 +71,11 @@ class KaraokeApi:
     async def get(self, path: str, params: dict[str, str | int] | None = None) -> httpx.Response:
         return checked(await self.send(path, params))
 
+    async def queue(self) -> dict[str, object]:
+        """The shared singing queue, as GET /api/v1/queue answers it."""
+        queue: dict[str, object] = (await self.get("/api/v1/queue")).json()
+        return queue
+
     async def song_json(self, path: str) -> dict[str, Any]:
         """GET one of a song's routes; the API's 404 and 409 become tool errors that say what they mean."""
         response = await self.send(path)
@@ -125,13 +130,11 @@ def build_server(client: httpx.AsyncClient) -> FastMCP:
     @mcp.tool(annotations=READ_ONLY)
     async def get_queue() -> dict[str, object]:
         """The shared singing queue: the turn being sung and the waiting turns, in order, with a version number."""
-        queue: dict[str, object] = (await api.get("/api/v1/queue")).json()
-        return queue
+        return await api.queue()
 
     @mcp.resource("karaoke://queue", mime_type="application/json")
     async def queue_resource() -> dict[str, object]:
         """The shared singing queue: the turn being sung and the waiting turns, with a version number."""
-        queue: dict[str, object] = (await api.get("/api/v1/queue")).json()
-        return queue
+        return await api.queue()
 
     return mcp
