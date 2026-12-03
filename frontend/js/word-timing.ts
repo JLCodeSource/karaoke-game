@@ -10,7 +10,7 @@ export interface WordTiming {
   words: number;
 }
 
-type FetchOptions = { base?: string; fetchImpl?: typeof fetch };
+type FetchOptions = { base?: string; fetchImpl?: typeof fetch; host?: boolean };
 const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
 /** Ask the server to look the song up on LRCLIB and keep its word timing. Throws an Error that says what went wrong. */
