@@ -29,7 +29,17 @@ export type PhoneState = LinkState | "closed" | "refused" | "taken";
 /** Where the phone page keeps its resume secret: `sessionStorage`, or a stand-in. */
 export type ResumeStorage = Pick<Storage, "getItem" | "setItem">;
 
+/** A room as the server opened it: what a player needs to join it again (a TV night keeps one for every turn). */
+export interface PhoneRoom {
+  room: string;
+  playerToken: string;
+  joinUrl: string;
+  qrSvg: string;
+}
+
 export interface PhoneLink {
+  /** The room this link is in. */
+  room?: PhoneRoom;
   joinUrl: string;
   qrSvg: string;
   networkDelay(): Promise<number>;
@@ -152,6 +162,8 @@ export async function openPhoneLink({
   onStream: (stream: MediaStream) => void;
   onState: (state: LinkState) => void;
   onRecordingRequest?: (request: RecordingRequest) => void;
+  /** A room to join rather than open (stub: not used yet). */
+  room?: PhoneRoom;
   fetchImpl?: typeof fetch;
   origin?: string;
 } & Impls): Promise<PhoneLink> {
