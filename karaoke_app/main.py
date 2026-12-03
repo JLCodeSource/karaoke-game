@@ -19,6 +19,7 @@ from db import make_engine, make_sessions, upgrade
 from deps import get_publisher, shutdown_publisher
 from difficulty import rate_unrated
 from error_handlers import register as register_error_handlers
+from hosts_routes import router as hosts_router
 from lyrics_fetch import BackfillSummary
 from lyrics_jobs import BackfillJobs
 from music_routes import router as music_router
@@ -148,6 +149,7 @@ def make_app(*, api_docs: bool) -> FastAPI:
     app.include_router(queue_router)
     app.include_router(ratings_router)
     app.include_router(players_router)
+    app.include_router(hosts_router)
     app.include_router(passkeys_router)
     app.include_router(performances_router)
     app.include_router(pitch_traces_router)

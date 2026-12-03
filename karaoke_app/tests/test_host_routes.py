@@ -191,3 +191,42 @@ def test_a_wrong_key_is_refused_even_with_a_host_session(api: TestClient, accoun
 
 def test_the_api_key_still_opens_the_key_routes(api: TestClient) -> None:
     assert call_key_route(api, **{"X-API-Key": API_KEY}) == 422
+
+
+# --- granting and revoking hosts -----------------------------------------------------------------------------------
+
+
+def test_the_api_key_makes_the_first_host(api: TestClient) -> None:
+    register(api, "Ann")
+    turn_on_app(api)
+    api.cookies.clear()
+    key = {"X-API-Key": API_KEY}
+    made = api.post("/api/v1/hosts", json={"name": "ann"}, headers=key)
+    assert made.status_code == 201, made.text
+    assert made.json()["name"] == "Ann"
+    assert [h["name"] for h in api.get("/api/v1/hosts", headers=key).json()["hosts"]] == ["Ann"]
+
+
+def test_a_host_grants_and_revokes_another_host(api: TestClient, accounts: OnAccounts) -> None:
+    register(api, "Bob")
+    turn_on_app(api)
+    api.cookies.clear()
+    signed_in_host(api, accounts, "Ann")
+    bob = api.post("/api/v1/hosts", json={"name": "Bob"})
+    assert bob.status_code == 201, bob.text
+    assert [h["name"] for h in api.get("/api/v1/hosts").json()["hosts"]] == ["Ann", "Bob"]
+    assert api.delete(f"/api/v1/hosts/{bob.json()['player_id']}").status_code == 204
+    assert [h["name"] for h in api.get("/api/v1/hosts").json()["hosts"]] == ["Ann"]
+    assert api.delete(f"/api/v1/hosts/{bob.json()['player_id']}").status_code == 404, "no longer a host"
+
+
+def test_only_a_player_with_a_second_factor_can_be_made_a_host(api: TestClient) -> None:
+    register(api, "Bob")
+    api.cookies.clear()
+    refused = api.post("/api/v1/hosts", json={"name": "Bob"}, headers={"X-API-Key": API_KEY})
+    assert refused.status_code == 409
+    assert "authenticator" in refused.json()["detail"]
+
+
+def test_an_unknown_name_cannot_be_made_a_host(api: TestClient) -> None:
+    assert api.post("/api/v1/hosts", json={"name": "Nobody"}, headers={"X-API-Key": API_KEY}).status_code == 404

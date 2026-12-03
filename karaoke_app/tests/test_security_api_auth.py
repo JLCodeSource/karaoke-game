@@ -102,6 +102,9 @@ KEY_ROUTES = [
     ("GET", "/api/v1/debug/pitch-traces"),
     ("GET", "/api/v1/debug/pitch-traces/abc"),
     ("DELETE", "/api/v1/debug/pitch-traces/abc"),
+    ("GET", "/api/v1/hosts"),
+    ("POST", "/api/v1/hosts"),
+    ("DELETE", f"/api/v1/hosts/{SONG}"),
 ]
 SESSION_ROUTES = [
     ("POST", "/api/v1/ratings"),
@@ -210,6 +213,9 @@ INVENTORY = {
     ("DELETE", "/api/v1/me"): "session+same-origin",
     ("POST", "/api/v1/me/delete/options"): "session+same-origin",
     ("POST", "/api/v1/me/delete/passkey"): "session+same-origin",
+    ("GET", "/api/v1/hosts"): "host-or-key+same-origin",
+    ("POST", "/api/v1/hosts"): "host-or-key+same-origin",
+    ("DELETE", "/api/v1/hosts/{player_id}"): "host-or-key+same-origin",
     ("GET", "/api/v1/me/totp"): "session",
     ("POST", "/api/v1/me/totp"): "session+same-origin",
     ("POST", "/api/v1/me/totp/confirm"): "session+same-origin",
