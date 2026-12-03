@@ -322,6 +322,8 @@ async def room_socket(
     role: Annotated[Role, Query()],
     token: Annotated[str, Query()],
     resume: Annotated[str | None, Query()] = None,
+    *,
+    release: Annotated[bool, Query()] = False,
 ) -> None:
     room = _admit(websocket, code, role, token)
     if isinstance(room, int):
@@ -332,6 +334,12 @@ async def room_socket(
         await websocket.close(CLOSE_TAKEN)
         return
     await websocket.accept()
+    if role == "player" and release:  # a new singer's turn: the last singer's phone goes, and its secret with it
+        room.resume = None
+        released = room.sockets.pop("phone", None)
+        if released is not None:
+            with contextlib.suppress(RuntimeError):  # already closed
+                await released.close(CLOSE_RELEASED)
     previous = room.sockets.get(role)
     room.sockets[role] = websocket
     if previous is not None:
