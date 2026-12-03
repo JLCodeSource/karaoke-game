@@ -47,6 +47,13 @@ repos:
       pass_filenames: false  # one `mypy .` run: filename batches would run it in parallel on one cache
       require_serial: true  # parallel mypy runs on a cold .mypy_cache die with INTERNAL ERROR (pf-dyd)
       files: ^(notes_service|shared)/
+    - id: mypy-mcp-service
+      name: mypy (mcp_service)
+      entry: bash -c 'cd mcp_service && uv run mypy .'  # settings in mcp_service/pyproject.toml
+      language: system
+      pass_filenames: false  # one `mypy .` run: filename batches would run it in parallel on one cache
+      require_serial: true  # parallel mypy runs on a cold .mypy_cache die with INTERNAL ERROR (pf-dyd)
+      files: ^mcp_service/
     - id: mypy-repo-scripts
       name: mypy (utils, prototypes, tests/e2e)
       entry: uv run mypy  # settings and files in the root pyproject.toml
