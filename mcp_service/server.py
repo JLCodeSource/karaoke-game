@@ -106,8 +106,9 @@ class KaraokeApi:
         return song
 
 
-def build_server(client: httpx.AsyncClient) -> FastMCP:
-    """The server, calling the HTTP API through ``client`` (its base URL and API key already set)."""
+def build_server(client: httpx.AsyncClient, scopes: frozenset[str] = frozenset()) -> FastMCP:  # noqa: ARG001 - the stub
+    """The server, calling the HTTP API through ``client`` (its base URL and API key already set). ``scopes`` names the
+    action tools on offer beside the read-only ones."""
     mcp = FastMCP("karaoke")
     api = KaraokeApi(client)
 
