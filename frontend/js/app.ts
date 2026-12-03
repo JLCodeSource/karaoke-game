@@ -1,4 +1,5 @@
 import { fetchSong, normalizeSong } from "./api.js";
+import { KEY_STORE } from "./host-key.js";
 import { describeSaved, saveGuestResult, saveResult, songBoard } from "./performances.js";
 import { whoAmI, type Player } from "./account.js";
 import { describeDifficulty, stars } from "./difficulty.js";
@@ -6,7 +7,7 @@ import { listSongs } from "./ingest.js";
 import { wordTimingOutcome } from "./word-timing.js";
 import { SORTS, applyLibrary, coverUrl, debounce, describeSong, libraryParams, type SongSummary } from "./library.js";
 import { createReporter, installBackingHook } from "./tv-bridge.js";
-import { createQueueClient, describeQueueError, inOrder, describeTurn, nextWaiting, parseSingers, turnUrl } from "./queue.js";
+import { createQueueClient, describeQueueError, inOrder, describeTurn, mayChange, nextWaiting, parseSingers, turnUrl } from "./queue.js";
 
 const queue = createQueueClient();
 
@@ -682,8 +683,9 @@ async function startNextTurn(): Promise<void> {
 async function renderQueue(): Promise<void> {
   const box = $("queue-box");
   let turns;
+  let host;
   try {
-    ({ turns } = await queue.list());
+    ({ turns, host } = await queue.list());
   } catch (err) {
     box.hidden = false;
     $("queue-list").textContent = "";
@@ -701,7 +703,7 @@ async function renderQueue(): Promise<void> {
     if (turn.status === "singing") {
       li.className = "singing";
       li.prepend("Now: ");
-    } else {
+    } else if (mayChange(turn, host)) {
       const controls: [string, string, () => Promise<unknown>][] = [
         ["\u2191", "Earlier", () => queue.move(turn.entry_id, -1)],
         ["\u2193", "Later", () => queue.move(turn.entry_id, 1)],
@@ -806,11 +808,11 @@ async function showSongList(): Promise<void> {
 function setupWordTiming(songId: string): void {
   $("word-timing").hidden = useMock;
   const key = $<HTMLInputElement>("word-timing-key");
-  key.value = sessionStorage.getItem("apiKey") ?? "";
+  key.value = sessionStorage.getItem(KEY_STORE) ?? "";
   $<HTMLButtonElement>("word-timing-get").onclick = () => {
     $("word-timing-result").textContent = "Looking…";
-    void wordTimingOutcome(songId, key.value).then(({ ok, message }) => {
-      if (ok) sessionStorage.setItem("apiKey", key.value.trim());
+    void wordTimingOutcome(songId, key.value, { host: signedIn?.host === true }).then(({ ok, message }) => {
+      if (ok) sessionStorage.setItem(KEY_STORE, key.value.trim());
       $("word-timing-result").textContent = message;
     });
   };
@@ -829,6 +831,7 @@ async function showAccount(): Promise<void> {
   if (!me) return;
   $("account-link").textContent = me.name;
   $("account-link").title = "Signed in: sign out or switch";
+  $("word-timing-key").hidden = me.host === true; // a host's session opens the lookup: no key to type
 }
 
 async function init(): Promise<void> {

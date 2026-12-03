@@ -100,10 +100,15 @@ test("the outcome of a run in one line", () => {
   assert.equal(importSummary([]), "Nothing imported");
 });
 
+/** A server that imports nothing and notes the key header of each request (null when there is none). */
+function keyRecorder(): { keys: (string | null)[]; fetchImpl: typeof fetch } {
+  const keys: (string | null)[] = [];
+  return { keys, fetchImpl: fetchStub((_url, init) => (keys.push(new Headers(init?.headers).get("X-API-Key")), reply({ results: [] }))) };
+}
+
 test("an import sends the API key, trimmed, in the header an upload uses", async () => {
-  const keys: (string | undefined)[] = [];
-  const ok = fetchStub((_url, init) => (keys.push(new Headers(init?.headers).get("X-API-Key") ?? undefined), reply({ results: [] })));
-  await importSongs(["a.wav"], { apiKey: "  secret  ", fetchImpl: ok });
+  const { keys, fetchImpl } = keyRecorder();
+  await importSongs(["a.wav"], { apiKey: "  secret  ", fetchImpl });
   assert.deepEqual(keys, ["secret"]);
 });
 
@@ -114,6 +119,17 @@ test("without a key nothing is sent, and the error says what to do", async () =>
     await assert.rejects(importSongs(["a.wav"], { apiKey, fetchImpl }), (err: unknown) => err instanceof KeyRefusedError && /Enter the game's API key/.test(err.message));
   }
   assert.equal(sent, 0);
+});
+
+test("a signed-in host imports without a key: the request goes on the session, with no key header", async () => {
+  const { keys, fetchImpl } = keyRecorder();
+  await importSongs(["a.wav"], { apiKey: "  ", host: true, fetchImpl });
+  assert.deepEqual(keys, [null]);
+});
+
+test("a host session the server refuses says to sign in again or enter the key", async () => {
+  const refused = fetchStub(() => reply({ detail: "Sign in as a host, or send the API key" }, { status: 401 }));
+  await assert.rejects(importSongs(["a.wav"], { host: true, fetchImpl: refused }), (err: unknown) => err instanceof KeyRefusedError && err.message === "Sign in again as a host, or enter the game's API key.");
 });
 
 test("a key the server refuses is a KeyRefusedError that says so", async () => {

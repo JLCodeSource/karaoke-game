@@ -1,4 +1,5 @@
 // The "Your music" page: what is in the music folder and what each file already has.
+import { hideKeyForHost, KEY_STORE } from "./host-key.js";
 import { byId as $ } from "./dom.js";
 import {
   artUrl,
@@ -146,7 +147,7 @@ function showImported(tr: FileRow, result: ImportResult): void {
 /** Import one song; a missing or refused key is thrown (KeyRefusedError), any other trouble is that song's result. */
 async function importOne(file: MusicFile, apiKey: string): Promise<ImportResult> {
   try {
-    return (await importSongs([file.path], { apiKey }))[0] ?? { path: file.path, status: "failed", reason: "The server gave no answer" };
+    return (await importSongs([file.path], { apiKey, host }))[0] ?? { path: file.path, status: "failed", reason: "The server gave no answer" };
   } catch (err) {
     if (err instanceof KeyRefusedError) throw err; // every other song would meet the same answer
     return { path: file.path, status: "failed", reason: err instanceof Error ? err.message : String(err) };
@@ -176,9 +177,12 @@ async function importChosen(): Promise<void> {
   importing = false;
   $<HTMLInputElement>("select-all").checked = false;
   showChosen();
-  if (results.length) sessionStorage.setItem("apiKey", apiKey); // the server took it: the player's word-timing box uses it too
+  if (results.length) sessionStorage.setItem(KEY_STORE, apiKey); // the server took it: the player's word-timing box uses it too
   $("status").textContent = importSummary(results);
 }
+
+/** A signed-in host imports on their session: no key to type. */
+let host = false;
 
 let latest = 0;
 async function refresh(): Promise<void> {
@@ -209,10 +213,11 @@ $("filter").addEventListener("input", () => {
   timer = setTimeout(() => void refresh(), 250);
 });
 $("find-all").onclick = () => void lookUpAll();
-$<HTMLInputElement>("import-key").value = sessionStorage.getItem("apiKey") ?? "";
+$<HTMLInputElement>("import-key").value = sessionStorage.getItem(KEY_STORE) ?? "";
 $("import-selected").onclick = () => void importChosen();
 $<HTMLInputElement>("select-all").onchange = () => {
   for (const tr of importable()) tr.pick.checked = $<HTMLInputElement>("select-all").checked;
   showChosen();
 };
 void refresh();
+void hideKeyForHost($("import-key")).then((yes) => (host = yes));
