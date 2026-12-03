@@ -29,7 +29,8 @@ export interface QueueSnapshot {
 export interface QueueClient {
   list(): Promise<QueueSnapshot>;
   add(songId: string, singers: string[], options?: { fair?: boolean }): Promise<Turn | null>;
-  move(entryId: string, by: number): Promise<QueueSnapshot | null>;
+  /** The server answers 204: nothing comes back (the queue event says what changed). */
+  move(entryId: string, by: number): Promise<null>;
   remove(entryId: string): Promise<null>;
   next(): Promise<Turn | null>;
   subscribe(onChange: () => void): () => void;
@@ -103,7 +104,10 @@ export function createQueueClient({ base = "", fetchImpl = (input, init) => fetc
   return {
     list: async () => (await call<QueueSnapshot>("")) ?? { version: 0, turns: [] },
     add: (songId, singers, { fair = false } = {}) => call<Turn>("", { method: "POST", body: { song_id: songId, singers, fair } }),
-    move: (entryId, by) => call<QueueSnapshot>(`/${encodeURIComponent(entryId)}/move`, { method: "POST", body: { by } }),
+    move: async (entryId, by) => {
+      await call(`/${encodeURIComponent(entryId)}/move`, { method: "POST", body: { by } });
+      return null;
+    },
     remove: async (entryId) => {
       await call(`/${encodeURIComponent(entryId)}`, { method: "DELETE" });
       return null;
