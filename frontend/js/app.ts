@@ -512,18 +512,16 @@ function setup(song: Song): void {
   };
   /** Whether the singer voiced any note this run (the summary counts unsung notes as done, so it cannot say). */
   const singerVoiced = (): boolean => song.notes.some((_, i) => scorer.noteResult(i).meanError !== null);
-  /** What is kept of this run's result, from the scorer: nothing when nothing was sung. */
-  const keptResult = (): { summary: Summary; judgements: Tally; combo: ComboResult } | null => {
-    if (!mic || useMock || !singerVoiced()) return null;
+  /** This run's result, from the scorer: the summary, the judgement tally and the combo. */
+  const resultNow = (): { summary: Summary; judgements: Tally; combo: ComboResult } => {
     const { best, score } = comboOf(judgementsUpTo(song.notes, scorer));
     return { summary: scorer.summary(), judgements: tallyJudgements(song.notes, scorer), combo: { best, score } };
   };
+  /** What is kept of this run's result: nothing when nothing was sung. */
+  const keptResult = (): ReturnType<typeof resultNow> | null => (mic && !useMock && singerVoiced() ? resultNow() : null);
   const showResults = () => {
     if (!mic) return;
-    const r = scorer.summary();
-    const judgements = tallyJudgements(song.notes, scorer);
-    const { best, score: comboScore } = comboOf(judgementsUpTo(song.notes, scorer));
-    const combo = { best, score: comboScore };
+    const { summary: r, judgements, combo } = resultNow();
     const recorded = recordScore(song.id, { name: $<HTMLInputElement>("singer").value, score: r.score, judgements, combo });
     showBoard(recorded.board, recorded.rank ? recorded.board[recorded.rank - 1] : null);
     $("result-badge").textContent = recorded.best && recorded.board.length > 1
