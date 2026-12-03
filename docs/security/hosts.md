@@ -1,0 +1,73 @@
+# Hosts: managing songs and the night without the shared key
+
+Bead `karaoke-players-host-role`. Before this, the only admin power was the shared `KARAOKE_API_KEY`: one secret for
+everyone, pasted into pages, with no record of who used it and no way to take it back from one person. A **host** is a
+normal player account with the host role. A host does from their own signed-in session what the key allows, and every
+change they make is logged.
+
+Code: `players.py` (the role and second-factor sessions), `auth.py` (the guard), `host_audit.py` (the log and the
+grant/revoke helpers), `hosts_routes.py` (HTTP), `host_cli.py` (command line). Tests: `tests/test_hosts.py`,
+`tests/test_host_routes.py`, `tests/test_host_cli.py` (real Postgres), and the route inventory in
+`tests/test_security_api_auth.py`.
+
+## Who may be a host
+
+- **A host must have a second factor**: an authenticator app (TOTP) or a passkey on their account. Granting the role to
+  a player without one is refused (HTTP 409; the command line says so and exits 1).
+- **A host's powers need a second-factor sign-in.** Each session records whether it was started with the authenticator
+  code or a passkey (`player_sessions.second_factor`). A host who signs in with the password alone (possible when they
+  have a passkey but no app) is an ordinary player in that session.
+- **The check runs on every request**: the session must be unexpired and second-factor, the player must still be a host,
+  and must still have an authenticator app or a passkey. Revoking the role, or removing the last second factor, takes
+  effect on the next request, without signing anyone out.
+
+## What a host can do
+
+Every route that took `X-API-Key` now takes either the key or a host's session. The guard is `auth.host_or_key`;
+`auth.require_host` adds the audit log, and is what the managing routes use. The route inventory calls this
+`host-or-key` (see [api-auth.md](api-auth.md)).
+
+- **The API key keeps working** for scripts (the batch runner, ingest with curl). A key that is sent is always checked,
+  so a wrong key is refused (401) even from a host's browser; it never falls back to the session.
+- **A host session counts only from this site's own pages.** The guard includes `same_origin`, so another site's page
+  cannot use a host's cookie (403). Scripts send no `Origin` and are not affected.
+- **With no `KARAOKE_API_KEY` set**, a request with a key is still 503 (the key is disabled), but hosts can still sign
+  in and manage songs.
+
+## Making the first host, and the others
+
+| How | Who can | Command |
+| --- | --- | --- |
+| Command line, on the server | whoever can run commands in the app container | `docker compose exec karaoke-app /app/.venv/bin/python -m host_cli grant <name>` (also `revoke <name>`, `list`) |
+| HTTP with the API key | whoever holds the key | `curl -X POST -H "X-API-Key: $KARAOKE_API_KEY" -H 'Content-Type: application/json' -d '{"name": "<name>"}' http://localhost:8000/api/v1/hosts` |
+| HTTP as a host | any host | `POST /api/v1/hosts {name}`, `DELETE /api/v1/hosts/{player_id}`, `GET /api/v1/hosts` |
+
+The player signs up first (any name), turns on an authenticator app or adds a passkey on the account page, and is then
+granted the role. A host can grant and revoke any host, including themselves; if the last host is revoked, the command
+line or the key makes a new one.
+
+## The audit log
+
+`host_actions` (migration 0008) has one row per action: **when** (`at`), **who** (`actor`: the host's name at the time,
+`API key` or `command line`, plus the host's player id) and **what** (`action`, and `target` for a grant or revoke).
+
+- Every change through a managing route, by a host or by the key, is logged as `<METHOD> <path>`, for example
+  `DELETE /api/v1/songs/<id>`. The row is written when the guard lets the request through, before the route runs, so a
+  request that then fails (404, 422) is still logged as attempted.
+- Granting and revoking are logged as `grant host` / `revoke host` with the player's name, whether from HTTP or the
+  command line. Reads (`GET`) are not logged.
+- `GET /api/v1/host-actions` lists the newest 500, newest first, to hosts and the key.
+- The actor's name is copied into the row, so the log reads right after a rename. When a host deletes their account the
+  player id is cleared (`ON DELETE SET NULL`) and the name stays.
+- Nothing in a row is secret: no key, cookie or request body is stored.
+
+## Decided for now, and open
+
+- **Queue rules (second PR of this bead):** guests keep today's open queue for their own turns; only hosts can skip,
+  remove or reorder anyone's turn. That PR also moves the remote and the admin page from a pasted key to the host
+  session. The maintainer can change the queue rule.
+- **The key is not scoped yet.** It still opens every managing route. Scoping it to ingest only is possible once the
+  pages use host sessions.
+- **No limit on the log's size.** It grows by one row per change; at a party's scale that is small. Pruning can come
+  with backups.
+- Host actions on the queue are not logged yet (the queue routes have no host guard until the second PR).

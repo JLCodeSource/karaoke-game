@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from api import Cat, Config, Lookup, Store
-from auth import require_api_key
+from auth import require_host
 from cover_backfill import CoverSummary, Outcome, backfill_covers
 from deps import get_cover_jobs
 from lyrics_jobs import BackfillJob, BackfillJobs, BackfillRunning, JobState, Progress
@@ -59,7 +59,7 @@ class CoverStatus(BaseModel):
     "/api/v1/covers/backfill",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=CoverStatus,
-    dependencies=[Depends(require_api_key)],
+    dependencies=[Depends(require_host)],
     responses={409: {"description": "a cover backfill is already running; its job_id is in the body"}},
 )
 async def backfill_all_covers(
@@ -84,7 +84,7 @@ async def backfill_all_covers(
     return CoverStatus.of(job)
 
 
-@router.get("/api/v1/covers/backfill/{job_id}", dependencies=[Depends(require_api_key)])
+@router.get("/api/v1/covers/backfill/{job_id}", dependencies=[Depends(require_host)])
 async def cover_backfill_status(job_id: str, jobs: CoverJobs) -> CoverStatus:
     """How far a cover backfill has got (state, songs done of the total, the counts and each song's result so far)."""
     job = jobs.get(job_id)

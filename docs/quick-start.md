@@ -113,7 +113,9 @@ and covers the other options. For a whole evening with the TV and phones, see [k
 ## 6. Your API key, and your first song
 
 `KARAOKE_API_KEY` from step 2 is the key. Anyone can open the player and sign in as a singer; only a request that
-carries the key can add, reprocess or delete songs.
+carries the key, or comes from a signed-in host, can add, reprocess or delete songs. To make yourself a host, sign up,
+turn on an authenticator app or a passkey on the account page, then run
+`docker compose exec karaoke-app /app/.venv/bin/python -m host_cli grant <your name>` ([security/hosts.md](security/hosts.md)).
 
 **In the browser:** open <http://localhost:8000/index.html>, paste the key, choose an audio file (mp3, flac, wav, m4a
 or ogg), give it a title and, if you have them, a `lyrics.json` ([format](../README.md#lyrics-format)), and upload. The
