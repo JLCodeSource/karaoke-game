@@ -2,31 +2,31 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { installPage, setGlobal, settle } from "./fake-dom.ts";
 import { FakePc, FakeSocket, fakeStream, streamOf } from "./fake-rtc.ts";
-import { fetchStub, reply } from "./helpers.ts";
+import { fetchStub, reply, roomReply } from "./helpers.ts";
 import { setupPhoneBox } from "../js/phone-box.js";
 
 const page = installPage(["phone", "phone-status", "phone-video", "phone-qr", "phone-link", "phone-box", "status"], { phone: "button", "phone-video": "video" });
 setGlobal("WebSocket", FakeSocket);
 setGlobal("RTCPeerConnection", FakePc);
 setGlobal("location", { origin: "https://game.test:8443" });
-let roomReply = () => reply({ room: "r1", player_token: "tk", join_url: "https://game.test:8443/phone.html#room=r1&token=pt", qr_svg: "<svg/>" });
-setGlobal("fetch", fetchStub(() => roomReply()));
+let answerRoom = () => roomReply({ origin: "https://game.test:8443" });
+setGlobal("fetch", fetchStub(() => answerRoom()));
 
 const streams: { stream: MediaStream; link: unknown }[] = [];
 setupPhoneBox((stream, link) => streams.push({ stream, link }), { makeStream: streamOf });
 
 test("a failed link shows the error, lets the button be pressed again", async () => {
-  roomReply = () => reply({}, { status: 500 });
+  answerRoom = () => reply({}, { status: 500 });
   await page.el("phone").fire("click");
   assert.equal(page.el("status").textContent, "Could not open a phone link (500)");
   assert.equal(page.el("phone").disabled, false);
-  roomReply = () => { throw "odd"; };
+  answerRoom = () => { throw "odd"; };
   await page.el("phone").fire("click");
   assert.equal(page.el("status").textContent, "odd");
 });
 
 test("the QR box shows the link without its secret, then the phone's stream reaches the player with its video", async () => {
-  roomReply = () => reply({ room: "r1", player_token: "tk", join_url: "https://game.test:8443/phone.html#room=r1&token=pt", qr_svg: "<svg/>" });
+  answerRoom = () => roomReply({ origin: "https://game.test:8443" });
   page.el("phone-box").hidden = true;
   await page.el("phone").fire("click");
   assert.equal(page.el("phone").disabled, true);
