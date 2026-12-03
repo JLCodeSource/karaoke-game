@@ -91,10 +91,9 @@ const tabStorage = (): Storage | undefined => {
 };
 const nightBegan = nightStart(tabStorage(), Date.now());
 
-/** One board line: the name, the number, and (for the night) what else they did. */
-function boardRow(name: string, total: number, detail?: string): HTMLLIElement {
+/** One board line, a span per part (its class, its text): who, the number, and for the night what else they did. */
+function boardRow(...parts: [kind: string, text: string][]): HTMLLIElement {
   const li = document.createElement("li");
-  const parts: [string, string][] = [["who", name], ["total", String(total)], ...(detail === undefined ? [] : [["detail", detail] as [string, string]])];
   for (const [kind, text] of parts) {
     const span = document.createElement("span");
     span.className = kind;
@@ -110,7 +109,7 @@ function drawBoards(board: Scoreboard | null): void {
   const song = board?.song?.entries.length ? board.song : null;
   $("tv-boards").hidden = !board || (board.night.length === 0 && !song);
   if (!board) return;
-  $("tv-night").replaceChildren(...board.night.map((entry) => boardRow(entry.name, entry.total, nightDetail(entry))));
+  $("tv-night").replaceChildren(...board.night.map((entry) => boardRow(["who", entry.name], ["total", String(entry.total)], ["detail", nightDetail(entry)])));
   const { bestCombo, mostPerfects } = nightLeaders(board.night);
   $("tv-night-leaders").textContent = [
     bestCombo ? `Best combo: ${bestCombo.name} (${bestCombo.best_combo})` : "",
@@ -118,7 +117,7 @@ function drawBoards(board: Scoreboard | null): void {
   ].filter(Boolean).join(" · ");
   $("tv-song-board-box").hidden = !song;
   $("tv-song-board-title").textContent = song ? `All-time: ${song.title}` : "";
-  $("tv-song-board").replaceChildren(...(song?.entries ?? []).map((entry) => boardRow(entry.name ?? "", entry.score)));
+  $("tv-song-board").replaceChildren(...(song?.entries ?? []).map((entry) => boardRow(["who", entry.name ?? ""], ["total", String(entry.score)])));
 }
 
 const screen: TvScreen = {
