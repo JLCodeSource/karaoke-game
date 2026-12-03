@@ -9,6 +9,9 @@ owner: ``karaoke-test.pid`` and ``karaoke-test.pidns`` (the process and its pid 
 - its owner is dead, judged only when the owner's pid namespace is this process's own (elsewhere the pid means nothing), or
 - it is older than the age limit (12 hours by default), whatever its owner: a hung run, a reused pid, no owner labels.
 
+It also removes the npm homes that scripts/test-changed-lib.sh's node_docker leaves when its run is killed
+(``karaoke-npm-home.<pid>.<pid namespace inode>.<random>`` in TMPDIR or /tmp), by the same two rules.
+
 Only containers with the ``karaoke-test`` label are ever touched, so the game's compose stack is safe. They are removed with
 ``docker rm -f -v``, which takes their anonymous volumes; no volume is removed by itself, so named volumes are safe too.
 
@@ -21,6 +24,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -28,6 +32,7 @@ LABEL = "karaoke-test"
 OWNER_PID = f"{LABEL}.pid"
 OWNER_PIDNS = f"{LABEL}.pidns"
 MAX_AGE = timedelta(hours=12)
+NPM_HOME = "karaoke-npm-home"
 
 
 def owner_labels() -> dict[str, str]:
@@ -57,14 +62,34 @@ def reap(max_age: timedelta = MAX_AGE) -> list[str]:
 
 
 def npm_home_folders() -> list[Path]:
-    """Stub."""
-    return []
+    """Where node_docker makes its npm homes: TMPDIR (mktemp -t), and /tmp for runs without it or from before it."""
+    return list(dict.fromkeys([Path(tempfile.gettempdir()), Path("/tmp")]))  # noqa: S108 - looked in, not written to
 
 
 def reap_npm_homes(max_age: timedelta = MAX_AGE, folders: list[Path] | None = None) -> list[str]:
-    """Stub."""
-    del max_age, folders
-    return []
+    """Remove the abandoned npm homes in ``folders`` (default: npm_home_folders()); return their paths."""
+    reaped = []
+    for folder in npm_home_folders() if folders is None else folders:
+        for home in sorted(folder.glob(f"{NPM_HOME}.*")):
+            if not home.is_dir() or home.is_symlink() or not _npm_home_abandoned(home, max_age):
+                continue
+            try:
+                shutil.rmtree(home)
+            except OSError:  # another user's, or a file we may not delete: leave it to its owner
+                continue
+            reaped.append(str(home))
+    return reaped
+
+
+def _npm_home_abandoned(home: Path, max_age: timedelta) -> bool:
+    if datetime.now(UTC) - datetime.fromtimestamp(home.stat().st_mtime, UTC) > max_age:
+        return True
+    parts = home.name.split(".")  # karaoke-npm-home.<pid>.<pid namespace inode>.<random>
+    if len(parts) != 4 or not parts[1].isdigit():
+        return False
+    if parts[2] != "".join(c for c in _pid_namespace() if c.isdigit()):
+        return False
+    return not _alive(int(parts[1]))
 
 
 def _run(docker: str, *args: str) -> subprocess.CompletedProcess[str]:
@@ -96,10 +121,11 @@ def _alive(pid: int) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Remove karaoke-test containers whose run died or that are too old.")
+    parser = argparse.ArgumentParser(description="Remove the test servers and npm homes whose run died or that are too old.")
     parser.add_argument("--max-age-hours", type=float, default=MAX_AGE.total_seconds() / 3600)
     options = parser.parse_args(argv)
-    for name in reap(timedelta(hours=options.max_age_hours)):
+    max_age = timedelta(hours=options.max_age_hours)
+    for name in [*reap(max_age), *reap_npm_homes(max_age)]:
         print(f"reaped {name}")
     return 0
 
