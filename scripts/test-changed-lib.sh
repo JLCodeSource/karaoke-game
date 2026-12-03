@@ -32,12 +32,12 @@ passed_before() {
 # node_docker IMAGE DIR COMMAND...: run COMMAND in IMAGE with DIR mounted at its own path (so the paths in c8's report are the
 # ones the gate looks for) and as the working directory. The container runs as the caller's UID and GID, so what it leaves in
 # DIR (node_modules, coverage) is the caller's to delete: a root-owned file would make `git worktree remove` fail. HOME is a
-# fresh folder under /tmp (the one place an arbitrary UID can write) for npm's cache: a shared /tmp/.npm made runs at once
-# race on it, and npm then died with -errno (exit 243) and, under --silent, no message.
+# fresh folder of the caller's under $TMPDIR (default /tmp), mounted at its own path, for npm's cache: a shared /tmp/.npm made
+# runs at once race on it, and npm then died with -errno (exit 243) and, under --silent, no message.
 node_docker() {
   local image=$1 dir=$2 home status=0
   shift 2
-  home=$(mktemp -d /tmp/karaoke-npm-home.XXXXXX)
+  home=$(mktemp -d -t karaoke-npm-home.XXXXXX)
   docker run --rm --user "$(id -u):$(id -g)" -e "HOME=$home" -v "$home:$home" -v "$dir:$dir" -w "$dir" "$image" "$@" || status=$?
   rm -rf "$home"
   return "$status"
