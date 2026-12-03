@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
 from client_guards import address_key as address_key  # re-exported: other routes import these from here
-from client_guards import refuse_too_many_requests
+from client_guards import over_https, refuse_too_many_requests
 from client_guards import same_origin as same_origin
 from deps import get_pitch_traces, get_recordings
 from error_handlers import refusal
@@ -118,10 +118,6 @@ def get_accounts(request: Request) -> Accounts:
 AccountsDep = Annotated[Accounts, Depends(get_accounts)]
 
 
-def _secure(request: Request) -> bool:
-    return request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-
-
 async def sign_in_as(
     response: Response, request: Request, accounts: Accounts, player_id: str, *, second_factor: bool = False
 ) -> None:
@@ -136,7 +132,7 @@ async def sign_in_as(
         max_age=SESSION_DAYS * 24 * 3600,
         httponly=True,
         samesite="lax",
-        secure=_secure(request),
+        secure=over_https(request),
         path="/",
     )
 
