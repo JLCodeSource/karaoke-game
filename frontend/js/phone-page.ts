@@ -87,15 +87,15 @@ if (!join) {
     $("status").textContent = message;
     $("start-box").hidden = !startAgain;
   };
+  /** Say where the connection stands; released means the TV has moved on to the next singer, so this turn is over. */
+  const showState = (state: PhoneState): void => {
+    if (state === "released") return finish(MESSAGES.released, false);
+    $("status").textContent = MESSAGES[state];
+  };
   const start = async (): Promise<void> => {
     $("start-box").hidden = true;
     try {
-      link = await joinAsPhone({
-        ...join,
-        // released: the TV has moved on to the next singer, so this phone's turn is over
-        onState: (state) => (state === "released" ? finish(MESSAGES[state], false) : ($("status").textContent = MESSAGES[state])),
-        onRecording: heard,
-      });
+      link = await joinAsPhone({ ...join, onState: showState, onRecording: heard });
     } catch (e) {
       $("status").textContent = `Could not use the microphone: ${describeError(e)}`;
       $("start-box").hidden = false;
