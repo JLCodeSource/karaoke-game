@@ -678,8 +678,9 @@ async function startNextTurn(): Promise<void> {
 async function renderQueue(): Promise<void> {
   const box = $("queue-box");
   let turns;
+  let host;
   try {
-    ({ turns } = await queue.list());
+    ({ turns, host } = await queue.list());
   } catch (err) {
     box.hidden = false;
     $("queue-list").textContent = "";
@@ -697,7 +698,8 @@ async function renderQueue(): Promise<void> {
     if (turn.status === "singing") {
       li.className = "singing";
       li.prepend("Now: ");
-    } else {
+    } else if (host === true || turn.mine === true) {
+      // only the browser that queued a turn, or a host, may change it
       const controls: [string, string, () => Promise<unknown>][] = [
         ["\u2191", "Earlier", () => queue.move(turn.entry_id, -1)],
         ["\u2193", "Later", () => queue.move(turn.entry_id, 1)],
