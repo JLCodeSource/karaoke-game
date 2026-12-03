@@ -105,3 +105,27 @@ async def test_a_malformed_song_id_in_a_resource_never_reaches_the_api(api: Fake
     with pytest.raises(MCPError, match="^Not a song id$"):
         await mcp.read_resource("karaoke://songs/not-a-song/lyrics")
     assert api.requests == []
+
+
+ORIGINAL = [{"pitch": 60, "start": 1.0, "duration": 0.5}, {"pitch": 62, "start": 1.5, "duration": 0.5}]
+EDITED = [{"pitch": 60, "start": 1.0, "duration": 0.5}, {"pitch": 64, "start": 1.5, "duration": 0.5}]
+
+
+async def test_a_songs_melody_notes_are_a_resource(api: FakeApi, mcp: FastMCPClient) -> None:
+    api.answer(f"/api/v1/songs/{SONG_ID}/melody", {"original": ORIGINAL, "edited": None})
+
+    assert await read_json(mcp, f"karaoke://songs/{SONG_ID}/notes") == {"song_id": SONG_ID, "edited": False, "notes": ORIGINAL}
+
+
+async def test_corrected_notes_are_the_ones_given_as_they_are_the_ones_scored(api: FakeApi, mcp: FastMCPClient) -> None:
+    api.answer(f"/api/v1/songs/{SONG_ID}/melody", {"original": ORIGINAL, "edited": EDITED})
+
+    assert await read_json(mcp, f"karaoke://songs/{SONG_ID}/notes") == {"song_id": SONG_ID, "edited": True, "notes": EDITED}
+
+
+async def test_the_notes_of_an_unknown_song_or_a_bad_id_say_so(api: FakeApi, mcp: FastMCPClient) -> None:
+    with pytest.raises(MCPError, match="^Song not found$"):
+        await mcp.read_resource(f"karaoke://songs/{SONG_ID}/notes")
+    with pytest.raises(MCPError, match="^Not a song id$"):
+        await mcp.read_resource("karaoke://songs/not-a-song/notes")
+    assert len(api.requests) == 1  # only the first one asked the API
