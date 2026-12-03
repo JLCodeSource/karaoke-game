@@ -221,6 +221,8 @@ const rollTime = () => song().evaluate(() => Number(document.getElementById("rol
 const before = await rollTime();
 await tv2.screenshot({ path: process.env.SHOT_VIDEO || "/tmp/night-video-box.png" });
 if (await song().isVisible("#phone-video")) throw new Error("the player's own preview should give way to the TV's");
+step("during the song, with the score and the singer's video showing, the remote's code is still whole on the TV");
+await checkQr(tv2, "#tv-qr", 150, "tv 1280x720 during a song, video in its box");
 step("flip to the back camera, then show it dimmed behind the song");
 await singer.click("#camera-flip");
 await videoOnTv();
