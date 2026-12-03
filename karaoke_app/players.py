@@ -81,6 +81,14 @@ class BadInputError(ValueError):
     pass
 
 
+class UnknownPlayerError(LookupError):
+    pass
+
+
+class SecondFactorNeededError(ValueError):
+    """Only a player with an authenticator app or a passkey may be a host."""
+
+
 def tidy_name(name: str) -> str:
     return " ".join(str(name).split())[:MAX_NAME]
 
@@ -177,6 +185,22 @@ class Accounts:
         """Remove the player; their sessions, passkeys and authenticator go with them (the foreign keys cascade)."""
         async with self.sessions() as session, session.begin():
             await session.execute(delete(Player).where(Player.player_id == uuid.UUID(player_id)))
+
+    # --- the host role -----------------------------------------------------------------------------------------
+
+    async def is_host(self, player_id: str) -> bool:
+        del player_id
+        return False
+
+    async def hosts(self) -> list[PlayerInfo]:
+        return []
+
+    async def make_host(self, name: str) -> PlayerInfo:
+        raise UnknownPlayerError(name)
+
+    async def revoke_host(self, player_id: str) -> bool:
+        del player_id
+        return False
 
     # --- authenticator app (TOTP) -----------------------------------------------------------------------------
     # The secret is kept as JSON {"secret", "last_step"} in a credential of kind "totp-pending" until the player
