@@ -43,6 +43,14 @@ class Claim(BaseModel):
     claim_token: str = Field(min_length=20, max_length=100)
 
 
+MAX_DETAILS = 20_000  # characters of a result's details, as Python prints them
+
+
+def refuse_large_details(body: Result) -> None:
+    if len(str(body.details)) > MAX_DETAILS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "details too large")
+
+
 def get_performances(request: Request) -> Performances:
     performances: Performances | None = getattr(request.app.state, "performances", None)
     if performances is None:
@@ -55,8 +63,7 @@ PerformancesDep = Annotated[Performances, Depends(get_performances)]
 
 @router.post("/api/v1/performances", status_code=status.HTTP_201_CREATED, dependencies=[Depends(same_origin)])
 async def record_performance(body: Result, player: PlayerDep, performances: PerformancesDep) -> dict[str, Any]:
-    if len(str(body.details)) > 20_000:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "details too large")
+    refuse_large_details(body)
     try:
         recorded = await performances.record(player.player_id, body.song_id, body.score, body.details)
     except UnknownSongError as err:
@@ -66,8 +73,7 @@ async def record_performance(body: Result, player: PlayerDep, performances: Perf
 
 @router.post("/api/v1/guest-performances", status_code=status.HTTP_201_CREATED, dependencies=guest_score_guards)
 async def record_guest_performance(body: GuestResult, performances: PerformancesDep) -> dict[str, Any]:
-    if len(str(body.details)) > 20_000:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "details too large")
+    refuse_large_details(body)
     try:
         performance_id, token = await performances.record_guest(
             body.name, body.song_id, body.score, body.details, body.claim_token
