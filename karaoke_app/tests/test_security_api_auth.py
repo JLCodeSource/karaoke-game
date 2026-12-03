@@ -16,7 +16,7 @@ from fastapi.routing import APIRoute, APIWebSocketRoute
 from fastapi.testclient import TestClient
 
 import main
-from auth import require_api_key
+from auth import host_or_key, require_api_key
 from deps import get_pitch_traces, get_recordings
 from pitch_traces import PitchTraceStore
 from players import PlayerInfo
@@ -102,6 +102,10 @@ KEY_ROUTES = [
     ("GET", "/api/v1/debug/pitch-traces"),
     ("GET", "/api/v1/debug/pitch-traces/abc"),
     ("DELETE", "/api/v1/debug/pitch-traces/abc"),
+    ("GET", "/api/v1/hosts"),
+    ("POST", "/api/v1/hosts"),
+    ("DELETE", f"/api/v1/hosts/{SONG}"),
+    ("GET", "/api/v1/host-actions"),
 ]
 SESSION_ROUTES = [
     ("POST", "/api/v1/ratings"),
@@ -138,45 +142,46 @@ def test_session_routes_refuse_a_request_without_a_session(stranger: TestClient,
 
 
 # Every route and the protection its dependencies give it (docs/security/api-auth.md says why each open one is open).
-# "key": X-API-Key; "session": a signed-in player's cookie; "same-origin": refused when sent from another site's page.
+# "key": X-API-Key; "host-or-key": the key or a host's session (docs/security/hosts.md); "session": a signed-in
+# player's cookie; "same-origin": refused when sent from another site's page.
 INVENTORY = {
     ("GET", "/health"): "open",
     ("GET", "/metrics"): "open",
     ("GET", "/status"): "open",
     ("GET", "/ready"): "open",
-    ("POST", "/api/v1/songs"): "key",
+    ("POST", "/api/v1/songs"): "host-or-key+same-origin",
     ("GET", "/api/v1/songs"): "open",
     ("GET", "/songs/{song_id}/status"): "open",
     ("GET", "/songs/{song_id}"): "open",
     ("GET", "/songs/{song_id}/lyric-notes"): "open",
-    ("POST", "/api/v1/songs/{song_id}/align-lyrics"): "key",
-    ("DELETE", "/api/v1/songs/{song_id}/align-lyrics"): "key",
-    ("POST", "/api/v1/songs/{song_id}/lrclib-words"): "key",
-    ("POST", "/api/v1/lyrics/backfill"): "key",
-    ("GET", "/api/v1/lyrics/backfill/{job_id}"): "key",
-    ("POST", "/api/v1/covers/backfill"): "key",
-    ("GET", "/api/v1/covers/backfill/{job_id}"): "key",
-    ("POST", "/api/v1/songs/{song_id}/lyrics"): "key",
-    ("DELETE", "/api/v1/songs/{song_id}/lrclib-words"): "key",
-    ("PUT", "/api/v1/songs/{song_id}/lyric-offset"): "key",
+    ("POST", "/api/v1/songs/{song_id}/align-lyrics"): "host-or-key+same-origin",
+    ("DELETE", "/api/v1/songs/{song_id}/align-lyrics"): "host-or-key+same-origin",
+    ("POST", "/api/v1/songs/{song_id}/lrclib-words"): "host-or-key+same-origin",
+    ("POST", "/api/v1/lyrics/backfill"): "host-or-key+same-origin",
+    ("GET", "/api/v1/lyrics/backfill/{job_id}"): "host-or-key+same-origin",
+    ("POST", "/api/v1/covers/backfill"): "host-or-key+same-origin",
+    ("GET", "/api/v1/covers/backfill/{job_id}"): "host-or-key+same-origin",
+    ("POST", "/api/v1/songs/{song_id}/lyrics"): "host-or-key+same-origin",
+    ("DELETE", "/api/v1/songs/{song_id}/lrclib-words"): "host-or-key+same-origin",
+    ("PUT", "/api/v1/songs/{song_id}/lyric-offset"): "host-or-key+same-origin",
     ("GET", "/api/v1/songs/{song_id}/melody"): "open",
-    ("PUT", "/api/v1/songs/{song_id}/melody"): "key",
-    ("DELETE", "/api/v1/songs/{song_id}/melody"): "key",
+    ("PUT", "/api/v1/songs/{song_id}/melody"): "host-or-key+same-origin",
+    ("DELETE", "/api/v1/songs/{song_id}/melody"): "host-or-key+same-origin",
     ("GET", "/data/lyrics/{song_id}"): "open",
     ("GET", "/data/melody/{song_id}"): "open",
     ("GET", "/data/accompaniment/{song_id}"): "open",
     ("GET", "/data/vocals/{song_id}"): "open",
     ("GET", "/data/stems/{song_id}/{option}/{stem}"): "open",
     ("GET", "/api/v1/songs/{song_id}/stems"): "open",
-    ("PUT", "/api/v1/songs/{song_id}/stems/active"): "key",
-    ("POST", "/api/v1/songs/{song_id}/reprocess"): "key",
-    ("POST", "/api/v1/reprocess"): "key",
-    ("DELETE", "/api/v1/songs/{song_id}"): "key",
+    ("PUT", "/api/v1/songs/{song_id}/stems/active"): "host-or-key+same-origin",
+    ("POST", "/api/v1/songs/{song_id}/reprocess"): "host-or-key+same-origin",
+    ("POST", "/api/v1/reprocess"): "host-or-key+same-origin",
+    ("DELETE", "/api/v1/songs/{song_id}"): "host-or-key+same-origin",
     ("GET", "/api/v1/music"): "open",
     ("GET", "/api/v1/music/art"): "open",
     ("POST", "/api/v1/music/enrich"): "same-origin",
     ("GET", "/api/v1/music/found-art"): "open",
-    ("POST", "/api/v1/music/import"): "key+same-origin",
+    ("POST", "/api/v1/music/import"): "host-or-key+same-origin",
     ("GET", "/api/v1/songs/{song_id}/cover"): "open",
     ("POST", "/api/v1/me/passkeys/options"): "session+same-origin",
     ("POST", "/api/v1/me/passkeys"): "session+same-origin",
@@ -195,9 +200,9 @@ INVENTORY = {
     ("POST", "/api/v1/phone/rooms"): "open",  # karaoke-security-phone-rooms-websocket
     ("WS", "/api/v1/phone/rooms/{code}/ws"): "open",  # the room's token is checked in the handler
     ("POST", "/api/v1/debug/pitch-traces"): "session+same-origin",
-    ("GET", "/api/v1/debug/pitch-traces"): "key",
-    ("GET", "/api/v1/debug/pitch-traces/{trace_id}"): "key",
-    ("DELETE", "/api/v1/debug/pitch-traces/{trace_id}"): "key",
+    ("GET", "/api/v1/debug/pitch-traces"): "host-or-key+same-origin",
+    ("GET", "/api/v1/debug/pitch-traces/{trace_id}"): "host-or-key+same-origin",
+    ("DELETE", "/api/v1/debug/pitch-traces/{trace_id}"): "host-or-key+same-origin",
     ("GET", "/api/v1/me/pitch-traces"): "session",
     ("GET", "/api/v1/me/pitch-traces/{trace_id}"): "session",
     ("DELETE", "/api/v1/me/pitch-traces"): "session+same-origin",
@@ -209,6 +214,10 @@ INVENTORY = {
     ("DELETE", "/api/v1/me"): "session+same-origin",
     ("POST", "/api/v1/me/delete/options"): "session+same-origin",
     ("POST", "/api/v1/me/delete/passkey"): "session+same-origin",
+    ("GET", "/api/v1/hosts"): "host-or-key+same-origin",
+    ("POST", "/api/v1/hosts"): "host-or-key+same-origin",
+    ("DELETE", "/api/v1/hosts/{player_id}"): "host-or-key+same-origin",
+    ("GET", "/api/v1/host-actions"): "host-or-key+same-origin",
     ("GET", "/api/v1/me/totp"): "session",
     ("POST", "/api/v1/me/totp"): "session+same-origin",
     ("POST", "/api/v1/me/totp/confirm"): "session+same-origin",
@@ -227,7 +236,12 @@ INVENTORY = {
     ("GET", "/api/v1/recordings/{recording_id}"): "session",
     ("DELETE", "/api/v1/recordings/{recording_id}"): "session+same-origin",
 }
-GUARDS = ((require_api_key, "key"), (current_player, "session"), (same_origin, "same-origin"))
+GUARDS = (
+    (require_api_key, "key"),
+    (host_or_key, "host-or-key"),
+    (current_player, "session"),
+    (same_origin, "same-origin"),
+)
 
 
 def _calls(dependant: Dependant) -> set[object]:
