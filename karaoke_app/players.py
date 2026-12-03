@@ -18,11 +18,25 @@ from typing import Any
 import pyotp
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, delete, false, func, select, update
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Exists,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    delete,
+    exists,
+    false,
+    func,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, QueryableAttribute, mapped_column
 
 from catalog import Base
 
@@ -103,6 +117,11 @@ def name_key(name: str) -> str:
 
 def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _has_second_factor(player_id: QueryableAttribute[uuid.UUID] | uuid.UUID) -> Exists:
+    """Whether the player has an authenticator app or a passkey: what a host must have."""
+    return exists().where(Credential.player_id == player_id, Credential.kind.in_(SECOND_FACTORS))
 
 
 def _info(player: Player) -> PlayerInfo:
@@ -187,9 +206,6 @@ class Accounts:
         """The host a session token belongs to, when it was started with a second factor the host still has."""
         if not token:
             return None
-        second = select(Credential.credential_id).where(
-            Credential.player_id == Player.player_id, Credential.kind.in_(SECOND_FACTORS)
-        )
         query = (
             select(Player)
             .join(PlayerSession, PlayerSession.player_id == Player.player_id)
@@ -198,7 +214,7 @@ class Accounts:
                 PlayerSession.expires_at > func.now(),
                 PlayerSession.second_factor,
                 Player.is_host,
-                second.exists(),
+                _has_second_factor(Player.player_id),
             )
         )
         async with self.sessions() as session:
@@ -236,10 +252,7 @@ class Accounts:
             player = found.scalar_one_or_none()
             if player is None:
                 raise UnknownPlayerError(name)
-            second = select(Credential.credential_id).where(
-                Credential.player_id == player.player_id, Credential.kind.in_(SECOND_FACTORS)
-            )
-            if (await session.execute(second.limit(1))).first() is None:
+            if not await session.scalar(select(_has_second_factor(player.player_id))):
                 raise SecondFactorNeededError(player.name)
             player.is_host = True
             return _info(player)
