@@ -2,10 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { installPage, setGlobal, settle } from "./fake-dom.ts";
+import { ENTRY_IDS } from "./fake-entry.ts";
 import { fetchStub, reply } from "./helpers.ts";
 
 const page = installPage(
-  ["song-form", "error", "submit", "title", "artist", "quality", "audio", "lyrics", "progress", "done", "upload-bar", "api-key-box", "api-key", "upload-label", "play-link", "stages"],
+  ENTRY_IDS,
 );
 page.el("api-key").setAttribute("required", ""); // as in index.html
 const headers: Record<string, string>[] = [];
