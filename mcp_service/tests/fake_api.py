@@ -10,6 +10,7 @@ from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from fastmcp.client.transports import FastMCPTransport
 from mcp.types import TextContent
+
 from server import build_server
 
 API_KEY = "test-api-key-not-a-secret"
