@@ -9,6 +9,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
+from fastapi import Request
 from sqlalchemy import DateTime, ForeignKey, Index, String, Text, func, select
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -80,6 +81,11 @@ async def log_host_action(audit: HostAudit | None, actor: Actor, action: str, ta
     """Record the action, unless the app runs without a database (then there is no log, and no host either)."""
     if audit is not None:
         await audit.record(actor, action, target)
+
+
+async def log_route_change(audit: HostAudit | None, actor: Actor, request: Request) -> None:
+    """Record a change made through a route as "<METHOD> <path>" (no body: nothing secret goes in the log)."""
+    await log_host_action(audit, actor, f"{request.method} {request.url.path}")
 
 
 async def grant_host(accounts: Accounts, audit: HostAudit | None, actor: Actor, name: str) -> PlayerInfo:

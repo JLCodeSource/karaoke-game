@@ -14,18 +14,23 @@ export interface Turn {
   artist?: string | null;
   singers?: string[] | null;
   status?: string;
+  /** This browser queued it: it may move or remove it (a host may change any turn). */
+  mine?: boolean;
 }
 
 /** The whole queue as GET /api/v1/queue answers. */
 export interface QueueSnapshot {
   version: number;
   turns: Turn[];
+  /** The viewer is a host: they may move or remove any turn. */
+  host?: boolean;
 }
 
 export interface QueueClient {
   list(): Promise<QueueSnapshot>;
   add(songId: string, singers: string[], options?: { fair?: boolean }): Promise<Turn | null>;
-  move(entryId: string, by: number): Promise<QueueSnapshot | null>;
+  /** The server answers 204: nothing comes back (the queue event says what changed). */
+  move(entryId: string, by: number): Promise<null>;
   remove(entryId: string): Promise<null>;
   next(): Promise<Turn | null>;
   subscribe(onChange: () => void): () => void;
@@ -69,6 +74,9 @@ export function turnUrl(turn: Pick<Turn, "song_id" | "singers">, debug: string |
   return `?${params}`;
 }
 
+/** Whether this browser may move or remove the turn: it queued it, or the viewer is a host (the server enforces it). */
+export const mayChange = (turn: Pick<Turn, "mine">, host: boolean | undefined): boolean => host === true || turn.mine === true;
+
 export const nextWaiting = (turns: readonly Turn[]): Turn | null => turns.find((t) => t.status === "waiting") ?? null;
 
 export class QueueUnavailable extends Error {}
@@ -99,7 +107,10 @@ export function createQueueClient({ base = "", fetchImpl = (input, init) => fetc
   return {
     list: async () => (await call<QueueSnapshot>("")) ?? { version: 0, turns: [] },
     add: (songId, singers, { fair = false } = {}) => call<Turn>("", { method: "POST", body: { song_id: songId, singers, fair } }),
-    move: (entryId, by) => call<QueueSnapshot>(`/${encodeURIComponent(entryId)}/move`, { method: "POST", body: { by } }),
+    move: async (entryId, by) => {
+      await call(`/${encodeURIComponent(entryId)}/move`, { method: "POST", body: { by } });
+      return null;
+    },
     remove: async (entryId) => {
       await call(`/${encodeURIComponent(entryId)}`, { method: "DELETE" });
       return null;

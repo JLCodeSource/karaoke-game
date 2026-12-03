@@ -29,7 +29,7 @@ setGlobal("EventSource", FakeEventSource);
 setGlobal("navigator", {});
 
 const calls: { url: string; method: string; body: string }[] = [];
-let queue: { status: number; turns: object[] } = { status: 200, turns: [] };
+let queue: { status: number; turns: object[]; host?: boolean } = { status: 200, turns: [] };
 let songs: { status: number; list: object[] } = { status: 200, list: [] };
 let queueWrite: { status: number } = { status: 200 };
 setGlobal(
@@ -37,7 +37,7 @@ setGlobal(
   fetchStub((url, init) => {
     calls.push({ url, method: init?.method ?? "GET", body: String(init?.body ?? "") });
     if (url === "/api/v1/me") return reply({}, { status: 401 });
-    if (url === "/api/v1/queue" && (init?.method ?? "GET") === "GET") return reply({ version: 1, turns: queue.turns }, { status: queue.status });
+    if (url === "/api/v1/queue" && (init?.method ?? "GET") === "GET") return reply({ version: 1, turns: queue.turns, host: queue.host }, { status: queue.status });
     if (url.startsWith("/api/v1/queue")) return reply({ detail: "queue write failed" }, { status: queueWrite.status === 200 ? 204 : queueWrite.status });
     if (url.startsWith("/api/v1/songs?")) return reply(songs.list, { status: songs.status });
     if (url === "/songs/missing") return reply({}, { status: 404 });
@@ -49,7 +49,7 @@ await import("../js/app.js");
 await settle();
 
 const singing = { entry_id: "e1", song_id: "s1", title: "Alpha", singers: ["Ann"], status: "singing" };
-const waiting = { entry_id: "e2", song_id: "s2", title: "Beta", singers: [], status: "waiting" };
+const waiting = { entry_id: "e2", song_id: "s2", title: "Beta", singers: [], status: "waiting", mine: true }; // queued on this browser
 const rows = (id: string) => page.el(id).children;
 
 test("with no song chosen the player shows the library and the queue, not the player", () => {
@@ -108,6 +108,18 @@ test("the buttons move or remove a turn on the server; a refusal is shown", asyn
   await settle();
   assert.equal(page.el("status").textContent, "queue write failed");
   queueWrite = { status: 200 };
+});
+
+test("a turn someone else queued has no buttons, unless this browser is a host's", async () => {
+  const theirs = { ...waiting, entry_id: "e3", mine: false };
+  queue = { status: 200, turns: [theirs] };
+  FakeEventSource.last.emit("queue");
+  await settle();
+  assert.equal(rows("queue-list")[0]?.children.length, 0);
+  queue = { status: 200, turns: [theirs], host: true };
+  FakeEventSource.last.emit("queue");
+  await settle();
+  assert.deepEqual(rows("queue-list")[0]?.children.map((b) => b.textContent), ["\u2191", "\u2193", "\u2715"]);
 });
 
 test("with nobody singing the button starts the first turn, and is off when nobody waits", async () => {

@@ -61,13 +61,53 @@ line or the key makes a new one.
   player id is cleared (`ON DELETE SET NULL`) and the name stays.
 - Nothing in a row is secret: no key, cookie or request body is stored.
 
+## The pages: no pasted key for a host
+
+The pages that used to ask for the pasted key ask `GET /api/v1/me` first; its `host` field is true only for a session
+that has host powers (the same test as the guard). For a host they hide the key field and send no key header, so the
+session carries the request. Anyone else sees the key field as before. Code: `frontend/js/host-key.ts`.
+
+| Page | What a host no longer pastes the key for |
+| --- | --- |
+| Add a song (`index.html`) | the upload (the field is also no longer `required`) |
+| Your music (`music.html`) | importing songs |
+| Player (`player.html`) | "Get word timing" |
+| Check the notes (`melody.html`) | saving and reverting note corrections |
+
+A request with no key that is refused (`401`) says to sign in again as a host, or enter the key: the session has
+expired, or the role or the second factor was taken away. An upload never sends an empty key header, since a key that
+is sent is always checked.
+
+## The queue: guests and hosts
+
+The rule, decided by the coordinator for this bead (the maintainer can change it): **guests keep the open queue for
+their own turns; only hosts can remove or reorder anyone's turn, and starting the next turn stays open to every
+screen.**
+
+- **Who queued a turn.** Queueing a turn gives the browser a `karaoke_guest` cookie if it has none: 192 random bits
+  from `secrets`, HttpOnly, SameSite=Lax, Secure over HTTPS, 30 days. It has its own name and is never used for
+  sign-in. The turn keeps only a SHA-256 hash of it (`queue_entries.added_by`, migration 0010), so the database never
+  holds the cookie, and the owner is compared in constant time (`queue_rules.same_owner`). A browser is a guest here
+  even when a player is signed in on it.
+- **Guests** may move or remove only the turns their browser queued; anyone else's is `403`. Turns queued before
+  migration 0010 have no owner, so only a host can change them.
+- **`added_by` is not `player_id`.** `queue_entries.player_id` (migration 0009) is set only when a signed-in player
+  queues a turn with their own name among the singers, so their score reaches their account. It is empty for guests,
+  and for a turn someone queues for other singers, so it cannot say who may change a turn; `added_by` covers every
+  browser that queues.
+- **Hosts** (a second-factor session, as for the managing routes) may move or remove any turn. Each such change goes in
+  the audit log as `<METHOD> <path>`, like the managing routes; a guest's changes to their own turns are not logged.
+- **Starting the next turn stays open to every screen.** The TV starts the next turn by itself when a song ends, and
+  the remote's big button does the same; neither is signed in. Taking someone's turn out while they sing is a remove,
+  so it is a host's (or their own).
+- `GET /api/v1/queue` says per turn whether it is `mine`, and whether the viewer is a `host`. The remote and the
+  player's queue list draw the move and remove buttons only where they are allowed.
+
 ## Decided for now, and open
 
-- **Queue rules (second PR of this bead):** guests keep today's open queue for their own turns; only hosts can skip,
-  remove or reorder anyone's turn. That PR also moves the remote and the admin page from a pasted key to the host
-  session. The maintainer can change the queue rule.
-- **The key is not scoped yet.** It still opens every managing route. Scoping it to ingest only is possible once the
-  pages use host sessions.
+- **The key is not scoped yet.** It still opens every managing route. Scoping it to ingest only is possible now that
+  the pages use host sessions.
 - **No limit on the log's size.** It grows by one row per change; at a party's scale that is small. Pruning can come
   with backups.
-- Host actions on the queue are not logged yet (the queue routes have no host guard until the second PR).
+- **Turns follow the browser, not the account.** A signed-in player's turns belong to the browser they queued them
+  on.

@@ -1,6 +1,7 @@
 // Word timing from LRCLIB for a song already in the library (POST /api/v1/songs/{id}/lrclib-words, API key).
 
 import { describeError, responseDetail } from "./errors.js";
+import { HOST_SESSION_REFUSED, keyHeader } from "./host-key.js";
 
 /** What the server stored: how many lines and words LRCLIB timed. */
 export interface WordTiming {
@@ -10,16 +11,16 @@ export interface WordTiming {
   words: number;
 }
 
-type FetchOptions = { base?: string; fetchImpl?: typeof fetch };
+type FetchOptions = { base?: string; fetchImpl?: typeof fetch; host?: boolean };
 const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
 /** Ask the server to look the song up on LRCLIB and keep its word timing. Throws an Error that says what went wrong. */
-export async function fetchWordTiming(songId: string, apiKey: string, { base = "", fetchImpl = defaultFetch }: FetchOptions = {}): Promise<WordTiming> {
+export async function fetchWordTiming(songId: string, apiKey: string, { base = "", fetchImpl = defaultFetch, host = false }: FetchOptions = {}): Promise<WordTiming> {
   const key = apiKey.trim();
-  if (!key) throw new Error("Enter the game's API key to get word timing.");
-  const res = await fetchImpl(`${base}/api/v1/songs/${encodeURIComponent(songId)}/lrclib-words`, { method: "POST", headers: { "X-API-Key": key } });
+  if (!key && !host) throw new Error("Enter the game's API key to get word timing.");
+  const res = await fetchImpl(`${base}/api/v1/songs/${encodeURIComponent(songId)}/lrclib-words`, { method: "POST", headers: keyHeader(key) });
   if (res.ok) return (await res.json()) as WordTiming;
-  if (res.status === 401) throw new Error("That API key was not accepted.");
+  if (res.status === 401) throw new Error(key ? "That API key was not accepted." : HOST_SESSION_REFUSED);
   if (res.status === 404) throw new Error("LRCLIB has no word timing for this song.");
   const detail = res.status === 503 ? await responseDetail(res) : null;
   throw new Error(detail ?? `Could not get word timing (${res.status}).`);

@@ -204,16 +204,21 @@ support. `404` for an unknown song, an option that does not keep that stem, or a
 
 ## Singing queue (Postgres)
 
-One queue shared by every screen, no sign-in needed. A turn is `{entry_id, song_id, title, artist, singers, status}`
-with `status` `waiting` or `singing`.
+One queue shared by every screen, no sign-in needed. A turn is `{entry_id, song_id, title, artist, singers, status,
+mine}` with `status` `waiting` or `singing`; `mine` is true when this browser queued it.
+
+**Who may change a turn** ([security/hosts.md](security/hosts.md#the-queue-guests-and-hosts)): anyone may queue a turn
+and start the next one. Moving or removing a turn is for the browser that queued it, or a host (`403` otherwise).
+Queueing gives a browser without one a `karaoke_guest` cookie (random, HttpOnly, 30 days); the turn keeps only a hash
+of it.
 
 | Route | Does |
 |---|---|
-| `GET /api/v1/queue` | `{version, turns}`: the singing turn, then the waiting ones in order |
+| `GET /api/v1/queue` | `{version, turns, host}`: the singing turn, then the waiting ones in order; `host` is true when the viewer is a host |
 | `POST /api/v1/queue` | add `{song_id, singers: [names, up to 10], fair: false}`; `fair` places it by fair rotation (each singer's turns in rounds) instead of at the end; `201`, `404` unknown song, `409` song not ready. Queued by a signed-in player with their own name among the singers, the turn is also theirs (see below) |
 | `POST /api/v1/queue/next` | finish the singing turn and start the next waiting one: `{turn}` (null when empty) |
-| `POST /api/v1/queue/{entry_id}/move` | `{"by": -1}` or `{"by": 1}` moves a waiting turn up or down; `204`, `404` |
-| `DELETE /api/v1/queue/{entry_id}` | remove a turn; `204`, `404` |
+| `POST /api/v1/queue/{entry_id}/move` | `{"by": -1}` or `{"by": 1}` moves a waiting turn up or down; `204`, `403` not this browser's turn (and not a host), `404` |
+| `DELETE /api/v1/queue/{entry_id}` | remove a turn; `204`, `403` as for move, `404` |
 | `GET /api/v1/queue/events` | server-sent events: `event: queue` with the current version number, then one per change, and `: keepalive` comments every 15 s; refetch `GET /api/v1/queue` when it changes |
 | `POST /api/v1/queue/{entry_id}/result` | the TV saves the turn it played: `{score: 0-100, details: {}}`; `201 {saved: [{name, player}]}`, one per singer (none for a turn open to anyone); `404` unknown turn; `409` a turn still waiting, already saved, or queued more than a day ago |
 

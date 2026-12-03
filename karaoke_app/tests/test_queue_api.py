@@ -1,6 +1,7 @@
 """The queue's HTTP API, with the real queue on a throwaway Postgres (skipped without TEST_DATABASE_URL)."""
 
 import asyncio
+import contextlib
 import importlib
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
@@ -81,6 +82,50 @@ def test_queue_add_list_move_next_delete(api: TestClient, database_url: str) -> 
     assert api.delete(f"/api/v1/queue/{ann.json()['entry_id']}").status_code == 404
     assert api.delete("/api/v1/queue/not-a-uuid").status_code == 404
     assert api.post("/api/v1/queue/next").json() == {"turn": None}
+
+
+@contextlib.contextmanager
+def browser(api: TestClient, jar: dict[str, str]) -> Iterator[TestClient]:
+    """Another guest's browser: the one test client (the app's connections live on its loop) with that browser's
+    cookies for the duration; what the server sets goes back into ``jar``."""
+    own = dict(api.cookies)
+    api.cookies.clear()
+    api.cookies.update(jar)
+    try:
+        yield api
+    finally:
+        jar.clear()
+        jar.update(dict(api.cookies))
+        api.cookies.clear()
+        api.cookies.update(own)
+
+
+def test_a_guest_moves_and_removes_only_the_turns_they_queued(api: TestClient, database_url: str) -> None:
+    song = _song(database_url, "Paper Lanterns")
+    ann = api.post("/api/v1/queue", json={"song_id": song, "singers": ["Ann"]}).json()["entry_id"]
+    bobs: dict[str, str] = {}
+    with browser(api, bobs) as bob_browser:
+        bob = bob_browser.post("/api/v1/queue", json={"song_id": song, "singers": ["Bob"]}).json()["entry_id"]
+        assert bob_browser.post(f"/api/v1/queue/{ann}/move", json={"by": 1}).status_code == 403
+        assert bob_browser.delete(f"/api/v1/queue/{ann}").status_code == 403
+    with browser(api, {}) as fresh:  # a browser that queued nothing
+        assert fresh.delete(f"/api/v1/queue/{ann}").status_code == 403
+    assert [t["singers"] for t in api.get("/api/v1/queue").json()["turns"]] == [["Ann"], ["Bob"]]
+
+    with browser(api, bobs) as bob_browser:
+        assert bob_browser.post(f"/api/v1/queue/{bob}/move", json={"by": -1}).status_code == 204
+        assert bob_browser.delete(f"/api/v1/queue/{bob}").status_code == 204
+    assert api.delete(f"/api/v1/queue/{ann}").status_code == 204
+
+
+def test_each_turn_says_whether_it_is_this_browsers(api: TestClient, database_url: str) -> None:
+    song = _song(database_url, "Paper Lanterns")
+    api.post("/api/v1/queue", json={"song_id": song, "singers": ["Ann"]})
+    bobs: dict[str, str] = {}
+    with browser(api, bobs) as bob_browser:
+        bob_browser.post("/api/v1/queue", json={"song_id": song, "singers": ["Bob"]})
+        assert [t.get("mine") for t in bob_browser.get("/api/v1/queue").json()["turns"]] == [False, True]
+    assert [t.get("mine") for t in api.get("/api/v1/queue").json()["turns"]] == [True, False]
 
 
 def test_unknown_and_unfinished_songs(api: TestClient, database_url: str) -> None:
