@@ -60,7 +60,7 @@ export interface DirectorOptions {
   screen: TvScreen;
   scores: ScoreSource;
   /** Keep a turn's result for its singers (the server decides whose accounts it reaches). */
-  saveResult?: (entryId: string, score: number, details: object) => Promise<unknown>;
+  saveResult: (entryId: string, score: number, details: object) => Promise<unknown>;
   resultsMs?: number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -80,7 +80,7 @@ export function headline(turn: Turn): { who: string; song: string } {
   return { who: describeSingers(turn.singers), song: turn.artist ? `${turn.title} - ${turn.artist}` : turn.title };
 }
 
-export function createDirector({ queue, screen, scores, saveResult = async () => {}, resultsMs = RESULTS_MS, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) }: DirectorOptions): Director {
+export function createDirector({ queue, screen, scores, saveResult, resultsMs = RESULTS_MS, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) }: DirectorOptions): Director {
   let playing: string | null | undefined; // the turn in the player (null: the idle screen); undefined before the first look
   let current: Turn | null = null;
   let pending: unknown[] = []; // once the song has ended: the boards, and the move to the next turn
