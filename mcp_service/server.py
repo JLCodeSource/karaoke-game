@@ -184,6 +184,14 @@ def add_read_tools(mcp: FastMCP, api: KaraokeApi) -> None:
         """The shared singing queue: the turn being sung and the waiting turns, in order, with a version number."""
         return await api.queue()
 
+    @mcp.tool(annotations=READ_ONLY)
+    async def pipeline_status() -> dict[str, int]:
+        """How many songs are queued, being processed, ready (completed) and failed: the processing pipeline at a glance."""
+        counts = {}
+        for state in ("queued", "processing", "completed", "failed"):
+            counts[state], _ = await api.songs_page({"status": state, "limit": 1})
+        return counts
+
 
 def add_resources(mcp: FastMCP, api: KaraokeApi) -> None:
     """The resources an assistant can load as context: the queue, the catalog, and a song's lyrics and notes."""
