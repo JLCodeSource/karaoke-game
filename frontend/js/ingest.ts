@@ -68,7 +68,7 @@ export function uploadSong(
   return new Promise((resolve, reject) => {
     const xhr = new XHR();
     xhr.open("POST", `${base}/api/v1/songs`);
-    xhr.setRequestHeader("X-API-Key", apiKey ?? "");
+    if (apiKey?.trim()) xhr.setRequestHeader("X-API-Key", apiKey); // no key: a signed-in host's session carries it
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
     xhr.onerror = () => reject(new Error("Network error while uploading."));
     xhr.onload = () => {
