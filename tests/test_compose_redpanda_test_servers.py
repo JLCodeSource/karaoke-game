@@ -3,7 +3,7 @@
 import subprocess
 import sys
 
-from shared.testing.redpanda_options import broker_options
+from shared.testing.redpanda_options import broker_options, container_options
 from tests.compose_support import ROOT
 from tests.test_compose_ports import e2e_step
 
@@ -65,3 +65,23 @@ def test_a_test_broker_takes_a_fixed_small_share_of_memory() -> None:
     options = broker_options(1001, 1002, 1003, "me", "pw")
     assert "--memory=512M" in options
     assert "--reserve-memory=0M" in options
+
+
+def test_a_test_brokers_container_is_capped_with_room_above_redpanda_itself() -> None:
+    """Redpanda's own --memory bounds its allocator; docker's cap bounds the rest (the process, rpk, its tmpfs data), so
+    a broker that grew anyway is killed alone instead of the run's tests."""
+    assert container_options() == ["--memory=1g"]
+
+
+def test_the_args_script_prints_the_container_options_when_asked() -> None:
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, str(ARGS_SCRIPT), "--container"], capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines() == container_options()
+
+
+def test_the_throwaway_test_broker_is_started_with_the_container_options() -> None:
+    servers = servers_function()
+    assert "redpanda_test_args.py --container" in servers
+    assert servers.index('"${container_args[@]}"') < servers.index('"$REDPANDA_IMAGE" redpanda start')

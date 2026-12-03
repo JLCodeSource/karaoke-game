@@ -13,6 +13,11 @@ def _json(value: object) -> str:
     return json.dumps(value, separators=(",", ":"))
 
 
+def container_options() -> list[str]:
+    """Stub."""
+    return []
+
+
 def broker_options(kafka_port: int, registry_port: int, proxy_port: int, user: str, password: str) -> list[str]:
     """Redpanda's arguments for a test broker set up like the game's: SCRAM login, TLS on the Kafka listener, HTTP basic
     auth on the registry and proxy, auth on the admin API. The certificate folder is mounted at /tls."""

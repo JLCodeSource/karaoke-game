@@ -136,6 +136,12 @@ def volumes_of_server(port: int) -> list[str]:
     pytest.fail(f"no {LABEL} container publishes port {port}")
 
 
+def memory_limit_of_server(port: int) -> int:
+    """Stub."""
+    del port
+    return 0
+
+
 def _start(what: str, build: Callable[[], Spec[T]]) -> tuple[str, Spec[T]]:
     """``docker run`` the container and return its name. A failed start (a port or name race with another run) is
     tried once more with a fresh name and a newly built spec (so a new port); docker's stderr goes into the failure,
