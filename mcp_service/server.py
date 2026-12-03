@@ -50,6 +50,13 @@ class ApiUnreachableError(ToolError):
         super().__init__("Can't reach the karaoke API: check KARAOKE_API_URL and that the game is running")
 
 
+def song_path(template: str, song_id: str) -> str:
+    """The API path ``template`` names for this song: only an id that is a song id gets into a path."""
+    if not SONG_ID.match(song_id):
+        raise NotASongIdError
+    return template.format(song_id)
+
+
 def checked(response: httpx.Response) -> httpx.Response:
     """The response, when it succeeded; otherwise a tool error saying what failed."""
     if response.status_code == httpx.codes.SERVICE_UNAVAILABLE:
@@ -170,9 +177,7 @@ def add_resources(mcp: FastMCP, api: KaraokeApi) -> None:
     @mcp.resource("karaoke://songs/{song_id}/lyrics", mime_type="application/json")
     async def lyrics_resource(song_id: str) -> dict[str, object]:
         """A song's lyric lines: timed on the recording's clock when they are timed, else the untimed lines."""
-        if not SONG_ID.match(song_id):
-            raise NotASongIdError
-        song = await api.song_json(f"/songs/{song_id}")
+        song = await api.song_json(song_path("/songs/{}", song_id))
         about = {"song_id": song["song_id"], "title": song["title"], "artist": song["artist"]}
         if song["lyrics"]:
             offset = song["lyric_offset"]
@@ -183,8 +188,6 @@ def add_resources(mcp: FastMCP, api: KaraokeApi) -> None:
     @mcp.resource("karaoke://songs/{song_id}/notes", mime_type="application/json")
     async def notes_resource(song_id: str) -> dict[str, object]:
         """The melody notes a singer is scored against (MIDI pitch, start and length in seconds), corrected if they were."""
-        if not SONG_ID.match(song_id):
-            raise NotASongIdError
-        melody = await api.song_json(f"/api/v1/songs/{song_id}/melody")
+        melody = await api.song_json(song_path("/api/v1/songs/{}/melody", song_id))
         edited = melody["edited"] is not None
         return {"song_id": song_id, "edited": edited, "notes": melody["edited"] if edited else melody["original"]}
