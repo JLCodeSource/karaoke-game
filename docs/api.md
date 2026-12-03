@@ -210,11 +210,28 @@ with `status` `waiting` or `singing`.
 | Route | Does |
 |---|---|
 | `GET /api/v1/queue` | `{version, turns}`: the singing turn, then the waiting ones in order |
-| `POST /api/v1/queue` | add `{song_id, singers: [names, up to 10], fair: false}`; `fair` places it by fair rotation (each singer's turns in rounds) instead of at the end; `201`, `404` unknown song, `409` song not ready |
+| `POST /api/v1/queue` | add `{song_id, singers: [names, up to 10], fair: false}`; `fair` places it by fair rotation (each singer's turns in rounds) instead of at the end; `201`, `404` unknown song, `409` song not ready. Queued by a signed-in player with their own name among the singers, the turn is also theirs (see below) |
 | `POST /api/v1/queue/next` | finish the singing turn and start the next waiting one: `{turn}` (null when empty) |
 | `POST /api/v1/queue/{entry_id}/move` | `{"by": -1}` or `{"by": 1}` moves a waiting turn up or down; `204`, `404` |
 | `DELETE /api/v1/queue/{entry_id}` | remove a turn; `204`, `404` |
 | `GET /api/v1/queue/events` | server-sent events: `event: queue` with the current version number, then one per change, and `: keepalive` comments every 15 s; refetch `GET /api/v1/queue` when it changes |
+| `POST /api/v1/queue/{entry_id}/result` | the TV saves the turn it played: `{score: 0-100, details: {}}`; `201 {saved: [{name, player}]}`, one per singer (none for a turn open to anyone); `404` unknown turn; `409` a turn still waiting, already saved, or queued more than a day ago |
+
+### Whose a turn's result is
+
+The TV isn't signed in, and anyone at the party can use the queue. So the TV never says whose account a result goes
+to; the queue entry does:
+
+- **A player's account** gets the result only if that player queued the turn while signed in, with their own name
+  among its singers (`queue_entries.player_id`). Naming someone else doesn't do it: Bob, signed in, queueing "Ann &
+  Bob" makes the turn Bob's, not Ann's. A turn queued by nobody signed in is nobody's, even under a player's name.
+- **Every other singer** gets it under their name as a guest. It counts on the night's board, not on any song's board,
+  and it has no claim token, so it can't be claimed later.
+- **Each singer** of a duet gets the whole score.
+- **A turn's result is saved once**, after the turn has been sung and within a day of queueing it. The first save
+  wins. The route is same-origin and rate-limited like the other open writes, but someone on the party's network
+  could still save a turn before the TV does. That's within the queue's trust model: anyone there can already skip
+  or remove turns.
 
 ## Players, sign-in and two-factor (Postgres)
 
@@ -242,6 +259,7 @@ or address in 15 minutes the answer is `429` with `Retry-After`.
 | `POST /api/v1/guest-performances` | the same for someone not signed in, with `name` and an optional `claim_token`: `201 {performance_id, claim_token}`; keep the token to claim the scores later |
 | `POST /api/v1/me/claim` | signed in: `{claim_token}` attaches that guest's scores to the player: `{claimed: n}` |
 | `GET /api/v1/songs/{id}/leaderboard?limit=10` | `{entries}`: each player's best, highest first (limit 1–100) |
+| `GET /api/v1/scoreboard/night?since=...&limit=20` | `{entries: [{name, total, songs, best_combo, perfects}]}`: each singer's results since `since` (an ISO time with zone, at most a day back), players and guests, highest total first (limit 1–50) |
 | `GET /api/v1/me/performances` | the player's last 50 scores |
 
 ## Recordings (signed in)
