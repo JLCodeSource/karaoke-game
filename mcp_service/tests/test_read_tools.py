@@ -39,3 +39,58 @@ async def test_a_malformed_song_id_never_reaches_the_api(api: FakeApi, mcp: Fast
     assert result.is_error
     assert "song_id" in text_of(result)  # refused as an argument, by the tool's input schema
     assert api.requests == []
+
+
+def player_data(**changes: object) -> dict[str, object]:
+    """What GET /songs/{id} answers for a song ready to sing: everything the player needs."""
+    data: dict[str, object] = {
+        **SONG,
+        "lyrics": [{"text": "Lanterns on the water", "start": 1.0, "duration": 2.0}, {"text": "Drifting", "start": 3.5}],
+        "plain_lyrics": [],
+        "melody_notes": [{"start": 1.0, "end": 1.4, "pitch": 60}, {"start": 1.5, "end": 2.0, "pitch": 62}],
+        "audio_url": f"/data/accompaniment/{SONG_ID}",
+        "vocal_audio_url": None,
+        "lyric_offset": 0.0,
+        "melody_edited": False,
+        "lyrics_aligned": True,
+        "lyric_words": None,
+        "lyrics_status": "found",
+        "lyrics_reason": None,
+        "cover_url": None,
+    }
+    return data | changes
+
+
+async def test_song_details_sum_up_the_song_without_its_note_by_note_data(api: FakeApi, mcp: FastMCPClient) -> None:
+    api.answer(f"/songs/{SONG_ID}", player_data())
+
+    result = await mcp.call_tool("song_details", {"song_id": SONG_ID})
+
+    assert result.structured_content == {
+        **SONG,
+        "lyrics": ["Lanterns on the water", "Drifting"],
+        "lyrics_status": "found",
+        "lyrics_aligned": True,
+        "melody_notes": 2,
+        "melody_edited": False,
+        "has_vocals": False,
+        "has_cover": False,
+    }
+
+
+async def test_song_details_give_untimed_lyrics_when_there_are_no_timed_ones(api: FakeApi, mcp: FastMCPClient) -> None:
+    api.answer(f"/songs/{SONG_ID}", player_data(lyrics=[], plain_lyrics=["Paper boats"], lyrics_aligned=False))
+
+    result = await mcp.call_tool("song_details", {"song_id": SONG_ID})
+
+    assert isinstance(result.structured_content, dict)
+    assert result.structured_content["lyrics"] == ["Paper boats"]
+
+
+async def test_song_details_of_a_song_still_in_processing_point_to_its_status(api: FakeApi, mcp: FastMCPClient) -> None:
+    api.answer(f"/songs/{SONG_ID}", {"detail": "Song data not ready"}, status=409)
+
+    result = await mcp.call_tool("song_details", {"song_id": SONG_ID}, raise_on_error=False)
+
+    assert result.is_error
+    assert text_of(result) == "The song is still being processed: song_status says how far it has got"
