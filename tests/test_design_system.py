@@ -8,7 +8,7 @@ review and for screenshot tests.
 
 import re
 
-from tests.frontend_support import CSS, FRONTEND, stylesheets, without_comments
+from tests.frontend_support import CSS, FRONTEND, PAGES, stylesheets, without_comments
 
 TOKENS = CSS / "tokens.css"
 UI = CSS / "ui.css"
@@ -104,3 +104,29 @@ def test_the_components_page_renders_each_component_in_both_themes() -> None:
     for name, pattern in COMPONENTS.items():
         cls = pattern.removeprefix(r"\.").removesuffix(r"\b")
         assert re.search(r'class="[^"]*\b' + re.escape(cls) + r"\b", html), f"components.html shows no {name}"
+
+
+# Pages still on their own styles; each leaves this set as it adopts the shared ones.
+NOT_YET = {"account.html", "index.html", "lab.html", "melody.html", "music.html", "phone.html", "player.html"}
+RAW_COLOUR = re.compile(
+    r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(|"
+    r":\s*(?:white|black|red|green|blue|yellow|orange|pink|purple|grey|gray|silver|navy)\b"
+)
+
+
+def test_every_page_links_the_shared_stylesheets_first() -> None:
+    for name, html in PAGES.items():
+        if name in NOT_YET:
+            continue
+        assert stylesheets(html)[:2] == ["css/tokens.css", "css/ui.css"], f"{name} does not start with the shared css"
+
+
+def test_no_page_stylesheet_sets_a_raw_colour() -> None:
+    for name, html in PAGES.items():
+        if name in NOT_YET:
+            continue
+        for href in stylesheets(html):
+            if href == "css/tokens.css":
+                continue
+            raw = RAW_COLOUR.findall(without_comments((FRONTEND / href).read_text()))
+            assert not raw, f"{name}: {href} sets raw colours {raw}; use a token from css/tokens.css"
