@@ -7,7 +7,7 @@ import { backingOf, installVideoSink, parseReport, pushRecordingState, tvPlayerU
 import { createDirector, headline, HTTPS_NOTE, remoteLink, type RemoteLink, type Scoreboard, type TvScreen } from "./tv.js";
 import { createPerformanceKeeper } from "./tv-recording.js";
 import { songBoard } from "./performances.js";
-import { nightBoard, nightLeaders, nightStart, type NightEntry } from "./scoreboard.js";
+import { describeLeaders, describeNight, nightBoard, nightStart } from "./scoreboard.js";
 import { createVideoController, nextVideoMode, parseVideoMode, videoStore } from "./tv-video.js";
 
 const params = new URLSearchParams(location.search);
@@ -103,18 +103,12 @@ function boardRow(...parts: [kind: string, text: string][]): HTMLLIElement {
   return li;
 }
 
-const nightDetail = ({ songs, best_combo: combo, perfects }: NightEntry): string => `${songs} ${songs === 1 ? "song" : "songs"} · best combo ${combo} · ${perfects} Perfect`;
-
 function drawBoards(board: Scoreboard | null): void {
   const song = board?.song?.entries.length ? board.song : null;
   $("tv-boards").hidden = !board || (board.night.length === 0 && !song);
   if (!board) return;
-  $("tv-night").replaceChildren(...board.night.map((entry) => boardRow(["who", entry.name], ["total", String(entry.total)], ["detail", nightDetail(entry)])));
-  const { bestCombo, mostPerfects } = nightLeaders(board.night);
-  $("tv-night-leaders").textContent = [
-    bestCombo ? `Best combo: ${bestCombo.name} (${bestCombo.best_combo})` : "",
-    mostPerfects ? `Most Perfects: ${mostPerfects.name} (${mostPerfects.perfects})` : "",
-  ].filter(Boolean).join(" · ");
+  $("tv-night").replaceChildren(...board.night.map((entry) => boardRow(["who", entry.name], ["total", String(entry.total)], ["detail", describeNight(entry)])));
+  $("tv-night-leaders").textContent = describeLeaders(board.night);
   $("tv-song-board-box").hidden = !song;
   $("tv-song-board-title").textContent = song ? `All-time: ${song.title}` : "";
   $("tv-song-board").replaceChildren(...(song?.entries ?? []).map((entry) => boardRow(["who", entry.name ?? ""], ["total", String(entry.score)])));
