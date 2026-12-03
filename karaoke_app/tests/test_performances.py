@@ -138,6 +138,18 @@ def test_guest_and_claim_refusals(api: TestClient, song_ids: list[str]) -> None:
     assert cross.status_code == 403
 
 
+def run_sql(database_url: str, sql: str, **params: str) -> None:
+    """One statement on the test database, behind the app's back (to backdate rows, say)."""
+
+    async def go() -> None:
+        engine = make_engine(database_url)
+        async with engine.begin() as conn:
+            await conn.execute(text(sql), params)
+        await engine.dispose()
+
+    asyncio.run(go())
+
+
 def night_board(api: TestClient, since: datetime) -> list[dict[str, object]]:
     response = api.get("/api/v1/scoreboard/night", params={"since": since.isoformat()})
     assert response.status_code == 200, response.text
@@ -175,13 +187,7 @@ def test_a_night_reaches_back_a_day_at_most(api: TestClient, song_ids: list[str]
     guest_result(api, song_ids[0], 80, name="Old")
     guest_result(api, song_ids[0], 40, name="New")
 
-    async def backdate() -> None:
-        engine = make_engine(database_url)
-        async with engine.begin() as conn:
-            await conn.execute(text("UPDATE performances SET created_at = now() - interval '2 days' WHERE guest_name = 'Old'"))
-        await engine.dispose()
-
-    asyncio.run(backdate())
+    run_sql(database_url, "UPDATE performances SET created_at = now() - interval '2 days' WHERE guest_name = 'Old'")
     week_ago = datetime.now(UTC) - timedelta(days=7)
     assert [entry["name"] for entry in night_board(api, week_ago)] == ["New"], "an open board never lists older scores"
 
@@ -253,14 +259,5 @@ def test_a_turns_result_is_saved_once_after_it_is_sung_and_within_a_day(
 
     old = queue_turn(api, lanterns, ["Eve"])
     api.post("/api/v1/queue/next")
-
-    async def backdate() -> None:
-        engine = make_engine(database_url)
-        async with engine.begin() as conn:
-            await conn.execute(
-                text("UPDATE queue_entries SET created_at = now() - interval '2 days' WHERE entry_id = :id"), {"id": old}
-            )
-        await engine.dispose()
-
-    asyncio.run(backdate())
+    run_sql(database_url, "UPDATE queue_entries SET created_at = now() - interval '2 days' WHERE entry_id = :id", id=old)
     assert turn_result(api, old, 60).status_code == 409, "an old turn's result can't be saved now"
