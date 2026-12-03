@@ -6,18 +6,20 @@
   ``claim_token`` for the guest's browser to keep; it is not on any board until a player claims it
 * ``POST /api/v1/me/claim``               ``{claim_token}``: the signed-in player takes the guest's scores (``claimed`` count)
 * ``GET  /api/v1/songs/{id}/leaderboard``  each player's best on the song
+* ``GET  /api/v1/scoreboard/night``       ``?since=``: each singer's total, songs, best combo and Perfects since then
 * ``GET  /api/v1/me/performances``         the signed-in player's latest results
 * ``DELETE /api/v1/me/performances/{id}``  delete one of their own results (204; 404 for anyone else's)
 * ``DELETE /api/v1/me/performances``       delete all of their results (``{"deleted": n}``)
 """
 
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 from error_handlers import refusal
-from performances import Performances, UnknownSongError
+from performances import NightEntry, Performances, UnknownSongError
 from players_routes import PlayerDep, same_origin
 from rate_limit import same_origin_and_limited
 from shared.schemas.song_package import SONG_ID_PATTERN
@@ -41,6 +43,15 @@ class Claim(BaseModel):
     claim_token: str = Field(min_length=20, max_length=100)
 
 
+LONGEST_NIGHT = timedelta(days=1)  # the night's board is open and names guests: it never reaches further back
+MAX_DETAILS = 20_000  # characters of a result's details, as Python prints them
+
+
+def refuse_large_details(body: Result) -> None:
+    if len(str(body.details)) > MAX_DETAILS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "details too large")
+
+
 def get_performances(request: Request) -> Performances:
     performances: Performances | None = getattr(request.app.state, "performances", None)
     if performances is None:
@@ -53,8 +64,7 @@ PerformancesDep = Annotated[Performances, Depends(get_performances)]
 
 @router.post("/api/v1/performances", status_code=status.HTTP_201_CREATED, dependencies=[Depends(same_origin)])
 async def record_performance(body: Result, player: PlayerDep, performances: PerformancesDep) -> dict[str, Any]:
-    if len(str(body.details)) > 20_000:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "details too large")
+    refuse_large_details(body)
     try:
         recorded = await performances.record(player.player_id, body.song_id, body.score, body.details)
     except UnknownSongError as err:
@@ -64,8 +74,7 @@ async def record_performance(body: Result, player: PlayerDep, performances: Perf
 
 @router.post("/api/v1/guest-performances", status_code=status.HTTP_201_CREATED, dependencies=guest_score_guards)
 async def record_guest_performance(body: GuestResult, performances: PerformancesDep) -> dict[str, Any]:
-    if len(str(body.details)) > 20_000:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "details too large")
+    refuse_large_details(body)
     try:
         performance_id, token = await performances.record_guest(
             body.name, body.song_id, body.score, body.details, body.claim_token
@@ -92,6 +101,13 @@ async def leaderboard(
         return {"entries": await performances.board(song_id, limit)}
     except ValueError as err:  # not a UUID
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found") from err
+
+
+@router.get("/api/v1/scoreboard/night")
+async def night_board(
+    since: AwareDatetime, performances: PerformancesDep, limit: Annotated[int, Query(ge=1, le=50)] = 20
+) -> dict[str, list[NightEntry]]:
+    return {"entries": await performances.night(max(since, datetime.now(UTC) - LONGEST_NIGHT), limit)}
 
 
 @router.get("/api/v1/me/performances")

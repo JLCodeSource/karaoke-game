@@ -3,12 +3,29 @@
 
 import type { PlayerReport } from "./tv-bridge.js";
 import { describeError } from "./errors.js";
+import type { LeaderboardEntry } from "./performances.js";
+import type { NightEntry } from "./scoreboard.js";
 import { describeQueueError, describeSingers, inOrder, type QueueClient, type Turn } from "./queue.js";
 
 /** How many waiting turns the TV lists; the rest are counted. */
 export const UPCOMING_SHOWN = 4;
 /** How long the final score stays up before the next turn starts. */
 export const RESULTS_MS = 8000;
+
+/** How long after the song ends the boards come up: time for the player to save the result first. */
+export const BOARD_MS = 2000;
+
+/** What the TV shows between turns: the night's ranking, and the all-time board of the song just sung (if any). */
+export interface Scoreboard {
+  night: NightEntry[];
+  song: { title: string; entries: LeaderboardEntry[] } | null;
+}
+
+/** Where the boards come from: each answers [] when it cannot say, rather than failing. */
+export interface ScoreSource {
+  night(): Promise<NightEntry[]>;
+  song(songId: string): Promise<LeaderboardEntry[]>;
+}
 
 export interface TvView {
   now: Turn | null;
@@ -25,6 +42,8 @@ export interface TvScreen {
   score(value: number | null, final: boolean): void;
   /** Something went wrong (null: it is fine again). */
   problem(text: string | null): void;
+  /** The boards between turns; null hides them. */
+  scoreboard(board: Scoreboard | null): void;
 }
 
 export interface Director {
@@ -39,6 +58,7 @@ export interface Director {
 export interface DirectorOptions {
   queue: QueueClient;
   screen: TvScreen;
+  scores: ScoreSource;
   resultsMs?: number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -58,12 +78,20 @@ export function headline(turn: Turn): { who: string; song: string } {
   return { who: describeSingers(turn.singers), song: turn.artist ? `${turn.title} - ${turn.artist}` : turn.title };
 }
 
-export function createDirector({ queue, screen, resultsMs = RESULTS_MS, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) }: DirectorOptions): Director {
+export function createDirector({ queue, screen, scores, resultsMs = RESULTS_MS, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) }: DirectorOptions): Director {
   let playing: string | null | undefined; // the turn in the player (null: the idle screen); undefined before the first look
-  let timer: unknown = null; // the pending move to the next turn, once the song has ended
+  let current: Turn | null = null;
+  let pending: unknown[] = []; // once the song has ended: the boards, and the move to the next turn
   const cancel = (): void => {
-    if (timer !== null) clearTimer(timer);
-    timer = null;
+    pending.forEach(clearTimer);
+    pending = [];
+  };
+  /** The night's board, with the song's when one was just sung; dropped if the turn has moved on meanwhile. */
+  const showBoards = async (sung: Turn | null): Promise<void> => {
+    const shownFor = playing;
+    const [night, song] = await Promise.all([scores.night(), sung ? scores.song(sung.song_id) : []]);
+    if (playing !== shownFor) return;
+    screen.scoreboard({ night, song: sung ? { title: sung.title, entries: song } : null });
   };
   const look = async (): Promise<void> => {
     let turns: Turn[];
@@ -79,8 +107,11 @@ export function createDirector({ queue, screen, resultsMs = RESULTS_MS, setTimer
     const id = view.now?.entry_id ?? null;
     if (id === playing) return; // the same turn: leave the song playing
     playing = id;
+    current = view.now;
     cancel();
     screen.score(null, false);
+    if (current) screen.scoreboard(null);
+    else void showBoards(null);
     screen.play(view.now);
   };
   const refresh = inOrder(look);
@@ -93,11 +124,11 @@ export function createDirector({ queue, screen, resultsMs = RESULTS_MS, setTimer
     report({ type, score }) {
       if (!playing) return;
       screen.score(score, type === "ended");
-      if (type !== "ended" || timer !== null) return;
-      timer = setTimer(() => {
-        timer = null;
-        queue.next().catch((err: unknown) => screen.problem(describeError(err))); // the queue event moves the screen on
-      }, resultsMs);
+      if (type !== "ended" || pending.length > 0) return; // the song ends once a turn
+      pending = [
+        setTimer(() => void queue.next().catch((err: unknown) => screen.problem(describeError(err))), resultsMs), // the queue event moves the screen on
+        setTimer(() => void showBoards(current), BOARD_MS),
+      ];
     },
   };
 }
