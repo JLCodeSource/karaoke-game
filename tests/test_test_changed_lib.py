@@ -453,6 +453,11 @@ def docker_calls(docker_log: Path) -> list[list[str]]:
     return [call.splitlines() for call in docker_log.read_text().split("\n\n") if call]
 
 
+def option_values(call: list[str], option: str) -> list[str]:
+    """The values a docker call gave ``option`` (``--label``, ``--tmpfs``), in order."""
+    return [call[i + 1] for i, arg in enumerate(call) if arg == option]
+
+
 def test_a_test_server_keeps_its_data_on_tmpfs(tmp_path: Path, docker_log: Path) -> None:
     """The image's VOLUME folder would otherwise get an anonymous volume, left behind on every run."""
     sh(tmp_path, "test_server karaoke-test-minio-1 /data image server /data", **with_fake_docker(docker_log))
@@ -460,9 +465,9 @@ def test_a_test_server_keeps_its_data_on_tmpfs(tmp_path: Path, docker_log: Path)
     assert len(calls) == 1
     call = calls[0]
     assert call[:3] == ["run", "-d", "--rm"]
-    assert call[call.index("--name") + 1] == "karaoke-test-minio-1"
-    assert call[call.index("--label") + 1] == "karaoke-test"
-    assert call[call.index("--tmpfs") + 1] == "/data:mode=1777"
+    assert option_values(call, "--name") == ["karaoke-test-minio-1"]
+    assert option_values(call, "--label")[0] == "karaoke-test"
+    assert option_values(call, "--tmpfs") == ["/data:mode=1777"]
     assert call.index("--tmpfs") < call.index("image")
     assert call[-3:] == ["image", "server", "/data"]
 
@@ -482,7 +487,7 @@ def test_a_test_server_is_labelled_with_the_script_that_owns_it(tmp_path: Path, 
     """The reaper removes a test server whose run has died; the run is the shell that sourced the lib (the script's $$)."""
     result = sh(tmp_path, "test_server karaoke-test-minio-1 /data image; echo $$", **with_fake_docker(docker_log))
     (call,) = docker_calls(docker_log)
-    labels = [call[i + 1] for i, arg in enumerate(call) if arg == "--label"]
+    labels = option_values(call, "--label")
     assert f"karaoke-test.pid={result.stdout.strip()}" in labels
     assert f"karaoke-test.pidns={os.readlink('/proc/self/ns/pid')}" in labels
 
