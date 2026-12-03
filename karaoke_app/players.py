@@ -11,6 +11,7 @@ import json
 import secrets
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -129,8 +130,9 @@ def _info(player: Player) -> PlayerInfo:
 
 
 class Accounts:
-    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+    def __init__(self, sessions: async_sessionmaker[AsyncSession], clock: Callable[[], float] = time.time) -> None:
         self.sessions = sessions
+        self.clock = clock  # seconds since the epoch, for the authenticator codes' time steps
 
     async def register(self, name: str, password: str) -> PlayerInfo:
         """A new player with a password. NameTakenError if the name (ignoring case) is in use."""
@@ -314,10 +316,9 @@ class Accounts:
                 return step
         return None
 
-    @classmethod
-    def _step_for(cls, data: dict[str, Any], code: str, now: float | None) -> int | None:
-        """``_matching_step`` at ``now``, or at the present time when ``now`` is None."""
-        return cls._matching_step(data, code, time.time() if now is None else now)
+    def _step_for(self, data: dict[str, Any], code: str, now: float | None) -> int | None:
+        """``_matching_step`` at ``now``, or at the clock's present time when ``now`` is None."""
+        return self._matching_step(data, code, self.clock() if now is None else now)
 
     async def confirm_totp(self, player_id: str, code: str, now: float | None = None) -> bool:
         """Switch the app on once it produced a right code."""

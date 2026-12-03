@@ -30,8 +30,27 @@ ORIGIN = "http://localhost"
 type OnAccounts = Callable[[Callable[[Accounts], Awaitable[object]]], object]
 
 
+@dataclass
+class FrozenClock:
+    """The server's clock in these tests: it moves only when a test moves it."""
+
+    now: float = 1_800_000_015.0  # a quarter of the way into a 30 s step
+
+    def __call__(self) -> float:
+        return self.now
+
+
+CLOCK = FrozenClock()
+
+
 @pytest.fixture
-def api(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+def clock() -> FrozenClock:
+    CLOCK.now = FrozenClock.now  # each test starts at the same moment
+    return CLOCK
+
+
+@pytest.fixture
+def api(database_url: str, monkeypatch: pytest.MonkeyPatch, clock: FrozenClock) -> Iterator[TestClient]:
     async def wipe() -> None:
         engine = make_engine(database_url)
         async with engine.begin() as conn:
@@ -42,6 +61,7 @@ def api(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
     monkeypatch.setenv("DATABASE_URL", database_url)
     monkeypatch.setattr(importlib.import_module("players_routes"), "limiter", LoginLimiter(limit=50))
     with TestClient(importlib.import_module("main").app, base_url=ORIGIN) as client:
+        importlib.import_module("main").app.state.accounts.clock = clock  # codes are checked against the frozen clock
         yield client
 
 
@@ -62,32 +82,16 @@ def accounts(database_url: str) -> OnAccounts:
     return run
 
 
-@dataclass
-class FrozenClock:
-    """The server's clock in these tests: it moves only when a test moves it."""
-
-    now: float = 1_800_000_015.0  # a quarter of the way into a 30 s step
-
-    def __call__(self) -> float:
-        return self.now
-
-
-@pytest.fixture
-def clock() -> FrozenClock:
-    return FrozenClock()
-
-
 class App:
-    """An authenticator app: codes for the next few time steps, each usable once."""
+    """An authenticator app on the frozen clock: each code is for a new step, so it is current and never reused."""
 
-    def __init__(self, secret: str, clock: Callable[[], float] = time.time) -> None:
+    def __init__(self, secret: str, clock: FrozenClock = CLOCK) -> None:
         self.totp = pyotp.TOTP(secret)
-        self.step = int(clock() // 30) - 1  # the server accepts the step before, this one and the next
+        self.clock = clock
 
     def code(self) -> str:
-        code = self.totp.at(self.step * 30)
-        self.step += 1
-        return code
+        self.clock.now += 30  # the next step: the server takes it and has not seen it
+        return self.totp.at(self.clock.now)
 
 
 def register(api: TestClient, name: str) -> None:
@@ -103,7 +107,6 @@ def turn_on_app(api: TestClient) -> App:
 
 def test_the_first_code_still_works_when_the_step_changes_before_it_is_sent(api: TestClient, clock: FrozenClock) -> None:
     """At a 30 s boundary the code the app made a moment ago must still be one the server takes."""
-    importlib.import_module("main").app.state.accounts.clock = clock
     register(api, "Ann")
     app = App(api.post("/api/v1/me/totp").json()["secret"], clock)
     clock.now += 30  # the server's step moves on between making the code and sending it
