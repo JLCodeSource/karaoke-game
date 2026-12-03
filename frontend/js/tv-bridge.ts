@@ -1,7 +1,7 @@
 // The TV page (tv.html) runs the existing player (player.html?tv=1) in a frame and hears from it here: the player
 // reports its live score and when the song has ended, as window messages to the page that frames it.
 
-import type { RecordingRequest, RecordingState } from "./phone.js";
+import type { PhoneRoom, RecordingRequest, RecordingState } from "./phone.js";
 import { turnUrl, type Turn } from "./queue.js";
 
 export const REPORT_SOURCE = "karaoke-player";
@@ -131,4 +131,25 @@ export function pushRecordingState(frame: object | null, state: RecordingState):
   } catch {
     /* the player is gone or failed: the phone keeps showing what it last knew */
   }
+}
+
+/** What the TV page offers the player in its frame: the night's phone room, so every turn's player joins the same one. */
+export interface RoomKeeper {
+  get(): PhoneRoom | null;
+  set(room: PhoneRoom | null): void;
+}
+
+export const PHONE_ROOM = "karaokeTvPhoneRoom";
+
+/**
+ * The player's way to the TV page's room keeper: only for a TV player (`?tv=1`) in a frame, like `tvVideoPublisher`.
+ * A page without one keeps nothing: each player then opens its own room, as a player outside the TV does.
+ */
+export function tvRoomKeeper(search: string, parent: object | null): RoomKeeper | undefined {
+  if (!new URLSearchParams(search).has("tv") || parent === null) return undefined;
+  const keeper = (): RoomKeeper | undefined => (parent as { [PHONE_ROOM]?: RoomKeeper })[PHONE_ROOM];
+  return {
+    get: () => keeper()?.get() ?? null,
+    set: (room) => keeper()?.set(room),
+  };
 }
