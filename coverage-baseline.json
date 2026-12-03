@@ -3,6 +3,10 @@
     "line": 97.58,
     "branch": 94.33
   },
+  "mcp_service": {
+    "line": 100.0,
+    "branch": 100.0
+  },
   "notes_service": {
     "line": 100.0,
     "branch": 100.0
