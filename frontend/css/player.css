@@ -75,6 +75,8 @@ button:disabled { opacity: .5; }
 #board li.me { color: #f472b6; font-weight: 700; }
 .stars { color: #fbbf24; font-size: .85rem; letter-spacing: 1px; }
 .hint { font-size: .8rem; color: #fbbf24; }
+/* The join QR code has a viewBox and no size of its own (phone_routes.py): this gives it one, whole and square */
+#phone-qr svg { display: block; width: 180px; height: auto; aspect-ratio: 1; background: #fff; border-radius: 6px; shape-rendering: crispEdges; }
 /* On the TV page's frame (?tv=1, see tv.html): nobody touches this screen, so only the show remains, big */
 body.tv { background: #0b1020; }
 body.tv main { max-width: none; padding: 8px 24px; }
@@ -91,6 +93,9 @@ body.tv #line-flash { font-size: 3rem; }
 body.tv #note-flash { font-size: 2.2rem; padding: 4px 22px; }
 body.tv #combo-flash { font-size: 2.2rem; padding: 4px 22px; }
 body.tv #final-score { font-size: 7rem; }
-body.tv #phone-box { justify-content: center; }
+/* the song fills the frame, so the join box sits in a corner of it rather than below the fold where the frame cuts it off */
+body.tv #phone-box { position: fixed; right: 16px; bottom: 16px; margin: 0; padding: 10px; border-radius: 12px; background: #0b1020e6; box-shadow: 0 4px 24px #0008; }
+body.tv #phone-qr svg { width: clamp(10rem, 28vh, 18rem); }
+body.tv #phone-link { display: none; }
 [hidden] { display: none !important; }
 a { color: #90cdf4; }
