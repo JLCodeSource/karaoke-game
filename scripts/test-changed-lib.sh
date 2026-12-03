@@ -85,3 +85,6 @@ test_server() {
 remove_test_servers() {
   [ $# -eq 0 ] || docker rm -f -v "$@"
 }
+
+# reap_test_servers: stub
+reap_test_servers() { :; }

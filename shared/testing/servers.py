@@ -46,7 +46,7 @@ from kafka.admin import NewTopic
 from kafka.errors import KafkaError
 from minio import Minio
 
-from shared.testing.reaper import LABEL, owner_labels
+from shared.testing.reaper import LABEL, owner_labels, reap  # noqa: F401 - stub: pytest_sessionstart will use it
 from shared.testing.redpanda_options import broker_options
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import kafka_auth_settings, scram_settings
@@ -79,6 +79,10 @@ class MinioServer:
 
     def raw(self) -> Minio:
         return Minio(self.endpoint, access_key=self.access_key, secret_key=self.secret_key, secure=False)
+
+
+def pytest_sessionstart() -> None:
+    """Stub."""
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
