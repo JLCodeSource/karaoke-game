@@ -126,3 +126,30 @@ async def test_get_queue_without_the_catalog_database_says_so(api: FakeApi, mcp:
 
     assert result.is_error
     assert text_of(result) == "The shared queue needs the catalog database"
+
+
+async def test_a_refused_api_key_is_a_tool_error_naming_the_setting(api: FakeApi, mcp: FastMCPClient) -> None:
+    api.answer("/api/v1/queue", {"detail": "Missing or invalid API key"}, status=401)
+
+    result = await mcp.call_tool("get_queue", {}, raise_on_error=False)
+
+    assert result.is_error
+    assert text_of(result) == "The karaoke API refused the API key: check KARAOKE_API_KEY"
+
+
+async def test_an_api_failure_is_a_tool_error_with_its_status_only(api: FakeApi, mcp: FastMCPClient) -> None:
+    api.answer("/api/v1/queue", {"detail": "Internal Server Error"}, status=500)
+
+    result = await mcp.call_tool("get_queue", {}, raise_on_error=False)
+
+    assert result.is_error
+    assert text_of(result) == "The karaoke API failed (HTTP 500)"
+
+
+async def test_an_api_that_is_not_running_is_a_tool_error_saying_so(api: FakeApi, mcp: FastMCPClient) -> None:
+    api.down = True
+
+    result = await mcp.call_tool("search_songs", {}, raise_on_error=False)
+
+    assert result.is_error
+    assert text_of(result) == "Can't reach the karaoke API: check KARAOKE_API_URL and that the game is running"
