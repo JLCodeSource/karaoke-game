@@ -1,5 +1,6 @@
 // The "Your music" page: what is in the music folder and what each file already has.
 import { isHost } from "./account.js";
+import { KEY_STORE } from "./host-key.js";
 import { byId as $ } from "./dom.js";
 import {
   artUrl,
@@ -177,7 +178,7 @@ async function importChosen(): Promise<void> {
   importing = false;
   $<HTMLInputElement>("select-all").checked = false;
   showChosen();
-  if (results.length) sessionStorage.setItem("apiKey", apiKey); // the server took it: the player's word-timing box uses it too
+  if (results.length) sessionStorage.setItem(KEY_STORE, apiKey); // the server took it: the player's word-timing box uses it too
   $("status").textContent = importSummary(results);
 }
 
@@ -213,7 +214,7 @@ $("filter").addEventListener("input", () => {
   timer = setTimeout(() => void refresh(), 250);
 });
 $("find-all").onclick = () => void lookUpAll();
-$<HTMLInputElement>("import-key").value = sessionStorage.getItem("apiKey") ?? "";
+$<HTMLInputElement>("import-key").value = sessionStorage.getItem(KEY_STORE) ?? "";
 $("import-selected").onclick = () => void importChosen();
 $<HTMLInputElement>("select-all").onchange = () => {
   for (const tr of importable()) tr.pick.checked = $<HTMLInputElement>("select-all").checked;
