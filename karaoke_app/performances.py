@@ -10,7 +10,7 @@ import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, TypedDict
 
 from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, delete, func, select, update
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -48,11 +48,28 @@ class Recorded:
     personal_best: bool
 
 
+class NightEntry(TypedDict):
+    """One singer's night: total score, songs sung, best combo and Perfects."""
+
+    name: str
+    total: int
+    songs: int
+    best_combo: int
+    perfects: int
+
+
 MIN_CLAIM_TOKEN = 20
 
 
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _count(details: dict[str, Any], group: str, field: str) -> int:
+    """``details[group][field]`` as a count; 0 when it is missing or not a count (details come from the client)."""
+    counts = details.get(group)
+    value = counts.get(field) if isinstance(counts, dict) else None
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
 
 
 class UnknownSongError(LookupError):
@@ -144,6 +161,29 @@ class Performances:
                 {"player_id": str(pid), "name": name, "score": score, "at": at.isoformat()}
                 for pid, name, score, at in (await session.execute(query)).all()
             ]
+
+    async def night(self, since: datetime, limit: int = 20) -> list[NightEntry]:
+        """Each singer's results since ``since``: total score, songs sung, best combo and Perfects; highest total first.
+
+        Guests count under their name: the night is the room's, unlike a song's board.
+        """
+        query = (
+            select(Performance.player_id, Player.name, Performance.guest_name, Performance.score, Performance.details)
+            .outerjoin(Player, Player.player_id == Performance.player_id)
+            .where(Performance.created_at >= since)
+            .order_by(Performance.created_at)
+        )
+        async with self.sessions() as session:
+            rows = (await session.execute(query)).all()
+        singers: dict[str, NightEntry] = {}
+        for player_id, name, guest, score, details in rows:
+            key = str(player_id) if player_id else f"guest:{guest}"
+            singer = singers.setdefault(key, NightEntry(name=name or guest, total=0, songs=0, best_combo=0, perfects=0))
+            singer["total"] += score
+            singer["songs"] += 1
+            singer["best_combo"] = max(singer["best_combo"], _count(details, "combo", "best"))
+            singer["perfects"] += _count(details, "judgements", "perfect")
+        return sorted(singers.values(), key=lambda singer: -singer["total"])[:limit]
 
     async def history(self, player_id: str, limit: int = 50) -> list[dict[str, Any]]:
         """A player's latest performances, newest first."""
