@@ -179,6 +179,7 @@ export async function openPhoneLink({
   onClosed?: (code: number) => void;
   /** A room to join (the night's) rather than open a new one. */
   room?: PhoneRoom;
+  release?: boolean;
   fetchImpl?: typeof fetch;
   origin?: string;
 } & Impls): Promise<PhoneLink> {
