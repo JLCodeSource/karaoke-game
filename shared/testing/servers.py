@@ -326,6 +326,12 @@ def new_topic(redpanda: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callab
     admin.close()
 
 
+@contextlib.contextmanager
+def absent_topic(admin: KafkaAdminClient) -> Iterator[str]:  # noqa: ARG001 - the stub
+    """A topic name for a test that needs one nobody has made. Stub: the fixed name, never cleaned up."""
+    yield "nonexistent-topic"
+
+
 @pytest.fixture(scope="module")
 def minio_env(minio: MinioServer) -> Iterator[MinioServer]:
     """MINIO_* set to the test server for one module (for tests that build their own MinioClient)."""
