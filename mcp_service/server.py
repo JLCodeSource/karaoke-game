@@ -12,9 +12,9 @@ PAGE_SIZE = 200  # the most songs GET /api/v1/songs answers at once
 READ_ONLY = {"readOnlyHint": True, "openWorldHint": False}
 
 
-def action_hints(*, destructive: bool, idempotent: bool) -> dict[str, bool]:
-    """MCP's hints for a tool that changes something in the game (and nothing outside it)."""
-    return {"readOnlyHint": False, "destructiveHint": destructive, "idempotentHint": idempotent, "openWorldHint": False}
+def action_hints(*, destructive: bool, idempotent: bool, open_world: bool = False) -> dict[str, bool]:
+    """MCP's hints for a tool that changes something in the game (``open_world``: it also asks outside services)."""
+    return {"readOnlyHint": False, "destructiveHint": destructive, "idempotentHint": idempotent, "openWorldHint": open_world}
 
 
 SONG_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")  # as the game's song ids
@@ -137,6 +137,8 @@ def build_server(client: httpx.AsyncClient, scopes: frozenset[str] = frozenset()
     add_resources(mcp, api)
     if "queue" in scopes:
         add_queue_actions(mcp, api)
+    if "admin" in scopes:
+        add_admin_actions(mcp, api)
     return mcp
 
 
@@ -253,3 +255,31 @@ def add_queue_actions(mcp: FastMCP, api: KaraokeApi) -> None:
         """Take a turn out of the queue, waiting or being sung."""
         await api.act("DELETE", f"/api/v1/queue/{entry_id}")
         return {"removed": True}
+
+
+MusicPath = Annotated[str, Field(min_length=1, max_length=1000, description="a file's path inside the music folder")]
+
+
+def add_admin_actions(mcp: FastMCP, api: KaraokeApi) -> None:
+    """The admin scope: the music folder. Importing goes through the host-guarded route, so it is in the audit log."""
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def list_music_folder(
+        query: Annotated[str | None, Field(max_length=200, description="words in the title, artist, album or path")] = None,
+    ) -> dict[str, object]:
+        """The audio files in the game's music folder (matching ``query``), with what each already has."""
+        params: dict[str, str | int] = {} if query is None else {"q": query}
+        listing: dict[str, object] = (await api.get("/api/v1/music", params=params)).json()
+        return listing
+
+    @mcp.tool(annotations=action_hints(destructive=False, idempotent=True, open_world=True))
+    async def look_up_song(path: MusicPath) -> dict[str, object]:
+        """Look a music-folder file up online (lyrics on LRCLIB, cover art on MusicBrainz) and say what was found."""
+        found: dict[str, object] = (await api.act("POST", "/api/v1/music/enrich", {"path": path})).json()
+        return found
+
+    @mcp.tool(annotations=action_hints(destructive=False, idempotent=True))
+    async def import_songs(paths: Annotated[list[MusicPath], Field(min_length=1, max_length=50)]) -> dict[str, object]:
+        """Import music-folder files into the catalog (the files are only read): one result per path."""
+        results: dict[str, object] = (await api.act("POST", "/api/v1/music/import", {"paths": paths})).json()
+        return results
