@@ -17,9 +17,9 @@ def action_hints(*, destructive: bool, idempotent: bool, open_world: bool = Fals
     return {"readOnlyHint": False, "destructiveHint": destructive, "idempotentHint": idempotent, "openWorldHint": open_world}
 
 
-SONG_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")  # as the game's song ids
-SongId = Annotated[str, Field(pattern=SONG_ID.pattern, description="the song's id")]  # the tools' argument
-TurnId = Annotated[str, Field(pattern=SONG_ID.pattern, description="the turn's id, from the queue")]  # a UUID too
+UUID_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")  # the game's song and turn ids
+SongId = Annotated[str, Field(pattern=UUID_ID.pattern, description="the song's id")]  # the tools' argument
+TurnId = Annotated[str, Field(pattern=UUID_ID.pattern, description="the turn's id, from the queue")]  # a UUID too
 
 
 class NotASongIdError(ResourceError):
@@ -60,7 +60,7 @@ class ApiUnreachableError(ToolError):
 
 def song_path(template: str, song_id: str) -> str:
     """The API path ``template`` names for this song: only an id that is a song id gets into a path."""
-    if not SONG_ID.match(song_id):
+    if not UUID_ID.match(song_id):
         raise NotASongIdError
     return template.format(song_id)
 
