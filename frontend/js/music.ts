@@ -30,7 +30,7 @@ export interface MusicListing {
   files: MusicFile[];
 }
 
-type FetchOptions = { base?: string; fetchImpl?: typeof fetch; apiKey?: string };
+type FetchOptions = { base?: string; fetchImpl?: typeof fetch; apiKey?: string; host?: boolean };
 const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
 /** 3:07 for 187.4 seconds; "" when unknown. */
