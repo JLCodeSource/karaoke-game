@@ -358,24 +358,52 @@ def minio_storage(minio: MinioServer, monkeypatch: pytest.MonkeyPatch) -> Iterat
             raw.remove_bucket(bucket)
 
 
+@contextlib.contextmanager
+def admin_client(brokers: str) -> Iterator[KafkaAdminClient]:
+    """An admin client of the test Redpanda (``brokers`` comma separated), logged in, closed afterwards."""
+    admin = KafkaAdminClient(bootstrap_servers=brokers.split(","), **kafka_auth_settings())
+    try:
+        yield admin
+    finally:
+        admin.close()
+
+
 @pytest.fixture
 def new_topic(redpanda: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str], str]]:
     """Makes topics for this test only: ``new_topic("audio-commands")`` returns the real name. Deleted afterwards."""
     monkeypatch.setenv("REDPANDA_BROKERS", redpanda)
-    admin = KafkaAdminClient(bootstrap_servers=redpanda.split(","), **kafka_auth_settings())
-    made: list[str] = []
+    with admin_client(redpanda) as admin:
+        made: list[str] = []
 
-    def make(role: str) -> str:
-        name = f"t{uuid.uuid4().hex[:10]}-{role}"
-        admin.create_topics([NewTopic(name=name, num_partitions=1, replication_factor=1)])
-        made.append(name)
-        return name
+        def make(role: str) -> str:
+            name = f"t{uuid.uuid4().hex[:10]}-{role}"
+            admin.create_topics([NewTopic(name=name, num_partitions=1, replication_factor=1)])
+            made.append(name)
+            return name
 
-    yield make
-    with contextlib.suppress(Exception):
-        if made:
-            admin.delete_topics(made)
-    admin.close()
+        yield make
+        with contextlib.suppress(Exception):
+            if made:
+                admin.delete_topics(made)
+
+
+@contextlib.contextmanager
+def absent_topic(admin: KafkaAdminClient) -> Iterator[str]:
+    """A topic name for a test that needs one nobody has made: its own name, so no other test can have made it, and
+    any topic made under it (the broker creates one on first use) is deleted afterwards."""
+    name = f"t{uuid.uuid4().hex[:10]}-missing"
+    try:
+        yield name
+    finally:
+        if name in admin.list_topics():
+            admin.delete_topics([name])
+
+
+@pytest.fixture
+def missing_topic(redpanda: str) -> Iterator[str]:
+    """The name of a topic that doesn't exist on the test Redpanda (see ``absent_topic``)."""
+    with admin_client(redpanda) as admin, absent_topic(admin) as name:
+        yield name
 
 
 @pytest.fixture(scope="module")
