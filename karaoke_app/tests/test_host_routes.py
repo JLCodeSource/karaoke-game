@@ -7,6 +7,7 @@ import asyncio
 import importlib
 import secrets
 import time
+import uuid
 from collections.abc import Awaitable, Callable, Iterator
 from datetime import datetime
 
@@ -17,6 +18,7 @@ from fastapi.testclient import TestClient
 from soft_authenticator import SoftAuthenticator
 from sqlalchemy import text
 
+from catalog import Catalog, SongDoc
 from db import make_engine, make_sessions
 from players import Accounts, PlayerInfo
 from players_routes import COOKIE, LoginLimiter
@@ -32,7 +34,7 @@ def api(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
     async def wipe() -> None:
         engine = make_engine(database_url)
         async with engine.begin() as conn:
-            await conn.execute(text("TRUNCATE players CASCADE"))
+            await conn.execute(text("TRUNCATE players, songs CASCADE"))  # songs: and so the queue
         await engine.dispose()
 
     asyncio.run(wipe())
@@ -299,3 +301,45 @@ def test_me_says_an_ordinary_player_is_not_a_host(api: TestClient) -> None:
 def test_me_says_a_hosts_password_only_session_is_not_a_host(api: TestClient, accounts: OnAccounts) -> None:
     host_signed_in_by_password_only(api, accounts)
     assert me(api).get("host") is False
+
+
+def queued_song(database_url: str) -> str:
+    """A finished song in the catalog, ready to queue."""
+    song_id = str(uuid.uuid4())
+
+    async def add() -> None:
+        engine = make_engine(database_url)
+        try:
+            await Catalog(make_sessions(engine)).add(song_id, SongDoc(title="Paper Lanterns"), status="completed")
+        finally:
+            await engine.dispose()
+
+    asyncio.run(add())
+    return song_id
+
+
+def a_guests_turn(api: TestClient, database_url: str) -> str:
+    """A turn queued by a guest's browser (this client, before it signs in as someone else)."""
+    song = queued_song(database_url)
+    turn = api.post("/api/v1/queue", json={"song_id": song, "singers": ["Cat"]})
+    assert turn.status_code == 201, turn.text
+    api.post("/api/v1/queue", json={"song_id": song, "singers": ["Dan"]})
+    entry_id: str = turn.json()["entry_id"]
+    return entry_id
+
+
+def test_a_host_moves_and_removes_anyones_queue_turn(api: TestClient, accounts: OnAccounts, database_url: str) -> None:
+    turn = a_guests_turn(api, database_url)
+    signed_in_host(api, accounts)  # signing in starts from a clean browser: not the guest's
+    assert api.get("/api/v1/queue").json().get("host") is True
+    assert api.post(f"/api/v1/queue/{turn}/move", json={"by": 1}).status_code == 204
+    assert api.delete(f"/api/v1/queue/{turn}").status_code == 204
+
+
+def test_a_hosts_password_only_session_cannot_change_others_queue_turns(
+    api: TestClient, accounts: OnAccounts, database_url: str
+) -> None:
+    turn = a_guests_turn(api, database_url)
+    host_signed_in_by_password_only(api, accounts)
+    assert api.get("/api/v1/queue").json().get("host") is False
+    assert api.delete(f"/api/v1/queue/{turn}").status_code == 403
