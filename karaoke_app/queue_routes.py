@@ -7,8 +7,10 @@
 * ``DELETE /api/v1/queue/{entry_id}``       take a turn out
 * ``GET    /api/v1/queue/events``           server-sent events: ``queue`` with the new version on every change
 
-No API key and no sign-in: every screen at the party edits the queue, guests included. The changes are refused
-when they come from another site's page (same_origin), so a page a guest visits can't edit the queue behind them.
+No API key and no sign-in: every screen at the party queues turns and starts the next one, guests included. Moving
+or removing a turn is for the browser that queued it (its ``karaoke_guest`` cookie) or a host, whose changes are
+logged (docs/security/hosts.md). The changes are refused when they come from another site's page (same_origin), so a
+page a guest visits can't edit the queue behind them.
 """
 
 import hashlib
