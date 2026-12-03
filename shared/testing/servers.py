@@ -38,7 +38,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Generic, TypeVar
+from typing import Generic, TypedDict, TypeVar
 
 import httpx
 import pytest
@@ -128,21 +128,39 @@ class Spec(Generic[T]):
 
 def volumes_of_server(port: int) -> list[str]:
     """Where volumes are mounted in the ``karaoke-test`` container that publishes host ``port`` (for the tests)."""
-    ids = _docker("ps", "-q", "--filter", f"label={LABEL}", check=True).stdout.split()
-    for info in json.loads(_docker("inspect", *ids, check=True).stdout) if ids else []:
-        published = (info["HostConfig"].get("PortBindings") or {}).values()
-        if str(port) in [binding["HostPort"] for bindings in published for binding in bindings or []]:
-            return [mount["Destination"] for mount in info["Mounts"] if mount["Type"] == "volume"]
-    pytest.fail(f"no {LABEL} container publishes port {port}")
+    return [mount["Destination"] for mount in _inspect_server(port)["Mounts"] if mount["Type"] == "volume"]
 
 
 def memory_limit_of_server(port: int) -> int:
     """The memory cap in bytes (0: none) of the ``karaoke-test`` container that publishes host ``port`` (for the tests)."""
+    return _inspect_server(port)["HostConfig"]["Memory"]
+
+
+class _Mount(TypedDict):
+    Type: str
+    Destination: str
+
+
+class _HostConfig(TypedDict):
+    Memory: int
+    PortBindings: dict[str, list[dict[str, str]] | None] | None
+
+
+class _Inspected(TypedDict):
+    """The parts of a ``docker inspect`` record the tests read."""
+
+    HostConfig: _HostConfig
+    Mounts: list[_Mount]
+
+
+def _inspect_server(port: int) -> _Inspected:
+    """docker inspect's record of the ``karaoke-test`` container that publishes host ``port``; fails the test if none."""
     ids = _docker("ps", "-q", "--filter", f"label={LABEL}", check=True).stdout.split()
-    for info in json.loads(_docker("inspect", *ids, check=True).stdout) if ids else []:
-        published = (info["HostConfig"].get("PortBindings") or {}).values()
+    records: list[_Inspected] = json.loads(_docker("inspect", *ids, check=True).stdout) if ids else []
+    for info in records:
+        published = (info["HostConfig"]["PortBindings"] or {}).values()
         if str(port) in [binding["HostPort"] for bindings in published for binding in bindings or []]:
-            return int(info["HostConfig"]["Memory"])
+            return info
     pytest.fail(f"no {LABEL} container publishes port {port}")
 
 
