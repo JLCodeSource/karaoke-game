@@ -18,11 +18,25 @@ from typing import Any
 import pyotp
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, delete, func, select
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Exists,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    delete,
+    exists,
+    false,
+    func,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, QueryableAttribute, mapped_column
 
 from catalog import Base
 
@@ -32,6 +46,7 @@ MAX_PASSWORD = 1024
 SESSION_DAYS = 30
 TOTP_ISSUER = "Karaoke"
 TOTP_STEP = 30  # seconds per code
+SECOND_FACTORS = ("totp", "passkey")  # the credential kinds that let a player be a host
 
 _hasher = PasswordHasher()  # Argon2id with the library's current recommended cost
 _DUMMY_HASH = _hasher.hash("not a real password: equalises timing for unknown names")
@@ -43,6 +58,7 @@ class Player(Base):
     player_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     name: Mapped[str] = mapped_column(String(MAX_NAME))
     name_key: Mapped[str] = mapped_column(String(MAX_NAME), unique=True)
+    is_host: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -65,6 +81,7 @@ class PlayerSession(Base):
     player_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("players.player_id", ondelete="CASCADE"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    second_factor: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
 
 
 @dataclass(frozen=True)
@@ -81,12 +98,30 @@ class BadInputError(ValueError):
     pass
 
 
+class UnknownPlayerError(LookupError):
+    pass
+
+
+class SecondFactorNeededError(ValueError):
+    """Only a player with an authenticator app or a passkey may be a host."""
+
+
 def tidy_name(name: str) -> str:
     return " ".join(str(name).split())[:MAX_NAME]
 
 
+def name_key(name: str) -> str:
+    """The form a name is stored and matched in: tidied and case-folded, so "ann " and "Ann" are one player."""
+    return tidy_name(name).casefold()
+
+
 def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _has_second_factor(player_id: QueryableAttribute[uuid.UUID] | uuid.UUID) -> Exists:
+    """Whether the player has an authenticator app or a passkey: what a host must have."""
+    return exists().where(Credential.player_id == player_id, Credential.kind.in_(SECOND_FACTORS))
 
 
 def _info(player: Player) -> PlayerInfo:
@@ -106,7 +141,7 @@ class Accounts:
         if not MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
             msg = f"The password needs at least {MIN_PASSWORD} characters"
             raise BadInputError(msg)
-        player = Player(player_id=uuid.uuid4(), name=name, name_key=name.casefold())
+        player = Player(player_id=uuid.uuid4(), name=name, name_key=name_key(name))
         secret = _hasher.hash(password)
         try:
             async with self.sessions() as session, session.begin():
@@ -119,13 +154,12 @@ class Accounts:
 
     async def check_password(self, name: str, password: str) -> PlayerInfo | None:
         """The player when the name and password match, else None (in about the same time either way)."""
-        key = tidy_name(name).casefold()
         async with self.sessions() as session, session.begin():
             row = (
                 await session.execute(
                     select(Player, Credential)
                     .join(Credential, Credential.player_id == Player.player_id)
-                    .where(Player.name_key == key, Credential.kind == "password")
+                    .where(Player.name_key == name_key(name), Credential.kind == "password")
                 )
             ).first()
             stored = row[1].secret if row else _DUMMY_HASH
@@ -139,7 +173,7 @@ class Accounts:
                 row[1].secret = _hasher.hash(password)
             return _info(row[0])
 
-    async def start_session(self, player_id: str, *, days: int = SESSION_DAYS) -> str:
+    async def start_session(self, player_id: str, *, days: int = SESSION_DAYS, second_factor: bool = False) -> str:
         """A new sign-in for the player: returns the token for the cookie."""
         token = secrets.token_urlsafe(32)
         async with self.sessions() as session, session.begin():
@@ -149,6 +183,7 @@ class Accounts:
                     token_hash=_token_hash(token),
                     player_id=uuid.UUID(player_id),
                     expires_at=datetime.now(UTC) + timedelta(days=days),
+                    second_factor=second_factor,
                 )
             )
         return token
@@ -167,6 +202,25 @@ class Accounts:
             ).scalar_one_or_none()
             return _info(row) if row else None
 
+    async def host_for(self, token: str | None) -> PlayerInfo | None:
+        """The host a session token belongs to, when it was started with a second factor the host still has."""
+        if not token:
+            return None
+        query = (
+            select(Player)
+            .join(PlayerSession, PlayerSession.player_id == Player.player_id)
+            .where(
+                PlayerSession.token_hash == _token_hash(token),
+                PlayerSession.expires_at > func.now(),
+                PlayerSession.second_factor,
+                Player.is_host,
+                _has_second_factor(Player.player_id),
+            )
+        )
+        async with self.sessions() as session:
+            row = (await session.execute(query)).scalar_one_or_none()
+            return _info(row) if row else None
+
     async def end_session(self, token: str | None) -> None:
         if not token:
             return
@@ -177,6 +231,43 @@ class Accounts:
         """Remove the player; their sessions, passkeys and authenticator go with them (the foreign keys cascade)."""
         async with self.sessions() as session, session.begin():
             await session.execute(delete(Player).where(Player.player_id == uuid.UUID(player_id)))
+
+    # --- the host role -----------------------------------------------------------------------------------------
+
+    async def is_host(self, player_id: str) -> bool:
+        async with self.sessions() as session:
+            player = await session.get(Player, uuid.UUID(player_id))
+            return player is not None and player.is_host
+
+    async def hosts(self) -> list[PlayerInfo]:
+        """Every host, by name."""
+        async with self.sessions() as session:
+            rows = (await session.execute(select(Player).where(Player.is_host).order_by(Player.name_key))).scalars()
+            return [_info(player) for player in rows]
+
+    async def make_host(self, name: str) -> PlayerInfo:
+        """Make the named player (ignoring case) a host. They need an authenticator app or a passkey first."""
+        async with self.sessions() as session, session.begin():
+            found = await session.execute(select(Player).where(Player.name_key == name_key(name)))
+            player = found.scalar_one_or_none()
+            if player is None:
+                raise UnknownPlayerError(name)
+            if not await session.scalar(select(_has_second_factor(player.player_id))):
+                raise SecondFactorNeededError(player.name)
+            player.is_host = True
+            return _info(player)
+
+    async def revoke_host(self, player_id: str) -> PlayerInfo | None:
+        """End the player's host role: the player, or None when they were not a host."""
+        async with self.sessions() as session, session.begin():
+            done = await session.execute(
+                update(Player)
+                .where(Player.player_id == uuid.UUID(player_id), Player.is_host)
+                .values(is_host=False)
+                .returning(Player)
+            )
+            player = done.scalar_one_or_none()
+            return _info(player) if player else None
 
     # --- authenticator app (TOTP) -----------------------------------------------------------------------------
     # The secret is kept as JSON {"secret", "last_step"} in a credential of kind "totp-pending" until the player
