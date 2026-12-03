@@ -1,4 +1,4 @@
-SERVICES := karaoke_app separation_service notes_service
+SERVICES := karaoke_app separation_service notes_service mcp_service
 RUFF := uvx ruff@0.12.9
 COMPOSE_E2E := docker compose -f docker-compose.yml -f docker-compose.e2e.yml
 
