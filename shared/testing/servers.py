@@ -20,8 +20,9 @@ These are deliberately not MINIO_ENDPOINT and friends, which a developer's .env 
 Each test gets its own buckets (``minio_storage``), topics (``new_topic``) and database rows, and they are removed when
 it ends, so tests cannot see each other's data. Tests that use any of these servers are marked ``integration``
 automatically: ``pytest -m "not integration"`` is the fast unit run on in-memory fakes. Without Docker (and without
-the variable) the tests that need a server are skipped. If a run is killed, its containers carry the label
-``karaoke-test`` (``make test-services-clean`` removes them).
+the variable) the tests that need a server are skipped. The servers keep their data on tmpfs and carry the label
+``karaoke-test`` with their owner's pid; if a run is killed, the next one's session start removes them (reaper.py, and
+docs/testing.md "Test servers leave nothing behind").
 """
 
 import contextlib
