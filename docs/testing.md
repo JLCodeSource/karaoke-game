@@ -67,6 +67,64 @@ recorded for the commit and level, so the hook then returns at once. Any edit or
 Plain `git push` still works; for a long run, set the keepalive once:
 `git config core.sshCommand "ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=40"`.
 
+## Test servers leave nothing behind
+
+The throwaway MinIO, Redpanda and Postgres that the tests start (`shared/testing/servers.py`, `karaoke_app/tests/pg.py`,
+and `scripts/test-changed.sh` through `test_server` in `scripts/test-changed-lib.sh`) leave no containers or volumes:
+
+- **Data on tmpfs.** Each image declares a `VOLUME` for its data, which docker would fill with an anonymous volume. The
+  test servers mount a tmpfs there instead (MinIO's `/data`, Redpanda's `/var/lib/redpanda/data`, Postgres's
+  `/var/lib/postgresql`), so test data never reaches the disk and goes with the container.
+- **Removed with `-v`.** Teardown runs `docker rm -f -v`, which also takes any anonymous volume.
+- **Labelled with their owner.** Every test container carries the label `karaoke-test`. The servers also carry
+  `karaoke-test.pid` and `karaoke-test.pidns`: the pytest process or `test-changed.sh` shell that started them, and its
+  pid namespace.
+- **Reaped when their run dies.** A run killed before its teardown (OOM kill, `kill -9`, a closed session) leaves its
+  servers running. The reaper (`shared/testing/reaper.py`) removes, with `-v`, every `karaoke-test` container whose owner
+  is dead (judged only when the owner's pid namespace is the reaper's own) or that is older than 12 hours. It runs at the
+  start of `scripts/test-changed.sh` and of every pytest session, so the next run cleans up after a killed one. It never
+  touches a container without the label (not the game's compose stack) and never removes a volume by itself. Run it by
+  hand with `python3 -m shared.testing.reaper [--max-age-hours N]` from the checkout. `make test-services-clean` removes
+  every `karaoke-test` container, a running test's included.
+- **npm homes too.** Each node container in `test-changed.sh` gets its own npm home, made under `$TMPDIR` (default
+  `/tmp`) as `karaoke-npm-home.<pid>.<pid namespace inode>.<random>` and removed when the container ends. The reaper's
+  command line also removes a home left by a killed run, by the same rules, from `$TMPDIR` and `/tmp`. Point `TMPDIR`
+  at a folder on disk for a full run when `/tmp` is a small tmpfs or has a per-user quota.
+- **A test that must mount a volume labels it**, so the weekly prune can take it if it is left behind:
+  `--mount type=volume,dst=/path,volume-label=karaoke-test`.
+
+### The weekly clean-up timer
+
+`ops/systemd/` holds a user service and timer that run the reaper once a week and then
+`docker volume prune --force --filter label=karaoke-test`. That prune takes dangling volumes with the label and nothing
+else: without `--all` it never prunes a named volume, and it leaves images and the build cache alone. `Persistent=true` runs
+a missed week at the next boot. Install it from the checkout the service should run in:
+
+```bash
+mkdir -p ~/.config/systemd/user
+```
+
+```bash
+sed "s|@REPO@|$PWD|" ops/systemd/karaoke-test-cleanup.service > ~/.config/systemd/user/karaoke-test-cleanup.service
+```
+
+```bash
+cp ops/systemd/karaoke-test-cleanup.timer ~/.config/systemd/user/
+```
+
+```bash
+systemctl --user daemon-reload && systemctl --user enable --now karaoke-test-cleanup.timer
+```
+
+Check it with `systemctl --user list-timers karaoke-test-cleanup.timer`, run it at once with
+`systemctl --user start karaoke-test-cleanup.service`, and read what it did with
+`journalctl --user -u karaoke-test-cleanup.service`. A user timer only runs while you are logged in unless lingering is on
+(`loginctl enable-linger`). To remove it, run `systemctl --user disable --now karaoke-test-cleanup.timer` and delete the
+two files.
+
+Volumes that leaked before the test servers moved to tmpfs carry no label, so the prune leaves them. List them with
+`docker volume ls -qf dangling=true` and remove the ones you recognise by hand.
+
 ## When a run fails and a rerun passes
 
 A test that passes only on a rerun has a cause; find it, never raise a timeout or add a retry. The ones found so far:
@@ -78,7 +136,7 @@ A test that passes only on a rerun has a cause; find it, never raise a timeout o
   servers start Redpanda with `--max-networking-io-control-blocks=1000`, which takes one to about 2,000.
   Check with `cat /proc/sys/fs/aio-nr /proc/sys/fs/aio-max-nr`. A killed run can leave its containers behind (they have the
   label `karaoke-test`; `docker ps --filter label=karaoke-test`), and each Redpanda among them holds its slots until
-  it is removed.
+  it is removed: the next run's reaper does that (see "Test servers leave nothing behind").
 - **Redpanda log says `full nodes: 1` with the disk nearly empty.** Its partition balancer (status `stalled`,
   `over_disk_limit_nodes`) counts the space partitions may take, not what they hold: ten one-partition topics on the
   512 MiB tmpfs did it with 168 KiB written. It is the balancer's warning, not a refusal (a single node has nowhere to move
