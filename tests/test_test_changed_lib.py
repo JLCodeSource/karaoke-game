@@ -366,6 +366,19 @@ def test_concurrent_node_containers_do_not_share_an_npm_cache(repo: Path, tmp_pa
     assert "HOME=/tmp" not in homes
 
 
+def test_a_node_containers_npm_home_is_made_under_tmpdir_and_removed_after(repo: Path, tmp_path: Path) -> None:
+    """A hard-coded /tmp filled the per-user /tmp quota though the run had pointed TMPDIR at a disk; the home goes after."""
+    env, log = stub_docker(tmp_path)
+    tmpdir = tmp_path / "tmpdir"
+    tmpdir.mkdir()
+    work = tmp_path / "frontend"
+    work.mkdir()
+    sh(repo, f'node_docker node:24 "{work}" true', TMPDIR=str(tmpdir), **env)
+    (home,) = log.read_text().split()
+    assert Path(home.removeprefix("HOME=")).parent == tmpdir
+    assert list(tmpdir.iterdir()) == []
+
+
 def test_a_failing_step_names_itself_even_when_the_tool_prints_nothing(repo: Path, tmp_path: Path) -> None:
     """The player step once exited 243 with no output at all: the script now says which section and command failed."""
     branch_changing(repo, "notes_service/x.py")
