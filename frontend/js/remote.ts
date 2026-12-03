@@ -3,7 +3,7 @@
 
 import { describeError } from "./errors.js";
 import { applyLibrary, describeSong, libraryParams, type SongSummary } from "./library.js";
-import { describeQueueError, describeSingers, inOrder, parseSingers, type QueueClient, type Turn } from "./queue.js";
+import { describeQueueError, describeSingers, inOrder, mayChange, parseSingers, type QueueClient, type Turn } from "./queue.js";
 
 /** How many songs the search lists at most (a phone screen is small). */
 export const RESULT_LIMIT = 30;
@@ -73,7 +73,7 @@ export function remoteView(turns: readonly Turn[], host = false): RemoteView {
       ? { text: "Finish this turn", disabled: false }
       : { text: "Nobody is waiting", disabled: true }
     : { text: now ? "Skip to the next turn" : "Start the first turn", disabled: false };
-  return { now, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1, canChange: host || turn.mine === true })), next };
+  return { now, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1, canChange: mayChange(turn, host) })), next };
 }
 
 export function createRemote({ queue, screen, listSongs, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h as ReturnType<typeof setTimeout>) }: RemoteOptions): Remote {
