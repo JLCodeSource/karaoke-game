@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from pydantic import AwareDatetime, BaseModel, Field
 
 from error_handlers import refusal
-from performances import NightEntry, Performances, SavedSinger, UnknownSongError
+from performances import NightEntry, Performances, SavedSinger, TurnNotOpenError, UnknownSongError, UnknownTurnError
 from players_routes import PlayerDep, same_origin
 from rate_limit import same_origin_and_limited
 from shared.schemas.song_package import SONG_ID_PATTERN
@@ -94,7 +94,12 @@ async def record_guest_performance(body: GuestResult, performances: Performances
 @router.post("/api/v1/queue/{entry_id}/result", status_code=status.HTTP_201_CREATED, dependencies=guest_score_guards)
 async def record_turn_result(entry_id: str, body: TurnResult, performances: PerformancesDep) -> dict[str, list[SavedSinger]]:
     refuse_large_details(body)
-    return {"saved": await performances.record_turn(entry_id, body.score, body.details)}
+    try:
+        return {"saved": await performances.record_turn(entry_id, body.score, body.details)}
+    except UnknownTurnError as err:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such turn") from err
+    except TurnNotOpenError as err:
+        raise refusal(status.HTTP_409_CONFLICT, "This turn has no result to save", err, f"result of turn {entry_id}") from err
 
 
 @router.post("/api/v1/me/claim", dependencies=[Depends(same_origin)])

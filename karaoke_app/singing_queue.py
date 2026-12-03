@@ -33,6 +33,7 @@ class QueueEntry(Base):
         UUID(as_uuid=True), ForeignKey("players.player_id", ondelete="SET NULL", name="fk_queue_entries_player"), nullable=True
     )
     position: Mapped[float] = mapped_column(Float)
+    scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # its result was saved
     status: Mapped[str] = mapped_column(String(8), default="waiting", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
