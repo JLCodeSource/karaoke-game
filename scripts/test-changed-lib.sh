@@ -86,5 +86,8 @@ remove_test_servers() {
   [ $# -eq 0 ] || docker rm -f -v "$@"
 }
 
-# reap_test_servers: stub
-reap_test_servers() { :; }
+# reap_test_servers: remove the test servers a killed run left behind, and their volumes (shared/testing/reaper.py says which).
+# Run from the repo root. A failing reaper is reported but does not stop the run.
+reap_test_servers() {
+  python3 -m shared.testing.reaper || echo "test-changed: the test server reaper failed; carrying on" >&2
+}
