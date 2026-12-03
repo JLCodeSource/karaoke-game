@@ -72,6 +72,12 @@ class KaraokeApi:
     async def get(self, path: str, params: dict[str, str | int] | None = None) -> httpx.Response:
         return checked(await self.send(path, params))
 
+    async def songs_page(self, params: dict[str, str | int]) -> tuple[int, list[object]]:
+        """One page of GET /api/v1/songs: how many songs match in all, and this page of them."""
+        response = await self.get("/api/v1/songs", params=params)
+        page: list[object] = response.json()
+        return int(response.headers["X-Total-Count"]), page
+
     async def queue(self) -> dict[str, object]:
         """The shared singing queue, as GET /api/v1/queue answers it."""
         queue: dict[str, object] = (await self.get("/api/v1/queue")).json()
@@ -103,8 +109,8 @@ def build_server(client: httpx.AsyncClient) -> FastMCP:
         params: dict[str, str | int] = {"limit": limit, "offset": offset}
         if query is not None:
             params["q"] = query
-        response = await api.get("/api/v1/songs", params=params)
-        return {"total": int(response.headers["X-Total-Count"]), "songs": response.json()}
+        total, page = await api.songs_page(params)
+        return {"total": total, "songs": page}
 
     @mcp.tool(annotations=READ_ONLY)
     async def song_status(song_id: SongId) -> dict[str, object]:
@@ -144,10 +150,8 @@ def build_server(client: httpx.AsyncClient) -> FastMCP:
         songs: list[object] = []
         while True:
             params: dict[str, str | int] = {"sort": "title", "limit": PAGE_SIZE, "offset": len(songs)}
-            response = await api.get("/api/v1/songs", params=params)
-            page = response.json()
+            total, page = await api.songs_page(params)
             songs.extend(page)
-            total = int(response.headers["X-Total-Count"])
             if len(songs) >= total or not page:  # an empty page: the catalog shrank while it was read
                 return {"total": total, "songs": songs}
 
