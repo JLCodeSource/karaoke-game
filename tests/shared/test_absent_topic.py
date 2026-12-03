@@ -10,15 +10,13 @@ import pytest
 from kafka import KafkaAdminClient
 from kafka.admin import NewTopic
 
-from shared.testing.servers import absent_topic
-from shared.utils.redpanda import kafka_auth_settings
+from shared.testing.servers import absent_topic, admin_client
 
 
 @pytest.fixture
 def admin(redpanda: str) -> Iterator[KafkaAdminClient]:
-    client = KafkaAdminClient(bootstrap_servers=redpanda.split(","), **kafka_auth_settings())
-    yield client
-    client.close()
+    with admin_client(redpanda) as client:
+        yield client
 
 
 def test_each_absent_topic_is_a_name_of_its_own(admin: KafkaAdminClient) -> None:
