@@ -24,6 +24,10 @@ def client_from_env(env: Mapping[str, str]) -> httpx.AsyncClient:
     return httpx.AsyncClient(base_url=env.get("KARAOKE_API_URL", DEFAULT_API_URL), headers={"X-API-Key": key})
 
 
+def scopes_from_env(env: Mapping[str, str]) -> frozenset[str]:  # noqa: ARG001 - the stub
+    return frozenset()
+
+
 async def serve(env: Mapping[str, str]) -> None:
     """Serve MCP on stdio until the client goes away."""
     async with client_from_env(env) as client:

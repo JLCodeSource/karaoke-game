@@ -3,7 +3,7 @@
 import pytest
 from fastmcp import FastMCP
 
-from main import ConfigError, client_from_env, serve
+from main import ConfigError, client_from_env, scopes_from_env, serve
 
 ENV = {"KARAOKE_API_URL": "http://192.0.2.10:8000", "KARAOKE_API_KEY": "key-from-the-environment"}
 
@@ -36,3 +36,32 @@ async def test_serve_runs_the_server_on_stdio(monkeypatch: pytest.MonkeyPatch) -
     await serve(ENV)
 
     assert runs == [("get_queue,search_songs,song_details,song_status", "stdio")]
+
+
+def test_the_action_scopes_come_from_karaoke_mcp_scopes() -> None:
+    assert scopes_from_env({"KARAOKE_MCP_SCOPES": "queue, admin"}) == {"queue", "admin"}
+    assert scopes_from_env({"KARAOKE_MCP_SCOPES": "queue"}) == {"queue"}
+
+
+def test_without_karaoke_mcp_scopes_the_server_only_reads() -> None:
+    assert scopes_from_env({}) == frozenset()
+    assert scopes_from_env({"KARAOKE_MCP_SCOPES": " "}) == frozenset()
+
+
+def test_an_unknown_scope_stops_the_server_rather_than_being_ignored() -> None:
+    with pytest.raises(ConfigError, match="KARAOKE_MCP_SCOPES: unknown scope 'everything'"):
+        scopes_from_env({"KARAOKE_MCP_SCOPES": "queue,everything"})
+
+
+async def test_serve_offers_the_actions_of_the_scopes_it_was_given(monkeypatch: pytest.MonkeyPatch) -> None:
+    names: list[set[str]] = []
+
+    async def run_async(self: FastMCP[object], transport: str | None = None, **_: object) -> None:  # noqa: ARG001 - FastMCP's signature
+        names.append({tool.name for tool in await self.list_tools()})
+
+    monkeypatch.setattr(FastMCP, "run_async", run_async)
+
+    await serve({**ENV, "KARAOKE_MCP_SCOPES": "queue"})
+
+    assert "queue_song" in names[0]
+    assert "import_songs" not in names[0]
