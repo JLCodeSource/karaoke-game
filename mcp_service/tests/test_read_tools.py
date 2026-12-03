@@ -94,3 +94,35 @@ async def test_song_details_of_a_song_still_in_processing_point_to_its_status(ap
 
     assert result.is_error
     assert text_of(result) == "The song is still being processed: song_status says how far it has got"
+
+
+QUEUE = {
+    "version": 7,
+    "turns": [
+        {
+            "entry_id": "e1",
+            "song_id": SONG_ID,
+            "title": "Paper Lanterns",
+            "artist": None,
+            "singers": ["Ada"],
+            "status": "singing",
+        }
+    ],
+}
+
+
+async def test_get_queue_is_the_shared_singing_queue(api: FakeApi, mcp: FastMCPClient) -> None:
+    api.answer("/api/v1/queue", QUEUE)
+
+    result = await mcp.call_tool("get_queue", {})
+
+    assert result.structured_content == QUEUE
+
+
+async def test_get_queue_without_the_catalog_database_says_so(api: FakeApi, mcp: FastMCPClient) -> None:
+    api.answer("/api/v1/queue", {"detail": "The shared queue needs the catalog database"}, status=503)
+
+    result = await mcp.call_tool("get_queue", {}, raise_on_error=False)
+
+    assert result.is_error
+    assert text_of(result) == "The shared queue needs the catalog database"
