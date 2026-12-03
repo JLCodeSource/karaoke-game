@@ -1,0 +1,38 @@
+[project]
+name = "mcp-service"
+version = "0.1.0"
+description = "MCP server for the karaoke game: a thin client over its HTTP API, for AI assistants"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastmcp==4.2.6",  # pinned: the MCP surface the assistants see changes between releases
+    "httpx>=0.28.1",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=1.17.1",
+    "pytest>=8.4.1",
+    "pytest-asyncio>=1.1.0",
+    "pytest-cov>=6.2.1",
+]
+
+# Line and branch coverage of the service's code, measured by scripts/test-changed.sh (docs/testing.md). Test code isn't counted.
+[tool.coverage.run]
+branch = true
+source = ["."]
+omit = ["tests/*", "*/tests/*", "test_*.py", "*/test_*.py", "conftest.py", ".venv/*"]
+
+[tool.coverage.report]
+exclude_also = ["if TYPE_CHECKING:", "if __name__ == .__main__.:"]
+
+[tool.mypy]
+strict = true
+explicit_package_bases = true
+mypy_path = "$MYPY_CONFIG_FILE_DIR:$MYPY_CONFIG_FILE_DIR/tests"
+exclude = ["^\\.venv/"]
+
+[[tool.mypy.overrides]]
+# Tests say what they handle: no Any (use the real types, or object for data of unknown shape)
+module = ["tests.*", "conftest", "fake_api", "test_main", "test_read_tools", "test_resources"]  # every test module (mypy matches only exact names or a trailing .*)
+disallow_any_explicit = true
