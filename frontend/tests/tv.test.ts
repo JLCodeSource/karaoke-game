@@ -2,7 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fetchStub, reply } from "./helpers.ts";
 import { QueueUnavailable, type QueueClient, type Turn } from "../js/queue.js";
-import { RESULTS_MS, UPCOMING_SHOWN, createDirector, headline, remoteLink, tvView, type TvScreen, type TvView } from "../js/tv.js";
+import { BOARD_MS, RESULTS_MS, UPCOMING_SHOWN, createDirector, headline, remoteLink, tvView, type Scoreboard, type TvScreen, type TvView } from "../js/tv.js";
+import type { NightEntry } from "../js/scoreboard.js";
+import type { LeaderboardEntry } from "../js/performances.js";
+
+const NIGHT: NightEntry[] = [{ name: "Ann", total: 130, songs: 2, best_combo: 15, perfects: 7 }];
+const SONG_BOARD: LeaderboardEntry[] = [{ name: "Bob", score: 91 }];
 
 const turn = (id: string, status: string, singers: string[] = [], artist: string | null = null): Turn => ({ entry_id: id, song_id: `s-${id}`, title: `Song ${id}`, artist, singers, status });
 
@@ -52,7 +57,22 @@ function setup(initial: Turn[] = []) {
   const played: (string | null)[] = [];
   const scores: [number | null, boolean][] = [];
   const problems: (string | null)[] = [];
+  const boards: (Scoreboard | null)[] = [];
+  const asked: string[] = [];
+  let gate: Promise<void> = Promise.resolve(); // the scores answer once it opens
+  const source = {
+    night: async () => {
+      asked.push("night");
+      await gate;
+      return NIGHT;
+    },
+    song: async (songId: string) => {
+      asked.push(`song ${songId}`);
+      return SONG_BOARD;
+    },
+  };
   const screen: TvScreen = {
+    scoreboard: (board) => void boards.push(board),
     show: (view) => void shown.push(view),
     play: (t) => void played.push(t?.entry_id ?? null),
     score: (value, final) => void scores.push([value, final]),
@@ -62,6 +82,7 @@ function setup(initial: Turn[] = []) {
   const director = createDirector({
     queue,
     screen,
+    scores: source,
     setTimer: (fn, ms) => timers.push({ fn, ms, live: true }) - 1,
     clearTimer: (h) => {
       const t = timers[h as number];
@@ -76,6 +97,13 @@ function setup(initial: Turn[] = []) {
     problems,
     calls,
     timers,
+    boards,
+    asked,
+    holdScores: () => {
+      let open = () => {};
+      gate = new Promise((resolve) => (open = resolve));
+      return () => open();
+    },
     set: (next: Turn[]) => void (turns = next),
     breakQueue: (error: Error | null) => void (fail = error),
     event: () => listeners.forEach((fn) => fn()),
@@ -112,11 +140,43 @@ test("the live score goes to the screen, and when the song ends the final score 
   t.director.report({ source: "karaoke-player", type: "ended", score: 85 });
   t.director.report({ source: "karaoke-player", type: "ended", score: 85 }); // a second one changes nothing
   assert.deepEqual(t.scores.slice(1), [[40, false], [85, true], [85, true]]);
-  assert.equal(t.timers.length, 1);
-  assert.equal(t.timers[0]?.ms, RESULTS_MS);
+  assert.deepEqual(t.timers.map((x) => x.ms), [BOARD_MS, RESULTS_MS], "the boards come up during the results");
   assert.deepEqual(t.calls, []);
   await t.fireTimer();
   assert.deepEqual(t.calls, ["next"]);
+});
+
+test("a little after the song ends, the night's board and the song's all-time board come up, until the next turn", async () => {
+  const t = setup([turn("a", "singing"), turn("b", "waiting")]);
+  await t.director.refresh();
+  assert.deepEqual(t.boards, [null], "no board while someone sings");
+  t.director.report({ source: "karaoke-player", type: "ended", score: 85 });
+  assert.deepEqual(t.asked, [], "not before the player has had time to save the result");
+  await t.fireTimer();
+  assert.deepEqual(t.asked, ["night", "song s-a"]);
+  assert.deepEqual(t.boards.at(-1), { night: NIGHT, song: { title: "Song a", entries: SONG_BOARD } });
+  t.set([turn("b", "singing")]);
+  await t.director.refresh();
+  assert.equal(t.boards.at(-1), null, "the next singer has the screen");
+});
+
+test("with nobody singing, the idle screen shows the night's board alone", async () => {
+  const t = setup([]);
+  await t.director.refresh();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(t.asked, ["night"]);
+  assert.deepEqual(t.boards, [{ night: NIGHT, song: null }]);
+});
+
+test("a board that arrives after the next turn has started is not shown", async () => {
+  const t = setup([]);
+  const open = t.holdScores();
+  await t.director.refresh();
+  t.set([turn("a", "singing")]);
+  await t.director.refresh();
+  open();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(t.boards, [null]);
 });
 
 test("a skip from a phone during the results cancels the TV's own move to the next turn", async () => {
@@ -157,7 +217,7 @@ test("when the TV cannot move on, it says so", async () => {
   const queue = { list: async () => ({ version: 1, turns: [turn("a", "singing")] }), next: async () => Promise.reject(new Error("no way")), subscribe: () => () => {} } as unknown as QueueClient;
   const problems: (string | null)[] = [];
   let fire: () => void = () => {};
-  const director = createDirector({ queue, screen: { show() {}, play() {}, score() {}, problem: (x) => void problems.push(x) }, setTimer: (fn) => (fire = fn) });
+  const director = createDirector({ queue, screen: { show() {}, play() {}, score() {}, scoreboard() {}, problem: (x) => void problems.push(x) }, scores: { night: async () => [], song: async () => [] }, setTimer: (fn) => (fire = fn) });
   await director.refresh();
   director.report({ source: "karaoke-player", type: "ended", score: 1 });
   fire();

@@ -3,12 +3,29 @@
 
 import type { PlayerReport } from "./tv-bridge.js";
 import { describeError } from "./errors.js";
+import type { LeaderboardEntry } from "./performances.js";
+import type { NightEntry } from "./scoreboard.js";
 import { describeQueueError, describeSingers, inOrder, type QueueClient, type Turn } from "./queue.js";
 
 /** How many waiting turns the TV lists; the rest are counted. */
 export const UPCOMING_SHOWN = 4;
 /** How long the final score stays up before the next turn starts. */
 export const RESULTS_MS = 8000;
+
+/** How long after the song ends the boards come up: time for the player to save the result first. */
+export const BOARD_MS = 2000;
+
+/** What the TV shows between turns: the night's ranking, and the all-time board of the song just sung (if any). */
+export interface Scoreboard {
+  night: NightEntry[];
+  song: { title: string; entries: LeaderboardEntry[] } | null;
+}
+
+/** Where the boards come from. */
+export interface ScoreSource {
+  night(): Promise<NightEntry[]>;
+  song(songId: string): Promise<LeaderboardEntry[]>;
+}
 
 export interface TvView {
   now: Turn | null;
@@ -25,6 +42,8 @@ export interface TvScreen {
   score(value: number | null, final: boolean): void;
   /** Something went wrong (null: it is fine again). */
   problem(text: string | null): void;
+  /** The boards between turns; null hides them. */
+  scoreboard(board: Scoreboard | null): void;
 }
 
 export interface Director {
@@ -39,6 +58,7 @@ export interface Director {
 export interface DirectorOptions {
   queue: QueueClient;
   screen: TvScreen;
+  scores: ScoreSource;
   resultsMs?: number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
