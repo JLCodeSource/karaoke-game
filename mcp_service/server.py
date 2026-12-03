@@ -4,9 +4,18 @@ from typing import Annotated
 
 import httpx
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
 from pydantic import Field
 
 READ_ONLY = {"readOnlyHint": True, "openWorldHint": False}
+SongId = Annotated[
+    str, Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", description="the song's id")
+]
+
+
+class SongNotFoundError(ToolError):
+    def __init__(self) -> None:
+        super().__init__("Song not found")
 
 
 def build_server(api: httpx.AsyncClient) -> FastMCP:
@@ -26,5 +35,15 @@ def build_server(api: httpx.AsyncClient) -> FastMCP:
         response = await api.get("/api/v1/songs", params=params)
         response.raise_for_status()
         return {"total": int(response.headers["X-Total-Count"]), "songs": response.json()}
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def song_status(song_id: SongId) -> dict[str, object]:
+        """Where a song is in processing (queued, processing, completed or failed), with each stage's state."""
+        response = await api.get(f"/songs/{song_id}/status")
+        if response.status_code == httpx.codes.NOT_FOUND:
+            raise SongNotFoundError
+        response.raise_for_status()
+        result: dict[str, object] = response.json()
+        return result
 
     return mcp
