@@ -1,20 +1,30 @@
-// In TV mode (the player framed by tv.html) the phone box sends the singer's video to the TV page by itself.
+// In TV mode (the player framed by tv.html) the phone box sends the singer's video to the TV page by itself, and joins
+// the phone room the TV page keeps for the night rather than opening one per turn.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { installPage, setGlobal, settle } from "./fake-dom.ts";
 import { FakeMediaStream, FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
 import { fetchStub, roomReply } from "./helpers.ts";
 import { setupPhoneBox } from "../js/phone-box.js";
+import type { PhoneRoom } from "../js/phone.js";
 
 const page = installPage(["phone", "phone-status", "phone-video", "phone-qr", "phone-link", "phone-box", "status"], { phone: "button", "phone-video": "video" });
 const shown: (MediaStream | null)[] = [];
-const tv = { karaokeTvVideo: { show: (stream: MediaStream | null) => void shown.push(stream) } };
+let nightRoom: PhoneRoom | null = null; // what the TV page keeps for the night
+const tv = {
+  karaokeTvVideo: { show: (stream: MediaStream | null) => void shown.push(stream) },
+  karaokeTvPhoneRoom: { get: () => nightRoom, set: (room: PhoneRoom | null) => void (nightRoom = room) },
+};
 setGlobal("window", { parent: tv });
 setGlobal("location", { origin: "https://game.test", search: "?id=s1&tv=1&fakemic=0" });
 setGlobal("WebSocket", FakeSocket);
 setGlobal("RTCPeerConnection", FakePc);
 setGlobal("MediaStream", FakeMediaStream);
-setGlobal("fetch", fetchStub(() => roomReply()));
+const opened: string[] = [];
+setGlobal("fetch", fetchStub((url) => {
+  opened.push(url);
+  return roomReply();
+}));
 
 test("a TV player sends the phone's video to the TV page, not to its own small preview", async () => {
   setupPhoneBox(() => {});
@@ -27,4 +37,19 @@ test("a TV player sends the phone's video to the TV page, not to its own small p
   assert.equal(page.el("phone-video").hidden, true);
   FakeSocket.last.receive({ type: "peer", state: "left" });
   assert.deepEqual(shown, [phone, null]);
+});
+
+test("the first turn's player opens the night's room; the next turn's player joins it, so the singer's phone stays", async () => {
+  nightRoom = null;
+  opened.length = 0;
+  setupPhoneBox(() => {});
+  await page.el("phone").fire("click");
+  assert.deepEqual(opened, ["/api/v1/phone/rooms"]);
+  assert.deepEqual(nightRoom, { room: "r1", playerToken: "tk", joinUrl: "https://game.test/phone.html#room=r1&token=pt", qrSvg: "<svg/>" });
+  page.el("phone").disabled = false;
+  setupPhoneBox(() => {}); // the next turn: a new player in the frame
+  await page.el("phone").fire("click");
+  assert.deepEqual(opened, ["/api/v1/phone/rooms"], "no second room");
+  assert.equal(FakeSocket.last.url, "wss://game.test/api/v1/phone/rooms/r1/ws?role=player&token=tk");
+  assert.equal(page.el("phone-qr").children[0]?.tagName, "svg");
 });
