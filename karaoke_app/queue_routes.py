@@ -24,7 +24,7 @@ from auth import get_host_audit
 from client_guards import over_https
 from deps import get_queue
 from error_handlers import refusal
-from host_audit import Actor, HostAudit, log_host_action
+from host_audit import Actor, HostAudit, log_route_change
 from players import Accounts, PlayerInfo
 from players_routes import COOKIE
 from rate_limit import same_origin_and_limited
@@ -96,7 +96,7 @@ async def change_owner(
     """
     if host is None:
         return browser_owner(request) or NOBODY
-    await log_host_action(audit, Actor(host.name, host.player_id), f"{request.method} {request.url.path}")
+    await log_route_change(audit, Actor(host.name, host.player_id), request)
     return None
 
 
