@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from shared.testing import reaper
+from tests.script_support import fake_on_path
 
 FAKE_DOCKER = textwrap.dedent(
     """\
@@ -43,14 +44,10 @@ class Docker:
     """The fake docker's containers (written before each run) and the calls it received."""
 
     def __init__(self, folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        bin_dir = folder / "bin"
-        bin_dir.mkdir()
-        (bin_dir / "docker").write_text(FAKE_DOCKER)
-        (bin_dir / "docker").chmod(0o755)
         self.log = folder / "docker.log"
         self.state = folder / "containers.json"
         self.containers: list[dict[str, object]] = []
-        monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+        monkeypatch.setenv("PATH", fake_on_path(folder, "docker", FAKE_DOCKER))
         monkeypatch.setenv("DOCKER_LOG", str(self.log))
         monkeypatch.setenv("DOCKER_CONTAINERS", str(self.state))
 
