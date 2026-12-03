@@ -54,6 +54,11 @@ export async function whoAmI(options?: CallOptions): Promise<Player | null> {
   }
 }
 
+/** Stub: whether this session has host powers. */
+export async function isHost(_options?: CallOptions): Promise<boolean> {
+  return false;
+}
+
 export const createAccount = (name: string, password: string, options?: CallOptions) => call<Player>("/api/v1/players", { method: "POST", body: { name, password }, ...options });
 /** Sign in; `code` is the authenticator app's code, when the player has one (an error with codeRequired asks). */
 export const signIn = (name: string, password: string, options: CallOptions & { code?: string } = {}) => {
