@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from pydantic import AwareDatetime, BaseModel, Field
 
 from error_handlers import refusal
-from performances import Performances, UnknownSongError
+from performances import NightEntry, Performances, UnknownSongError
 from players_routes import PlayerDep, same_origin
 from rate_limit import same_origin_and_limited
 from shared.schemas.song_package import SONG_ID_PATTERN
@@ -106,7 +106,7 @@ async def leaderboard(
 @router.get("/api/v1/scoreboard/night")
 async def night_board(
     since: AwareDatetime, performances: PerformancesDep, limit: Annotated[int, Query(ge=1, le=50)] = 20
-) -> dict[str, Any]:
+) -> dict[str, list[NightEntry]]:
     return {"entries": await performances.night(max(since, datetime.now(UTC) - LONGEST_NIGHT), limit)}
 
 
