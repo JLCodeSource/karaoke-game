@@ -189,6 +189,19 @@ test("the singer's video does not outstay the singer: the next turn starts witho
   assert.equal(page.el("tv-video").srcObject, null);
 });
 
+test("the TV keeps one phone room for the night: the room a turn's player hands it is the next turn's", async () => {
+  const keeper = tvWindow["karaokeTvPhoneRoom"] as { get(): unknown; set(room: unknown): void } | undefined;
+  assert.equal(typeof keeper?.get, "function", "the TV page offers its frame a room keeper");
+  assert.equal(keeper?.get(), null, "no room until the first player opens one");
+  const room = { room: "r1", playerToken: "tk", joinUrl: "http://192.0.2.20:8080/phone.html#room=r1&token=pt", qrSvg: "<svg/>" };
+  keeper?.set(room);
+  queue = turns(["d", "singing", ["Dee"]]);
+  FakeSource.last.listeners["queue"]?.();
+  await settle();
+  assert.match(frame.src, /^player\.html\?id=s-d/);
+  assert.deepEqual(keeper?.get(), room);
+});
+
 test("an empty queue shows the idle screen with the way to add songs", async () => {
   queue = turns();
   FakeSource.last.listeners["queue"]?.();
