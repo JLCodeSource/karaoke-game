@@ -48,7 +48,7 @@ from kafka.errors import KafkaError
 from minio import Minio
 
 from shared.testing.reaper import LABEL, owner_labels, reap
-from shared.testing.redpanda_options import broker_options
+from shared.testing.redpanda_options import broker_options, container_options
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import kafka_auth_settings, scram_settings
 
@@ -137,9 +137,13 @@ def volumes_of_server(port: int) -> list[str]:
 
 
 def memory_limit_of_server(port: int) -> int:
-    """Stub."""
-    del port
-    return 0
+    """The memory cap in bytes (0: none) of the ``karaoke-test`` container that publishes host ``port`` (for the tests)."""
+    ids = _docker("ps", "-q", "--filter", f"label={LABEL}", check=True).stdout.split()
+    for info in json.loads(_docker("inspect", *ids, check=True).stdout) if ids else []:
+        published = (info["HostConfig"].get("PortBindings") or {}).values()
+        if str(port) in [binding["HostPort"] for bindings in published for binding in bindings or []]:
+            return int(info["HostConfig"]["Memory"])
+    pytest.fail(f"no {LABEL} container publishes port {port}")
 
 
 def _start(what: str, build: Callable[[], Spec[T]]) -> tuple[str, Spec[T]]:
@@ -287,7 +291,7 @@ def _redpanda_server() -> Iterator[RedpandaServer]:
 
         args = [f"-p=127.0.0.1:{n}:{n}" for n in (port, registry_port, proxy_port)] + [f"-p=127.0.0.1:{admin_port}:9644"]
         args += [f"-v={tls_dir}:/tls:ro", "-e", f"RP_BOOTSTRAP_USER={REDPANDA_USER}:{password}"]
-        args += [REDPANDA_IMAGE, "redpanda", "start", "--mode", "dev-container", "--smp", "1"]
+        args += [*container_options(), REDPANDA_IMAGE, "redpanda", "start", "--mode", "dev-container", "--smp", "1"]
         args += broker_options(port, registry_port, proxy_port, REDPANDA_USER, password)
         return Spec(args, ready, server, ("/var/lib/redpanda/data",))
 
