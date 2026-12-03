@@ -4,8 +4,10 @@ import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
 import { whoAmI } from "./account.js";
 import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
-import { createDirector, headline, HTTPS_NOTE, remoteLink, type RemoteLink, type TvScreen } from "./tv.js";
+import { createDirector, headline, HTTPS_NOTE, remoteLink, type RemoteLink, type Scoreboard, type TvScreen } from "./tv.js";
 import { createPerformanceKeeper } from "./tv-recording.js";
+import { songBoard } from "./performances.js";
+import { describeLeaders, describeNight, nightBoard, nightStart } from "./scoreboard.js";
 import { createVideoController, nextVideoMode, parseVideoMode, videoStore } from "./tv-video.js";
 
 const params = new URLSearchParams(location.search);
@@ -80,6 +82,39 @@ function open(turn: Turn | null): void {
   frame.hidden = turn === null;
 }
 
+/** sessionStorage, or none where the browser refuses it: the night then begins with this page. */
+const tabStorage = (): Storage | undefined => {
+  try {
+    return sessionStorage;
+  } catch {
+    return undefined;
+  }
+};
+const nightBegan = nightStart(tabStorage(), Date.now());
+
+/** One board line, a span per part (its class, its text): who, the number, and for the night what else they did. */
+function boardRow(...parts: [kind: string, text: string][]): HTMLLIElement {
+  const li = document.createElement("li");
+  for (const [kind, text] of parts) {
+    const span = document.createElement("span");
+    span.className = kind;
+    span.textContent = text;
+    li.append(span);
+  }
+  return li;
+}
+
+function drawBoards(board: Scoreboard | null): void {
+  const song = board?.song?.entries.length ? board.song : null;
+  $("tv-boards").hidden = !board || (board.night.length === 0 && !song);
+  if (!board) return;
+  $("tv-night").replaceChildren(...board.night.map((entry) => boardRow(["who", entry.name], ["total", String(entry.total)], ["detail", describeNight(entry)])));
+  $("tv-night-leaders").textContent = describeLeaders(board.night);
+  $("tv-song-board-box").hidden = !song;
+  $("tv-song-board-title").textContent = song ? `All-time: ${song.title}` : "";
+  $("tv-song-board").replaceChildren(...(song?.entries ?? []).map((entry) => boardRow(["who", entry.name ?? ""], ["total", String(entry.score)])));
+}
+
 const screen: TvScreen = {
   show({ now, upcoming, more }) {
     const text = now ? headline(now) : { who: "", song: "" };
@@ -106,13 +141,14 @@ const screen: TvScreen = {
     $("tv-score").textContent = value === null ? "" : String(value);
     $("tv-score-label").textContent = final ? "Final score" : "Score";
   },
+  scoreboard: drawBoards,
   problem(text) {
     $("tv-problem").hidden = text === null;
     $("tv-problem").textContent = text ?? "";
   },
 };
 
-const director = createDirector({ queue: createQueueClient(), screen, ...(Number.isFinite(seconds) ? { resultsMs: seconds * 1000 } : {}) });
+const director = createDirector({ queue: createQueueClient(), screen, scores: { night: () => nightBoard(nightBegan), song: (songId) => songBoard(songId).catch(() => []) }, ...(Number.isFinite(seconds) ? { resultsMs: seconds * 1000 } : {}) });
 
 $("tv-start").onclick = () => {
   armed = true;
