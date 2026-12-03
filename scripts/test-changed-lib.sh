@@ -32,12 +32,14 @@ passed_before() {
 # node_docker IMAGE DIR COMMAND...: run COMMAND in IMAGE with DIR mounted at its own path (so the paths in c8's report are the
 # ones the gate looks for) and as the working directory. The container runs as the caller's UID and GID, so what it leaves in
 # DIR (node_modules, coverage) is the caller's to delete: a root-owned file would make `git worktree remove` fail. HOME is a
-# fresh folder under /tmp (the one place an arbitrary UID can write) for npm's cache: a shared /tmp/.npm made runs at once
-# race on it, and npm then died with -errno (exit 243) and, under --silent, no message.
+# fresh folder of the caller's under $TMPDIR (default /tmp), mounted at its own path, for npm's cache: a shared /tmp/.npm made
+# runs at once race on it, and npm then died with -errno (exit 243) and, under --silent, no message.
 node_docker() {
-  local image=$1 dir=$2 home status=0
+  local image=$1 dir=$2 home namespace status=0
   shift 2
-  home=$(mktemp -d /tmp/karaoke-npm-home.XXXXXX)
+  namespace=$(readlink /proc/$$/ns/pid)
+  # Named after the run (the script's pid and pid namespace inode), so the reaper can remove it if the run is killed
+  home=$(mktemp -d -t "karaoke-npm-home.$$.${namespace//[^0-9]/}.XXXXXX")
   docker run --rm --user "$(id -u):$(id -g)" -e "HOME=$home" -v "$home:$home" -v "$dir:$dir" -w "$dir" "$image" "$@" || status=$?
   rm -rf "$home"
   return "$status"
@@ -69,3 +71,25 @@ for s in socks:
 # container_changed: reads changed file names on stdin; succeeds when any is a container path (compose files, Dockerfiles,
 # ops/, .env.example, tests/e2e/), which need the real pipeline run on them.
 container_changed() { grep -qE '^(docker-compose[^/]*\.yml|[^/]+/Dockerfile|ops/|\.env\.example$|tests/e2e/)'; }
+
+# test_server NAME DATA_DIR ARGS...: docker run a throwaway test server named NAME, labelled karaoke-test, with ARGS (docker's
+# options, then the image and its command). DATA_DIR, the folder the image declares as a VOLUME, is a tmpfs: otherwise it gets
+# an anonymous volume that outlives the container. Mode 1777, as Redpanda runs as its own user. The owner labels name this
+# shell ($$) and its pid namespace, so the reaper (shared/testing/reaper.py) removes the server if the run dies untidily.
+test_server() {
+  local name=$1 data=$2
+  shift 2
+  docker run -d --rm --label karaoke-test --label "karaoke-test.pid=$$" --label "karaoke-test.pidns=$(readlink /proc/$$/ns/pid)" \
+    --name "$name" --tmpfs "$data:mode=1777" "$@"
+}
+
+# remove_test_servers NAME...: remove the named test servers and their anonymous volumes (-v); nothing to do without names.
+remove_test_servers() {
+  [ $# -eq 0 ] || docker rm -f -v "$@"
+}
+
+# reap_test_servers: remove the test servers a killed run left behind, and their volumes (shared/testing/reaper.py says which).
+# Run from the repo root. A failing reaper is reported but does not stop the run.
+reap_test_servers() {
+  python3 -m shared.testing.reaper || echo "test-changed: the test server reaper failed; carrying on" >&2
+}
