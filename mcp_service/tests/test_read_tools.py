@@ -2,7 +2,9 @@
 
 from fake_api import API_KEY, FakeApi, FastMCPClient, text_of
 
-SONG = {"song_id": "0b8f8a52-6b0e-4d55-9a37-1f9a1d2c3e4f", "title": "Paper Lanterns", "artist": "The Invented Band"}
+SONG_ID = "0b8f8a52-6b0e-4d55-9a37-1f9a1d2c3e4f"
+SONG = {"song_id": SONG_ID, "title": "Paper Lanterns", "artist": "The Invented Band"}
+STATUS = {"song_id": SONG_ID, "status": "processing", "progress": 50, "stages": {}, "error": None}
 
 
 async def test_search_songs_asks_the_catalog_with_the_api_key(api: FakeApi, mcp: FastMCPClient) -> None:
@@ -14,10 +16,6 @@ async def test_search_songs_asks_the_catalog_with_the_api_key(api: FakeApi, mcp:
     [request] = api.requests
     assert request.headers["X-API-Key"] == API_KEY
     assert dict(request.url.params) == {"q": "lantern", "limit": "5", "offset": "10"}
-
-
-SONG_ID = str(SONG["song_id"])
-STATUS = {"song_id": SONG_ID, "status": "processing", "progress": 50, "stages": {}, "error": None}
 
 
 async def test_song_status_is_the_apis_processing_status(api: FakeApi, mcp: FastMCPClient) -> None:
