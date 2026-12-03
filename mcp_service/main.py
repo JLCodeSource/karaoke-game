@@ -7,6 +7,7 @@ import os
 from collections.abc import Mapping
 
 import httpx
+import uvicorn
 from fastmcp.server.auth import AccessToken, TokenVerifier
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -15,6 +16,7 @@ from starlette.responses import JSONResponse, Response
 from server import SCOPES, build_server
 
 DEFAULT_API_URL = "http://localhost:8000"  # the game on this machine, as docker-compose.yml publishes it
+DEFAULT_HTTP_PORT = 8000  # inside the container; Caddy is the only way in (docker-compose.yml)
 
 
 class ConfigError(Exception):
@@ -72,7 +74,16 @@ def http_app(env: Mapping[str, str]) -> Starlette:
 
 
 async def serve(env: Mapping[str, str]) -> None:
-    """Serve MCP on stdio until the client goes away."""
+    """Serve MCP on the transport in KARAOKE_MCP_TRANSPORT: stdio (the default) until the client goes away, or http,
+    listening on every interface (its container is reached over the compose network) at KARAOKE_MCP_PORT."""
+    transport = env.get("KARAOKE_MCP_TRANSPORT", "stdio")
+    if transport == "http":
+        port = int(env.get("KARAOKE_MCP_PORT", DEFAULT_HTTP_PORT))
+        await uvicorn.Server(uvicorn.Config(http_app(env), host="0.0.0.0", port=port)).serve()  # noqa: S104 - in its container
+        return
+    if transport != "stdio":
+        message = f"KARAOKE_MCP_TRANSPORT: {transport!r} is not a transport (stdio or http)"
+        raise ConfigError(message)
     async with client_from_env(env) as client:
         await build_server(client, scopes_from_env(env)).run_async(transport="stdio", show_banner=False)
 
