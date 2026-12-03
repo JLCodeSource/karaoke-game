@@ -1,15 +1,85 @@
-"""Stub: removes the test servers a run left behind."""
+"""Removes the test servers a run left behind, with their volumes.
 
-from datetime import timedelta
+    python3 -m shared.testing.reaper [--max-age-hours N]
 
+A run that is killed before its teardown (OOM kill, kill -9, a closed session) leaves its servers running. Every test server
+carries the ``karaoke-test`` label, and the ones started by shared/testing/servers.py and scripts/test-changed.sh name their
+owner: ``karaoke-test.pid`` and ``karaoke-test.pidns`` (the process and its pid namespace). A container is removed when
+
+- its owner is dead, judged only when the owner's pid namespace is this process's own (elsewhere the pid means nothing), or
+- it is older than the age limit (12 hours by default), whatever its owner: a hung run, a reused pid, no owner labels.
+
+Only containers with the ``karaoke-test`` label are ever touched, so the game's compose stack is safe. They are removed with
+``docker rm -f -v``, which takes their anonymous volumes; no volume is removed by itself, so named volumes are safe too.
+
+scripts/test-changed.sh runs it first, servers.py at the start of every pytest session, and the weekly user timer in
+ops/systemd/ runs it on its own. Standard library only: the system python3 runs it.
+"""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+from datetime import UTC, datetime, timedelta
+
+LABEL = "karaoke-test"
 MAX_AGE = timedelta(hours=12)
 
 
 def reap(max_age: timedelta = MAX_AGE) -> list[str]:
-    del max_age
-    return []
+    """Remove the abandoned test servers; return their names. Without a running docker there is nothing to do."""
+    docker = shutil.which("docker")
+    if docker is None:
+        return []
+    listed = _run(docker, "ps", "-a", "-q", "--filter", f"label={LABEL}")
+    ids = listed.stdout.split() if listed.returncode == 0 else []
+    if not ids:
+        return []
+    # A container that --rm removed since the listing makes inspect fail, but the others are still printed
+    containers = json.loads(_run(docker, "inspect", *ids).stdout or "[]")
+    doomed = [container for container in containers if _abandoned(container, max_age)]
+    if doomed:
+        _run(docker, "rm", "-f", "-v", *(container["Id"] for container in doomed))
+    return [container["Name"].lstrip("/") for container in doomed]
+
+
+def _run(docker: str, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([docker, *args], capture_output=True, text=True, check=False)  # noqa: S603 - our own args
+
+
+def _abandoned(container: dict[str, object], max_age: timedelta) -> bool:
+    config = container["Config"]
+    labels = (config.get("Labels") if isinstance(config, dict) else None) or {}
+    if LABEL not in labels:
+        return False
+    created = datetime.fromisoformat(str(container["Created"]))
+    if datetime.now(UTC) - created > max_age:
+        return True
+    pid, pidns = labels.get(f"{LABEL}.pid"), labels.get(f"{LABEL}.pidns")
+    if not pid or pidns != os.readlink("/proc/self/ns/pid"):
+        return False
+    return not _alive(int(pid))
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:  # it exists, as another user's process
+        return True
+    return True
 
 
 def main(argv: list[str] | None = None) -> int:
-    del argv
+    parser = argparse.ArgumentParser(description="Remove karaoke-test containers whose run died or that are too old.")
+    parser.add_argument("--max-age-hours", type=float, default=MAX_AGE.total_seconds() / 3600)
+    options = parser.parse_args(argv)
+    for name in reap(timedelta(hours=options.max_age_hours)):
+        print(f"reaped {name}")
     return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
