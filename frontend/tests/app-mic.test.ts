@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { fakeEvent, manualTimers, setGlobal, settle } from "./fake-dom.ts";
 import { FakeAudioContext, FakeWorkletNode, installAudio } from "./fake-audio.ts";
 import { FakeMediaStream, FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
-import { fetchStub, reply } from "./helpers.ts";
+import { fetchStub, reply, roomReply } from "./helpers.ts";
 import { installPlayer, songPayload } from "./player-page.ts";
 
 const player = installPlayer("?id=s1&debug");
@@ -26,7 +26,7 @@ setGlobal(
     requests.push({ url, method: init?.method ?? "GET" });
     if (url === "/songs/s1") return reply(songPayload({ vocal_audio_url: null }));
     if (url === "/api/v1/me") return reply({ player_id: "p1", name: "Ann P" });
-    if (url === "/api/v1/phone/rooms") return reply({ room: "r1", player_token: "tk", join_url: "https://game.test/phone.html#room=r1&token=pt", qr_svg: "<svg/>" });
+    if (url === "/api/v1/phone/rooms") return roomReply();
     if (url.startsWith("/api/v1/recordings")) return reply({ recording_id: "rec1" });
     if (url === "/api/v1/performances") return reply({}, { status: saveStatus });
     if (url.startsWith("/api/v1/songs/s1/leaderboard")) return reply({ entries: [] });

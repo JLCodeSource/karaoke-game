@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { installPage, setGlobal } from "./fake-dom.ts";
 import { FakePc, FakeSocket, streamOf } from "./fake-rtc.ts";
-import { fetchStub, reply } from "./helpers.ts";
+import { fetchStub, roomReply } from "./helpers.ts";
 import { setupPhoneBox } from "../js/phone-box.js";
 
 const page = installPage(["phone", "phone-status", "phone-video", "phone-qr", "phone-link", "phone-box", "status"], { phone: "button", "phone-video": "video" });
@@ -12,7 +12,7 @@ setGlobal("WebSocket", FakeSocket);
 setGlobal("RTCPeerConnection", FakePc);
 setGlobal("location", { origin: "https://game.test:8443" });
 const hostile = '<svg onload="alert(1)"><script>alert(2)</script></svg>';
-setGlobal("fetch", fetchStub(() => reply({ room: "r1", player_token: "tk", join_url: "https://game.test:8443/phone.html#room=r1&token=pt", qr_svg: hostile })));
+setGlobal("fetch", fetchStub(() => roomReply({ origin: "https://game.test:8443", qrSvg: hostile })));
 setupPhoneBox(() => undefined, { makeStream: streamOf });
 
 test("a QR the server drew with a script in it is not shown, and the link still is", async () => {

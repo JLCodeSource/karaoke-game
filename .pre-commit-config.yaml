@@ -29,30 +29,30 @@ repos:
     - id: mypy-karaoke-app
       name: mypy (karaoke_app)
       entry: bash -c 'cd karaoke_app && uv run mypy .'  # settings in karaoke_app/pyproject.toml
-      language: system
-      pass_filenames: false  # one `mypy .` run: filename batches would run it in parallel on one cache
-      require_serial: true  # parallel mypy runs on a cold .mypy_cache die with INTERNAL ERROR (pf-dyd)
+      <<: &mypy-run  # every mypy hook runs `mypy` once, alone
+        language: system
+        pass_filenames: false  # one `mypy .` run: filename batches would run it in parallel on one cache
+        require_serial: true  # parallel mypy runs on a cold .mypy_cache die with INTERNAL ERROR (pf-dyd)
       files: ^(karaoke_app|shared)/
     - id: mypy-separation-service
       name: mypy (separation_service)
       entry: bash -c 'cd separation_service && uv run mypy .'  # settings in separation_service/pyproject.toml
-      language: system
-      pass_filenames: false  # one `mypy .` run: filename batches would run it in parallel on one cache
-      require_serial: true  # parallel mypy runs on a cold .mypy_cache die with INTERNAL ERROR (pf-dyd)
+      <<: *mypy-run
       files: ^(separation_service|shared)/
     - id: mypy-notes-service
       name: mypy (notes_service)
       entry: bash -c 'cd notes_service && uv run mypy .'  # settings in notes_service/pyproject.toml
-      language: system
-      pass_filenames: false  # one `mypy .` run: filename batches would run it in parallel on one cache
-      require_serial: true  # parallel mypy runs on a cold .mypy_cache die with INTERNAL ERROR (pf-dyd)
+      <<: *mypy-run
       files: ^(notes_service|shared)/
+    - id: mypy-mcp-service
+      name: mypy (mcp_service)
+      entry: bash -c 'cd mcp_service && uv run mypy .'  # settings in mcp_service/pyproject.toml
+      <<: *mypy-run
+      files: ^mcp_service/
     - id: mypy-repo-scripts
       name: mypy (utils, prototypes, tests/e2e)
       entry: uv run mypy  # settings and files in the root pyproject.toml
-      language: system
-      pass_filenames: false
-      require_serial: true  # see mypy-karaoke-app
+      <<: *mypy-run
       files: ^(utils|prototypes|tests/e2e|shared)/
     - id: test-changed
       name: tests of what the branch changes (scripts/test-changed.sh)

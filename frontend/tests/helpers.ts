@@ -80,3 +80,8 @@ export function reply(body: unknown = {}, { status = 200 }: { status?: number } 
 export function fetchStub(handler: (url: string, init?: RequestInit) => Response | Promise<Response>): typeof fetch {
   return async (input, init) => handler(String(input), init);
 }
+
+/** What POST /api/v1/phone/rooms answers: room r1 (player token tk, phone token pt) on `origin`'s join page. */
+export function roomReply({ origin = "https://game.test", qrSvg = "<svg/>" }: { origin?: string; qrSvg?: string } = {}): Response {
+  return reply({ room: "r1", player_token: "tk", join_url: `${origin}/phone.html#room=r1&token=pt`, qr_svg: qrSvg });
+}
