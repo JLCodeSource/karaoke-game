@@ -1,6 +1,5 @@
 // The "Your music" page: what is in the music folder and what each file already has.
-import { isHost } from "./account.js";
-import { KEY_STORE } from "./host-key.js";
+import { hideKeyForHost, KEY_STORE } from "./host-key.js";
 import { byId as $ } from "./dom.js";
 import {
   artUrl,
@@ -221,7 +220,4 @@ $<HTMLInputElement>("select-all").onchange = () => {
   showChosen();
 };
 void refresh();
-void isHost().then((yes) => {
-  host = yes;
-  $("import-key").hidden = yes;
-});
+void hideKeyForHost($("import-key")).then((yes) => (host = yes));
