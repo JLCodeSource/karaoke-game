@@ -155,19 +155,19 @@ class Performances:
                 raise UnknownTurnError(entry_id)
             joined = await session.get(Player, entry.player_id) if entry.player_id else None
             for name in entry.singers:
-                mine = joined is not None and name.casefold() == joined.name.casefold()
+                owner = joined if joined and name.casefold() == joined.name.casefold() else None
                 session.add(
                     Performance(
                         performance_id=uuid.uuid4(),
-                        player_id=joined.player_id if mine and joined else None,
-                        guest_name=None if mine else tidy_name(name),
+                        player_id=owner.player_id if owner else None,
+                        guest_name=None if owner else tidy_name(name),
                         song_id=entry.song_id,
                         score=score,
                         details=details,
                         created_at=func.clock_timestamp(),  # in the singers' order, though in one transaction
                     )
                 )
-                saved.append(SavedSinger(name=joined.name if mine and joined else name, player=mine))
+                saved.append(SavedSinger(name=owner.name if owner else name, player=owner is not None))
         return saved
 
     async def claim(self, player_id: str, claim_token: str) -> int:
