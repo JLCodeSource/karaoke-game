@@ -98,3 +98,26 @@ def test_a_retry_builds_the_container_again_on_a_fresh_port(docker: FakeDocker, 
     assert ports == [5001, 5002]
     assert url == "url-on-5002"  # what the test gets belongs to the attempt that ran
     assert docker.calls[-1][0] == "rm"
+
+
+def test_a_specs_data_folders_are_tmpfs_so_no_volume_is_made(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An image's VOLUME folder gets an anonymous volume unless something is mounted there; a tmpfs keeps the test data
+    in memory and off the disk, and goes with the container."""
+    fake = FakeDocker(0)
+    monkeypatch.setattr(servers, "_docker", fake)
+    with servers.served("minio", lambda _port: servers.Spec(["image", "server", "/data"], lambda: True, None, ("/data",))):
+        pass
+    (run,) = [call for call in fake.calls if call[0] == "run"]
+    tmpfs = [run[i + 1] for i, arg in enumerate(run) if arg == "--tmpfs"]
+    assert [mount.split(":")[0] for mount in tmpfs] == ["/data"]
+    assert "mode=1777" in tmpfs[0]  # writable by an image that runs as its own user (Redpanda)
+    assert run.index("--tmpfs") < run.index("image")  # an option of docker's, not an argument of the image
+
+
+def test_every_removal_also_removes_the_containers_volumes(docker: FakeDocker) -> None:
+    """docker rm -f without -v leaves a container's anonymous volumes behind, even with --rm (the explicit rm wins)."""
+    with servers.container("postgres", ["image"], lambda: True):
+        pass
+    removals = [call for call in docker.calls if call[0] == "rm"]
+    assert len(removals) == 2
+    assert all("-v" in call for call in removals)
