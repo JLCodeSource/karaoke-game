@@ -46,6 +46,7 @@ from kafka.admin import NewTopic
 from kafka.errors import KafkaError
 from minio import Minio
 
+from shared.testing.reaper import LABEL, owner_labels
 from shared.testing.redpanda_options import broker_options
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import kafka_auth_settings, scram_settings
@@ -57,7 +58,6 @@ REDPANDA_IMAGE = (
 )
 REDPANDA_USER = "karaoke-test"
 T = TypeVar("T")
-LABEL = "karaoke-test"
 STARTUP_SECONDS = 90
 SERVER_FIXTURES = {"minio", "redpanda", "schema_registry_url", "postgres_admin_url", "service_env"}
 BUCKET_SETTINGS = {
@@ -149,8 +149,7 @@ def _start(what: str, build: Callable[[], Spec[T]]) -> tuple[str, Spec[T]]:
 
 def _labels() -> list[str]:
     """The karaoke-test label, and this process and its pid namespace as the owner the reaper checks is alive."""
-    owner = {f"{LABEL}.pid": str(os.getpid()), f"{LABEL}.pidns": os.readlink("/proc/self/ns/pid")}
-    return ["--label", LABEL, *(arg for key, value in owner.items() for arg in ("--label", f"{key}={value}"))]
+    return ["--label", LABEL, *(arg for key, value in owner_labels().items() for arg in ("--label", f"{key}={value}"))]
 
 
 @contextlib.contextmanager
