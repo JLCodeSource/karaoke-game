@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
 
 from auth import get_host_audit, host_or_key
-from host_audit import Actor, HostAudit
+from host_audit import Actor, HostAudit, log_host_action
 from players import SecondFactorNeededError, UnknownPlayerError
 from players_routes import AccountsDep, Me
 
@@ -60,8 +60,7 @@ async def grant_host(body: HostName, accounts: AccountsDep, actor: ActorDep, aud
         raise HTTPException(
             status.HTTP_409_CONFLICT, "A host needs an authenticator app or a passkey on their account first"
         ) from err
-    if audit is not None:
-        await audit.record(actor, "grant host", host.name)
+    await log_host_action(audit, actor, "grant host", host.name)
     return Me(player_id=host.player_id, name=host.name)
 
 
@@ -70,8 +69,7 @@ async def revoke_host(player_id: uuid.UUID, accounts: AccountsDep, actor: ActorD
     former = await accounts.revoke_host(str(player_id))
     if former is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That player is not a host")
-    if audit is not None:
-        await audit.record(actor, "revoke host", former.name)
+    await log_host_action(audit, actor, "revoke host", former.name)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
