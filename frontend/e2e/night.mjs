@@ -20,7 +20,7 @@ const JOIN_QR = fs.readFileSync(new URL("phone-qr.svg", import.meta.url), "utf8"
 // --- the fake server: the queue the way queue_routes.py keeps it
 const library = [["s1", "Tune one", "completed"], ["s2", "Tune two", "completed"], ["s3", "Tune three", "processing"]];
 const titleOf = (id) => library.find((s) => s[0] === id)?.[1];
-let turns = [], version = 1, ids = 0; const streams = new Set();
+let turns = [], version = 1, ids = 0, roomsOpened = 0; const streams = new Set();
 // the recordings store as recordings_routes.py keeps it: private to the owner, who must be signed in
 let signedIn = true, recIds = 0; const recordings = new Map();
 const ME = { player_id: "p1", name: "Tester" };
@@ -87,7 +87,7 @@ const srv = http.createServer((q, res) => {
     if (del && q.method === "DELETE") { turns = turns.filter((t) => t.entry_id !== del[1]); bump(); return answer(res, null, 204); }
     if (p === "/api/v1/songs") return answer(res, library.map(([song_id, title, status]) => ({ song_id, title, artist: "Nobody", status, has_lyrics: true })));
     if (p === "/api/v1/phone/remote") return answer(res, { url: REMOTE_URL, https: false, qr_svg: REMOTE_QR });
-    if (p === "/api/v1/phone/rooms") return answer(res, { room: "r", player_token: "t", join_url: JOIN_URL, qr_svg: JOIN_QR });
+    if (p === "/api/v1/phone/rooms") return roomsOpened++, answer(res, { room: "r", player_token: "t", join_url: JOIN_URL, qr_svg: JOIN_QR });
     if (p === "/api/v1/me") return signedIn ? answer(res, ME) : answer(res, { detail: "Not signed in" }, 401);
     if (p === "/api/v1/performances") { scored.push({ name: ME.name, player: true, song_id: body.song_id, score: body.score, details: body.details ?? {}, at: Date.now() }); return answer(res, { rank: 1, personal_best: true }, 201); }
     if (p === "/api/v1/scoreboard/night") { const since = Date.parse(url.searchParams.get("since") ?? ""); return Number.isNaN(since) ? answer(res, { detail: "since" }, 422) : answer(res, { entries: nightOf(since) }); }
@@ -220,7 +220,7 @@ const relay = (context) => context.routeWebSocket(/\/api\/v1\/phone\/rooms\/r\/w
   const say = (to, state) => to?.send(JSON.stringify({ type: "peer", state }));
   rooms[role] = ws;
   ws.onMessage((m) => other()?.send(m));
-  ws.onClose(() => { delete rooms[role]; say(other(), "left"); });
+  ws.onClose(() => { if (rooms[role] !== ws) return; delete rooms[role]; say(other(), "left"); }); // a replaced socket is no one's
   if (other()) { say(ws, "joined"); say(other(), "joined"); }
 });
 const singerContext = await browser.newContext({ viewport: { width: 375, height: 812 }, permissions: ["camera", "microphone"] });
@@ -283,6 +283,8 @@ if ((await text(phone, "#remote-next")).startsWith("Start")) await phone.click("
 await until(tv2, () => document.getElementById("tv-who").textContent === "Dee & Tester", null, { timeout: 15000 });
 await until(tv2, () => !!document.getElementById("tv-frame").contentDocument.getElementById("phone-qr")?.innerHTML);
 await until(song(), () => document.getElementById("phone-status").textContent === "Phone connected.", null, { timeout: 15000 });
+step("the singer's phone stayed in the night's one room: the new turn's player joined it, nobody scanned again");
+if (roomsOpened !== 1) throw new Error(`the TV opened ${roomsOpened} phone rooms for two turns; one is the night's`);
 await mustBeHidden("recording is offered before the camera is on", [singer, "#record-box"]);
 await singer.click("#camera-toggle");
 await videoOnTv();

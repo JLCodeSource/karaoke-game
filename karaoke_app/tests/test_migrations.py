@@ -36,7 +36,9 @@ MIGRATION_TABLES = {
 }
 MIGRATION_TABLES["0005"] = MIGRATION_TABLES["0004"]
 MIGRATION_TABLES["0006"] = MIGRATION_TABLES["0005"] | {"ratings"}
-MIGRATION_TABLES["0007"] = MIGRATION_TABLES["0006"]
+MIGRATION_TABLES["0007"] = MIGRATION_TABLES["0006"]  # the host role is a column on players
+MIGRATION_TABLES["0008"] = MIGRATION_TABLES["0007"] | {"host_actions"}
+MIGRATION_TABLES["0009"] = MIGRATION_TABLES["0008"]  # who joined a turn, and when it was scored: columns on queue_entries
 
 
 def _plain(url: str) -> str:
@@ -121,7 +123,7 @@ def fresh_database(postgres_admin_url: str) -> Iterator[str]:
 def test_each_migration_adds_the_expected_tables(fresh_database: str) -> None:
     config = alembic_config(fresh_database)
     ids = revisions(config)
-    assert ids == ["0001", "0002", "0003", "0004", "0005", "0006", "0007"]
+    assert ids == list(MIGRATION_TABLES)
     up, _ = walk(fresh_database, config)
     assert tables(up[0]) == set()
     for rev, schema in zip(ids, up[1:], strict=True):
@@ -163,13 +165,12 @@ def test_every_migration_defines_a_downgrade() -> None:
 
 
 def _scripts_with(tmp_path: Path, body: str) -> Config:
-    """A copy of the migrations plus a new one after the head, whose downgrade is ``body``."""
+    """A copy of the migrations plus a new one on top of the head whose downgrade is ``body``."""
+    head = ScriptDirectory.from_config(alembic_config("postgresql+asyncpg://unused")).get_current_head()
     copy = tmp_path / "migrations"
     shutil.copytree(MIGRATIONS, copy, ignore=shutil.ignore_patterns("__pycache__"))
-    head = revisions(alembic_config("postgresql+asyncpg://unused"))[-1]
-    new = f"{int(head) + 1:04d}"
-    (copy / "versions" / f"{new}_new.py").write_text(
-        f'revision = "{new}"\ndown_revision = "{head}"\nbranch_labels = None\ndepends_on = None\n\n'
+    (copy / "versions" / "9999_new.py").write_text(
+        f'revision = "9999"\ndown_revision = "{head}"\nbranch_labels = None\ndepends_on = None\n\n'
         "from alembic import op\n\n\n"
         'def upgrade() -> None:\n    op.execute("CREATE TABLE extras (id integer PRIMARY KEY)")\n\n\n'
         f"def downgrade() -> None:\n{body}\n"
