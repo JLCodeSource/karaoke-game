@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { installPage, setGlobal, settle } from "./fake-dom.ts";
+import { ENTRY_IDS } from "./fake-entry.ts";
 import { fetchStub, reply } from "./helpers.ts";
 
 const page = installPage(
-  ["song-form", "error", "submit", "title", "artist", "quality", "audio", "lyrics", "progress", "done", "upload-bar", "api-key", "upload-label", "play-link", "stages"],
+  ENTRY_IDS,
 );
 let statuses: unknown[] = [];
 let uploadResult: { status: number; text: string } | "error" = { status: 200, text: JSON.stringify({ song_id: "s 1" }) };

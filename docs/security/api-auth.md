@@ -94,8 +94,8 @@ Files: `api` = `karaoke_app/api.py`, and so on. "Gap" means a bead has been rais
 | GET | `/api/v1/me/pitch-traces`, `/{id}` | pitch_traces_routes | session | owner only |
 | DELETE | `/api/v1/me/pitch-traces`, `/{id}` | pitch_traces_routes | session + same-origin | owner only |
 | GET | `/api/v1/queue`, `/api/v1/queue/events` | queue_routes | open | every screen at the party shows the queue |
-| POST | `/api/v1/queue`, `/queue/next`, `/queue/{id}/move` | queue_routes | same-origin | every screen edits the queue; guests have no account. **Fixed in this audit**: they were open to cross-site requests |
-| DELETE | `/api/v1/queue/{id}` | queue_routes | same-origin | as above |
+| POST | `/api/v1/queue`, `/queue/next`, `/queue/{id}/move` | queue_routes | same-origin | every screen edits the queue; guests have no account. **Fixed in this audit**: they were open to cross-site requests. Moving a turn is for the browser that queued it or a host (`403`), see [hosts.md](hosts.md#the-queue-guests-and-hosts) |
+| DELETE | `/api/v1/queue/{id}` | queue_routes | same-origin | as above, and only the browser that queued the turn or a host |
 | POST | `/api/v1/phone/rooms` | phone_routes | open | pairing a phone has no login; the room token is the secret. Bead `karaoke-security-phone-rooms-websocket` |
 | WS | `/api/v1/phone/rooms/{code}/ws` | phone_routes | open | the room's per-side random token is checked in the handler (close 4401). Same bead |
 

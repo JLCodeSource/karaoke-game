@@ -12,8 +12,10 @@
   <p class="hint">Bring your own audio file. The game separates the vocals, finds the melody and builds the song.
     Only use audio you have the right to use. <a href="player.html">Back to the player</a></p>
   <form id="song-form">
-    <label for="api-key">API key (the server's KARAOKE_API_KEY)</label>
-    <input id="api-key" type="password" autocomplete="off" required>
+    <div id="api-key-box">
+      <label for="api-key">API key (the server's KARAOKE_API_KEY)</label>
+      <input id="api-key" type="password" autocomplete="off" required>
+    </div>
     <label for="title">Title</label>
     <input id="title" required maxlength="200">
     <label for="artist">Artist (optional)</label>
