@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapped, mapped_column
 
 from catalog import Base
-from players import MAX_NAME
+from players import MAX_NAME, Accounts, PlayerInfo
 
 MAX_LISTED = 500
 
@@ -80,3 +80,18 @@ async def log_host_action(audit: HostAudit | None, actor: Actor, action: str, ta
     """Record the action, unless the app runs without a database (then there is no log, and no host either)."""
     if audit is not None:
         await audit.record(actor, action, target)
+
+
+async def grant_host(accounts: Accounts, audit: HostAudit | None, actor: Actor, name: str) -> PlayerInfo:
+    """Make the named player a host and log it. Raises UnknownPlayerError or SecondFactorNeededError."""
+    host = await accounts.make_host(name)
+    await log_host_action(audit, actor, "grant host", host.name)
+    return host
+
+
+async def revoke_host(accounts: Accounts, audit: HostAudit | None, actor: Actor, player_id: str) -> PlayerInfo | None:
+    """End the player's host role and log it: the former host, or None when they were not one (nothing logged)."""
+    former = await accounts.revoke_host(player_id)
+    if former is not None:
+        await log_host_action(audit, actor, "revoke host", former.name)
+    return former

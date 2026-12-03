@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
 
 from auth import get_host_audit, host_or_key
-from host_audit import Actor, HostAudit, log_host_action
+from host_audit import Actor, HostAudit, grant_host, revoke_host
 from players import SecondFactorNeededError, UnknownPlayerError
 from players_routes import AccountsDep, Me
 
@@ -51,25 +51,22 @@ async def list_hosts(accounts: AccountsDep) -> Hosts:
 
 
 @router.post("/api/v1/hosts", status_code=status.HTTP_201_CREATED)
-async def grant_host(body: HostName, accounts: AccountsDep, actor: ActorDep, audit: AuditDep) -> Me:
+async def grant(body: HostName, accounts: AccountsDep, actor: ActorDep, audit: AuditDep) -> Me:
     try:
-        host = await accounts.make_host(body.name)
+        host = await grant_host(accounts, audit, actor, body.name)
     except UnknownPlayerError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No player has that name") from err
     except SecondFactorNeededError as err:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "A host needs an authenticator app or a passkey on their account first"
         ) from err
-    await log_host_action(audit, actor, "grant host", host.name)
     return Me(player_id=host.player_id, name=host.name)
 
 
 @router.delete("/api/v1/hosts/{player_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def revoke_host(player_id: uuid.UUID, accounts: AccountsDep, actor: ActorDep, audit: AuditDep) -> Response:
-    former = await accounts.revoke_host(str(player_id))
-    if former is None:
+async def revoke(player_id: uuid.UUID, accounts: AccountsDep, actor: ActorDep, audit: AuditDep) -> Response:
+    if await revoke_host(accounts, audit, actor, str(player_id)) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That player is not a host")
-    await log_host_action(audit, actor, "revoke host", former.name)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
