@@ -42,6 +42,7 @@ Role = Literal["player", "phone"]
 CLOSE_BAD_TOKEN = 4401
 CLOSE_NO_ROOM = 4404
 CLOSE_REPLACED = 4409
+CLOSE_RELEASED = 4410
 CLOSE_TAKEN = 4423  # a phone is already in this room and this one did not show its resume secret
 CLOSE_BAD_ORIGIN = 4403
 CLOSE_TOO_BIG = 1009  # the standard code: message too big
