@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
 from client_guards import address_key as address_key  # re-exported: other routes import these from here
-from client_guards import refuse_too_many_requests
+from client_guards import over_https, refuse_too_many_requests
 from client_guards import same_origin as same_origin
 from deps import get_pitch_traces, get_recordings
 from error_handlers import refusal
@@ -105,6 +105,7 @@ class TotpSetup(BaseModel):
 class Me(BaseModel):
     player_id: str
     name: str
+    host: bool = False  # this session has host powers (docs/security/hosts.md); /me fills it in
 
 
 def get_accounts(request: Request) -> Accounts:
@@ -115,10 +116,6 @@ def get_accounts(request: Request) -> Accounts:
 
 
 AccountsDep = Annotated[Accounts, Depends(get_accounts)]
-
-
-def _secure(request: Request) -> bool:
-    return request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
 
 
 async def sign_in_as(
@@ -135,13 +132,13 @@ async def sign_in_as(
         max_age=SESSION_DAYS * 24 * 3600,
         httponly=True,
         samesite="lax",
-        secure=_secure(request),
+        secure=over_https(request),
         path="/",
     )
 
 
-def _me(player: PlayerInfo) -> Me:
-    return Me(player_id=player.player_id, name=player.name)
+def _me(player: PlayerInfo, *, host: bool = False) -> Me:
+    return Me(player_id=player.player_id, name=player.name, host=host)
 
 
 @router.post(
@@ -211,10 +208,11 @@ async def sign_out(request: Request, accounts: AccountsDep) -> Response:
 
 @router.get("/api/v1/me")
 async def who_am_i(request: Request, accounts: AccountsDep) -> Me:
-    player = await accounts.player_for(request.cookies.get(COOKIE))
+    token = request.cookies.get(COOKIE)
+    player = await accounts.player_for(token)
     if player is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in")
-    return _me(player)
+    return _me(player, host=await accounts.host_for(token) is not None)
 
 
 async def current_player(request: Request, accounts: AccountsDep) -> PlayerInfo:
