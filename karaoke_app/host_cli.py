@@ -1,8 +1,8 @@
 """Manage hosts from the command line, on the server itself (docs/security/hosts.md).
 
-    docker compose exec karaoke-app python -m host_cli grant <name>
-    docker compose exec karaoke-app python -m host_cli revoke <name>
-    docker compose exec karaoke-app python -m host_cli list
+    docker compose exec karaoke-app /app/.venv/bin/python -m host_cli grant <name>
+    docker compose exec karaoke-app /app/.venv/bin/python -m host_cli revoke <name>
+    docker compose exec karaoke-app /app/.venv/bin/python -m host_cli list
 
 This is how the owner makes the first host without the API key. The player needs an account with an authenticator app
 or a passkey first. Grants and revokes go into the audit log as "command line". Exit status: 0 done, 1 refused,

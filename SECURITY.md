@@ -51,7 +51,7 @@ physical or root access to the machine running the game.
 ## How the project handles security
 
 How the game is hardened, and what each protection does and doesn't cover, is written down in
-[docs/security/](docs/security/): API keys and routes, sessions and passkeys, uploads and paths, phone rooms,
+[docs/security/](docs/security/): API keys and routes, hosts, sessions and passkeys, uploads and paths, phone rooms,
 containers and the network, logging and personal data, dependencies, and the static scans. It is also a good starting
 point if you want to know where to look.
 
