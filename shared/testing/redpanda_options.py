@@ -14,8 +14,9 @@ def _json(value: object) -> str:
 
 
 def container_options() -> list[str]:
-    """Stub."""
-    return []
+    """docker run's options for a test broker: a memory cap with room above Redpanda's own --memory (the process, rpk and
+    the tmpfs data), so a broker that grows anyway is killed alone, not the run's tests."""
+    return ["--memory=1g"]
 
 
 def broker_options(kafka_port: int, registry_port: int, proxy_port: int, user: str, password: str) -> list[str]:
