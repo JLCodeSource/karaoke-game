@@ -6,6 +6,7 @@ import os
 from collections.abc import Mapping
 
 import httpx
+from starlette.applications import Starlette
 
 from server import SCOPES, build_server
 
@@ -32,6 +33,11 @@ def scopes_from_env(env: Mapping[str, str]) -> frozenset[str]:
         message = f"KARAOKE_MCP_SCOPES: unknown scope {unknown[0]!r} (known: {', '.join(sorted(SCOPES))})"
         raise ConfigError(message)
     return scopes
+
+
+def http_app(env: Mapping[str, str]) -> Starlette:  # noqa: ARG001 - stub until the feat: commit
+    """The server as an ASGI app on streamable HTTP."""
+    return Starlette()
 
 
 async def serve(env: Mapping[str, str]) -> None:
