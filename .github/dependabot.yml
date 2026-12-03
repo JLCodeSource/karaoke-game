@@ -17,6 +17,7 @@ updates:
      - "/notes_service"
      - "/karaoke_app"
      - "/separation_service"
+     - "/mcp_service"
    target-branch: dev  # updates go through dev like any other change
    schedule:
      interval: weekly
