@@ -164,11 +164,16 @@ def test_a_host_session_works_without_a_configured_key(
     assert call_key_route(api) == 422
 
 
+def host_signed_in_by_password_only(api: TestClient, accounts: OnAccounts, name: str = "Ann") -> None:
+    """A host with a passkey and no app, signed in with the password alone (which that allows)."""
+    register(api, name)
+    add_passkey(api)
+    make_host(accounts, name)
+    sign_in(api, name)
+
+
 def test_a_password_only_session_of_a_host_does_not(api: TestClient, accounts: OnAccounts) -> None:
-    register(api, "Ann")
-    add_passkey(api)  # a host with a passkey and no app may still sign in with the password alone
-    make_host(accounts, "Ann")
-    sign_in(api, "Ann")
+    host_signed_in_by_password_only(api, accounts)
     assert call_key_route(api) == 401
 
 
@@ -292,8 +297,5 @@ def test_me_says_an_ordinary_player_is_not_a_host(api: TestClient) -> None:
 
 
 def test_me_says_a_hosts_password_only_session_is_not_a_host(api: TestClient, accounts: OnAccounts) -> None:
-    register(api, "Ann")
-    add_passkey(api)
-    make_host(accounts, "Ann")
-    sign_in(api, "Ann")
+    host_signed_in_by_password_only(api, accounts)
     assert me(api).get("host") is False
