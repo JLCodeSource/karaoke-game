@@ -21,7 +21,7 @@ export interface Scoreboard {
   song: { title: string; entries: LeaderboardEntry[] } | null;
 }
 
-/** Where the boards come from. */
+/** Where the boards come from: each answers [] when it cannot say, rather than failing. */
 export interface ScoreSource {
   night(): Promise<NightEntry[]>;
   song(songId: string): Promise<LeaderboardEntry[]>;
@@ -78,12 +78,23 @@ export function headline(turn: Turn): { who: string; song: string } {
   return { who: describeSingers(turn.singers), song: turn.artist ? `${turn.title} - ${turn.artist}` : turn.title };
 }
 
-export function createDirector({ queue, screen, resultsMs = RESULTS_MS, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) }: DirectorOptions): Director {
+export function createDirector({ queue, screen, scores, resultsMs = RESULTS_MS, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) }: DirectorOptions): Director {
   let playing: string | null | undefined; // the turn in the player (null: the idle screen); undefined before the first look
+  let current: Turn | null = null;
   let timer: unknown = null; // the pending move to the next turn, once the song has ended
+  let boardTimer: unknown = null; // the pending boards, once the song has ended
   const cancel = (): void => {
     if (timer !== null) clearTimer(timer);
+    if (boardTimer !== null) clearTimer(boardTimer);
     timer = null;
+    boardTimer = null;
+  };
+  /** The night's board, with the song's when one was just sung; dropped if the turn has moved on meanwhile. */
+  const showBoards = async (sung: Turn | null): Promise<void> => {
+    const shownFor = playing;
+    const [night, song] = await Promise.all([scores.night(), sung ? scores.song(sung.song_id) : []]);
+    if (playing !== shownFor) return;
+    screen.scoreboard({ night, song: sung ? { title: sung.title, entries: song } : null });
   };
   const look = async (): Promise<void> => {
     let turns: Turn[];
@@ -99,8 +110,11 @@ export function createDirector({ queue, screen, resultsMs = RESULTS_MS, setTimer
     const id = view.now?.entry_id ?? null;
     if (id === playing) return; // the same turn: leave the song playing
     playing = id;
+    current = view.now;
     cancel();
     screen.score(null, false);
+    if (current) screen.scoreboard(null);
+    else void showBoards(null);
     screen.play(view.now);
   };
   const refresh = inOrder(look);
@@ -118,6 +132,10 @@ export function createDirector({ queue, screen, resultsMs = RESULTS_MS, setTimer
         timer = null;
         queue.next().catch((err: unknown) => screen.problem(describeError(err))); // the queue event moves the screen on
       }, resultsMs);
+      boardTimer = setTimer(() => {
+        boardTimer = null;
+        void showBoards(current);
+      }, BOARD_MS);
     },
   };
 }
