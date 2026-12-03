@@ -4,8 +4,10 @@ import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
 import { whoAmI } from "./account.js";
 import { backingOf, installVideoSink, parseReport, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
-import { createDirector, headline, HTTPS_NOTE, remoteLink, type RemoteLink, type TvScreen } from "./tv.js";
+import { createDirector, headline, HTTPS_NOTE, remoteLink, type RemoteLink, type Scoreboard, type TvScreen } from "./tv.js";
 import { createPerformanceKeeper } from "./tv-recording.js";
+import { songBoard } from "./performances.js";
+import { nightBoard, nightLeaders, nightStart, type NightEntry } from "./scoreboard.js";
 import { createVideoController, nextVideoMode, parseVideoMode, videoStore } from "./tv-video.js";
 
 const params = new URLSearchParams(location.search);
@@ -79,6 +81,46 @@ function open(turn: Turn | null): void {
   frame.hidden = turn === null;
 }
 
+/** sessionStorage, or none where the browser refuses it: the night then begins with this page. */
+const tabStorage = (): Storage | undefined => {
+  try {
+    return sessionStorage;
+  } catch {
+    return undefined;
+  }
+};
+const nightBegan = nightStart(tabStorage(), Date.now());
+
+/** One board line: the name, the number, and (for the night) what else they did. */
+function boardRow(name: string, total: number, detail?: string): HTMLLIElement {
+  const li = document.createElement("li");
+  const parts: [string, string][] = [["who", name], ["total", String(total)], ...(detail === undefined ? [] : [["detail", detail] as [string, string]])];
+  for (const [kind, text] of parts) {
+    const span = document.createElement("span");
+    span.className = kind;
+    span.textContent = text;
+    li.append(span);
+  }
+  return li;
+}
+
+const nightDetail = ({ songs, best_combo: combo, perfects }: NightEntry): string => `${songs} ${songs === 1 ? "song" : "songs"} · best combo ${combo} · ${perfects} Perfect`;
+
+function drawBoards(board: Scoreboard | null): void {
+  const song = board?.song?.entries.length ? board.song : null;
+  $("tv-boards").hidden = !board || (board.night.length === 0 && !song);
+  if (!board) return;
+  $("tv-night").replaceChildren(...board.night.map((entry) => boardRow(entry.name, entry.total, nightDetail(entry))));
+  const { bestCombo, mostPerfects } = nightLeaders(board.night);
+  $("tv-night-leaders").textContent = [
+    bestCombo ? `Best combo: ${bestCombo.name} (${bestCombo.best_combo})` : "",
+    mostPerfects ? `Most Perfects: ${mostPerfects.name} (${mostPerfects.perfects})` : "",
+  ].filter(Boolean).join(" · ");
+  $("tv-song-board-box").hidden = !song;
+  $("tv-song-board-title").textContent = song ? `All-time: ${song.title}` : "";
+  $("tv-song-board").replaceChildren(...(song?.entries ?? []).map((entry) => boardRow(entry.name ?? "", entry.score)));
+}
+
 const screen: TvScreen = {
   show({ now, upcoming, more }) {
     const text = now ? headline(now) : { who: "", song: "" };
@@ -105,14 +147,14 @@ const screen: TvScreen = {
     $("tv-score").textContent = value === null ? "" : String(value);
     $("tv-score-label").textContent = final ? "Final score" : "Score";
   },
-  scoreboard() {},
+  scoreboard: drawBoards,
   problem(text) {
     $("tv-problem").hidden = text === null;
     $("tv-problem").textContent = text ?? "";
   },
 };
 
-const director = createDirector({ queue: createQueueClient(), screen, scores: { night: async () => [], song: async () => [] }, ...(Number.isFinite(seconds) ? { resultsMs: seconds * 1000 } : {}) });
+const director = createDirector({ queue: createQueueClient(), screen, scores: { night: () => nightBoard(nightBegan), song: (songId) => songBoard(songId).catch(() => []) }, ...(Number.isFinite(seconds) ? { resultsMs: seconds * 1000 } : {}) });
 
 $("tv-start").onclick = () => {
   armed = true;
