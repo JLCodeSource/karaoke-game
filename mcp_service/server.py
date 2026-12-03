@@ -1,6 +1,7 @@
 """The MCP server: tools an AI assistant can call, each a thin call to the game's HTTP API (never the database)."""
 
 import re
+from collections.abc import Callable
 from typing import Annotated, Any, Literal
 
 import httpx
@@ -10,7 +11,6 @@ from pydantic import Field
 
 PAGE_SIZE = 200  # the most songs GET /api/v1/songs answers at once
 READ_ONLY = {"readOnlyHint": True, "openWorldHint": False}
-SCOPES = frozenset({"queue", "admin"})  # the groups of action tools; the read tools come in every scope
 
 
 def action_hints(*, destructive: bool, idempotent: bool, open_world: bool = False) -> dict[str, bool]:
@@ -136,10 +136,8 @@ def build_server(client: httpx.AsyncClient, scopes: frozenset[str] = frozenset()
 
     add_read_tools(mcp, api)
     add_resources(mcp, api)
-    if "queue" in scopes:
-        add_queue_actions(mcp, api)
-    if "admin" in scopes:
-        add_admin_actions(mcp, api)
+    for scope in sorted(scopes):
+        ACTIONS[scope](mcp, api)
     return mcp
 
 
@@ -284,3 +282,8 @@ def add_admin_actions(mcp: FastMCP, api: KaraokeApi) -> None:
         """Import music-folder files into the catalog (the files are only read): one result per path."""
         results: dict[str, object] = (await api.act("POST", "/api/v1/music/import", {"paths": paths})).json()
         return results
+
+
+# The groups of action tools, by scope. The read tools and resources come in every scope.
+ACTIONS: dict[str, Callable[[FastMCP, KaraokeApi], None]] = {"queue": add_queue_actions, "admin": add_admin_actions}
+SCOPES = frozenset(ACTIONS)
