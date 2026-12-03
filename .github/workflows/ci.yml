@@ -134,6 +134,11 @@ jobs:
             semgrep scan --config .semgrep/rules.yml --metrics=off --disable-version-check --error \
             $(git ls-files '*.py' '*.ts' '*.js' ':!:frontend/vendor')
 
+      # Report only (docs/quality/duplication.md): the totals are for reading, never a gate. The runner's own Node.
+      - name: Duplication report (jscpd, never fails)
+        continue-on-error: true
+        run: scripts/quality/duplication.sh
+
       - name: Repo scripts types (mypy --strict on utils, prototypes, tests/e2e)
         run: uv run mypy
 
