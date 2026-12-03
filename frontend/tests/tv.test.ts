@@ -140,7 +140,7 @@ test("the live score goes to the screen, and when the song ends the final score 
   t.director.report({ source: "karaoke-player", type: "ended", score: 85 });
   t.director.report({ source: "karaoke-player", type: "ended", score: 85 }); // a second one changes nothing
   assert.deepEqual(t.scores.slice(1), [[40, false], [85, true], [85, true]]);
-  assert.deepEqual(t.timers.map((x) => x.ms), [BOARD_MS, RESULTS_MS], "the boards come up during the results");
+  assert.deepEqual(t.timers.map((x) => x.ms), [RESULTS_MS, BOARD_MS], "the boards come up during the results");
   assert.deepEqual(t.calls, []);
   await t.fireTimer();
   assert.deepEqual(t.calls, ["next"]);
@@ -217,7 +217,7 @@ test("when the TV cannot move on, it says so", async () => {
   const queue = { list: async () => ({ version: 1, turns: [turn("a", "singing")] }), next: async () => Promise.reject(new Error("no way")), subscribe: () => () => {} } as unknown as QueueClient;
   const problems: (string | null)[] = [];
   let fire: () => void = () => {};
-  const director = createDirector({ queue, screen: { show() {}, play() {}, score() {}, scoreboard() {}, problem: (x) => void problems.push(x) }, scores: { night: async () => [], song: async () => [] }, setTimer: (fn) => (fire = fn) });
+  const director = createDirector({ queue, screen: { show() {}, play() {}, score() {}, scoreboard() {}, problem: (x) => void problems.push(x) }, scores: { night: async () => [], song: async () => [] }, setTimer: (fn, ms) => ms === RESULTS_MS && (fire = fn) });
   await director.refresh();
   director.report({ source: "karaoke-player", type: "ended", score: 1 });
   fire();
