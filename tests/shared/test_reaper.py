@@ -170,3 +170,99 @@ def test_the_command_line_reports_what_it_removed_and_takes_the_age_limit(
     docker.add("karaoke-test-minio-1", age=timedelta(hours=3), labels=owned_by(os.getpid()))
     assert reaper.main(["--max-age-hours", "2"]) == 0
     assert capsys.readouterr().out == "reaped karaoke-test-minio-1\n"
+
+
+# The npm homes scripts/test-changed-lib.sh's node_docker makes: karaoke-npm-home.<pid>.<pid namespace inode>.<random>,
+# removed when the container ends. A killed run leaves its home behind, in TMPDIR or /tmp.
+
+
+def own_namespace() -> str:
+    return "".join(c for c in os.readlink("/proc/self/ns/pid") if c.isdigit())
+
+
+def npm_home(folder: Path, pid: int, namespace: str | None = None, *, age: timedelta = timedelta(minutes=5)) -> Path:
+    home = folder / f"karaoke-npm-home.{pid}.{namespace or own_namespace()}.Ab12Cd"
+    (home / ".npm" / "_cacache").mkdir(parents=True)
+    (home / ".npm" / "_cacache" / "entry").write_text("cached")
+    then = (datetime.now(UTC) - age).timestamp()
+    os.utime(home, (then, then))
+    return home
+
+
+def test_an_npm_home_whose_run_died_is_removed(tmp_path: Path) -> None:
+    home = npm_home(tmp_path, dead_pid())
+    assert reaper.reap_npm_homes(folders=[tmp_path]) == [str(home)]
+    assert not home.exists()
+
+
+def test_an_npm_home_whose_run_is_running_is_kept(tmp_path: Path) -> None:
+    home = npm_home(tmp_path, os.getpid())
+    assert reaper.reap_npm_homes(folders=[tmp_path]) == []
+    assert home.exists()
+
+
+def test_an_npm_home_older_than_the_limit_is_removed_even_if_its_run_is_running(tmp_path: Path) -> None:
+    old = npm_home(tmp_path, os.getpid(), age=timedelta(hours=13))
+    young = npm_home(tmp_path / "young", os.getpid(), age=timedelta(hours=11))
+    assert reaper.reap_npm_homes(timedelta(hours=12), folders=[tmp_path, tmp_path / "young"]) == [str(old)]
+    assert young.exists()
+
+
+def test_an_npm_home_from_another_pid_namespace_is_judged_by_age_only(tmp_path: Path) -> None:
+    """A run in a sandbox or a container has pids this process cannot see."""
+    young = npm_home(tmp_path, dead_pid(), "1")
+    old = npm_home(tmp_path / "old", dead_pid(), "1", age=timedelta(days=2))
+    assert reaper.reap_npm_homes(folders=[tmp_path, tmp_path / "old"]) == [str(old)]
+    assert young.exists()
+
+
+def test_an_npm_home_without_an_owner_in_its_name_is_judged_by_age_only(tmp_path: Path) -> None:
+    """Homes made before the name carried the owner: karaoke-npm-home.<random>."""
+    young, old = tmp_path / "karaoke-npm-home.Ab12Cd", tmp_path / "karaoke-npm-home.Ef34Gh"
+    young.mkdir()
+    old.mkdir()
+    then = (datetime.now(UTC) - timedelta(days=2)).timestamp()
+    os.utime(old, (then, then))
+    assert reaper.reap_npm_homes(folders=[tmp_path]) == [str(old)]
+
+
+def test_nothing_but_an_abandoned_npm_home_is_touched(tmp_path: Path) -> None:
+    then = (datetime.now(UTC) - timedelta(days=30)).timestamp()
+    for name in ("karaoke-test-data", "npm-home.1.2.x", "other"):
+        (tmp_path / name).mkdir()
+        os.utime(tmp_path / name, (then, then))
+    (tmp_path / f"karaoke-npm-home.{dead_pid()}.{own_namespace()}.file").write_text("not a folder")
+    assert reaper.reap_npm_homes(folders=[tmp_path]) == []
+    assert len(list(tmp_path.iterdir())) == 4
+
+
+def test_an_npm_home_that_cannot_be_removed_is_skipped_and_the_rest_still_go(tmp_path: Path) -> None:
+    stuck = npm_home(tmp_path / "stuck", dead_pid())
+    gone = npm_home(tmp_path, dead_pid())
+    (stuck / ".npm").chmod(0o500)  # its contents cannot be deleted
+    try:
+        assert reaper.reap_npm_homes(folders=[tmp_path / "stuck", tmp_path]) == [str(gone)]
+    finally:
+        (stuck / ".npm").chmod(0o700)
+
+
+def test_a_missing_folder_is_skipped(tmp_path: Path) -> None:
+    assert reaper.reap_npm_homes(folders=[tmp_path / "missing"]) == []
+
+
+def test_the_command_line_also_removes_abandoned_npm_homes(
+    docker: Docker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del docker  # no containers
+    homes = tmp_path / "tmp"
+    home = npm_home(homes, dead_pid())
+    monkeypatch.setattr(reaper, "npm_home_folders", lambda: [homes])
+    assert reaper.main([]) == 0
+    assert capsys.readouterr().out == f"reaped {home}\n"
+
+
+def test_npm_homes_are_looked_for_in_tmpdir_and_in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """test-changed.sh may run with TMPDIR on a disk; homes from before that, or from runs without it, are in /tmp."""
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    monkeypatch.setattr("tempfile.tempdir", None)  # gettempdir() caches its answer
+    assert reaper.npm_home_folders() == [tmp_path, Path("/tmp")]  # noqa: S108 - the folder looked in, not written to

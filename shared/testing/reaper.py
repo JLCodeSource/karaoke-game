@@ -22,6 +22,7 @@ import os
 import shutil
 import subprocess
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 LABEL = "karaoke-test"
 OWNER_PID = f"{LABEL}.pid"
@@ -53,6 +54,17 @@ def reap(max_age: timedelta = MAX_AGE) -> list[str]:
     if doomed:
         _run(docker, "rm", "-f", "-v", *(container["Id"] for container in doomed))
     return [container["Name"].lstrip("/") for container in doomed]
+
+
+def npm_home_folders() -> list[Path]:
+    """Stub."""
+    return []
+
+
+def reap_npm_homes(max_age: timedelta = MAX_AGE, folders: list[Path] | None = None) -> list[str]:
+    """Stub."""
+    del max_age, folders
+    return []
 
 
 def _run(docker: str, *args: str) -> subprocess.CompletedProcess[str]:

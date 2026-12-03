@@ -516,3 +516,13 @@ def test_test_changed_reaps_before_it_starts_anything() -> None:
     script = (SCRIPTS / "test-changed.sh").read_text()
     assert "\nreap_test_servers\n" in script
     assert script.index("\nreap_test_servers\n") < script.index("\nsection lint\n")
+
+
+def test_a_node_containers_npm_home_names_the_run_that_owns_it(repo: Path, tmp_path: Path, docker_log: Path) -> None:
+    """The reaper removes a home whose run died: karaoke-npm-home.<the script's $$>.<its pid namespace inode>.<random>."""
+    work = tmp_path / "frontend"
+    work.mkdir()
+    result = sh(repo, f'node_docker node:24 "{work}" true; echo $$', **with_fake_docker(docker_log))
+    (home,) = npm_homes(docker_log)
+    namespace = "".join(c for c in os.readlink("/proc/self/ns/pid") if c.isdigit())
+    assert Path(home.removeprefix("HOME=")).name.split(".")[:3] == ["karaoke-npm-home", result.stdout.strip(), namespace]
