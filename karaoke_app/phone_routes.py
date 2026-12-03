@@ -2,10 +2,11 @@
 
 * ``POST /api/v1/phone/rooms``                   open a room: ``{room, player_token, join_url, qr_svg}``. The join URL
   carries the phone's token in its ``#`` fragment, so it never reaches a server log or a Referer header.
-* ``WS   /api/v1/phone/rooms/{room}/ws``         ``?role=player|phone&token=...[&resume=...]``; closes with 4401 for a wrong
-  token, 4404 for an unknown or ended room, 4403 for a page on another site, 4423 for a second phone while the first is
-  live, 4429 for too many joins or frames, 4400 for a frame its side does not send and 1009 for one that is too big.
-  docs/security/phone-rooms.md says why.
+* ``WS   /api/v1/phone/rooms/{room}/ws``         ``?role=player|phone&token=...[&resume=...][&release=1]``; closes with
+  4401 for a wrong token, 4404 for an unknown or ended room, 4403 for a page on another site, 4423 for a second phone
+  while the first is live, 4429 for too many joins or frames, 4400 for a frame its side does not send and 1009 for one
+  that is too big. A player that joins with ``release=1`` (the TV's turn for a new singer) closes the live phone with
+  4410 and drops its secret. docs/security/phone-rooms.md says why.
 
 The server only relays. Text frames (JSON: WebRTC ``offer``/``answer``/``candidate``) and binary frames (audio chunks,
 the WebSocket fallback when WebRTC cannot connect) from the phone go to the player, and text frames from the player
@@ -111,6 +112,11 @@ class Room:
         if not resumed:
             self.resume = secrets.token_urlsafe(24)
         return self.resume
+
+    def release_phone(self) -> WebSocket | None:
+        """Free the room for a new singer: the live phone's connection (for the caller to close), and its secret goes."""
+        self.resume = None
+        return self.sockets.pop("phone", None)
 
     def touch(self) -> None:
         self.last_active = time.monotonic()
@@ -334,12 +340,10 @@ async def room_socket(
         await websocket.close(CLOSE_TAKEN)
         return
     await websocket.accept()
-    if role == "player" and release:  # a new singer's turn: the last singer's phone goes, and its secret with it
-        room.resume = None
-        released = room.sockets.pop("phone", None)
-        if released is not None:
-            with contextlib.suppress(RuntimeError):  # already closed
-                await released.close(CLOSE_RELEASED)
+    released = room.release_phone() if role == "player" and release else None  # a new singer's turn
+    if released is not None:
+        with contextlib.suppress(RuntimeError):  # already closed
+            await released.close(CLOSE_RELEASED)
     previous = room.sockets.get(role)
     room.sockets[role] = websocket
     if previous is not None:
