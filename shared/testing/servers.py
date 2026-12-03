@@ -306,24 +306,33 @@ def minio_storage(minio: MinioServer, monkeypatch: pytest.MonkeyPatch) -> Iterat
             raw.remove_bucket(bucket)
 
 
+@contextlib.contextmanager
+def admin_client(brokers: str) -> Iterator[KafkaAdminClient]:
+    """An admin client of the test Redpanda (``brokers`` comma separated), logged in, closed afterwards."""
+    admin = KafkaAdminClient(bootstrap_servers=brokers.split(","), **kafka_auth_settings())
+    try:
+        yield admin
+    finally:
+        admin.close()
+
+
 @pytest.fixture
 def new_topic(redpanda: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str], str]]:
     """Makes topics for this test only: ``new_topic("audio-commands")`` returns the real name. Deleted afterwards."""
     monkeypatch.setenv("REDPANDA_BROKERS", redpanda)
-    admin = KafkaAdminClient(bootstrap_servers=redpanda.split(","), **kafka_auth_settings())
-    made: list[str] = []
+    with admin_client(redpanda) as admin:
+        made: list[str] = []
 
-    def make(role: str) -> str:
-        name = f"t{uuid.uuid4().hex[:10]}-{role}"
-        admin.create_topics([NewTopic(name=name, num_partitions=1, replication_factor=1)])
-        made.append(name)
-        return name
+        def make(role: str) -> str:
+            name = f"t{uuid.uuid4().hex[:10]}-{role}"
+            admin.create_topics([NewTopic(name=name, num_partitions=1, replication_factor=1)])
+            made.append(name)
+            return name
 
-    yield make
-    with contextlib.suppress(Exception):
-        if made:
-            admin.delete_topics(made)
-    admin.close()
+        yield make
+        with contextlib.suppress(Exception):
+            if made:
+                admin.delete_topics(made)
 
 
 @contextlib.contextmanager
@@ -341,12 +350,8 @@ def absent_topic(admin: KafkaAdminClient) -> Iterator[str]:
 @pytest.fixture
 def missing_topic(redpanda: str) -> Iterator[str]:
     """The name of a topic that doesn't exist on the test Redpanda (see ``absent_topic``)."""
-    admin = KafkaAdminClient(bootstrap_servers=redpanda.split(","), **kafka_auth_settings())
-    try:
-        with absent_topic(admin) as name:
-            yield name
-    finally:
-        admin.close()
+    with admin_client(redpanda) as admin, absent_topic(admin) as name:
+        yield name
 
 
 @pytest.fixture(scope="module")
