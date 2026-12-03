@@ -257,16 +257,17 @@ class Accounts:
             player.is_host = True
             return _info(player)
 
-    async def revoke_host(self, player_id: str) -> bool:
-        """End the player's host role; False when they were not a host."""
+    async def revoke_host(self, player_id: str) -> PlayerInfo | None:
+        """End the player's host role: the player, or None when they were not a host."""
         async with self.sessions() as session, session.begin():
             done = await session.execute(
                 update(Player)
                 .where(Player.player_id == uuid.UUID(player_id), Player.is_host)
                 .values(is_host=False)
-                .returning(Player.player_id)
+                .returning(Player)
             )
-            return done.first() is not None
+            player = done.scalar_one_or_none()
+            return _info(player) if player else None
 
     # --- authenticator app (TOTP) -----------------------------------------------------------------------------
     # The secret is kept as JSON {"secret", "last_step"} in a credential of kind "totp-pending" until the player
