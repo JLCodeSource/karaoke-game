@@ -10,7 +10,7 @@ import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, TypedDict
 
 from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, delete, func, select, update
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -46,6 +46,16 @@ class Recorded:
     performance_id: str
     rank: int  # this score's place among the players' bests on the song (1 = top)
     personal_best: bool
+
+
+class NightEntry(TypedDict):
+    """One singer's night: total score, songs sung, best combo and Perfects."""
+
+    name: str
+    total: int
+    songs: int
+    best_combo: int
+    perfects: int
 
 
 MIN_CLAIM_TOKEN = 20
@@ -152,7 +162,7 @@ class Performances:
                 for pid, name, score, at in (await session.execute(query)).all()
             ]
 
-    async def night(self, since: datetime, limit: int = 20) -> list[dict[str, Any]]:
+    async def night(self, since: datetime, limit: int = 20) -> list[NightEntry]:
         """Each singer's results since ``since``: total score, songs sung, best combo and Perfects; highest total first.
 
         Guests count under their name: the night is the room's, unlike a song's board.
@@ -165,10 +175,10 @@ class Performances:
         )
         async with self.sessions() as session:
             rows = (await session.execute(query)).all()
-        singers: dict[str, dict[str, Any]] = {}
+        singers: dict[str, NightEntry] = {}
         for player_id, name, guest, score, details in rows:
             key = str(player_id) if player_id else f"guest:{guest}"
-            singer = singers.setdefault(key, {"name": name or guest, "total": 0, "songs": 0, "best_combo": 0, "perfects": 0})
+            singer = singers.setdefault(key, NightEntry(name=name or guest, total=0, songs=0, best_combo=0, perfects=0))
             singer["total"] += score
             singer["songs"] += 1
             singer["best_combo"] = max(singer["best_combo"], _count(details, "combo", "best"))
