@@ -2,7 +2,7 @@
 import { byId as $ } from "./dom.js";
 import { showQr } from "./qr-svg.js";
 import { describeError } from "./errors.js";
-import { installRecordingStateHook, tvRecordingRequester, tvVideoPublisher } from "./tv-bridge.js";
+import { installRecordingStateHook, tvRecordingRequester, tvRoomKeeper, tvVideoPublisher, type RoomKeeper } from "./tv-bridge.js";
 import { openPhoneLink, type LinkState, type PhoneLink, type RecordingRequest, type RecordingState } from "./phone.js";
 
 const STATES: Record<LinkState, string> = {
@@ -19,7 +19,13 @@ const framingTvPage = (): PhoneBoxOptions["publishVideo"] =>
 const framingTvRecorder = (): PhoneBoxOptions["requestRecording"] =>
   typeof window === "undefined" ? undefined : tvRecordingRequester(location.search, window.parent !== window ? window.parent : null);
 
+/** The night's phone room the TV page keeps for the player it frames; nothing for any other player. */
+const framingTvRooms = (): PhoneBoxOptions["rooms"] =>
+  typeof window === "undefined" ? undefined : tvRoomKeeper(location.search, window.parent !== window ? window.parent : null);
+
 export interface PhoneBoxOptions {
+  /** Where the night's phone room is kept between turns. Default: the TV page that frames this player, if any. */
+  rooms?: RoomKeeper;
   /** Ask the TV page to record the performance; where recording stands after that. Default: the TV page that frames this player. */
   requestRecording?: (request: RecordingRequest) => Promise<RecordingState>;
   /** Where the phone's video goes (the TV page); null withdraws it. Default: the TV page that frames this player, if any. */
@@ -30,7 +36,12 @@ export interface PhoneBoxOptions {
 
 export function setupPhoneBox(
   onStream: (stream: MediaStream, link: PhoneLink | null) => void,
-  { publishVideo = framingTvPage(), requestRecording = framingTvRecorder(), makeStream = (tracks) => new MediaStream(tracks) }: PhoneBoxOptions = {},
+  {
+    publishVideo = framingTvPage(),
+    requestRecording = framingTvRecorder(),
+    rooms = framingTvRooms(),
+    makeStream = (tracks) => new MediaStream(tracks),
+  }: PhoneBoxOptions = {},
 ): void {
   let link: PhoneLink | null = null;
   const forwarded = new WeakSet<MediaStream>(); // streams the app has been handed
@@ -55,7 +66,9 @@ export function setupPhoneBox(
     if (link) return;
     button.disabled = true;
     try {
+      const room = rooms?.get() ?? undefined;
       link = await openPhoneLink({
+        ...(room ? { room } : {}),
         onRecordingRequest: (request) => void answerRecording(request),
         onState: (state) => {
           $("phone-status").textContent = STATES[state];
@@ -75,6 +88,7 @@ export function setupPhoneBox(
           }
         },
       });
+      rooms?.set(link.room);
       showQr($("phone-qr"), link.qrSvg);
       $("phone-link").textContent = link.joinUrl.split("#")[0] ?? "";
       $("phone-box").hidden = false;
