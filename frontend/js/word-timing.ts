@@ -14,12 +14,13 @@ type FetchOptions = { base?: string; fetchImpl?: typeof fetch; host?: boolean };
 const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
 /** Ask the server to look the song up on LRCLIB and keep its word timing. Throws an Error that says what went wrong. */
-export async function fetchWordTiming(songId: string, apiKey: string, { base = "", fetchImpl = defaultFetch }: FetchOptions = {}): Promise<WordTiming> {
+export async function fetchWordTiming(songId: string, apiKey: string, { base = "", fetchImpl = defaultFetch, host = false }: FetchOptions = {}): Promise<WordTiming> {
   const key = apiKey.trim();
-  if (!key) throw new Error("Enter the game's API key to get word timing.");
-  const res = await fetchImpl(`${base}/api/v1/songs/${encodeURIComponent(songId)}/lrclib-words`, { method: "POST", headers: { "X-API-Key": key } });
+  if (!key && !host) throw new Error("Enter the game's API key to get word timing.");
+  const headers: Record<string, string> = key ? { "X-API-Key": key } : {}; // a host without a key goes on the session
+  const res = await fetchImpl(`${base}/api/v1/songs/${encodeURIComponent(songId)}/lrclib-words`, { method: "POST", headers });
   if (res.ok) return (await res.json()) as WordTiming;
-  if (res.status === 401) throw new Error("That API key was not accepted.");
+  if (res.status === 401) throw new Error(key ? "That API key was not accepted." : "Sign in again as a host, or enter the game's API key.");
   if (res.status === 404) throw new Error("LRCLIB has no word timing for this song.");
   const detail = res.status === 503 ? await responseDetail(res) : null;
   throw new Error(detail ?? `Could not get word timing (${res.status}).`);
