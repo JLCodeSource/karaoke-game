@@ -55,9 +55,9 @@ FastMCPClient = Client[FastMCPTransport]
 
 
 @asynccontextmanager
-async def connect(api: FakeApi) -> AsyncIterator[FastMCPClient]:
-    """An MCP client talking to the server in memory, the server talking to ``api``."""
-    async with api.client() as http, Client(build_server(http)) as client:
+async def connect(api: FakeApi, scopes: frozenset[str] = frozenset()) -> AsyncIterator[FastMCPClient]:
+    """An MCP client talking to the server in memory, the server talking to ``api``, with these action ``scopes``."""
+    async with api.client() as http, Client(build_server(http, scopes)) as client:
         yield client
 
 
