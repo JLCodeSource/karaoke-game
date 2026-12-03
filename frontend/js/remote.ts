@@ -14,6 +14,8 @@ export interface WaitingRow {
   turn: Turn;
   canUp: boolean;
   canDown: boolean;
+  /** Stub. */
+  canChange: boolean;
 }
 
 export interface NextButton {
@@ -63,7 +65,7 @@ export interface RemoteOptions {
   clearTimer?: (handle: unknown) => void;
 }
 
-export function remoteView(turns: readonly Turn[]): RemoteView {
+export function remoteView(turns: readonly Turn[], _host = false): RemoteView {
   const now = turns.find((t) => t.status === "singing") ?? null;
   const waiting = turns.filter((t) => t.status === "waiting");
   const next: NextButton = !waiting.length
@@ -71,7 +73,7 @@ export function remoteView(turns: readonly Turn[]): RemoteView {
       ? { text: "Finish this turn", disabled: false }
       : { text: "Nobody is waiting", disabled: true }
     : { text: now ? "Skip to the next turn" : "Start the first turn", disabled: false };
-  return { now, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1 })), next };
+  return { now, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1, canChange: false })), next };
 }
 
 export function createRemote({ queue, screen, listSongs, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h as ReturnType<typeof setTimeout>) }: RemoteOptions): Remote {

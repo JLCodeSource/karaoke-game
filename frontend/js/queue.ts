@@ -14,12 +14,16 @@ export interface Turn {
   artist?: string | null;
   singers?: string[] | null;
   status?: string;
+  /** This browser queued it: it may move or remove it (a host may change any turn). */
+  mine?: boolean;
 }
 
 /** The whole queue as GET /api/v1/queue answers. */
 export interface QueueSnapshot {
   version: number;
   turns: Turn[];
+  /** The viewer is a host: they may move or remove any turn. */
+  host?: boolean;
 }
 
 export interface QueueClient {
