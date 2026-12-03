@@ -102,7 +102,7 @@ def test_list_and_revoke(on_db: OnDb, capsys: pytest.CaptureFixture[str]) -> Non
     assert host_cli.main(["revoke", "ANN"]) == 0
     assert host_names(on_db) == []
     assert host_cli.main(["revoke", "Ann"]) == 1, "not a host any more"
-    assert logged(on_db)[1] == ("command line", "revoke host", "Ann")
+    assert logged(on_db)[0] == ("command line", "revoke host", "Ann"), "newest first"
 
 
 def test_without_a_database_it_says_so(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
