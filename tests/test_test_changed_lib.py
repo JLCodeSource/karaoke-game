@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from tests.git_support import without_git_env
+from tests.script_support import fake_on_path
 
 LIB = Path(__file__).resolve().parent.parent / "scripts" / "test-changed-lib.sh"
 
@@ -345,24 +346,34 @@ def test_the_script_runs_its_node_containers_through_node_docker() -> None:
     assert bare == []
 
 
-def stub_docker(tmp_path: Path) -> tuple[dict[str, str], Path]:
-    """A `docker` on PATH that logs the HOME each container is given; returns the environment to use and the log."""
-    bin_dir, log = tmp_path / "docker-bin", tmp_path / "docker.log"
-    bin_dir.mkdir()
-    stub_tool(bin_dir, "docker", f'while [ $# -gt 0 ]; do [ "$1" = -e ] && echo "$2" >> "{log}"; shift; done')
-    return {"PATH": path_with(bin_dir)}, log
+def npm_homes(docker_log: Path) -> list[str]:
+    """The HOME each node container was given, from the calls the fake docker recorded (see with_fake_docker)."""
+    return [env for call in docker_calls(docker_log) for env in option_values(call, "-e") if env.startswith("HOME=")]
 
 
-def test_concurrent_node_containers_do_not_share_an_npm_cache(repo: Path, tmp_path: Path) -> None:
+def test_concurrent_node_containers_do_not_share_an_npm_cache(repo: Path, tmp_path: Path, docker_log: Path) -> None:
     """HOME=/tmp made every run's npm cache /tmp/.npm: two runs at once raced on it (npm exits with -errno, e.g. 243)."""
-    env, log = stub_docker(tmp_path)
     work = tmp_path / "frontend"
     work.mkdir()
-    sh(repo, f'node_docker node:24 "{work}" true; node_docker node:24 "{work}" true', **env)
-    homes = log.read_text().split()
+    sh(repo, f'node_docker node:24 "{work}" true; node_docker node:24 "{work}" true', **with_fake_docker(docker_log))
+    homes = npm_homes(docker_log)
     assert len(homes) == 2
     assert len(set(homes)) == 2
     assert "HOME=/tmp" not in homes
+
+
+def test_a_node_containers_npm_home_is_made_under_tmpdir_and_removed_after(
+    repo: Path, tmp_path: Path, docker_log: Path
+) -> None:
+    """A hard-coded /tmp filled the per-user /tmp quota though the run had pointed TMPDIR at a disk; the home goes after."""
+    tmpdir = tmp_path / "tmpdir"
+    tmpdir.mkdir()
+    work = tmp_path / "frontend"
+    work.mkdir()
+    sh(repo, f'node_docker node:24 "{work}" true', TMPDIR=str(tmpdir), **with_fake_docker(docker_log))
+    (home,) = npm_homes(docker_log)
+    assert Path(home.removeprefix("HOME=")).parent == tmpdir
+    assert list(tmpdir.iterdir()) == []
 
 
 def test_a_failing_step_names_itself_even_when_the_tool_prints_nothing(repo: Path, tmp_path: Path) -> None:
@@ -430,3 +441,88 @@ def test_ci_asks_the_script_whether_a_pull_request_into_dev_needs_e2e() -> None:
     assert "scripts/test-changed.sh --plan" in text
     assert "e2e=run" in text
     assert "Dockerfile" not in text.replace("Dockerfiles", "")  # no second copy of the container paths
+
+
+FAKE_DOCKER = """#!/usr/bin/env bash
+# Records each call's arguments, one per line, then a blank line
+printf '%s\\n' "$@" >>"$DOCKER_LOG"
+echo >>"$DOCKER_LOG"
+"""
+
+
+@pytest.fixture
+def docker_log(tmp_path: Path) -> Path:
+    """Where the fake docker that with_fake_docker puts first on PATH records its calls (see docker_calls)."""
+    return tmp_path / "docker.log"
+
+
+def with_fake_docker(docker_log: Path) -> dict[str, str]:
+    return {"PATH": fake_on_path(docker_log.parent, "docker", FAKE_DOCKER), "DOCKER_LOG": str(docker_log)}
+
+
+def docker_calls(docker_log: Path) -> list[list[str]]:
+    if not docker_log.exists():
+        return []
+    return [call.splitlines() for call in docker_log.read_text().split("\n\n") if call]
+
+
+def option_values(call: list[str], option: str) -> list[str]:
+    """The values a docker call gave ``option`` (``--label``, ``--tmpfs``), in order."""
+    return [call[i + 1] for i, arg in enumerate(call) if arg == option]
+
+
+def test_a_test_server_keeps_its_data_on_tmpfs(tmp_path: Path, docker_log: Path) -> None:
+    """The image's VOLUME folder would otherwise get an anonymous volume, left behind on every run."""
+    sh(tmp_path, "test_server karaoke-test-minio-1 /data image server /data", **with_fake_docker(docker_log))
+    calls = docker_calls(docker_log)
+    assert len(calls) == 1
+    call = calls[0]
+    assert call[:3] == ["run", "-d", "--rm"]
+    assert option_values(call, "--name") == ["karaoke-test-minio-1"]
+    assert option_values(call, "--label")[0] == "karaoke-test"
+    assert option_values(call, "--tmpfs") == ["/data:mode=1777"]
+    assert call.index("--tmpfs") < call.index("image")
+    assert call[-3:] == ["image", "server", "/data"]
+
+
+def test_removing_test_servers_removes_their_volumes_too(tmp_path: Path, docker_log: Path) -> None:
+    sh(tmp_path, "remove_test_servers one two", **with_fake_docker(docker_log))
+    assert docker_calls(docker_log) == [["rm", "-f", "-v", "one", "two"]]
+
+
+def test_removing_no_test_servers_calls_no_docker(tmp_path: Path, docker_log: Path) -> None:
+    result = sh(tmp_path, "remove_test_servers", **with_fake_docker(docker_log))
+    assert result.returncode == 0
+    assert docker_calls(docker_log) == []
+
+
+def test_a_test_server_is_labelled_with_the_script_that_owns_it(tmp_path: Path, docker_log: Path) -> None:
+    """The reaper removes a test server whose run has died; the run is the shell that sourced the lib (the script's $$)."""
+    result = sh(tmp_path, "test_server karaoke-test-minio-1 /data image; echo $$", **with_fake_docker(docker_log))
+    (call,) = docker_calls(docker_log)
+    labels = option_values(call, "--label")
+    assert f"karaoke-test.pid={result.stdout.strip()}" in labels
+    assert f"karaoke-test.pidns={os.readlink('/proc/self/ns/pid')}" in labels
+
+
+def test_reaping_runs_the_reaper_on_the_test_servers(docker_log: Path) -> None:
+    result = sh(SCRIPTS.parent, "reap_test_servers", **with_fake_docker(docker_log))
+    assert result.returncode == 0, result.stderr
+    assert docker_calls(docker_log) == [["ps", "-a", "-q", "--filter", "label=karaoke-test"]]
+
+
+def test_test_changed_reaps_before_it_starts_anything() -> None:
+    """A killed run's servers are removed by the next run, before it starts its own."""
+    script = (SCRIPTS / "test-changed.sh").read_text()
+    assert "\nreap_test_servers\n" in script
+    assert script.index("\nreap_test_servers\n") < script.index("\nsection lint\n")
+
+
+def test_a_node_containers_npm_home_names_the_run_that_owns_it(repo: Path, tmp_path: Path, docker_log: Path) -> None:
+    """The reaper removes a home whose run died: karaoke-npm-home.<the script's $$>.<its pid namespace inode>.<random>."""
+    work = tmp_path / "frontend"
+    work.mkdir()
+    result = sh(repo, f'node_docker node:24 "{work}" true; echo $$', **with_fake_docker(docker_log))
+    (home,) = npm_homes(docker_log)
+    namespace = "".join(c for c in os.readlink("/proc/self/ns/pid") if c.isdigit())
+    assert Path(home.removeprefix("HOME=")).name.split(".")[:3] == ["karaoke-npm-home", result.stdout.strip(), namespace]

@@ -19,6 +19,16 @@ main { position: relative; border-radius: 1.2vw; overflow: hidden; background: #
 #tv-idle { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 1.5vw; padding: 4vw; }
 #tv-idle strong { font-size: clamp(2rem, 5vw, 6rem); color: var(--hot); }
 #tv-idle span { font-size: clamp(1.2rem, 2.4vw, 3rem); color: var(--dim); }
+/* Between turns: the night's ranking and the song's all-time board, over the player's results. */
+#tv-boards { position: absolute; inset: 0; z-index: 2; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2vw; padding: 3vw; background: rgba(6, 9, 19, .92); align-content: start; }
+.board h2 { margin: 0 0 1vw; font-size: clamp(1.2rem, 2vw, 2.6rem); letter-spacing: .2em; text-transform: uppercase; color: var(--cool); }
+.board ol { margin: 0; padding-left: 1.6em; font-size: clamp(1.2rem, 2.2vw, 3rem); line-height: 1.3; }
+.board li { margin-bottom: .8vw; }
+.board li span { display: inline-block; }
+.board .who { font-weight: 800; color: var(--hot); min-width: 40%; }
+.board .total { font-weight: 800; font-variant-numeric: tabular-nums; margin-left: 1em; }
+.board .detail { display: block; color: var(--dim); font-size: .7em; }
+#tv-night-leaders { color: #fbbf24; font-size: clamp(1rem, 1.8vw, 2.4rem); margin: 1vw 0 0; }
 aside { display: flex; flex-direction: column; gap: 1.2vw; min-height: 0; }
 .card { background: var(--panel); border-radius: 1.2vw; padding: 1.2vw 1.6vw; }
 .card h2 { margin: 0 0 .6vw; font-size: clamp(.9rem, 1.4vw, 1.8rem); letter-spacing: .2em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
