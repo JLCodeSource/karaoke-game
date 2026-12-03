@@ -479,10 +479,17 @@ def test_the_phone_join_qr_code_is_a_complete_svg_that_scales(client: TestClient
     _assert_scaling_qr(body["qr_svg"], body["join_url"])
 
 
-def test_the_browser_tests_qr_fixture_is_what_the_server_makes() -> None:
-    """frontend/e2e/night.mjs serves this file as the remote's QR code and decodes it, so it must not drift."""
-    fixture = Path(__file__).resolve().parents[2] / "frontend" / "e2e" / "remote-qr.svg"
-    assert fixture.read_text() == phone_routes._qr_svg("http://192.0.2.20:8098/remote.html")  # noqa: SLF001
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("remote-qr.svg", "http://192.0.2.20:8098/remote.html"),
+        ("phone-qr.svg", "http://127.0.0.1:8098/phone.html#room=r&token=t"),
+    ],
+)
+def test_the_browser_tests_qr_fixtures_are_what_the_server_makes(name: str, text: str) -> None:
+    """frontend/e2e/night.mjs serves these files as the remote's and a room's QR codes and decodes them: no drift."""
+    fixture = Path(__file__).resolve().parents[2] / "frontend" / "e2e" / name
+    assert fixture.read_text() == phone_routes._qr_svg(text)  # noqa: SLF001
 
 
 class Clock:
