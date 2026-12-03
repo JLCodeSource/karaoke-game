@@ -11,6 +11,7 @@ const MESSAGES: Record<PhoneState, string> = {
   closed: "Disconnected from the game.",
   refused: "This link has expired. Scan the QR code on the player again.",
   taken: "Another phone is already connected to this player.",
+  released: "Your turn is over: the TV has moved on to the next singer. Thanks for singing!",
 };
 
 const join = parseJoinHash(location.hash);
@@ -71,10 +72,30 @@ if (!join) {
     }
     showCamera();
   };
+  /** Microphone, camera and screen lock off, saying why; `startAgain` offers Start microphone once more. */
+  const finish = (message: string, startAgain: boolean): void => {
+    link?.stop();
+    heard("off");
+    void wake.release();
+    $("stop").hidden = true;
+    $("level").hidden = true;
+    cameraOn = false;
+    $("camera-box").hidden = true;
+    $("camera-note").hidden = true;
+    link = null;
+    showCamera();
+    $("status").textContent = message;
+    $("start-box").hidden = !startAgain;
+  };
+  /** Say where the connection stands; released means the TV has moved on to the next singer, so this turn is over. */
+  const showState = (state: PhoneState): void => {
+    if (state === "released") return finish(MESSAGES.released, false);
+    $("status").textContent = MESSAGES[state];
+  };
   const start = async (): Promise<void> => {
     $("start-box").hidden = true;
     try {
-      link = await joinAsPhone({ ...join, onState: (state) => ($("status").textContent = MESSAGES[state]), onRecording: heard });
+      link = await joinAsPhone({ ...join, onState: showState, onRecording: heard });
     } catch (e) {
       $("status").textContent = `Could not use the microphone: ${describeError(e)}`;
       $("start-box").hidden = false;
@@ -100,20 +121,7 @@ if (!join) {
     facing = to; // the camera is off: only choose which one to start next
     showCamera();
   };
-  $("stop").onclick = () => {
-    link?.stop();
-    heard("off");
-    void wake.release();
-    $("stop").hidden = true;
-    $("level").hidden = true;
-    cameraOn = false;
-    $("camera-box").hidden = true;
-    $("camera-note").hidden = true;
-    link = null;
-    showCamera();
-    $("status").textContent = "Stopped.";
-    $("start-box").hidden = false;
-  };
+  $("stop").onclick = () => finish("Stopped.", true);
 }
 
 /** A small level bar, so the singer sees the phone hears them. */

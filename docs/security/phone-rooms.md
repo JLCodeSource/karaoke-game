@@ -6,7 +6,7 @@ Code: `karaoke_app/phone_routes.py` (limits in `karaoke_app/settings.py`). Tests
 for the phone side, settings for the limits) are done: see below.
 
 A room joins the TV's player page and a guest's phone. `POST /api/v1/phone/rooms` opens one; the phone then opens
-`WS /api/v1/phone/rooms/{code}/ws?role=player|phone&token=...[&resume=...]`. The server only relays: signalling text (JSON) both ways,
+`WS /api/v1/phone/rooms/{code}/ws?role=player|phone&token=...[&resume=...][&release=1]`. The server only relays: signalling text (JSON) both ways,
 and audio chunks (binary, the fallback when WebRTC cannot connect) from the phone to the player.
 The player works the singer's pitch out from the audio it receives; **no message carries a pitch**.
 
@@ -15,6 +15,12 @@ and each later turn's player joins it with the same player token (a second playe
 below). The singer's phone stays in the room between turns, holding its resume secret, so nobody scans mid-song. When
 the room has ended (idle, the six-hour cap, a restarted server: 4404), the next player opens a fresh one. Fewer rooms
 also means less of the per-address room cap is used.
+
+When a turn's singers are not the last turn's, its player joins with `release=1`. The server then drops the room's
+resume secret and closes the live phone with 4410, before it accepts anyone else, so the new singer's scan is admitted
+and the last singer's phone cannot take the room back with its old secret. The released phone stops its microphone
+and camera and says the singer's turn is over. Only the player can release (it alone holds the player token); a
+phone's `release` is ignored. The same singer's next turn joins without it, and the phone stays.
 
 ## What was checked, and the result
 
@@ -32,7 +38,7 @@ also means less of the per-address room cap is used.
 | What's logged | The phone routes log nothing. uvicorn's access log did write the whole upgrade URL, `?token=` included: now redacted (see `logging-and-pii.md`). |
 
 Close codes: 4400 bad message, 4401 wrong token, 4403 other site, 4404 no such room or ended, 4409 replaced,
-4423 a phone is already in the room, 4429 too fast, 1009 too big.
+4410 released for the next singer, 4423 a phone is already in the room, 4429 too fast, 1009 too big.
 
 ## What a rogue client can do to a running song
 

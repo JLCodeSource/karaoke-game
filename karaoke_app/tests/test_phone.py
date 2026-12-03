@@ -22,6 +22,7 @@ from phone_routes import (
     CLOSE_BAD_TOKEN,
     CLOSE_NO_ROOM,
     CLOSE_RATE_LIMITED,
+    CLOSE_RELEASED,
     CLOSE_REPLACED,
     CLOSE_TAKEN,
     CLOSE_TOO_BIG,
@@ -263,6 +264,55 @@ def test_once_the_first_phone_has_gone_a_new_scan_is_admitted_with_a_new_secret(
             with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(url):
                 pass  # the first phone's secret no longer opens the room
             assert refused.value.code == CLOSE_TAKEN
+
+
+def test_a_player_for_a_new_singer_releases_the_last_singers_phone(client: TestClient) -> None:
+    """The TV's next turn has someone else singing: its player joins with ``release`` and the room is free to scan."""
+    room, player, phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(room, "player", player)) as first_turn,
+        client.websocket_connect(PEER.format(room, "phone", phone)) as last_singer,
+    ):
+        first_turn.receive_json()
+        secret = _resume_secret(last_singer)
+        last_singer.receive_json()
+        with client.websocket_connect(PEER.format(room, "player", player) + "&release=1"):
+            with pytest.raises(WebSocketDisconnect) as released:
+                last_singer.receive_json()  # closed before it could hear the new player join
+            assert released.value.code == CLOSE_RELEASED
+            with client.websocket_connect(PEER.format(room, "phone", phone)) as next_singer:  # a fresh scan
+                assert _resume_secret(next_singer) != secret
+                url = PEER.format(room, "phone", phone) + f"&resume={secret}"
+                with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(url):
+                    pass  # the last singer's phone cannot take the room back
+                assert refused.value.code == CLOSE_TAKEN
+
+
+def test_a_player_for_the_same_singer_keeps_the_phone(client: TestClient) -> None:
+    """Without ``release`` the next turn's player only replaces the last one: the phone hears it join and stays."""
+    room, player, phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(room, "player", player)),
+        client.websocket_connect(PEER.format(room, "phone", phone)) as singer,
+    ):
+        _resume_secret(singer)
+        singer.receive_json()
+        with client.websocket_connect(PEER.format(room, "player", player)) as next_turn:
+            assert next_turn.receive_json() == {"type": "peer", "state": "joined"}
+            assert singer.receive_json() == {"type": "peer", "state": "joined"}
+
+
+def test_only_the_player_can_release_the_phone(client: TestClient) -> None:
+    room, player, phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(room, "player", player)) as host,
+        client.websocket_connect(PEER.format(room, "phone", phone) + "&release=1") as singer,
+    ):
+        host.receive_json()
+        secret = _resume_secret(singer)
+        singer.receive_json()
+        with client.websocket_connect(PEER.format(room, "phone", phone) + f"&resume={secret}&release=1") as again:
+            assert _resume_secret(again) == secret, "a phone's release asks for nothing"
 
 
 def test_a_phone_that_dropped_resumes_with_its_secret(client: TestClient) -> None:
