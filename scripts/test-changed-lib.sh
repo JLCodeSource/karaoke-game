@@ -70,8 +70,16 @@ for s in socks:
 # ops/, .env.example, tests/e2e/), which need the real pipeline run on them.
 container_changed() { grep -qE '^(docker-compose[^/]*\.yml|[^/]+/Dockerfile|ops/|\.env\.example$|tests/e2e/)'; }
 
-# test_server NAME DATA_DIR ARGS...: stub
-test_server() { :; }
+# test_server NAME DATA_DIR ARGS...: docker run a throwaway test server named NAME, labelled karaoke-test, with ARGS (docker's
+# options, then the image and its command). DATA_DIR, the folder the image declares as a VOLUME, is a tmpfs: otherwise it gets
+# an anonymous volume that outlives the container. Mode 1777, as Redpanda runs as its own user.
+test_server() {
+  local name=$1 data=$2
+  shift 2
+  docker run -d --rm --label karaoke-test --name "$name" --tmpfs "$data:mode=1777" "$@"
+}
 
-# remove_test_servers NAME...: stub
-remove_test_servers() { :; }
+# remove_test_servers NAME...: remove the named test servers and their anonymous volumes (-v); nothing to do without names.
+remove_test_servers() {
+  [ $# -eq 0 ] || docker rm -f -v "$@"
+}
