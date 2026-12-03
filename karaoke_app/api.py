@@ -45,7 +45,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import IntegrityError
 
 import processing
-from auth import require_api_key
+from auth import require_host
 from catalog import MAX_PAGE_SIZE, Catalog, SongDoc, Sort, StoredFile
 from cover_backfill import usable_cover
 from deps import get_backfill_jobs, get_catalog, get_lookup_client, get_publisher, get_store
@@ -289,7 +289,7 @@ async def _record(
     return None
 
 
-@router.post("/api/v1/songs", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_api_key)])
+@router.post("/api/v1/songs", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_host)])
 async def ingest_song(
     manifest: Annotated[UploadFile, File(description="manifest.json")],
     audio: Annotated[UploadFile, File(description="the song audio (mp3, flac, wav, m4a or ogg)")],
@@ -544,7 +544,7 @@ class AlignmentSummary(BaseModel):
     lines: int
 
 
-@router.post("/api/v1/songs/{song_id}/align-lyrics", dependencies=[Depends(require_api_key)])
+@router.post("/api/v1/songs/{song_id}/align-lyrics", dependencies=[Depends(require_host)])
 async def align_lyrics(song_id: str, store: Store) -> AlignmentSummary:
     """Align the lyrics to the vocal stem and store the result beside them (the original lyrics are kept)."""
     await _known_song(song_id, store)
@@ -558,7 +558,7 @@ async def align_lyrics(song_id: str, store: Store) -> AlignmentSummary:
 
 
 @router.delete(
-    "/api/v1/songs/{song_id}/align-lyrics", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_api_key)]
+    "/api/v1/songs/{song_id}/align-lyrics", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_host)]
 )
 async def discard_alignment(song_id: str, store: Store) -> None:
     """Drop the alignment; the song's original lyrics are used again."""
@@ -577,7 +577,7 @@ class WordTimingSummary(BaseModel):
     words: int
 
 
-@router.post("/api/v1/songs/{song_id}/lrclib-words", dependencies=[Depends(require_api_key)])
+@router.post("/api/v1/songs/{song_id}/lrclib-words", dependencies=[Depends(require_host)])
 async def fetch_word_timing(
     song_id: str, store: Store, catalog: Cat, settings: Annotated[Settings, Depends(get_settings)], client: Lookup
 ) -> WordTimingSummary:
@@ -620,7 +620,7 @@ class BackfillStatus(BaseModel):
     "/api/v1/lyrics/backfill",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=BackfillStatus,
-    dependencies=[Depends(require_api_key)],
+    dependencies=[Depends(require_host)],
     responses={409: {"description": "a backfill is already running; its job_id is in the body"}},
 )
 async def backfill_all_lyrics(
@@ -652,7 +652,7 @@ async def backfill_all_lyrics(
     return BackfillStatus.of(job)
 
 
-@router.get("/api/v1/lyrics/backfill/{job_id}", dependencies=[Depends(require_api_key)])
+@router.get("/api/v1/lyrics/backfill/{job_id}", dependencies=[Depends(require_host)])
 async def backfill_status(job_id: str, jobs: Jobs) -> BackfillStatus:
     """How far a lyrics backfill has got (state, songs done of the total, and the counts so far or at the end)."""
     job = jobs.get(job_id)
@@ -661,7 +661,7 @@ async def backfill_status(job_id: str, jobs: Jobs) -> BackfillStatus:
     return BackfillStatus.of(job)
 
 
-@router.post("/api/v1/songs/{song_id}/lyrics", dependencies=[Depends(require_api_key)])
+@router.post("/api/v1/songs/{song_id}/lyrics", dependencies=[Depends(require_host)])
 async def fetch_song_lyrics(song_id: str, store: Store, catalog: Cat, settings: Config, client: Lookup) -> LyricsOutcome:
     """Look the song up on LRCLIB if it has no lyrics yet (safe to repeat: a song with lyrics is left alone)."""
     song_id = _song_id(song_id)
@@ -673,7 +673,7 @@ async def fetch_song_lyrics(song_id: str, store: Store, catalog: Cat, settings: 
 
 
 @router.delete(
-    "/api/v1/songs/{song_id}/lrclib-words", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_api_key)]
+    "/api/v1/songs/{song_id}/lrclib-words", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_host)]
 )
 async def discard_word_timing(song_id: str, store: Store) -> None:
     await store.delete_word_lyrics(_song_id(song_id))
@@ -686,7 +686,7 @@ class LyricOffset(BaseModel):
     seconds: float = Field(ge=-MAX_LYRIC_OFFSET, le=MAX_LYRIC_OFFSET)
 
 
-@router.put("/api/v1/songs/{song_id}/lyric-offset", dependencies=[Depends(require_api_key)])
+@router.put("/api/v1/songs/{song_id}/lyric-offset", dependencies=[Depends(require_host)])
 async def set_lyric_offset(song_id: str, body: LyricOffset, catalog: Cat) -> LyricOffset:
     """Store how many seconds to shift a song's lyrics by (positive: later). Needs the catalog."""
     song_id = _song_id(song_id)
@@ -716,7 +716,7 @@ async def get_melody_versions(song_id: str, store: Store) -> MelodyVersions:
     )
 
 
-@router.put("/api/v1/songs/{song_id}/melody", dependencies=[Depends(require_api_key)])
+@router.put("/api/v1/songs/{song_id}/melody", dependencies=[Depends(require_host)])
 async def put_melody(song_id: str, body: MelodyEdit, store: Store) -> dict[str, int]:
     """Save corrected notes; the player uses them from now on. The extracted notes are kept."""
     await _known_song(song_id, store)
@@ -725,9 +725,7 @@ async def put_melody(song_id: str, body: MelodyEdit, store: Store) -> dict[str, 
     return {"notes": len(notes)}
 
 
-@router.delete(
-    "/api/v1/songs/{song_id}/melody", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_api_key)]
-)
+@router.delete("/api/v1/songs/{song_id}/melody", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_host)])
 async def revert_melody(song_id: str, store: Store) -> Response:
     """Drop the corrections: the player goes back to the extracted notes."""
     await _known_song(song_id, store)
@@ -800,9 +798,7 @@ async def get_stem_options(song_id: str, store: Store) -> StemOptions:
     )
 
 
-@router.put(
-    "/api/v1/songs/{song_id}/stems/active", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_api_key)]
-)
+@router.put("/api/v1/songs/{song_id}/stems/active", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_host)])
 async def choose_stems(
     song_id: str, body: ChooseStems, store: Store, publisher: Pub, settings: Config, catalog: Cat
 ) -> IngestResponse:
@@ -826,9 +822,7 @@ class ReprocessRequest(BaseModel):
     melody_only: bool = False  # keep the stems, redo the notes
 
 
-@router.post(
-    "/api/v1/songs/{song_id}/reprocess", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_api_key)]
-)
+@router.post("/api/v1/songs/{song_id}/reprocess", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_host)])
 async def reprocess_song(
     song_id: str, store: Store, publisher: Pub, settings: Config, catalog: Cat, body: ReprocessRequest | None = None
 ) -> IngestResponse:
@@ -851,7 +845,7 @@ async def reprocess_song(
     )
 
 
-@router.post("/api/v1/reprocess", dependencies=[Depends(require_api_key)])
+@router.post("/api/v1/reprocess", dependencies=[Depends(require_host)])
 async def reprocess_outdated(store: Store, publisher: Pub, settings: Config, catalog: Cat) -> dict[str, list[str]]:
     """Process again every song made by an older separation or melody version (needs the catalog)."""
     if catalog is None:
@@ -860,7 +854,7 @@ async def reprocess_outdated(store: Store, publisher: Pub, settings: Config, cat
     return {"queued": [item.song_id for item in done]}
 
 
-@router.delete("/api/v1/songs/{song_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_api_key)])
+@router.delete("/api/v1/songs/{song_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_host)])
 async def delete_song(song_id: str, store: Store, catalog: Cat) -> Response:
     """Delete a song: its original, lyrics, stems, notes and catalog entry."""
     song_id = _song_id(song_id)
