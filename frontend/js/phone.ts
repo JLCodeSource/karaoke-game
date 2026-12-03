@@ -115,6 +115,9 @@ export function delayFromStats(reports: Iterable<StatsReport>): number {
   return rtt / 2 + jitterBuffer;
 }
 
+/** The close code for a room that has ended or never was (phone_routes.py's CLOSE_NO_ROOM). */
+export const CLOSE_NO_ROOM = 4404;
+
 /** What the phone page says for the close codes phone_routes.py sends on purpose: a wrong token or ended room, a second scan. */
 const CLOSE_STATES: Readonly<Record<number, PhoneState>> = { 4401: "refused", 4404: "refused", 4423: "taken" };
 
@@ -163,6 +166,7 @@ export async function openPhoneLink({
   onStream,
   onState,
   onRecordingRequest,
+  onClosed,
   room: given,
   fetchImpl = fetch,
   origin = location.origin,
@@ -171,6 +175,8 @@ export async function openPhoneLink({
   onStream: (stream: MediaStream) => void;
   onState: (state: LinkState) => void;
   onRecordingRequest?: (request: RecordingRequest) => void;
+  /** The server closed the player's socket, with this code (CLOSE_NO_ROOM: the room has ended). */
+  onClosed?: (code: number) => void;
   /** A room to join (the night's) rather than open a new one. */
   room?: PhoneRoom;
   fetchImpl?: typeof fetch;
@@ -196,6 +202,7 @@ export async function openPhoneLink({
   };
   const socket = openSocket(roomSocketUrl(origin, room, "player", token), {
     WebSocketImpl: impls.WebSocketImpl,
+    ...(onClosed ? { onClose: onClosed } : {}),
     onPeer: (state) => {
       closePc(); // a phone that left, or came back (a reloaded page), is a new connection
       onState(state === "left" ? "left" : "waiting");

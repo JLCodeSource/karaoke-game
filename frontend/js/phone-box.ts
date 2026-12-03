@@ -3,7 +3,7 @@ import { byId as $ } from "./dom.js";
 import { showQr } from "./qr-svg.js";
 import { describeError } from "./errors.js";
 import { installRecordingStateHook, tvRecordingRequester, tvRoomKeeper, tvVideoPublisher, type RoomKeeper } from "./tv-bridge.js";
-import { openPhoneLink, type LinkState, type PhoneLink, type RecordingRequest, type RecordingState } from "./phone.js";
+import { CLOSE_NO_ROOM, openPhoneLink, type LinkState, type PhoneLink, type RecordingRequest, type RecordingState } from "./phone.js";
 
 const STATES: Record<LinkState, string> = {
   waiting: "Scan with your phone's camera, then tap Start microphone.",
@@ -54,13 +54,19 @@ export function setupPhoneBox(
     publishVideo?.(hasVideo ? stream : null);
     if (hasVideo && !video.hidden) video.play().catch(() => {});
   };
-  button.onclick = async () => {
-    if (link) return;
-    button.disabled = true;
+  /** Join the night's room, or open one (and keep it for the next turn). */
+  const open = async (): Promise<void> => {
     try {
       const room = rooms?.get() ?? undefined;
       link = await openPhoneLink({
         ...(room ? { room } : {}),
+        onClosed: (code) => {
+          if (code !== CLOSE_NO_ROOM || !room) return;
+          rooms?.set(null); // the night's room has ended: open a fresh one, which the next turns join
+          link?.stop();
+          link = null;
+          void open();
+        },
         onRecordingRequest: (request) => void answerRecording(request),
         onState: (state) => {
           $("phone-status").textContent = STATES[state];
@@ -88,5 +94,10 @@ export function setupPhoneBox(
       $("status").textContent = describeError(e);
       button.disabled = false;
     }
+  };
+  button.onclick = async () => {
+    if (link) return;
+    button.disabled = true;
+    await open();
   };
 }
