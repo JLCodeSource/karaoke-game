@@ -68,6 +68,12 @@ def _turn(entry: QueueEntry, song: Song) -> Turn:
     )
 
 
+def _check_owner(entry: QueueEntry, owner: str | None) -> None:
+    """A guest (``owner`` given) may change only a turn they added; a host (no owner) any turn."""
+    if owner is not None and entry.added_by != owner:
+        raise NotYourTurnError(str(entry.entry_id))
+
+
 class SingingQueue:
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self.sessions = sessions
@@ -144,8 +150,7 @@ class SingingQueue:
             if entry_id not in ids:
                 return False
             i = ids.index(entry_id)
-            if owner is not None and waiting[i].added_by != owner:
-                raise NotYourTurnError(entry_id)
+            _check_owner(waiting[i], owner)
             j = i + (1 if by > 0 else -1)
             if 0 <= j < len(waiting):
                 waiting[i].position, waiting[j].position = waiting[j].position, waiting[i].position
@@ -158,8 +163,7 @@ class SingingQueue:
             entry = await session.get(QueueEntry, uuid.UUID(entry_id))
             if entry is None or entry.status == "done":
                 return False
-            if owner is not None and entry.added_by != owner:
-                raise NotYourTurnError(entry_id)
+            _check_owner(entry, owner)
             await session.delete(entry)
         await self._bump()
         return True
