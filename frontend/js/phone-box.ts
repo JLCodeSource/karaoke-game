@@ -11,17 +11,9 @@ const STATES: Record<LinkState, string> = {
   left: "Phone disconnected. Scan again to reconnect.",
 };
 
-/** Where a player framed by the TV page (tv.html) sends the phone's video; nothing for any other player. */
-const framingTvPage = (): PhoneBoxOptions["publishVideo"] =>
-  typeof window === "undefined" ? undefined : tvVideoPublisher(location.search, window.parent !== window ? window.parent : null);
-
-/** Where a player framed by the TV page sends the singer's request to record; nothing for any other player. */
-const framingTvRecorder = (): PhoneBoxOptions["requestRecording"] =>
-  typeof window === "undefined" ? undefined : tvRecordingRequester(location.search, window.parent !== window ? window.parent : null);
-
-/** The night's phone room the TV page keeps for the player it frames; nothing for any other player. */
-const framingTvRooms = (): PhoneBoxOptions["rooms"] =>
-  typeof window === "undefined" ? undefined : tvRoomKeeper(location.search, window.parent !== window ? window.parent : null);
+/** `hook(search, parent)` for this page's player: one of tv-bridge's ways to the TV page that frames it, if any. */
+const fromFramingTv = <T>(hook: (search: string, parent: object | null) => T | undefined): T | undefined =>
+  typeof window === "undefined" ? undefined : hook(location.search, window.parent !== window ? window.parent : null);
 
 export interface PhoneBoxOptions {
   /** Where the night's phone room is kept between turns. Default: the TV page that frames this player, if any. */
@@ -37,9 +29,9 @@ export interface PhoneBoxOptions {
 export function setupPhoneBox(
   onStream: (stream: MediaStream, link: PhoneLink | null) => void,
   {
-    publishVideo = framingTvPage(),
-    requestRecording = framingTvRecorder(),
-    rooms = framingTvRooms(),
+    publishVideo = fromFramingTv(tvVideoPublisher),
+    requestRecording = fromFramingTv(tvRecordingRequester),
+    rooms = fromFramingTv(tvRoomKeeper),
     makeStream = (tracks) => new MediaStream(tracks),
   }: PhoneBoxOptions = {},
 ): void {
