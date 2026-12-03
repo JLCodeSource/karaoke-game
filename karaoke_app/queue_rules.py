@@ -47,3 +47,8 @@ def fair_index(waiting: list[list[str]], singers: list[str]) -> int:
         if r <= mine:
             index = i + 1
     return index
+
+
+def same_owner(added_by: str | None, owner: str | None) -> bool:
+    """Stub."""
+    return added_by is not None and added_by == owner
