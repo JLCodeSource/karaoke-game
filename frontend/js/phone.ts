@@ -29,7 +29,17 @@ export type PhoneState = LinkState | "closed" | "refused" | "taken";
 /** Where the phone page keeps its resume secret: `sessionStorage`, or a stand-in. */
 export type ResumeStorage = Pick<Storage, "getItem" | "setItem">;
 
+/** A room as the server opened it: what a player needs to join it again (a TV night keeps one for every turn). */
+export interface PhoneRoom {
+  room: string;
+  playerToken: string;
+  joinUrl: string;
+  qrSvg: string;
+}
+
 export interface PhoneLink {
+  /** The room this link is in: another turn's player can join it with `openPhoneLink({ room })`. */
+  room: PhoneRoom;
   joinUrl: string;
   qrSvg: string;
   networkDelay(): Promise<number>;
@@ -105,8 +115,11 @@ export function delayFromStats(reports: Iterable<StatsReport>): number {
   return rtt / 2 + jitterBuffer;
 }
 
+/** The close code for a room that has ended or never was (phone_routes.py's CLOSE_NO_ROOM). */
+export const CLOSE_NO_ROOM = 4404;
+
 /** What the phone page says for the close codes phone_routes.py sends on purpose: a wrong token or ended room, a second scan. */
-const CLOSE_STATES: Readonly<Record<number, PhoneState>> = { 4401: "refused", 4404: "refused", 4423: "taken" };
+const CLOSE_STATES: Readonly<Record<number, PhoneState>> = { 4401: "refused", [CLOSE_NO_ROOM]: "refused", 4423: "taken" };
 
 /** The page's `sessionStorage`, or null where a browser blocks it. */
 function sessionStorageOrNull(): ResumeStorage | null {
@@ -137,14 +150,24 @@ function wirePeer(peer: RTCPeerConnection, socket: { send(object: unknown): void
   peer.onconnectionstatechange = () => peer.connectionState === "connected" && onState("connected");
 }
 
+/** A new room from the server. */
+async function openRoom(fetchImpl: typeof fetch): Promise<PhoneRoom> {
+  const response = await fetchImpl(ROOMS_URL, { method: "POST" });
+  if (!response.ok) throw new Error(`Could not open a phone link (${response.status})`);
+  const body = (await response.json()) as { room: string; player_token: string; join_url: string; qr_svg: string };
+  return { room: body.room, playerToken: body.player_token, joinUrl: body.join_url, qrSvg: body.qr_svg };
+}
+
 /**
- * Player side. Opens a room and resolves to `{ joinUrl, qrSvg, stop, networkDelay }` at once; `onStream(stream)` runs
+ * Player side. Opens a room (or joins `room`, one opened earlier) and resolves to `{ joinUrl, qrSvg, stop, networkDelay }` at once; `onStream(stream)` runs
  * when a phone's media arrives (again after a reconnect), `onState("waiting"|"connected"|"left")` as it changes.
  */
 export async function openPhoneLink({
   onStream,
   onState,
   onRecordingRequest,
+  onClosed,
+  room: given,
   fetchImpl = fetch,
   origin = location.origin,
   ...impls
@@ -152,17 +175,15 @@ export async function openPhoneLink({
   onStream: (stream: MediaStream) => void;
   onState: (state: LinkState) => void;
   onRecordingRequest?: (request: RecordingRequest) => void;
+  /** The server closed the player's socket, with this code (CLOSE_NO_ROOM: the room has ended). */
+  onClosed?: (code: number) => void;
+  /** A room to join (the night's) rather than open a new one. */
+  room?: PhoneRoom;
   fetchImpl?: typeof fetch;
   origin?: string;
 } & Impls): Promise<PhoneLink> {
-  const response = await fetchImpl(ROOMS_URL, { method: "POST" });
-  if (!response.ok) throw new Error(`Could not open a phone link (${response.status})`);
-  const { room, player_token: token, join_url: joinUrl, qr_svg: qrSvg } = (await response.json()) as {
-    room: string;
-    player_token: string;
-    join_url: string;
-    qr_svg: string;
-  };
+  const phoneRoom = given ?? (await openRoom(fetchImpl));
+  const { room, playerToken: token, joinUrl, qrSvg } = phoneRoom;
   const RTC = impls.RTCPeerConnectionImpl ?? RTCPeerConnection;
   let pc: RTCPeerConnection | null = null;
   const closePc = () => {
@@ -181,6 +202,7 @@ export async function openPhoneLink({
   };
   const socket = openSocket(roomSocketUrl(origin, room, "player", token), {
     WebSocketImpl: impls.WebSocketImpl,
+    ...(onClosed ? { onClose: onClosed } : {}),
     onPeer: (state) => {
       closePc(); // a phone that left, or came back (a reloaded page), is a new connection
       onState(state === "left" ? "left" : "waiting");
@@ -201,6 +223,7 @@ export async function openPhoneLink({
   });
   onState("waiting");
   return {
+    room: phoneRoom,
     joinUrl,
     qrSvg,
     async networkDelay() {
