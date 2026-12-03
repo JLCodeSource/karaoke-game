@@ -24,7 +24,7 @@ const RECORDING_STATES: readonly RecordingState[] = ["off", "on", "needs-account
 
 export type PeerState = "joined" | "left";
 export type LinkState = "waiting" | "connected" | "left";
-export type PhoneState = LinkState | "closed" | "refused" | "taken";
+export type PhoneState = LinkState | "closed" | "refused" | "taken" | "released";
 
 /** Where the phone page keeps its resume secret: `sessionStorage`, or a stand-in. */
 export type ResumeStorage = Pick<Storage, "getItem" | "setItem">;
@@ -119,7 +119,7 @@ export function delayFromStats(reports: Iterable<StatsReport>): number {
 export const CLOSE_NO_ROOM = 4404;
 
 /** What the phone page says for the close codes phone_routes.py sends on purpose: a wrong token or ended room, a second scan. */
-const CLOSE_STATES: Readonly<Record<number, PhoneState>> = { 4401: "refused", [CLOSE_NO_ROOM]: "refused", 4423: "taken" };
+const CLOSE_STATES: Readonly<Record<number, PhoneState>> = { 4401: "refused", [CLOSE_NO_ROOM]: "refused", 4410: "released", 4423: "taken" };
 
 /** The page's `sessionStorage`, or null where a browser blocks it. */
 function sessionStorageOrNull(): ResumeStorage | null {
@@ -168,6 +168,7 @@ export async function openPhoneLink({
   onRecordingRequest,
   onClosed,
   room: given,
+  release = false,
   fetchImpl = fetch,
   origin = location.origin,
   ...impls
@@ -179,6 +180,7 @@ export async function openPhoneLink({
   onClosed?: (code: number) => void;
   /** A room to join (the night's) rather than open a new one. */
   room?: PhoneRoom;
+  /** A new singer's turn: the server closes the room's phone (the last singer's) so another can scan in. */
   release?: boolean;
   fetchImpl?: typeof fetch;
   origin?: string;
@@ -201,7 +203,9 @@ export async function openPhoneLink({
     wirePeer(peer, socket, onState);
     return peer;
   };
-  const socket = openSocket(roomSocketUrl(origin, room, "player", token), {
+  const url = new URL(roomSocketUrl(origin, room, "player", token));
+  if (release) url.searchParams.set("release", "1");
+  const socket = openSocket(url.toString(), {
     WebSocketImpl: impls.WebSocketImpl,
     ...(onClosed ? { onClose: onClosed } : {}),
     onPeer: (state) => {
