@@ -105,13 +105,14 @@ const screen: TvScreen = {
     $("tv-score").textContent = value === null ? "" : String(value);
     $("tv-score-label").textContent = final ? "Final score" : "Score";
   },
+  scoreboard() {},
   problem(text) {
     $("tv-problem").hidden = text === null;
     $("tv-problem").textContent = text ?? "";
   },
 };
 
-const director = createDirector({ queue: createQueueClient(), screen, ...(Number.isFinite(seconds) ? { resultsMs: seconds * 1000 } : {}) });
+const director = createDirector({ queue: createQueueClient(), screen, scores: { night: async () => [], song: async () => [] }, ...(Number.isFinite(seconds) ? { resultsMs: seconds * 1000 } : {}) });
 
 $("tv-start").onclick = () => {
   armed = true;
