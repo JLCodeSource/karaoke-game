@@ -19,7 +19,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from catalog import Base, Song
 from players import PlayerInfo
-from queue_rules import clean_singers, fair_index
+from queue_rules import clean_singers, fair_index, same_owner
 
 
 class QueueEntry(Base):
@@ -35,6 +35,7 @@ class QueueEntry(Base):
     position: Mapped[float] = mapped_column(Float)
     scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # its result was saved
     status: Mapped[str] = mapped_column(String(8), default="waiting", index=True)
+    added_by: Mapped[str | None] = mapped_column(String(80))  # who queued it: their own to move or remove
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -46,6 +47,7 @@ class Turn:
     artist: str | None
     singers: list[str]
     status: str
+    added_by: str | None = None  # who queued it (never sent to pages: the routes say "mine" instead)
 
 
 class UnknownSongError(LookupError):
@@ -56,8 +58,26 @@ class SongNotReadyError(ValueError):
     pass
 
 
+class NotYourTurnError(PermissionError):
+    """A guest tried to move or remove a turn someone else queued: only hosts manage anyone's."""
+
+
 def _turn(entry: QueueEntry, song: Song) -> Turn:
-    return Turn(str(entry.entry_id), str(entry.song_id), song.doc.title, song.doc.artist, list(entry.singers), entry.status)
+    return Turn(
+        str(entry.entry_id),
+        str(entry.song_id),
+        song.doc.title,
+        song.doc.artist,
+        list(entry.singers),
+        entry.status,
+        entry.added_by,
+    )
+
+
+def _check_owner(entry: QueueEntry, owner: str | None) -> None:
+    """A guest (``owner`` given) may change only a turn they added; a host (no owner) any turn."""
+    if owner is not None and not same_owner(entry.added_by, owner):
+        raise NotYourTurnError(str(entry.entry_id))
 
 
 class SingingQueue:
@@ -93,10 +113,19 @@ class SingingQueue:
         async with self.sessions() as session:
             return [_turn(entry, song) for entry, song in (await session.execute(query)).all()]
 
-    async def add(self, song_id: str, singers: list[str], *, fair: bool = False, player: PlayerInfo | None = None) -> Turn:
+    async def add(
+        self,
+        song_id: str,
+        singers: list[str],
+        *,
+        fair: bool = False,
+        player: PlayerInfo | None = None,
+        added_by: str | None = None,
+    ) -> Turn:
         """Queue a turn at the end, or with ``fair`` where fair rotation puts it. Only finished songs can be queued.
 
-        ``player`` is who queued it, when signed in: the turn is theirs too if their own name is among the singers.
+        ``player`` is who queued it, when signed in: the turn is theirs too if their own name is among the singers (their
+        result goes to their account). ``added_by`` is the browser that queued it, which may move or remove it.
         """
         names = clean_singers(singers)
         joined = player if player and player.name.casefold() in (name.casefold() for name in names) else None
@@ -123,31 +152,38 @@ class SingingQueue:
                 position=position,
                 status="waiting",
                 player_id=uuid.UUID(joined.player_id) if joined else None,
+                added_by=added_by,
             )
             session.add(entry)
             turn = _turn(entry, song)
         await self._bump()
         return turn
 
-    async def move(self, entry_id: str, by: int) -> bool:
-        """Swap a waiting turn with its neighbour (by=-1 earlier, by=1 later). False when there is no such turn."""
+    async def move(self, entry_id: str, by: int, *, owner: str | None = None) -> bool:
+        """Swap a waiting turn with its neighbour (by=-1 earlier, by=1 later). False when there is no such turn.
+
+        With ``owner`` (a guest), only a turn they added: NotYourTurnError otherwise. Without it (a host), any turn.
+        """
         async with self.sessions() as session, session.begin():
             waiting = await self._waiting(session)
             ids = [str(w.entry_id) for w in waiting]
             if entry_id not in ids:
                 return False
             i = ids.index(entry_id)
+            _check_owner(waiting[i], owner)
             j = i + (1 if by > 0 else -1)
             if 0 <= j < len(waiting):
                 waiting[i].position, waiting[j].position = waiting[j].position, waiting[i].position
         await self._bump()
         return True
 
-    async def remove(self, entry_id: str) -> bool:
+    async def remove(self, entry_id: str, *, owner: str | None = None) -> bool:
+        """Take a turn out (waiting or being sung). ``owner`` as for move."""
         async with self.sessions() as session, session.begin():
             entry = await session.get(QueueEntry, uuid.UUID(entry_id))
             if entry is None or entry.status == "done":
                 return False
+            _check_owner(entry, owner)
             await session.delete(entry)
         await self._bump()
         return True

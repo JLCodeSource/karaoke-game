@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Annotated
 from fastapi import Depends, Header, HTTPException, Request, status
 
 from client_guards import same_origin
-from host_audit import API_KEY_ACTOR, Actor, HostAudit, log_host_action
+from host_audit import API_KEY_ACTOR, Actor, HostAudit, log_route_change
 from players_routes import COOKIE
 from settings import get_settings
 
@@ -64,5 +64,5 @@ async def require_host(
 ) -> Actor:
     """``host_or_key``, and every change (not a read) goes into the audit log: who, which method and path, when."""
     if request.method not in {"GET", "HEAD"}:
-        await log_host_action(audit, actor, f"{request.method} {request.url.path}")
+        await log_route_change(audit, actor, request)
     return actor

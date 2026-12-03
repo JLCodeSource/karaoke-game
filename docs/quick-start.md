@@ -117,7 +117,7 @@ carries the key, or comes from a signed-in host, can add, reprocess or delete so
 turn on an authenticator app or a passkey on the account page, then run
 `docker compose exec karaoke-app /app/.venv/bin/python -m host_cli grant <your name>` ([security/hosts.md](security/hosts.md)).
 
-**In the browser:** open <http://localhost:8000/index.html>, paste the key, choose an audio file (mp3, flac, wav, m4a
+**In the browser:** open <http://localhost:8000/index.html>, paste the key (a signed-in host is not asked for it), choose an audio file (mp3, flac, wav, m4a
 or ogg), give it a title and, if you have them, a `lyrics.json` ([format](../README.md#lyrics-format)), and upload. The
 page shows each stage (separating, finding the notes) as it finishes. Then open the player, pick the song and sing.
 

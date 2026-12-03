@@ -1,16 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { installPage, manualTimers, setGlobal, settle } from "./fake-dom.ts";
+import { manualTimers, setGlobal, settle } from "./fake-dom.ts";
+import { installMusicPage } from "./fake-music.ts";
 import { readFileSync } from "node:fs";
 import { memoryStorage, must, reply } from "./helpers.ts";
 
-const page = installPage(["filter", "find-all", "status", "not-set", "music-table", "music-rows", "import-selected", "select-all", "import-key"], {
-  "find-all": "button",
-  filter: "input",
-  "import-selected": "button",
-  "select-all": "input",
-  "import-key": "input",
-});
+const page = installMusicPage();
 const session = memoryStorage({ apiKey: "remembered-key" }); // the player keeps the key here
 setGlobal("sessionStorage", session);
 

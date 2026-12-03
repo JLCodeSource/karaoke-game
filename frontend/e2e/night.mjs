@@ -69,7 +69,7 @@ const srv = http.createServer((q, res) => {
     if (own && q.method === "GET") { const r = signedIn && recordings.get(own[1]); if (!r || r.owner !== ME.player_id) return answer(res, { detail: "Recording not found" }, 404); res.writeHead(200, { "content-type": r.type, "content-length": r.bytes.length }); return res.end(r.bytes); }
     const body = raw ? JSON.parse(raw) : {};
     if (p === "/api/v1/queue/events") { res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" }); res.write(`event: queue\ndata: ${version}\n\n`); streams.add(res); return res.on("close", () => streams.delete(res)); }
-    if (p === "/api/v1/queue" && q.method === "GET") return answer(res, { version, turns });
+    if (p === "/api/v1/queue" && q.method === "GET") return answer(res, { version, turns, host: true }); // the e2e runs the night as its host
     if (p === "/api/v1/queue" && q.method === "POST") { const t = { entry_id: `e${++ids}`, song_id: body.song_id, title: titleOf(body.song_id), artist: "Nobody", singers: body.singers, status: "waiting" }; joiners.set(t.entry_id, signedIn && body.singers.some((n) => n.toLowerCase() === ME.name.toLowerCase())); turns.push(t); bump(); return answer(res, t, 201); }
     const result = p.match(/^\/api\/v1\/queue\/([^/]+)\/result$/);
     if (result) {
