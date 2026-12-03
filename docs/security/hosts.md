@@ -80,12 +80,15 @@ is sent is always checked.
 
 ## The queue: guests and hosts
 
-The rule (maintainer can change it): **guests keep the open queue for their own turns; only hosts can remove or reorder
-anyone's turn.**
+The rule, decided by the coordinator for this bead (the maintainer can change it): **guests keep the open queue for
+their own turns; only hosts can remove or reorder anyone's turn, and starting the next turn stays open to every
+screen.**
 
-- **Who queued a turn.** Queueing a turn gives the browser a `karaoke_guest` cookie if it has none: a random name,
-  HttpOnly, SameSite=Lax, 30 days. The turn keeps only a hash of it (`queue_entries.added_by`, migration 0009), so the
-  database never holds the cookie. A browser is a guest here even when a player is signed in on it.
+- **Who queued a turn.** Queueing a turn gives the browser a `karaoke_guest` cookie if it has none: 192 random bits
+  from `secrets`, HttpOnly, SameSite=Lax, Secure over HTTPS, 30 days. It has its own name and is never used for
+  sign-in. The turn keeps only a SHA-256 hash of it (`queue_entries.added_by`, migration 0009), so the database never
+  holds the cookie, and the owner is compared in constant time (`queue_rules.same_owner`). A browser is a guest here
+  even when a player is signed in on it.
 - **Guests** may move or remove only the turns their browser queued; anyone else's is `403`. Turns queued before
   migration 0009 have no owner, so only a host can change them.
 - **Hosts** (a second-factor session, as for the managing routes) may move or remove any turn. Each such change goes in
