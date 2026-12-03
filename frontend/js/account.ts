@@ -3,6 +3,8 @@
 export interface Player {
   player_id: string;
   name: string;
+  /** This session has host powers: the managing pages work without the API key. */
+  host?: boolean;
 }
 
 /** Every call takes these; tests pass their own fetch. */
@@ -54,9 +56,9 @@ export async function whoAmI(options?: CallOptions): Promise<Player | null> {
   }
 }
 
-/** Stub: whether this session has host powers. */
-export async function isHost(_options?: CallOptions): Promise<boolean> {
-  return false;
+/** Whether this session has host powers (a host signed in with the authenticator code or a passkey). */
+export async function isHost(options?: CallOptions): Promise<boolean> {
+  return (await whoAmI(options))?.host === true;
 }
 
 export const createAccount = (name: string, password: string, options?: CallOptions) => call<Player>("/api/v1/players", { method: "POST", body: { name, password }, ...options });
