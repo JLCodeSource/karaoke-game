@@ -476,3 +476,12 @@ def test_removing_no_test_servers_calls_no_docker(tmp_path: Path, docker_log: Pa
     result = sh(tmp_path, "remove_test_servers", **with_fake_docker(docker_log))
     assert result.returncode == 0
     assert docker_calls(docker_log) == []
+
+
+def test_a_test_server_is_labelled_with_the_script_that_owns_it(tmp_path: Path, docker_log: Path) -> None:
+    """The reaper removes a test server whose run has died; the run is the shell that sourced the lib (the script's $$)."""
+    result = sh(tmp_path, "test_server karaoke-test-minio-1 /data image; echo $$", **with_fake_docker(docker_log))
+    (call,) = docker_calls(docker_log)
+    labels = [call[i + 1] for i, arg in enumerate(call) if arg == "--label"]
+    assert f"karaoke-test.pid={result.stdout.strip()}" in labels
+    assert f"karaoke-test.pidns={os.readlink('/proc/self/ns/pid')}" in labels

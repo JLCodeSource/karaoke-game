@@ -5,6 +5,7 @@ fails, for example on a port that is taken).
 docker is replaced by a script of replies, because a real failed start cannot be made on demand.
 """
 
+import os
 import subprocess
 from typing import Protocol
 
@@ -134,3 +135,16 @@ def test_every_removal_also_removes_the_containers_volumes(docker: FakeDocker) -
     removals = [call for call in docker.calls if call[0] == "rm"]
     assert len(removals) == 2
     assert all("-v" in call for call in removals)
+
+
+def test_a_test_server_is_labelled_with_the_process_that_owns_it(fake_docker: InstallDocker) -> None:
+    """The reaper removes a test server whose owner has died (a killed run never reaches its teardown). A pid only means
+    something inside its own pid namespace, so that is recorded too."""
+    fake = fake_docker(0)
+    with servers.container("postgres", ["image"], lambda: True):
+        pass
+    (run,) = [call for call in fake.calls if call[0] == "run"]
+    labels = [run[i + 1] for i, arg in enumerate(run) if arg == "--label"]
+    assert f"karaoke-test.pid={os.getpid()}" in labels
+    assert f"karaoke-test.pidns={os.readlink('/proc/self/ns/pid')}" in labels
+    assert f"-{os.getpid()}-" in fake.names("run")[0]  # and in the name, for whoever reads `docker ps`
