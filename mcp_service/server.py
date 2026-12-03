@@ -10,6 +10,7 @@ from pydantic import Field
 
 PAGE_SIZE = 200  # the most songs GET /api/v1/songs answers at once
 READ_ONLY = {"readOnlyHint": True, "openWorldHint": False}
+SCOPES = frozenset({"queue", "admin"})  # the groups of action tools; the read tools come in every scope
 
 
 def action_hints(*, destructive: bool, idempotent: bool, open_world: bool = False) -> dict[str, bool]:

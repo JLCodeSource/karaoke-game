@@ -1,4 +1,5 @@
-"""Run the MCP server on stdio, against the game's HTTP API at KARAOKE_API_URL with the key in KARAOKE_API_KEY."""
+"""Run the MCP server on stdio, against the game's HTTP API at KARAOKE_API_URL with the key in KARAOKE_API_KEY, offering
+the actions of the scopes in KARAOKE_MCP_SCOPES."""
 
 import asyncio
 import os
@@ -6,7 +7,7 @@ from collections.abc import Mapping
 
 import httpx
 
-from server import build_server
+from server import SCOPES, build_server
 
 DEFAULT_API_URL = "http://localhost:8000"  # the game on this machine, as docker-compose.yml publishes it
 
@@ -24,14 +25,19 @@ def client_from_env(env: Mapping[str, str]) -> httpx.AsyncClient:
     return httpx.AsyncClient(base_url=env.get("KARAOKE_API_URL", DEFAULT_API_URL), headers={"X-API-Key": key})
 
 
-def scopes_from_env(env: Mapping[str, str]) -> frozenset[str]:  # noqa: ARG001 - the stub
-    return frozenset()
+def scopes_from_env(env: Mapping[str, str]) -> frozenset[str]:
+    """The action scopes in KARAOKE_MCP_SCOPES (comma separated); none, so read-only, when it is unset or blank."""
+    scopes = frozenset(name.strip() for name in env.get("KARAOKE_MCP_SCOPES", "").split(",") if name.strip())
+    for scope in sorted(scopes - SCOPES):
+        message = f"KARAOKE_MCP_SCOPES: unknown scope {scope!r} (known: {', '.join(sorted(SCOPES))})"
+        raise ConfigError(message)
+    return scopes
 
 
 async def serve(env: Mapping[str, str]) -> None:
     """Serve MCP on stdio until the client goes away."""
     async with client_from_env(env) as client:
-        await build_server(client).run_async(transport="stdio", show_banner=False)
+        await build_server(client, scopes_from_env(env)).run_async(transport="stdio", show_banner=False)
 
 
 if __name__ == "__main__":
