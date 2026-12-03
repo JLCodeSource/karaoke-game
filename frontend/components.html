@@ -6,8 +6,108 @@
 <title>Karaoke components</title>
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/ui.css">
+<link rel="stylesheet" href="css/components.css">
 </head>
 <body>
-<main></main>
+<main>
+  <h1>Components</h1>
+  <p class="hint">Every shared component, in the dark theme and the light one. The tokens are in <code>css/tokens.css</code> and the components in <code>css/ui.css</code>.</p>
+  <div class="themes">
+    <div class="theme" aria-label="Dark theme">
+      <h2 class="heading">Dark</h2>
+    <section class="card" aria-labelledby="dark-buttons"><h2 id="dark-buttons" class="heading">Buttons</h2>
+      <div class="row">
+        <button class="btn btn-primary" type="button">Play</button>
+        <button class="btn" type="button">Restart</button>
+        <button class="btn btn-danger" type="button">Delete account</button>
+        <button class="btn btn-small" type="button">Undo</button>
+        <button class="btn" type="button" disabled>Nobody is waiting</button>
+      </div>
+      <div class="row"><button class="btn btn-primary btn-big" type="button">Start the night</button></div>
+    </section>
+    <section class="card" aria-labelledby="dark-inputs"><h2 id="dark-inputs" class="heading">Inputs</h2>
+      <label class="field" for="dark-name">Your name</label>
+      <input id="dark-name" class="input" type="text" placeholder="Ann">
+      <label class="field" for="dark-search">Search</label>
+      <input id="dark-search" class="input" type="search" placeholder="Search title or artist">
+      <label class="field" for="dark-speed">Speed</label>
+      <select id="dark-speed" class="input"><option>Normal</option><option>Slower</option></select>
+      <label class="check field"><input type="checkbox" checked> Fair rotation</label>
+      <p class="hint">A hint sits under a control in small, dim text.</p>
+    </section>
+    <section class="card" aria-labelledby="dark-lists"><h2 id="dark-lists" class="heading">Cards and lists</h2>
+      <ul class="list">
+        <li>Ann <span class="badge">singing</span></li>
+        <li>Bob, Paper Lanterns</li>
+        <li>Cleo, Harbour Lights <span class="badge">being prepared</span></li>
+      </ul>
+    </section>
+    <section class="card" aria-labelledby="dark-feedback"><h2 id="dark-feedback" class="heading">Progress and toasts</h2>
+      <progress class="progress" value="40" max="100" aria-label="Upload">40%</progress>
+      <p class="hint">Separating vocals</p>
+      <div class="stack">
+        <div class="toast" role="status">Added to the queue.</div>
+        <div class="toast toast-ok" role="status">Saved.</div>
+        <div class="toast toast-warn" role="status">The microphone is quiet.</div>
+        <div class="toast toast-danger" role="status">The upload failed.</div>
+      </div>
+    </section>
+    <section class="card dialog-demo" aria-labelledby="dark-dialogs"><h2 id="dark-dialogs" class="heading">Dialog</h2>
+      <dialog class="dialog" open aria-labelledby="dark-dialog-title">
+        <h2 id="dark-dialog-title">Remove this turn?</h2>
+        <p>Bob's turn leaves the queue.</p>
+        <div class="actions"><button class="btn" type="button">Keep it</button><button class="btn btn-danger" type="button">Remove</button></div>
+      </dialog>
+    </section>
+    </div>
+    <div class="theme" data-theme="light" aria-label="Light theme">
+      <h2 class="heading">Light</h2>
+    <section class="card" aria-labelledby="light-buttons"><h2 id="light-buttons" class="heading">Buttons</h2>
+      <div class="row">
+        <button class="btn btn-primary" type="button">Play</button>
+        <button class="btn" type="button">Restart</button>
+        <button class="btn btn-danger" type="button">Delete account</button>
+        <button class="btn btn-small" type="button">Undo</button>
+        <button class="btn" type="button" disabled>Nobody is waiting</button>
+      </div>
+      <div class="row"><button class="btn btn-primary btn-big" type="button">Start the night</button></div>
+    </section>
+    <section class="card" aria-labelledby="light-inputs"><h2 id="light-inputs" class="heading">Inputs</h2>
+      <label class="field" for="light-name">Your name</label>
+      <input id="light-name" class="input" type="text" placeholder="Ann">
+      <label class="field" for="light-search">Search</label>
+      <input id="light-search" class="input" type="search" placeholder="Search title or artist">
+      <label class="field" for="light-speed">Speed</label>
+      <select id="light-speed" class="input"><option>Normal</option><option>Slower</option></select>
+      <label class="check field"><input type="checkbox" checked> Fair rotation</label>
+      <p class="hint">A hint sits under a control in small, dim text.</p>
+    </section>
+    <section class="card" aria-labelledby="light-lists"><h2 id="light-lists" class="heading">Cards and lists</h2>
+      <ul class="list">
+        <li>Ann <span class="badge">singing</span></li>
+        <li>Bob, Paper Lanterns</li>
+        <li>Cleo, Harbour Lights <span class="badge">being prepared</span></li>
+      </ul>
+    </section>
+    <section class="card" aria-labelledby="light-feedback"><h2 id="light-feedback" class="heading">Progress and toasts</h2>
+      <progress class="progress" value="40" max="100" aria-label="Upload">40%</progress>
+      <p class="hint">Separating vocals</p>
+      <div class="stack">
+        <div class="toast" role="status">Added to the queue.</div>
+        <div class="toast toast-ok" role="status">Saved.</div>
+        <div class="toast toast-warn" role="status">The microphone is quiet.</div>
+        <div class="toast toast-danger" role="status">The upload failed.</div>
+      </div>
+    </section>
+    <section class="card dialog-demo" aria-labelledby="light-dialogs"><h2 id="light-dialogs" class="heading">Dialog</h2>
+      <dialog class="dialog" open aria-labelledby="light-dialog-title">
+        <h2 id="light-dialog-title">Remove this turn?</h2>
+        <p>Bob's turn leaves the queue.</p>
+        <div class="actions"><button class="btn" type="button">Keep it</button><button class="btn btn-danger" type="button">Remove</button></div>
+      </dialog>
+    </section>
+    </div>
+  </div>
+</main>
 </body>
 </html>
