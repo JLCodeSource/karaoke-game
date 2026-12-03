@@ -1,4 +1,4 @@
-"""queue_entries: the player who joined a turn while signed in
+"""queue_entries: the player who joined a turn while signed in, and when its result was saved
 
 Revision ID: 0007
 Revises: 0006
@@ -27,8 +27,10 @@ def upgrade() -> None:
             nullable=True,
         ),
     )
+    op.add_column("queue_entries", sa.Column("scored_at", sa.DateTime(timezone=True), nullable=True))
 
 
 def downgrade() -> None:
+    op.drop_column("queue_entries", "scored_at")
     op.drop_constraint("fk_queue_entries_player", "queue_entries", type_="foreignkey")
     op.drop_column("queue_entries", "player_id")

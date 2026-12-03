@@ -9,7 +9,7 @@ import hashlib
 import secrets
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, TypedDict
 
 from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, delete, func, select, update
@@ -67,6 +67,7 @@ class NightEntry(TypedDict):
 
 
 MIN_CLAIM_TOKEN = 20
+OLDEST_TURN = timedelta(days=1)  # a turn's result is saved when it is sung, not days later
 
 
 def _hash(token: str) -> str:
@@ -86,6 +87,10 @@ class UnknownSongError(LookupError):
 
 class UnknownTurnError(LookupError):
     pass
+
+
+class TurnNotOpenError(ValueError):
+    """The turn has no result to save now: still waiting, already saved, or too old."""
 
 
 class Performances:
@@ -148,11 +153,18 @@ class Performances:
         Only the player who joined the turn signed in (``QueueEntry.player_id``) gets it on their account; every other
         name is a guest's, so a screen that isn't signed in can never put a score on anyone else's account.
         """
+        try:
+            key = uuid.UUID(entry_id)
+        except ValueError as err:
+            raise UnknownTurnError(entry_id) from err
         saved: list[SavedSinger] = []
         async with self.sessions() as session, session.begin():
-            entry = await session.get(QueueEntry, uuid.UUID(entry_id))
+            entry = await session.get(QueueEntry, key, with_for_update=True)  # two saves of one turn: the second waits
             if entry is None:
                 raise UnknownTurnError(entry_id)
+            if entry.status == "waiting" or entry.scored_at is not None or entry.created_at < datetime.now(UTC) - OLDEST_TURN:
+                raise TurnNotOpenError(entry_id)
+            entry.scored_at = func.now()
             joined = await session.get(Player, entry.player_id) if entry.player_id else None
             for name in entry.singers:
                 owner = joined if joined and name.casefold() == joined.name.casefold() else None
