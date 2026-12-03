@@ -274,3 +274,26 @@ def test_granting_and_revoking_are_logged_with_the_player(api: TestClient) -> No
     api.delete(f"/api/v1/hosts/{bob['player_id']}", headers=key)
     logged = [(a["actor"], a["action"], a["target"]) for a in host_actions(api, **key)]
     assert logged == [("API key", "revoke host", "Bob"), ("API key", "grant host", "Bob")], "newest first"
+
+
+def me(api: TestClient) -> dict[str, object]:
+    reply: dict[str, object] = api.get("/api/v1/me").json()
+    return reply
+
+
+def test_me_says_when_this_session_is_a_host(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_host(api, accounts)
+    assert me(api).get("host") is True
+
+
+def test_me_says_an_ordinary_player_is_not_a_host(api: TestClient) -> None:
+    register(api, "Bob")
+    assert me(api).get("host") is False
+
+
+def test_me_says_a_hosts_password_only_session_is_not_a_host(api: TestClient, accounts: OnAccounts) -> None:
+    register(api, "Ann")
+    add_passkey(api)
+    make_host(accounts, "Ann")
+    sign_in(api, "Ann")
+    assert me(api).get("host") is False
