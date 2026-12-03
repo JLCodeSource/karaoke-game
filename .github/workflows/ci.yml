@@ -208,7 +208,7 @@ jobs:
       # Fails fast, before the slow sections. docs/security/dependencies.md says what to do with a finding.
       - name: Dependency audit (pip-audit on every uv.lock, npm audit on the player)
         run: |
-          for dir in . karaoke_app notes_service separation_service; do
+          for dir in . karaoke_app notes_service separation_service mcp_service; do
             echo "== $dir"
             (cd "$dir" && uv export --frozen --no-hashes --no-emit-project -o "$RUNNER_TEMP/requirements.txt" >/dev/null \
               && uvx pip-audit -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip)

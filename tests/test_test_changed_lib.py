@@ -217,6 +217,12 @@ def test_a_branch_cut_from_dev_with_one_changed_file_plans_only_that_area(repo: 
     assert "areas=notes_service" in line
 
 
+def test_a_change_to_the_mcp_server_plans_only_its_own_area(repo: Path) -> None:
+    """The MCP server is a client of the API: its own suite runs, and nothing else."""
+    branch_changing(repo, "mcp_service/server.py")
+    assert plan(repo).endswith(" areas=mcp_service e2e=skip")
+
+
 def test_the_full_level_plans_against_main(repo: Path) -> None:
     feature_branch(repo)
     line = plan(repo, "--images", "--e2e")

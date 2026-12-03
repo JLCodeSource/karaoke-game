@@ -3,6 +3,7 @@ src = [
     "shared",
     "karaoke_app",
     "karaoke_app/shared",
+    "mcp_service",
     "notes_service",
     "notes_service/shared",
     "separation_service",
@@ -13,7 +14,7 @@ src = [
 # karaoke_app runs on 3.13; the services (own ruff.toml, below) and shared/ on 3.11
 target-version = "py313"
 line-length = 127
-per-file-target-version = { "shared/**" = "py311", "notes_service/**" = "py311", "separation_service/**" = "py311" }
+per-file-target-version = { "shared/**" = "py311", "mcp_service/**" = "py311", "notes_service/**" = "py311", "separation_service/**" = "py311" }
 exclude = [
     ".venv",
     "__init__.py",
@@ -125,6 +126,7 @@ known-first-party = [
     "shared",
     "karaoke_app",
     "karaoke_app/shared",
+    "mcp_service",
     "notes_service",
     "notes_service/shared",
     "separation_service",
