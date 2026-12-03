@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -137,6 +138,18 @@ def test_guest_and_claim_refusals(api: TestClient, song_ids: list[str]) -> None:
     assert cross.status_code == 403
 
 
+def run_sql(database_url: str, sql: str, **params: str) -> None:
+    """One statement on the test database, behind the app's back (to backdate rows, say)."""
+
+    async def go() -> None:
+        engine = make_engine(database_url)
+        async with engine.begin() as conn:
+            await conn.execute(text(sql), params)
+        await engine.dispose()
+
+    asyncio.run(go())
+
+
 def night_board(api: TestClient, since: datetime) -> list[dict[str, object]]:
     response = api.get("/api/v1/scoreboard/night", params={"since": since.isoformat()})
     assert response.status_code == 200, response.text
@@ -174,12 +187,77 @@ def test_a_night_reaches_back_a_day_at_most(api: TestClient, song_ids: list[str]
     guest_result(api, song_ids[0], 80, name="Old")
     guest_result(api, song_ids[0], 40, name="New")
 
-    async def backdate() -> None:
-        engine = make_engine(database_url)
-        async with engine.begin() as conn:
-            await conn.execute(text("UPDATE performances SET created_at = now() - interval '2 days' WHERE guest_name = 'Old'"))
-        await engine.dispose()
-
-    asyncio.run(backdate())
+    run_sql(database_url, "UPDATE performances SET created_at = now() - interval '2 days' WHERE guest_name = 'Old'")
     week_ago = datetime.now(UTC) - timedelta(days=7)
     assert [entry["name"] for entry in night_board(api, week_ago)] == ["New"], "an open board never lists older scores"
+
+
+def queue_turn(api: TestClient, song_id: str, singers: list[str]) -> str:
+    response = api.post("/api/v1/queue", json={"song_id": song_id, "singers": singers})
+    assert response.status_code == 201, response.text
+    return str(response.json()["entry_id"])
+
+
+def turn_result(api: TestClient, entry_id: str, score: int, details: dict[str, object] | None = None) -> httpx2.Response:
+    return api.post(f"/api/v1/queue/{entry_id}/result", json={"score": score, "details": details or {}})
+
+
+def test_the_tv_saves_a_turns_result_under_its_singers(api: TestClient, song_ids: list[str]) -> None:
+    lanterns = song_ids[0]
+    since = datetime.now(UTC)
+    as_player(api, "Ann")
+    entry = queue_turn(api, lanterns, ["Ann", "Cal"])  # Ann joins the turn signed in; Cal has no account
+    api.post("/api/v1/queue/next")
+    api.cookies.clear()  # the TV is not signed in
+
+    saved = turn_result(api, entry, 80, played(6, 12))
+
+    assert saved.status_code == 201, saved.text
+    assert saved.json() == {"saved": [{"name": "Ann", "player": True}, {"name": "Cal", "player": False}]}
+    board = api.get(f"/api/v1/songs/{lanterns}/leaderboard").json()["entries"]
+    assert [(e["name"], e["score"]) for e in board] == [("Ann", 80)], "Ann's account has it; Cal's is a guest's"
+    night = [(e["name"], e["total"], e["perfects"]) for e in night_board(api, since)]
+    assert night == [("Ann", 80, 6), ("Cal", 80, 6)], "each singer of the turn is on the night's board"
+
+
+def test_only_the_player_who_joined_a_turn_signed_in_gets_it_on_their_account(api: TestClient, song_ids: list[str]) -> None:
+    lanterns = song_ids[0]
+    as_player(api, "Ann")
+    as_player(api, "Bob")
+    shared = queue_turn(api, lanterns, ["Ann", "Bob"])  # Bob, signed in, names Ann too: that doesn't make it Ann's
+    api.cookies.clear()
+    anyones = queue_turn(api, lanterns, ["Bob"])  # nobody signed in queued this one, though it names Bob
+    api.post("/api/v1/queue/next")
+    assert turn_result(api, shared, 70).json() == {
+        "saved": [{"name": "Ann", "player": False}, {"name": "Bob", "player": True}]
+    }
+    api.post("/api/v1/queue/next")
+    assert turn_result(api, anyones, 95).json() == {"saved": [{"name": "Bob", "player": False}]}
+    board = api.get(f"/api/v1/songs/{lanterns}/leaderboard").json()["entries"]
+    assert [(e["name"], e["score"]) for e in board] == [("Bob", 70)]
+
+
+def test_a_turns_result_is_saved_once_after_it_is_sung_and_within_a_day(
+    api: TestClient, song_ids: list[str], database_url: str
+) -> None:
+    lanterns = song_ids[0]
+    api.cookies.clear()
+    turn = queue_turn(api, lanterns, ["Dee"])
+    assert turn_result(api, turn, 50).status_code == 409, "not before it is sung"
+    api.post("/api/v1/queue/next")
+    assert turn_result(api, turn, 101).status_code == 422
+    other_site = api.post(f"/api/v1/queue/{turn}/result", json={"score": 50}, headers={"Origin": "https://evil.example"})
+    assert other_site.status_code == 403
+    assert turn_result(api, turn, 50).status_code == 201
+    assert turn_result(api, turn, 99).status_code == 409, "once"
+    assert turn_result(api, str(uuid.uuid4()), 50).status_code == 404
+    assert turn_result(api, "not-a-turn", 50).status_code == 404
+
+    open_turn = queue_turn(api, lanterns, [])
+    api.post("/api/v1/queue/next")
+    assert turn_result(api, open_turn, 60).json() == {"saved": []}, "nobody named: nobody to save it for"
+
+    old = queue_turn(api, lanterns, ["Eve"])
+    api.post("/api/v1/queue/next")
+    run_sql(database_url, "UPDATE queue_entries SET created_at = now() - interval '2 days' WHERE entry_id = :id", id=old)
+    assert turn_result(api, old, 60).status_code == 409, "an old turn's result can't be saved now"
