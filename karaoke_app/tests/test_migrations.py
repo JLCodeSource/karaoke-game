@@ -36,6 +36,8 @@ MIGRATION_TABLES = {
 }
 MIGRATION_TABLES["0005"] = MIGRATION_TABLES["0004"]
 MIGRATION_TABLES["0006"] = MIGRATION_TABLES["0005"] | {"ratings"}
+MIGRATION_TABLES["0007"] = MIGRATION_TABLES["0006"]  # the host role is a column on players
+MIGRATION_TABLES["0008"] = MIGRATION_TABLES["0007"] | {"host_actions"}
 
 
 def _plain(url: str) -> str:
@@ -120,7 +122,7 @@ def fresh_database(postgres_admin_url: str) -> Iterator[str]:
 def test_each_migration_adds_the_expected_tables(fresh_database: str) -> None:
     config = alembic_config(fresh_database)
     ids = revisions(config)
-    assert ids == ["0001", "0002", "0003", "0004", "0005", "0006"]
+    assert ids == list(MIGRATION_TABLES)
     up, _ = walk(fresh_database, config)
     assert tables(up[0]) == set()
     for rev, schema in zip(ids, up[1:], strict=True):
@@ -162,11 +164,12 @@ def test_every_migration_defines_a_downgrade() -> None:
 
 
 def _scripts_with(tmp_path: Path, body: str) -> Config:
-    """A copy of the migrations plus a new 0007 whose downgrade is ``body``."""
+    """A copy of the migrations plus a new one on top of the head whose downgrade is ``body``."""
+    head = ScriptDirectory.from_config(alembic_config("postgresql+asyncpg://unused")).get_current_head()
     copy = tmp_path / "migrations"
     shutil.copytree(MIGRATIONS, copy, ignore=shutil.ignore_patterns("__pycache__"))
-    (copy / "versions" / "0007_new.py").write_text(
-        'revision = "0007"\ndown_revision = "0006"\nbranch_labels = None\ndepends_on = None\n\n'
+    (copy / "versions" / "9999_new.py").write_text(
+        f'revision = "9999"\ndown_revision = "{head}"\nbranch_labels = None\ndepends_on = None\n\n'
         "from alembic import op\n\n\n"
         'def upgrade() -> None:\n    op.execute("CREATE TABLE extras (id integer PRIMARY KEY)")\n\n\n'
         f"def downgrade() -> None:\n{body}\n"
@@ -191,4 +194,4 @@ def test_a_new_migration_with_an_empty_downgrade_fails(fresh_database: str, tmp_
     config = _with_url(_scripts_with(tmp_path, "    pass"), fresh_database)
     up, down = walk(fresh_database, config)
     assert [*reversed(up[:-1])] != down
-    assert "extras" in tables(down[0])  # the table 0007 made is still there after "undoing" it
+    assert "extras" in tables(down[0])  # the table the new migration made is still there after "undoing" it
