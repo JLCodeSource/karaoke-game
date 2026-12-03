@@ -20,6 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from client_guards import over_https
 from deps import get_queue
 from error_handlers import refusal
 from rate_limit import same_origin_and_limited
@@ -91,7 +92,7 @@ def name_this_browser(request: Request, response: Response) -> str:
         max_age=GUEST_DAYS * 24 * 3600,
         httponly=True,
         samesite="lax",
-        secure=request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https",
+        secure=over_https(request),
         path="/",
     )
     return _guest(name)

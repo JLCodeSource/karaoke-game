@@ -37,6 +37,7 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
+from client_guards import over_https
 from deps import get_pitch_traces, get_recordings
 from performances import Performances
 from pitch_traces import PitchTraceStore
@@ -46,7 +47,6 @@ from players_routes import (
     PlayerDep,
     _me,
     _performances,
-    _secure,
     address_key,
     erase_account,
     record_failed_change,
@@ -104,7 +104,7 @@ class CredentialBody(BaseModel):
 def _relying_party(request: Request) -> tuple[str, str]:
     """(rp_id, origin) for this page: its host name, and scheme://host as the browser sees it."""
     host = request.headers.get("host", "localhost")
-    scheme = "https" if _secure(request) else request.url.scheme
+    scheme = "https" if over_https(request) else request.url.scheme
     return host.rsplit(":", 1)[0] if not host.startswith("[") else host, f"{scheme}://{host}"
 
 

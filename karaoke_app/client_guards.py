@@ -8,6 +8,11 @@ from fastapi import HTTPException, Request, status
 from starlette.requests import HTTPConnection
 
 
+def over_https(request: Request) -> bool:
+    """The browser reached us over HTTPS (directly, or through the proxy that says so): cookies get Secure."""
+    return request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+
+
 def address_key(request: HTTPConnection) -> str:
     """The limiter key for the caller's address: the real client's, as uvicorn resolved it from the trusted proxy."""
     return f"addr:{request.client.host if request.client else '?'}"
