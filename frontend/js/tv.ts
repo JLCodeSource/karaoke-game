@@ -59,6 +59,8 @@ export interface DirectorOptions {
   queue: QueueClient;
   screen: TvScreen;
   scores: ScoreSource;
+  /** Keep a turn's result for its singers (the server decides whose accounts it reaches). */
+  saveResult?: (entryId: string, score: number, details: object) => Promise<unknown>;
   resultsMs?: number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
