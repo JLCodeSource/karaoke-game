@@ -86,6 +86,10 @@ and `scripts/test-changed.sh` through `test_server` in `scripts/test-changed-lib
   touches a container without the label (not the game's compose stack) and never removes a volume by itself. Run it by
   hand with `python3 -m shared.testing.reaper [--max-age-hours N]` from the checkout. `make test-services-clean` removes
   every `karaoke-test` container, a running test's included.
+- **npm homes too.** Each node container in `test-changed.sh` gets its own npm home, made under `$TMPDIR` (default
+  `/tmp`) as `karaoke-npm-home.<pid>.<pid namespace inode>.<random>` and removed when the container ends. The reaper's
+  command line also removes a home left by a killed run, by the same rules, from `$TMPDIR` and `/tmp`. Point `TMPDIR`
+  at a folder on disk for a full run when `/tmp` is a small tmpfs or has a per-user quota.
 - **A test that must mount a volume labels it**, so the weekly prune can take it if it is left behind:
   `--mount type=volume,dst=/path,volume-label=karaoke-test`.
 
