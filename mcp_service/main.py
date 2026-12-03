@@ -28,8 +28,8 @@ def client_from_env(env: Mapping[str, str]) -> httpx.AsyncClient:
 def scopes_from_env(env: Mapping[str, str]) -> frozenset[str]:
     """The action scopes in KARAOKE_MCP_SCOPES (comma separated); none, so read-only, when it is unset or blank."""
     scopes = frozenset(name.strip() for name in env.get("KARAOKE_MCP_SCOPES", "").split(",") if name.strip())
-    for scope in sorted(scopes - SCOPES):
-        message = f"KARAOKE_MCP_SCOPES: unknown scope {scope!r} (known: {', '.join(sorted(SCOPES))})"
+    if unknown := sorted(scopes - SCOPES):
+        message = f"KARAOKE_MCP_SCOPES: unknown scope {unknown[0]!r} (known: {', '.join(sorted(SCOPES))})"
         raise ConfigError(message)
     return scopes
 
