@@ -144,3 +144,6 @@ export class FakeMediaStream {
     return streamOf(tracks) as unknown as FakeMediaStream;
   }
 }
+
+/** The socket and peer connection fakes, as the `WebSocketImpl` and `RTCPeerConnectionImpl` the phone link takes. */
+export const fakeImpls = { WebSocketImpl: FakeSocket as unknown as typeof WebSocket, RTCPeerConnectionImpl: FakePc as unknown as typeof RTCPeerConnection };

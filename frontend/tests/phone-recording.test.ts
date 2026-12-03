@@ -3,23 +3,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fetchStub, reply } from "./helpers.ts";
-import { FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
+import { fakeImpls, FakeSocket, fakeStream } from "./fake-rtc.ts";
 import { joinAsPhone, openPhoneLink, type RecordingRequest, type RecordingState } from "../js/phone.js";
 
-const impls = { WebSocketImpl: FakeSocket as unknown as typeof WebSocket, RTCPeerConnectionImpl: FakePc as unknown as typeof RTCPeerConnection };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const room = { room: "r", player_token: "t", join_url: "https://x/phone.html#room=r&token=p", qr_svg: "<svg/>" };
 
 async function player() {
   const requests: RecordingRequest[] = [];
-  const link = await openPhoneLink({ onStream() {}, onState() {}, onRecordingRequest: (r) => void requests.push(r), fetchImpl: fetchStub(() => reply(room)), origin: "https://x", ...impls });
+  const link = await openPhoneLink({ onStream() {}, onState() {}, onRecordingRequest: (r) => void requests.push(r), fetchImpl: fetchStub(() => reply(room)), origin: "https://x", ...fakeImpls });
   return { link, requests, socket: FakeSocket.last };
 }
 
 async function phone() {
   const states: RecordingState[] = [];
   const mediaDevices = { getUserMedia: async () => fakeStream(["audio"]) } as unknown as MediaDevices;
-  const session = await joinAsPhone({ room: "r", token: "t", origin: "https://x", mediaDevices, onState() {}, onRecording: (s) => void states.push(s), ...impls });
+  const session = await joinAsPhone({ room: "r", token: "t", origin: "https://x", mediaDevices, onState() {}, onRecording: (s) => void states.push(s), ...fakeImpls });
   return { session, states, socket: FakeSocket.last };
 }
 

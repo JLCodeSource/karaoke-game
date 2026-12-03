@@ -176,6 +176,26 @@ test("joining keeps the screen awake, and Stop lets it go", async () => {
   assert.equal(wakeLock.held, 0);
 });
 
+test("a phone released for the next singer stops its microphone and screen lock, and says the turn is over", async () => {
+  await page.el("stop").fire("click"); // the earlier tests left their sessions running
+  wakeLock.sentinels = [];
+  const mic = fakeStream(["audio"]);
+  getUserMedia = async () => mic;
+  await page.el("start-mic").fire("click");
+  await settle();
+  assert.equal(page.el("camera-box").hidden, false);
+  assert.equal(wakeLock.held, 1);
+  FakeSocket.last.onclose?.({ code: 4410 });
+  await settle();
+  assert.equal(page.el("status").textContent, "Your turn is over: the TV has moved on to the next singer. Thanks for singing!");
+  assert.equal(mic.stopped, 1, "the microphone is off");
+  assert.equal(wakeLock.held, 0);
+  assert.equal(page.el("stop").hidden, true);
+  assert.equal(page.el("level").hidden, true);
+  assert.equal(page.el("camera-box").hidden, true);
+  assert.equal(page.el("start-box").hidden, true, "the turn is over: scan the next code to sing again");
+});
+
 test("coming back to the page asks for the lock again, since the browser drops it in the background", async () => {
   wakeLock.sentinels = [];
   await startMic();

@@ -65,7 +65,7 @@ const keeper = createPerformanceKeeper({
     pushRecordingState(frame.contentWindow, state); // the phone shows it too
   },
 });
-installRoomKeeper(window); // one phone room for the night: the singer's phone stays between turns
+const rooms = installRoomKeeper(window); // one phone room for the night: the singer's phone stays between turns
 installVideoSink(window, {
   show(stream) {
     video.show(stream);
@@ -75,6 +75,7 @@ installVideoSink(window, {
 });
 
 function open(turn: Turn | null): void {
+  if (turn) rooms.turn(turn.singers); // a new singer's player lets the last singer's phone go
   keeper.turn(turn?.song_id ?? null); // and without the last singer's say-so to record
   keeper.singer(null);
   video.show(null); // a new turn starts without the last singer's video; its own phone sends its own
