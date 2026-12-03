@@ -512,12 +512,16 @@ function setup(song: Song): void {
   };
   /** Whether the singer voiced any note this run (the summary counts unsung notes as done, so it cannot say). */
   const singerVoiced = (): boolean => song.notes.some((_, i) => scorer.noteResult(i).meanError !== null);
+  /** This run's result, from the scorer: the summary, the judgement tally and the combo. */
+  const resultNow = (): { summary: Summary; judgements: Tally; combo: ComboResult } => {
+    const { best, score } = comboOf(judgementsUpTo(song.notes, scorer));
+    return { summary: scorer.summary(), judgements: tallyJudgements(song.notes, scorer), combo: { best, score } };
+  };
+  /** What is kept of this run's result: nothing when nothing was sung. */
+  const keptResult = (): ReturnType<typeof resultNow> | null => (mic && !useMock && singerVoiced() ? resultNow() : null);
   const showResults = () => {
     if (!mic) return;
-    const r = scorer.summary();
-    const judgements = tallyJudgements(song.notes, scorer);
-    const { best, score: comboScore } = comboOf(judgementsUpTo(song.notes, scorer));
-    const combo = { best, score: comboScore };
+    const { summary: r, judgements, combo } = resultNow();
     const recorded = recordScore(song.id, { name: $<HTMLInputElement>("singer").value, score: r.score, judgements, combo });
     showBoard(recorded.board, recorded.rank ? recorded.board[recorded.rank - 1] : null);
     $("result-badge").textContent = recorded.best && recorded.board.length > 1
@@ -535,7 +539,7 @@ function setup(song: Song): void {
     }
     renderBreakdown(breakdown(song.lines, song.notes, scorer));
     $("results").hidden = false;
-    if (!useMock && singerVoiced()) { // nothing sung: nothing to keep
+    if (!useMock && !tvMode && singerVoiced()) { // nothing sung: nothing to keep; on the TV, its page keeps it
       if (signedIn) saveAndShowBoard(song.id, r, judgements, combo);
       else saveAsGuest(song.id, r, judgements, combo);
     }
@@ -616,7 +620,8 @@ function setup(song: Song): void {
       return audio.play();
     }
     takes.finish().then((saved) => saved && ($("saved").textContent += " Your take was saved."));
-    report.ended(mic ? scorer.summary().score : 0);
+    const kept = keptResult(); // on the TV, the TV page saves it for the turn's singers
+    report.ended(mic ? scorer.summary().score : 0, kept && resultDetails(kept.summary, kept.judgements, kept.combo));
     return showResults();
   });
   audio.addEventListener("ended", async () => {
