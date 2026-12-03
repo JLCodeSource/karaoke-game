@@ -69,34 +69,35 @@ async def test_serve_offers_the_actions_of_the_scopes_it_was_given(runs: list[Ru
     assert "import_songs" not in names
 
 
-async def test_with_karaoke_mcp_transport_http_serve_listens_on_every_interface(
-    monkeypatch: pytest.MonkeyPatch, runs: list[Run]
-) -> None:
-    """In its container the server is reached over the compose network, so it listens on 0.0.0.0, port 8000 by default."""
-    served: list[tuple[str, int]] = []
+@pytest.fixture
+def listens(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, int]]:
+    """The (host, port) each uvicorn server would have listened on, recorded instead of serving."""
+    recorded: list[tuple[str, int]] = []
 
     async def serve_http(self: uvicorn.Server) -> None:
-        served.append((self.config.host, self.config.port))
+        recorded.append((self.config.host, self.config.port))
 
     monkeypatch.setattr(uvicorn.Server, "serve", serve_http)
+    return recorded
 
-    await serve({**ENV, "KARAOKE_MCP_TRANSPORT": "http", "KARAOKE_MCP_TOKEN": "t"})
 
-    assert served == [("0.0.0.0", 8000)]  # noqa: S104 - inside its container
+HTTP_ENV = {**ENV, "KARAOKE_MCP_TRANSPORT": "http", "KARAOKE_MCP_TOKEN": "t"}
+
+
+async def test_with_karaoke_mcp_transport_http_serve_listens_on_every_interface(
+    listens: list[tuple[str, int]], runs: list[Run]
+) -> None:
+    """In its container the server is reached over the compose network, so it listens on 0.0.0.0, port 8000 by default."""
+    await serve(HTTP_ENV)
+
+    assert listens == [("0.0.0.0", 8000)]  # noqa: S104 - inside its container
     assert runs == []
 
 
-async def test_the_http_port_comes_from_karaoke_mcp_port(monkeypatch: pytest.MonkeyPatch) -> None:
-    ports: list[int] = []
+async def test_the_http_port_comes_from_karaoke_mcp_port(listens: list[tuple[str, int]]) -> None:
+    await serve({**HTTP_ENV, "KARAOKE_MCP_PORT": "9123"})
 
-    async def serve_http(self: uvicorn.Server) -> None:
-        ports.append(self.config.port)
-
-    monkeypatch.setattr(uvicorn.Server, "serve", serve_http)
-
-    await serve({**ENV, "KARAOKE_MCP_TRANSPORT": "http", "KARAOKE_MCP_TOKEN": "t", "KARAOKE_MCP_PORT": "9123"})
-
-    assert ports == [9123]
+    assert [port for _, port in listens] == [9123]
 
 
 async def test_an_unknown_transport_stops_the_server() -> None:

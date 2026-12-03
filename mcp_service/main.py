@@ -1,5 +1,6 @@
-"""Run the MCP server on stdio, against the game's HTTP API at KARAOKE_API_URL with the key in KARAOKE_API_KEY, offering
-the actions of the scopes in KARAOKE_MCP_SCOPES."""
+"""Run the MCP server, against the game's HTTP API at KARAOKE_API_URL with the key in KARAOKE_API_KEY, offering the
+actions of the scopes in KARAOKE_MCP_SCOPES: on stdio, or on streamable HTTP (KARAOKE_MCP_TRANSPORT=http) for clients
+that send KARAOKE_MCP_TOKEN."""
 
 import asyncio
 import hmac
@@ -20,7 +21,7 @@ DEFAULT_HTTP_PORT = 8000  # inside the container; Caddy is the only way in (dock
 
 
 class ConfigError(Exception):
-    """A setting the server needs is missing."""
+    """A setting the server needs is missing, or is not one it knows."""
 
 
 def client_from_env(env: Mapping[str, str]) -> httpx.AsyncClient:
