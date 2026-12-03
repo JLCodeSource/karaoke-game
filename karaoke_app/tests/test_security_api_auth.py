@@ -193,6 +193,7 @@ INVENTORY = {
     ("POST", "/api/v1/guest-performances"): "same-origin",
     ("POST", "/api/v1/me/claim"): "session+same-origin",
     ("GET", "/api/v1/songs/{song_id}/leaderboard"): "open",
+    ("GET", "/api/v1/scoreboard/night"): "open",  # the TV is not signed in: it shows the room the night's scores
     ("GET", "/api/v1/me/performances"): "session",
     ("DELETE", "/api/v1/me/performances"): "session+same-origin",
     ("DELETE", "/api/v1/me/performances/{performance_id}"): "session+same-origin",

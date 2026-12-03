@@ -24,6 +24,18 @@ let turns = [], version = 1, ids = 0, roomsOpened = 0; const streams = new Set()
 // the recordings store as recordings_routes.py keeps it: private to the owner, who must be signed in
 let signedIn = true, recIds = 0; const recordings = new Map();
 const ME = { player_id: "p1", name: "Tester" };
+// the results the TV's player saves, as performances.py keeps them: under the signed-in player
+const scored = [];
+const nightOf = (since) => { // GET /api/v1/scoreboard/night: each singer's total, songs, best combo and Perfects
+  const by = new Map();
+  for (const { name, score, details } of scored.filter((s) => s.at >= since)) {
+    const e = by.get(name) ?? { name, total: 0, songs: 0, best_combo: 0, perfects: 0 };
+    e.total += score; e.songs++; e.best_combo = Math.max(e.best_combo, details.combo?.best ?? 0); e.perfects += details.judgements?.perfect ?? 0;
+    by.set(name, e);
+  }
+  return [...by.values()].sort((a, b) => b.total - a.total);
+};
+const boardOf = (songId) => { const best = new Map(); for (const s of scored) if (s.song_id === songId) best.set(s.name, Math.max(best.get(s.name) ?? 0, s.score)); return [...best].map(([name, score]) => ({ name, score })).sort((a, b) => b.score - a.score); };
 const bump = () => { version++; for (const res of streams) res.write(`event: queue\ndata: ${version}\n\n`); };
 const startNext = () => { turns = turns.filter((t) => t.status !== "singing"); const t = turns.find((x) => x.status === "waiting"); if (t) t.status = "singing"; bump(); return t ?? null; };
 // a short invented tune: eight notes from 1 s, with a sine backing that ends at 6.5 s
@@ -65,8 +77,10 @@ const srv = http.createServer((q, res) => {
     if (p === "/api/v1/phone/remote") return answer(res, { url: REMOTE_URL, https: false, qr_svg: REMOTE_QR });
     if (p === "/api/v1/phone/rooms") return roomsOpened++, answer(res, { room: "r", player_token: "t", join_url: JOIN_URL, qr_svg: JOIN_QR });
     if (p === "/api/v1/me") return signedIn ? answer(res, ME) : answer(res, { detail: "Not signed in" }, 401);
-    if (p === "/api/v1/performances") return answer(res, { rank: 1, personal_best: true });
-    if (/^\/api\/v1\/songs\/[^/]+\/leaderboard$/.test(p)) return answer(res, { entries: [] });
+    if (p === "/api/v1/performances") { scored.push({ name: ME.name, song_id: body.song_id, score: body.score, details: body.details ?? {}, at: Date.now() }); return answer(res, { rank: 1, personal_best: true }, 201); }
+    if (p === "/api/v1/scoreboard/night") { const since = Date.parse(url.searchParams.get("since") ?? ""); return Number.isNaN(since) ? answer(res, { detail: "since" }, 422) : answer(res, { entries: nightOf(since) }); }
+    const board = p.match(/^\/api\/v1\/songs\/([^/]+)\/leaderboard$/);
+    if (board) return answer(res, { entries: boardOf(board[1]) });
     if (/^\/songs\/s\d$/.test(p)) return answer(res, songJson(p.slice(7)));
     if (p.startsWith("/data/accompaniment/")) { res.writeHead(200, { "content-type": "audio/wav" }); return res.end(wav(p.endsWith(`/${LONG_SONG}`) ? 16 : 6.5)); }
     if (p.startsWith("/api/")) return answer(res, { detail: "not here" }, 404);
@@ -165,6 +179,15 @@ step("Bob's song plays to its end: final score, then the TV goes idle by itself"
 await until(tv, () => document.getElementById("tv-score-label").textContent === "Final score", null, { timeout: 30000 });
 await tv.waitForSelector("#tv-idle:not([hidden])", { timeout: 15000 });
 await until(phone, () => document.getElementById("remote-next").disabled);
+step("the idle TV shows the night's ranking: the signed-in singer, with the score Bob's song just saved");
+await tv.waitForSelector("#tv-boards:not([hidden])", { timeout: 15000 });
+const nightRows = () => tv.$$eval("#tv-night li", (lis) => lis.map((li) => [...li.children].map((part) => part.textContent)));
+const [[who, total, detail] = []] = await nightRows();
+const saved = scored.filter((s) => s.song_id === "s2");
+if (saved.length !== 1) throw new Error(`${saved.length} results saved for Bob's song`);
+if (who !== ME.name || Number(total) !== saved[0].score || !/^1 song · best combo \d+ · \d+ Perfect$/.test(detail)) throw new Error("the night's board: " + JSON.stringify(await nightRows()));
+await mustBeHidden("no song's board on the idle screen", [tv, "#tv-song-board-box"]);
+await tv.screenshot({ path: process.env.SHOT_TV_BOARD || "/tmp/night-tv-board.png" });
 
 step("the remote is fit for a phone: no sideways scroll, big targets");
 if (await phone.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) throw new Error("the remote scrolls sideways");
@@ -280,6 +303,12 @@ if (rec.owner !== ME.player_id) throw new Error("the video is not the singer's")
 if (rec.query.kind !== "video" || rec.query.song_id !== "s1") throw new Error("upload query: " + JSON.stringify(rec.query));
 if (!/^video\/(webm|mp4)/.test(rec.type) || rec.bytes.length < 5000) throw new Error(`not a video: ${rec.type}, ${rec.bytes.length} bytes`);
 await singer.waitForSelector("#record-badge", { state: "hidden" }); // one performance only: the phone is back to off
+step("between turns the TV shows the night's ranking and the song's all-time board");
+await tv2.waitForSelector("#tv-boards:not([hidden])", { timeout: 15000 });
+if ((await tv2.textContent("#tv-song-board-title")) !== "All-time: Tune one") throw new Error("song board: " + (await tv2.textContent("#tv-song-board-title")));
+if (!(await tv2.$$eval("#tv-song-board li .who", (els) => els.map((e) => e.textContent))).includes(ME.name)) throw new Error("the song's board does not list the singer");
+if ((await tv2.$$eval("#tv-night li", (lis) => lis.length)) !== 1) throw new Error("tv2's night began with tv2: one singer so far");
+await tv2.screenshot({ path: process.env.SHOT_TV_BOARDS || "/tmp/night-tv-boards.png" });
 if (await singer.textContent("#record-toggle") !== "Record this performance") throw new Error("the phone is not back to off");
 const played = await tv2.evaluate(async (recId) => {
   const blob = await (await fetch(`/api/v1/recordings/${recId}`)).blob();
