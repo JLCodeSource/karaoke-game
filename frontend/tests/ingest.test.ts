@@ -74,13 +74,16 @@ test("uploadSong without a key sends no key header, so a signed-in host's sessio
   }
 });
 
+/** The server answers the next upload with this status and body; the upload must fail with a matching message. */
+async function uploadFails(status: number, body: unknown, message: RegExp): Promise<void> {
+  FakeXHR.next = { status, body };
+  await assert.rejects(uploadSong(new FormData(), { XHR }), message);
+}
+
 test("uploadSong turns failures into readable messages", async () => {
-  FakeXHR.next = { status: 401, body: { detail: "Missing or invalid API key" } };
-  await assert.rejects(uploadSong(new FormData(), { XHR }), /API key was rejected/);
-  FakeXHR.next = { status: 422, body: { detail: [{ loc: ["title"], msg: "too short" }] } };
-  await assert.rejects(uploadSong(new FormData(), { XHR }), /title: too short/);
-  FakeXHR.next = { status: 500, body: "oops" };
-  await assert.rejects(uploadSong(new FormData(), { XHR }), /500/);
+  await uploadFails(401, { detail: "Missing or invalid API key" }, /API key was rejected/);
+  await uploadFails(422, { detail: [{ loc: ["title"], msg: "too short" }] }, /title: too short/);
+  await uploadFails(500, "oops", /500/);
   assert.match(errorMessage(413, null), /too large/);
 });
 
