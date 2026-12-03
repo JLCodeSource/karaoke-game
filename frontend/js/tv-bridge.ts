@@ -56,6 +56,11 @@ export function tvPlayerUrl(turn: Pick<Turn, "song_id" | "singers">, { debug = n
   return `player.html?${params}`;
 }
 
+/** Put `value` on `target` (a window) under `name`, for the other page (TV or player, same origin) to call. */
+function offer(target: object, name: string, value: unknown): void {
+  (target as Record<string, unknown>)[name] = value;
+}
+
 /** The TV page that frames a TV player (`?tv=1`), or null for any other player: where the player's hooks reach. */
 function tvParent(search: string, parent: object | null): object | null {
   return new URLSearchParams(search).has("tv") ? parent : null;
@@ -71,7 +76,7 @@ export interface VideoSink {
 export const VIDEO_SINK = "karaokeTvVideo";
 
 export function installVideoSink(target: object, sink: VideoSink): void {
-  (target as Record<string, unknown>)[VIDEO_SINK] = sink;
+  offer(target, VIDEO_SINK, sink);
 }
 
 /**
@@ -96,7 +101,7 @@ export const BACKING_HOOK = "karaokeBacking";
 
 /** The player's side: lets the TV page ask for the song's sound (a stream), given the player's mixer (once it exists). */
 export function installBackingHook(target: object, mixer: () => { tap?(): MediaStream | null } | null): void {
-  (target as Record<string, unknown>)[BACKING_HOOK] = (): MediaStream | null => mixer()?.tap?.() ?? null;
+  offer(target, BACKING_HOOK, (): MediaStream | null => mixer()?.tap?.() ?? null);
 }
 
 /** The TV page's side: the song's sound from the player in `frame`, or null when it cannot be had. */
@@ -128,7 +133,7 @@ export function tvRecordingRequester(search: string, parent: object | null): ((r
 export const RECORDING_STATE_HOOK = "karaokeRecordingState";
 
 export function installRecordingStateHook(target: object, send: (state: RecordingState) => void): void {
-  (target as Record<string, unknown>)[RECORDING_STATE_HOOK] = send;
+  offer(target, RECORDING_STATE_HOOK, send);
 }
 
 /** The TV page's side: tell the player in `frame` where recording stands, for it to pass on to the phone. */
@@ -157,7 +162,7 @@ export function installRoomKeeper(target: object): void {
       kept = room;
     },
   };
-  (target as Record<string, unknown>)[PHONE_ROOM] = keeper;
+  offer(target, PHONE_ROOM, keeper);
 }
 
 /**
