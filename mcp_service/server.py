@@ -1,0 +1,193 @@
+"""The MCP server: tools an AI assistant can call, each a thin call to the game's HTTP API (never the database)."""
+
+import re
+from typing import Annotated, Any
+
+import httpx
+from fastmcp import FastMCP
+from fastmcp.exceptions import ResourceError, ToolError
+from pydantic import Field
+
+PAGE_SIZE = 200  # the most songs GET /api/v1/songs answers at once
+READ_ONLY = {"readOnlyHint": True, "openWorldHint": False}
+SONG_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")  # as the game's song ids
+SongId = Annotated[str, Field(pattern=SONG_ID.pattern, description="the song's id")]  # the tools' argument
+
+
+class NotASongIdError(ResourceError):
+    def __init__(self) -> None:
+        super().__init__("Not a song id")
+
+
+class SongNotFoundError(ToolError):
+    def __init__(self) -> None:
+        super().__init__("Song not found")
+
+
+class SongNotReadyError(ToolError):
+    def __init__(self) -> None:
+        super().__init__("The song is still being processed: song_status says how far it has got")
+
+
+class ApiUnavailableError(ToolError):
+    """The API can't serve this right now (503), for the reason it gives."""
+
+
+class ApiKeyRefusedError(ToolError):
+    def __init__(self) -> None:
+        super().__init__("The karaoke API refused the API key: check KARAOKE_API_KEY")
+
+
+class ApiFailedError(ToolError):
+    """Any other failure: only its status, as the API's message and URL are not the assistant's business."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(f"The karaoke API failed (HTTP {status})")
+
+
+class ApiUnreachableError(ToolError):
+    def __init__(self) -> None:
+        super().__init__("Can't reach the karaoke API: check KARAOKE_API_URL and that the game is running")
+
+
+def song_path(template: str, song_id: str) -> str:
+    """The API path ``template`` names for this song: only an id that is a song id gets into a path."""
+    if not SONG_ID.match(song_id):
+        raise NotASongIdError
+    return template.format(song_id)
+
+
+def checked(response: httpx.Response) -> httpx.Response:
+    """The response, when it succeeded; otherwise a tool error saying what failed."""
+    if response.status_code == httpx.codes.SERVICE_UNAVAILABLE:
+        raise ApiUnavailableError(str(response.json()["detail"]))
+    if response.status_code in {httpx.codes.UNAUTHORIZED, httpx.codes.FORBIDDEN}:
+        raise ApiKeyRefusedError
+    if response.is_error:
+        raise ApiFailedError(response.status_code)
+    return response
+
+
+class KaraokeApi:
+    """GETs on the game's HTTP API, every failure a tool error that says what to check."""
+
+    def __init__(self, client: httpx.AsyncClient) -> None:
+        self.client = client
+
+    async def send(self, path: str, params: dict[str, str | int] | None = None) -> httpx.Response:
+        """GET, whatever the answer; only a request that never got one is an error here."""
+        try:
+            return await self.client.get(path, params=params)
+        except httpx.TransportError as err:
+            raise ApiUnreachableError from err
+
+    async def get(self, path: str, params: dict[str, str | int] | None = None) -> httpx.Response:
+        return checked(await self.send(path, params))
+
+    async def songs_page(self, params: dict[str, str | int]) -> tuple[int, list[object]]:
+        """One page of GET /api/v1/songs: how many songs match in all, and this page of them."""
+        response = await self.get("/api/v1/songs", params=params)
+        page: list[object] = response.json()
+        return int(response.headers["X-Total-Count"]), page
+
+    async def queue(self) -> dict[str, object]:
+        """The shared singing queue, as GET /api/v1/queue answers it."""
+        queue: dict[str, object] = (await self.get("/api/v1/queue")).json()
+        return queue
+
+    async def song_json(self, path: str) -> dict[str, Any]:
+        """GET one of a song's routes; the API's 404 and 409 become tool errors that say what they mean."""
+        response = await self.send(path)
+        if response.status_code == httpx.codes.NOT_FOUND:
+            raise SongNotFoundError
+        if response.status_code == httpx.codes.CONFLICT:
+            raise SongNotReadyError
+        song: dict[str, Any] = checked(response).json()
+        return song
+
+
+def build_server(client: httpx.AsyncClient) -> FastMCP:
+    """The server, calling the HTTP API through ``client`` (its base URL and API key already set)."""
+    mcp = FastMCP("karaoke")
+    api = KaraokeApi(client)
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def search_songs(
+        query: Annotated[str | None, Field(max_length=200, description="text in the title or artist")] = None,
+        limit: Annotated[int, Field(ge=1, le=200)] = 20,
+        offset: Annotated[int, Field(ge=0)] = 0,
+    ) -> dict[str, object]:
+        """Search the song catalog, newest first: how many songs match in all, and one page of them."""
+        params: dict[str, str | int] = {"limit": limit, "offset": offset}
+        if query is not None:
+            params["q"] = query
+        total, page = await api.songs_page(params)
+        return {"total": total, "songs": page}
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def song_status(song_id: SongId) -> dict[str, object]:
+        """Where a song is in processing (queued, processing, completed or failed), with each stage's state."""
+        return await api.song_json(f"/songs/{song_id}/status")
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def song_details(song_id: SongId) -> dict[str, object]:
+        """A song ready to sing: its title, artist and lyric lines, and what else it has (notes, vocals, a cover)."""
+        song = await api.song_json(f"/songs/{song_id}")
+        return {
+            "song_id": song["song_id"],
+            "title": song["title"],
+            "artist": song["artist"],
+            "lyrics": [line["text"] for line in song["lyrics"]] or song["plain_lyrics"],
+            "lyrics_status": song["lyrics_status"],
+            "lyrics_aligned": song["lyrics_aligned"],
+            "melody_notes": len(song["melody_notes"]),
+            "melody_edited": song["melody_edited"],
+            "has_vocals": song["vocal_audio_url"] is not None,
+            "has_cover": song["cover_url"] is not None,
+        }
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def get_queue() -> dict[str, object]:
+        """The shared singing queue: the turn being sung and the waiting turns, in order, with a version number."""
+        return await api.queue()
+
+    add_resources(mcp, api)
+    return mcp
+
+
+def add_resources(mcp: FastMCP, api: KaraokeApi) -> None:
+    """The resources an assistant can load as context: the queue, the catalog, and a song's lyrics and notes."""
+
+    @mcp.resource("karaoke://queue", mime_type="application/json")
+    async def queue_resource() -> dict[str, object]:
+        """The shared singing queue: the turn being sung and the waiting turns, with a version number."""
+        return await api.queue()
+
+    @mcp.resource("karaoke://songs", mime_type="application/json")
+    async def catalog_resource() -> dict[str, object]:
+        """Every song in the catalog, by title: id, title, artist and whether it is ready to sing."""
+        songs: list[object] = []
+        while True:
+            params: dict[str, str | int] = {"sort": "title", "limit": PAGE_SIZE, "offset": len(songs)}
+            total, page = await api.songs_page(params)
+            songs.extend(page)
+            if len(songs) >= total or not page:  # an empty page: the catalog shrank while it was read
+                return {"total": total, "songs": songs}
+
+    @mcp.resource("karaoke://songs/{song_id}/lyrics", mime_type="application/json")
+    async def lyrics_resource(song_id: str) -> dict[str, object]:
+        """A song's lyric lines: timed on the recording's clock when they are timed, else the untimed lines."""
+        song = await api.song_json(song_path("/songs/{}", song_id))
+        about = {"song_id": song["song_id"], "title": song["title"], "artist": song["artist"]}
+        if song["lyrics"]:
+            offset = song["lyric_offset"]
+            lines = [{**line, "start": line["start"] + offset} for line in song["lyrics"]]
+            return {**about, "timed": True, "lines": lines}
+        return {**about, "timed": False, "lines": [{"text": text} for text in song["plain_lyrics"]]}
+
+    @mcp.resource("karaoke://songs/{song_id}/notes", mime_type="application/json")
+    async def notes_resource(song_id: str) -> dict[str, object]:
+        """The melody notes a singer is scored against (MIDI pitch, start and length in seconds), corrected if they were."""
+        melody = await api.song_json(song_path("/api/v1/songs/{}/melody", song_id))
+        edited = melody["edited"] is not None
+        return {"song_id": song_id, "edited": edited, "notes": melody["edited"] if edited else melody["original"]}

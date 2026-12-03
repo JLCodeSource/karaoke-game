@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { installPage, setGlobal } from "./fake-dom.ts";
 import { FakePc, FakeSocket, streamOf } from "./fake-rtc.ts";
-import { fetchStub, reply } from "./helpers.ts";
+import { fetchStub, roomReply } from "./helpers.ts";
 import { setupPhoneBox } from "../js/phone-box.js";
 import { RECORDING_STATE_HOOK } from "../js/tv-bridge.js";
 import type { RecordingRequest, RecordingState } from "../js/phone.js";
@@ -15,7 +15,7 @@ setGlobal("window", win);
 setGlobal("WebSocket", FakeSocket);
 setGlobal("RTCPeerConnection", FakePc);
 setGlobal("location", { origin: "https://game.test", search: "" });
-setGlobal("fetch", fetchStub(() => reply({ room: "r1", player_token: "tk", join_url: "https://game.test/phone.html#room=r1&token=pt", qr_svg: "<svg/>" })));
+setGlobal("fetch", fetchStub(() => roomReply()));
 
 const asked: RecordingRequest[] = [];
 let answer: RecordingState = "on";

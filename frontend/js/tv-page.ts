@@ -3,7 +3,7 @@ import { byId as $ } from "./dom.js";
 import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
 import { whoAmI } from "./account.js";
-import { backingOf, installVideoSink, parseReport, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
+import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
 import { createDirector, headline, HTTPS_NOTE, remoteLink, type RemoteLink, type TvScreen } from "./tv.js";
 import { createPerformanceKeeper } from "./tv-recording.js";
 import { createVideoController, nextVideoMode, parseVideoMode, videoStore } from "./tv-video.js";
@@ -63,6 +63,7 @@ const keeper = createPerformanceKeeper({
     pushRecordingState(frame.contentWindow, state); // the phone shows it too
   },
 });
+installRoomKeeper(window); // one phone room for the night: the singer's phone stays between turns
 installVideoSink(window, {
   show(stream) {
     video.show(stream);
