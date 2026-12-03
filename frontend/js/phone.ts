@@ -115,11 +115,22 @@ export function delayFromStats(reports: Iterable<StatsReport>): number {
   return rtt / 2 + jitterBuffer;
 }
 
-/** The close code for a room that has ended or never was (phone_routes.py's CLOSE_NO_ROOM). */
+// The close codes phone_routes.py sends on purpose, by its names for them.
+const CLOSE_BAD_TOKEN = 4401;
+/** The close code for a room that has ended or never was. */
 export const CLOSE_NO_ROOM = 4404;
+/** The phone's turn is over: the TV's player for the next singer released it. */
+const CLOSE_RELEASED = 4410;
+/** A second phone while the first is live. */
+const CLOSE_TAKEN = 4423;
 
-/** What the phone page says for the close codes phone_routes.py sends on purpose: a wrong token or ended room, a second scan. */
-const CLOSE_STATES: Readonly<Record<number, PhoneState>> = { 4401: "refused", [CLOSE_NO_ROOM]: "refused", 4410: "released", 4423: "taken" };
+/** What the phone page says for each: a wrong token or ended room, a released phone, a second scan. */
+const CLOSE_STATES: Readonly<Record<number, PhoneState>> = {
+  [CLOSE_BAD_TOKEN]: "refused",
+  [CLOSE_NO_ROOM]: "refused",
+  [CLOSE_RELEASED]: "released",
+  [CLOSE_TAKEN]: "taken",
+};
 
 /** The page's `sessionStorage`, or null where a browser blocks it. */
 function sessionStorageOrNull(): ResumeStorage | null {
