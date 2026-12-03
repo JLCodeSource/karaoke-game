@@ -1,16 +1,12 @@
-body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--ink); }
 main { max-width: 420px; margin: 0 auto; padding: 20px; }
 h1 { font-size: 1.5rem; }
 label { display: block; margin: 12px 0 4px; font-size: .9rem; color: var(--dim); }
-input, button { font: inherit; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-2); color: inherit; width: 100%; box-sizing: border-box; }
-button { width: auto; margin: 16px 8px 0 0; cursor: pointer; }
+input { width: 100%; }
+button { margin: 16px 8px 0 0; }
 #error { color: var(--danger); min-height: 1.4em; }
-.hint { font-size: .85rem; color: var(--dim); }
 #totp-qr svg { display: block; width: min(240px, 100%); height: auto; aspect-ratio: 1; background: var(--paper); border-radius: 6px; }
 h2 { font-size: 1.1rem; margin-top: 28px; }
-code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; word-break: break-all; }
-[hidden] { display: none !important; }
-a { color: var(--link); }
+code { word-break: break-all; }
 .warning { color: var(--warn-soft); }
 .danger { border-color: var(--danger); }
 label.check { display: flex; gap: 8px; align-items: flex-start; color: inherit; }
