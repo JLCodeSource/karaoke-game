@@ -24,8 +24,11 @@ let turns = [], version = 1, ids = 0, roomsOpened = 0; const streams = new Set()
 // the recordings store as recordings_routes.py keeps it: private to the owner, who must be signed in
 let signedIn = true, recIds = 0; const recordings = new Map();
 const ME = { player_id: "p1", name: "Tester" };
-// the results the TV's player saves, as performances.py keeps them: under the signed-in player
+// the results the TV saves for each turn, as performances.py keeps them: on the account of the player who joined the turn
+// signed in (queue_entries.player_id), and under a guest's name for every other singer
 const scored = [];
+const joiners = new Map(); // queue entry id -> whether the signed-in player queued it with their own name among its singers
+const sung = new Map(); // turns that have been on screen, by id: a turn's result is saved once it is sung
 const nightOf = (since) => { // GET /api/v1/scoreboard/night: each singer's total, songs, best combo and Perfects
   const by = new Map();
   for (const { name, score, details } of scored.filter((s) => s.at >= since)) {
@@ -35,9 +38,9 @@ const nightOf = (since) => { // GET /api/v1/scoreboard/night: each singer's tota
   }
   return [...by.values()].sort((a, b) => b.total - a.total);
 };
-const boardOf = (songId) => { const best = new Map(); for (const s of scored) if (s.song_id === songId) best.set(s.name, Math.max(best.get(s.name) ?? 0, s.score)); return [...best].map(([name, score]) => ({ name, score })).sort((a, b) => b.score - a.score); };
+const boardOf = (songId) => { const best = new Map(); for (const s of scored) if (s.song_id === songId && s.player) best.set(s.name, Math.max(best.get(s.name) ?? 0, s.score)); return [...best].map(([name, score]) => ({ name, score })).sort((a, b) => b.score - a.score); };
 const bump = () => { version++; for (const res of streams) res.write(`event: queue\ndata: ${version}\n\n`); };
-const startNext = () => { turns = turns.filter((t) => t.status !== "singing"); const t = turns.find((x) => x.status === "waiting"); if (t) t.status = "singing"; bump(); return t ?? null; };
+const startNext = () => { turns = turns.filter((t) => t.status !== "singing"); const t = turns.find((x) => x.status === "waiting"); if (t) { t.status = "singing"; sung.set(t.entry_id, t); } bump(); return t ?? null; };
 // a short invented tune: eight notes from 1 s, with a sine backing that ends at 6.5 s
 const notes = [62, 64, 66, 67, 66, 64, 62, 59].map((pitch, i) => ({ pitch, start: 1 + i * 0.6, duration: 0.5 }));
 const songJson = (id) => ({ song_id: id, title: titleOf(id), artist: "Nobody", melody_notes: notes, lyrics: notes.map((n, i) => ({ text: `la${i}`, start: n.start, duration: 0.5 })), vocal_audio_url: null });
@@ -67,7 +70,16 @@ const srv = http.createServer((q, res) => {
     const body = raw ? JSON.parse(raw) : {};
     if (p === "/api/v1/queue/events") { res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" }); res.write(`event: queue\ndata: ${version}\n\n`); streams.add(res); return res.on("close", () => streams.delete(res)); }
     if (p === "/api/v1/queue" && q.method === "GET") return answer(res, { version, turns });
-    if (p === "/api/v1/queue" && q.method === "POST") { const t = { entry_id: `e${++ids}`, song_id: body.song_id, title: titleOf(body.song_id), artist: "Nobody", singers: body.singers, status: "waiting" }; turns.push(t); bump(); return answer(res, t, 201); }
+    if (p === "/api/v1/queue" && q.method === "POST") { const t = { entry_id: `e${++ids}`, song_id: body.song_id, title: titleOf(body.song_id), artist: "Nobody", singers: body.singers, status: "waiting" }; joiners.set(t.entry_id, signedIn && body.singers.some((n) => n.toLowerCase() === ME.name.toLowerCase())); turns.push(t); bump(); return answer(res, t, 201); }
+    const result = p.match(/^\/api\/v1\/queue\/([^/]+)\/result$/);
+    if (result) {
+      const t = sung.get(result[1]);
+      if (!t || t.scored) return answer(res, { detail: "This turn has no result to save" }, t ? 409 : 404);
+      t.scored = true;
+      const saved = t.singers.map((name) => ({ name, player: joiners.get(t.entry_id) && name.toLowerCase() === ME.name.toLowerCase() }));
+      for (const { name, player } of saved) scored.push({ name, player, song_id: t.song_id, score: body.score, details: body.details ?? {}, at: Date.now() });
+      return answer(res, { saved }, 201);
+    }
     if (p === "/api/v1/queue/next") return answer(res, { turn: startNext() });
     const move = p.match(/^\/api\/v1\/queue\/([^/]+)\/move$/);
     if (move) { const w = turns.filter((t) => t.status === "waiting"), i = w.findIndex((t) => t.entry_id === move[1]), j = i + body.by; if (i < 0 || !w[j]) return answer(res, { detail: "No such waiting turn" }, 404); const a = turns.indexOf(w[i]), b = turns.indexOf(w[j]); [turns[a], turns[b]] = [turns[b], turns[a]]; bump(); return answer(res, null, 204); }
@@ -77,7 +89,7 @@ const srv = http.createServer((q, res) => {
     if (p === "/api/v1/phone/remote") return answer(res, { url: REMOTE_URL, https: false, qr_svg: REMOTE_QR });
     if (p === "/api/v1/phone/rooms") return roomsOpened++, answer(res, { room: "r", player_token: "t", join_url: JOIN_URL, qr_svg: JOIN_QR });
     if (p === "/api/v1/me") return signedIn ? answer(res, ME) : answer(res, { detail: "Not signed in" }, 401);
-    if (p === "/api/v1/performances") { scored.push({ name: ME.name, song_id: body.song_id, score: body.score, details: body.details ?? {}, at: Date.now() }); return answer(res, { rank: 1, personal_best: true }, 201); }
+    if (p === "/api/v1/performances") { scored.push({ name: ME.name, player: true, song_id: body.song_id, score: body.score, details: body.details ?? {}, at: Date.now() }); return answer(res, { rank: 1, personal_best: true }, 201); }
     if (p === "/api/v1/scoreboard/night") { const since = Date.parse(url.searchParams.get("since") ?? ""); return Number.isNaN(since) ? answer(res, { detail: "since" }, 422) : answer(res, { entries: nightOf(since) }); }
     const board = p.match(/^\/api\/v1\/songs\/([^/]+)\/leaderboard$/);
     if (board) return answer(res, { entries: boardOf(board[1]) });
@@ -142,10 +154,10 @@ const add = async (song, singers) => {
   await phone.click(`#remote-results li:has-text("${song}") button:has-text("Add")`);
   await until(phone, (s) => document.getElementById("remote-notice").textContent.includes(s), song);
 };
-await add("Tune one", "Ann"); await add("Tune two", "Bob"); await add("Tune one", "Cat");
+await add("Tune one", "Ann"); await add("Tune two", "Bob"); await add("Tune one", `Cat & ${ME.name}`);
 const upNext = () => tv.$$eval("#tv-upnext li", (lis) => lis.map((li) => li.textContent));
 await until(tv, () => document.querySelectorAll("#tv-upnext li").length === 3);
-if ((await upNext()).join("|") !== "Ann - Tune one|Bob - Tune two|Cat - Tune one") throw new Error("TV order: " + (await upNext()));
+if ((await upNext()).join("|") !== `Ann - Tune one|Bob - Tune two|Cat & ${ME.name} - Tune one`) throw new Error("TV order: " + (await upNext()));
 step("a song that is still being prepared cannot be added");
 if (await phone.$('#remote-results li:has-text("Tune three") button')) throw new Error("an unready song has an Add button");
 
@@ -179,13 +191,13 @@ step("Bob's song plays to its end: final score, then the TV goes idle by itself"
 await until(tv, () => document.getElementById("tv-score-label").textContent === "Final score", null, { timeout: 30000 });
 await tv.waitForSelector("#tv-idle:not([hidden])", { timeout: 15000 });
 await until(phone, () => document.getElementById("remote-next").disabled);
-step("the idle TV shows the night's ranking: the signed-in singer, with the score Bob's song just saved");
+step("the idle TV shows the night's ranking: Bob, under his name as a guest, with the score the TV saved for his turn");
 await tv.waitForSelector("#tv-boards:not([hidden])", { timeout: 15000 });
 const nightRows = () => tv.$$eval("#tv-night li", (lis) => lis.map((li) => [...li.children].map((part) => part.textContent)));
 const [[who, total, detail] = []] = await nightRows();
 const saved = scored.filter((s) => s.song_id === "s2");
-if (saved.length !== 1) throw new Error(`${saved.length} results saved for Bob's song`);
-if (who !== ME.name || Number(total) !== saved[0].score || !/^1 song · best combo \d+ · \d+ Perfect$/.test(detail)) throw new Error("the night's board: " + JSON.stringify(await nightRows()));
+if (saved.length !== 1 || saved[0].name !== "Bob" || saved[0].player) throw new Error("Bob's song saved: " + JSON.stringify(saved));
+if (who !== "Bob" || Number(total) !== saved[0].score || !/^1 song · best combo \d+ · \d+ Perfect$/.test(detail)) throw new Error("the night's board: " + JSON.stringify(await nightRows()));
 await mustBeHidden("no song's board on the idle screen", [tv, "#tv-song-board-box"]);
 await tv.screenshot({ path: process.env.SHOT_TV_BOARD || "/tmp/night-tv-board.png" });
 
@@ -268,7 +280,7 @@ if (await rollTime() <= before) throw new Error("the song stopped");
 step("recording is the singer's choice: a guest is told to sign in, a signed-in singer is recorded and the video is theirs and plays");
 await phone.click("#remote-next"); // skip the turn on screen (two taps)
 if ((await text(phone, "#remote-next")) === "Tap again to skip") await phone.click("#remote-next");
-await phone.fill("#remote-singers", "Cat"); // Cat again (the field still held her name for the last turn): her phone stays
+await phone.fill("#remote-singers", `Cat & ${ME.name}`); // the same singers as the last turn, so their phone stays; queued from a phone signed in as one of them
 await phone.click('#remote-results li:has-text("Tune one") button:has-text("Add")');
 await until(phone, () => !document.getElementById("remote-next").disabled);
 if ((await text(phone, "#remote-next")).startsWith("Start")) await phone.click("#remote-next");
@@ -303,11 +315,13 @@ if (rec.owner !== ME.player_id) throw new Error("the video is not the singer's")
 if (rec.query.kind !== "video" || rec.query.song_id !== "s1") throw new Error("upload query: " + JSON.stringify(rec.query));
 if (!/^video\/(webm|mp4)/.test(rec.type) || rec.bytes.length < 5000) throw new Error(`not a video: ${rec.type}, ${rec.bytes.length} bytes`);
 await singer.waitForSelector("#record-badge", { state: "hidden" }); // one performance only: the phone is back to off
-step("between turns the TV shows the night's ranking and the song's all-time board");
+step("between turns the TV shows the night's ranking and the song's all-time board: Cat as a guest, the signed-in singer on their account");
 await tv2.waitForSelector("#tv-boards:not([hidden])", { timeout: 15000 });
 if ((await tv2.textContent("#tv-song-board-title")) !== "All-time: Tune one") throw new Error("song board: " + (await tv2.textContent("#tv-song-board-title")));
-if (!(await tv2.$$eval("#tv-song-board li .who", (els) => els.map((e) => e.textContent))).includes(ME.name)) throw new Error("the song's board does not list the singer");
-if ((await tv2.$$eval("#tv-night li", (lis) => lis.length)) !== 1) throw new Error("tv2's night began with tv2: one singer so far");
+const songBoardNames = await tv2.$$eval("#tv-song-board li .who", (els) => els.map((e) => e.textContent));
+if (songBoardNames.join() !== ME.name) throw new Error("the song's board lists players only, and the one who joined: " + songBoardNames);
+const tv2Night = await tv2.$$eval("#tv-night li .who", (els) => els.map((e) => e.textContent).sort());
+if (tv2Night.join() !== ["Cat", ME.name].sort().join()) throw new Error("tv2's night began with tv2: Cat's turns' two singers so far, not " + tv2Night);
 await tv2.screenshot({ path: process.env.SHOT_TV_BOARDS || "/tmp/night-tv-boards.png" });
 if (await singer.textContent("#record-toggle") !== "Record this performance") throw new Error("the phone is not back to off");
 const played = await tv2.evaluate(async (recId) => {

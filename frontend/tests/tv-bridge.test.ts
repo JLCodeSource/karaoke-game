@@ -131,3 +131,20 @@ test("the TV page tells the player where recording stands, for the phone", async
   };
   pushRecordingState(player, "on"); // a player that fails never breaks the TV page
 });
+
+test("when the song ends, the player tells the TV what to keep of the result, if anything", () => {
+  const t = target();
+  const report = createReporter(t, "https://game.test");
+  report.ended(77, { judgements: { perfect: 3 } });
+  report.ended(0, null); // nothing sung: nothing to keep
+  assert.deepEqual(
+    t.posted.map((p) => p.message),
+    [
+      { source: REPORT_SOURCE, type: "ended", score: 77, details: { judgements: { perfect: 3 } } },
+      { source: REPORT_SOURCE, type: "ended", score: 0 },
+    ],
+  );
+  const ended = { source: REPORT_SOURCE, type: "ended", score: 77 };
+  assert.deepEqual(parseReport({ ...ended, details: { combo: { best: 4 } } }), { ...ended, details: { combo: { best: 4 } } });
+  for (const details of [null, "lots", 5, [1, 2]]) assert.deepEqual(parseReport({ ...ended, details }), ended, "only an object is details");
+});

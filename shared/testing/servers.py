@@ -38,7 +38,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Generic, TypeVar
+from typing import Generic, TypedDict, TypeVar
 
 import httpx
 import pytest
@@ -48,7 +48,7 @@ from kafka.errors import KafkaError
 from minio import Minio
 
 from shared.testing.reaper import LABEL, owner_labels, reap
-from shared.testing.redpanda_options import broker_options
+from shared.testing.redpanda_options import broker_options, container_options
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import kafka_auth_settings, scram_settings
 
@@ -128,11 +128,39 @@ class Spec(Generic[T]):
 
 def volumes_of_server(port: int) -> list[str]:
     """Where volumes are mounted in the ``karaoke-test`` container that publishes host ``port`` (for the tests)."""
+    return [mount["Destination"] for mount in _inspect_server(port)["Mounts"] if mount["Type"] == "volume"]
+
+
+def memory_limit_of_server(port: int) -> int:
+    """The memory cap in bytes (0: none) of the ``karaoke-test`` container that publishes host ``port`` (for the tests)."""
+    return _inspect_server(port)["HostConfig"]["Memory"]
+
+
+class _Mount(TypedDict):
+    Type: str
+    Destination: str
+
+
+class _HostConfig(TypedDict):
+    Memory: int
+    PortBindings: dict[str, list[dict[str, str]] | None] | None
+
+
+class _Inspected(TypedDict):
+    """The parts of a ``docker inspect`` record the tests read."""
+
+    HostConfig: _HostConfig
+    Mounts: list[_Mount]
+
+
+def _inspect_server(port: int) -> _Inspected:
+    """docker inspect's record of the ``karaoke-test`` container that publishes host ``port``; fails the test if none."""
     ids = _docker("ps", "-q", "--filter", f"label={LABEL}", check=True).stdout.split()
-    for info in json.loads(_docker("inspect", *ids, check=True).stdout) if ids else []:
-        published = (info["HostConfig"].get("PortBindings") or {}).values()
+    records: list[_Inspected] = json.loads(_docker("inspect", *ids, check=True).stdout) if ids else []
+    for info in records:
+        published = (info["HostConfig"]["PortBindings"] or {}).values()
         if str(port) in [binding["HostPort"] for bindings in published for binding in bindings or []]:
-            return [mount["Destination"] for mount in info["Mounts"] if mount["Type"] == "volume"]
+            return info
     pytest.fail(f"no {LABEL} container publishes port {port}")
 
 
@@ -281,7 +309,7 @@ def _redpanda_server() -> Iterator[RedpandaServer]:
 
         args = [f"-p=127.0.0.1:{n}:{n}" for n in (port, registry_port, proxy_port)] + [f"-p=127.0.0.1:{admin_port}:9644"]
         args += [f"-v={tls_dir}:/tls:ro", "-e", f"RP_BOOTSTRAP_USER={REDPANDA_USER}:{password}"]
-        args += [REDPANDA_IMAGE, "redpanda", "start", "--mode", "dev-container", "--smp", "1"]
+        args += [*container_options(), REDPANDA_IMAGE, "redpanda", "start", "--mode", "dev-container", "--smp", "1"]
         args += broker_options(port, registry_port, proxy_port, REDPANDA_USER, password)
         return Spec(args, ready, server, ("/var/lib/redpanda/data",))
 
