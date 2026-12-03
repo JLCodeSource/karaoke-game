@@ -79,7 +79,7 @@ def start_caddy(name: str, published: str, env: dict[str, str]) -> subprocess.Co
     """Run Caddy detached from ops/Caddyfile, publishing `published` (``127.0.0.1:<port>:<container port>``)."""
     settings = {"KARAOKE_HOST": IP_HOST, "CADDY_TLS": "internal", **env}
     return docker(
-        *("run", "-d", "--rm", "--name", name, "-p", published),
+        *("run", "-d", "--rm", "--label", "karaoke-test", "--name", name, "-p", published),
         *(arg for key, value in settings.items() for arg in ("-e", f"{key}={value}")),
         *("-v", f"{ROOT / 'ops' / 'Caddyfile'}:/etc/caddy/Caddyfile:ro", caddy_image()),
     )
@@ -115,7 +115,8 @@ def caddy_on_ip() -> Iterator[int]:
     # A stand-in for the app on port 5000 inside Caddy's own network namespace: the headers only appear on answers
     # that came from an upstream, not on Caddy's own 502 error page
     upstream = docker(
-        *("run", "-d", "--rm", "--name", f"{name}-app", "--network", f"container:{name}", caddy_image()),
+        *("run", "-d", "--rm", "--label", "karaoke-test", "--name", f"{name}-app", "--network", f"container:{name}"),
+        caddy_image(),
         *("caddy", "respond", "--listen", ":5000", "ok"),
     )
     try:
@@ -123,7 +124,7 @@ def caddy_on_ip() -> Iterator[int]:
         wait_until_ready(name)
         yield port
     finally:
-        docker("rm", "-f", name, f"{name}-app")
+        docker("rm", "-f", "-v", name, f"{name}-app")
 
 
 def test_https_handshake_without_sni_succeeds_on_an_ip_host(caddy_on_ip: int) -> None:
@@ -264,7 +265,7 @@ def caddy_http_port() -> Iterator[int]:
         wait_until_ready(name)
         yield port
     finally:
-        docker("rm", "-f", name)
+        docker("rm", "-f", "-v", name)
 
 
 def test_http_redirects_to_https_on_the_published_port(caddy_http_port: int) -> None:

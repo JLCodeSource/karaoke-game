@@ -82,6 +82,9 @@ section() {  # section NAME: ends the previous section (printing its time) and s
   [ -z "$1" ] || echo "== $1"
 }
 
+# A killed run (kill -9, OOM) never reaches its EXIT trap: remove the test servers it left before starting new ones
+reap_test_servers
+
 section lint
 uvx ruff@0.12.9 check .
 uvx ruff@0.12.9 format --check .
@@ -101,7 +104,7 @@ gate_areas=()
 tls_dirs=()
 cleanup() {
   rm -rf "$covdir" "${tls_dirs[@]}"
-  [ ${#started[@]} -eq 0 ] || docker rm -f "${started[@]}" >/dev/null 2>&1 || true
+  remove_test_servers "${started[@]}" >/dev/null 2>&1 || true
   [ -z "$stack_up" ] || "${COMPOSE[@]}" down -v >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -128,7 +131,7 @@ servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so kar
   registry_port=$(free_port)
   export TEST_MINIO_ACCESS_KEY=test-user TEST_MINIO_SECRET_KEY=test-password-$tag
   export TEST_REDPANDA_SASL_USER=karaoke-test TEST_REDPANDA_SASL_PASSWORD=test-password-$tag
-  docker run -d --rm --label karaoke-test --name "karaoke-test-minio-$tag" -p "127.0.0.1:$minio_port:9000" \
+  test_server "karaoke-test-minio-$tag" /data -p "127.0.0.1:$minio_port:9000" \
     -e MINIO_ROOT_USER="$TEST_MINIO_ACCESS_KEY" -e MINIO_ROOT_PASSWORD="$TEST_MINIO_SECRET_KEY" \
     "$MINIO_IMAGE" server /data >/dev/null
   started+=("karaoke-test-minio-$tag")
@@ -142,7 +145,7 @@ servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so kar
   admin_port=$(free_port)
   mapfile -t broker_args < <(python3 scripts/redpanda_test_args.py "$kafka_port" "$registry_port" "$proxy_port" \
     "$TEST_REDPANDA_SASL_USER" "$TEST_REDPANDA_SASL_PASSWORD")
-  docker run -d --rm --label karaoke-test --name "karaoke-test-redpanda-$tag" -p "127.0.0.1:$kafka_port:$kafka_port" \
+  test_server "karaoke-test-redpanda-$tag" /var/lib/redpanda/data -p "127.0.0.1:$kafka_port:$kafka_port" \
     -p "127.0.0.1:$registry_port:$registry_port" -p "127.0.0.1:$proxy_port:$proxy_port" -p "127.0.0.1:$admin_port:9644" \
     -v "$tls_dir:/tls:ro" -e "RP_BOOTSTRAP_USER=$TEST_REDPANDA_SASL_USER:$TEST_REDPANDA_SASL_PASSWORD" \
     "$REDPANDA_IMAGE" redpanda start --mode dev-container --smp 1 \
