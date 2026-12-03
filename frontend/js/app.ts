@@ -804,7 +804,7 @@ function setupWordTiming(songId: string): void {
   key.value = sessionStorage.getItem("apiKey") ?? "";
   $<HTMLButtonElement>("word-timing-get").onclick = () => {
     $("word-timing-result").textContent = "Looking…";
-    void wordTimingOutcome(songId, key.value).then(({ ok, message }) => {
+    void wordTimingOutcome(songId, key.value, { host: signedIn?.host === true }).then(({ ok, message }) => {
       if (ok) sessionStorage.setItem("apiKey", key.value.trim());
       $("word-timing-result").textContent = message;
     });
@@ -824,6 +824,7 @@ async function showAccount(): Promise<void> {
   if (!me) return;
   $("account-link").textContent = me.name;
   $("account-link").title = "Signed in: sign out or switch";
+  $("word-timing-key").hidden = me.host === true; // a host's session opens the lookup: no key to type
 }
 
 async function init(): Promise<void> {
