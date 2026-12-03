@@ -72,11 +72,13 @@ container_changed() { grep -qE '^(docker-compose[^/]*\.yml|[^/]+/Dockerfile|ops/
 
 # test_server NAME DATA_DIR ARGS...: docker run a throwaway test server named NAME, labelled karaoke-test, with ARGS (docker's
 # options, then the image and its command). DATA_DIR, the folder the image declares as a VOLUME, is a tmpfs: otherwise it gets
-# an anonymous volume that outlives the container. Mode 1777, as Redpanda runs as its own user.
+# an anonymous volume that outlives the container. Mode 1777, as Redpanda runs as its own user. The owner labels name this
+# shell ($$) and its pid namespace, so the reaper (shared/testing/reaper.py) removes the server if the run dies untidily.
 test_server() {
   local name=$1 data=$2
   shift 2
-  docker run -d --rm --label karaoke-test --name "$name" --tmpfs "$data:mode=1777" "$@"
+  docker run -d --rm --label karaoke-test --label "karaoke-test.pid=$$" --label "karaoke-test.pidns=$(readlink /proc/$$/ns/pid)" \
+    --name "$name" --tmpfs "$data:mode=1777" "$@"
 }
 
 # remove_test_servers NAME...: remove the named test servers and their anonymous volumes (-v); nothing to do without names.
