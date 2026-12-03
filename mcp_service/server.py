@@ -57,6 +57,10 @@ def song_path(template: str, song_id: str) -> str:
     return template.format(song_id)
 
 
+class ActionRefusedError(ToolError):
+    """The route said no to an action (a missing song, a song not ready, a full queue): its own reason."""
+
+
 def checked(response: httpx.Response) -> httpx.Response:
     """The response, when it succeeded; otherwise a tool error saying what failed."""
     if response.status_code == httpx.codes.SERVICE_UNAVAILABLE:
@@ -69,17 +73,26 @@ def checked(response: httpx.Response) -> httpx.Response:
 
 
 class KaraokeApi:
-    """GETs on the game's HTTP API, every failure a tool error that says what to check."""
+    """Calls to the game's HTTP API, every failure a tool error that says what to check."""
 
     def __init__(self, client: httpx.AsyncClient) -> None:
         self.client = client
 
-    async def send(self, path: str, params: dict[str, str | int] | None = None) -> httpx.Response:
-        """GET, whatever the answer; only a request that never got one is an error here."""
+    async def send(
+        self, path: str, params: dict[str, str | int] | None = None, *, method: str = "GET", body: object = None
+    ) -> httpx.Response:
+        """The request, whatever the answer; only a request that never got one is an error here."""
         try:
-            return await self.client.get(path, params=params)
+            return await self.client.request(method, path, params=params, json=body)
         except httpx.TransportError as err:
             raise ApiUnreachableError from err
+
+    async def act(self, method: str, path: str, body: object = None) -> httpx.Response:
+        """An action on the API: a refusal by the route (other than of the key) is a tool error with its reason."""
+        response = await self.send(path, method=method, body=body)
+        if response.is_client_error and response.status_code not in {httpx.codes.UNAUTHORIZED, httpx.codes.FORBIDDEN}:
+            raise ActionRefusedError(str(response.json()["detail"]))
+        return checked(response)
 
     async def get(self, path: str, params: dict[str, str | int] | None = None) -> httpx.Response:
         return checked(await self.send(path, params))
@@ -106,7 +119,7 @@ class KaraokeApi:
         return song
 
 
-def build_server(client: httpx.AsyncClient, scopes: frozenset[str] = frozenset()) -> FastMCP:  # noqa: ARG001 - the stub
+def build_server(client: httpx.AsyncClient, scopes: frozenset[str] = frozenset()) -> FastMCP:
     """The server, calling the HTTP API through ``client`` (its base URL and API key already set). ``scopes`` names the
     action tools on offer beside the read-only ones."""
     mcp = FastMCP("karaoke")
@@ -153,6 +166,8 @@ def build_server(client: httpx.AsyncClient, scopes: frozenset[str] = frozenset()
         return await api.queue()
 
     add_resources(mcp, api)
+    if "queue" in scopes:
+        add_queue_actions(mcp, api)
     return mcp
 
 
@@ -192,3 +207,18 @@ def add_resources(mcp: FastMCP, api: KaraokeApi) -> None:
         melody = await api.song_json(song_path("/api/v1/songs/{}/melody", song_id))
         edited = melody["edited"] is not None
         return {"song_id": song_id, "edited": edited, "notes": melody["edited"] if edited else melody["original"]}
+
+
+def add_queue_actions(mcp: FastMCP, api: KaraokeApi) -> None:
+    """The queue scope: what a guest at the party can do on the shared queue."""
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False})
+    async def queue_song(
+        song_id: SongId,
+        singers: Annotated[list[str], Field(max_length=10, description="who sings; empty: anyone")] = [],  # noqa: B006 - pydantic copies it
+        fair: Annotated[bool, Field(description="fair rotation: singers take turns")] = False,  # noqa: FBT002 - a tool argument
+    ) -> dict[str, object]:
+        """Add a turn to the shared singing queue: this song, sung by these singers (or anyone)."""
+        body = {"song_id": song_id, "singers": singers, "fair": fair}
+        turn: dict[str, object] = (await api.act("POST", "/api/v1/queue", body)).json()
+        return turn
