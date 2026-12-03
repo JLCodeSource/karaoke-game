@@ -35,9 +35,11 @@ passed_before() {
 # fresh folder of the caller's under $TMPDIR (default /tmp), mounted at its own path, for npm's cache: a shared /tmp/.npm made
 # runs at once race on it, and npm then died with -errno (exit 243) and, under --silent, no message.
 node_docker() {
-  local image=$1 dir=$2 home status=0
+  local image=$1 dir=$2 home namespace status=0
   shift 2
-  home=$(mktemp -d -t karaoke-npm-home.XXXXXX)
+  namespace=$(readlink /proc/$$/ns/pid)
+  # Named after the run (the script's pid and pid namespace inode), so the reaper can remove it if the run is killed
+  home=$(mktemp -d -t "karaoke-npm-home.$$.${namespace//[^0-9]/}.XXXXXX")
   docker run --rm --user "$(id -u):$(id -g)" -e "HOME=$home" -v "$home:$home" -v "$dir:$dir" -w "$dir" "$image" "$@" || status=$?
   rm -rf "$home"
   return "$status"
