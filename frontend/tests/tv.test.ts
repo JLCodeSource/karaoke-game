@@ -9,6 +9,9 @@ import type { LeaderboardEntry } from "../js/performances.js";
 const NIGHT: NightEntry[] = [{ name: "Ann", total: 130, songs: 2, best_combo: 15, perfects: 7 }];
 const SONG_BOARD: LeaderboardEntry[] = [{ name: "Bob", score: 91 }];
 
+/** Let pending promises run. */
+const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
 const turn = (id: string, status: string, singers: string[] = [], artist: string | null = null): Turn => ({ entry_id: id, song_id: `s-${id}`, title: `Song ${id}`, artist, singers, status });
 
 test("the TV shows the turn being sung, the next few, and how many more wait", () => {
@@ -60,6 +63,8 @@ function setup(initial: Turn[] = []) {
   const boards: (Scoreboard | null)[] = [];
   const asked: string[] = [];
   let gate: Promise<void> = Promise.resolve(); // the scores answer once it opens
+  const saved: [string, number, object][] = [];
+  let saving: Promise<void> = Promise.resolve(); // a turn's save finishes once it settles
   const source = {
     night: async () => {
       asked.push("night");
@@ -83,6 +88,10 @@ function setup(initial: Turn[] = []) {
     queue,
     screen,
     scores: source,
+    saveResult: async (entryId, score, details) => {
+      saved.push([entryId, score, details]);
+      await saving;
+    },
     setTimer: (fn, ms) => timers.push({ fn, ms, live: true }) - 1,
     clearTimer: (h) => {
       const t = timers[h as number];
@@ -99,6 +108,12 @@ function setup(initial: Turn[] = []) {
     timers,
     boards,
     asked,
+    saved,
+    holdSave: () => {
+      let settle: (error?: Error) => void = () => {};
+      saving = new Promise((resolve, reject) => (settle = (error) => (error ? reject(error) : resolve())));
+      return settle;
+    },
     holdScores: () => {
       let open = () => {};
       gate = new Promise((resolve) => (open = resolve));
@@ -113,7 +128,7 @@ function setup(initial: Turn[] = []) {
         t.live = false;
         t.fn();
       }
-      await new Promise((resolve) => setImmediate(resolve));
+      await tick();
     },
   };
 }
@@ -163,9 +178,34 @@ test("a little after the song ends, the night's board and the song's all-time bo
 test("with nobody singing, the idle screen shows the night's board alone", async () => {
   const t = setup([]);
   await t.director.refresh();
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.deepEqual(t.asked, ["night"]);
   assert.deepEqual(t.boards, [{ night: NIGHT, song: null }]);
+});
+
+test("when the song ends, the TV saves its result for the turn, once, and only when there is something to keep", async () => {
+  const t = setup([turn("a", "singing"), turn("b", "waiting")]);
+  await t.director.refresh();
+  t.director.report({ source: "karaoke-player", type: "ended", score: 85, details: { combo: { best: 9 } } });
+  t.director.report({ source: "karaoke-player", type: "ended", score: 85, details: { combo: { best: 9 } } });
+  assert.deepEqual(t.saved, [["a", 85, { combo: { best: 9 } }]]);
+  t.set([turn("b", "singing")]);
+  await t.director.refresh();
+  t.director.report({ source: "karaoke-player", type: "ended", score: 0 }); // nothing sung
+  assert.equal(t.saved.length, 1);
+});
+
+test("the boards wait for the turn's result to be saved, and a save that fails is shown", async () => {
+  const t = setup([turn("a", "singing"), turn("b", "waiting")]);
+  await t.director.refresh();
+  const settle = t.holdSave();
+  t.director.report({ source: "karaoke-player", type: "ended", score: 85, details: {} });
+  await t.fireTimer();
+  assert.deepEqual(t.asked, [], "the boards would not have this turn yet");
+  settle(new Error("Could not save the score (409)"));
+  await tick();
+  assert.deepEqual(t.asked, ["night", "song s-a"]);
+  assert.equal(t.problems.at(-1), "Could not save the score (409)");
 });
 
 test("a board that arrives after the next turn has started is not shown", async () => {
@@ -175,7 +215,7 @@ test("a board that arrives after the next turn has started is not shown", async 
   t.set([turn("a", "singing")]);
   await t.director.refresh();
   open();
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.deepEqual(t.boards, [null]);
 });
 
@@ -217,23 +257,23 @@ test("when the TV cannot move on, it says so", async () => {
   const queue = { list: async () => ({ version: 1, turns: [turn("a", "singing")] }), next: async () => Promise.reject(new Error("no way")), subscribe: () => () => {} } as unknown as QueueClient;
   const problems: (string | null)[] = [];
   let fire: () => void = () => {};
-  const director = createDirector({ queue, screen: { show() {}, play() {}, score() {}, scoreboard() {}, problem: (x) => void problems.push(x) }, scores: { night: async () => [], song: async () => [] }, setTimer: (fn, ms) => ms === RESULTS_MS && (fire = fn) });
+  const director = createDirector({ queue, screen: { show() {}, play() {}, score() {}, scoreboard() {}, problem: (x) => void problems.push(x) }, scores: { night: async () => [], song: async () => [] }, saveResult: async () => {}, setTimer: (fn, ms) => ms === RESULTS_MS && (fire = fn) });
   await director.refresh();
   director.report({ source: "karaoke-player", type: "ended", score: 1 });
   fire();
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.equal(problems.at(-1), "no way");
 });
 
 test("following the queue: refresh now and on every event, and stop when told", async () => {
   const t = setup([turn("a", "singing")]);
   const stop = t.director.start();
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.deepEqual(t.played, ["a"]);
   t.set([turn("b", "singing")]);
   t.event();
   t.event(); // a burst: the refreshes do not overlap
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.deepEqual(t.played, ["a", "b"]);
   stop();
   assert.equal(t.stopped(), 1);
