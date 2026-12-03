@@ -24,7 +24,18 @@ import subprocess
 from datetime import UTC, datetime, timedelta
 
 LABEL = "karaoke-test"
+OWNER_PID = f"{LABEL}.pid"
+OWNER_PIDNS = f"{LABEL}.pidns"
 MAX_AGE = timedelta(hours=12)
+
+
+def owner_labels() -> dict[str, str]:
+    """This process and its pid namespace, as the owner labels of a test server it starts."""
+    return {OWNER_PID: str(os.getpid()), OWNER_PIDNS: _pid_namespace()}
+
+
+def _pid_namespace() -> str:
+    return os.readlink("/proc/self/ns/pid")
 
 
 def reap(max_age: timedelta = MAX_AGE) -> list[str]:
@@ -56,8 +67,8 @@ def _abandoned(container: dict[str, object], max_age: timedelta) -> bool:
     created = datetime.fromisoformat(str(container["Created"]))
     if datetime.now(UTC) - created > max_age:
         return True
-    pid, pidns = labels.get(f"{LABEL}.pid"), labels.get(f"{LABEL}.pidns")
-    if not pid or pidns != os.readlink("/proc/self/ns/pid"):
+    pid, pidns = labels.get(OWNER_PID), labels.get(OWNER_PIDNS)
+    if not pid or pidns != _pid_namespace():
         return False
     return not _alive(int(pid))
 
