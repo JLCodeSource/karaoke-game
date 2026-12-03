@@ -1,0 +1,276 @@
+"""Hosts over HTTP: which sign-ins give a host session (karaoke-players-host-role; docs/security/hosts.md).
+
+Real Postgres. A host session is one started with a second factor: the authenticator code or a passkey.
+"""
+
+import asyncio
+import importlib
+import secrets
+import time
+from collections.abc import Awaitable, Callable, Iterator
+from datetime import datetime
+
+import pyotp
+import pytest
+from conftest import API_KEY
+from fastapi.testclient import TestClient
+from soft_authenticator import SoftAuthenticator
+from sqlalchemy import text
+
+from db import make_engine, make_sessions
+from players import Accounts, PlayerInfo
+from players_routes import COOKIE, LoginLimiter
+
+PASSWORD = secrets.token_urlsafe(16)  # a fresh one each run: nothing secret in the source
+ORIGIN = "http://localhost"
+
+type OnAccounts = Callable[[Callable[[Accounts], Awaitable[object]]], object]
+
+
+@pytest.fixture
+def api(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    async def wipe() -> None:
+        engine = make_engine(database_url)
+        async with engine.begin() as conn:
+            await conn.execute(text("TRUNCATE players CASCADE"))
+        await engine.dispose()
+
+    asyncio.run(wipe())
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    monkeypatch.setattr(importlib.import_module("players_routes"), "limiter", LoginLimiter(limit=50))
+    with TestClient(importlib.import_module("main").app, base_url=ORIGIN) as client:
+        yield client
+
+
+@pytest.fixture
+def accounts(database_url: str) -> OnAccounts:
+    """Run some work on Accounts with an engine of its own (the app's belongs to the test client's event loop)."""
+
+    def run(work: Callable[[Accounts], Awaitable[object]]) -> object:
+        async def go() -> object:
+            engine = make_engine(database_url)
+            try:
+                return await work(Accounts(make_sessions(engine)))
+            finally:
+                await engine.dispose()
+
+        return asyncio.run(go())
+
+    return run
+
+
+class App:
+    """An authenticator app: codes for the next few time steps, each usable once."""
+
+    def __init__(self, secret: str) -> None:
+        self.totp = pyotp.TOTP(secret)
+        self.step = int(time.time() // 30) - 1  # the server accepts the step before, this one and the next
+
+    def code(self) -> str:
+        code = self.totp.at(self.step * 30)
+        self.step += 1
+        return code
+
+
+def register(api: TestClient, name: str) -> None:
+    created = api.post("/api/v1/players", json={"name": name, "password": PASSWORD})
+    assert created.status_code == 201, created.text
+
+
+def turn_on_app(api: TestClient) -> App:
+    app = App(api.post("/api/v1/me/totp").json()["secret"])
+    assert api.post("/api/v1/me/totp/confirm", json={"code": app.code()}).status_code == 200
+    return app
+
+
+def add_passkey(api: TestClient) -> SoftAuthenticator:
+    device = SoftAuthenticator(ORIGIN, "localhost")
+    options = api.post("/api/v1/me/passkeys/options").json()
+    assert api.post("/api/v1/me/passkeys", json={"credential": device.register(options)}).status_code == 200
+    return device
+
+
+def sign_in(api: TestClient, name: str, code: str | None = None) -> None:
+    api.cookies.clear()
+    signed_in = api.post("/api/v1/sessions", json={"name": name, "password": PASSWORD, "code": code})
+    assert signed_in.status_code == 200, signed_in.text
+
+
+def host_now(api: TestClient, accounts: OnAccounts) -> PlayerInfo | None:
+    """Who this browser's session is a host session for, if anyone."""
+    token = api.cookies.get(COOKIE)
+    found = accounts(lambda a: a.host_for(token))
+    assert found is None or isinstance(found, PlayerInfo)
+    return found
+
+
+def make_host(accounts: OnAccounts, name: str) -> None:
+    accounts(lambda a: a.make_host(name))
+
+
+def test_signing_in_with_the_app_code_gives_a_host_session(api: TestClient, accounts: OnAccounts) -> None:
+    register(api, "Ann")
+    app = turn_on_app(api)
+    make_host(accounts, "Ann")
+    assert host_now(api, accounts) is None, "the session made at sign-up had no second factor"
+    sign_in(api, "Ann", app.code())
+    host = host_now(api, accounts)
+    assert host is not None
+    assert host.name == "Ann"
+
+
+def test_signing_in_with_a_passkey_gives_a_host_session(api: TestClient, accounts: OnAccounts) -> None:
+    register(api, "Ann")
+    device = add_passkey(api)
+    make_host(accounts, "Ann")
+    sign_in(api, "Ann")
+    assert host_now(api, accounts) is None, "a password alone is not enough for a host"
+    api.cookies.clear()
+    options = api.post("/api/v1/passkeys/options").json()
+    assert api.post("/api/v1/passkeys/sign-in", json={"credential": device.sign_in(options)}).status_code == 200
+    assert host_now(api, accounts) is not None
+
+
+# --- what a host session opens -------------------------------------------------------------------------------------
+# A key route answers 422 to this nonsense body once its guard lets the request through, and 401 when it does not.
+SONG = "00000000-0000-4000-8000-000000000001"
+KEY_ROUTE = ("PUT", f"/api/v1/songs/{SONG}/lyric-offset")
+NONSENSE = {"offset": "nonsense"}
+
+
+def call_key_route(api: TestClient, **headers: str) -> int:
+    return api.request(*KEY_ROUTE, json=NONSENSE, headers=headers).status_code
+
+
+def signed_in_host(api: TestClient, accounts: OnAccounts, name: str = "Ann") -> App:
+    """A host, signed in on this browser with the authenticator code."""
+    register(api, name)
+    app = turn_on_app(api)
+    make_host(accounts, name)
+    sign_in(api, name, app.code())
+    return app
+
+
+def test_a_host_session_opens_the_key_routes(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_host(api, accounts)
+    assert call_key_route(api) == 422
+
+
+def test_a_host_session_works_without_a_configured_key(
+    api: TestClient, accounts: OnAccounts, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    signed_in_host(api, accounts)
+    monkeypatch.delenv("KARAOKE_API_KEY")
+    assert call_key_route(api) == 422
+
+
+def test_a_password_only_session_of_a_host_does_not(api: TestClient, accounts: OnAccounts) -> None:
+    register(api, "Ann")
+    add_passkey(api)  # a host with a passkey and no app may still sign in with the password alone
+    make_host(accounts, "Ann")
+    sign_in(api, "Ann")
+    assert call_key_route(api) == 401
+
+
+def test_a_player_who_is_not_a_host_is_refused(api: TestClient) -> None:
+    register(api, "Bob")
+    app = turn_on_app(api)
+    sign_in(api, "Bob", app.code())
+    assert call_key_route(api) == 401
+
+
+def test_another_sites_page_cannot_use_a_host_session(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_host(api, accounts)
+    assert call_key_route(api, Origin="http://evil.example") == 403
+    assert call_key_route(api, **{"Sec-Fetch-Site": "cross-site"}) == 403
+
+
+def test_a_wrong_key_is_refused_even_with_a_host_session(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_host(api, accounts)
+    assert call_key_route(api, **{"X-API-Key": "wrong"}) == 401, "a key that is sent is checked, never skipped"
+
+
+def test_the_api_key_still_opens_the_key_routes(api: TestClient) -> None:
+    assert call_key_route(api, **{"X-API-Key": API_KEY}) == 422
+
+
+# --- granting and revoking hosts -----------------------------------------------------------------------------------
+
+
+def signed_out_player_with_app(api: TestClient, name: str) -> None:
+    """A player who could be made a host (their authenticator app is on), not signed in on this browser."""
+    register(api, name)
+    turn_on_app(api)
+    api.cookies.clear()
+
+
+def host_names(api: TestClient, **headers: str) -> list[str]:
+    return [host["name"] for host in api.get("/api/v1/hosts", headers=headers).json()["hosts"]]
+
+
+def test_the_api_key_makes_the_first_host(api: TestClient) -> None:
+    signed_out_player_with_app(api, "Ann")
+    key = {"X-API-Key": API_KEY}
+    made = api.post("/api/v1/hosts", json={"name": "ann"}, headers=key)
+    assert made.status_code == 201, made.text
+    assert made.json()["name"] == "Ann"
+    assert host_names(api, **key) == ["Ann"]
+
+
+def test_a_host_grants_and_revokes_another_host(api: TestClient, accounts: OnAccounts) -> None:
+    signed_out_player_with_app(api, "Bob")
+    signed_in_host(api, accounts, "Ann")
+    bob = api.post("/api/v1/hosts", json={"name": "Bob"})
+    assert bob.status_code == 201, bob.text
+    assert host_names(api) == ["Ann", "Bob"]
+    assert api.delete(f"/api/v1/hosts/{bob.json()['player_id']}").status_code == 204
+    assert host_names(api) == ["Ann"]
+    assert api.delete(f"/api/v1/hosts/{bob.json()['player_id']}").status_code == 404, "no longer a host"
+
+
+def test_only_a_player_with_a_second_factor_can_be_made_a_host(api: TestClient) -> None:
+    register(api, "Bob")
+    api.cookies.clear()
+    refused = api.post("/api/v1/hosts", json={"name": "Bob"}, headers={"X-API-Key": API_KEY})
+    assert refused.status_code == 409
+    assert "authenticator" in refused.json()["detail"]
+
+
+def test_an_unknown_name_cannot_be_made_a_host(api: TestClient) -> None:
+    assert api.post("/api/v1/hosts", json={"name": "Nobody"}, headers={"X-API-Key": API_KEY}).status_code == 404
+
+
+# --- the audit log -------------------------------------------------------------------------------------------------
+
+
+def host_actions(api: TestClient, **headers: str) -> list[dict[str, str | None]]:
+    listed = api.get("/api/v1/host-actions", headers=headers)
+    assert listed.status_code == 200, listed.text
+    actions: list[dict[str, str | None]] = listed.json()["actions"]
+    return actions
+
+
+def test_a_hosts_change_is_logged_with_who_what_and_when(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_host(api, accounts)
+    before = time.time()
+    call_key_route(api)
+    newest = host_actions(api)[0]
+    assert (newest["actor"], newest["action"], newest["target"]) == ("Ann", f"PUT /api/v1/songs/{SONG}/lyric-offset", None)
+    assert newest["at"] is not None
+    assert datetime.fromisoformat(newest["at"]).timestamp() >= before - 1
+
+
+def test_reading_is_not_logged(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_host(api, accounts)
+    host_names(api)
+    host_actions(api)
+    assert host_actions(api) == []
+
+
+def test_granting_and_revoking_are_logged_with_the_player(api: TestClient) -> None:
+    signed_out_player_with_app(api, "Bob")
+    key = {"X-API-Key": API_KEY}
+    bob = api.post("/api/v1/hosts", json={"name": "bob"}, headers=key).json()
+    api.delete(f"/api/v1/hosts/{bob['player_id']}", headers=key)
+    logged = [(a["actor"], a["action"], a["target"]) for a in host_actions(api, **key)]
+    assert logged == [("API key", "revoke host", "Bob"), ("API key", "grant host", "Bob")], "newest first"
