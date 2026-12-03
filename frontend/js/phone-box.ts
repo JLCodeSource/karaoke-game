@@ -58,8 +58,10 @@ export function setupPhoneBox(
   const open = async (): Promise<void> => {
     try {
       const room = rooms?.get() ?? undefined;
+      const release = room !== undefined && (rooms?.handover() ?? false); // a new singer: the last one's phone goes
       link = await openPhoneLink({
         ...(room ? { room } : {}),
+        release,
         onClosed: (code) => {
           if (code !== CLOSE_NO_ROOM || !room) return;
           rooms?.set(null); // the night's room has ended: open a fresh one, which the next turns join
