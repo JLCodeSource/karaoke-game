@@ -13,6 +13,9 @@ const PORT = 8098, ORIGIN = `http://127.0.0.1:${PORT}`;
 // (karaoke_app/tests/test_phone.py checks the file still is what the server makes)
 const REMOTE_URL = "http://192.0.2.20:8098/remote.html";
 const REMOTE_QR = fs.readFileSync(new URL("remote-qr.svg", import.meta.url), "utf8");
+// what POST /api/v1/phone/rooms answers: the server's QR code of the join link below (test_phone.py checks this file too)
+const JOIN_URL = `${ORIGIN}/phone.html#room=r&token=t`;
+const JOIN_QR = fs.readFileSync(new URL("phone-qr.svg", import.meta.url), "utf8");
 
 // --- the fake server: the queue the way queue_routes.py keeps it
 const library = [["s1", "Tune one", "completed"], ["s2", "Tune two", "completed"], ["s3", "Tune three", "processing"]];
@@ -60,7 +63,7 @@ const srv = http.createServer((q, res) => {
     if (del && q.method === "DELETE") { turns = turns.filter((t) => t.entry_id !== del[1]); bump(); return answer(res, null, 204); }
     if (p === "/api/v1/songs") return answer(res, library.map(([song_id, title, status]) => ({ song_id, title, artist: "Nobody", status, has_lyrics: true })));
     if (p === "/api/v1/phone/remote") return answer(res, { url: REMOTE_URL, https: false, qr_svg: REMOTE_QR });
-    if (p === "/api/v1/phone/rooms") return answer(res, { room: "r", player_token: "t", join_url: `${ORIGIN}/phone.html#room=r&token=t`, qr_svg: "<svg/>" });
+    if (p === "/api/v1/phone/rooms") return answer(res, { room: "r", player_token: "t", join_url: JOIN_URL, qr_svg: JOIN_QR });
     if (p === "/api/v1/me") return signedIn ? answer(res, ME) : answer(res, { detail: "Not signed in" }, 401);
     if (p === "/api/v1/performances") return answer(res, { rank: 1, personal_best: true });
     if (/^\/api\/v1\/songs\/[^/]+\/leaderboard$/.test(p)) return answer(res, { entries: [] });
@@ -207,6 +210,17 @@ if (await tv2.isVisible("#tv-start-box")) await tv2.click("#tv-start");
 await until(tv2, () => document.getElementById("tv-frame").src.includes("tv=1") && !document.getElementById("tv-frame").hidden);
 const song = () => tv2.frames().find((f) => f.url().includes("player.html"));
 await until(tv2, () => !!document.getElementById("tv-frame").contentDocument.getElementById("phone-qr")?.innerHTML);
+step("the TV shows the whole join code, square and big enough to scan from the sofa, and it reads as the join link");
+{
+  const code = song().locator("#phone-qr svg");
+  const box = await code.boundingBox();
+  console.log(`join QR drawn at ${box.width}x${box.height}px`);
+  if (Math.abs(box.width - box.height) > 1) throw new Error(`the join QR is not square (${box.width}x${box.height})`);
+  if (box.width < 160) throw new Error(`the join QR is too small to scan from across the room (${box.width}px)`);
+  if (box.x < 0 || box.y < 0 || box.x + box.width > 1280 || box.y + box.height > 720) throw new Error("the join QR runs off the TV");
+  const read = await decodeQrIn(code);
+  if (read !== JOIN_URL) throw new Error(`the join QR reads ${read}, the server sent ${JOIN_URL}`);
+}
 const singer = await singerContext.newPage();
 watch(singer, "singer");
 seen.singer = singer;
