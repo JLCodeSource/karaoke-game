@@ -1,16 +1,11 @@
 // The "Your music" page for a signed-in host: no API key to type, the import goes on the host's session.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { installPage, setGlobal, settle } from "./fake-dom.ts";
+import { setGlobal, settle } from "./fake-dom.ts";
+import { installMusicPage } from "./fake-music.ts";
 import { memoryStorage, must, reply } from "./helpers.ts";
 
-const page = installPage(["filter", "find-all", "status", "not-set", "music-table", "music-rows", "import-selected", "select-all", "import-key"], {
-  "find-all": "button",
-  filter: "input",
-  "import-selected": "button",
-  "select-all": "input",
-  "import-key": "input",
-});
+const page = installMusicPage();
 setGlobal("sessionStorage", memoryStorage({}));
 
 const files = [{ path: "a/one.mp3", title: "One" }];
