@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapped, mapped_column
 
 from catalog import Base, Song
-from queue_rules import clean_singers, fair_index
+from queue_rules import clean_singers, fair_index, same_owner
 
 
 class QueueEntry(Base):
@@ -70,7 +70,7 @@ def _turn(entry: QueueEntry, song: Song) -> Turn:
 
 def _check_owner(entry: QueueEntry, owner: str | None) -> None:
     """A guest (``owner`` given) may change only a turn they added; a host (no owner) any turn."""
-    if owner is not None and entry.added_by != owner:
+    if owner is not None and not same_owner(entry.added_by, owner):
         raise NotYourTurnError(str(entry.entry_id))
 
 

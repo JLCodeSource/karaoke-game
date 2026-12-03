@@ -29,6 +29,7 @@ from error_handlers import refusal
 from host_audit import Actor, HostAudit, log_route_change
 from players import Accounts, PlayerInfo
 from players_routes import COOKIE
+from queue_rules import same_owner
 from rate_limit import same_origin_and_limited
 from shared.schemas.song_package import SONG_ID_PATTERN
 from singing_queue import NotYourTurnError, SingingQueue, SongNotReadyError, Turn, UnknownSongError
@@ -138,7 +139,7 @@ def _out(turn: Turn, me: str | None) -> QueueTurn:
         artist=turn.artist,
         singers=turn.singers,
         status=turn.status,
-        mine=turn.added_by is not None and turn.added_by == me,
+        mine=same_owner(turn.added_by, me),
     )
 
 
