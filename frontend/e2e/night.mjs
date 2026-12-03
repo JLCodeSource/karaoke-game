@@ -4,7 +4,7 @@
 import { chromium } from "playwright";
 import http from "node:http";
 import fs from "node:fs";
-import { decodeQrIn } from "./qr.mjs";
+import { expectQr } from "./qr.mjs";
 import { serveFile } from "./static.mjs";
 import { until } from "./poll.mjs";
 const root = new URL("..", import.meta.url).pathname;
@@ -98,16 +98,7 @@ await until(tv, () => document.getElementById("tv-remote-link").textContent.ends
 
 // A QR code must be whole (inside the screen, square, not cropped), big enough to scan across a room, and a decoder must
 // read the remote's address from a screenshot of it.
-const checkQr = async (page, selector, minWidth, what) => {
-  const box = await page.locator(`${selector} svg`).boundingBox(), view = page.viewportSize();
-  if (!box) throw new Error(`${what}: no QR code on screen`);
-  if (Math.abs(box.width - box.height) > 1) throw new Error(`${what}: the QR code is not square (${box.width}x${box.height})`);
-  if (box.width < minWidth) throw new Error(`${what}: the QR code is only ${box.width}px wide`);
-  if (box.x < 0 || box.y < 0 || box.x + box.width > view.width || box.y + box.height > view.height) throw new Error(`${what}: the QR code runs off the screen`);
-  const read = await decodeQrIn(page.locator(`${selector} svg`));
-  if (!read) throw new Error(`${what}: the QR code cannot be read (cropped?)`);
-  if (read !== REMOTE_URL) throw new Error(`${what}: the QR code says ${read}, not ${REMOTE_URL}`);
-};
+const checkQr = (page, selector, minWidth, what) => expectQr(page.locator(`${selector} svg`), page.viewportSize(), { minWidth, expected: REMOTE_URL, what });
 step("the TV shows the remote as a QR code that scans to its address, with the address and the https note beside it");
 await checkQr(tv, "#tv-qr", 150, "tv 1280x720");
 if ((await text(tv, "#tv-remote-link")) !== REMOTE_URL) throw new Error("the address under the QR code: " + (await text(tv, "#tv-remote-link")));
@@ -211,16 +202,7 @@ await until(tv2, () => document.getElementById("tv-frame").src.includes("tv=1") 
 const song = () => tv2.frames().find((f) => f.url().includes("player.html"));
 await until(tv2, () => !!document.getElementById("tv-frame").contentDocument.getElementById("phone-qr")?.innerHTML);
 step("the TV shows the whole join code, square and big enough to scan from the sofa, and it reads as the join link");
-{
-  const code = song().locator("#phone-qr svg");
-  const box = await code.boundingBox();
-  console.log(`join QR drawn at ${box.width}x${box.height}px`);
-  if (Math.abs(box.width - box.height) > 1) throw new Error(`the join QR is not square (${box.width}x${box.height})`);
-  if (box.width < 160) throw new Error(`the join QR is too small to scan from across the room (${box.width}px)`);
-  if (box.x < 0 || box.y < 0 || box.x + box.width > 1280 || box.y + box.height > 720) throw new Error("the join QR runs off the TV");
-  const read = await decodeQrIn(code);
-  if (read !== JOIN_URL) throw new Error(`the join QR reads ${read}, the server sent ${JOIN_URL}`);
-}
+await expectQr(song().locator("#phone-qr svg"), tv2.viewportSize(), { minWidth: 160, expected: JOIN_URL, what: "join code on the TV" });
 const singer = await singerContext.newPage();
 watch(singer, "singer");
 seen.singer = singer;
