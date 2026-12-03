@@ -102,6 +102,13 @@ password field and a tick box) or the API. Every route needs a session and `same
 - Not covered: nothing of the player is kept in the catalog (songs are shared), and a copy of the data in a backup of
   the database or MinIO outlives the deletion until that backup is rotated.
 
+## Second-factor sessions and the host role (`karaoke-players-host-role`)
+
+Each session now records whether it was started with a second factor (`player_sessions.second_factor`, migration
+0007): true for a password sign-in that checked the authenticator code, and for a passkey sign-in; false for a password
+alone and for the session made at sign-up. Only such a session carries a host's powers, and only while the player is a
+host and still has an authenticator app or a passkey. See [hosts.md](hosts.md).
+
 ## Gaps outside the files I own (beads, not fixes)
 
 - `karaoke-security-totp-attempt-limit` (P3): authenticator-code confirm/remove attempts for a signed-in player are
