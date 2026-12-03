@@ -26,9 +26,6 @@ class SongNotReadyError(ToolError):
 class ApiUnavailableError(ToolError):
     """The API can't serve this right now (503), for the reason it gives."""
 
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-
 
 class ApiKeyRefusedError(ToolError):
     def __init__(self) -> None:
