@@ -74,3 +74,9 @@ class HostAudit:
         async with self.sessions() as session:
             rows = (await session.execute(query)).scalars()
             return [LoggedAction(r.at, r.actor, r.action, r.target) for r in rows]
+
+
+async def log_host_action(audit: HostAudit | None, actor: Actor, action: str, target: str | None = None) -> None:
+    """Record the action, unless the app runs without a database (then there is no log, and no host either)."""
+    if audit is not None:
+        await audit.record(actor, action, target)
