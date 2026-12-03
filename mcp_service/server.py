@@ -30,6 +30,13 @@ class ApiUnavailableError(ToolError):
         super().__init__(reason)
 
 
+def checked(response: httpx.Response) -> httpx.Response:
+    """The response, when it succeeded: a 503 becomes a tool error with the API's reason, other failures raise."""
+    if response.status_code == httpx.codes.SERVICE_UNAVAILABLE:
+        raise ApiUnavailableError(str(response.json()["detail"]))
+    return response.raise_for_status()
+
+
 def build_server(api: httpx.AsyncClient) -> FastMCP:
     """The server, calling the HTTP API through ``api`` (its base URL and API key already set)."""
     mcp = FastMCP("karaoke")
@@ -41,8 +48,7 @@ def build_server(api: httpx.AsyncClient) -> FastMCP:
             raise SongNotFoundError
         if response.status_code == httpx.codes.CONFLICT:
             raise SongNotReadyError
-        response.raise_for_status()
-        song: dict[str, Any] = response.json()
+        song: dict[str, Any] = checked(response).json()
         return song
 
     @mcp.tool(annotations=READ_ONLY)
@@ -55,8 +61,7 @@ def build_server(api: httpx.AsyncClient) -> FastMCP:
         params: dict[str, str | int] = {"limit": limit, "offset": offset}
         if query is not None:
             params["q"] = query
-        response = await api.get("/api/v1/songs", params=params)
-        response.raise_for_status()
+        response = checked(await api.get("/api/v1/songs", params=params))
         return {"total": int(response.headers["X-Total-Count"]), "songs": response.json()}
 
     @mcp.tool(annotations=READ_ONLY)
@@ -84,11 +89,7 @@ def build_server(api: httpx.AsyncClient) -> FastMCP:
     @mcp.tool(annotations=READ_ONLY)
     async def get_queue() -> dict[str, object]:
         """The shared singing queue: the turn being sung and the waiting turns, in order, with a version number."""
-        response = await api.get("/api/v1/queue")
-        if response.status_code == httpx.codes.SERVICE_UNAVAILABLE:
-            raise ApiUnavailableError(str(response.json()["detail"]))
-        response.raise_for_status()
-        queue: dict[str, object] = response.json()
+        queue: dict[str, object] = checked(await api.get("/api/v1/queue")).json()
         return queue
 
     return mcp
