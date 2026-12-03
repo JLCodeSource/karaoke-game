@@ -148,6 +148,18 @@ export interface RoomKeeper {
 
 export const PHONE_ROOM = "karaokeTvPhoneRoom";
 
+/** The TV page's side: keep the night's phone room on `target` (its window) for every turn's player. */
+export function installRoomKeeper(target: object): void {
+  let kept: PhoneRoom | null = null;
+  const keeper: RoomKeeper = {
+    get: () => kept,
+    set(room) {
+      kept = room;
+    },
+  };
+  (target as Record<string, unknown>)[PHONE_ROOM] = keeper;
+}
+
 /**
  * The player's way to the TV page's room keeper: only for a TV player (`?tv=1`) in a frame, like `tvVideoPublisher`.
  * A page without one keeps nothing: each player then opens its own room, as a player outside the TV does.
