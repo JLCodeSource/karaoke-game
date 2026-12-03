@@ -6,11 +6,13 @@
   ``claim_token`` for the guest's browser to keep; it is not on any board until a player claims it
 * ``POST /api/v1/me/claim``               ``{claim_token}``: the signed-in player takes the guest's scores (``claimed`` count)
 * ``GET  /api/v1/songs/{id}/leaderboard``  each player's best on the song
+* ``GET  /api/v1/scoreboard/night``       ``?since=``: each singer's total, songs, best combo and Perfects since then
 * ``GET  /api/v1/me/performances``         the signed-in player's latest results
 * ``DELETE /api/v1/me/performances/{id}``  delete one of their own results (204; 404 for anyone else's)
 * ``DELETE /api/v1/me/performances``       delete all of their results (``{"deleted": n}``)
 """
 
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -92,6 +94,13 @@ async def leaderboard(
         return {"entries": await performances.board(song_id, limit)}
     except ValueError as err:  # not a UUID
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found") from err
+
+
+@router.get("/api/v1/scoreboard/night")
+async def night_board(
+    since: datetime, performances: PerformancesDep, limit: Annotated[int, Query(ge=1, le=50)] = 20
+) -> dict[str, Any]:
+    return {"entries": await performances.night(since if since.tzinfo else since.replace(tzinfo=UTC), limit)}
 
 
 @router.get("/api/v1/me/performances")
