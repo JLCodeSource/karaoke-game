@@ -10,6 +10,12 @@ A room joins the TV's player page and a guest's phone. `POST /api/v1/phone/rooms
 and audio chunks (binary, the fallback when WebRTC cannot connect) from the phone to the player.
 The player works the singer's pitch out from the audio it receives; **no message carries a pitch**.
 
+On the TV page (`tv.html`) one room serves the whole night: the first turn's player opens it and hands it to the page,
+and each later turn's player joins it with the same player token (a second player connection replaces the first, as
+below). The singer's phone stays in the room between turns, holding its resume secret, so nobody scans mid-song. When
+the room has ended (idle, the six-hour cap, a restarted server: 4404), the next player opens a fresh one. Fewer rooms
+also means less of the per-address room cap is used.
+
 ## What was checked, and the result
 
 | Question | Result |
