@@ -11,6 +11,8 @@ export interface PlayerReport {
   source: typeof REPORT_SOURCE;
   type: "score" | "ended";
   score: number;
+  /** With "ended": what to keep of the result (none when nothing was sung). */
+  details?: object;
 }
 
 /** Where reports go: a window (the frame's parent). */
@@ -20,7 +22,7 @@ export interface MessageTarget {
 
 export interface Reporter {
   score(value: number): void;
-  ended(value: number): void;
+  ended(value: number, details?: object | null): void;
 }
 
 /** The player's side: sends reports to `target`, or nowhere when the player is not on a TV. */
