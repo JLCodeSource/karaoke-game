@@ -33,6 +33,7 @@ test("buildForm rejects missing or unsupported audio", () => {
 
 class FakeXHR {
   static next: { status: number; body: unknown } = { status: 201, body: { song_id: "id-1" } };
+  static last: FakeXHR | null = null;
   upload: { onprogress?: (event: { lengthComputable: boolean; loaded: number; total: number }) => void } = {};
   headers: Record<string, string> = {};
   method = "";
@@ -48,6 +49,7 @@ class FakeXHR {
     this.headers[k] = v;
   }
   send(): void {
+    FakeXHR.last = this;
     this.upload.onprogress?.({ lengthComputable: true, loaded: 1, total: 4 });
     this.upload.onprogress?.({ lengthComputable: true, loaded: 4, total: 4 });
     this.status = FakeXHR.next.status;
@@ -62,6 +64,14 @@ test("uploadSong sends the key, reports progress and resolves the body", async (
   const body = await uploadSong(new FormData(), { apiKey: "k", onProgress: (f) => void seen.push(f), XHR });
   assert.deepEqual(body, { song_id: "id-1" });
   assert.deepEqual(seen, [0.25, 1]);
+});
+
+test("uploadSong without a key sends no key header, so a signed-in host's session carries the upload", async () => {
+  FakeXHR.next = { status: 201, body: { song_id: "id-1" } };
+  for (const apiKey of [undefined, "", "  "]) {
+    await uploadSong(new FormData(), { apiKey, XHR });
+    assert.deepEqual(FakeXHR.last?.headers, {});
+  }
 });
 
 test("uploadSong turns failures into readable messages", async () => {
