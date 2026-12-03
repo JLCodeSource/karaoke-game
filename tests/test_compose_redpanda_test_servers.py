@@ -57,3 +57,11 @@ def test_the_e2e_tests_connect_over_tls() -> None:
     assert '"SASL_SSL"' in text
     assert "REDPANDA_TLS_CA" in text
     assert "SASL_PLAINTEXT" not in text
+
+
+def test_a_test_broker_takes_a_fixed_small_share_of_memory() -> None:
+    """In dev-container mode an idle test Redpanda took about 3.6 GiB (it sizes itself from the host's RAM); with
+    --memory=512M and nothing reserved for the OS it idles near 100 MiB, and still starts, produces and consumes."""
+    options = broker_options(1001, 1002, 1003, "me", "pw")
+    assert "--memory=512M" in options
+    assert "--reserve-memory=0M" in options
