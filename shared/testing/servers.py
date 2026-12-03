@@ -25,6 +25,7 @@ the variable) the tests that need a server are skipped. If a run is killed, its 
 """
 
 import contextlib
+import json
 import os
 import secrets
 import shutil
@@ -116,6 +117,17 @@ class Spec(Generic[T]):
     args: list[str]
     ready: Callable[[], bool]
     value: T
+    tmpfs: tuple[str, ...] = ()
+
+
+def volumes_of_server(port: int) -> list[str]:
+    """Where volumes are mounted in the ``karaoke-test`` container that publishes host ``port`` (for the tests)."""
+    ids = _docker("ps", "-q", "--filter", f"label={LABEL}", check=True).stdout.split()
+    for info in json.loads(_docker("inspect", *ids, check=True).stdout) if ids else []:
+        published = (info["HostConfig"].get("PortBindings") or {}).values()
+        if str(port) in [binding["HostPort"] for bindings in published for binding in bindings or []]:
+            return [mount["Destination"] for mount in info["Mounts"] if mount["Type"] == "volume"]
+    pytest.fail(f"no {LABEL} container publishes port {port}")
 
 
 def _start(what: str, build: Callable[[], Spec[T]]) -> tuple[str, Spec[T]]:
