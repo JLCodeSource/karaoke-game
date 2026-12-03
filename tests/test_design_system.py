@@ -56,6 +56,7 @@ COMPONENTS = {
 
 def _block(css: str, selector: str) -> str:
     """The declarations of the first rule whose selector list is exactly ``selector``."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
     match = re.search(r"(?:^|\})\s*" + re.escape(selector) + r"\s*\{([^}]*)\}", css)
     assert match, f"no rule for {selector}"
     return match.group(1)
