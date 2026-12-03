@@ -59,6 +59,8 @@ export interface DirectorOptions {
   queue: QueueClient;
   screen: TvScreen;
   scores: ScoreSource;
+  /** Keep a turn's result for its singers (the server decides whose accounts it reaches). */
+  saveResult: (entryId: string, score: number, details: object) => Promise<unknown>;
   resultsMs?: number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -78,10 +80,11 @@ export function headline(turn: Turn): { who: string; song: string } {
   return { who: describeSingers(turn.singers), song: turn.artist ? `${turn.title} - ${turn.artist}` : turn.title };
 }
 
-export function createDirector({ queue, screen, scores, resultsMs = RESULTS_MS, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) }: DirectorOptions): Director {
+export function createDirector({ queue, screen, scores, saveResult, resultsMs = RESULTS_MS, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) }: DirectorOptions): Director {
   let playing: string | null | undefined; // the turn in the player (null: the idle screen); undefined before the first look
   let current: Turn | null = null;
   let pending: unknown[] = []; // once the song has ended: the boards, and the move to the next turn
+  let saving: Promise<unknown> = Promise.resolve(); // the turn's result on its way to the server
   const cancel = (): void => {
     pending.forEach(clearTimer);
     pending = [];
@@ -89,6 +92,7 @@ export function createDirector({ queue, screen, scores, resultsMs = RESULTS_MS, 
   /** The night's board, with the song's when one was just sung; dropped if the turn has moved on meanwhile. */
   const showBoards = async (sung: Turn | null): Promise<void> => {
     const shownFor = playing;
+    await saving;
     const [night, song] = await Promise.all([scores.night(), sung ? scores.song(sung.song_id) : []]);
     if (playing !== shownFor) return;
     screen.scoreboard({ night, song: sung ? { title: sung.title, entries: song } : null });
@@ -121,10 +125,11 @@ export function createDirector({ queue, screen, scores, resultsMs = RESULTS_MS, 
       void refresh();
       return queue.subscribe(() => void refresh());
     },
-    report({ type, score }) {
+    report({ type, score, details }) {
       if (!playing) return;
       screen.score(score, type === "ended");
       if (type !== "ended" || pending.length > 0) return; // the song ends once a turn
+      if (details) saving = saveResult(playing, score, details).catch((err: unknown) => screen.problem(describeError(err)));
       pending = [
         setTimer(() => void queue.next().catch((err: unknown) => screen.problem(describeError(err))), resultsMs), // the queue event moves the screen on
         setTimer(() => void showBoards(current), BOARD_MS),
