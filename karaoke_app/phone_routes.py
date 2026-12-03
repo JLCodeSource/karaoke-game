@@ -229,7 +229,9 @@ def _origin(request: Request) -> str:
 async def open_room(request: Request) -> RoomInfo:
     room = get_rooms().open(address_key(request))
     join_url = f"{_origin(request)}/phone.html#room={room.code}&token={room.tokens['phone']}"
-    return RoomInfo(room=room.code, player_token=room.tokens["player"], join_url=join_url, qr_svg=_qr_svg(join_url, scale=4))
+    return RoomInfo(
+        room=room.code, player_token=room.tokens["player"], join_url=join_url, qr_svg=_qr_svg(join_url, omitsize=True)
+    )
 
 
 @router.get("/api/v1/phone/remote")
