@@ -459,16 +459,7 @@ def test_a_tv_reached_through_caddy_without_the_https_setting_still_gets_an_http
 
 @pytest.mark.usefixtures("lan")
 def test_the_remote_qr_code_is_a_complete_svg_that_scales(client: TestClient) -> None:
-    svg = str(_remote(client, "localhost:8000")["qr_svg"])
-    opening = re.match(r"<svg\b[^>]*>", svg)
-    assert opening, svg[:80]
-    assert not re.search(r"\s(width|height)=", opening[0]), "a fixed size is what cropped the account page's code"
-    box = re.search(r'viewBox="0 0 (\d+) (\d+)"', opening[0])
-    assert box, opening[0]
-    width, height = int(box[1]), int(box[2])
-    assert width == height
-    expected = segno.make(f"http://{LAN}:8000/remote.html", error="m")
-    assert width == expected.symbol_size(border=4)[0], "the viewBox covers the whole symbol and its quiet zone"
+    _assert_scaling_qr(str(_remote(client, "localhost:8000")["qr_svg"]), f"http://{LAN}:8000/remote.html")
 
 
 def _assert_scaling_qr(svg: str, text: str) -> None:
@@ -491,7 +482,7 @@ def test_the_phone_join_qr_code_is_a_complete_svg_that_scales(client: TestClient
 def test_the_browser_tests_qr_fixture_is_what_the_server_makes() -> None:
     """frontend/e2e/night.mjs serves this file as the remote's QR code and decodes it, so it must not drift."""
     fixture = Path(__file__).resolve().parents[2] / "frontend" / "e2e" / "remote-qr.svg"
-    assert fixture.read_text() == phone_routes._qr_svg("http://192.0.2.20:8098/remote.html", omitsize=True)  # noqa: SLF001
+    assert fixture.read_text() == phone_routes._qr_svg("http://192.0.2.20:8098/remote.html")  # noqa: SLF001
 
 
 class Clock:
