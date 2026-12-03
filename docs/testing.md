@@ -137,6 +137,11 @@ A test that passes only on a rerun has a cause; find it, never raise a timeout o
   Check with `cat /proc/sys/fs/aio-nr /proc/sys/fs/aio-max-nr`. A killed run can leave its containers behind (they have the
   label `karaoke-test`; `docker ps --filter label=karaoke-test`), and each Redpanda among them holds its slots until
   it is removed: the next run's reaper does that (see "Test servers leave nothing behind").
+- **A run is OOM-killed while several run at once.** In dev-container mode Redpanda sizes its memory from the host's RAM:
+  an idle test broker took about 3.6 GiB, so a few runs at once ran the machine short. The test brokers now start with
+  `--memory=512M --reserve-memory=0M` (about 100 MiB when idle) in a container capped at 1 GiB
+  (`shared/testing/redpanda_options.py`), so a broker that grows anyway is killed alone. Check with
+  `docker stats --no-stream $(docker ps -q --filter label=karaoke-test)`.
 - **Redpanda log says `full nodes: 1` with the disk nearly empty.** Its partition balancer (status `stalled`,
   `over_disk_limit_nodes`) counts the space partitions may take, not what they hold: ten one-partition topics on the
   512 MiB tmpfs did it with 168 KiB written. It is the balancer's warning, not a refusal (a single node has nowhere to move
