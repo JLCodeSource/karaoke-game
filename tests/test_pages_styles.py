@@ -6,11 +6,9 @@ the policy allows) but never write a ``style`` attribute as markup.
 """
 
 import re
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-FRONTEND = ROOT / "frontend"
-PAGES = {page.name: page.read_text() for page in sorted(FRONTEND.glob("*.html"))}  # name -> markup
+from tests.frontend_support import FRONTEND, PAGES, stylesheets
+
 CSP_FILE = FRONTEND / "e2e" / "csp.txt"  # the policy the browser tests serve the pages under
 
 
@@ -33,7 +31,7 @@ def test_no_page_has_an_inline_style_block_or_style_attribute() -> None:
 
 def test_every_page_links_a_stylesheet_that_exists() -> None:
     for name, html in PAGES.items():
-        links = re.findall(r'<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"', html)
+        links = stylesheets(html)
         assert links, f"{name} links no stylesheet"
         for href in links:
             assert (FRONTEND / href).is_file(), f"{name} links {href}, which is missing"
