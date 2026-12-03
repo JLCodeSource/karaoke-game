@@ -424,3 +424,55 @@ def test_ci_asks_the_script_whether_a_pull_request_into_dev_needs_e2e() -> None:
     assert "scripts/test-changed.sh --plan" in text
     assert "e2e=run" in text
     assert "Dockerfile" not in text.replace("Dockerfiles", "")  # no second copy of the container paths
+
+
+FAKE_DOCKER = """#!/usr/bin/env bash
+# Records each call's arguments, one per line, then a blank line
+printf '%s\\n' "$@" >>"$DOCKER_LOG"
+echo >>"$DOCKER_LOG"
+"""
+
+
+@pytest.fixture
+def docker_log(tmp_path: Path) -> Path:
+    """A fake docker first on PATH that records its calls in the returned file (see docker_calls)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "docker").write_text(FAKE_DOCKER)
+    (bin_dir / "docker").chmod(0o755)
+    return tmp_path / "docker.log"
+
+
+def with_fake_docker(docker_log: Path) -> dict[str, str]:
+    return {"PATH": f"{docker_log.parent / 'bin'}:{os.environ['PATH']}", "DOCKER_LOG": str(docker_log)}
+
+
+def docker_calls(docker_log: Path) -> list[list[str]]:
+    if not docker_log.exists():
+        return []
+    return [call.splitlines() for call in docker_log.read_text().split("\n\n") if call]
+
+
+def test_a_test_server_keeps_its_data_on_tmpfs(tmp_path: Path, docker_log: Path) -> None:
+    """The image's VOLUME folder would otherwise get an anonymous volume, left behind on every run."""
+    sh(tmp_path, "test_server karaoke-test-minio-1 /data image server /data", **with_fake_docker(docker_log))
+    calls = docker_calls(docker_log)
+    assert len(calls) == 1
+    call = calls[0]
+    assert call[:3] == ["run", "-d", "--rm"]
+    assert call[call.index("--name") + 1] == "karaoke-test-minio-1"
+    assert call[call.index("--label") + 1] == "karaoke-test"
+    assert call[call.index("--tmpfs") + 1] == "/data:mode=1777"
+    assert call.index("--tmpfs") < call.index("image")
+    assert call[-3:] == ["image", "server", "/data"]
+
+
+def test_removing_test_servers_removes_their_volumes_too(tmp_path: Path, docker_log: Path) -> None:
+    sh(tmp_path, "remove_test_servers one two", **with_fake_docker(docker_log))
+    assert docker_calls(docker_log) == [["rm", "-f", "-v", "one", "two"]]
+
+
+def test_removing_no_test_servers_calls_no_docker(tmp_path: Path, docker_log: Path) -> None:
+    result = sh(tmp_path, "remove_test_servers", **with_fake_docker(docker_log))
+    assert result.returncode == 0
+    assert docker_calls(docker_log) == []
