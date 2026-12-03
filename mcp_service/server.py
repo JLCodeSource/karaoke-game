@@ -18,6 +18,11 @@ class SongNotFoundError(ToolError):
         super().__init__("Song not found")
 
 
+class SongNotReadyError(ToolError):
+    def __init__(self) -> None:
+        super().__init__("The song is still being processed: song_status says how far it has got")
+
+
 def build_server(api: httpx.AsyncClient) -> FastMCP:
     """The server, calling the HTTP API through ``api`` (its base URL and API key already set)."""
     mcp = FastMCP("karaoke")
@@ -45,5 +50,28 @@ def build_server(api: httpx.AsyncClient) -> FastMCP:
         response.raise_for_status()
         result: dict[str, object] = response.json()
         return result
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def song_details(song_id: SongId) -> dict[str, object]:
+        """A song ready to sing: its title, artist and lyric lines, and what else it has (notes, vocals, a cover)."""
+        response = await api.get(f"/songs/{song_id}")
+        if response.status_code == httpx.codes.NOT_FOUND:
+            raise SongNotFoundError
+        if response.status_code == httpx.codes.CONFLICT:
+            raise SongNotReadyError
+        response.raise_for_status()
+        song = response.json()
+        return {
+            "song_id": song["song_id"],
+            "title": song["title"],
+            "artist": song["artist"],
+            "lyrics": [line["text"] for line in song["lyrics"]] or song["plain_lyrics"],
+            "lyrics_status": song["lyrics_status"],
+            "lyrics_aligned": song["lyrics_aligned"],
+            "melody_notes": len(song["melody_notes"]),
+            "melody_edited": song["melody_edited"],
+            "has_vocals": song["vocal_audio_url"] is not None,
+            "has_cover": song["cover_url"] is not None,
+        }
 
     return mcp
