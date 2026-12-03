@@ -22,12 +22,16 @@ class FakeApi:
 
     routes: dict[str, tuple[int, object, dict[str, str]]] = field(default_factory=dict)
     requests: list[httpx.Request] = field(default_factory=list)
+    down: bool = False  # True: every request fails to connect, as when the API is not running
 
     def answer(self, path: str, body: object, status: int = 200, headers: dict[str, str] | None = None) -> None:
         self.routes[path] = (status, body, headers or {})
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
+        if self.down:
+            message = "All connection attempts failed"  # httpx's own words when nothing listens
+            raise httpx.ConnectError(message, request=request)
         status, body, headers = self.routes.get(request.url.path, (404, {"detail": "Not Found"}, {}))
         return httpx.Response(
             status, content=json.dumps(body).encode(), headers={"content-type": "application/json", **headers}
