@@ -1,10 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { settle } from "./fake-dom.ts";
-import { FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
+import { fakeImpls, FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
 import { joinAsPhone, roomSocketUrl, type PhoneState } from "../js/phone.js";
 
-const impls = { WebSocketImpl: FakeSocket as unknown as typeof WebSocket, RTCPeerConnectionImpl: FakePc as unknown as typeof RTCPeerConnection };
 const mediaDevices = { getUserMedia: async () => fakeStream(["audio"]) } as unknown as MediaDevices;
 
 /** A page's session storage: the phone keeps its resume secret there, per room. */
@@ -19,7 +18,7 @@ function memoryStorage(initial: Record<string, string> = {}) {
 
 async function join(storage: Parameters<typeof joinAsPhone>[0]["storage"], room = "r") {
   const states: PhoneState[] = [];
-  await joinAsPhone({ ...impls, room, token: "t", origin: "https://192.0.2.10", onState: (s) => states.push(s), mediaDevices, storage });
+  await joinAsPhone({ ...fakeImpls, room, token: "t", origin: "https://192.0.2.10", onState: (s) => states.push(s), mediaDevices, storage });
   return { states, socket: FakeSocket.last };
 }
 
