@@ -149,7 +149,7 @@ def build_server(client: httpx.AsyncClient) -> FastMCP:
 
 
 def add_resources(mcp: FastMCP, api: KaraokeApi) -> None:
-    """The resources an assistant can load as context: the queue, the catalog and a song's lyrics."""
+    """The resources an assistant can load as context: the queue, the catalog, and a song's lyrics and notes."""
 
     @mcp.resource("karaoke://queue", mime_type="application/json")
     async def queue_resource() -> dict[str, object]:
@@ -179,3 +179,12 @@ def add_resources(mcp: FastMCP, api: KaraokeApi) -> None:
             lines = [{**line, "start": line["start"] + offset} for line in song["lyrics"]]
             return {**about, "timed": True, "lines": lines}
         return {**about, "timed": False, "lines": [{"text": text} for text in song["plain_lyrics"]]}
+
+    @mcp.resource("karaoke://songs/{song_id}/notes", mime_type="application/json")
+    async def notes_resource(song_id: str) -> dict[str, object]:
+        """The melody notes a singer is scored against (MIDI pitch, start and length in seconds), corrected if they were."""
+        if not SONG_ID.match(song_id):
+            raise NotASongIdError
+        melody = await api.song_json(f"/api/v1/songs/{song_id}/melody")
+        edited = melody["edited"] is not None
+        return {"song_id": song_id, "edited": edited, "notes": melody["edited"] if edited else melody["original"]}
