@@ -29,6 +29,7 @@ class QueueEntry(Base):
     singers: Mapped[list[str]] = mapped_column(JSONB, default=list)
     position: Mapped[float] = mapped_column(Float)
     status: Mapped[str] = mapped_column(String(8), default="waiting", index=True)
+    added_by: Mapped[str | None] = mapped_column(String(80))  # who queued it: their own to move or remove
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -40,7 +41,7 @@ class Turn:
     artist: str | None
     singers: list[str]
     status: str
-    added_by: str | None = None  # stub
+    added_by: str | None = None  # who queued it (never sent to pages: the routes say "mine" instead)
 
 
 class UnknownSongError(LookupError):
@@ -52,11 +53,19 @@ class SongNotReadyError(ValueError):
 
 
 class NotYourTurnError(PermissionError):
-    """Stub."""
+    """A guest tried to move or remove a turn someone else queued: only hosts manage anyone's."""
 
 
 def _turn(entry: QueueEntry, song: Song) -> Turn:
-    return Turn(str(entry.entry_id), str(entry.song_id), song.doc.title, song.doc.artist, list(entry.singers), entry.status)
+    return Turn(
+        str(entry.entry_id),
+        str(entry.song_id),
+        song.doc.title,
+        song.doc.artist,
+        list(entry.singers),
+        entry.status,
+        entry.added_by,
+    )
 
 
 class SingingQueue:
@@ -94,7 +103,6 @@ class SingingQueue:
 
     async def add(self, song_id: str, singers: list[str], *, fair: bool = False, added_by: str | None = None) -> Turn:
         """Queue a turn at the end, or with ``fair`` where fair rotation puts it. Only finished songs can be queued."""
-        del added_by  # stub
         names = clean_singers(singers)
         async with self.sessions() as session, session.begin():
             song = await session.get(Song, uuid.UUID(str(song_id)))
@@ -112,21 +120,32 @@ class SingingQueue:
                 position = before + 1.0
             else:
                 position = (before + after) / 2
-            entry = QueueEntry(entry_id=uuid.uuid4(), song_id=song.song_id, singers=names, position=position, status="waiting")
+            entry = QueueEntry(
+                entry_id=uuid.uuid4(),
+                song_id=song.song_id,
+                singers=names,
+                position=position,
+                status="waiting",
+                added_by=added_by,
+            )
             session.add(entry)
             turn = _turn(entry, song)
         await self._bump()
         return turn
 
     async def move(self, entry_id: str, by: int, *, owner: str | None = None) -> bool:
-        """Swap a waiting turn with its neighbour (by=-1 earlier, by=1 later). False when there is no such turn."""
-        del owner  # stub
+        """Swap a waiting turn with its neighbour (by=-1 earlier, by=1 later). False when there is no such turn.
+
+        With ``owner`` (a guest), only a turn they added: NotYourTurnError otherwise. Without it (a host), any turn.
+        """
         async with self.sessions() as session, session.begin():
             waiting = await self._waiting(session)
             ids = [str(w.entry_id) for w in waiting]
             if entry_id not in ids:
                 return False
             i = ids.index(entry_id)
+            if owner is not None and waiting[i].added_by != owner:
+                raise NotYourTurnError(entry_id)
             j = i + (1 if by > 0 else -1)
             if 0 <= j < len(waiting):
                 waiting[i].position, waiting[j].position = waiting[j].position, waiting[i].position
@@ -134,11 +153,13 @@ class SingingQueue:
         return True
 
     async def remove(self, entry_id: str, *, owner: str | None = None) -> bool:
-        del owner  # stub
+        """Take a turn out (waiting or being sung). ``owner`` as for move."""
         async with self.sessions() as session, session.begin():
             entry = await session.get(QueueEntry, uuid.UUID(entry_id))
             if entry is None or entry.status == "done":
                 return False
+            if owner is not None and entry.added_by != owner:
+                raise NotYourTurnError(entry_id)
             await session.delete(entry)
         await self._bump()
         return True
