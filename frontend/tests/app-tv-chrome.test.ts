@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { setGlobal, settle } from "./fake-dom.ts";
-import { fetchStub, reply } from "./helpers.ts";
+import { fetchStub, reply, roomReply } from "./helpers.ts";
 import { FakePc, FakeSocket } from "./fake-rtc.ts";
 import { installPlayer, songPayload } from "./player-page.ts";
 
@@ -19,7 +19,7 @@ setGlobal(
   fetchStub((url, init) => {
     requests.push(`${init?.method ?? "GET"} ${url}`);
     if (url === "/songs/s1") return reply(songPayload());
-    if (url === "/api/v1/phone/rooms") return reply({ room: "r1", player_token: "tk", join_url: "https://game.test/phone.html#room=r1&token=pt", qr_svg: "<svg/>" });
+    if (url === "/api/v1/phone/rooms") return roomReply();
     return reply({}, { status: 404 });
   }),
 );

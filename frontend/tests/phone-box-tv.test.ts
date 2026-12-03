@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { installPage, setGlobal, settle } from "./fake-dom.ts";
 import { FakeMediaStream, FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
-import { fetchStub, reply } from "./helpers.ts";
+import { fetchStub, roomReply } from "./helpers.ts";
 import { setupPhoneBox } from "../js/phone-box.js";
 
 const page = installPage(["phone", "phone-status", "phone-video", "phone-qr", "phone-link", "phone-box", "status"], { phone: "button", "phone-video": "video" });
@@ -14,7 +14,7 @@ setGlobal("location", { origin: "https://game.test", search: "?id=s1&tv=1&fakemi
 setGlobal("WebSocket", FakeSocket);
 setGlobal("RTCPeerConnection", FakePc);
 setGlobal("MediaStream", FakeMediaStream);
-setGlobal("fetch", fetchStub(() => reply({ room: "r1", player_token: "tk", join_url: "https://game.test/phone.html#room=r1&token=pt", qr_svg: "<svg/>" })));
+setGlobal("fetch", fetchStub(() => roomReply()));
 
 test("a TV player sends the phone's video to the TV page, not to its own small preview", async () => {
   setupPhoneBox(() => {});
