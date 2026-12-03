@@ -106,3 +106,54 @@ async def test_the_queue_actions_say_which_ones_destroy_and_which_repeat_safely(
     assert hints(tools["next_turn"]) == (True, False)  # ends the turn being sung
     assert hints(tools["move_turn"]) == (False, False)
     assert hints(tools["remove_turn"]) == (True, True)  # removing it twice leaves the queue as once
+
+
+@pytest.fixture
+async def admin_mcp(api: FakeApi) -> AsyncIterator[FastMCPClient]:
+    """A server started with the admin scope (the music folder)."""
+    async with connect(api, frozenset({"admin"})) as client:
+        yield client
+
+
+async def test_the_music_folder_tools_come_only_with_the_admin_scope(mcp: FastMCPClient, queue_mcp: FastMCPClient) -> None:
+    folder_tools = {"list_music_folder", "look_up_song", "import_songs"}
+    assert not folder_tools & await tool_names(mcp)
+    assert not folder_tools & await tool_names(queue_mcp)
+
+
+async def test_list_music_folder_searches_the_folder(api: FakeApi, admin_mcp: FastMCPClient) -> None:
+    listing = {"configured": True, "total": 1, "files": [{"path": "night/tune.mp3", "title": "Tune", "artist": "Band"}]}
+    api.answer("/api/v1/music", listing)
+
+    assert (await admin_mcp.call_tool("list_music_folder", {"query": "tune"})).structured_content == listing
+    assert dict(api.requests[0].url.params) == {"q": "tune"}
+
+
+async def test_look_up_song_asks_the_online_sources_through_the_enrich_route(api: FakeApi, admin_mcp: FastMCPClient) -> None:
+    found = {"path": "night/tune.mp3", "looked_for": ["Band - Tune"], "lyrics": None, "art": None}
+    api.answer("/api/v1/music/enrich", found)
+
+    assert (await admin_mcp.call_tool("look_up_song", {"path": "night/tune.mp3"})).structured_content == found
+    assert json.loads(api.requests[0].content) == {"path": "night/tune.mp3"}
+    [tool] = [tool for tool in await admin_mcp.list_tools() if tool.name == "look_up_song"]
+    assert tool.annotations is not None
+    assert tool.annotations.open_world_hint is True  # it asks LRCLIB and MusicBrainz
+
+
+async def test_import_songs_imports_chosen_files_through_the_host_guarded_route(
+    api: FakeApi, admin_mcp: FastMCPClient
+) -> None:
+    results = {"results": [{"path": "night/tune.mp3", "status": "imported", "song_id": SONG_ID, "reason": None}]}
+    api.answer("/api/v1/music/import", results)
+
+    assert (await admin_mcp.call_tool("import_songs", {"paths": ["night/tune.mp3"]})).structured_content == results
+    [request] = api.requests
+    assert (request.method, json.loads(request.content)) == ("POST", {"paths": ["night/tune.mp3"]})
+
+
+async def test_an_import_the_route_refuses_to_the_key_says_so(api: FakeApi, admin_mcp: FastMCPClient) -> None:
+    api.answer("/api/v1/music/import", {"detail": "Sign in as a host, or send the API key"}, status=401)
+
+    result = await admin_mcp.call_tool("import_songs", {"paths": ["night/tune.mp3"]}, raise_on_error=False)
+
+    assert (result.is_error, text_of(result)) == (True, "The karaoke API refused the API key: check KARAOKE_API_KEY")
