@@ -5,3 +5,6 @@ export const HOST_SESSION_REFUSED = "Sign in again as a host, or enter the game'
 
 /** The key header when a key was typed; none otherwise, so a host's request goes on the session cookie alone. */
 export const keyHeader = (key: string | undefined): Record<string, string> => (key ? { "X-API-Key": key } : {});
+
+/** Where the pages keep a typed key for this browser tab (sessionStorage), so the other pages can use it too. */
+export const KEY_STORE = "apiKey";

@@ -1,5 +1,6 @@
 // The "Check the notes" page: the melody notes over the vocal track's own pitch, with editing and saving.
 import { byId as $ } from "./dom.js";
+import { KEY_STORE } from "./host-key.js";
 import { analysePitch, createEditor, suspectNotes, type Editor, type PitchPoint } from "./melody-edit.js";
 import { pitchName } from "./roll.js";
 import type { Note } from "./types.js";
@@ -18,7 +19,6 @@ interface SongInfo {
 }
 
 const SPAN = 12; // seconds shown at once
-const KEY_STORE = "apiKey";
 
 const canvas = $<HTMLCanvasElement>("roll");
 const context2d = canvas.getContext("2d");

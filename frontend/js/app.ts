@@ -1,4 +1,5 @@
 import { fetchSong, normalizeSong } from "./api.js";
+import { KEY_STORE } from "./host-key.js";
 import { describeSaved, saveGuestResult, saveResult, songBoard } from "./performances.js";
 import { whoAmI, type Player } from "./account.js";
 import { describeDifficulty, stars } from "./difficulty.js";
@@ -801,11 +802,11 @@ async function showSongList(): Promise<void> {
 function setupWordTiming(songId: string): void {
   $("word-timing").hidden = useMock;
   const key = $<HTMLInputElement>("word-timing-key");
-  key.value = sessionStorage.getItem("apiKey") ?? "";
+  key.value = sessionStorage.getItem(KEY_STORE) ?? "";
   $<HTMLButtonElement>("word-timing-get").onclick = () => {
     $("word-timing-result").textContent = "Looking…";
     void wordTimingOutcome(songId, key.value, { host: signedIn?.host === true }).then(({ ok, message }) => {
-      if (ok) sessionStorage.setItem("apiKey", key.value.trim());
+      if (ok) sessionStorage.setItem(KEY_STORE, key.value.trim());
       $("word-timing-result").textContent = message;
     });
   };
