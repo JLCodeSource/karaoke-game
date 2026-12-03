@@ -7,7 +7,7 @@ import { listSongs } from "./ingest.js";
 import { wordTimingOutcome } from "./word-timing.js";
 import { SORTS, applyLibrary, coverUrl, debounce, describeSong, libraryParams, type SongSummary } from "./library.js";
 import { createReporter, installBackingHook } from "./tv-bridge.js";
-import { createQueueClient, describeQueueError, inOrder, describeTurn, nextWaiting, parseSingers, turnUrl } from "./queue.js";
+import { createQueueClient, describeQueueError, inOrder, describeTurn, mayChange, nextWaiting, parseSingers, turnUrl } from "./queue.js";
 
 const queue = createQueueClient();
 
@@ -698,8 +698,7 @@ async function renderQueue(): Promise<void> {
     if (turn.status === "singing") {
       li.className = "singing";
       li.prepend("Now: ");
-    } else if (host === true || turn.mine === true) {
-      // only the browser that queued a turn, or a host, may change it
+    } else if (mayChange(turn, host)) {
       const controls: [string, string, () => Promise<unknown>][] = [
         ["\u2191", "Earlier", () => queue.move(turn.entry_id, -1)],
         ["\u2193", "Later", () => queue.move(turn.entry_id, 1)],

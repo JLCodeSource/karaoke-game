@@ -74,6 +74,9 @@ export function turnUrl(turn: Pick<Turn, "song_id" | "singers">, debug: string |
   return `?${params}`;
 }
 
+/** Whether this browser may move or remove the turn: it queued it, or the viewer is a host (the server enforces it). */
+export const mayChange = (turn: Pick<Turn, "mine">, host: boolean | undefined): boolean => host === true || turn.mine === true;
+
 export const nextWaiting = (turns: readonly Turn[]): Turn | null => turns.find((t) => t.status === "waiting") ?? null;
 
 export class QueueUnavailable extends Error {}
