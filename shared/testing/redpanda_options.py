@@ -16,9 +16,12 @@ def _json(value: object) -> str:
 def broker_options(kafka_port: int, registry_port: int, proxy_port: int, user: str, password: str) -> list[str]:
     """Redpanda's arguments for a test broker set up like the game's: SCRAM login, TLS on the Kafka listener, HTTP basic
     auth on the registry and proxy, auth on the admin API. The certificate folder is mounted at /tls."""
-    # Each Redpanda reserves ~11,000 of the kernel's 65,536 async I/O slots; capped, a run beside others still starts
+    # Each Redpanda reserves ~11,000 of the kernel's 65,536 async I/O slots; capped, a run beside others still starts.
+    # Left to itself it sizes its memory from the host's RAM (an idle test broker took ~3.6 GiB); 512M idles near 100 MiB.
     general = [
         "--max-networking-io-control-blocks=1000",
+        "--memory=512M",
+        "--reserve-memory=0M",
         "--set",
         "redpanda.enable_sasl=true",
         "--set",
