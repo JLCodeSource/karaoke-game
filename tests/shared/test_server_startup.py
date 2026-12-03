@@ -31,8 +31,6 @@ class FakeDocker:
             if code and check:
                 raise subprocess.CalledProcessError(code, ["docker", *args], "", stderr)
             return subprocess.CompletedProcess(args, code, "", stderr)
-        if args[0] == "info":
-            return subprocess.CompletedProcess(args, 0, "", "")
         return subprocess.CompletedProcess(args, 0, "", "")
 
     def names(self, verb: str) -> list[str]:
@@ -40,6 +38,11 @@ class FakeDocker:
         if verb == "run":
             return [call[call.index("--name") + 1] for call in self.calls if call[0] == "run"]
         return [call[-1] for call in self.calls if call[0] == verb]
+
+    def run_options(self, option: str) -> list[str]:
+        """The values the single ``run`` call gave ``option`` (``--label``, ``--tmpfs``), in order."""
+        (run,) = [call for call in self.calls if call[0] == "run"]
+        return [run[i + 1] for i, arg in enumerate(run) if arg == option]
 
 
 class InstallDocker(Protocol):
@@ -121,10 +124,10 @@ def test_a_specs_data_folders_are_tmpfs_so_no_volume_is_made(fake_docker: Instal
     fake = fake_docker(0)
     with servers.served("minio", lambda _port: servers.Spec(["image", "server", "/data"], lambda: True, None, ("/data",))):
         pass
-    (run,) = [call for call in fake.calls if call[0] == "run"]
-    tmpfs = [run[i + 1] for i, arg in enumerate(run) if arg == "--tmpfs"]
+    tmpfs = fake.run_options("--tmpfs")
     assert [mount.split(":")[0] for mount in tmpfs] == ["/data"]
     assert "mode=1777" in tmpfs[0]  # writable by an image that runs as its own user (Redpanda)
+    (run,) = [call for call in fake.calls if call[0] == "run"]
     assert run.index("--tmpfs") < run.index("image")  # an option of docker's, not an argument of the image
 
 
@@ -143,8 +146,7 @@ def test_a_test_server_is_labelled_with_the_process_that_owns_it(fake_docker: In
     fake = fake_docker(0)
     with servers.container("postgres", ["image"], lambda: True):
         pass
-    (run,) = [call for call in fake.calls if call[0] == "run"]
-    labels = [run[i + 1] for i, arg in enumerate(run) if arg == "--label"]
+    labels = fake.run_options("--label")
     assert f"karaoke-test.pid={os.getpid()}" in labels
     assert f"karaoke-test.pidns={os.readlink('/proc/self/ns/pid')}" in labels
     assert f"-{os.getpid()}-" in fake.names("run")[0]  # and in the name, for whoever reads `docker ps`
