@@ -81,13 +81,10 @@ export function headline(turn: Turn): { who: string; song: string } {
 export function createDirector({ queue, screen, scores, resultsMs = RESULTS_MS, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) }: DirectorOptions): Director {
   let playing: string | null | undefined; // the turn in the player (null: the idle screen); undefined before the first look
   let current: Turn | null = null;
-  let timer: unknown = null; // the pending move to the next turn, once the song has ended
-  let boardTimer: unknown = null; // the pending boards, once the song has ended
+  let pending: unknown[] = []; // once the song has ended: the boards, and the move to the next turn
   const cancel = (): void => {
-    if (timer !== null) clearTimer(timer);
-    if (boardTimer !== null) clearTimer(boardTimer);
-    timer = null;
-    boardTimer = null;
+    pending.forEach(clearTimer);
+    pending = [];
   };
   /** The night's board, with the song's when one was just sung; dropped if the turn has moved on meanwhile. */
   const showBoards = async (sung: Turn | null): Promise<void> => {
@@ -127,15 +124,11 @@ export function createDirector({ queue, screen, scores, resultsMs = RESULTS_MS, 
     report({ type, score }) {
       if (!playing) return;
       screen.score(score, type === "ended");
-      if (type !== "ended" || timer !== null) return;
-      timer = setTimer(() => {
-        timer = null;
-        queue.next().catch((err: unknown) => screen.problem(describeError(err))); // the queue event moves the screen on
-      }, resultsMs);
-      boardTimer = setTimer(() => {
-        boardTimer = null;
-        void showBoards(current);
-      }, BOARD_MS);
+      if (type !== "ended" || pending.length > 0) return; // the song ends once a turn
+      pending = [
+        setTimer(() => void queue.next().catch((err: unknown) => screen.problem(describeError(err))), resultsMs), // the queue event moves the screen on
+        setTimer(() => void showBoards(current), BOARD_MS),
+      ];
     },
   };
 }
