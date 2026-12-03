@@ -47,7 +47,7 @@ Indexes: `ix_songs_status`; a GIN `jsonb_path_ops` index on `doc`; trigram GIN i
 A field that is only shown or stored lives in `doc`, so adding one needs no migration. Something that must be
 filtered on or kept unique becomes a column.
 
-### `queue_entries` (`singing_queue.QueueEntry`, migrations 0002 and 0009)
+### `queue_entries` (`singing_queue.QueueEntry`, migrations 0002, 0009 and 0010)
 
 The shared singing queue: one row per turn.
 
@@ -59,7 +59,9 @@ The shared singing queue: one row per turn.
 | `position` | float; waiting turns play in this order, moving a turn swaps positions |
 | `status` | `waiting`, `singing` or `done`, indexed |
 | `created_at` | |
-| `added_by` | who queued it, up to 80 characters, nullable (0009): `guest:` and a hash of the browser's `karaoke_guest` cookie; only that browser or a host may move or remove the turn. Empty for turns queued before 0009 |
+| `player_id` | foreign key to `players`, `ON DELETE SET NULL`, nullable (0009): the player who queued the turn signed in with their own name among its singers, so their result goes to their account |
+| `scored_at` | nullable (0009): when the turn's result was saved |
+| `added_by` | who queued it, up to 80 characters, nullable (0010): `guest:` and a hash of the browser's `karaoke_guest` cookie; only that browser or a host may move or remove the turn. Empty for turns queued before 0010 |
 
 ### `players`, `credentials`, `player_sessions` (`players.py`, migration 0003)
 

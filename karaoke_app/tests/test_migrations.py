@@ -38,7 +38,8 @@ MIGRATION_TABLES["0005"] = MIGRATION_TABLES["0004"]
 MIGRATION_TABLES["0006"] = MIGRATION_TABLES["0005"] | {"ratings"}
 MIGRATION_TABLES["0007"] = MIGRATION_TABLES["0006"]  # the host role is a column on players
 MIGRATION_TABLES["0008"] = MIGRATION_TABLES["0007"] | {"host_actions"}
-MIGRATION_TABLES["0009"] = MIGRATION_TABLES["0008"]  # who added a queue turn is a column on queue_entries
+MIGRATION_TABLES["0009"] = MIGRATION_TABLES["0008"]  # who joined a turn, and when it was scored: columns on queue_entries
+MIGRATION_TABLES["0010"] = MIGRATION_TABLES["0009"]  # who added a queue turn is a column on queue_entries
 
 
 def _plain(url: str) -> str:

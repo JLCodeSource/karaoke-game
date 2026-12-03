@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fetchStub, memoryStorage, reply } from "./helpers.ts";
-import { claimGuestScores, describeSaved, saveGuestResult, saveResult, songBoard } from "../js/performances.js";
+import { claimGuestScores, describeSaved, saveGuestResult, saveResult, saveTurnResult, songBoard } from "../js/performances.js";
 
 test("ordinals and personal bests", () => {
   assert.equal(describeSaved({ rank: 1, personal_best: true }), "New personal best - 1st on this song");
@@ -42,4 +42,15 @@ test("a guest's scores share one claim token, which a later sign-in claims once"
   await saveGuestResult("Dee", "s1", 70, {}, { fetchImpl: server, storage });
   assert.equal(await claimGuestScores({ fetchImpl: refused, storage }), 0);
   assert.notEqual(storage.getItem("karaoke.guest"), null, "kept to try again");
+});
+
+test("the TV saves a turn's result for the turn, and the server says whose it became", async () => {
+  const calls: [string, RequestInit | undefined][] = [];
+  const saved = [{ name: "Ann", player: true }, { name: "Cal", player: false }];
+  const server = fetchStub((url, init) => (calls.push([url, init]), reply({ saved }, { status: 201 })));
+  assert.deepEqual(await saveTurnResult("e/1", 80, { combo: { best: 4 } }, { fetchImpl: server }), saved);
+  assert.equal(calls[0]?.[0], "/api/v1/queue/e%2F1/result");
+  assert.equal(calls[0]?.[1]?.method, "POST");
+  assert.deepEqual(JSON.parse(String(calls[0]?.[1]?.body)), { score: 80, details: { combo: { best: 4 } } });
+  await assert.rejects(saveTurnResult("e1", 80, {}, { fetchImpl: fetchStub(() => reply({}, { status: 409 })) }), /409/);
 });

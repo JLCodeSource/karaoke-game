@@ -28,7 +28,7 @@ from deps import get_queue
 from error_handlers import refusal
 from host_audit import Actor, HostAudit, log_route_change
 from players import Accounts, PlayerInfo
-from players_routes import COOKIE
+from players_routes import COOKIE, MaybePlayerDep
 from queue_rules import same_owner
 from rate_limit import same_origin_and_limited
 from shared.schemas.song_package import SONG_ID_PATTERN
@@ -155,10 +155,10 @@ async def get_queue_view(request: Request, queue: Queue, host: Host) -> QueueVie
 
 
 @router.post("/api/v1/queue", status_code=status.HTTP_201_CREATED, dependencies=queue_changes)
-async def add_turn(body: AddTurn, queue: Queue, request: Request, response: Response) -> QueueTurn:
+async def add_turn(body: AddTurn, queue: Queue, player: MaybePlayerDep, request: Request, response: Response) -> QueueTurn:
     me = browser_owner(request) or name_this_browser(request, response)
     try:
-        return _out(await queue.add(body.song_id, body.singers, fair=body.fair, added_by=me), me)
+        return _out(await queue.add(body.song_id, body.singers, fair=body.fair, player=player, added_by=me), me)
     except UnknownSongError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found") from err
     except SongNotReadyError as err:
