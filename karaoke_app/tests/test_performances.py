@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -183,3 +184,31 @@ def test_a_night_reaches_back_a_day_at_most(api: TestClient, song_ids: list[str]
     asyncio.run(backdate())
     week_ago = datetime.now(UTC) - timedelta(days=7)
     assert [entry["name"] for entry in night_board(api, week_ago)] == ["New"], "an open board never lists older scores"
+
+
+def queue_turn(api: TestClient, song_id: str, singers: list[str]) -> str:
+    response = api.post("/api/v1/queue", json={"song_id": song_id, "singers": singers})
+    assert response.status_code == 201, response.text
+    return str(response.json()["entry_id"])
+
+
+def turn_result(api: TestClient, entry_id: str, score: int, details: dict[str, object] | None = None) -> httpx2.Response:
+    return api.post(f"/api/v1/queue/{entry_id}/result", json={"score": score, "details": details or {}})
+
+
+def test_the_tv_saves_a_turns_result_under_its_singers(api: TestClient, song_ids: list[str]) -> None:
+    lanterns = song_ids[0]
+    since = datetime.now(UTC)
+    as_player(api, "Ann")
+    entry = queue_turn(api, lanterns, ["Ann", "Cal"])  # Ann joins the turn signed in; Cal has no account
+    api.post("/api/v1/queue/next")
+    api.cookies.clear()  # the TV is not signed in
+
+    saved = turn_result(api, entry, 80, played(6, 12))
+
+    assert saved.status_code == 201, saved.text
+    assert saved.json() == {"saved": [{"name": "Ann", "player": True}, {"name": "Cal", "player": False}]}
+    board = api.get(f"/api/v1/songs/{lanterns}/leaderboard").json()["entries"]
+    assert [(e["name"], e["score"]) for e in board] == [("Ann", 80)], "Ann's account has it; Cal's is a guest's"
+    night = [(e["name"], e["total"], e["perfects"]) for e in night_board(api, since)]
+    assert night == [("Ann", 80, 6), ("Cal", 80, 6)], "each singer of the turn is on the night's board"

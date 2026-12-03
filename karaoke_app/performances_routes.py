@@ -88,6 +88,17 @@ async def record_guest_performance(body: GuestResult, performances: Performances
     return {"performance_id": performance_id, "claim_token": token}
 
 
+class TurnResult(BaseModel):
+    score: int = Field(ge=0, le=100)
+    details: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/api/v1/queue/{entry_id}/result", status_code=status.HTTP_201_CREATED, dependencies=guest_score_guards)
+async def record_turn_result(entry_id: str, body: TurnResult, performances: PerformancesDep) -> dict[str, Any]:
+    del entry_id, body, performances  # stub: nothing is saved yet
+    return {"saved": []}
+
+
 @router.post("/api/v1/me/claim", dependencies=[Depends(same_origin)])
 async def claim_scores(body: Claim, player: PlayerDep, performances: PerformancesDep) -> dict[str, int]:
     return {"claimed": await performances.claim(player.player_id, body.claim_token)}
