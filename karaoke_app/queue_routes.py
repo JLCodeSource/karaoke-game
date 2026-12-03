@@ -85,6 +85,14 @@ async def queue_host(request: Request) -> PlayerInfo | None:
 Host = Annotated[PlayerInfo | None, Depends(queue_host)]
 
 
+async def change_owner(request: Request, host: Host) -> str | None:
+    """Whose turns this caller may move or remove: None for a host (anyone's), else this browser's own."""
+    return None if host else browser_owner(request) or NOBODY
+
+
+Owner = Annotated[str | None, Depends(change_owner)]
+
+
 def _guest(name: str) -> str:
     """The owner key of a guest's browser: a hash, so the database never holds the cookie itself."""
     return "guest:" + hashlib.sha256(name.encode()).hexdigest()[:40]
@@ -151,9 +159,9 @@ async def next_turn(request: Request, queue: Queue) -> NextTurn:
 
 
 @router.post("/api/v1/queue/{entry_id}/move", status_code=status.HTTP_204_NO_CONTENT, dependencies=queue_changes)
-async def move_turn(entry_id: str, body: Move, queue: Queue, request: Request, host: Host) -> Response:
+async def move_turn(entry_id: str, body: Move, queue: Queue, owner: Owner) -> Response:
     try:
-        moved = await queue.move(entry_id, body.by, owner=None if host else browser_owner(request) or NOBODY)
+        moved = await queue.move(entry_id, body.by, owner=owner)
     except NotYourTurnError as err:
         raise not_yours() from err
     if not moved:
@@ -162,9 +170,9 @@ async def move_turn(entry_id: str, body: Move, queue: Queue, request: Request, h
 
 
 @router.delete("/api/v1/queue/{entry_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=queue_changes)
-async def remove_turn(entry_id: str, queue: Queue, request: Request, host: Host) -> Response:
+async def remove_turn(entry_id: str, queue: Queue, owner: Owner) -> Response:
     try:
-        removed = await queue.remove(entry_id, owner=None if host else browser_owner(request) or NOBODY)
+        removed = await queue.remove(entry_id, owner=owner)
     except NotYourTurnError as err:
         raise not_yours() from err
     except ValueError:  # not a UUID
