@@ -40,6 +40,7 @@ class Turn:
     artist: str | None
     singers: list[str]
     status: str
+    added_by: str | None = None  # stub
 
 
 class UnknownSongError(LookupError):
@@ -48,6 +49,10 @@ class UnknownSongError(LookupError):
 
 class SongNotReadyError(ValueError):
     pass
+
+
+class NotYourTurnError(PermissionError):
+    """Stub."""
 
 
 def _turn(entry: QueueEntry, song: Song) -> Turn:
@@ -87,8 +92,9 @@ class SingingQueue:
         async with self.sessions() as session:
             return [_turn(entry, song) for entry, song in (await session.execute(query)).all()]
 
-    async def add(self, song_id: str, singers: list[str], *, fair: bool = False) -> Turn:
+    async def add(self, song_id: str, singers: list[str], *, fair: bool = False, added_by: str | None = None) -> Turn:
         """Queue a turn at the end, or with ``fair`` where fair rotation puts it. Only finished songs can be queued."""
+        del added_by  # stub
         names = clean_singers(singers)
         async with self.sessions() as session, session.begin():
             song = await session.get(Song, uuid.UUID(str(song_id)))
@@ -112,8 +118,9 @@ class SingingQueue:
         await self._bump()
         return turn
 
-    async def move(self, entry_id: str, by: int) -> bool:
+    async def move(self, entry_id: str, by: int, *, owner: str | None = None) -> bool:
         """Swap a waiting turn with its neighbour (by=-1 earlier, by=1 later). False when there is no such turn."""
+        del owner  # stub
         async with self.sessions() as session, session.begin():
             waiting = await self._waiting(session)
             ids = [str(w.entry_id) for w in waiting]
@@ -126,7 +133,8 @@ class SingingQueue:
         await self._bump()
         return True
 
-    async def remove(self, entry_id: str) -> bool:
+    async def remove(self, entry_id: str, *, owner: str | None = None) -> bool:
+        del owner  # stub
         async with self.sessions() as session, session.begin():
             entry = await session.get(QueueEntry, uuid.UUID(entry_id))
             if entry is None or entry.status == "done":
