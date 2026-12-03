@@ -94,8 +94,11 @@ export async function uploadRecording(songId: string, blob: Blob, { video = fals
 
 export type RecordingKind = "audio" | "video";
 
-export async function myRecordings(songId: string | undefined, { fetchImpl = fetchDefault }: { kind?: RecordingKind } & FetchOptions = {}): Promise<Recording[]> {
-  const query = songId ? `?song_id=${encodeURIComponent(songId)}` : "";
+export async function myRecordings(songId: string | undefined, { kind, fetchImpl = fetchDefault }: { kind?: RecordingKind } & FetchOptions = {}): Promise<Recording[]> {
+  const params = new URLSearchParams();
+  if (songId) params.set("song_id", songId);
+  if (kind) params.set("kind", kind);
+  const query = params.size ? `?${params}` : "";
   const res = await fetchImpl(`/api/v1/me/recordings${query}`, { credentials: "same-origin" });
   return res.ok ? ((await res.json()) as { recordings: Recording[] }).recordings : [];
 }
