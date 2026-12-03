@@ -40,7 +40,7 @@ def postgres_admin_url() -> Iterator[str]:
             return True
 
         args = ["-p", f"127.0.0.1:{port}:5432", "-e", "POSTGRES_USER=test", "-e", "POSTGRES_PASSWORD=test", POSTGRES_IMAGE]
-        return Spec(args, ready, f"postgresql+asyncpg://test:test@127.0.0.1:{port}/postgres")
+        return Spec(args, ready, f"postgresql+asyncpg://test:test@127.0.0.1:{port}/postgres", ("/var/lib/postgresql",))
 
     with served("postgres", build) as url:
         yield url

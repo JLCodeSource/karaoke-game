@@ -138,10 +138,11 @@ def _start(what: str, build: Callable[[], Spec[T]]) -> tuple[str, Spec[T]]:
     for _attempt in range(2):
         spec = build()
         name = f"{LABEL}-{what}-{uuid.uuid4().hex[:8]}"
-        started = _docker("run", "-d", "--rm", "--name", name, "--label", LABEL, *spec.args)
+        tmpfs = [arg for folder in spec.tmpfs for arg in ("--tmpfs", f"{folder}:mode=1777")]
+        started = _docker("run", "-d", "--rm", "--name", name, "--label", LABEL, *tmpfs, *spec.args)
         if started.returncode == 0:
             return name, spec
-        _docker("rm", "-f", name)  # --rm does not remove a container that never started
+        _docker("rm", "-f", "-v", name)  # --rm does not remove a container that never started
         errors.append(started.stderr.strip())
     pytest.fail(f"{what} did not start (docker run failed twice):\n" + "\n".join(errors))
 
@@ -161,7 +162,7 @@ def served(what: str, build: Callable[[int], Spec[T]]) -> Iterator[T]:
             time.sleep(0.5)
         yield spec.value
     finally:
-        _docker("rm", "-f", name)
+        _docker("rm", "-f", "-v", name)
 
 
 @contextlib.contextmanager
@@ -192,7 +193,7 @@ def minio() -> Iterator[MinioServer]:
 
         args = ["-p", f"127.0.0.1:{port}:9000", "-e", f"MINIO_ROOT_USER={server.access_key}"]
         args += ["-e", f"MINIO_ROOT_PASSWORD={server.secret_key}", MINIO_IMAGE, "server", "/data"]
-        return Spec(args, ready, server)
+        return Spec(args, ready, server, ("/data",))
 
     with served("minio", build) as server:
         yield server
@@ -271,7 +272,7 @@ def _redpanda_server() -> Iterator[RedpandaServer]:
         args += [f"-v={tls_dir}:/tls:ro", "-e", f"RP_BOOTSTRAP_USER={REDPANDA_USER}:{password}"]
         args += [REDPANDA_IMAGE, "redpanda", "start", "--mode", "dev-container", "--smp", "1"]
         args += broker_options(port, registry_port, proxy_port, REDPANDA_USER, password)
-        return Spec(args, ready, server)
+        return Spec(args, ready, server, ("/var/lib/redpanda/data",))
 
     try:
         with served("redpanda", build) as server:
