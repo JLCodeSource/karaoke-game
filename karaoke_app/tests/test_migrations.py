@@ -37,6 +37,7 @@ MIGRATION_TABLES = {
 MIGRATION_TABLES["0005"] = MIGRATION_TABLES["0004"]
 MIGRATION_TABLES["0006"] = MIGRATION_TABLES["0005"] | {"ratings"}
 MIGRATION_TABLES["0007"] = MIGRATION_TABLES["0006"]  # the host role is a column on players
+MIGRATION_TABLES["0008"] = MIGRATION_TABLES["0007"] | {"host_actions"}
 
 
 def _plain(url: str) -> str:

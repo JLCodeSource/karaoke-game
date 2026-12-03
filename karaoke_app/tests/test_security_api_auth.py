@@ -16,7 +16,7 @@ from fastapi.routing import APIRoute, APIWebSocketRoute
 from fastapi.testclient import TestClient
 
 import main
-from auth import require_api_key, require_host
+from auth import host_or_key, require_api_key
 from deps import get_pitch_traces, get_recordings
 from pitch_traces import PitchTraceStore
 from players import PlayerInfo
@@ -105,6 +105,7 @@ KEY_ROUTES = [
     ("GET", "/api/v1/hosts"),
     ("POST", "/api/v1/hosts"),
     ("DELETE", f"/api/v1/hosts/{SONG}"),
+    ("GET", "/api/v1/host-actions"),
 ]
 SESSION_ROUTES = [
     ("POST", "/api/v1/ratings"),
@@ -216,6 +217,7 @@ INVENTORY = {
     ("GET", "/api/v1/hosts"): "host-or-key+same-origin",
     ("POST", "/api/v1/hosts"): "host-or-key+same-origin",
     ("DELETE", "/api/v1/hosts/{player_id}"): "host-or-key+same-origin",
+    ("GET", "/api/v1/host-actions"): "host-or-key+same-origin",
     ("GET", "/api/v1/me/totp"): "session",
     ("POST", "/api/v1/me/totp"): "session+same-origin",
     ("POST", "/api/v1/me/totp/confirm"): "session+same-origin",
@@ -236,7 +238,7 @@ INVENTORY = {
 }
 GUARDS = (
     (require_api_key, "key"),
-    (require_host, "host-or-key"),
+    (host_or_key, "host-or-key"),
     (current_player, "session"),
     (same_origin, "same-origin"),
 )
