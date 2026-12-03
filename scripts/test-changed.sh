@@ -82,6 +82,9 @@ section() {  # section NAME: ends the previous section (printing its time) and s
   [ -z "$1" ] || echo "== $1"
 }
 
+# A killed run (kill -9, OOM) never reaches its EXIT trap: remove the test servers it left before starting new ones
+reap_test_servers
+
 section lint
 uvx ruff@0.12.9 check .
 uvx ruff@0.12.9 format --check .

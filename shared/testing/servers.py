@@ -46,7 +46,7 @@ from kafka.admin import NewTopic
 from kafka.errors import KafkaError
 from minio import Minio
 
-from shared.testing.reaper import LABEL, owner_labels, reap  # noqa: F401 - stub: pytest_sessionstart will use it
+from shared.testing.reaper import LABEL, owner_labels, reap
 from shared.testing.redpanda_options import broker_options
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import kafka_auth_settings, scram_settings
@@ -82,7 +82,8 @@ class MinioServer:
 
 
 def pytest_sessionstart() -> None:
-    """Stub."""
+    """Remove the test servers that a killed run left behind (shared/testing/reaper.py) before this run starts its own."""
+    reap()
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
