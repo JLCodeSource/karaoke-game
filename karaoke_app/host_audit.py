@@ -1,0 +1,97 @@
+"""The audit log of host actions: who changed what, and when (docs/security/hosts.md).
+
+A row is written for every change made through a managing route (by a host or the API key) and for each host granted
+or revoked. Reads are not logged. The actor's name is copied in, so the log still reads right after a rename or after
+the account is deleted (its id is then cleared).
+"""
+
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, func, select
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import Mapped, mapped_column
+
+from catalog import Base
+from players import MAX_NAME, Accounts, PlayerInfo
+
+MAX_LISTED = 500
+
+
+class HostAction(Base):
+    __tablename__ = "host_actions"
+    __table_args__ = (Index("ix_host_actions_at", "at"),)
+
+    action_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    actor: Mapped[str] = mapped_column(String(MAX_NAME))
+    actor_player_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("players.player_id", ondelete="SET NULL")
+    )
+    action: Mapped[str] = mapped_column(Text)
+    target: Mapped[str | None] = mapped_column(Text)
+
+
+@dataclass(frozen=True)
+class Actor:
+    """Who passed the host guard: a host (with their player id) or the API key (no player)."""
+
+    name: str
+    player_id: str | None = None
+
+
+API_KEY_ACTOR = Actor("API key")
+
+
+@dataclass(frozen=True)
+class LoggedAction:
+    at: datetime
+    actor: str
+    action: str
+    target: str | None
+
+
+class HostAudit:
+    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+        self.sessions = sessions
+
+    async def record(self, actor: Actor, action: str, target: str | None = None) -> None:
+        row = HostAction(
+            action_id=uuid.uuid4(),
+            actor=actor.name,
+            actor_player_id=uuid.UUID(actor.player_id) if actor.player_id else None,
+            action=action,
+            target=target,
+        )
+        async with self.sessions() as session, session.begin():
+            session.add(row)
+
+    async def recent(self, limit: int = MAX_LISTED) -> list[LoggedAction]:
+        """The newest actions first."""
+        query = select(HostAction).order_by(HostAction.at.desc()).limit(min(limit, MAX_LISTED))
+        async with self.sessions() as session:
+            rows = (await session.execute(query)).scalars()
+            return [LoggedAction(r.at, r.actor, r.action, r.target) for r in rows]
+
+
+async def log_host_action(audit: HostAudit | None, actor: Actor, action: str, target: str | None = None) -> None:
+    """Record the action, unless the app runs without a database (then there is no log, and no host either)."""
+    if audit is not None:
+        await audit.record(actor, action, target)
+
+
+async def grant_host(accounts: Accounts, audit: HostAudit | None, actor: Actor, name: str) -> PlayerInfo:
+    """Make the named player a host and log it. Raises UnknownPlayerError or SecondFactorNeededError."""
+    host = await accounts.make_host(name)
+    await log_host_action(audit, actor, "grant host", host.name)
+    return host
+
+
+async def revoke_host(accounts: Accounts, audit: HostAudit | None, actor: Actor, player_id: str) -> PlayerInfo | None:
+    """End the player's host role and log it: the former host, or None when they were not one (nothing logged)."""
+    former = await accounts.revoke_host(player_id)
+    if former is not None:
+        await log_host_action(audit, actor, "revoke host", former.name)
+    return former

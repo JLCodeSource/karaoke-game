@@ -121,12 +121,17 @@ def _secure(request: Request) -> bool:
     return request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
 
 
-async def sign_in_as(response: Response, request: Request, accounts: Accounts, player_id: str) -> None:
-    """Sign the browser in as the player: the session it had ends, and a new token goes into the cookie."""
+async def sign_in_as(
+    response: Response, request: Request, accounts: Accounts, player_id: str, *, second_factor: bool = False
+) -> None:
+    """Sign the browser in as the player: the session it had ends, and a new token goes into the cookie.
+
+    ``second_factor`` says the player proved it with the authenticator code or a passkey (a host needs that).
+    """
     await accounts.end_session(request.cookies.get(COOKIE))  # never keep a token someone else may know
     response.set_cookie(
         COOKIE,
-        await accounts.start_session(player_id),
+        await accounts.start_session(player_id, second_factor=second_factor),
         max_age=SESSION_DAYS * 24 * 3600,
         httponly=True,
         samesite="lax",
@@ -166,18 +171,20 @@ def refuse_if_limited(*keys: str) -> None:
 
 async def require_authenticator_code(
     accounts: Accounts, player_id: str, code: str | None, keys: tuple[str, ...], refused: int
-) -> None:
+) -> bool:
     """When the player has an authenticator app on, refuse (with ``refused``) unless ``code`` is right and unused.
 
-    A missing code only asks for one; a wrong one counts against the failure limiter under ``keys``.
+    A missing code only asks for one; a wrong one counts against the failure limiter under ``keys``. True when a
+    code was checked, False when the player has no app.
     """
     if await accounts.totp_state(player_id) != "on":
-        return
+        return False
     if not code:
         raise HTTPException(refused, {"message": "Enter the code from your authenticator app", "code_required": True})
     if not await accounts.check_totp(player_id, code):
         limiter.failed(*keys)
         raise HTTPException(refused, {"message": "Wrong or used code", "code_required": True})
+    return True
 
 
 @router.post("/api/v1/sessions", dependencies=[Depends(same_origin)])
@@ -188,9 +195,9 @@ async def sign_in(body: Credentials, request: Request, response: Response, accou
     if player is None:
         limiter.failed(*keys)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong name or password")
-    await require_authenticator_code(accounts, player.player_id, body.code, keys, status.HTTP_401_UNAUTHORIZED)
+    second_factor = await require_authenticator_code(accounts, player.player_id, body.code, keys, status.HTTP_401_UNAUTHORIZED)
     limiter.succeeded(keys[0])
-    await sign_in_as(response, request, accounts, player.player_id)
+    await sign_in_as(response, request, accounts, player.player_id, second_factor=second_factor)
     return _me(player)
 
 
