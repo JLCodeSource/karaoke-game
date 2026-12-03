@@ -343,3 +343,13 @@ def test_a_hosts_password_only_session_cannot_change_others_queue_turns(
     host_signed_in_by_password_only(api, accounts)
     assert api.get("/api/v1/queue").json().get("host") is False
     assert api.delete(f"/api/v1/queue/{turn}").status_code == 403
+
+
+def test_a_hosts_queue_changes_are_logged_and_a_guests_are_not(
+    api: TestClient, accounts: OnAccounts, database_url: str
+) -> None:
+    turn = a_guests_turn(api, database_url)
+    assert api.post(f"/api/v1/queue/{turn}/move", json={"by": 1}).status_code == 204  # the guest's own turn
+    signed_in_host(api, accounts)
+    assert api.delete(f"/api/v1/queue/{turn}").status_code == 204
+    assert [(a["actor"], a["action"]) for a in host_actions(api)] == [("Ann", f"DELETE /api/v1/queue/{turn}")]
