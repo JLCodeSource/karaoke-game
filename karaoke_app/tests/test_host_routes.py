@@ -9,6 +9,7 @@ import secrets
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
+from dataclasses import dataclass
 from datetime import datetime
 
 import pyotp
@@ -61,12 +62,27 @@ def accounts(database_url: str) -> OnAccounts:
     return run
 
 
+@dataclass
+class FrozenClock:
+    """The server's clock in these tests: it moves only when a test moves it."""
+
+    now: float = 1_800_000_015.0  # a quarter of the way into a 30 s step
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture
+def clock() -> FrozenClock:
+    return FrozenClock()
+
+
 class App:
     """An authenticator app: codes for the next few time steps, each usable once."""
 
-    def __init__(self, secret: str) -> None:
+    def __init__(self, secret: str, clock: Callable[[], float] = time.time) -> None:
         self.totp = pyotp.TOTP(secret)
-        self.step = int(time.time() // 30) - 1  # the server accepts the step before, this one and the next
+        self.step = int(clock() // 30) - 1  # the server accepts the step before, this one and the next
 
     def code(self) -> str:
         code = self.totp.at(self.step * 30)
@@ -83,6 +99,15 @@ def turn_on_app(api: TestClient) -> App:
     app = App(api.post("/api/v1/me/totp").json()["secret"])
     assert api.post("/api/v1/me/totp/confirm", json={"code": app.code()}).status_code == 200
     return app
+
+
+def test_the_first_code_still_works_when_the_step_changes_before_it_is_sent(api: TestClient, clock: FrozenClock) -> None:
+    """At a 30 s boundary the code the app made a moment ago must still be one the server takes."""
+    importlib.import_module("main").app.state.accounts.clock = clock
+    register(api, "Ann")
+    app = App(api.post("/api/v1/me/totp").json()["secret"], clock)
+    clock.now += 30  # the server's step moves on between making the code and sending it
+    assert api.post("/api/v1/me/totp/confirm", json={"code": app.code()}).status_code == 200
 
 
 def add_passkey(api: TestClient) -> SoftAuthenticator:
