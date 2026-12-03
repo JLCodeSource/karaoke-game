@@ -1,6 +1,7 @@
 // Your music folder (pure helpers and a fetch wrapper; music-page.js draws the page).
 
 import { responseDetail } from "./errors.js";
+import { HOST_SESSION_REFUSED, keyHeader } from "./host-key.js";
 
 /** One file of the music folder, as GET /api/v1/music lists it. */
 export interface MusicFile {
@@ -77,11 +78,10 @@ export class KeyRefusedError extends Error {}
 
 /** POST a JSON body to the music API and read its JSON answer; the server's own reason when it refuses. */
 async function postJson<T>(path: string, body: unknown, failure: string, { base = "", fetchImpl = defaultFetch, apiKey, host }: FetchOptions): Promise<T> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (apiKey) headers["X-API-Key"] = apiKey;
+  const headers = { "Content-Type": "application/json", ...keyHeader(apiKey) };
   const res = await fetchImpl(`${base}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
   if (res.status === 401 && apiKey) throw new KeyRefusedError("That API key was not accepted.");
-  if (res.status === 401 && host) throw new KeyRefusedError("Sign in again as a host, or enter the game's API key.");
+  if (res.status === 401 && host) throw new KeyRefusedError(HOST_SESSION_REFUSED);
   if (!res.ok) {
     throw new Error((await responseDetail(res)) ?? `${failure} (${res.status})`);
   }

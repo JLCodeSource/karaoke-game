@@ -1,6 +1,7 @@
 // Word timing from LRCLIB for a song already in the library (POST /api/v1/songs/{id}/lrclib-words, API key).
 
 import { describeError, responseDetail } from "./errors.js";
+import { HOST_SESSION_REFUSED, keyHeader } from "./host-key.js";
 
 /** What the server stored: how many lines and words LRCLIB timed. */
 export interface WordTiming {
@@ -17,10 +18,9 @@ const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 export async function fetchWordTiming(songId: string, apiKey: string, { base = "", fetchImpl = defaultFetch, host = false }: FetchOptions = {}): Promise<WordTiming> {
   const key = apiKey.trim();
   if (!key && !host) throw new Error("Enter the game's API key to get word timing.");
-  const headers: Record<string, string> = key ? { "X-API-Key": key } : {}; // a host without a key goes on the session
-  const res = await fetchImpl(`${base}/api/v1/songs/${encodeURIComponent(songId)}/lrclib-words`, { method: "POST", headers });
+  const res = await fetchImpl(`${base}/api/v1/songs/${encodeURIComponent(songId)}/lrclib-words`, { method: "POST", headers: keyHeader(key) });
   if (res.ok) return (await res.json()) as WordTiming;
-  if (res.status === 401) throw new Error(key ? "That API key was not accepted." : "Sign in again as a host, or enter the game's API key.");
+  if (res.status === 401) throw new Error(key ? "That API key was not accepted." : HOST_SESSION_REFUSED);
   if (res.status === 404) throw new Error("LRCLIB has no word timing for this song.");
   const detail = res.status === 503 ? await responseDetail(res) : null;
   throw new Error(detail ?? `Could not get word timing (${res.status}).`);
