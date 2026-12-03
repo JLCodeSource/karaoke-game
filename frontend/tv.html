@@ -17,6 +17,17 @@
   <main>
     <iframe id="tv-frame" title="The song" allow="autoplay" hidden></iframe>
     <div id="tv-video-box" data-layout="hidden" hidden><video id="tv-video" muted playsinline autoplay aria-label="The singer"></video></div>
+    <section id="tv-boards" aria-label="Scoreboard" hidden>
+      <div class="board">
+        <h2>Tonight</h2>
+        <ol id="tv-night"></ol>
+        <p id="tv-night-leaders"></p>
+      </div>
+      <div id="tv-song-board-box" class="board" hidden>
+        <h2 id="tv-song-board-title"></h2>
+        <ol id="tv-song-board"></ol>
+      </div>
+    </section>
     <div id="tv-idle"><strong>Nobody is singing yet</strong><span>Pick a song on your phone and add your name</span></div>
   </main>
   <aside>

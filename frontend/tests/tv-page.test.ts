@@ -20,10 +20,17 @@ async function queueChanged(next?: typeof queue): Promise<void> {
 }
 
 let someoneSignedIn = true;
+let nightEntries = [
+  { name: "Ann", total: 130, songs: 2, best_combo: 15, perfects: 7 },
+  { name: "Bob", total: 85, songs: 1, best_combo: 10, perfects: 9 },
+];
+const nightBegan = Date.now() - 3_600_000; // the TV was opened an hour ago: a reload carries on that night
 const answer = (url: string, init?: RequestInit): Response => {
     requests.push(`${init?.method ?? "GET"} ${url}`);
     if (url === "/api/v1/queue") return reply(queue);
     if (url === "/api/v1/queue/next") return reply({ turn: null });
+    if (url.startsWith("/api/v1/scoreboard/night?")) return reply({ entries: nightEntries });
+    if (url === "/api/v1/songs/s-a/leaderboard?limit=5") return reply({ entries: [{ name: "Bob", score: 91 }] });
     if (url === "/api/v1/me") return someoneSignedIn ? reply({ player_id: "p1", name: "Ann" }) : reply({}, { status: 401 });
     if (url.endsWith("/api/v1/phone/remote")) return reply({ url: "http://192.0.2.20:8080/remote.html", https: false, qr_svg: '<svg viewBox="0 0 33 33"></svg>' });
     return reply({}, { status: 404 });
@@ -46,6 +53,7 @@ const tvWindow: Record<string, unknown> = { addEventListener: (type: string, fn:
 setGlobal("window", tvWindow);
 const storage = memoryStorage();
 setGlobal("localStorage", storage);
+setGlobal("sessionStorage", memoryStorage({ "karaoke.tv.night-start": String(nightBegan) }));
 setGlobal("location", { search: "?fakemic=1&debug=pitch&results=2&video=background", origin: "http://localhost:8080" });
 setGlobal("navigator", {}); // no autoplay policy: the browser may refuse sound until someone presses something
 
@@ -109,6 +117,22 @@ test("the player's live score is shown big, then the final score, then the TV mo
   assert.ok(requests.includes("POST /api/v1/queue/next"));
 });
 
+const rows = (id: string) => page.el(id).children.map((li) => li.children.map((part) => part.textContent));
+
+test("between turns the TV shows the night's ranking since it was opened, and the song's all-time board", async () => {
+  await settle(); // the boards' timer went off with the results' one
+  assert.ok(requests.includes(`GET /api/v1/scoreboard/night?since=${encodeURIComponent(new Date(nightBegan).toISOString())}`));
+  assert.equal(page.el("tv-boards").hidden, false);
+  assert.deepEqual(rows("tv-night"), [
+    ["Ann", "130", "2 songs · best combo 15 · 7 Perfect"],
+    ["Bob", "85", "1 song · best combo 10 · 9 Perfect"],
+  ]);
+  assert.equal(page.el("tv-night-leaders").textContent, "Best combo: Ann (15) · Most Perfects: Bob (9)");
+  assert.equal(page.el("tv-song-board-box").hidden, false);
+  assert.equal(page.el("tv-song-board-title").textContent, "All-time: Song a");
+  assert.deepEqual(rows("tv-song-board"), [["Bob", "91"]]);
+});
+
 test("messages from other pages, or about other things, are ignored", () => {
   say(player("score", 99), "http://evil.test");
   say({ hello: 1 });
@@ -156,6 +180,7 @@ test("a change in the queue (a phone's skip) puts the next turn on at once", asy
   assert.equal(page.el("tv-who").textContent, "Anyone");
   assert.match(frame.src, /^player\.html\?id=s-b&queue=1/);
   assert.equal(page.el("tv-score-box").hidden, true, "the new turn starts without a score");
+  assert.equal(page.el("tv-boards").hidden, true, "nor the boards");
   assert.deepEqual(page.el("tv-upnext").children.map((li) => li.textContent), ["Cat - Song c"]);
 });
 
@@ -198,6 +223,21 @@ test("an empty queue shows the idle screen with the way to add songs", async () 
   assert.equal(frame.hidden, true);
   assert.equal(page.el("tv-who").textContent, "");
   assert.equal(page.el("tv-upnext").children.length, 0);
+});
+
+test("the idle screen shows the night's ranking alone, and no board at all before anyone has sung", async () => {
+  await settle();
+  assert.equal(page.el("tv-boards").hidden, false);
+  assert.equal(page.el("tv-night").children.length, 2);
+  assert.equal(page.el("tv-song-board-box").hidden, true);
+  nightEntries = [];
+  queue = turns(["y", "singing", []]);
+  FakeSource.last.listeners["queue"]?.();
+  await settle();
+  queue = turns();
+  FakeSource.last.listeners["queue"]?.();
+  await settle();
+  assert.equal(page.el("tv-boards").hidden, true);
 });
 
 test("trouble with the queue is shown", async () => {
