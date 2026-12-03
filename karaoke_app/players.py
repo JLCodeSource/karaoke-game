@@ -67,6 +67,7 @@ class PlayerSession(Base):
     player_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("players.player_id", ondelete="CASCADE"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    second_factor: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
 
 
 @dataclass(frozen=True)
@@ -155,7 +156,6 @@ class Accounts:
 
     async def start_session(self, player_id: str, *, days: int = SESSION_DAYS, second_factor: bool = False) -> str:
         """A new sign-in for the player: returns the token for the cookie."""
-        del second_factor  # stub: not stored yet
         token = secrets.token_urlsafe(32)
         async with self.sessions() as session, session.begin():
             await session.execute(delete(PlayerSession).where(PlayerSession.expires_at <= func.now()))
@@ -164,6 +164,7 @@ class Accounts:
                     token_hash=_token_hash(token),
                     player_id=uuid.UUID(player_id),
                     expires_at=datetime.now(UTC) + timedelta(days=days),
+                    second_factor=second_factor,
                 )
             )
         return token
@@ -183,8 +184,26 @@ class Accounts:
             return _info(row) if row else None
 
     async def host_for(self, token: str | None) -> PlayerInfo | None:
-        del token
-        return None
+        """The host a session token belongs to, when it was started with a second factor the host still has."""
+        if not token:
+            return None
+        second = select(Credential.credential_id).where(
+            Credential.player_id == Player.player_id, Credential.kind.in_(SECOND_FACTORS)
+        )
+        query = (
+            select(Player)
+            .join(PlayerSession, PlayerSession.player_id == Player.player_id)
+            .where(
+                PlayerSession.token_hash == _token_hash(token),
+                PlayerSession.expires_at > func.now(),
+                PlayerSession.second_factor,
+                Player.is_host,
+                second.exists(),
+            )
+        )
+        async with self.sessions() as session:
+            row = (await session.execute(query)).scalar_one_or_none()
+            return _info(row) if row else None
 
     async def end_session(self, token: str | None) -> None:
         if not token:

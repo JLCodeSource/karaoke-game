@@ -218,7 +218,7 @@ async def passkey_sign_in(body: CredentialBody, request: Request, response: Resp
         record_failure(address)
         raise refused from err
     await accounts.update_sign_count(stored["row"], verified.new_sign_count)
-    await sign_in_as(response, request, accounts, player.player_id)
+    await sign_in_as(response, request, accounts, player.player_id, second_factor=True)
     return _me(player)
 
 
