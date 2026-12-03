@@ -19,6 +19,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from catalog import Base, Song
 from players import MAX_NAME, Player, tidy_name
+from singing_queue import QueueEntry
 
 
 class Performance(Base):
@@ -48,6 +49,13 @@ class Recorded:
     personal_best: bool
 
 
+class SavedSinger(TypedDict):
+    """Whose a turn's result became: a player's account, or a guest's name."""
+
+    name: str
+    player: bool
+
+
 class NightEntry(TypedDict):
     """One singer's night: total score, songs sung, best combo and Perfects."""
 
@@ -73,6 +81,10 @@ def _count(details: dict[str, Any], group: str, field: str) -> int:
 
 
 class UnknownSongError(LookupError):
+    pass
+
+
+class UnknownTurnError(LookupError):
     pass
 
 
@@ -129,6 +141,34 @@ class Performances:
             )
             session.add(row)
         return str(row.performance_id), token
+
+    async def record_turn(self, entry_id: str, score: int, details: dict[str, Any]) -> list[SavedSinger]:
+        """The result of a turn the TV played, for each of its singers.
+
+        Only the player who joined the turn signed in (``QueueEntry.player_id``) gets it on their account; every other
+        name is a guest's, so a screen that isn't signed in can never put a score on anyone else's account.
+        """
+        saved: list[SavedSinger] = []
+        async with self.sessions() as session, session.begin():
+            entry = await session.get(QueueEntry, uuid.UUID(entry_id))
+            if entry is None:
+                raise UnknownTurnError(entry_id)
+            joined = await session.get(Player, entry.player_id) if entry.player_id else None
+            for name in entry.singers:
+                mine = joined is not None and name.casefold() == joined.name.casefold()
+                session.add(
+                    Performance(
+                        performance_id=uuid.uuid4(),
+                        player_id=joined.player_id if mine and joined else None,
+                        guest_name=None if mine else tidy_name(name),
+                        song_id=entry.song_id,
+                        score=score,
+                        details=details,
+                        created_at=func.clock_timestamp(),  # in the singers' order, though in one transaction
+                    )
+                )
+                saved.append(SavedSinger(name=joined.name if mine and joined else name, player=mine))
+        return saved
 
     async def claim(self, player_id: str, claim_token: str) -> int:
         """Move the guest's scores under the token to the player; how many moved (0 for an unknown or used token)."""

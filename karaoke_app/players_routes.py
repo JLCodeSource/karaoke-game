@@ -220,6 +220,15 @@ async def current_player(request: Request, accounts: AccountsDep) -> PlayerInfo:
 PlayerDep = Annotated[PlayerInfo, Depends(current_player)]
 
 
+async def signed_in_player(request: Request) -> PlayerInfo | None:
+    """Who is signed in, or None: for open routes that do a little more for a player."""
+    accounts: Accounts | None = getattr(request.app.state, "accounts", None)
+    return await accounts.player_for(request.cookies.get(COOKIE)) if accounts else None
+
+
+MaybePlayerDep = Annotated[PlayerInfo | None, Depends(signed_in_player)]
+
+
 @router.get("/api/v1/me/totp")
 async def totp_state(player: PlayerDep, accounts: AccountsDep) -> TotpState:
     return TotpState(state=await accounts.totp_state(player.player_id))

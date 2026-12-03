@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapped, mapped_column
 
 from catalog import Base, Song
+from players import PlayerInfo
 from queue_rules import clean_singers, fair_index
 
 
@@ -27,6 +28,10 @@ class QueueEntry(Base):
     entry_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     song_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("songs.song_id", ondelete="CASCADE"), index=True)
     singers: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    # the player who queued the turn signed in, with their own name among its singers: their result goes to their account
+    player_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("players.player_id", ondelete="SET NULL", name="fk_queue_entries_player"), nullable=True
+    )
     position: Mapped[float] = mapped_column(Float)
     status: Mapped[str] = mapped_column(String(8), default="waiting", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -87,9 +92,13 @@ class SingingQueue:
         async with self.sessions() as session:
             return [_turn(entry, song) for entry, song in (await session.execute(query)).all()]
 
-    async def add(self, song_id: str, singers: list[str], *, fair: bool = False) -> Turn:
-        """Queue a turn at the end, or with ``fair`` where fair rotation puts it. Only finished songs can be queued."""
+    async def add(self, song_id: str, singers: list[str], *, fair: bool = False, player: PlayerInfo | None = None) -> Turn:
+        """Queue a turn at the end, or with ``fair`` where fair rotation puts it. Only finished songs can be queued.
+
+        ``player`` is who queued it, when signed in: the turn is theirs too if their own name is among the singers.
+        """
         names = clean_singers(singers)
+        joined = player if player and player.name.casefold() in (name.casefold() for name in names) else None
         async with self.sessions() as session, session.begin():
             song = await session.get(Song, uuid.UUID(str(song_id)))
             if song is None:
@@ -106,7 +115,14 @@ class SingingQueue:
                 position = before + 1.0
             else:
                 position = (before + after) / 2
-            entry = QueueEntry(entry_id=uuid.uuid4(), song_id=song.song_id, singers=names, position=position, status="waiting")
+            entry = QueueEntry(
+                entry_id=uuid.uuid4(),
+                song_id=song.song_id,
+                singers=names,
+                position=position,
+                status="waiting",
+                player_id=uuid.UUID(joined.player_id) if joined else None,
+            )
             session.add(entry)
             turn = _turn(entry, song)
         await self._bump()
