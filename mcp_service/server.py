@@ -125,6 +125,16 @@ def build_server(client: httpx.AsyncClient, scopes: frozenset[str] = frozenset()
     mcp = FastMCP("karaoke")
     api = KaraokeApi(client)
 
+    add_read_tools(mcp, api)
+    add_resources(mcp, api)
+    if "queue" in scopes:
+        add_queue_actions(mcp, api)
+    return mcp
+
+
+def add_read_tools(mcp: FastMCP, api: KaraokeApi) -> None:
+    """The read-only tools, offered in every scope: search, song details and status, the queue."""
+
     @mcp.tool(annotations=READ_ONLY)
     async def search_songs(
         query: Annotated[str | None, Field(max_length=200, description="text in the title or artist")] = None,
@@ -164,11 +174,6 @@ def build_server(client: httpx.AsyncClient, scopes: frozenset[str] = frozenset()
     async def get_queue() -> dict[str, object]:
         """The shared singing queue: the turn being sung and the waiting turns, in order, with a version number."""
         return await api.queue()
-
-    add_resources(mcp, api)
-    if "queue" in scopes:
-        add_queue_actions(mcp, api)
-    return mcp
 
 
 def add_resources(mcp: FastMCP, api: KaraokeApi) -> None:
