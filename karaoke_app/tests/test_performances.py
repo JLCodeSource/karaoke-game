@@ -5,6 +5,7 @@ import importlib
 import secrets
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -134,3 +135,35 @@ def test_guest_and_claim_refusals(api: TestClient, song_ids: list[str]) -> None:
     assert api.post("/api/v1/me/claim", json={"claim_token": "short"}).status_code == 422
     cross = api.post("/api/v1/me/claim", json={"claim_token": "x" * 20}, headers={"Origin": "https://evil.example"})
     assert cross.status_code == 403
+
+
+def night_board(api: TestClient, since: datetime) -> list[dict[str, object]]:
+    response = api.get("/api/v1/scoreboard/night", params={"since": since.isoformat()})
+    assert response.status_code == 200, response.text
+    entries: list[dict[str, object]] = response.json()["entries"]
+    return entries
+
+
+def played(perfects: int, best_combo: int) -> dict[str, object]:
+    """The details the player saves: the judgement tally and the combo."""
+    return {"judgements": {"perfect": perfects, "great": 0, "good": 0, "miss": 0}, "combo": {"best": best_combo, "score": 0}}
+
+
+def test_the_nights_board_ranks_each_singer_since_the_night_began(api: TestClient, song_ids: list[str]) -> None:
+    lanterns, orbit = song_ids
+    as_player(api, "Ann")
+    api.post("/api/v1/performances", json={"song_id": lanterns, "score": 99, "details": played(40, 40)})  # last night
+    since = datetime.now(UTC)
+    api.post("/api/v1/performances", json={"song_id": lanterns, "score": 70, "details": played(5, 8)})
+    api.post("/api/v1/performances", json={"song_id": orbit, "score": 60, "details": played(2, 15)})
+    as_player(api, "Bob")
+    api.post("/api/v1/performances", json={"song_id": orbit, "score": 85, "details": played(9, 10)})
+    api.cookies.clear()
+    token = guest_result(api, lanterns, 90)["claim_token"]
+    guest_result(api, orbit, 50, claim=token)  # no details: nothing to count but the score
+
+    assert night_board(api, since) == [
+        {"name": "Dee", "total": 140, "songs": 2, "best_combo": 0, "perfects": 0},
+        {"name": "Ann", "total": 130, "songs": 2, "best_combo": 15, "perfects": 7},
+        {"name": "Bob", "total": 85, "songs": 1, "best_combo": 10, "perfects": 9},
+    ]
