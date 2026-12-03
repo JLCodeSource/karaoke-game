@@ -95,6 +95,11 @@ def tidy_name(name: str) -> str:
     return " ".join(str(name).split())[:MAX_NAME]
 
 
+def name_key(name: str) -> str:
+    """The form a name is stored and matched in: tidied and case-folded, so "ann " and "Ann" are one player."""
+    return tidy_name(name).casefold()
+
+
 def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -116,7 +121,7 @@ class Accounts:
         if not MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
             msg = f"The password needs at least {MIN_PASSWORD} characters"
             raise BadInputError(msg)
-        player = Player(player_id=uuid.uuid4(), name=name, name_key=name.casefold())
+        player = Player(player_id=uuid.uuid4(), name=name, name_key=name_key(name))
         secret = _hasher.hash(password)
         try:
             async with self.sessions() as session, session.begin():
@@ -129,13 +134,12 @@ class Accounts:
 
     async def check_password(self, name: str, password: str) -> PlayerInfo | None:
         """The player when the name and password match, else None (in about the same time either way)."""
-        key = tidy_name(name).casefold()
         async with self.sessions() as session, session.begin():
             row = (
                 await session.execute(
                     select(Player, Credential)
                     .join(Credential, Credential.player_id == Player.player_id)
-                    .where(Player.name_key == key, Credential.kind == "password")
+                    .where(Player.name_key == name_key(name), Credential.kind == "password")
                 )
             ).first()
             stored = row[1].secret if row else _DUMMY_HASH
@@ -204,9 +208,8 @@ class Accounts:
     async def make_host(self, name: str) -> PlayerInfo:
         """Make the named player (ignoring case) a host. They need an authenticator app or a passkey first."""
         async with self.sessions() as session, session.begin():
-            player = (
-                await session.execute(select(Player).where(Player.name_key == tidy_name(name).casefold()))
-            ).scalar_one_or_none()
+            found = await session.execute(select(Player).where(Player.name_key == name_key(name)))
+            player = found.scalar_one_or_none()
             if player is None:
                 raise UnknownPlayerError(name)
             second = select(Credential.credential_id).where(
