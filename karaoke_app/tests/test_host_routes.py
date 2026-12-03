@@ -8,6 +8,7 @@ import importlib
 import secrets
 import time
 from collections.abc import Awaitable, Callable, Iterator
+from datetime import datetime
 
 import pyotp
 import pytest
@@ -237,3 +238,39 @@ def test_only_a_player_with_a_second_factor_can_be_made_a_host(api: TestClient) 
 
 def test_an_unknown_name_cannot_be_made_a_host(api: TestClient) -> None:
     assert api.post("/api/v1/hosts", json={"name": "Nobody"}, headers={"X-API-Key": API_KEY}).status_code == 404
+
+
+# --- the audit log -------------------------------------------------------------------------------------------------
+
+
+def host_actions(api: TestClient, **headers: str) -> list[dict[str, str | None]]:
+    listed = api.get("/api/v1/host-actions", headers=headers)
+    assert listed.status_code == 200, listed.text
+    actions: list[dict[str, str | None]] = listed.json()["actions"]
+    return actions
+
+
+def test_a_hosts_change_is_logged_with_who_what_and_when(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_host(api, accounts)
+    before = time.time()
+    call_key_route(api)
+    newest = host_actions(api)[0]
+    assert (newest["actor"], newest["action"], newest["target"]) == ("Ann", f"PUT /api/v1/songs/{SONG}/lyric-offset", None)
+    assert newest["at"] is not None
+    assert datetime.fromisoformat(newest["at"]).timestamp() >= before - 1
+
+
+def test_reading_is_not_logged(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_host(api, accounts)
+    host_names(api)
+    host_actions(api)
+    assert host_actions(api) == []
+
+
+def test_granting_and_revoking_are_logged_with_the_player(api: TestClient) -> None:
+    signed_out_player_with_app(api, "Bob")
+    key = {"X-API-Key": API_KEY}
+    bob = api.post("/api/v1/hosts", json={"name": "bob"}, headers=key).json()
+    api.delete(f"/api/v1/hosts/{bob['player_id']}", headers=key)
+    logged = [(a["actor"], a["action"], a["target"]) for a in host_actions(api, **key)]
+    assert logged == [("API key", "revoke host", "Bob"), ("API key", "grant host", "Bob")], "newest first"

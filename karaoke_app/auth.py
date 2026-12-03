@@ -47,3 +47,6 @@ async def require_host(
     accounts: Accounts | None = getattr(request.app.state, "accounts", None)
     if accounts is None or await accounts.host_for(request.cookies.get(COOKIE)) is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sign in as a host, or send the API key")
+
+
+host_or_key = require_host  # stub: the guard alone, without the audit log
