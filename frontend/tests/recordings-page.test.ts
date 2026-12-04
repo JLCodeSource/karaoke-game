@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import type { FakeElement } from "./fake-dom.ts";
+import { settle, type FakeElement } from "./fake-dom.ts";
 import { aRecording } from "./helpers.ts";
 import { RECORDINGS_IDS, openRecordingsPage } from "./recordings-page-fake.ts";
 const HTML = new URL("../recordings.html", import.meta.url);
@@ -18,12 +18,13 @@ test("recordings.html has every element the page uses, its own stylesheet and mo
   assert.doesNotMatch(html, /<style|\sstyle=/);
 });
 
-const { page, sent } = await openRecordingsPage({
+const opened = await openRecordingsPage({
   recordings: [
     aRecording({ recording_id: "v1", kind: "video", content_type: "video/webm", song_id: "night-tune", created_at: 1_700_000_100 }),
     aRecording({ recording_id: "a1", kind: "audio", song_id: "<b>bold</b>" }),
   ],
 });
+const { page, sent } = opened;
 const el = (id: string): FakeElement => page.el(id);
 const rows = (): FakeElement[] => el("recording-list").children;
 
@@ -56,4 +57,50 @@ test("a row says what it is as text: kind, song and date, so a song id with mark
   assert.match(audio?.textContent ?? "", /<b>bold<\/b>/);
   assert.equal(el("recording-list").innerHTML, "", "nothing is written as markup");
   assert.ok(rows().every((row) => row.innerHTML === ""));
+});
+
+const deletes = (): string[] => sent.filter((s) => s.startsWith("DELETE"));
+const button = (row: FakeElement | undefined, cls: string): FakeElement => {
+  const found = row?.querySelector(`button.${cls}`);
+  if (!found) throw new Error(`no button.${cls} in the row`);
+  return found;
+};
+
+test("delete asks first: Keep sends nothing and puts the row back as it was", async () => {
+  const [video] = rows();
+  assert.equal(button(video, "confirm-delete").hidden, true, "no confirm until Delete is pressed");
+  await button(video, "delete").fire("click");
+  assert.equal(button(video, "delete").hidden, true);
+  assert.equal(button(video, "confirm-delete").hidden, false);
+  assert.match(button(video, "confirm-delete").textContent, /for good/);
+  await button(video, "keep").fire("click");
+  assert.equal(button(video, "delete").hidden, false);
+  assert.equal(button(video, "confirm-delete").hidden, true);
+  assert.deepEqual(deletes(), []);
+});
+
+test("when the server refuses, the row stays and the page says why", async () => {
+  opened.deleteStatus = 500;
+  const [video] = rows();
+  await button(video, "delete").fire("click");
+  await button(video, "confirm-delete").fire("click");
+  await settle();
+  assert.deepEqual(deletes(), ["DELETE /api/v1/recordings/v1"]);
+  assert.equal(rows().length, 2);
+  assert.match(el("message").textContent, /Could not delete the recording \(500\)/);
+  opened.deleteStatus = 204;
+});
+
+test("confirming deletes it on the server and takes the row away; the last one leaves the empty note", async () => {
+  for (const id of ["v1", "a1"]) {
+    const target = rows()[0];
+    await button(target, "delete").fire("click");
+    await button(target, "confirm-delete").fire("click");
+    await settle();
+    assert.ok(deletes().includes(`DELETE /api/v1/recordings/${id}`), id);
+    assert.equal(el("message").textContent, "Deleted.");
+  }
+  assert.equal(rows().length, 0);
+  assert.equal(el("empty").hidden, false);
+  assert.deepEqual(opened.recordings, []);
 });
