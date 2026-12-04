@@ -124,3 +124,24 @@ def test_no_page_stylesheet_sets_a_raw_colour() -> None:
                 continue
             raw = RAW_COLOUR.findall(without_comments((FRONTEND / href).read_text()))
             assert not raw, f"{name}: {href} sets raw colours {raw}; use a token from css/tokens.css"
+
+
+# Each page's one main action (design audit X3: no page had a primary button).
+PRIMARY = {
+    "index.html": "submit",
+    "account.html": "sign-in",
+    "player.html": "play",
+    "melody.html": "save",
+    "music.html": "import-selected",
+    "lab.html": "save",
+    "phone.html": "start-mic",
+    "tv.html": "tv-start",
+    "remote.html": "remote-next",
+}
+
+
+def test_each_page_marks_its_one_main_action_primary() -> None:
+    for name, button_id in PRIMARY.items():
+        primaries = re.findall(r'<button[^>]*\bid="([^"]+)"[^>]*class="[^"]*\bbtn-primary\b', PAGES[name])
+        primaries += re.findall(r'<button[^>]*class="[^"]*\bbtn-primary\b[^"]*"[^>]*\bid="([^"]+)"', PAGES[name])
+        assert primaries == [button_id], f"{name}: primary buttons {primaries}, want only #{button_id}"
