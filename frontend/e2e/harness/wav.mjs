@@ -9,8 +9,8 @@ export function wavOf(sample, seconds, rate = 8000) {
   return buf;
 }
 
-/** A steady sine at `hz`, quiet enough to sit under a voice: the backing the old night script serves. */
-export const sineWav = (seconds = 6.5, hz = 220, rate = 8000) => wavOf((t) => Math.sin(2 * Math.PI * hz * t) * 0.09, seconds, rate);
+/** A steady sine at `hz`, quiet enough to sit under a voice: the backing night.mjs serves. */
+export const sineWav = (seconds = 6.5, hz = 220, rate = 8000) => wavOf((t) => Math.sin(2 * Math.PI * hz * t) * (3000 / 32767), seconds, rate);
 
 const midiHz = (pitch) => 440 * 2 ** ((pitch - 69) / 12);
 
