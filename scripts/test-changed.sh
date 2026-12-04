@@ -32,7 +32,8 @@ level=quick
 if [ -n "$images$e2e" ]; then level=full; fi
 # The pre-push hook runs with git's connection to GitHub open, and GitHub drops it during a long run. scripts/push.sh runs
 # the checks first (no connection yet); the hook then finds them recorded for this commit and returns at once.
-if [ -z "$plan" ] && [ -z "${TEST_EVERYTHING:-}" ] && passed_before "$level"; then
+started_on=$(head_tree)
+if [ -z "$plan" ] && [ -z "${TEST_EVERYTHING:-}" ] && passed_before "$level" >/dev/null; then
   echo "test-changed: this commit already passed the $level checks"
   exit 0
 fi
@@ -301,5 +302,5 @@ if [ ${#gate_areas[@]} -gt 0 ]; then
     "${gate_areas[@]}"
 fi
 section ""
-record_pass "$level"
+record_pass "$level" "$started_on"
 echo "test-changed: all passed"
