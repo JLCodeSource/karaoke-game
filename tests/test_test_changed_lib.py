@@ -573,3 +573,38 @@ def test_the_e2e_step_runs_the_browser_tests_on_its_stack() -> None:
     script = (SCRIPTS / "test-changed.sh").read_text()
     step = script[script.index('section "e2e pipeline') : script.index('elif [ -n "$images" ]')]
     assert step.index("pytest -m e2e tests/e2e") < step.index('browser_e2e "$PWD/frontend"')
+
+
+LEFTOVER_DOCKER = """#!/usr/bin/env bash
+# Records each call like FAKE_DOCKER; `volume ls` answers with what $LEFTOVER_VOLUMES names
+printf '%s\\n' "$@" >>"$DOCKER_LOG"
+echo >>"$DOCKER_LOG"
+if [ "$1 $2" = "volume ls" ] && [ -n "${LEFTOVER_VOLUMES:-}" ]; then printf '%s\\n' $LEFTOVER_VOLUMES; fi
+"""
+
+
+def leftovers(tmp_path: Path, docker_log: Path, volumes: str = "") -> subprocess.CompletedProcess[str]:
+    path = fake_on_path(docker_log.parent, "docker", LEFTOVER_DOCKER)
+    return sh(tmp_path, "stack_leftovers karaoke-ci-1", PATH=path, DOCKER_LOG=str(docker_log), LEFTOVER_VOLUMES=volumes)
+
+
+def test_a_torn_down_stack_with_nothing_left_passes(tmp_path: Path, docker_log: Path) -> None:
+    result = leftovers(tmp_path, docker_log)
+    assert result.returncode == 0, result.stderr
+    filters = [option_values(call, "--filter") for call in docker_calls(docker_log)]
+    assert filters
+    assert all(f == ["label=com.docker.compose.project=karaoke-ci-1"] for f in filters)
+    assert {tuple(call[:2]) for call in docker_calls(docker_log)} >= {("ps", "-aq"), ("volume", "ls"), ("network", "ls")}
+
+
+def test_a_volume_the_teardown_left_fails_and_is_named(tmp_path: Path, docker_log: Path) -> None:
+    """The acceptance of the browser e2e: no containers or volumes outlive a run (a quiet `down -v` hid them)."""
+    result = leftovers(tmp_path, docker_log, volumes="karaoke-ci-1_music-e2e")
+    assert result.returncode == 1
+    assert "karaoke-ci-1_music-e2e" in result.stderr
+
+
+def test_the_run_checks_its_stack_is_gone_after_taking_it_down() -> None:
+    script = (SCRIPTS / "test-changed.sh").read_text()
+    cleanup = script[script.index("cleanup() {") : script.index("trap cleanup EXIT")]
+    assert cleanup.index("down -v --remove-orphans") < cleanup.index("stack_leftovers")
