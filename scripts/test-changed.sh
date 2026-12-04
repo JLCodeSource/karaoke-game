@@ -226,7 +226,7 @@ fi
 # The compose stack needs these; the values only live as long as the run.
 export MINIO_ROOT_USER=e2e MINIO_ROOT_PASSWORD=e2e-password-not-a-secret MINIO_ACCESS_KEY=e2e
 export MINIO_SECRET_KEY=e2e-password-not-a-secret MINIO_ENDPOINT=minio:9000 MINIO_BUCKET=e2e
-export REDPANDA_BROKERS=redpanda:9092 KARAOKE_API_KEY=e2e-api-key
+export REDPANDA_BROKERS=redpanda:9092 KARAOKE_API_KEY=e2e-api-key KARAOKE_MCP_TOKEN=e2e-mcp-token
 export REDPANDA_SASL_USER=e2e REDPANDA_SASL_PASSWORD=e2e-redpanda-password-not-a-secret
 export POSTGRES_PASSWORD=e2e-postgres-password-not-a-secret
 
@@ -244,7 +244,9 @@ if [ -n "$e2e" ] && pipeline_changed; then
   tls_dirs+=("$e2e_tls")
   ops/redpanda-tls.sh "$e2e_tls" >/dev/null
   export REDPANDA_TLS_DIR=$e2e_tls
-  "${COMPOSE[@]}" up -d --build redpanda minio separation-service notes-service karaoke-app
+  # Caddy and the MCP server too (tests/e2e/test_mcp_http.py). Exported, so the clean-up's `down -v` takes them as well
+  export COMPOSE_PROFILES=https,mcp
+  "${COMPOSE[@]}" up -d --build redpanda minio separation-service notes-service karaoke-app caddy mcp-service
   redpanda_healthy() { "${COMPOSE[@]}" exec -T redpanda rpk cluster health | grep -q 'Healthy:.*true'; }
   # The API's /health says nothing about the broker, and Docker accepts on the published Kafka port before Redpanda
   # listens (or when it died at startup): pytest bootstraps from that port, so wait for it. A stack that never gets
