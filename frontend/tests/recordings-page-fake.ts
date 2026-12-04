@@ -1,5 +1,5 @@
 // The recordings page's tests: the element ids recordings.html declares, and the page opened against a fake API.
-import { installPage, setGlobal, settle, type FakePage } from "./fake-dom.ts";
+import { installPage, setGlobal, settle, type FakeElement, type FakePage } from "./fake-dom.ts";
 import { reply } from "./helpers.ts";
 import type { Recording } from "../js/recordings.js";
 
@@ -41,3 +41,6 @@ export async function openRecordingsPage({ signedIn = true, recordings = [] }: {
   await settle(5);
   return opened;
 }
+
+/** A row's player: its <video> or its <audio>. */
+export const mediaOf = (row: FakeElement | undefined): FakeElement | null => row?.querySelector("video") ?? row?.querySelector("audio") ?? null;
