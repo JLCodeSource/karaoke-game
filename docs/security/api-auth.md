@@ -10,7 +10,8 @@ and the table are updated.
 | Guard | What it is | Where |
 | --- | --- | --- |
 | **key** | `X-API-Key` header must equal `KARAOKE_API_KEY` (`hmac.compare_digest`; 503 when no key is configured, so unset means disabled, not open) | `auth.require_api_key` |
-| **host-or-key** | the key as above, or a signed-in **host's** session started with the authenticator code or a passkey ([hosts.md](hosts.md)); includes same-origin; a key that is sent is always checked. `require_host` also writes every change to the audit log | `auth.host_or_key`, `auth.require_host` |
+| **host-or-key** | the key as above, or a signed-in **host's** session started with the authenticator code or a passkey ([hosts.md](hosts.md)); includes same-origin; a key that is sent is always checked. Only the routes scripts call (the batch runner, the MCP server). `require_host_or_key` also writes every change to the audit log | `auth.host_or_key`, `auth.require_host_or_key` |
+| **host** | a signed-in **host's** second-factor session and nothing else; includes same-origin. The API key does not open it (a key that is sent is ignored). Every other managing route. `require_host` also writes every change to the audit log | `auth.host_only`, `auth.require_host` |
 | **session** | the signed-in player's `karaoke_session` cookie (HttpOnly, SameSite=Lax); 401 without one. The API key is not a session | `players_routes.current_player` |
 | **same-origin** | refuses (403) a request whose `Origin` is another site; stops a page a guest visits from driving the app (CSRF) | `players_routes.same_origin` |
 | **open** | no guard; the reason is in the last column | |
@@ -23,6 +24,8 @@ Properties checked by tests:
   The API key does not open session routes.
 - A host-or-key route answers 401 to a player who is not a host, and to a host whose session was not started with a
   second factor; 403 when a host's session comes from another site's page (`tests/test_host_routes.py`).
+- A host route answers 401 to the API key alone (`test_host_routes_refuse_the_api_key`): the key opens only the
+  scripts' routes (bead `karaoke-security-api-key-scope`).
 
 CORS (`main.py`): only `CORS_ORIGINS` (default localhost:8000), no credentials, methods GET/POST/PUT/DELETE.
 
@@ -35,37 +38,39 @@ Files: `api` = `karaoke_app/api.py`, and so on. "Gap" means a bead has been rais
 | GET | `/health`, `/metrics`, `/status`, `/ready` | shared/utils/endpoints | open | liveness and metrics probes; no song or player data |
 | GET | `/docs`, `/redoc`, `/openapi.json` | FastAPI | open | schema only; harmless on a LAN, could be switched off in production (bead) |
 | * | `/` (static player) | main | open | the web page itself |
-| POST | `/api/v1/songs` | api | host-or-key | ingest |
+| POST | `/api/v1/songs` | api | host-or-key | ingest (the batch runner, curl) |
 | GET | `/api/v1/songs` | api | open | the catalog the party browses |
 | GET | `/songs/{id}/status` | api | open | processing progress shown to everyone |
 | GET | `/songs/{id}` | api | open | song package for the player |
 | GET | `/songs/{id}/lyric-notes` | api | open | the player needs it to sing |
-| POST | `/api/v1/songs/{id}/align-lyrics` | api | host-or-key | |
-| DELETE | `/api/v1/songs/{id}/align-lyrics` | api | host-or-key | |
-| POST | `/api/v1/songs/{id}/lrclib-words` | api | host-or-key | |
-| DELETE | `/api/v1/songs/{id}/lrclib-words` | api | host-or-key | |
-| POST | `/api/v1/songs/{id}/lyrics` | api | host-or-key | |
-| POST | `/api/v1/lyrics/backfill` | api | host-or-key | |
-| GET | `/api/v1/lyrics/backfill/{job_id}` | api | host-or-key | |
-| PUT | `/api/v1/songs/{id}/lyric-offset` | api | host-or-key | |
+| POST | `/api/v1/songs/{id}/align-lyrics` | api | host | |
+| DELETE | `/api/v1/songs/{id}/align-lyrics` | api | host | |
+| POST | `/api/v1/songs/{id}/lrclib-words` | api | host | |
+| DELETE | `/api/v1/songs/{id}/lrclib-words` | api | host | |
+| POST | `/api/v1/songs/{id}/lyrics` | api | host | |
+| POST | `/api/v1/lyrics/backfill` | api | host | |
+| GET | `/api/v1/lyrics/backfill/{job_id}` | api | host | |
+| POST | `/api/v1/covers/backfill` | cover_routes | host | |
+| GET | `/api/v1/covers/backfill/{job_id}` | cover_routes | host | |
+| PUT | `/api/v1/songs/{id}/lyric-offset` | api | host | |
 | GET | `/api/v1/songs/{id}/melody` | api | open | melody versions; the player reads them |
-| PUT | `/api/v1/songs/{id}/melody` | api | host-or-key | |
-| DELETE | `/api/v1/songs/{id}/melody` | api | host-or-key | |
+| PUT | `/api/v1/songs/{id}/melody` | api | host | |
+| DELETE | `/api/v1/songs/{id}/melody` | api | host | |
 | GET | `/data/lyrics/{id}`, `/data/melody/{id}` | api | open | files the player loads |
 | GET | `/data/accompaniment/{id}`, `/data/vocals/{id}` | api | open | audio the player loads (Range) |
 | GET | `/data/stems/{id}/{option}/{stem}` | api | open | kept stems the player previews |
 | GET | `/api/v1/songs/{id}/stems` | api | open | stem options listing |
-| PUT | `/api/v1/songs/{id}/stems/active` | api | host-or-key | |
-| POST | `/api/v1/songs/{id}/reprocess` | api | host-or-key | |
-| POST | `/api/v1/reprocess` | api | host-or-key | |
-| DELETE | `/api/v1/songs/{id}` | api | host-or-key | |
+| PUT | `/api/v1/songs/{id}/stems/active` | api | host-or-key | the batch runner chooses the stems it made |
+| POST | `/api/v1/songs/{id}/reprocess` | api | host-or-key | the batch runner |
+| POST | `/api/v1/reprocess` | api | host-or-key | batch reprocess of outdated songs |
+| DELETE | `/api/v1/songs/{id}` | api | host | |
 | GET | `/api/v1/music` | music_routes | open | the music folder browser (lists file names) |
 | GET | `/api/v1/music/art`, `/api/v1/music/found-art` | music_routes | open | cover art |
 | POST | `/api/v1/music/enrich` | music_routes | open | **gap**: no same-origin guard and triggers outbound lookups |
-| POST | `/api/v1/music/import` | music_routes | host-or-key | puts chosen files of the music folder in the catalog and queues separation, so it needs the key like an upload; reads only paths inside the folder (`music_scan.inside`) |
-| GET | `/api/v1/hosts`, `/api/v1/host-actions` | hosts_routes | host-or-key | the hosts, and the audit log ([hosts.md](hosts.md)) |
-| POST | `/api/v1/hosts` | hosts_routes | host-or-key | grant the role; the key is one way to make the first host |
-| DELETE | `/api/v1/hosts/{player_id}` | hosts_routes | host-or-key | revoke the role |
+| POST | `/api/v1/music/import` | music_routes | host-or-key | the MCP server calls it with the key; puts chosen files of the music folder in the catalog and queues separation, so it needs the key like an upload; reads only paths inside the folder (`music_scan.inside`) |
+| GET | `/api/v1/hosts`, `/api/v1/host-actions` | hosts_routes | host | the hosts, and the audit log ([hosts.md](hosts.md)) |
+| POST | `/api/v1/hosts` | hosts_routes | host | grant the role; the first host is made with `host_cli` |
+| DELETE | `/api/v1/hosts/{player_id}` | hosts_routes | host | revoke the role |
 | POST | `/api/v1/players` | players_routes | same-origin | sign-up is open to anyone who can reach the game |
 | POST | `/api/v1/sessions` | players_routes | same-origin | sign-in |
 | DELETE | `/api/v1/sessions` | players_routes | same-origin | sign-out |
@@ -94,8 +99,8 @@ Files: `api` = `karaoke_app/api.py`, and so on. "Gap" means a bead has been rais
 | GET | `/api/v1/shared/{token}` | shares_routes | open, rate-limited | the token is the credential; kind, type and date only |
 | GET | `/api/v1/shared/{token}/media` | shares_routes | open, rate-limited | the token is the credential |
 | POST | `/api/v1/debug/pitch-traces` | pitch_traces_routes | session + same-origin | size capped |
-| GET | `/api/v1/debug/pitch-traces`, `/{id}` | pitch_traces_routes | host-or-key | |
-| DELETE | `/api/v1/debug/pitch-traces/{id}` | pitch_traces_routes | host-or-key | |
+| GET | `/api/v1/debug/pitch-traces`, `/{id}` | pitch_traces_routes | host | |
+| DELETE | `/api/v1/debug/pitch-traces/{id}` | pitch_traces_routes | host | |
 | GET | `/api/v1/me/pitch-traces`, `/{id}` | pitch_traces_routes | session | owner only |
 | DELETE | `/api/v1/me/pitch-traces`, `/{id}` | pitch_traces_routes | session + same-origin | owner only |
 | GET | `/api/v1/queue`, `/api/v1/queue/events` | queue_routes | open | every screen at the party shows the queue |
