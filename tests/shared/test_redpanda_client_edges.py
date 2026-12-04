@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 from kafka.errors import KafkaConnectionError
 
-from shared.json_types import JSONObject, JSONValue
+from shared.json_types import JSONValue
 from shared.testing.servers import free_port
 from shared.utils import redpanda
 from shared.utils.redpanda import (
@@ -335,33 +335,6 @@ async def test_send_message_reports_a_failed_confirmation() -> None:
         await client.send_message("t", "m", "k")
 
 
-@pytest.mark.asyncio
-async def test_send_batch_skips_when_the_thread_cannot_start() -> None:
-    client = client_with(producer=Stub(send=shutting_down))
-    assert await client.send_messages_batch("t", [{"a": 1}]) is False
-
-
-@pytest.mark.asyncio
-async def test_send_batch_skips_when_confirming_hits_shutdown() -> None:
-    client = client_with(producer=Stub(send=lambda *_a, **_k: Stub()))
-    assert await client.send_messages_batch("t", [{"a": 1}]) is False
-
-
-@pytest.mark.asyncio
-async def test_send_batch_adds_a_timestamp_and_client_id_and_keys_by_the_field() -> None:
-    sent: list[tuple[JSONObject, str | None]] = []
-
-    def send(_topic: str, value: JSONObject, key: str | None, **_kw: object) -> Stub:
-        sent.append((value, key))
-        return Stub(get=lambda **_k: object())
-
-    client = client_with(producer=Stub(send=send))
-    assert await client.send_messages_batch("t", [{"id": 5, "a": 1}, {"a": 2}], key_field="id") is True
-    assert [key for _, key in sent] == ["5", None]
-    assert sent[0][0]["client_id"] == "edge"
-    assert isinstance(sent[0][0]["timestamp"], int)
-
-
 # consuming ---------------------------------------------------------------------------------------------------------
 
 
@@ -414,83 +387,7 @@ async def test_topic_calls_without_a_reachable_broker_are_topic_errors(no_broker
         await client.delete_topic("t")
     with pytest.raises(TopicError, match="Topic listing failed"):
         await client.list_topics()
-    with pytest.raises(TopicError, match="Topic info retrieval failed"):
-        await client.get_topic_info("t")
     assert await client.topic_exists("t") is False
-
-
-@pytest.mark.asyncio
-async def test_cluster_info_without_a_reachable_broker_is_a_client_error(no_broker: RedpandaClient) -> None:
-    with pytest.raises(RedpandaClientError, match="Cluster info retrieval failed"):
-        await no_broker.get_cluster_info()
-
-
-@pytest.mark.asyncio
-async def test_topic_calls_at_shutdown_are_skipped_with_empty_answers() -> None:
-    client = client_with(admin=Stub())
-    assert await client.create_topic("t") is False
-    assert await client.delete_topic("t") is False
-    assert await client.list_topics() == []
-    assert await client.topic_exists("t") is False
-    assert await client.get_cluster_info() == {"brokers": [], "controller": None, "topics": []}
-    assert await client.get_topic_info("t") == {"name": "t", "partitions": 0, "replication_factor": 0, "partition_details": []}
-
-
-@pytest.mark.asyncio
-async def test_topic_info_of_an_unknown_topic_is_not_found() -> None:
-    client = client_with(admin=Stub(describe_topics=lambda _topics: []))
-    with pytest.raises(TopicError, match="Topic t not found"):
-        await client.get_topic_info("t")
-
-
-@pytest.mark.asyncio
-async def test_topic_info_without_partitions_has_no_replication_factor() -> None:
-    client = client_with(admin=Stub(describe_topics=lambda _topics: [{"name": "t", "partitions": []}]))
-    assert await client.get_topic_info("t") == {"name": "t", "partitions": 0, "replication_factor": 0, "partition_details": []}
-
-
-@pytest.mark.asyncio
-async def test_topic_info_reads_either_spelling_of_a_partition() -> None:
-    described = [{"name": "t", "partitions": [{"id": 3, "leader": 1, "replicas": [1, 2], "isr": [1]}]}]
-    info = await client_with(admin=Stub(describe_topics=lambda _topics: described)).get_topic_info("t")
-    assert info["replication_factor"] == 2
-    assert info["partition_details"] == [{"id": 3, "leader": 1, "replicas": [1, 2], "isr": [1]}]
-
-
-@pytest.mark.asyncio
-async def test_cluster_info_reads_the_spellings_of_brokers_controller_and_topics() -> None:
-    described = {
-        "brokers": [{"broker_id": 4, "host": "h", "port": 9}, {"id": 5}],
-        "controller": {"id": 4},
-        "topics": {"a": {}, "b": {}},
-    }
-    info = await client_with(admin=Stub(describe_cluster=lambda: described)).get_cluster_info()
-    assert info == {
-        "brokers": [{"id": 4, "host": "h", "port": 9}, {"id": 5, "host": "", "port": 0}],
-        "controller": 4,
-        "topics": ["a", "b"],
-    }
-
-
-@pytest.mark.asyncio
-async def test_cluster_info_without_a_controller_names_none() -> None:
-    info = await client_with(admin=Stub(describe_cluster=lambda: {"brokers": [], "topics": ["a"]})).get_cluster_info()
-    assert dict(info) == {"brokers": [], "controller": None, "topics": ["a"]}
-
-
-@pytest.mark.asyncio
-async def test_cluster_info_falls_back_to_the_clients_own_view_when_describe_cluster_breaks() -> None:
-    broker = type("Broker", (), {"node_id": 1, "host": "h", "port": 2})()
-    controller = type("Controller", (), {"node_id": 1})()
-    cluster = type("Cluster", (), {"controller": controller, "brokers": lambda _self: [broker]})()
-
-    def broken() -> None:
-        msg = "endpoint_type"
-        raise KeyError(msg)
-
-    admin = Stub(describe_cluster=broken, list_topics=lambda: ["a"], _manager=type("Manager", (), {"cluster": cluster})())
-    info = await client_with(admin=admin).get_cluster_info()
-    assert info == {"brokers": [{"id": 1, "host": "h", "port": 2}], "controller": 1, "topics": ["a"]}
 
 
 @pytest.mark.asyncio
@@ -500,7 +397,7 @@ async def test_creating_a_topic_that_already_exists_still_counts(redpanda: str, 
     try:
         assert await client.create_topic(topic) is True
         assert await client.topic_exists(topic) is True
-        assert (await client.get_topic_info(topic))["partitions"] == 1
+        assert len((await client._admin()).describe_topics([topic])[0]["partitions"]) == 1
     finally:
         await client.disconnect()
 
