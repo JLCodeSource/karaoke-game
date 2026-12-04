@@ -52,8 +52,8 @@ physical or root access to the machine running the game.
 
 How the game is hardened, and what each protection does and doesn't cover, is written down in
 [docs/security/](docs/security/): API keys and routes, hosts, sessions and passkeys, uploads and paths, phone rooms,
-containers and the network, logging and personal data, dependencies, and the static scans. It is also a good starting
-point if you want to know where to look.
+the [MCP server](docs/security/mcp-server.md), containers and the network, logging and personal data, dependencies, and
+the static scans. It is also a good starting point if you want to know where to look.
 
 Two things are on you when you run the game for others: keep `.env` private (it holds every secret) and don't put the
 plain HTTP port on the open internet; use the `https` profile and a network you trust ([docs/https.md](docs/https.md)).
