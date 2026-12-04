@@ -464,6 +464,86 @@ def test_a_failing_step_names_itself_even_when_the_tool_prints_nothing(repo: Pat
     assert "uvx" in result.stderr
 
 
+def clean_branch(repo: Path) -> None:
+    """`feat` changing only a workflow file (no service area, so the stubbed tools are all a run calls), with the real
+    scripts installed and kept out of `git status`: a recorded pass needs a clean tree."""
+    branch_changing(repo, ".github/workflows/x.yml")
+    (repo / ".git" / "info" / "exclude").write_text("/scripts/\n")
+
+
+def stubbed_run(repo: Path, tmp_path: Path, *args: str, fail: bool = False, **env: str) -> tuple[int, str, list[str]]:
+    """Run the real script with the STUBS logging their command lines (uvx failing when FAIL); return its exit code, its
+    output and the tools it called."""
+    bin_dir, log = tmp_path / "run-bin", tmp_path / "run-calls.log"
+    bin_dir.mkdir(exist_ok=True)
+    log.unlink(missing_ok=True)
+    for name in STUBS:
+        stub_tool(bin_dir, name, f'echo "{name} $*" >> "{log}"' + ("; exit 1" if fail and name == "uvx" else ""))
+    result = subprocess.run(  # noqa: S603 -- arguments from the tests
+        ["bash", "scripts/test-changed.sh", *args],  # noqa: S607
+        cwd=repo, capture_output=True, text=True,
+        env=clean_env(PATH=path_with(bin_dir), **env),
+    )  # fmt: skip
+    calls = log.read_text().splitlines() if log.exists() else []
+    return result.returncode, result.stdout + result.stderr, calls
+
+
+def test_pushing_a_tree_that_passed_the_full_check_runs_nothing_and_shows_the_pass(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    record(repo, "everything e2e")
+    status, output, calls = stubbed_run(repo, tmp_path)
+    assert (status, calls) == (0, [])
+    assert "already passed" in output
+    assert "everything e2e" in output
+    assert git(repo, "rev-parse", "HEAD^{tree}") in output
+
+
+def test_a_review_of_a_tree_that_already_passed_everything_runs_nothing(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    record(repo, "everything e2e")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "the reviewer's merge, changing nothing")
+    status, _, calls = stubbed_run(repo, tmp_path, "--e2e", TEST_EVERYTHING="1")
+    assert (status, calls) == (0, [])
+
+
+def test_testing_everything_reruns_a_tree_that_passed_only_the_quick_checks(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    record(repo, "quick")
+    _, _, calls = stubbed_run(repo, tmp_path, TEST_EVERYTHING="1")
+    assert calls != []
+
+
+def test_test_rerun_runs_a_tree_that_already_passed(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    record(repo, "everything e2e")
+    _, _, calls = stubbed_run(repo, tmp_path, TEST_RERUN="1")
+    assert calls != []
+
+
+def test_a_changed_tree_runs_the_checks_again(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    record(repo, "everything e2e")
+    commit(repo, ".github/workflows/y.yml")
+    _, _, calls = stubbed_run(repo, tmp_path)
+    assert calls != []
+
+
+def test_a_passing_run_is_recorded_and_the_next_run_of_its_tree_skips(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    status, _, calls = stubbed_run(repo, tmp_path)
+    assert (status, calls != []) == (0, True)
+    assert len(stamps(repo)) == 1
+    status, _, calls = stubbed_run(repo, tmp_path)
+    assert (status, calls) == (0, [])
+
+
+def test_a_failed_run_records_nothing(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    status, _, _ = stubbed_run(repo, tmp_path, fail=True)
+    assert status != 0
+    assert stamps(repo) == []
+
+
 SAMPLE_CONTAINER_FILES = ["ops/Caddyfile", "docker-compose.yml", "notes_service/Dockerfile", ".env.example"]
 
 
