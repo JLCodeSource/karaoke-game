@@ -111,6 +111,8 @@ refactor.
     and a later run of the same tree in a mode it covers (the push, a review) prints that pass and runs nothing.
     `TEST_RERUN=1` runs it anyway. `docs/testing.md` has the rules.
   - GPU tests take `/tmp/karaoke-gpu.lock`, so a run may wait for another job.
+  - Test servers and compose stacks take `/tmp/karaoke-fullcheck.lock` inside the script, so a run may wait there too.
+    Don't wrap the script or `scripts/push.sh` in `flock` of it.
 - **Types:** `mypy --strict` must pass in every service and in `utils/`, `prototypes/`, `scripts/`, `tests/e2e/` and `tests/test_coverage_gate.py`.
   - Per service: `make types-<service>`, with settings in each `pyproject.toml`. Repo scripts: `uv run mypy` from the
     repo root, with settings in the root `pyproject.toml`.
