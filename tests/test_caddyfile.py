@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from shared.testing.servers import free_port
 from tests.compose_support import module_constants
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,12 +29,6 @@ def caddy_image() -> str:
     match = re.search(r"^\s+image: (caddy:\S+)", (ROOT / "docker-compose.yml").read_text(), re.MULTILINE)
     assert match
     return match.group(1)
-
-
-def free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind((IP_HOST, 0))
-        return int(sock.getsockname()[1])
 
 
 def docker(*args: str) -> subprocess.CompletedProcess[str]:

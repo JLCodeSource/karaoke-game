@@ -20,6 +20,10 @@ real servers (one MinIO, one Redpanda, and karaoke_app's own Postgres).
   holds it; a run that must wait prints `test-changed: waiting for <lock>`. Once taken, the lock is held to the end of the
   run. Callers don't wrap the script, or `scripts/push.sh`, in `flock` of this lock any more: the script takes it itself.
   A caller that still does is detected (its `flock` holds the lock for this run) and does not deadlock.
+- **Ports below the ephemeral range.** Test servers and e2e stacks take their host ports from `shared/testing/ports.py`,
+  which picks free ports from 20000 up to the kernel's ephemeral range (`/proc/sys/net/ipv4/ip_local_port_range`). A port-0
+  pick comes from that range, which outgoing connections and other programs share, so it could be taken before docker bound
+  it ("address already in use"), and on a busy machine it was.
 
 ## Container changes run the e2e pipeline
 
