@@ -106,8 +106,11 @@ sees the record, and the tree, not the commit, is the key: a merge that changes 
   (`--images`) and `e2e` (`--e2e`), or `quick` for none. A pass covers a run that asks for nothing it did not run: the
   worker's `TEST_EVERYTHING=1 ... --e2e` pass covers the plain pre-push run and `scripts/push.sh`, and the coordinator's
   `TEST_EVERYTHING=1 ... --e2e` review of the same tree. A quick pass never covers a `TEST_EVERYTHING` run.
+  A run without `everything` tests only what differs from its base, so its mode also carries `base:<sha>` (the commit
+  `origin/dev` or `BASE` named) and its pass covers only the same base: once dev moves, the same tree runs again. An
+  `everything` pass covers any base.
 - **Skipping.** A covered run runs nothing and prints the pass it found:
-  `test-changed: tree <tree> already passed (everything e2e | commit <hash> | <time>); nothing to run for quick`.
+  `test-changed: tree <tree> already passed (everything e2e | commit <hash> | <time>); nothing to run for base:<sha>`.
   `TEST_RERUN=1` runs it anyway.
 - **What never writes a record.** A failed or interrupted run (the record is the last step), a run with uncommitted or
   untracked changes, and a run whose HEAD moved to another tree while it ran. A record is only ever read for HEAD's own
