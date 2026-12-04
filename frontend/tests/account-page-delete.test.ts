@@ -4,13 +4,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { installPage, setGlobal, settle } from "./fake-dom.ts";
-import { reply } from "./helpers.ts";
+import { missingIds, reply } from "./helpers.ts";
 import { ACCOUNT_IDS } from "./account-page-fake.ts";
 
 const html = readFileSync(new URL("../account.html", import.meta.url), "utf8");
 
 test("account.html has every element the page script and this test use, and a plain warning", () => {
-  for (const id of ACCOUNT_IDS) assert.match(html, new RegExp(`id="${id}"`), id);
+  assert.deepEqual(missingIds(html, ACCOUNT_IDS), []);
   const warning = html.slice(html.indexOf('id="delete-start"') - 700, html.indexOf('id="delete-start"'));
   assert.match(warning, /cannot be undone/i);
   assert.match(warning, /recordings/i);

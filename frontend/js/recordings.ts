@@ -19,10 +19,19 @@ export interface RecorderOptions {
   now?: () => number;
 }
 
-/** A saved take as the server lists it. */
+export type RecordingKind = "audio" | "video";
+
+/** A saved take as the server lists it (karaoke_app/recordings.py's RecordingInfo). */
 export interface Recording {
   recording_id: string;
-  [field: string]: unknown;
+  player_id: string;
+  song_id: string;
+  kind: RecordingKind;
+  content_type: string;
+  size: number;
+  /** Seconds since the epoch. */
+  created_at: number;
+  offset_ms: number;
 }
 
 type FetchOptions = { fetchImpl?: typeof fetch };
@@ -81,7 +90,8 @@ function ensureOk(res: Response, doing: "save" | "delete"): void {
 }
 
 export async function uploadRecording(songId: string, blob: Blob, { video = false, offsetMs = 0, fetchImpl = fetchDefault }: { video?: boolean; offsetMs?: number } & FetchOptions = {}): Promise<Recording> {
-  const query = new URLSearchParams({ song_id: songId, kind: video ? "video" : "audio", offset_ms: String(offsetMs) });
+  const kind: RecordingKind = video ? "video" : "audio";
+  const query = new URLSearchParams({ song_id: songId, kind, offset_ms: String(offsetMs) });
   const res = await fetchImpl(`/api/v1/recordings?${query}`, {
     method: "POST",
     credentials: "same-origin",
@@ -92,18 +102,22 @@ export async function uploadRecording(songId: string, blob: Blob, { video = fals
   return (await res.json()) as Recording;
 }
 
-export async function myRecordings(songId: string | undefined, { fetchImpl = fetchDefault }: FetchOptions = {}): Promise<Recording[]> {
-  const query = songId ? `?song_id=${encodeURIComponent(songId)}` : "";
+export async function myRecordings(songId: string | undefined, { kind, fetchImpl = fetchDefault }: { kind?: RecordingKind } & FetchOptions = {}): Promise<Recording[]> {
+  const params = new URLSearchParams();
+  if (songId) params.set("song_id", songId);
+  if (kind) params.set("kind", kind);
+  const query = params.size ? `?${params}` : "";
   const res = await fetchImpl(`/api/v1/me/recordings${query}`, { credentials: "same-origin" });
   return res.ok ? ((await res.json()) as { recordings: Recording[] }).recordings : [];
 }
 
+/** Where one recording lives: GET plays it (Range works), DELETE removes it. Only its owner gets an answer. */
+export const recordingUrl = (id: string): string => `/api/v1/recordings/${encodeURIComponent(id)}`;
+
 export async function deleteRecording(id: string, { fetchImpl = fetchDefault }: FetchOptions = {}): Promise<void> {
-  const res = await fetchImpl(`/api/v1/recordings/${encodeURIComponent(id)}`, { method: "DELETE", credentials: "same-origin" });
+  const res = await fetchImpl(recordingUrl(id), { method: "DELETE", credentials: "same-origin" });
   ensureOk(res, "delete");
 }
-
-export const recordingUrl = (id: string): string => `/api/v1/recordings/${encodeURIComponent(id)}`;
 
 /**
  * Play a take with the backing: both start together, the take `offsetMs` after the backing began. `take` and

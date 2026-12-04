@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { FakeElement, installPage, manualTimers, setGlobal, settle } from "./fake-dom.ts";
-import { fetchStub, reply } from "./helpers.ts";
+import { fetchStub, missingIds, reply } from "./helpers.ts";
 
 const ids = ["remote-who", "remote-song", "remote-next", "remote-queue", "remote-queue-empty", "remote-form", "remote-search", "remote-singers", "remote-fair", "remote-results", "remote-results-empty", "remote-notice", "remote-problem"];
 const page = installPage(ids, { "remote-next": "button", "remote-queue": "ol", "remote-results": "ul", "remote-search": "input", "remote-singers": "input", "remote-fair": "input" });
@@ -61,7 +61,7 @@ const queueChanged = async () => {
 
 test("the page declares every element the script uses", () => {
   const html = readFileSync(new URL("../remote.html", import.meta.url), "utf8");
-  for (const id of ids) assert.match(html, new RegExp(`id="${id}"`), id);
+  assert.deepEqual(missingIds(html, ids), []);
   assert.match(html, /name="viewport"/, "it is made for a phone");
 });
 
