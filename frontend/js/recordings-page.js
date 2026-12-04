@@ -2,7 +2,8 @@
 // Everything from the server goes in as text (textContent, src), never as markup.
 import { byId as $ } from "./dom.js";
 import { whoAmI } from "./account.js";
-import { myRecordings, recordingUrl } from "./recordings.js";
+import { describeError } from "./errors.js";
+import { deleteRecording, myRecordings, recordingUrl } from "./recordings.js";
 const KIND_NAMES = { audio: "Audio take", video: "Video" };
 function row(recording) {
     const li = document.createElement("li");
@@ -16,8 +17,39 @@ function row(recording) {
     media.setAttribute("controls", "");
     media.setAttribute("preload", "metadata");
     media.src = recordingUrl(recording.recording_id);
-    li.append(what, media);
+    li.append(what, media, ...deleteButtons(recording, li));
     return li;
+}
+function button(text, className, onclick) {
+    const el = document.createElement("button");
+    el.textContent = text;
+    el.className = className;
+    el.onclick = onclick;
+    return el;
+}
+/** Delete, which asks first: "Delete for good" sends it, "Keep" changes nothing. */
+function deleteButtons(recording, li) {
+    const asking = (on) => {
+        start.hidden = on;
+        confirm.hidden = !on;
+        keep.hidden = !on;
+    };
+    const start = button("Delete", "delete", () => asking(true));
+    const keep = button("Keep", "keep", () => asking(false));
+    const confirm = button("Delete for good", "confirm-delete danger", async () => {
+        try {
+            await deleteRecording(recording.recording_id);
+            li.remove();
+            $("message").textContent = "Deleted.";
+            $("empty").hidden = $("recording-list").children.length > 0;
+        }
+        catch (err) {
+            asking(false);
+            $("message").textContent = describeError(err);
+        }
+    });
+    asking(false);
+    return [start, confirm, keep];
 }
 async function show() {
     const me = await whoAmI();
