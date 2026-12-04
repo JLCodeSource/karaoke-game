@@ -445,9 +445,10 @@ def test_ci_asks_the_script_whether_a_pull_request_into_dev_needs_e2e() -> None:
 
 
 FAKE_DOCKER = """#!/usr/bin/env bash
-# Records each call's arguments, one per line, then a blank line
+# Records each call's arguments, one per line, then a blank line; `volume ls` answers with what $LEFTOVER_VOLUMES names
 printf '%s\\n' "$@" >>"$DOCKER_LOG"
 echo >>"$DOCKER_LOG"
+if [ "$1 $2" = "volume ls" ] && [ -n "${LEFTOVER_VOLUMES:-}" ]; then printf '%s\\n' $LEFTOVER_VOLUMES; fi
 """
 
 
@@ -575,16 +576,8 @@ def test_the_e2e_step_runs_the_browser_tests_on_its_stack() -> None:
     assert step.index("pytest -m e2e tests/e2e") < step.index('browser_e2e "$PWD/frontend"')
 
 
-LEFTOVER_DOCKER = """#!/usr/bin/env bash
-# Records each call like FAKE_DOCKER; `volume ls` answers with what $LEFTOVER_VOLUMES names
-printf '%s\\n' "$@" >>"$DOCKER_LOG"
-echo >>"$DOCKER_LOG"
-if [ "$1 $2" = "volume ls" ] && [ -n "${LEFTOVER_VOLUMES:-}" ]; then printf '%s\\n' $LEFTOVER_VOLUMES; fi
-"""
-
-
 def leftovers(tmp_path: Path, docker_log: Path, volumes: str = "") -> subprocess.CompletedProcess[str]:
-    path = fake_on_path(docker_log.parent, "docker", LEFTOVER_DOCKER)
+    path = fake_on_path(docker_log.parent, "docker", FAKE_DOCKER)
     return sh(tmp_path, "stack_leftovers karaoke-ci-1", PATH=path, DOCKER_LOG=str(docker_log), LEFTOVER_VOLUMES=volumes)
 
 
