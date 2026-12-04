@@ -1,5 +1,6 @@
 // Shared fakes for the player's tests.
 import type { KeyValueStorage } from "../js/types.js";
+import type { Recording } from "../js/recordings.js";
 
 /** A storage that keeps its values in a Map (also reachable as `data`). */
 export function memoryStorage(initial: Record<string, string> = {}): KeyValueStorage & { data: Map<string, string> } {
@@ -84,4 +85,15 @@ export function fetchStub(handler: (url: string, init?: RequestInit) => Response
 /** What POST /api/v1/phone/rooms answers: room r1 (player token tk, phone token pt) on `origin`'s join page. */
 export function roomReply({ origin = "https://game.test", qrSvg = "<svg/>" }: { origin?: string; qrSvg?: string } = {}): Response {
   return reply({ room: "r1", player_token: "tk", join_url: `${origin}/phone.html#room=r1&token=pt`, qr_svg: qrSvg });
+}
+
+/** A saved take as the server lists it, with invented details; `fields` overrides any of them. */
+export function aRecording(fields: Partial<Recording> = {}): Recording {
+  return { recording_id: "r1", player_id: "p1", song_id: "s1", kind: "audio", content_type: "audio/webm", size: 4, created_at: 1_700_000_000, offset_ms: 0, ...fields };
+}
+
+/** The ids in `ids` that the page's markup does not declare as `id="..."` (a page test asserts this is empty). */
+export function missingIds(html: string, ids: readonly string[]): string[] {
+  const declared = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+  return ids.filter((id) => !declared.has(id));
 }
