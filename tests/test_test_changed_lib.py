@@ -15,6 +15,13 @@ LIB = Path(__file__).resolve().parent.parent / "scripts" / "test-changed-lib.sh"
 
 
 @pytest.fixture(autouse=True)
+def private_fullcheck_lock(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run of the script in a test takes a lock of its own, never the real one: a full check holding that (the one that
+    runs these tests, or another worktree's) would make the test wait for it."""
+    monkeypatch.setenv("KARAOKE_FULLCHECK_LOCK", str(tmp_path_factory.mktemp("lock") / "fullcheck.lock"))
+
+
+@pytest.fixture(autouse=True)
 def as_a_pre_push_hook_runs_it(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """Git exports GIT_DIR to its hooks, and the pre-push hook runs scripts/test-changed.sh and so these tests. Every test
     here runs with GIT_DIR naming a scratch repo that stands for the real one; what the tests do to their own temp repos
