@@ -146,3 +146,6 @@ stack_leftovers() {
   })
   [ -z "$left" ] || { echo "test-changed: compose project $1 left behind:" >&2; echo "$left" >&2; return 1; }
 }
+
+# free_port: a free host port for a test server.
+free_port() { echo 0; }
