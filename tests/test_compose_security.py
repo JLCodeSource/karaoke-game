@@ -62,9 +62,8 @@ def test_every_lan_allow_list_entry_has_a_reason() -> None:
 
 SECRET_NAME = re.compile(r"PASSWORD|SECRET|API_KEY|ACCESS_KEY|TOKEN", re.IGNORECASE)
 REFERENCE = re.compile(r"\$\{(?P<name>\w+)(?P<modifier>[^}]*)\}")
-DOCKERFILES = [
-    "karaoke_app/Dockerfile", "separation_service/Dockerfile", "notes_service/Dockerfile", "mcp_service/Dockerfile",
-]  # fmt: skip
+# Every image we build: each one is held to the tests below, and to the image lists (tests/test_image_lists.py)
+DOCKERFILES = sorted(str(path.relative_to(ROOT)) for path in ROOT.glob("*/Dockerfile"))
 
 
 def service_of(dockerfile: str) -> str:

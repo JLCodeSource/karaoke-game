@@ -7,8 +7,9 @@ import pytest
 import yaml
 
 from tests.compose_support import ROOT
+from tests.test_compose_security import DOCKERFILES
 
-SERVICES = sorted(path.parent.name for path in ROOT.glob("*/Dockerfile"))  # karaoke_app, mcp_service, ...
+SERVICES = [path.split("/")[0] for path in DOCKERFILES]  # karaoke_app, mcp_service, ...
 
 
 def compose_name(service: str) -> str:
