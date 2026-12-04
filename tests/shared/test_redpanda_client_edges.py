@@ -391,6 +391,15 @@ async def test_topic_calls_without_a_reachable_broker_are_topic_errors(no_broker
 
 
 @pytest.mark.asyncio
+async def test_topic_calls_at_shutdown_are_skipped_with_empty_answers() -> None:
+    client = client_with(admin=Stub())
+    assert await client.create_topic("t") is False
+    assert await client.delete_topic("t") is False
+    assert await client.list_topics() == []
+    assert await client.topic_exists("t") is False
+
+
+@pytest.mark.asyncio
 async def test_creating_a_topic_that_already_exists_still_counts(redpanda: str, new_topic: Callable[[str], str]) -> None:
     topic = new_topic("pings")
     client = RedpandaClient(brokers=[redpanda])
