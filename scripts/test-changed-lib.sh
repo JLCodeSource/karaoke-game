@@ -20,8 +20,9 @@ run_name() {
 
 # A passed run is recorded against the git tree it ran on and its mode, under the clone's common git dir
 # (karaoke-fullcheck/<tree>), so every worktree sees it and a merge commit that changes no file is covered too. A mode lists
-# what the run did beyond the quick checks, from: everything (TEST_EVERYTHING), images, e2e; "quick" when none. A pass covers a
-# mode that asks for nothing it did not run. scripts/push.sh runs the checks before the connection opens, and the pre-push
+# what the run did beyond the quick checks, from: everything (TEST_EVERYTHING), images, e2e; "quick" when none. A run without
+# everything tests only what differs from its base, so its mode also names that base (base:<sha>). A pass covers a mode that
+# asks for nothing it did not run; an everything pass covers any base. scripts/push.sh runs the checks before the connection opens, and the pre-push
 # hook (which git runs with the connection already open) finds them done; a review of a tree that already passed skips too.
 tree_clean() { [ -z "$(git status --porcelain)" ]; }
 head_tree() { git rev-parse 'HEAD^{tree}'; }
@@ -43,7 +44,11 @@ passed_before() {
   while IFS= read -r line; do
     ran=" ${line%% | *} " covered=1
     for word in $1; do
-      if [ "$word" != quick ] && [[ $ran != *" $word "* ]]; then covered=''; fi
+      case $word in
+        quick) ;;
+        base:*) [[ $ran == *" $word "* || $ran == *" everything "* ]] || covered='' ;;
+        *) [[ $ran == *" $word "* ]] || covered='' ;;
+      esac
     done
     if [ -n "$covered" ]; then
       echo "$line"

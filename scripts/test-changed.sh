@@ -33,7 +33,8 @@ if [ -n "$images$e2e" ]; then level=full; fi
 # A tree that already passed in a mode covering this one is not run again (test-changed-lib.sh): the pre-push hook after
 # scripts/push.sh's own run, a push after the worker's full check, a review of a merge that changed no file. TEST_RERUN=1 runs it.
 mode=$(echo ${TEST_EVERYTHING:+everything} ${images:+images} ${e2e:+e2e})
-mode=${mode:-quick}
+if [ -z "${TEST_EVERYTHING:-}" ]; then mode="$mode base:$(git rev-parse -q --verify "$(pick_base "$level")^{commit}" || echo none)"; fi
+mode=${mode# }
 started_on=$(head_tree)
 if [ -z "$plan" ] && [ -z "${TEST_RERUN:-}" ] && recorded=$(passed_before "$mode"); then
   echo "test-changed: tree $started_on already passed ($recorded); nothing to run for $mode (TEST_RERUN=1 runs it again)"
