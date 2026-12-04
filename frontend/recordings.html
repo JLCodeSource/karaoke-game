@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Your recordings</title>
+  <link rel="stylesheet" href="css/recordings.css">
+</head>
+<body>
+<main>
+  <h1>Your recordings</h1>
+  <section id="signed-out" hidden>
+    <p>Sign in to see your recordings. Only you can see, play or delete them.</p>
+    <p><a href="account.html">Sign in</a> · <a href="player.html">Back to the player</a></p>
+  </section>
+  <section id="signed-in" hidden>
+    <p>Signed in as <strong id="me"></strong>. Only you can see, play or delete these. <a href="player.html">To the player</a></p>
+    <label for="kind">Show</label>
+    <select id="kind">
+      <option value="">Everything</option>
+      <option value="audio">Audio takes</option>
+      <option value="video">Videos</option>
+    </select>
+    <p id="message" role="status"></p>
+    <ul id="recording-list"></ul>
+    <p id="empty" hidden>No recordings yet. Sing a song while signed in to keep a take.</p>
+  </section>
+</main>
+<script type="module" src="js/recordings-page.js"></script>
+</body>
+</html>

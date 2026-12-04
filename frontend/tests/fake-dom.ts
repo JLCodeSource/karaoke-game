@@ -151,6 +151,11 @@ export class FakeElement {
     for (let el: FakeElement | null = this; el; el = el.parent) if (matchesSimple(el, selector)) return el;
     return null;
   }
+  /** Take this element out of its parent, as the DOM's `remove()` does. */
+  remove(): void {
+    if (this.parent) this.parent.nodes = this.parent.nodes.filter((n) => n !== this);
+    this.parent = null;
+  }
   replaceChildren(...nodes: (FakeElement | string)[]): void {
     this.nodes = [];
     this.append(...nodes);
