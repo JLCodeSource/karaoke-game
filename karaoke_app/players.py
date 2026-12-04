@@ -316,18 +316,14 @@ class Accounts:
                 return step
         return None
 
-    def _step_for(self, data: dict[str, Any], code: str, now: float | None) -> int | None:
-        """``_matching_step`` at ``now``, or at the clock's present time when ``now`` is None."""
-        return self._matching_step(data, code, self.clock() if now is None else now)
-
-    async def confirm_totp(self, player_id: str, code: str, now: float | None = None) -> bool:
+    async def confirm_totp(self, player_id: str, code: str) -> bool:
         """Switch the app on once it produced a right code."""
         async with self.sessions() as session, session.begin():
             pending = await self._totp(session, player_id, "totp-pending")
             if pending is None:
                 return False
             data = json.loads(pending.secret)
-            step = self._step_for(data, code, now)
+            step = self._matching_step(data, code, self.clock())
             if step is None:
                 return False
             old = await self._totp(session, player_id, "totp")
@@ -337,22 +333,22 @@ class Accounts:
             pending.secret = json.dumps({**data, "last_step": step})
         return True
 
-    async def check_totp(self, player_id: str, code: str | None, now: float | None = None) -> bool:
+    async def check_totp(self, player_id: str, code: str | None) -> bool:
         """True when the player's app is on and ``code`` is right and not used before."""
         async with self.sessions() as session, session.begin():
             credential = await self._totp(session, player_id, "totp")
             if credential is None or not code:
                 return False
             data = json.loads(credential.secret)
-            step = self._step_for(data, code, now)
+            step = self._matching_step(data, code, self.clock())
             if step is None:
                 return False
             credential.secret = json.dumps({**data, "last_step": step})
         return True
 
-    async def remove_totp(self, player_id: str, code: str, now: float | None = None) -> bool:
+    async def remove_totp(self, player_id: str, code: str) -> bool:
         """Switch the app off; it takes a right code, so a borrowed signed-in screen cannot do it."""
-        if not await self.check_totp(player_id, code, now):
+        if not await self.check_totp(player_id, code):
             return False
         async with self.sessions() as session, session.begin():
             for kind in ("totp", "totp-pending"):
