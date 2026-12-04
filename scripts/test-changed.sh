@@ -198,6 +198,7 @@ if wants mcp_service; then
   measure mcp_service
   (cd mcp_service && uv run pytest -q --cov --cov-report=)
   gate mcp_service mcp_service
+  built+=("$(compose_name mcp_service)")
 fi
 
 # shared/ and utils/ have no service of their own: the tests of that code run from the repo's own environment (pyproject.toml,

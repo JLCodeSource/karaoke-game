@@ -70,7 +70,7 @@ jobs:
             everything=true
           fi
           services=()
-          for s in karaoke_app separation_service notes_service; do
+          for s in karaoke_app separation_service notes_service mcp_service; do
             if [ "$everything" = true ] || echo "$files" | grep -q "^$s/"; then services+=("\"$s\""); fi
           done
           frontend=false
