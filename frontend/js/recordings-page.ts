@@ -84,12 +84,8 @@ void show();
 const EXPIRY_CHOICES: [string, string][] = [["", "Never (until revoked)"], ["1", "In 1 day"], ["7", "In 7 days"], ["30", "In 30 days"]];
 const dateOf = (seconds: number): string => new Date(seconds * 1000).toLocaleDateString();
 
-/** Share: a panel to make a private link to this recording, and to see and revoke its links. */
-function sharing(recording: Recording): HTMLElement[] {
-  const name = describe(recording);
-  const panel = document.createElement("div");
-  panel.className = "share-panel";
-  panel.hidden = true;
+/** When a new link stops working: never, or after 1, 7 or 30 days ("" or the days). */
+function expirySelect(): HTMLSelectElement {
   const expiry = document.createElement("select");
   expiry.className = "expiry";
   expiry.setAttribute("aria-label", "The link expires");
@@ -99,11 +95,27 @@ function sharing(recording: Recording): HTMLElement[] {
     option.textContent = text;
     expiry.append(option);
   }
+  return expiry;
+}
+
+/** Where a new link is shown, once, to copy: read-only, hidden until there is one. */
+function linkField(): HTMLInputElement {
   const link = document.createElement("input");
   link.className = "link";
   link.setAttribute("readonly", "");
   link.setAttribute("aria-label", "The new link: anyone with it can watch this recording");
   link.hidden = true;
+  return link;
+}
+
+/** Share: a panel to make a private link to this recording, and to see and revoke its links. */
+function sharing(recording: Recording): HTMLElement[] {
+  const name = describe(recording);
+  const panel = document.createElement("div");
+  panel.className = "share-panel";
+  panel.hidden = true;
+  const expiry = expirySelect();
+  const link = linkField();
   const links = document.createElement("ul");
   links.className = "links";
   const none = document.createElement("p");
