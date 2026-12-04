@@ -70,13 +70,18 @@ def repo(tmp_path: Path) -> Path:
     return clone
 
 
+def cut_from_dev(repo: Path, changed_file: str = "notes_service/x.py") -> None:
+    """Check out `feat`, cut from dev, with one commit that changes CHANGED_FILE."""
+    git(repo, "checkout", "-qb", "feat", "origin/dev")
+    commit(repo, changed_file)
+
+
 def changed(repo: Path, base: str) -> list[str]:
     return git(repo, "diff", "--name-only", f"{base}...HEAD").splitlines()
 
 
 def test_a_branch_cut_from_dev_diffs_against_dev_so_only_its_own_file_counts(repo: Path) -> None:
-    git(repo, "checkout", "-qb", "feat", "origin/dev")
-    commit(repo, "notes_service/x.py")
+    cut_from_dev(repo)
     base = sh(repo, "pick_base").stdout.strip()
     assert base == "origin/dev"
     assert changed(repo, base) == ["notes_service/x.py"]
@@ -113,21 +118,88 @@ def test_a_run_name_is_a_valid_compose_project_name(repo: Path) -> None:
     assert all(c.isalnum() or c in "-_" for c in name)
 
 
-def test_a_recorded_pass_skips_the_checks_for_the_same_commit_and_level(repo: Path) -> None:
-    git(repo, "checkout", "-qb", "feat", "origin/dev")
-    commit(repo, "notes_service/x.py")
-    assert sh(repo, "passed_before quick").returncode != 0
-    sh(repo, "record_pass quick")
-    assert sh(repo, "passed_before quick").returncode == 0
-    assert sh(repo, "passed_before full").returncode != 0  # another level is not covered
+def stamps(repo: Path) -> list[Path]:
+    """The recorded passes, one file per tree, in the clone's common git dir."""
+    folder = repo / ".git" / "karaoke-fullcheck"
+    return sorted(folder.iterdir()) if folder.exists() else []
+
+
+def record(repo: Path, mode: str) -> None:
+    """Record a pass of the tree HEAD has now, as a run that started on it records it at its end."""
+    assert sh(repo, f'record_pass "{mode}" "$(head_tree)"').returncode == 0
+
+
+def passed(repo: Path, mode: str) -> bool:
+    return sh(repo, f'passed_before "{mode}"').returncode == 0
+
+
+def test_a_recorded_pass_skips_the_checks_for_the_same_tree_and_mode(repo: Path) -> None:
+    cut_from_dev(repo)
+    assert not passed(repo, "quick")
+    record(repo, "quick")
+    assert passed(repo, "quick")
+    assert not passed(repo, "e2e")  # a stronger mode is not covered by a weaker one
     commit(repo, "notes_service/y.py")
-    assert sh(repo, "passed_before quick").returncode != 0  # a new commit is not covered
+    assert not passed(repo, "quick")  # a new tree is not covered
+
+
+def test_a_new_commit_with_the_same_tree_is_covered(repo: Path) -> None:
+    """A merge that changes nothing (dev had not moved) has the tree the branch already passed."""
+    cut_from_dev(repo)
+    record(repo, "everything e2e")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "same tree, new commit")
+    assert passed(repo, "everything e2e")
+
+
+def test_a_pass_recorded_in_one_worktree_covers_the_same_tree_in_another(repo: Path, tmp_path: Path) -> None:
+    cut_from_dev(repo)
+    record(repo, "everything e2e")
+    review = tmp_path / "review"
+    git(repo, "worktree", "add", "-q", "--detach", str(review), "feat")
+    assert passed(review, "everything e2e")
+
+
+@pytest.mark.parametrize("asked", ["quick", "e2e", "everything", "everything e2e"])
+def test_a_pass_covers_a_mode_that_asks_for_no_more_than_it_ran(repo: Path, asked: str) -> None:
+    record(repo, "everything e2e")
+    assert passed(repo, asked)
+
+
+@pytest.mark.parametrize(("recorded", "asked"), [
+    ("everything e2e", "images e2e"),
+    ("e2e", "everything e2e"),
+    ("quick", "everything"),
+])  # fmt: skip
+def test_a_pass_never_covers_a_mode_that_asks_for_more(repo: Path, recorded: str, asked: str) -> None:
+    record(repo, recorded)
+    assert not passed(repo, asked)
+
+
+def test_the_recorded_pass_is_printed_with_its_mode_and_commit(repo: Path) -> None:
+    record(repo, "everything e2e")
+    result = sh(repo, "passed_before quick")
+    assert "everything e2e" in result.stdout
+    assert git(repo, "rev-parse", "HEAD") in result.stdout
+
+
+def test_a_pass_is_not_recorded_when_the_tree_changed_during_the_run(repo: Path) -> None:
+    started_on = git(repo, "rev-parse", "HEAD^{tree}")
+    commit(repo, "notes_service/x.py")
+    sh(repo, f"record_pass quick {started_on}")
+    assert stamps(repo) == []
+    assert not passed(repo, "quick")
 
 
 def test_a_dirty_tree_never_counts_as_passed(repo: Path) -> None:
-    sh(repo, "record_pass quick")
+    record(repo, "quick")
     (repo / "README.txt").write_text("edited")
-    assert sh(repo, "passed_before quick").returncode != 0
+    assert not passed(repo, "quick")
+
+
+def test_a_dirty_tree_is_never_recorded(repo: Path) -> None:
+    (repo / "README.txt").write_text("edited")
+    sh(repo, 'record_pass quick "$(head_tree)"')
+    assert stamps(repo) == []
 
 
 def needs_e2e(repo: Path, *files: str) -> bool:
@@ -179,8 +251,8 @@ SCRIPTS = LIB.parent
 
 
 def clean_env(**env: str) -> dict[str, str]:
-    """The environment without TEST_EVERYTHING and BASE (a full pre-push run exports them) and git's GIT_DIR and kin."""
-    kept = {k: v for k, v in without_git_env().items() if k not in ("TEST_EVERYTHING", "BASE")}
+    """The environment without TEST_EVERYTHING, TEST_RERUN and BASE (a run by hand sets them) and git's GIT_DIR and kin."""
+    kept = {k: v for k, v in without_git_env().items() if k not in ("TEST_EVERYTHING", "TEST_RERUN", "BASE")}
     return {**kept, **env}
 
 
@@ -202,8 +274,7 @@ def plan(repo: Path, *args: str, **env: str) -> str:
 
 def branch_changing(repo: Path, changed_file: str) -> None:
     """Cut `feat` from dev with one changed file, and the real scripts installed."""
-    git(repo, "checkout", "-qb", "feat", "origin/dev")
-    commit(repo, changed_file)
+    cut_from_dev(repo, changed_file)
     install_scripts(repo)
 
 
@@ -391,6 +462,86 @@ def test_a_failing_step_names_itself_even_when_the_tool_prints_nothing(repo: Pat
     assert result.returncode == 243
     assert "test-changed: FAILED (exit 243) in section 'lint'" in result.stderr
     assert "uvx" in result.stderr
+
+
+def clean_branch(repo: Path) -> None:
+    """`feat` changing only a workflow file (no service area, so the stubbed tools are all a run calls), with the real
+    scripts installed and kept out of `git status`: a recorded pass needs a clean tree."""
+    branch_changing(repo, ".github/workflows/x.yml")
+    (repo / ".git" / "info" / "exclude").write_text("/scripts/\n")
+
+
+def stubbed_run(repo: Path, tmp_path: Path, *args: str, fail: bool = False, **env: str) -> tuple[int, str, list[str]]:
+    """Run the real script with the STUBS logging their command lines (uvx failing when FAIL); return its exit code, its
+    output and the tools it called."""
+    bin_dir, log = tmp_path / "run-bin", tmp_path / "run-calls.log"
+    bin_dir.mkdir(exist_ok=True)
+    log.unlink(missing_ok=True)
+    for name in STUBS:
+        stub_tool(bin_dir, name, f'echo "{name} $*" >> "{log}"' + ("; exit 1" if fail and name == "uvx" else ""))
+    result = subprocess.run(  # noqa: S603 -- arguments from the tests
+        ["bash", "scripts/test-changed.sh", *args],  # noqa: S607
+        cwd=repo, capture_output=True, text=True,
+        env=clean_env(PATH=path_with(bin_dir), **env),
+    )  # fmt: skip
+    calls = log.read_text().splitlines() if log.exists() else []
+    return result.returncode, result.stdout + result.stderr, calls
+
+
+def test_pushing_a_tree_that_passed_the_full_check_runs_nothing_and_shows_the_pass(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    record(repo, "everything e2e")
+    status, output, calls = stubbed_run(repo, tmp_path)
+    assert (status, calls) == (0, [])
+    assert "already passed" in output
+    assert "everything e2e" in output
+    assert git(repo, "rev-parse", "HEAD^{tree}") in output
+
+
+def test_a_review_of_a_tree_that_already_passed_everything_runs_nothing(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    record(repo, "everything e2e")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "the reviewer's merge, changing nothing")
+    status, _, calls = stubbed_run(repo, tmp_path, "--e2e", TEST_EVERYTHING="1")
+    assert (status, calls) == (0, [])
+
+
+def test_testing_everything_reruns_a_tree_that_passed_only_the_quick_checks(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    record(repo, "quick")
+    _, _, calls = stubbed_run(repo, tmp_path, TEST_EVERYTHING="1")
+    assert calls != []
+
+
+def test_test_rerun_runs_a_tree_that_already_passed(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    record(repo, "everything e2e")
+    _, _, calls = stubbed_run(repo, tmp_path, TEST_RERUN="1")
+    assert calls != []
+
+
+def test_a_changed_tree_runs_the_checks_again(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    record(repo, "everything e2e")
+    commit(repo, ".github/workflows/y.yml")
+    _, _, calls = stubbed_run(repo, tmp_path)
+    assert calls != []
+
+
+def test_a_passing_run_is_recorded_and_the_next_run_of_its_tree_skips(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    status, _, calls = stubbed_run(repo, tmp_path)
+    assert (status, calls != []) == (0, True)
+    assert len(stamps(repo)) == 1
+    status, _, calls = stubbed_run(repo, tmp_path)
+    assert (status, calls) == (0, [])
+
+
+def test_a_failed_run_records_nothing(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    status, _, _ = stubbed_run(repo, tmp_path, fail=True)
+    assert status != 0
+    assert stamps(repo) == []
 
 
 SAMPLE_CONTAINER_FILES = ["ops/Caddyfile", "docker-compose.yml", "notes_service/Dockerfile", ".env.example"]
