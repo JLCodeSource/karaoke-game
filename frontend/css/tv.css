@@ -46,7 +46,7 @@ aside { display: flex; flex-direction: column; gap: 1.2vw; min-height: 0; }
 #tv-problem { color: var(--warn); font-size: clamp(1rem, 1.6vw, 2rem); margin: 0; }
 #tv-start-box { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; gap: 2vw; background: var(--scrim); z-index: 5; }
 #tv-start-box p { font-size: clamp(1.4rem, 3vw, 4rem); margin: 0; }
-#tv-start { font: inherit; font-size: clamp(1.6rem, 3.4vw, 4.4rem); padding: .5em 1.4em; border-radius: .6em; border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 800; }
+#tv-start { font-size: clamp(1.6rem, 3.4vw, 4.4rem); padding: .5em 1.4em; border-radius: .6em; font-weight: 800; }
 /* During a song the sidebar holds the score as well, and must still fit the screen: the remote's code keeps a size a
    phone can scan, the up-next list shows the turns that fit, and the address and note under the code (on the idle and
    start screens) wait until the song is over. */
