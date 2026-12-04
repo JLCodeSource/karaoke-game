@@ -163,6 +163,20 @@ def test_takes_are_private_to_their_owner(api: TestClient) -> None:
     assert upload(api, b"abc") == 401
 
 
+def test_another_players_delete_leaves_the_owners_takes(api: TestClient) -> None:
+    sign_in_as(api, "Ann")
+    assert upload(api, synthetic_take()) == 201
+    rec_id = api.get("/api/v1/me/recordings").json()["recordings"][0]["recording_id"]
+    sign_in_as(api, "Bob")
+    assert upload(api, synthetic_take()) == 201
+    assert api.delete(f"/api/v1/recordings/{rec_id}").status_code == 404
+    assert api.delete("/api/v1/me/recordings").json() == {"deleted": 1}, "Bob's delete-all removes only his own take"
+    api.cookies.clear()
+    assert api.post("/api/v1/sessions", json={"name": "Ann", "password": PASSWORD}).status_code == 200
+    assert [r["recording_id"] for r in api.get("/api/v1/me/recordings").json()["recordings"]] == [rec_id]
+    assert api.get(f"/api/v1/recordings/{rec_id}").status_code == 200
+
+
 def test_refusals(api: TestClient) -> None:
     sign_in_as(api, "Ann")
     assert upload(api, b"") == 422

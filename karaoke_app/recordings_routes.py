@@ -80,7 +80,7 @@ async def play(recording_id: str, request: Request, player: PlayerDep, store: St
 )
 async def remove(recording_id: str, player: PlayerDep, store: StoreDep) -> Response:
     if not await store.delete(str(player.player_id), recording_id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Recording not found")
+        raise _not_found()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -91,6 +91,11 @@ async def remove_all_mine(player: PlayerDep, store: StoreDep) -> dict[str, int]:
 
 async def _owned(store: RecordingStore, player_id: object, recording_id: str) -> RecordingInfo:
     info = await store.get_info(str(player_id), recording_id)
-    if info is None:  # someone else's take is 404 too: its existence is not revealed
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Recording not found")
+    if info is None:
+        raise _not_found()
     return info
+
+
+def _not_found() -> HTTPException:
+    """The one answer for a take that is missing or someone else's, so another player's take is never revealed."""
+    return HTTPException(status.HTTP_404_NOT_FOUND, "Recording not found")
