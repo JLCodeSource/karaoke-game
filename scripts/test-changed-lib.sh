@@ -34,13 +34,16 @@ passed_before() {
 # DIR (node_modules, coverage) is the caller's to delete: a root-owned file would make `git worktree remove` fail. HOME is a
 # fresh folder of the caller's under $TMPDIR (default /tmp), mounted at its own path, for npm's cache: a shared /tmp/.npm made
 # runs at once race on it, and npm then died with -errno (exit 243) and, under --silent, no message.
+# Docker options may come first (node_docker --network host -e NAME IMAGE DIR COMMAND...), each with its value.
 node_docker() {
-  local image=$1 dir=$2 home namespace status=0
+  local options=() image dir home namespace status=0
+  while [ "${1:0:1}" = - ]; do options+=("$1" "$2"); shift 2; done
+  image=$1 dir=$2
   shift 2
   namespace=$(readlink /proc/$$/ns/pid)
   # Named after the run (the script's pid and pid namespace inode), so the reaper can remove it if the run is killed
   home=$(mktemp -d -t "karaoke-npm-home.$$.${namespace//[^0-9]/}.XXXXXX")
-  docker run --rm --user "$(id -u):$(id -g)" -e "HOME=$home" -v "$home:$home" -v "$dir:$dir" -w "$dir" "$image" "$@" || status=$?
+  docker run --rm "${options[@]}" --user "$(id -u):$(id -g)" -e "HOME=$home" -v "$home:$home" -v "$dir:$dir" -w "$dir" "$image" "$@" || status=$?
   rm -rf "$home"
   return "$status"
 }
@@ -95,4 +98,16 @@ reap_test_servers() {
 }
 
 # browser_e2e FRONTEND_DIR: the browser workflow tests (frontend/e2e/specs, Playwright Test) against the stack at E2E_API_URL.
-browser_e2e() { :; }
+# Playwright Test is the version the smoke scripts use (scripts/test-changed.sh), installed for the run only. The installed
+# Chrome on a host with Node 24 (CI); else the Playwright image, on the host network: the stack publishes karaoke-app on a
+# localhost port, and localhost is the secure origin a microphone needs.
+browser_e2e() {
+  local dir=$1 version run
+  version=$(grep -oE 'playwright@[0-9.]+' "$(dirname "${BASH_SOURCE[0]}")/test-changed.sh" | head -1 | cut -d@ -f2)
+  run="npm ci --silent && npm i --no-save --no-package-lock @playwright/test@$version >/dev/null 2>&1 && npx playwright test -c e2e/playwright.config.mjs"
+  if command -v google-chrome >/dev/null && command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 24 ]; then
+    (cd "$dir" && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 PLAYWRIGHT_CHANNEL=chrome bash -c "$run")
+  else
+    node_docker --network host -e E2E_API_URL -e KARAOKE_API_KEY -e CI "mcr.microsoft.com/playwright:v$version-jammy" "$dir" bash -c "$run"
+  fi
+}
