@@ -25,6 +25,9 @@ export const DEVICES = {
   host: { viewport: { width: 1440, height: 900 } },
 };
 
+/** For `open`'s `allow`: a signed-out page asks who is signed in (GET /api/v1/me), and is told nobody is (401). */
+export const SIGNED_OUT = [/^401 GET \/api\/v1\/me$/, /status of 401/];
+
 /** Reports Chrome gives the console when the page policy blocks something, made explicit (the event says what and where). */
 const reportCspViolations = () => document.addEventListener("securitypolicyviolation", (e) => console.error(`CSP violation: ${e.violatedDirective} blocked ${e.blockedURI || "inline"} at ${e.sourceFile}:${e.lineNumber}`));
 
