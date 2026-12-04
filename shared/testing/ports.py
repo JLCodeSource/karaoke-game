@@ -17,6 +17,12 @@ from contextlib import ExitStack
 from pathlib import Path
 
 LOWEST = 20000
+
+
+def lowest() -> int:
+    return LOWEST
+
+
 RANGE_FILE = Path("/proc/sys/net/ipv4/ip_local_port_range")
 
 
