@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { settle, type FakeElement } from "./fake-dom.ts";
 import { aRecording } from "./helpers.ts";
-import { RECORDINGS_IDS, openRecordingsPage } from "./recordings-page-fake.ts";
+import { RECORDINGS_IDS, mediaOf, openRecordingsPage } from "./recordings-page-fake.ts";
 const HTML = new URL("../recordings.html", import.meta.url);
 
 test("recordings.html has every element the page uses, its own stylesheet and module, and no inline style", () => {
@@ -37,7 +37,7 @@ test("signed in: the player's name shows and the sign-in prompt does not", () =>
 
 test("each recording is a row that plays it: a video as <video>, a take as <audio>, from the owner-only URL", () => {
   assert.equal(rows().length, 2);
-  const [video, audio] = rows().map((row) => row.querySelector("video") ?? row.querySelector("audio"));
+  const [video, audio] = rows().map(mediaOf);
   assert.equal(video?.tagName, "VIDEO");
   assert.equal(video?.src, "/api/v1/recordings/v1");
   assert.equal(audio?.tagName, "AUDIO");
