@@ -59,8 +59,18 @@ async function show() {
     if (!me)
         return;
     $("me").textContent = me.name;
-    const recordings = await myRecordings(undefined);
+    await showList();
+}
+/** The chosen kind: "" (everything), "audio" or "video". */
+const chosenKind = () => {
+    const value = $("kind").value;
+    return value === "audio" || value === "video" ? value : undefined;
+};
+async function showList() {
+    const kind = chosenKind();
+    const recordings = await myRecordings(undefined, kind ? { kind } : {});
     $("recording-list").replaceChildren(...recordings.map(row));
     $("empty").hidden = recordings.length > 0;
 }
+$("kind").onchange = () => showList();
 void show();
