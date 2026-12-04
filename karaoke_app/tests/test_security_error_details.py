@@ -4,7 +4,7 @@ import logging
 from collections.abc import Iterator
 
 import pytest
-from conftest import API_KEY
+from conftest import AUTH
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from helpers import add_song
@@ -21,7 +21,7 @@ from store import SongStore
 
 INTERNAL = "connect to redpanda:9092 failed in /app/karaoke_app/store.py, input hunter2-not-a-secret"
 LEAKS = ("redpanda", "9092", "/app/", ".py", "hunter2")
-HEADERS = {"X-API-Key": API_KEY}
+HEADERS = AUTH  # the key for the scripts' routes, a host for the rest
 
 
 class Boom:

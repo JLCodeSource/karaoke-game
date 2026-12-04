@@ -243,11 +243,13 @@ sound over WebRTC. So the trace is switched on in the player's URL, and the phon
 3. Press **Play**, sing the song (or the part that goes wrong), then press **Pause** or let the song end. Pausing is the
    stop: the trace is uploaded then, and a **Download pitch trace** link appears with a note saying whether the upload
    worked. Each play-to-pause stretch is its own trace; the ring buffer keeps the last two minutes (12,000 frames).
-4. Tell the coordinator, or fetch the traces yourself (the key is `KARAOKE_API_KEY`):
+4. Tell the coordinator, or fetch the traces yourself as a host: in a browser signed in as a host (with the
+   authenticator code or a passkey), open these addresses and save the second one as `trace.json`. The API key does
+   not open them.
 
-   ```bash
-   curl -s -H "X-API-Key: $KARAOKE_API_KEY" http://localhost:8000/api/v1/debug/pitch-traces          # newest first
-   curl -s -H "X-API-Key: $KARAOKE_API_KEY" http://localhost:8000/api/v1/debug/pitch-traces/<trace_id> > trace.json
+   ```text
+   http://localhost:8000/api/v1/debug/pitch-traces                (newest first)
+   http://localhost:8000/api/v1/debug/pitch-traces/<trace_id>
    ```
 
 A trace is JSON: `fields` names the columns and every row is one frame, about 100 a second: `t` (ms), `source` (`phone`
@@ -255,7 +257,7 @@ or `laptop`), `detector` (`mpm`), `hz` (raw), `clarity`, `rms`, `voiced`, `smoot
 given), `shown_midi` (what the trail drew, folded into the target's octave), `target_midi` and `song_time`.
 
 The server keeps traces in its own private bucket (`MINIO_PITCH_TRACES_BUCKET`, default `karaoke-pitch-traces`), takes at
-most `PITCH_TRACE_MAX_BYTES` (2 MB) per upload, refuses other sites' pages and signed-out clients, and lets only the API key read or delete them (`DELETE` the same URL). It keeps the
+most `PITCH_TRACE_MAX_BYTES` (2 MB) per upload, refuses other sites' pages and signed-out clients, and lets only a host read or delete them (`DELETE` the same URL). It keeps the
 newest `PITCH_TRACE_MAX_COUNT` (200) traces from the last `PITCH_TRACE_MAX_AGE_DAYS` (7) days and drops the rest on each upload.
 The singer's voice is not in a trace, only the numbers the detector made from it.
 

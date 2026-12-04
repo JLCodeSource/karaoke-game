@@ -11,15 +11,21 @@ import json
 import os
 import uuid
 from collections.abc import Generator
+from typing import TYPE_CHECKING
 
 import pytest
 from fakes import FakePublisher, FakeStorage
+from fastapi import Request
 from fastapi.testclient import TestClient
 
 import rate_limit
+from players import PlayerInfo
 from settings import get_settings
 from shared.testing.logs import logged  # noqa: F401 - a fixture, found by name
 from store import SongStore
+
+if TYPE_CHECKING:
+    from players import Accounts
 
 pytest_plugins = ("shared.testing.servers", "pg")  # real servers for the integration tests, and the throwaway database
 
@@ -28,6 +34,39 @@ os.environ["KARAOKE_DISABLE_BACKFILL"] = "1"  # the startup backfill needs MinIO
 os.environ["KARAOKE_DISABLE_REQUEUE"] = "1"  # likewise the startup requeue; requeue_stuck() is tested directly
 
 API_KEY = "test-key-not-a-secret"
+HOST_TOKEN = "test-host-session-not-a-secret"  # noqa: S105 - a fixed test value, recognised only by TestHosts
+HOST_SESSION = {"Cookie": f"karaoke_session={HOST_TOKEN}"}  # a signed-in host, for the host-only routes
+AUTH = {"X-API-Key": API_KEY, **HOST_SESSION}  # the key for the scripts' routes, and a host for every other one
+
+
+class TestHosts:
+    """The app's accounts, except that HOST_TOKEN is a host's second-factor session (no database needed for it)."""
+
+    __test__ = False  # not a test class
+
+    def __init__(self, real: "Accounts | None") -> None:
+        self.real = real
+
+    async def host_for(self, token: str | None) -> PlayerInfo | None:
+        if token == HOST_TOKEN:
+            # No player row behind it: the audit keeps the name and no id, as for a host who deleted their account.
+            return PlayerInfo("", "Test host")
+        return await self.real.host_for(token) if self.real is not None else None
+
+
+def _test_hosts(request: Request) -> TestHosts:
+    return TestHosts(getattr(request.app.state, "accounts", None))
+
+
+@pytest.fixture(autouse=True)
+def test_host_session() -> Generator[None]:
+    """Let HOST_SESSION through the host-only guard in every test; any other session is checked as usual."""
+    get_host_accounts = importlib.import_module("auth").get_host_accounts
+    overrides = importlib.import_module("main").app.dependency_overrides
+    overrides[get_host_accounts] = _test_hosts
+    yield
+    overrides.pop(get_host_accounts, None)
+
 
 # Every variable settings.get_settings() reads. A developer's shell or the repo-root .env (loaded at import by
 # shared.utils.minio) may set any of them, so each test starts without them.
@@ -109,7 +148,7 @@ def client(store: SongStore, publisher: FakePublisher) -> Generator[TestClient]:
 
 @pytest.fixture
 def auth() -> dict[str, str]:
-    return {"X-API-Key": API_KEY}
+    return AUTH
 
 
 @pytest.fixture
