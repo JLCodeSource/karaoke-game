@@ -111,12 +111,13 @@ export async function myRecordings(songId: string | undefined, { kind, fetchImpl
   return res.ok ? ((await res.json()) as { recordings: Recording[] }).recordings : [];
 }
 
+/** Where one recording lives: GET plays it (Range works), DELETE removes it. Only its owner gets an answer. */
+export const recordingUrl = (id: string): string => `/api/v1/recordings/${encodeURIComponent(id)}`;
+
 export async function deleteRecording(id: string, { fetchImpl = fetchDefault }: FetchOptions = {}): Promise<void> {
-  const res = await fetchImpl(`/api/v1/recordings/${encodeURIComponent(id)}`, { method: "DELETE", credentials: "same-origin" });
+  const res = await fetchImpl(recordingUrl(id), { method: "DELETE", credentials: "same-origin" });
   ensureOk(res, "delete");
 }
-
-export const recordingUrl = (id: string): string => `/api/v1/recordings/${encodeURIComponent(id)}`;
 
 /**
  * Play a take with the backing: both start together, the take `offsetMs` after the backing began. `take` and
