@@ -1,0 +1,87 @@
+"""shared/testing/ports.py picks the host ports test servers and e2e stacks publish. It picks them below the kernel's
+ephemeral range: a port the kernel hands out for port 0 is one it also gives outgoing connections and other programs'
+port-0 binds, so it can be taken between the pick and docker's bind (a full check once failed so, beside a program
+holding 1,500 ephemeral ports)."""
+
+import socket
+import subprocess
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from shared.testing import ports, servers
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_the_ports_are_distinct_and_below_the_ephemeral_range() -> None:
+    picked = ports.free_ports(12)
+    assert len(set(picked)) == 12
+    assert all(ports.LOWEST <= port < ports.ephemeral_low() for port in picked)
+
+
+def test_the_ports_stay_clear_of_the_live_stacks_defaults() -> None:
+    assert ports.LOWEST > 19644  # the highest default host port in docker-compose.yml
+
+
+def test_each_port_can_be_bound_once_picked() -> None:
+    for port in ports.free_ports(5):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", port))
+
+
+@pytest.fixture
+def held() -> Iterator[int]:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", ports.LOWEST))
+        sock.listen()
+        yield ports.LOWEST
+
+
+def test_a_port_in_use_is_never_picked(held: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ports, "candidates", lambda: iter([held, held + 1, held + 2]))
+    assert ports.free_ports(2) == [held + 1, held + 2]
+
+
+def test_the_command_line_prints_one_port_per_line() -> None:
+    result = subprocess.run(  # noqa: S603 -- the interpreter running these tests
+        [sys.executable, "-m", "shared.testing.ports", "3"], cwd=ROOT, capture_output=True, text=True, check=True
+    )
+    picked = [int(line) for line in result.stdout.split()]
+    assert len(set(picked)) == 3
+    assert all(port < ports.ephemeral_low() for port in picked)
+
+
+LIB = ROOT / "scripts" / "test-changed-lib.sh"
+
+
+def lib(script: str) -> list[int]:
+    """Run SCRIPT after sourcing scripts/test-changed-lib.sh from the repo root; return the numbers it prints."""
+    result = subprocess.run(  # noqa: S603 -- arguments from the tests
+        ["bash", "-c", f'source "{LIB}"; {script}'],  # noqa: S607
+        cwd=ROOT, capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    return [int(word) for word in result.stdout.split()]
+
+
+def test_the_e2e_stack_publishes_ports_below_the_ephemeral_range() -> None:
+    published = lib("e2e_ports; env | grep '^HOST_PORT_' | cut -d= -f2")
+    assert len(published) == 10
+    assert all(ports.LOWEST <= port < ports.ephemeral_low() for port in published)
+
+
+def test_the_scripts_test_servers_take_ports_below_the_ephemeral_range() -> None:
+    (port,) = lib("free_port")
+    assert ports.LOWEST <= port < ports.ephemeral_low()
+
+
+def test_the_python_test_servers_take_ports_below_the_ephemeral_range() -> None:
+    assert ports.LOWEST <= servers.free_port() < ports.ephemeral_low()
+
+
+def test_the_fresh_install_stack_takes_its_ports_from_here() -> None:
+    fresh_install = (ROOT / "tests" / "e2e" / "test_fresh_install.py").read_text()
+    assert "from shared.testing.ports import free_ports" in fresh_install
+    assert "def free_ports" not in fresh_install
