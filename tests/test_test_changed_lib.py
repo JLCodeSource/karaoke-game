@@ -182,6 +182,29 @@ def test_a_pass_never_covers_a_mode_that_asks_for_more(repo: Path, recorded: str
     assert not passed(repo, asked)
 
 
+def test_a_pass_of_the_changed_areas_covers_only_the_same_base(repo: Path) -> None:
+    """Without `everything` a run tests what differs from its base: the same tree against another base is another test."""
+    record(repo, "base:aaa")
+    assert passed(repo, "base:aaa")
+    assert not passed(repo, "base:bbb")
+
+
+def test_a_pass_of_everything_covers_any_base(repo: Path) -> None:
+    record(repo, "everything e2e")
+    assert passed(repo, "base:bbb e2e")
+
+
+def test_a_quick_pass_is_not_reused_once_dev_has_moved(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    assert stubbed_run(repo, tmp_path)[0] == 0
+    assert stubbed_run(repo, tmp_path)[2] == []  # the same tree and base: skipped
+    origin = tmp_path / "origin"
+    git(origin, "checkout", "-q", "dev")
+    commit(origin, "notes_service/elsewhere.py")
+    git(repo, "fetch", "-q", "origin")
+    assert stubbed_run(repo, tmp_path)[2] != []
+
+
 def test_the_recorded_pass_is_printed_with_its_mode_and_commit(repo: Path) -> None:
     record(repo, "everything e2e")
     result = sh(repo, "passed_before quick")
