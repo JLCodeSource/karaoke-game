@@ -92,7 +92,8 @@ uvx ruff@0.12.9 format --check .
 MINIO_IMAGE=pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
 # v25.3.18, as docker-compose.yml and shared/testing/servers.py
 REDPANDA_IMAGE=docker.redpanda.com/redpandadata/redpanda@sha256:f932b4ebedf5711d4c19d3f38c428ee10208a162f232a313aa741e0271212f8a
-COMPOSE=(docker compose -p "$(run_name)" -f docker-compose.yml -f docker-compose.e2e.yml)
+project=$(run_name)
+COMPOSE=(docker compose -p "$project" -f docker-compose.yml -f docker-compose.e2e.yml)
 # CI sets KARAOKE_BUILD_CACHE to read (pull requests) or write (pushes to main) the GitHub Actions layer cache
 case "${KARAOKE_BUILD_CACHE:-}" in
   read) COMPOSE+=(-f docker-compose.cache.yml) ;;
@@ -105,7 +106,10 @@ tls_dirs=()
 cleanup() {
   rm -rf "$covdir" "${tls_dirs[@]}"
   remove_test_servers "${started[@]}" >/dev/null 2>&1 || true
-  [ -z "$stack_up" ] || "${COMPOSE[@]}" down -v >/dev/null 2>&1 || true
+  if [ -n "$stack_up" ]; then
+    "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+    stack_leftovers "$project" || exit 1  # the run fails rather than leaving containers or volumes behind
+  fi
 }
 trap cleanup EXIT
 

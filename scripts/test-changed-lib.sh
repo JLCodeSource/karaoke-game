@@ -113,4 +113,12 @@ browser_e2e() {
 }
 
 # stack_leftovers PROJECT: fail, naming them, when containers, volumes or networks of compose project PROJECT remain.
-stack_leftovers() { :; }
+stack_leftovers() {
+  local label="label=com.docker.compose.project=$1" left
+  left=$({
+    docker ps -aq --filter "$label" | sed 's/^/container /'
+    docker volume ls -q --filter "$label" | sed 's/^/volume /'
+    docker network ls -q --filter "$label" | sed 's/^/network /'
+  })
+  [ -z "$left" ] || { echo "test-changed: compose project $1 left behind:" >&2; echo "$left" >&2; return 1; }
+}
