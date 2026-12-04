@@ -29,6 +29,11 @@
   --paper: #ffffff;
   --shadow: #00000088;
   --scrim: #060913f0;
+  /* the note roll's marks, which the legend repeats (the canvas draws them in js/melody-page.ts) */
+  --note: #818cf8;
+  --note-suspect: #f59e0b;
+  --note-selected: #f472b6;
+  --note-vocal: #7dd3fc;
   /* type scale */
   --font: system-ui, sans-serif;
   --mono: ui-monospace, monospace;
