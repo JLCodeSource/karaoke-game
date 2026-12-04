@@ -25,6 +25,7 @@ from deps import get_recordings, get_shares
 from players_routes import PlayerDep, same_origin
 from ranged import ranged_response
 from recordings import RecordingInfo, RecordingStore
+from recordings_routes import owned
 from shares import ShareInfo, ShareStore
 
 router = APIRouter()
@@ -59,7 +60,7 @@ class SharedRecording(BaseModel):
 async def create_share(
     recording_id: str, body: ShareRequest, player: PlayerDep, recordings: RecordingsDep, shares: SharesDep
 ) -> NewShare:
-    await _owned(recordings, str(player.player_id), recording_id)
+    await owned(recordings, player.player_id, recording_id)
     expires_in = None if body.expires_in_days is None else body.expires_in_days * DAY
     share, token = await shares.create(str(player.player_id), recording_id, expires_in)
     return NewShare(share=share, token=token, path=f"/watch.html#{token}")
@@ -69,7 +70,7 @@ async def create_share(
 async def list_shares(
     recording_id: str, player: PlayerDep, recordings: RecordingsDep, shares: SharesDep
 ) -> dict[str, list[ShareInfo]]:
-    await _owned(recordings, str(player.player_id), recording_id)
+    await owned(recordings, player.player_id, recording_id)
     return {"shares": await shares.list_for(str(player.player_id), recording_id)}
 
 
@@ -90,13 +91,6 @@ async def shared(token: str, recordings: RecordingsDep, shares: SharesDep) -> Sh
 async def shared_media(token: str, request: Request, recordings: RecordingsDep, shares: SharesDep) -> Response:
     info = await _shared(recordings, shares, token)
     return ranged_response(request, await recordings.get_media(info.player_id, info.recording_id), info.content_type)
-
-
-async def _owned(recordings: RecordingStore, player_id: str, recording_id: str) -> RecordingInfo:
-    info = await recordings.get_info(player_id, recording_id)
-    if info is None:  # someone else's recording is 404 too: its existence is not revealed
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Recording not found")
-    return info
 
 
 async def _shared(recordings: RecordingStore, shares: SharesDep, token: str) -> RecordingInfo:
