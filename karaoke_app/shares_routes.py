@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 from deps import get_recordings, get_shares
 from players_routes import PlayerDep, same_origin
 from ranged import ranged_response
-from rate_limit import limit_by_address
+from rate_limit import limited
 from recordings import RecordingInfo, RecordingStore
 from recordings_routes import owned
 from shares import ShareInfo, ShareStore
@@ -35,7 +35,7 @@ SharesDep = Annotated[ShareStore, Depends(get_shares)]
 DAY = 86400
 # The open routes take only a token: one allowance per address for both, so guessing is slow (and alternating the
 # two routes doesn't double it). Not same-origin: a link opened from a chat app arrives from elsewhere.
-shared_view_limit = [Depends(limit_by_address("shared-views", lambda settings: settings.rate_limit_shared_views))]
+shared_view_limit = limited("shared-views", lambda settings: settings.rate_limit_shared_views)
 
 
 class ShareRequest(BaseModel):
