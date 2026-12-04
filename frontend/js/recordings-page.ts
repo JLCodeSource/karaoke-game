@@ -2,7 +2,8 @@
 // Everything from the server goes in as text (textContent, src), never as markup.
 import { byId as $ } from "./dom.js";
 import { whoAmI } from "./account.js";
-import { myRecordings, recordingUrl, type Recording } from "./recordings.js";
+import { describeError } from "./errors.js";
+import { deleteRecording, myRecordings, recordingUrl, type Recording } from "./recordings.js";
 
 const KIND_NAMES = { audio: "Audio take", video: "Video" } as const;
 
@@ -18,8 +19,40 @@ function row(recording: Recording): HTMLLIElement {
   media.setAttribute("controls", "");
   media.setAttribute("preload", "metadata");
   media.src = recordingUrl(recording.recording_id);
-  li.append(what, media);
+  li.append(what, media, ...deleteButtons(recording, li));
   return li;
+}
+
+function button(text: string, className: string, onclick: () => unknown): HTMLButtonElement {
+  const el = document.createElement("button");
+  el.textContent = text;
+  el.className = className;
+  el.onclick = onclick;
+  return el;
+}
+
+/** Delete, which asks first: "Delete for good" sends it, "Keep" changes nothing. */
+function deleteButtons(recording: Recording, li: HTMLLIElement): HTMLButtonElement[] {
+  const asking = (on: boolean): void => {
+    start.hidden = on;
+    confirm.hidden = !on;
+    keep.hidden = !on;
+  };
+  const start = button("Delete", "delete", () => asking(true));
+  const keep = button("Keep", "keep", () => asking(false));
+  const confirm = button("Delete for good", "confirm-delete danger", async () => {
+    try {
+      await deleteRecording(recording.recording_id);
+      li.remove();
+      $("message").textContent = "Deleted.";
+      $("empty").hidden = $("recording-list").children.length > 0;
+    } catch (err: unknown) {
+      asking(false);
+      $("message").textContent = describeError(err);
+    }
+  });
+  asking(false);
+  return [start, confirm, keep];
 }
 
 async function show(): Promise<void> {
