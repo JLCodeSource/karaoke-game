@@ -266,7 +266,7 @@ if [ -n "$e2e" ] && pipeline_changed; then
     uv run --no-project --with pytest --with httpx --with kafka-python --with minio --with numpy \
     pytest -m e2e tests/e2e -ra -p no:cacheprovider
   section "e2e browsers (frontend/e2e/specs)"
-  browser_e2e "$PWD/frontend"
+  E2E_NETWORK="${project}_default" browser_e2e "$PWD/frontend"
 elif [ -n "$images" ] && [ ${#built[@]} -gt 0 ]; then
   section "images: ${built[*]}"
   "${COMPOSE[@]}" build "${built[@]}"
