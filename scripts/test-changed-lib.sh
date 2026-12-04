@@ -53,6 +53,10 @@ passed_before() {
   return 1
 }
 
+# pid_namespace: this shell's pid namespace (pid:[inode]). With $$ it names the run that owns a test server or npm home, as
+# shared/testing/reaper.py reads it back.
+pid_namespace() { readlink /proc/$$/ns/pid; }
+
 # node_docker IMAGE DIR COMMAND...: run COMMAND in IMAGE with DIR mounted at its own path (so the paths in c8's report are the
 # ones the gate looks for) and as the working directory. The container runs as the caller's UID and GID, so what it leaves in
 # DIR (node_modules, coverage) is the caller's to delete: a root-owned file would make `git worktree remove` fail. HOME is a
@@ -64,7 +68,7 @@ node_docker() {
   while [ "${1:0:1}" = - ]; do options+=("$1" "$2"); shift 2; done
   image=$1 dir=$2
   shift 2
-  namespace=$(readlink /proc/$$/ns/pid)
+  namespace=$(pid_namespace)
   # Named after the run (the script's pid and pid namespace inode), so the reaper can remove it if the run is killed
   home=$(mktemp -d -t "karaoke-npm-home.$$.${namespace//[^0-9]/}.XXXXXX")
   docker run --rm "${options[@]}" --user "$(id -u):$(id -g)" -e "HOME=$home" -v "$home:$home" -v "$dir:$dir" -w "$dir" "$image" "$@" || status=$?
@@ -106,7 +110,7 @@ container_changed() { grep -qE '^(docker-compose[^/]*\.yml|[^/]+/Dockerfile|ops/
 test_server() {
   local name=$1 data=$2
   shift 2
-  docker run -d --rm --label karaoke-test --label "karaoke-test.pid=$$" --label "karaoke-test.pidns=$(readlink /proc/$$/ns/pid)" \
+  docker run -d --rm --label karaoke-test --label "karaoke-test.pid=$$" --label "karaoke-test.pidns=$(pid_namespace)" \
     --name "$name" --tmpfs "$data:mode=1777" "$@"
 }
 
