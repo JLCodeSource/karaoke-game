@@ -22,6 +22,7 @@ your pitch through the microphone.
 | `notes_service` | Turns the vocal stem into notes with SwiftF0 and a note segmenter (CPU) |
 | `frontend/` | Player (piano roll, lyrics, microphone scoring, latency calibration) and the song entry page |
 | `shared/` | Schemas, Redpanda and MinIO clients, topic and bucket names, the test-clip synthesiser |
+| `mcp_service/` | Optional MCP server, so an AI assistant can browse songs and the queue ([connecting one](mcp_service/README.md#quick-start)) |
 | Postgres, MinIO, Redpanda | Postgres holds the song catalog, queue, players and scores; MinIO the audio, stems, lyrics and notes; Redpanda carries the commands and events ([data model](docs/data-model.md)) |
 
 Start here: [quick start](docs/quick-start.md). Details: [architecture](docs/architecture.md), [API](docs/api.md), [data model](docs/data-model.md), [storage](docs/storage.md),
