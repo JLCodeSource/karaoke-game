@@ -13,6 +13,10 @@ real servers (one MinIO, one Redpanda, and karaoke_app's own Postgres).
 - **Parallel worktrees.** Each run gets its own compose project (`karaoke-ci-<worktree>-<pid>-<n>`) and its own throwaway
   MinIO and Redpanda on free ports. The e2e stack publishes free host ports (`HOST_PORT_*` in `docker-compose.yml`, chosen by `e2e_ports`), so it runs beside
   the live stack; e2e runs still take turns on `/tmp/karaoke-e2e.lock`; the GPU suites already take turns on `/tmp/karaoke-gpu.lock`.
+- **Ports below the ephemeral range.** Test servers and e2e stacks take their host ports from `shared/testing/ports.py`,
+  which picks free ports from 20000 up to the kernel's ephemeral range (`/proc/sys/net/ipv4/ip_local_port_range`). A port-0
+  pick comes from that range, which outgoing connections and other programs share, so it could be taken before docker bound
+  it ("address already in use"), and on a busy machine it was.
 
 ## Container changes run the e2e pipeline
 
