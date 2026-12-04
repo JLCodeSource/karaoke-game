@@ -251,8 +251,8 @@ SCRIPTS = LIB.parent
 
 
 def clean_env(**env: str) -> dict[str, str]:
-    """The environment without TEST_EVERYTHING and BASE (a full pre-push run exports them) and git's GIT_DIR and kin."""
-    kept = {k: v for k, v in without_git_env().items() if k not in ("TEST_EVERYTHING", "BASE")}
+    """The environment without TEST_EVERYTHING, TEST_RERUN and BASE (a run by hand sets them) and git's GIT_DIR and kin."""
+    kept = {k: v for k, v in without_git_env().items() if k not in ("TEST_EVERYTHING", "TEST_RERUN", "BASE")}
     return {**kept, **env}
 
 
