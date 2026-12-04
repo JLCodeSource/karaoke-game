@@ -88,6 +88,11 @@ Files: `api` = `karaoke_app/api.py`, and so on. "Gap" means a bead has been rais
 | DELETE | `/api/v1/me/recordings` | recordings_routes | session + same-origin | all of the caller's |
 | GET | `/api/v1/recordings/{id}` | recordings_routes | session | owner only; another player's take is 404 |
 | DELETE | `/api/v1/recordings/{id}` | recordings_routes | session + same-origin | owner only |
+| POST | `/api/v1/recordings/{id}/shares` | shares_routes | session + same-origin | owner only; the token is shown once ([recording-share-links.md](recording-share-links.md)) |
+| GET | `/api/v1/recordings/{id}/shares` | shares_routes | session | owner only; no tokens |
+| DELETE | `/api/v1/shares/{share_id}` | shares_routes | session + same-origin | owner only |
+| GET | `/api/v1/shared/{token}` | shares_routes | open, rate-limited | the token is the credential; kind, type and date only |
+| GET | `/api/v1/shared/{token}/media` | shares_routes | open, rate-limited | the token is the credential |
 | POST | `/api/v1/debug/pitch-traces` | pitch_traces_routes | session + same-origin | size capped |
 | GET | `/api/v1/debug/pitch-traces`, `/{id}` | pitch_traces_routes | host-or-key | |
 | DELETE | `/api/v1/debug/pitch-traces/{id}` | pitch_traces_routes | host-or-key | |
@@ -137,6 +142,7 @@ requests don't use up an address's allowance. Limits reset when the app restarts
 | `RATE_LIMIT_QUEUE` | 120 | `POST /api/v1/queue`, `/queue/next`, `/queue/{id}/move` and `DELETE /api/v1/queue/{id}`, one allowance for all four |
 | `RATE_LIMIT_GUEST_SCORES` | 30 | `POST /api/v1/guest-performances` |
 | `RATE_LIMIT_PHONE_ROOMS` | 60 | `POST /api/v1/phone/rooms` |
+| `RATE_LIMIT_SHARED_VIEWS` | 300 | `GET /api/v1/shared/{token}` and `/media`, one allowance for both |
 
 The defaults are far above what a phone does at a party (a song a few minutes, a few queue taps) and stop a script. Raise a limit
 in the environment if one address legitimately fronts many guests (several phones behind one NAT), or lower it to be stricter.
