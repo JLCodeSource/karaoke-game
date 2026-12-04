@@ -17,7 +17,6 @@ from pitch_traces import PitchTrace, PitchTraceStore
 from settings import get_settings
 
 FIELDS = ["t", "source", "detector", "hz", "clarity", "rms", "voiced", "smoothed_hz", "shown_midi", "target_midi", "song_time"]
-KEY = HOST_SESSION  # the traces of every singer are a host's to read and delete
 URL = "/api/v1/debug/pitch-traces"
 PASSWORD = secrets.token_urlsafe(16)
 
@@ -71,9 +70,9 @@ def test_upload_list_and_fetch_round_trip(api: TestClient) -> None:
     info = res.json()
     assert (info["frames"], info["sources"]) == (6, ["phone"])
 
-    listed = api.get(URL, headers=KEY).json()["traces"]
+    listed = api.get(URL, headers=HOST_SESSION).json()["traces"]
     assert [t["trace_id"] for t in listed] == [info["trace_id"]]
-    fetched = api.get(f"{URL}/{info['trace_id']}", headers=KEY)
+    fetched = api.get(f"{URL}/{info['trace_id']}", headers=HOST_SESSION)
     assert fetched.status_code == 200
     assert fetched.json() == trace
 
@@ -81,7 +80,7 @@ def test_upload_list_and_fetch_round_trip(api: TestClient) -> None:
 def test_list_is_newest_first(api: TestClient) -> None:
     first = api.post(URL, json=synthetic_trace(2)).json()["trace_id"]
     second = api.post(URL, json=synthetic_trace(3, source="laptop")).json()["trace_id"]
-    assert [t["trace_id"] for t in api.get(URL, headers=KEY).json()["traces"]] == [second, first]
+    assert [t["trace_id"] for t in api.get(URL, headers=HOST_SESSION).json()["traces"]] == [second, first]
 
 
 def test_only_the_coordinator_reads_and_traces_are_stored_privately(api: TestClient, storage: FakeStorage) -> None:
@@ -113,7 +112,7 @@ def test_refusals(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_missing_trace_is_404(api: TestClient) -> None:
     for name in ("0" * 32, "not-an-id"):
-        res = api.get(f"{URL}/{name}", headers=KEY)
+        res = api.get(f"{URL}/{name}", headers=HOST_SESSION)
         assert (res.status_code, res.json()) == (404, {"detail": "Pitch trace not found"})
 
 
@@ -154,12 +153,12 @@ def test_the_coordinator_deletes_a_trace(api: TestClient, storage: FakeStorage) 
     gone = api.post(URL, json=synthetic_trace()).json()["trace_id"]
     assert api.delete(f"{URL}/{gone}").status_code == 401
     assert api.delete(f"{URL}/{gone}", headers={"X-API-Key": "wrong"}).status_code == 401
-    assert api.delete(f"{URL}/{gone}", headers=KEY).status_code == 204
-    assert [t["trace_id"] for t in api.get(URL, headers=KEY).json()["traces"]] == [keep]
-    assert api.get(f"{URL}/{gone}", headers=KEY).status_code == 404
+    assert api.delete(f"{URL}/{gone}", headers=HOST_SESSION).status_code == 204
+    assert [t["trace_id"] for t in api.get(URL, headers=HOST_SESSION).json()["traces"]] == [keep]
+    assert api.get(f"{URL}/{gone}", headers=HOST_SESSION).status_code == 404
     assert not any(gone in key for _, key in storage.objects), "both objects are gone"
     for name in (gone, "not-an-id"):
-        res = api.delete(f"{URL}/{name}", headers=KEY)
+        res = api.delete(f"{URL}/{name}", headers=HOST_SESSION)
         assert (res.status_code, res.json()) == (404, {"detail": "Pitch trace not found"})
 
 
@@ -167,13 +166,13 @@ def test_only_a_signed_in_player_uploads(api: TestClient) -> None:
     api.cookies.clear()
     res = api.post(URL, json=synthetic_trace())
     assert (res.status_code, res.json()) == (401, {"detail": "Not signed in"})
-    assert api.get(URL, headers=KEY).json() == {"traces": []}, "nothing was stored"
+    assert api.get(URL, headers=HOST_SESSION).json() == {"traces": []}, "nothing was stored"
 
 
 def test_the_caps_come_from_the_environment(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PITCH_TRACE_MAX_COUNT", "2")
     ids = [api.post(URL, json=synthetic_trace()).json()["trace_id"] for _ in range(3)]
-    assert [t["trace_id"] for t in api.get(URL, headers=KEY).json()["traces"]] == ids[:0:-1]
+    assert [t["trace_id"] for t in api.get(URL, headers=HOST_SESSION).json()["traces"]] == ids[:0:-1]
     monkeypatch.setenv("PITCH_TRACE_MAX_AGE_DAYS", "0")
     api.post(URL, json=synthetic_trace())
-    assert [t["trace_id"] for t in api.get(URL, headers=KEY).json()["traces"]] == [], "everything is already too old"
+    assert [t["trace_id"] for t in api.get(URL, headers=HOST_SESSION).json()["traces"]] == [], "everything is already too old"
