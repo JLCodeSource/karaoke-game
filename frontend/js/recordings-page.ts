@@ -3,6 +3,7 @@
 import { byId as $, makeButton } from "./dom.js";
 import { whoAmI } from "./account.js";
 import { describeError } from "./errors.js";
+import { createShare, listShares, revokeShare, type Share } from "./shares.js";
 import { deleteRecording, mediaPlayer, myRecordings, recordingUrl, type Recording, type RecordingKind } from "./recordings.js";
 
 const KIND_NAMES = { audio: "Audio take", video: "Video" } as const;
@@ -25,7 +26,7 @@ function row(recording: Recording): HTMLLIElement {
   when.textContent = ` · ${new Date(recording.created_at * 1000).toLocaleString()}`;
   what.append(describe(recording), when);
   const media = mediaPlayer(recording.kind, recordingUrl(recording.recording_id));
-  li.append(what, media, ...deleteButtons(recording, li));
+  li.append(what, media, ...deleteButtons(recording, li), ...sharing(recording));
   return li;
 }
 
@@ -79,3 +80,61 @@ async function showList(): Promise<void> {
 $("kind").onchange = () => showList();
 
 void show();
+
+const EXPIRY_CHOICES: [string, string][] = [["", "Never (until revoked)"], ["1", "In 1 day"], ["7", "In 7 days"], ["30", "In 30 days"]];
+const dateOf = (seconds: number): string => new Date(seconds * 1000).toLocaleDateString();
+
+/** Share: a panel to make a private link to this recording, and to see and revoke its links. */
+function sharing(recording: Recording): HTMLElement[] {
+  const name = describe(recording);
+  const panel = document.createElement("div");
+  panel.className = "share-panel";
+  panel.hidden = true;
+  const expiry = document.createElement("select");
+  expiry.className = "expiry";
+  expiry.setAttribute("aria-label", "The link expires");
+  for (const [value, text] of EXPIRY_CHOICES) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = text;
+    expiry.append(option);
+  }
+  const link = document.createElement("input");
+  link.className = "link";
+  link.setAttribute("readonly", "");
+  link.setAttribute("aria-label", "The new link: anyone with it can watch this recording");
+  link.hidden = true;
+  const links = document.createElement("ul");
+  links.className = "links";
+  const none = document.createElement("p");
+  none.className = "no-links";
+  none.textContent = "No links yet.";
+  const showLinks = (shares: Share[]): void => {
+    links.replaceChildren(...shares.map((share) => linkRow(share, name, refresh)));
+    none.hidden = shares.length > 0;
+  };
+  const refresh = async (): Promise<void> => showLinks(await listShares(recording.recording_id));
+  const make = classed("make-link", makeButton("Make a link", `Make a link to the ${name}`, async () => {
+    const made = await createShare(recording.recording_id, expiry.value ? Number(expiry.value) : null);
+    link.value = `${location.origin}${made.path}`;
+    link.hidden = false;
+    await refresh();
+  }));
+  panel.append(expiry, make, link, links, none);
+  const open = classed("share", makeButton("Share", `Share the ${name}`, async () => {
+    panel.hidden = !panel.hidden;
+    if (!panel.hidden) await refresh();
+  }));
+  return [open, panel];
+}
+
+function linkRow(share: Share, name: string, refresh: () => Promise<void>): HTMLLIElement {
+  const li = document.createElement("li");
+  const until = share.expires_at === null ? "works until revoked" : `expires ${dateOf(share.expires_at)}`;
+  li.append(`Link made ${dateOf(share.created_at)}, ${until} `);
+  li.append(classed("revoke", makeButton("Revoke", `Revoke a link to the ${name}`, async () => {
+    await revokeShare(share.share_id);
+    await refresh();
+  })));
+  return li;
+}
