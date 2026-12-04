@@ -3,7 +3,7 @@
 import { byId as $, makeButton } from "./dom.js";
 import { whoAmI } from "./account.js";
 import { describeError } from "./errors.js";
-import { deleteRecording, myRecordings, recordingUrl, type Recording } from "./recordings.js";
+import { deleteRecording, myRecordings, recordingUrl, type Recording, type RecordingKind } from "./recordings.js";
 
 const KIND_NAMES = { audio: "Audio take", video: "Video" } as const;
 
@@ -63,9 +63,22 @@ async function show(): Promise<void> {
   $("signed-in").hidden = !me;
   if (!me) return;
   $("me").textContent = me.name;
-  const recordings = await myRecordings(undefined);
+  await showList();
+}
+
+/** The chosen kind: "" (everything), "audio" or "video". */
+const chosenKind = (): RecordingKind | undefined => {
+  const value = $<HTMLSelectElement>("kind").value;
+  return value === "audio" || value === "video" ? value : undefined;
+};
+
+async function showList(): Promise<void> {
+  const kind = chosenKind();
+  const recordings = await myRecordings(undefined, kind ? { kind } : {});
   $("recording-list").replaceChildren(...recordings.map(row));
   $("empty").hidden = recordings.length > 0;
 }
+
+$("kind").onchange = () => showList();
 
 void show();

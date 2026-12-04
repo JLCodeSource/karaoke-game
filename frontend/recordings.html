@@ -15,6 +15,12 @@
   </section>
   <section id="signed-in" hidden>
     <p>Signed in as <strong id="me"></strong>. Only you can see, play or delete these. <a href="player.html">To the player</a></p>
+    <label for="kind">Show</label>
+    <select id="kind">
+      <option value="">Everything</option>
+      <option value="audio">Audio takes</option>
+      <option value="video">Videos</option>
+    </select>
     <p id="message" role="status"></p>
     <ul id="recording-list"></ul>
     <p id="empty" hidden>No recordings yet. Sing a song while signed in to keep a take.</p>
