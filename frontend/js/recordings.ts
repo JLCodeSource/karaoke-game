@@ -111,6 +111,15 @@ export async function myRecordings(songId: string | undefined, { kind, fetchImpl
   return res.ok ? ((await res.json()) as { recordings: Recording[] }).recordings : [];
 }
 
+/** A player for a recording: <video> or <audio> with the browser's controls, fetching only its length until played. */
+export function mediaPlayer(kind: RecordingKind, src: string): HTMLMediaElement {
+  const media = document.createElement(kind === "video" ? "video" : "audio");
+  media.setAttribute("controls", "");
+  media.setAttribute("preload", "metadata");
+  media.src = src;
+  return media;
+}
+
 /** Where one recording lives: GET plays it (Range works), DELETE removes it. Only its owner gets an answer. */
 export const recordingUrl = (id: string): string => `/api/v1/recordings/${encodeURIComponent(id)}`;
 
