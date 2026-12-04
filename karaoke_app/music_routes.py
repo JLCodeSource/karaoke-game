@@ -31,7 +31,7 @@ from api import (
     existing_song,
     ingest_package,
 )
-from auth import require_host
+from auth import require_host_or_key
 from catalog import Catalog
 from cover_backfill import usable_cover
 from deps import get_lookup_client
@@ -277,7 +277,7 @@ async def _import_one(
     return ImportResult(path=path, status="imported", song_id=song_id)
 
 
-@router.post("/api/v1/music/import", dependencies=[Depends(require_host)])  # a host or the key, from this site
+@router.post("/api/v1/music/import", dependencies=[Depends(require_host_or_key)])  # a host or the key, from this site
 async def import_songs(
     body: ImportRequest, scanner: Scanner, store: Store, publisher: Pub, settings: Config, catalog: Cat
 ) -> ImportResults:

@@ -1,4 +1,4 @@
-"""Who may use the managing routes (ingest, edits, reprocessing, deletes, the debug traces): a host or the API key.
+"""Who may use the managing routes: a host, and for the scripts' routes (ingest, reprocess, stems, import) the API key.
 
 The key is compared in constant time and never logged or echoed (tests/test_security_api_auth.py). A host is a player
 given the host role who signed in with a second factor (docs/security/hosts.md).
@@ -52,9 +52,25 @@ async def host_or_key(
     return Actor(host.name, host.player_id)
 
 
-async def host_only() -> Actor:
-    """Stub (karaoke-security-api-key-scope): a host's session alone, without the API key."""
-    raise NotImplementedError
+def get_host_accounts(request: Request) -> "Accounts | None":
+    """The accounts that say who is a host, or None when the app runs without a database."""
+    return getattr(request.app.state, "accounts", None)
+
+
+async def host_only(
+    request: Request,
+    _from_this_site: Annotated[None, Depends(same_origin)],
+    accounts: Annotated["Accounts | None", Depends(get_host_accounts)],
+) -> Actor:
+    """Let through a signed-in host's session, and nothing else: the API key does not open these routes.
+
+    Only the scripts' routes take the key (``host_or_key``). Here a sent key is ignored, so it neither opens the route
+    nor stops a host's browser that still has one stored.
+    """
+    host = await accounts.host_for(request.cookies.get(COOKIE)) if accounts is not None else None
+    if host is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sign in as a host")
+    return Actor(host.name, host.player_id)
 
 
 def get_host_audit(request: Request) -> HostAudit | None:
@@ -64,10 +80,21 @@ def get_host_audit(request: Request) -> HostAudit | None:
 
 async def require_host(
     request: Request,
+    actor: Annotated[Actor, Depends(host_only)],
+    audit: Annotated[HostAudit | None, Depends(get_host_audit)],
+) -> Actor:
+    """``host_only``, and every change (not a read) goes into the audit log: who, which method and path, when."""
+    if request.method not in {"GET", "HEAD"}:
+        await log_route_change(audit, actor, request)
+    return actor
+
+
+async def require_host_or_key(
+    request: Request,
     actor: Annotated[Actor, Depends(host_or_key)],
     audit: Annotated[HostAudit | None, Depends(get_host_audit)],
 ) -> Actor:
-    """``host_or_key``, and every change (not a read) goes into the audit log: who, which method and path, when."""
+    """``host_or_key`` with the audit log, for the routes scripts call: ingest, reprocess, stems, import."""
     if request.method not in {"GET", "HEAD"}:
         await log_route_change(audit, actor, request)
     return actor

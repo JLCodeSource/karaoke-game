@@ -1,8 +1,8 @@
-"""HTTP API for the host role (docs/security/hosts.md). Every route needs a host's session or the API key.
+"""HTTP API for the host role (docs/security/hosts.md). Every route needs a host's session; the API key does not open them.
 
 * ``GET    /api/v1/hosts``              every host: ``{"hosts": [{player_id, name}]}``
 * ``POST   /api/v1/hosts`` ``{name}``   make that player a host (201); 404 for an unknown name, 409 when they have no
-  authenticator app or passkey yet. The API key is how the first host is made over HTTP (or ``python -m host_cli``).
+  authenticator app or passkey yet. The first host is made on the server with ``python -m host_cli grant <name>``.
 * ``DELETE /api/v1/hosts/{player_id}``  end their host role (204); 404 when they are not a host
 * ``GET    /api/v1/host-actions``       the audit log, newest first: ``{"actions": [{at, actor, action, target}]}``
 
@@ -16,13 +16,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
 
-from auth import get_host_audit, host_or_key
+from auth import get_host_audit, host_only
 from host_audit import Actor, HostAudit, grant_host, revoke_host
 from players import SecondFactorNeededError, UnknownPlayerError
 from players_routes import AccountsDep, Me
 
-router = APIRouter(dependencies=[Depends(host_or_key)])
-ActorDep = Annotated[Actor, Depends(host_or_key)]
+router = APIRouter(dependencies=[Depends(host_only)])
+ActorDep = Annotated[Actor, Depends(host_only)]
 AuditDep = Annotated[HostAudit | None, Depends(get_host_audit)]
 
 
