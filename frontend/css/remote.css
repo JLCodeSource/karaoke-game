@@ -7,7 +7,7 @@ section { background: var(--surface); border-radius: 1rem; padding: 1rem; }
 #remote-song { color: var(--ink); margin-bottom: .8rem; min-height: 1.3em; }
 button { min-height: 3rem; min-width: 3rem; padding: .4rem 1rem; border-radius: .7rem; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); }
 button:disabled { opacity: .35; }
-#remote-next { width: 100%; min-height: 4rem; font-size: 1.3rem; font-weight: 800; background: var(--accent); color: var(--accent-ink); border: 0; }
+#remote-next { width: 100%; min-height: 4rem; font-size: 1.3rem; font-weight: 800; }
 #remote-next.confirming { background: var(--warn); }
 #remote-next:disabled { background: var(--surface-3); color: var(--ink); }
 ol, ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
