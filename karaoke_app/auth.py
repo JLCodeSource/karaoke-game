@@ -52,6 +52,11 @@ async def host_or_key(
     return Actor(host.name, host.player_id)
 
 
+async def host_only() -> Actor:
+    """Stub (karaoke-security-api-key-scope): a host's session alone, without the API key."""
+    raise NotImplementedError
+
+
 def get_host_audit(request: Request) -> HostAudit | None:
     """The audit log, or None when the app runs without a database (then only the API key can pass the guard)."""
     return getattr(request.app.state, "host_audit", None)
