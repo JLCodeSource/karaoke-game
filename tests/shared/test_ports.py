@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from shared.testing import ports
+from shared.testing import ports, servers
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -52,3 +52,36 @@ def test_the_command_line_prints_one_port_per_line() -> None:
     picked = [int(line) for line in result.stdout.split()]
     assert len(set(picked)) == 3
     assert all(port < ports.ephemeral_low() for port in picked)
+
+
+LIB = ROOT / "scripts" / "test-changed-lib.sh"
+
+
+def lib(script: str) -> list[int]:
+    """Run SCRIPT after sourcing scripts/test-changed-lib.sh from the repo root; return the numbers it prints."""
+    result = subprocess.run(  # noqa: S603 -- arguments from the tests
+        ["bash", "-c", f'source "{LIB}"; {script}'],  # noqa: S607
+        cwd=ROOT, capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    return [int(word) for word in result.stdout.split()]
+
+
+def test_the_e2e_stack_publishes_ports_below_the_ephemeral_range() -> None:
+    published = lib("e2e_ports; env | grep '^HOST_PORT_' | cut -d= -f2")
+    assert len(published) == 10
+    assert all(ports.LOWEST <= port < ports.ephemeral_low() for port in published)
+
+
+def test_the_scripts_test_servers_take_ports_below_the_ephemeral_range() -> None:
+    (port,) = lib("free_port")
+    assert ports.LOWEST <= port < ports.ephemeral_low()
+
+
+def test_the_python_test_servers_take_ports_below_the_ephemeral_range() -> None:
+    assert ports.LOWEST <= servers.free_port() < ports.ephemeral_low()
+
+
+def test_the_fresh_install_stack_takes_its_ports_from_here() -> None:
+    fresh_install = (ROOT / "tests" / "e2e" / "test_fresh_install.py").read_text()
+    assert "from shared.testing.ports import free_ports" in fresh_install
+    assert "def free_ports" not in fresh_install
