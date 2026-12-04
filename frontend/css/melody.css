@@ -1,19 +1,12 @@
-body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--ink); }
 main { max-width: 1100px; margin: 0 auto; padding: 20px; }
 h1 { font-size: 1.5rem; margin: 0 0 6px; }
 h1 small { font-size: 1rem; font-weight: 400; color: var(--dim); }
-.hint { font-size: .85rem; color: var(--dim); }
 #status { min-height: 1.4em; color: var(--warn); }
 #roll { width: 100%; height: 360px; display: block; border-radius: 8px; background: var(--bg-deep); cursor: pointer; }
 .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
-button, input { font: inherit; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-2); color: inherit; }
-button:disabled { opacity: .5; }
 input[type="range"] { flex: 1; min-width: 200px; padding: 0; }
 .legend span { margin-right: 14px; }
 .swatch { display: inline-block; width: 12px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
-kbd { background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: .8rem; }
-[hidden] { display: none !important; }
-a { color: var(--link); }
 .swatch-note { background: var(--note); }
 .swatch-suspect { background: var(--note-suspect); }
 .swatch-selected { background: var(--note-selected); }
