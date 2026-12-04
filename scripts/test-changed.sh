@@ -129,6 +129,7 @@ free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1
 
 servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so karaoke_app's tests use them too)
   [ -z "${servers_ready:-}" ] || return 0
+  take_fullcheck_lock
   servers_ready=1
   if [ -n "${TEST_MINIO_ENDPOINT:-}" ] && [ -n "${TEST_REDPANDA_BROKERS:-}" ]; then return 0; fi
   local tag minio_port kafka_port registry_port
@@ -181,11 +182,40 @@ gate() {
 compose_name() { echo "${1//_/-}"; }  # karaoke_app -> karaoke-app (the compose service)
 built=()
 
+# Sections that start no test servers or compose stacks come first and take no lock, so they run while another run holds it.
+# The rest take the full-check lock (take_fullcheck_lock) and hold it to the end of the run.
+# The MCP server is a client of the game's HTTP API: its tests run on a fake of that API, so it needs no test servers
+if wants mcp_service; then
+  section mcp_service
+  (cd mcp_service && uv run mypy .)
+  measure mcp_service
+  (cd mcp_service && uv run pytest -q --cov --cov-report=)
+  gate mcp_service mcp_service
+fi
+
+if wants frontend; then
+  section player
+  if command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 24 ]; then
+    (cd frontend && npm ci --silent && npm run coverage)
+  else
+    node_docker node:24 "$PWD/frontend" bash -c "npm ci --silent && npm run coverage"
+  fi
+  gate_areas+=("player=c8:$PWD/frontend/coverage/coverage-summary.json")
+  if command -v google-chrome >/dev/null && command -v node >/dev/null; then
+    # The installed Chrome: no browser download (the Playwright image is 1.5 GB)
+    (cd frontend && npm ci --silent && npm run build && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 \
+      && PLAYWRIGHT_CHANNEL=chrome node e2e/smoke.mjs && PLAYWRIGHT_CHANNEL=chrome node e2e/night.mjs)
+  else
+    node_docker mcr.microsoft.com/playwright:v1.49.1-jammy "$PWD/frontend" \
+      bash -c "npm ci --silent && npm run build && npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 && node e2e/smoke.mjs && node e2e/night.mjs"
+  fi
+fi
+
 for service in karaoke_app separation_service notes_service; do
   wants "$service" || continue
   section "$service"
-  servers
   (cd "$service" && uv run mypy .)
+  servers  # the first section to call it waits for the full-check lock here, after its types
   # --cov reads [tool.coverage] in the service's pyproject.toml (line and branch, test code not counted)
   measure "$service"
   if [ "$service" = karaoke_app ]; then
@@ -198,22 +228,13 @@ for service in karaoke_app separation_service notes_service; do
   built+=("$(compose_name "$service")")
 done
 
-# The MCP server is a client of the game's HTTP API: its tests run on a fake of that API, so it needs no test servers
-if wants mcp_service; then
-  section mcp_service
-  (cd mcp_service && uv run mypy .)
-  measure mcp_service
-  (cd mcp_service && uv run pytest -q --cov --cov-report=)
-  gate mcp_service mcp_service
-fi
-
 # shared/ and utils/ have no service of their own: the tests of that code run from the repo's own environment (pyproject.toml,
 # the dev group), under `coverage run` so the modules the test plugin imports early are measured too. --noconftest because
 # karaoke_app's conftest builds the game server, and these tests need only the test servers (shared/testing/servers.py).
 if wants shared || wants utils || echo "$files" | grep -qE '^(tests/(shared|utils)|karaoke_app/tests/shared)/'; then
   section "shared and utils"
-  servers
   uv run mypy
+  servers
   measure shared
   uv run coverage run -m pytest -q --noconftest -p shared.testing.servers tests/shared tests/utils \
     karaoke_app/tests/shared karaoke_app/tests/test_lyric_align.py karaoke_app/tests/test_schema_registry.py
@@ -225,6 +246,7 @@ fi
 # branch coverage of scripts/ like every other area. tests/e2e needs the compose stack, tests/shared and tests/utils run above.
 if root_wanted; then
   section "root tests (scripts/)"
+  take_fullcheck_lock  # tests/test_compose_* and tests/test_kafka_ready.py start containers
   measure root
   uv run coverage run --source=scripts -m pytest -q tests --ignore=tests/e2e --ignore=tests/shared --ignore=tests/utils
   gate root . --include='scripts/*'
@@ -239,6 +261,7 @@ export POSTGRES_PASSWORD=e2e-postgres-password-not-a-secret
 
 if [ -n "$e2e" ] && pipeline_changed; then
   section "e2e pipeline (builds the images)"
+  take_fullcheck_lock
   # The stack publishes host ports (8000, 9000, ...) that the live stack may hold, so it publishes free ones instead
   # (docker-compose.yml reads HOST_PORT_*). Runs in other worktrees still take turns, each on its own project.
   exec 8>/tmp/karaoke-e2e.lock
@@ -275,23 +298,6 @@ elif [ -n "$images" ] && [ ${#built[@]} -gt 0 ]; then
   "${COMPOSE[@]}" build "${built[@]}"
 fi
 
-if wants frontend; then
-  section player
-  if command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 24 ]; then
-    (cd frontend && npm ci --silent && npm run coverage)
-  else
-    node_docker node:24 "$PWD/frontend" bash -c "npm ci --silent && npm run coverage"
-  fi
-  gate_areas+=("player=c8:$PWD/frontend/coverage/coverage-summary.json")
-  if command -v google-chrome >/dev/null && command -v node >/dev/null; then
-    # The installed Chrome: no browser download (the Playwright image is 1.5 GB)
-    (cd frontend && npm ci --silent && npm run build && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 \
-      && PLAYWRIGHT_CHANNEL=chrome node e2e/smoke.mjs && PLAYWRIGHT_CHANNEL=chrome node e2e/night.mjs)
-  else
-    node_docker mcr.microsoft.com/playwright:v1.49.1-jammy "$PWD/frontend" \
-      bash -c "npm ci --silent && npm run build && npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 && node e2e/smoke.mjs && node e2e/night.mjs"
-  fi
-fi
 if [ ${#gate_areas[@]} -gt 0 ]; then
   section coverage
   # The batch runner (scripts/batch_runner.py) is held to the 95-100% the services are, line and branch
