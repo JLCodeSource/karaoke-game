@@ -104,3 +104,9 @@ test("confirming deletes it on the server and takes the row away; the last one l
   assert.equal(el("empty").hidden, false);
   assert.deepEqual(opened.recordings, []);
 });
+
+test("a signed-in player reaches the page from the account page", () => {
+  const account = readFileSync(new URL("../account.html", import.meta.url), "utf8");
+  const signedIn = account.slice(account.indexOf('id="signed-in"'), account.indexOf('id="form"'));
+  assert.match(signedIn, /<a href="recordings.html">Your recordings<\/a>/);
+});
