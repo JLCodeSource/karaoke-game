@@ -115,6 +115,9 @@ SESSION_ROUTES = [
     ("GET", "/api/v1/me/recordings"),
     ("GET", "/api/v1/recordings/abc"),
     ("DELETE", "/api/v1/recordings/abc"),
+    ("POST", "/api/v1/recordings/abc/shares"),
+    ("GET", "/api/v1/recordings/abc/shares"),
+    ("DELETE", "/api/v1/shares/abc"),
     ("POST", "/api/v1/performances"),
     ("POST", "/api/v1/me/claim"),
     ("GET", "/api/v1/me/performances"),
@@ -237,6 +240,11 @@ INVENTORY = {
     ("DELETE", "/api/v1/me/recordings"): "session+same-origin",
     ("GET", "/api/v1/recordings/{recording_id}"): "session",
     ("DELETE", "/api/v1/recordings/{recording_id}"): "session+same-origin",
+    ("POST", "/api/v1/recordings/{recording_id}/shares"): "session+same-origin",
+    ("GET", "/api/v1/recordings/{recording_id}/shares"): "session",
+    ("DELETE", "/api/v1/shares/{share_id}"): "session+same-origin",
+    ("GET", "/api/v1/shared/{token}"): "open",  # the token is the key; rate-limited (docs/security/recording-share-links.md)
+    ("GET", "/api/v1/shared/{token}/media"): "open",  # likewise
 }
 GUARDS = (
     (require_api_key, "key"),
