@@ -1,10 +1,17 @@
 // The recordings page (recordings.html): a signed-in player's audio takes and videos, each with a player.
 // Everything from the server goes in as text (textContent, src), never as markup.
-import { byId as $ } from "./dom.js";
+import { byId as $, makeButton } from "./dom.js";
 import { whoAmI } from "./account.js";
 import { describeError } from "./errors.js";
 import { deleteRecording, myRecordings, recordingUrl } from "./recordings.js";
 const KIND_NAMES = { audio: "Audio take", video: "Video" };
+/** "Video of night-tune": what the row is, also how its buttons are spoken. */
+const describe = (recording) => `${KIND_NAMES[recording.kind]} of ${recording.song_id}`;
+/** A button that a style rule or test can find by class. */
+function classed(className, el) {
+    el.className = className;
+    return el;
+}
 function row(recording) {
     const li = document.createElement("li");
     const what = document.createElement("p");
@@ -12,20 +19,13 @@ function row(recording) {
     const when = document.createElement("span");
     when.className = "when";
     when.textContent = ` · ${new Date(recording.created_at * 1000).toLocaleString()}`;
-    what.append(`${KIND_NAMES[recording.kind]} of ${recording.song_id}`, when);
+    what.append(describe(recording), when);
     const media = document.createElement(recording.kind === "video" ? "video" : "audio");
     media.setAttribute("controls", "");
     media.setAttribute("preload", "metadata");
     media.src = recordingUrl(recording.recording_id);
     li.append(what, media, ...deleteButtons(recording, li));
     return li;
-}
-function button(text, className, onclick) {
-    const el = document.createElement("button");
-    el.textContent = text;
-    el.className = className;
-    el.onclick = onclick;
-    return el;
 }
 /** Delete, which asks first: "Delete for good" sends it, "Keep" changes nothing. */
 function deleteButtons(recording, li) {
@@ -34,9 +34,10 @@ function deleteButtons(recording, li) {
         confirm.hidden = !on;
         keep.hidden = !on;
     };
-    const start = button("Delete", "delete", () => asking(true));
-    const keep = button("Keep", "keep", () => asking(false));
-    const confirm = button("Delete for good", "confirm-delete danger", async () => {
+    const name = describe(recording);
+    const start = classed("delete", makeButton("Delete", `Delete the ${name}`, () => asking(true)));
+    const keep = classed("keep", makeButton("Keep", `Keep the ${name}`, () => asking(false)));
+    const confirm = classed("confirm-delete danger", makeButton("Delete for good", `Delete the ${name} for good`, async () => {
         try {
             await deleteRecording(recording.recording_id);
             li.remove();
@@ -47,7 +48,7 @@ function deleteButtons(recording, li) {
             asking(false);
             $("message").textContent = describeError(err);
         }
-    });
+    }));
     asking(false);
     return [start, confirm, keep];
 }
