@@ -97,7 +97,8 @@ async def shared_media(token: str, request: Request, recordings: RecordingsDep, 
     return ranged_response(request, await recordings.get_media(info.player_id, info.recording_id), info.content_type)
 
 
-async def _shared(recordings: RecordingStore, shares: SharesDep, token: str) -> RecordingInfo:
+async def _shared(recordings: RecordingStore, shares: ShareStore, token: str) -> RecordingInfo:
+    """The recording a live share opens; the one 404 for every dead or wrong link."""
     share = await shares.find(token)
     info = None if share is None else await recordings.get_info(share.player_id, share.recording_id)
     if info is None:
