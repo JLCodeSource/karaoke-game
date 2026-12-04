@@ -1,6 +1,7 @@
 # Test overrides for the end-to-end tests (tests/e2e). Use with the base file:
 #   docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build \
 #       redpanda minio separation-service notes-service karaoke-app
+# (scripts/test-changed.sh also turns on the https and mcp profiles and starts caddy and mcp-service)
 # The API key comes from the environment like the live stack (scripts/test-changed.sh exports one).
 # Only the services the pipeline needs are started (no console), the images are built without running their
 # own unit tests (the docker CI job does that), and the GPU reservation is dropped so the stack runs on
@@ -121,6 +122,17 @@ services:
       - REDPANDA_BROKERS=redpanda:9092
       - SCHEMA_REGISTRY_URL=http://redpanda:8081
 
+  # Caddy (the https profile) fronts the MCP server for tests/e2e/test_mcp_http.py: its certificates go in a throwaway volume
+  caddy:
+    volumes: !override
+      - ./ops/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-e2e:/data
+
+  mcp-service:
+    build:
+      args:
+        RUN_TESTS: "0"
+
 # Not pinned like the base file's: a second project cannot hold the live stack's subnet, so Docker picks one.
 networks:
   default:
@@ -146,7 +158,7 @@ volumes:
     driver_opts:
       <<: *tmpfs
       o: size=256m,uid=${DATA_UID:-10001},gid=${DATA_GID:-10001}
-  caddy-e2e:  # Caddy is not started here: the init service just needs a folder to look at
+  caddy-e2e:  # the init service gives it to Caddy's user; Caddy keeps its local CA and certificates here
     driver: local
     driver_opts:
       <<: *tmpfs
