@@ -146,3 +146,6 @@ stack_leftovers() {
   })
   [ -z "$left" ] || { echo "test-changed: compose project $1 left behind:" >&2; echo "$left" >&2; return 1; }
 }
+
+# take_fullcheck_lock: the lock that serialises test servers and compose stacks between runs.
+take_fullcheck_lock() { :; }

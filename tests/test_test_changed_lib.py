@@ -752,3 +752,55 @@ def test_the_run_checks_its_stack_is_gone_after_taking_it_down() -> None:
     script = (SCRIPTS / "test-changed.sh").read_text()
     cleanup = script[script.index("cleanup() {") : script.index("trap cleanup EXIT")]
     assert cleanup.index("down -v --remove-orphans") < cleanup.index("stack_leftovers")
+
+
+@pytest.fixture
+def lock(tmp_path: Path) -> Path:
+    """The full-check lock file, private to the test (KARAOKE_FULLCHECK_LOCK)."""
+    return tmp_path / "fullcheck.lock"
+
+
+@pytest.fixture
+def lock_held(lock: Path, tmp_path: Path) -> Iterator[subprocess.Popen[bytes]]:
+    """Another run holding the lock until the test ends."""
+    ready = tmp_path / "holding"
+    holder = subprocess.Popen(["flock", str(lock), "sh", "-c", f'touch "{ready}"; sleep 60'])  # noqa: S603, S607
+    for _ in range(100):
+        if ready.exists():
+            break
+        subprocess.run(["sleep", "0.05"], check=True)  # noqa: S607
+    yield holder
+    holder.kill()
+    holder.wait()
+
+
+def take_lock(lock: Path, *, under: str = "", seconds: float = 3) -> subprocess.CompletedProcess[str] | None:
+    """Run take_fullcheck_lock (inside UNDER, a command prefix, when given) and say "took"; None if it was still waiting
+    after SECONDS."""
+    script = f'source "{LIB}"; take_fullcheck_lock; echo took'
+    try:
+        return subprocess.run(  # noqa: S603 -- arguments from the tests
+            [*under.split(), "bash", "-c", script],
+            capture_output=True, text=True, timeout=seconds,
+            env=clean_env(KARAOKE_FULLCHECK_LOCK=str(lock)),
+        )  # fmt: skip
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def test_the_full_check_lock_is_taken_at_once_when_free(lock: Path) -> None:
+    result = take_lock(lock)
+    assert result is not None
+    assert result.stdout.strip() == "took"
+
+
+@pytest.mark.usefixtures("lock_held")
+def test_the_full_check_lock_waits_while_another_run_holds_it(lock: Path) -> None:
+    assert take_lock(lock, seconds=1.5) is None
+
+
+def test_the_full_check_lock_is_not_taken_twice_under_a_caller_that_holds_it(lock: Path) -> None:
+    """Callers used to wrap the whole script in `flock` of this lock: until they all stop, that must not deadlock."""
+    result = take_lock(lock, under=f"flock {lock}")
+    assert result is not None
+    assert result.stdout.strip().endswith("took")
