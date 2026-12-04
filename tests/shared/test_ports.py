@@ -16,14 +16,30 @@ from shared.testing import ports, servers
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def in_band(port: int) -> bool:
+    """Whether PORT is in this project's band: from ports.lowest() up to the ephemeral range."""
+    return ports.lowest() <= port < ports.ephemeral_low()
+
+
 def test_the_ports_are_distinct_and_below_the_ephemeral_range() -> None:
     picked = ports.free_ports(12)
     assert len(set(picked)) == 12
-    assert all(ports.LOWEST <= port < ports.ephemeral_low() for port in picked)
+    assert all(map(in_band, picked))
 
 
-def test_the_ports_stay_clear_of_the_live_stacks_defaults() -> None:
-    assert ports.LOWEST > 19644  # the highest default host port in docker-compose.yml
+OTHER_PROJECTS_BAND = range(10000, 30000)  # chisel-rs's test harness: 10000-19999 (go test), 20000-29999 (its matrix)
+LIVE_STACK_HIGHEST = 19644  # the highest default host port in docker-compose.yml
+
+
+def test_the_band_stays_clear_of_the_other_projects_band_and_the_live_stack() -> None:
+    assert ports.lowest() >= OTHER_PROJECTS_BAND.stop
+    assert ports.lowest() > LIVE_STACK_HIGHEST
+
+
+def test_the_band_starts_where_karaoke_test_port_low_says(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("KARAOKE_TEST_PORT_LOW", "31000")
+    assert ports.lowest() == 31000
+    assert all(31000 <= port < ports.ephemeral_low() for port in ports.free_ports(5))
 
 
 def test_each_port_can_be_bound_once_picked() -> None:
@@ -35,9 +51,9 @@ def test_each_port_can_be_bound_once_picked() -> None:
 @pytest.fixture
 def held() -> Iterator[int]:
     with socket.socket() as sock:
-        sock.bind(("127.0.0.1", ports.LOWEST))
+        sock.bind(("127.0.0.1", ports.lowest()))
         sock.listen()
-        yield ports.LOWEST
+        yield ports.lowest()
 
 
 def test_a_port_in_use_is_never_picked(held: int, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -51,7 +67,7 @@ def test_the_command_line_prints_one_port_per_line() -> None:
     )
     picked = [int(line) for line in result.stdout.split()]
     assert len(set(picked)) == 3
-    assert all(port < ports.ephemeral_low() for port in picked)
+    assert all(map(in_band, picked))
 
 
 LIB = ROOT / "scripts" / "test-changed-lib.sh"
@@ -69,16 +85,16 @@ def lib(script: str) -> list[int]:
 def test_the_e2e_stack_publishes_ports_below_the_ephemeral_range() -> None:
     published = lib("e2e_ports; env | grep '^HOST_PORT_' | cut -d= -f2")
     assert len(published) == 10
-    assert all(ports.LOWEST <= port < ports.ephemeral_low() for port in published)
+    assert all(map(in_band, published))
 
 
 def test_the_scripts_test_servers_take_ports_below_the_ephemeral_range() -> None:
     (port,) = lib("free_port")
-    assert ports.LOWEST <= port < ports.ephemeral_low()
+    assert in_band(port)
 
 
 def test_the_python_test_servers_take_ports_below_the_ephemeral_range() -> None:
-    assert ports.LOWEST <= servers.free_port() < ports.ephemeral_low()
+    assert in_band(servers.free_port())
 
 
 def test_the_fresh_install_stack_takes_its_ports_from_here() -> None:
