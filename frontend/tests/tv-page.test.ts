@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { manualTimers, setGlobal, settle } from "./fake-dom.ts";
-import { fetchStub, memoryStorage, reply } from "./helpers.ts";
+import { fetchStub, memoryStorage, missingIds, reply } from "./helpers.ts";
 import { fakeStream } from "./fake-rtc.ts";
 import { installTvPage, tvPageIds } from "./tv-page-fake.ts";
 
@@ -68,7 +68,7 @@ const player = (type: string, score: number) => ({ source: "karaoke-player", typ
 
 test("the page declares every element the script uses", () => {
   const html = readFileSync(new URL("../tv.html", import.meta.url), "utf8");
-  for (const id of tvPageIds) assert.match(html, new RegExp(`id="${id}"`), id);
+  assert.deepEqual(missingIds(html, tvPageIds), []);
 });
 
 test("the queue is on screen: who sings, the song, and what is up next", () => {
