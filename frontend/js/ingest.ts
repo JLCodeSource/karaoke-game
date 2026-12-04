@@ -29,7 +29,7 @@ export interface StageRow {
   mark: string;
 }
 
-export const AUDIO_TYPES = [".mp3", ".flac", ".wav", ".m4a", ".ogg"];
+const AUDIO_TYPES = [".mp3", ".flac", ".wav", ".m4a", ".ogg"];
 
 export function hasAllowedExtension(name: string, allowed: readonly string[] = AUDIO_TYPES): boolean {
   const dot = name.lastIndexOf(".");
