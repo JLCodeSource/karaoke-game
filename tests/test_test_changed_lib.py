@@ -367,18 +367,30 @@ def stub_tool(bin_dir: Path, name: str, body: str) -> None:
     stub.chmod(0o755)
 
 
+def logging_stubs(tmp_path: Path, names: tuple[str, ...], fail: str = "") -> tuple[Path, Path]:
+    """A fresh bin folder whose NAMES each append their command line to a fresh log (FAIL, when named, then exits 1).
+    Return the folder and the log."""
+    bin_dir, log = tmp_path / "stub-bin", tmp_path / "calls.log"
+    bin_dir.mkdir(exist_ok=True)
+    log.unlink(missing_ok=True)
+    for name in names:
+        stub_tool(bin_dir, name, f'echo "{name} $*" >> "{log}"' + ("; exit 1" if name == fail else ""))
+    return bin_dir, log
+
+
+def logged_calls(log: Path) -> list[str]:
+    return log.read_text().splitlines() if log.exists() else []
+
+
 def run_with_stubbed_tools(repo: Path, tmp_path: Path) -> list[str]:
     """Run the real script with uv, uvx and python3 replaced by stubs that only log their command line; return the log."""
-    bin_dir, log = tmp_path / "stub-bin", tmp_path / "calls.log"
-    bin_dir.mkdir()
-    for name in STUBS:
-        stub_tool(bin_dir, name, f'echo "{name} $*" >> "{log}"')
+    bin_dir, log = logging_stubs(tmp_path, STUBS)
     subprocess.run(
         ["bash", "scripts/test-changed.sh"],  # noqa: S607
         cwd=repo, capture_output=True, text=True, check=True,
         env=clean_env(PATH=path_with(bin_dir)),
     )  # fmt: skip
-    return log.read_text().splitlines()
+    return logged_calls(log)
 
 
 def root_pytest_calls(calls: list[str]) -> list[str]:
@@ -481,18 +493,13 @@ def clean_branch(repo: Path) -> None:
 def stubbed_run(repo: Path, tmp_path: Path, *args: str, fail: bool = False, **env: str) -> tuple[int, str, list[str]]:
     """Run the real script with the STUBS logging their command lines (uvx failing when FAIL); return its exit code, its
     output and the tools it called."""
-    bin_dir, log = tmp_path / "run-bin", tmp_path / "run-calls.log"
-    bin_dir.mkdir(exist_ok=True)
-    log.unlink(missing_ok=True)
-    for name in STUBS:
-        stub_tool(bin_dir, name, f'echo "{name} $*" >> "{log}"' + ("; exit 1" if fail and name == "uvx" else ""))
+    bin_dir, log = logging_stubs(tmp_path, STUBS, fail="uvx" if fail else "")
     result = subprocess.run(  # noqa: S603 -- arguments from the tests
         ["bash", "scripts/test-changed.sh", *args],  # noqa: S607
         cwd=repo, capture_output=True, text=True,
         env=clean_env(PATH=path_with(bin_dir), **env),
     )  # fmt: skip
-    calls = log.read_text().splitlines() if log.exists() else []
-    return result.returncode, result.stdout + result.stderr, calls
+    return result.returncode, result.stdout + result.stderr, logged_calls(log)
 
 
 def test_pushing_a_tree_that_passed_the_full_check_runs_nothing_and_shows_the_pass(repo: Path, tmp_path: Path) -> None:
@@ -819,10 +826,7 @@ LOCK_STUBS = (*STUBS, "docker", "npm", "node", "google-chrome")
 def run_while_locked(repo: Path, tmp_path: Path, lock: Path, seconds: float = 4) -> tuple[bool, list[str]]:
     """Run the real script with every tool it calls stubbed to log its command line, while another run holds LOCK. Return
     whether it finished within SECONDS, and the tools it called."""
-    bin_dir, log = tmp_path / "locked-bin", tmp_path / "locked-calls.log"
-    bin_dir.mkdir(exist_ok=True)
-    for name in LOCK_STUBS:
-        stub_tool(bin_dir, name, f'echo "{name} $*" >> "{log}"')
+    bin_dir, log = logging_stubs(tmp_path, LOCK_STUBS)
     run = subprocess.Popen(
         ["bash", "scripts/test-changed.sh"],  # noqa: S607
         cwd=repo, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
@@ -835,7 +839,7 @@ def run_while_locked(repo: Path, tmp_path: Path, lock: Path, seconds: float = 4)
         os.killpg(run.pid, 9)
         run.wait()
         finished = False
-    return finished, log.read_text().splitlines() if log.exists() else []
+    return finished, logged_calls(log)
 
 
 def branch_changing_all(repo: Path, *changed_files: str) -> None:
