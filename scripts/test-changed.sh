@@ -30,11 +30,13 @@ done
 
 level=quick
 if [ -n "$images$e2e" ]; then level=full; fi
-# The pre-push hook runs with git's connection to GitHub open, and GitHub drops it during a long run. scripts/push.sh runs
-# the checks first (no connection yet); the hook then finds them recorded for this commit and returns at once.
+# A tree that already passed in a mode covering this one is not run again (test-changed-lib.sh): the pre-push hook after
+# scripts/push.sh's own run, a push after the worker's full check, a review of a merge that changed no file. TEST_RERUN=1 runs it.
+mode=$(echo ${TEST_EVERYTHING:+everything} ${images:+images} ${e2e:+e2e})
+mode=${mode:-quick}
 started_on=$(head_tree)
-if [ -z "$plan" ] && [ -z "${TEST_EVERYTHING:-}" ] && passed_before "$level" >/dev/null; then
-  echo "test-changed: this commit already passed the $level checks"
+if [ -z "$plan" ] && [ -z "${TEST_RERUN:-}" ] && recorded=$(passed_before "$mode"); then
+  echo "test-changed: tree $started_on already passed ($recorded); nothing to run for $mode (TEST_RERUN=1 runs it again)"
   exit 0
 fi
 base=$(pick_base "$level")
@@ -302,5 +304,5 @@ if [ ${#gate_areas[@]} -gt 0 ]; then
     "${gate_areas[@]}"
 fi
 section ""
-record_pass "$level" "$started_on"
+record_pass "$mode" "$started_on"
 echo "test-changed: all passed"
