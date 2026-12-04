@@ -125,8 +125,6 @@ wait_for() {  # wait_for WHAT SECONDS COMMAND...
   return 1
 }
 
-free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
-
 servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so karaoke_app's tests use them too)
   [ -z "${servers_ready:-}" ] || return 0
   servers_ready=1
