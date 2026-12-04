@@ -67,6 +67,12 @@ def share(api: TestClient, rec_id: str, **body: object) -> dict[str, object]:
     return made
 
 
+def share_id_of(made: dict[str, object]) -> str:
+    share = made["share"]
+    assert isinstance(share, dict)
+    return str(share["share_id"])
+
+
 def test_the_owner_makes_a_link_that_plays_the_recording_to_anyone(api: TestClient) -> None:
     sign_up(api, "Ann")
     rec_id = record(api)
@@ -104,7 +110,7 @@ def test_only_the_owner_shares_lists_and_revokes(api: TestClient) -> None:
     sign_up(api, "Ann")
     rec_id = record(api)
     made = share(api, rec_id)
-    share_id = str(made["share_id"])
+    share_id = share_id_of(made)
     listed = api.get(f"/api/v1/recordings/{rec_id}/shares").json()["shares"]
     assert [s["share_id"] for s in listed] == [share_id]
     assert "token" not in listed[0], "a link is shown once, when it is made"
@@ -123,7 +129,7 @@ def test_a_revoked_link_and_a_deleted_recording_stop_playing(api: TestClient) ->
     rec_id = record(api)
     first = share(api, rec_id)
     second = share(api, rec_id)
-    assert api.delete(f"/api/v1/shares/{first['share_id']}").status_code == 204
+    assert api.delete(f"/api/v1/shares/{share_id_of(first)}").status_code == 204
     assert api.get(f"/api/v1/shared/{first['token']}").status_code == 404
     assert api.get(f"/api/v1/shared/{first['token']}/media").status_code == 404
     assert api.get(f"/api/v1/shared/{second['token']}").status_code == 200
@@ -153,7 +159,7 @@ def test_unknown_or_malformed_tokens_are_not_found(api: TestClient) -> None:
 def test_another_sites_page_cannot_make_or_revoke_a_link(api: TestClient) -> None:
     sign_up(api, "Ann")
     rec_id = record(api)
-    share_id = share(api, rec_id)["share_id"]
+    share_id = share_id_of(share(api, rec_id))
     evil = {"Origin": "http://evil.example"}
     assert api.post(f"/api/v1/recordings/{rec_id}/shares", json={}, headers=evil).status_code == 403
     assert api.delete(f"/api/v1/shares/{share_id}", headers=evil).status_code == 403
