@@ -67,6 +67,11 @@ DOCKERFILES = [
 ]  # fmt: skip
 
 
+def service_of(dockerfile: str) -> str:
+    """The compose service an image is built for: karaoke_app/Dockerfile -> karaoke-app."""
+    return Path(dockerfile).parent.name.replace("_", "-")
+
+
 def environment_of(service: dict[str, object]) -> dict[str, str]:
     """The service's variables; compose leaves a list of NAME=value strings when it does not interpolate."""
     environment = service.get("environment", {})
@@ -101,7 +106,7 @@ def test_images_carry_no_secret_build_arguments_or_variables() -> None:
             for line in final_stage.splitlines()
             if re.match(r"\s*(ARG|ENV)\s+\w*(PASSWORD|SECRET|KEY|TOKEN)", line, re.IGNORECASE)
         )
-        build_args = compose_services()[Path(path).parent.name.replace("_", "-")]["build"]
+        build_args = compose_services()[service_of(path)]["build"]
         assert isinstance(build_args, dict)
         problems.extend(f"compose passes {arg} to {path}" for arg in build_args.get("args", {}) if SECRET_NAME.search(arg))
     assert problems == []
@@ -139,7 +144,7 @@ def writable_mounts(service: dict[str, object]) -> list[str]:
     return volumes + tmpfs
 
 
-OWN_SERVICES = ["karaoke-app", "separation-service", "notes-service", "mcp-service"]
+OWN_SERVICES = [service_of(path) for path in DOCKERFILES]  # the services we build ourselves
 
 
 def final_stage(path: str) -> list[str]:
@@ -201,7 +206,7 @@ def locked_packages(path: str) -> set[str]:
 
 def assert_set_inside_a_writable_mount(dockerfile: str, variable: str) -> None:
     """The variable (from the image's ENV or the compose service's environment) names a path under a writable mount."""
-    service = compose_services()[Path(dockerfile).parent.name.replace("_", "-")]
+    service = compose_services()[service_of(dockerfile)]
     value = (image_environment(dockerfile) | environment_of(service)).get(variable)
     assert value, f"{dockerfile}: {variable} is not set, so the library writes beside its own files"
     assert any(value.startswith(mount.rstrip("/") + "/") for mount in writable_mounts(service)), value
