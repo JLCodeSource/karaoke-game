@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from deps import get_recordings, get_shares
 from players_routes import PlayerDep, same_origin
 from ranged import ranged_response
+from rate_limit import limit_by_address
 from recordings import RecordingInfo, RecordingStore
 from recordings_routes import owned
 from shares import ShareInfo, ShareStore
@@ -32,6 +33,9 @@ router = APIRouter()
 RecordingsDep = Annotated[RecordingStore, Depends(get_recordings)]
 SharesDep = Annotated[ShareStore, Depends(get_shares)]
 DAY = 86400
+# The open routes take only a token: one allowance per address for both, so guessing is slow (and alternating the
+# two routes doesn't double it). Not same-origin: a link opened from a chat app arrives from elsewhere.
+shared_view_limit = [Depends(limit_by_address("shared-views", lambda settings: settings.rate_limit_shared_views))]
 
 
 class ShareRequest(BaseModel):
@@ -81,13 +85,13 @@ async def revoke_share(share_id: str, player: PlayerDep, shares: SharesDep) -> R
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get("/api/v1/shared/{token}")
+@router.get("/api/v1/shared/{token}", dependencies=shared_view_limit)
 async def shared(token: str, recordings: RecordingsDep, shares: SharesDep) -> SharedRecording:
     info = await _shared(recordings, shares, token)
     return SharedRecording(kind=info.kind, content_type=info.content_type, created_at=info.created_at)
 
 
-@router.get("/api/v1/shared/{token}/media")
+@router.get("/api/v1/shared/{token}/media", dependencies=shared_view_limit)
 async def shared_media(token: str, request: Request, recordings: RecordingsDep, shares: SharesDep) -> Response:
     info = await _shared(recordings, shares, token)
     return ranged_response(request, await recordings.get_media(info.player_id, info.recording_id), info.content_type)
