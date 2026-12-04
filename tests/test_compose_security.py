@@ -13,6 +13,7 @@ from tests.compose_support import ROOT, stack_environment
 
 FILES = ["docker-compose.yml", "docker-compose.e2e.yml"]
 LOOPBACK = "127.0.0.1"
+PROFILES = ["--profile", "https", "--profile", "mcp"]  # every optional service: Caddy and the MCP server
 # (service, container port): what the home LAN may reach, and why. Everything else publishes on 127.0.0.1 only.
 LAN_ALLOWED = {
     ("karaoke-app", 5000): "the API and the player: phones on the LAN open the game here",
@@ -24,12 +25,12 @@ Services = dict[str, dict[str, object]]
 
 
 def compose_services(*, interpolate: bool = True, files: Sequence[str] = ()) -> Services:
-    """Every service of ``files`` (default FILES: the base file plus the e2e override), with the https profile on (so
-    caddy is included)."""
+    """Every service of ``files`` (default FILES: the base file plus the e2e override), with the https and mcp profiles on (so
+    caddy and the MCP server are included)."""
     flag_files = [arg for name in files or FILES for arg in ("-f", name)]
     flags = [] if interpolate else ["--no-interpolate"]
     result = subprocess.run(  # noqa: S603
-        ["docker", "compose", *flag_files, "--profile", "https", "config", "--format", "json", *flags],  # noqa: S607
+        ["docker", "compose", *flag_files, *PROFILES, "config", "--format", "json", *flags],  # noqa: S607
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -61,7 +62,9 @@ def test_every_lan_allow_list_entry_has_a_reason() -> None:
 
 SECRET_NAME = re.compile(r"PASSWORD|SECRET|API_KEY|ACCESS_KEY|TOKEN", re.IGNORECASE)
 REFERENCE = re.compile(r"\$\{(?P<name>\w+)(?P<modifier>[^}]*)\}")
-DOCKERFILES = ["karaoke_app/Dockerfile", "separation_service/Dockerfile", "notes_service/Dockerfile"]
+DOCKERFILES = [
+    "karaoke_app/Dockerfile", "separation_service/Dockerfile", "notes_service/Dockerfile", "mcp_service/Dockerfile",
+]  # fmt: skip
 
 
 def environment_of(service: dict[str, object]) -> dict[str, str]:
@@ -114,7 +117,7 @@ def test_env_example_lists_every_variable_compose_requires(tmp_path: Path) -> No
     )
     files = [arg for name in FILES for arg in ("-f", name)]
     result = subprocess.run(  # noqa: S603
-        ["docker", "compose", *files, "--env-file", str(env_file), "--profile", "https", "config", "--quiet"],  # noqa: S607
+        ["docker", "compose", *files, "--env-file", str(env_file), *PROFILES, "config", "--quiet"],  # noqa: S607
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -136,7 +139,7 @@ def writable_mounts(service: dict[str, object]) -> list[str]:
     return volumes + tmpfs
 
 
-OWN_SERVICES = ["karaoke-app", "separation-service", "notes-service"]
+OWN_SERVICES = ["karaoke-app", "separation-service", "notes-service", "mcp-service"]
 
 
 def final_stage(path: str) -> list[str]:
