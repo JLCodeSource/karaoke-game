@@ -83,8 +83,8 @@ export interface StatsReport {
   jitterBufferDelay?: number;
 }
 
-export const ROOMS_URL = "/api/v1/phone/rooms";
-export const RTC_CONFIG = { iceServers: [] }; // host candidates only: same network
+const ROOMS_URL = "/api/v1/phone/rooms";
+const RTC_CONFIG = { iceServers: [] }; // host candidates only: same network
 
 /** `ws(s)://host/api/v1/phone/rooms/<room>/ws?role=...&token=...[&resume=...]` for a page at `origin`. */
 export function roomSocketUrl(origin: string, room: string, role: string, token: string, resume?: string): string {

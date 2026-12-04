@@ -39,7 +39,7 @@ export interface Trail {
   runs(t0: number, t1: number): TrailRun[];
 }
 
-export const DEFAULTS: TrailOptions = {
+const DEFAULTS: TrailOptions = {
   tolerance: 1.0, // semitones counted as on target (the scorer's tolerance)
   octaveForgiving: true, // draw the pitch in the target's octave, as the scorer judges it
   keepSeconds: 12, // history kept; more than the roll shows behind the playhead
@@ -75,7 +75,7 @@ function statusOf(result: TrailResult, shown: number | null, tolerance: number):
  * unless the nearest octave is closer by at least `margin` semitones: with a margin of 6, only once the line is 9 or
  * more semitones off while the singer is 3 or fewer, so a wobble across the fold never flips it.
  */
-export function chooseOctave(midi: number, reference: number, previous: number | null, margin: number): number {
+function chooseOctave(midi: number, reference: number, previous: number | null, margin: number): number {
   const nearest = -Math.round((midi - reference) / 12);
   if (previous === null || previous === nearest) return nearest;
   const away = (k: number): number => Math.abs(midi + 12 * k - reference);

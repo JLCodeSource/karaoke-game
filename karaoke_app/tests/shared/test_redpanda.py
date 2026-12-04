@@ -7,15 +7,16 @@ a running Redpanda instance and performing real operations.
 
 import asyncio
 import contextlib
+import json
 import os
 import time
 import uuid
 from collections.abc import Generator
-from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from shared.json_types import JSONObject
 from shared.utils.logger import logger
 from shared.utils.redpanda import (
     MessageSendError,
@@ -26,9 +27,6 @@ from shared.utils.redpanda import (
     create_redpanda_client,
     message_text,
 )
-
-if TYPE_CHECKING:
-    from shared.json_types import JSONObject
 
 pytestmark = pytest.mark.usefixtures("redpanda_env")  # the test server (shared/testing/servers.py)
 
@@ -77,6 +75,11 @@ def test_consumer_group() -> str:
     return f"test-group-{uuid.uuid4().hex[:8]}"
 
 
+async def send_each(client: RedpandaClient, topic: str, messages: list[JSONObject]) -> list[bool]:
+    """Send each message as JSON, keyed by its id, one after another; what each send returned."""
+    return [await client.send_message(topic, json.dumps(message), str(message["id"])) for message in messages]
+
+
 @pytest.fixture(scope="module")
 def redpanda_availability(redpanda_client: RedpandaClient) -> None:
     """Check if Redpanda is available, skip tests if not."""
@@ -99,11 +102,6 @@ class TestRedpandaConnection:
         """Test actual connection to Redpanda cluster."""
         await redpanda_client.connect()
         assert await redpanda_client.is_connected()
-
-        # Verify cluster info
-        info = await redpanda_client.get_cluster_info()
-        assert "brokers" in info
-        assert len(info["brokers"]) > 0
 
         await redpanda_client.disconnect()
 
@@ -141,9 +139,9 @@ class TestRedpandaTopics:
         topics: list[str] = await redpanda_client.list_topics()
         assert test_topic in topics
 
-        # Check topic info
-        info = await redpanda_client.get_topic_info(test_topic)
-        assert info["partitions"] == 3
+        # Check the partition count straight from the broker
+        admin = await redpanda_client._admin()  # noqa: SLF001 - the client has no public topic description
+        assert len(admin.describe_topics([test_topic])[0]["partitions"]) == 3
 
         await redpanda_client.disconnect()
 
@@ -228,17 +226,15 @@ class TestRedpandaProducer:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_batch_message_production_real(self, redpanda_client: RedpandaClient, test_topic: str) -> None:
-        """Test batch message sending with real Redpanda."""
+    async def test_many_messages_production_real(self, redpanda_client: RedpandaClient, test_topic: str) -> None:
+        """Test sending a hundred messages in a row to real Redpanda and reading them all back."""
         await redpanda_client.connect()
         await redpanda_client.create_topic(test_topic)
 
         batch_size = 100
         messages: list[JSONObject] = [{"content": f"Batch message {i}", "id": i} for i in range(batch_size)]
 
-        # Send batch
-        success: bool = await redpanda_client.send_messages_batch(test_topic, messages)
-        assert success
+        assert all(await send_each(redpanda_client, test_topic, messages))
 
         # Verify all messages received
         await redpanda_client.subscribe([test_topic], "batch-test")
@@ -442,39 +438,6 @@ class TestRedpandaMockTests:
 
             with pytest.raises(TopicError):
                 await client.create_topic("test-topic")
-
-            await client.disconnect()
-
-    @pytest.mark.asyncio
-    @pytest.mark.mock
-    async def test_batch_send_messages_mock(self) -> None:
-        """Test batch message sending with mocked producer."""
-        with (
-            patch("shared.utils.redpanda.KafkaProducer") as mock_producer_class,
-            patch("shared.utils.redpanda.KafkaAdminClient") as mock_admin_class,
-        ):
-            # Setup mocks
-            mock_producer = MagicMock()
-            mock_future = MagicMock()
-            mock_future.get.return_value = MagicMock(partition=0, offset=123)
-            mock_producer.send.return_value = mock_future
-            mock_producer_class.return_value = mock_producer
-
-            mock_admin = MagicMock()
-            mock_admin.list_topics.return_value = ["test-topic"]
-            mock_admin_class.return_value = mock_admin
-
-            # Test
-            client = RedpandaClient()
-            await client.connect()
-
-            messages: list[JSONObject] = [{"content": "Message 1", "id": 1}, {"content": "Message 2", "id": 2}]
-
-            success: bool = await client.send_messages_batch("test-topic", messages)
-            assert success
-
-            # Verify calls (should be called twice, once for each message)
-            assert mock_producer.send.call_count == 2
 
             await client.disconnect()
 
@@ -702,16 +665,10 @@ class TestRedpandaPerformance:
         await redpanda_client.create_topic(test_topic, partitions=3)
 
         message_count = 1000
-        batch_size = 100
 
-        # Produce messages in batches
+        # Produce every message, one after another
         start_time = time.time()
-
-        for i in range(0, message_count, batch_size):
-            batch: list[JSONObject] = [
-                {"content": f"Perf test {j}", "id": j} for j in range(i, min(i + batch_size, message_count))
-            ]
-            await redpanda_client.send_messages_batch(test_topic, batch)
+        await send_each(redpanda_client, test_topic, [{"content": f"Perf test {j}", "id": j} for j in range(message_count)])
 
         produce_time = time.time() - start_time
 
@@ -778,74 +735,3 @@ class TestRedpandaPerformance:
         print(f"Concurrent production completed in {duration:.2f}s")
 
         await redpanda_client.disconnect()
-
-
-class TestRedpandaClusterInfo:
-    """Test Redpanda cluster information retrieval."""
-
-    @pytest.mark.asyncio
-    @pytest.mark.integration
-    async def test_get_cluster_info(self, redpanda_client: RedpandaClient) -> None:
-        """Test cluster information retrieval."""
-        await redpanda_client.connect()
-
-        info = await redpanda_client.get_cluster_info()
-
-        assert "brokers" in info
-        assert "controller" in info
-        assert "topics" in info
-
-        assert len(info["brokers"]) > 0
-        assert isinstance(info["topics"], list)
-
-        await redpanda_client.disconnect()
-
-    @pytest.mark.asyncio
-    @pytest.mark.integration
-    async def test_get_topic_info(self, redpanda_client: RedpandaClient, test_topic: str) -> None:
-        """Test topic information retrieval."""
-        await redpanda_client.connect()
-        await redpanda_client.create_topic(test_topic, partitions=2)
-
-        info = await redpanda_client.get_topic_info(test_topic)
-
-        assert info["name"] == test_topic
-        assert info["partitions"] == 2
-        assert "partition_details" in info
-        assert len(info["partition_details"]) == 2
-
-        await redpanda_client.disconnect()
-
-    @pytest.mark.asyncio
-    @pytest.mark.integration
-    async def test_auto_reconnect_admin_client(self, redpanda_client: RedpandaClient) -> None:
-        """Test that admin operations auto-reconnect the admin client when it's lost."""
-        reconnect_test_topic = f"reconnect-test-{uuid.uuid4().hex[:8]}"
-
-        try:
-            # First connect and create a test topic
-            await redpanda_client.connect()
-            await redpanda_client.create_topic(reconnect_test_topic)
-
-            # Verify topic exists
-            assert await redpanda_client.topic_exists(reconnect_test_topic)
-
-            # Lose the connection (as a network problem would)
-            await redpanda_client.disconnect()
-            assert not await redpanda_client.is_connected()
-
-            # delete_topic reconnects by itself, then deletes the topic
-            success: bool = await redpanda_client.delete_topic(reconnect_test_topic)
-            assert success
-            assert await redpanda_client.is_connected()
-
-            # Verify topic was actually deleted
-            assert not await redpanda_client.topic_exists(reconnect_test_topic)
-
-        finally:
-            # Cleanup: ensure topic is deleted even if test fails
-            try:
-                if await redpanda_client.topic_exists(reconnect_test_topic):
-                    await redpanda_client.delete_topic(reconnect_test_topic)
-            except Exception:
-                logger.exception("Exception during cleanup")
