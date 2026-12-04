@@ -34,6 +34,25 @@
   --note-suspect: #f59e0b;
   --note-selected: #f472b6;
   --note-vocal: #7dd3fc;
+  /* the player: scores, judgements, ratings and lyrics */
+  --score: #34d399;
+  --judge-perfect: #fbbf24;
+  --judge-great: #34d399;
+  --judge-good: #60a5fa;
+  --judge-miss: #94a3b8;
+  --rate-perfect: #34d399;
+  --rate-great: #a3e635;
+  --rate-ok: #facc15;
+  --rate-missed: #9ca3af;
+  --lyric-unsung: #718096;
+  --sung: #f472b6;
+  --loop-bg: #2c3e50;
+  --weak-bg: #3b2f1e;
+  --pressed: #2b6cb0;
+  --pressed-line: #63b3ed;
+  --overlay: #0b1020cc;
+  --overlay-strong: #0b1020e6;
+  --shadow-hard: #000000;
   /* type scale */
   --font: system-ui, sans-serif;
   --mono: ui-monospace, monospace;
