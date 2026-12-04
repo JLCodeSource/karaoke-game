@@ -16,14 +16,10 @@ from shared.testing import ports
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def ephemeral_low() -> int:
-    return int(Path("/proc/sys/net/ipv4/ip_local_port_range").read_text().split()[0])
-
-
 def test_the_ports_are_distinct_and_below_the_ephemeral_range() -> None:
     picked = ports.free_ports(12)
     assert len(set(picked)) == 12
-    assert all(ports.LOWEST <= port < ephemeral_low() for port in picked)
+    assert all(ports.LOWEST <= port < ports.ephemeral_low() for port in picked)
 
 
 def test_the_ports_stay_clear_of_the_live_stacks_defaults() -> None:
@@ -55,4 +51,4 @@ def test_the_command_line_prints_one_port_per_line() -> None:
     )
     picked = [int(line) for line in result.stdout.split()]
     assert len(set(picked)) == 3
-    assert all(port < ephemeral_low() for port in picked)
+    assert all(port < ports.ephemeral_low() for port in picked)
