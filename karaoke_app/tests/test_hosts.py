@@ -103,9 +103,11 @@ async def test_a_host_who_drops_their_last_second_factor_loses_host_powers(accou
     ann = await accounts.register("Ann", PASSWORD)
     secret, _ = await accounts.start_totp(ann.player_id, "Ann")
     now = time.time()
-    assert await accounts.confirm_totp(ann.player_id, pyotp.TOTP(secret).at(now), now)
+    accounts.clock = lambda: now
+    assert await accounts.confirm_totp(ann.player_id, pyotp.TOTP(secret).at(now))
     await accounts.make_host("Ann")
     token = await accounts.start_session(ann.player_id, second_factor=True)
     assert await accounts.host_for(token) == ann
-    assert await accounts.remove_totp(ann.player_id, pyotp.TOTP(secret).at(now + 30), now + 30)
+    accounts.clock = lambda: now + 30
+    assert await accounts.remove_totp(ann.player_id, pyotp.TOTP(secret).at(now + 30))
     assert await accounts.host_for(token) is None
