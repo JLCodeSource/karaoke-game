@@ -42,6 +42,29 @@ The policy forbids eval, so these scripts wait by polling `evaluate` (`frontend/
 cd frontend && npm run build && node e2e/passkeys.mjs   # with playwright installed, as for smoke.mjs
 ```
 
+## Workflow tests: several browsers against the real stack
+
+`frontend/e2e/specs/*.spec.mjs` are Playwright Test tests against a real compose stack, one test per workflow. The e2e step
+of `scripts/test-changed.sh` runs them (`browser_e2e`) after the pipeline tests, on the same stack, in its own compose project
+and subnet; the stack is taken down with `down -v --remove-orphans` and the run fails if any of its containers, volumes or
+networks are left (`stack_leftovers`). `@playwright/test` is pinned to the version the smoke scripts use.
+
+The fixtures (`frontend/e2e/harness/fixtures.mjs`):
+
+- `open(role, { allow })`: a browser context and page for a `tv` (1920x1080), `phone` or `remote` (mobile, touch) or
+  `host` (desktop). Every page fails the test on a console error, an uncaught error, a CSP violation or a 4xx/5xx response,
+  unless a regexp in `allow` matches it.
+- `seed.song(title)`: a synthesised song uploaded through the API and processed by the pipeline, once per run per title.
+- `seed.account(context)`: a new account, signed in in that context.
+- The microphone is Chrome's fake device playing a synthesised tune (`harness/wav.mjs`), never a recording.
+
+A failed test keeps its trace, screenshots and video in `frontend/e2e-results/artifacts`
+(`npx playwright show-trace <trace.zip>`). Against a stack you started yourself:
+
+```bash
+source scripts/test-changed-lib.sh && E2E_API_URL=http://localhost:8000 KARAOKE_API_KEY=... browser_e2e "$PWD/frontend"
+```
+
 ## The cycle check
 
 `scripts/check_cycles.py` walks `<base>..HEAD` (the base is `BASE`, else `origin/dev`, else `origin/main`, as
