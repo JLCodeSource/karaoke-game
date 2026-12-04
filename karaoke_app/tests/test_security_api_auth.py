@@ -61,7 +61,7 @@ def test_the_key_is_compared_in_constant_time(client: TestClient, monkeypatch: p
         return constant_time(given, expected)
 
     monkeypatch.setattr(hmac, "compare_digest", spy)  # auth.py looks it up on each call
-    assert client.delete(f"/api/v1/songs/{SONG}", headers={"X-API-Key": WRONG_KEY}).status_code == 401
+    assert client.post("/api/v1/reprocess", headers={"X-API-Key": WRONG_KEY}).status_code == 401
     assert compared == [(WRONG_KEY.encode(), API_KEY.encode())]
 
 

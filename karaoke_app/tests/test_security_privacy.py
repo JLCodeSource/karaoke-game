@@ -12,6 +12,7 @@ from collections.abc import Iterator
 
 import httpx
 import pytest
+from conftest import HOST_SESSION
 from fakes import FakeStorage
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -86,7 +87,7 @@ async def test_a_recording_id_that_is_not_lower_case_hex_never_reaches_storage(b
 HOST = "game.test"
 SONG = str(uuid.uuid4())
 PASSWORD = secrets.token_urlsafe(16)
-KEY = {"X-API-Key": "test-key-not-a-secret"}
+KEY = HOST_SESSION  # the traces of every singer are a host's to read and delete
 TRACES = "/api/v1/debug/pitch-traces"
 FIELDS = ["t", "source", "detector", "hz", "clarity", "rms", "voiced", "smoothed_hz", "shown_midi", "target_midi", "song_time"]
 

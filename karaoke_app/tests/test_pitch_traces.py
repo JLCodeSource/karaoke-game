@@ -7,6 +7,7 @@ import secrets
 from collections.abc import Iterator
 
 import pytest
+from conftest import HOST_SESSION
 from fakes import FakeStorage
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -16,7 +17,7 @@ from pitch_traces import PitchTrace, PitchTraceStore
 from settings import get_settings
 
 FIELDS = ["t", "source", "detector", "hz", "clarity", "rms", "voiced", "smoothed_hz", "shown_midi", "target_midi", "song_time"]
-KEY = {"X-API-Key": "test-key-not-a-secret"}
+KEY = HOST_SESSION  # the traces of every singer are a host's to read and delete
 URL = "/api/v1/debug/pitch-traces"
 PASSWORD = secrets.token_urlsafe(16)
 
