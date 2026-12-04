@@ -28,13 +28,13 @@ export interface FakeShare {
 
 export const SHARE_TOKEN = "Abc_-0123456789abcdefghijklmnopqrstuvwxyzAB"; // invented, in the shape the server makes
 
-/** Install the page's elements and a fake API, then load the page module. */
 /** The fake server's list, narrowed by `?kind=` as the real one is. */
 function listed(url: string, recordings: Recording[]): Recording[] {
   const kind = new URL(url, "http://game.test").searchParams.get("kind");
   return kind ? recordings.filter((r) => r.kind === kind) : recordings;
 }
 
+/** Install the page's elements and a fake API, then load the page module. */
 export async function openRecordingsPage({ signedIn = true, recordings = [] }: { signedIn?: boolean; recordings?: Recording[] } = {}): Promise<OpenedPage> {
   const opened: OpenedPage = { page: installPage(RECORDINGS_IDS, { kind: "select" }), sent: [], recordings, deleteStatus: 204, shares: [], bodies: [] };
   setGlobal("location", { origin: "https://game.test", hash: "", search: "" });
