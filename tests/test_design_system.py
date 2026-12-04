@@ -107,7 +107,7 @@ def test_the_components_page_renders_each_component_in_both_themes() -> None:
 
 
 # Pages still on their own styles; each leaves this set as it adopts the shared ones.
-NOT_YET = {"player.html"}
+NOT_YET: set[str] = set()
 RAW_COLOUR = re.compile(
     r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(|"
     r":\s*(?:white|black|red|green|blue|yellow|orange|pink|purple|grey|gray|silver|navy)\b"
