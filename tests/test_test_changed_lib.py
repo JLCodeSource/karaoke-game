@@ -113,21 +113,91 @@ def test_a_run_name_is_a_valid_compose_project_name(repo: Path) -> None:
     assert all(c.isalnum() or c in "-_" for c in name)
 
 
-def test_a_recorded_pass_skips_the_checks_for_the_same_commit_and_level(repo: Path) -> None:
+def stamps(repo: Path) -> list[Path]:
+    """The recorded passes, one file per tree, in the clone's common git dir."""
+    folder = repo / ".git" / "karaoke-fullcheck"
+    return sorted(folder.iterdir()) if folder.exists() else []
+
+
+def record(repo: Path, mode: str) -> None:
+    """Record a pass of the tree HEAD has now, as a run that started on it records it at its end."""
+    assert sh(repo, f'record_pass "{mode}" "$(head_tree)"').returncode == 0
+
+
+def passed(repo: Path, mode: str) -> bool:
+    return sh(repo, f'passed_before "{mode}"').returncode == 0
+
+
+def test_a_recorded_pass_skips_the_checks_for_the_same_tree_and_mode(repo: Path) -> None:
     git(repo, "checkout", "-qb", "feat", "origin/dev")
     commit(repo, "notes_service/x.py")
-    assert sh(repo, "passed_before quick").returncode != 0
-    sh(repo, "record_pass quick")
-    assert sh(repo, "passed_before quick").returncode == 0
-    assert sh(repo, "passed_before full").returncode != 0  # another level is not covered
+    assert not passed(repo, "quick")
+    record(repo, "quick")
+    assert passed(repo, "quick")
+    assert not passed(repo, "e2e")  # a stronger mode is not covered by a weaker one
     commit(repo, "notes_service/y.py")
-    assert sh(repo, "passed_before quick").returncode != 0  # a new commit is not covered
+    assert not passed(repo, "quick")  # a new tree is not covered
+
+
+def test_a_new_commit_with_the_same_tree_is_covered(repo: Path) -> None:
+    """A merge that changes nothing (dev had not moved) has the tree the branch already passed."""
+    git(repo, "checkout", "-qb", "feat", "origin/dev")
+    commit(repo, "notes_service/x.py")
+    record(repo, "everything e2e")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "same tree, new commit")
+    assert passed(repo, "everything e2e")
+
+
+def test_a_pass_recorded_in_one_worktree_covers_the_same_tree_in_another(repo: Path, tmp_path: Path) -> None:
+    git(repo, "checkout", "-qb", "feat", "origin/dev")
+    commit(repo, "notes_service/x.py")
+    record(repo, "everything e2e")
+    review = tmp_path / "review"
+    git(repo, "worktree", "add", "-q", "--detach", str(review), "feat")
+    assert passed(review, "everything e2e")
+
+
+@pytest.mark.parametrize("asked", ["quick", "e2e", "everything", "everything e2e"])
+def test_a_pass_covers_a_mode_that_asks_for_no_more_than_it_ran(repo: Path, asked: str) -> None:
+    record(repo, "everything e2e")
+    assert passed(repo, asked)
+
+
+@pytest.mark.parametrize(("recorded", "asked"), [
+    ("everything e2e", "images e2e"),
+    ("e2e", "everything e2e"),
+    ("quick", "everything"),
+])  # fmt: skip
+def test_a_pass_never_covers_a_mode_that_asks_for_more(repo: Path, recorded: str, asked: str) -> None:
+    record(repo, recorded)
+    assert not passed(repo, asked)
+
+
+def test_the_recorded_pass_is_printed_with_its_mode_and_commit(repo: Path) -> None:
+    record(repo, "everything e2e")
+    result = sh(repo, "passed_before quick")
+    assert "everything e2e" in result.stdout
+    assert git(repo, "rev-parse", "HEAD") in result.stdout
+
+
+def test_a_pass_is_not_recorded_when_the_tree_changed_during_the_run(repo: Path) -> None:
+    started_on = git(repo, "rev-parse", "HEAD^{tree}")
+    commit(repo, "notes_service/x.py")
+    sh(repo, f"record_pass quick {started_on}")
+    assert stamps(repo) == []
+    assert not passed(repo, "quick")
 
 
 def test_a_dirty_tree_never_counts_as_passed(repo: Path) -> None:
-    sh(repo, "record_pass quick")
+    record(repo, "quick")
     (repo / "README.txt").write_text("edited")
-    assert sh(repo, "passed_before quick").returncode != 0
+    assert not passed(repo, "quick")
+
+
+def test_a_dirty_tree_is_never_recorded(repo: Path) -> None:
+    (repo / "README.txt").write_text("edited")
+    sh(repo, 'record_pass quick "$(head_tree)"')
+    assert stamps(repo) == []
 
 
 def needs_e2e(repo: Path, *files: str) -> bool:
