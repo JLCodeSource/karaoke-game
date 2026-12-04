@@ -70,13 +70,18 @@ def repo(tmp_path: Path) -> Path:
     return clone
 
 
+def cut_from_dev(repo: Path, changed_file: str = "notes_service/x.py") -> None:
+    """Check out `feat`, cut from dev, with one commit that changes CHANGED_FILE."""
+    git(repo, "checkout", "-qb", "feat", "origin/dev")
+    commit(repo, changed_file)
+
+
 def changed(repo: Path, base: str) -> list[str]:
     return git(repo, "diff", "--name-only", f"{base}...HEAD").splitlines()
 
 
 def test_a_branch_cut_from_dev_diffs_against_dev_so_only_its_own_file_counts(repo: Path) -> None:
-    git(repo, "checkout", "-qb", "feat", "origin/dev")
-    commit(repo, "notes_service/x.py")
+    cut_from_dev(repo)
     base = sh(repo, "pick_base").stdout.strip()
     assert base == "origin/dev"
     assert changed(repo, base) == ["notes_service/x.py"]
@@ -129,8 +134,7 @@ def passed(repo: Path, mode: str) -> bool:
 
 
 def test_a_recorded_pass_skips_the_checks_for_the_same_tree_and_mode(repo: Path) -> None:
-    git(repo, "checkout", "-qb", "feat", "origin/dev")
-    commit(repo, "notes_service/x.py")
+    cut_from_dev(repo)
     assert not passed(repo, "quick")
     record(repo, "quick")
     assert passed(repo, "quick")
@@ -141,16 +145,14 @@ def test_a_recorded_pass_skips_the_checks_for_the_same_tree_and_mode(repo: Path)
 
 def test_a_new_commit_with_the_same_tree_is_covered(repo: Path) -> None:
     """A merge that changes nothing (dev had not moved) has the tree the branch already passed."""
-    git(repo, "checkout", "-qb", "feat", "origin/dev")
-    commit(repo, "notes_service/x.py")
+    cut_from_dev(repo)
     record(repo, "everything e2e")
     git(repo, "commit", "-q", "--allow-empty", "-m", "same tree, new commit")
     assert passed(repo, "everything e2e")
 
 
 def test_a_pass_recorded_in_one_worktree_covers_the_same_tree_in_another(repo: Path, tmp_path: Path) -> None:
-    git(repo, "checkout", "-qb", "feat", "origin/dev")
-    commit(repo, "notes_service/x.py")
+    cut_from_dev(repo)
     record(repo, "everything e2e")
     review = tmp_path / "review"
     git(repo, "worktree", "add", "-q", "--detach", str(review), "feat")
@@ -272,8 +274,7 @@ def plan(repo: Path, *args: str, **env: str) -> str:
 
 def branch_changing(repo: Path, changed_file: str) -> None:
     """Cut `feat` from dev with one changed file, and the real scripts installed."""
-    git(repo, "checkout", "-qb", "feat", "origin/dev")
-    commit(repo, changed_file)
+    cut_from_dev(repo, changed_file)
     install_scripts(repo)
 
 
