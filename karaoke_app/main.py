@@ -42,6 +42,7 @@ from shared.utils.endpoints import DefaultEndpoints
 from shared.utils.logger import logger, redact_uvicorn_logs
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import RedpandaClient
+from shares_routes import router as shares_router
 from singing_queue import SingingQueue
 from store import SongStore
 from tracker import StatusTracker
@@ -157,6 +158,7 @@ def make_app(*, api_docs: bool) -> FastAPI:
     app.include_router(performances_router)
     app.include_router(pitch_traces_router)
     app.include_router(recordings_router)
+    app.include_router(shares_router)
     app.include_router(phone_router)
     frontend = _frontend_dir()
     if frontend is not None:
