@@ -1,4 +1,3 @@
-body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--ink); }
 main { max-width: 1000px; margin: 0 auto; padding: 20px; }
 h1 { font-size: 1.5rem; margin: 0 0 12px; }
 h1 small { font-size: 1rem; font-weight: 400; color: var(--dim); }
@@ -63,8 +62,7 @@ img#cover { float: right; width: 56px; height: 56px; object-fit: cover; border-r
 #score { font-size: 2.2rem; font-weight: 700; color: var(--score); }
 #results { background: var(--surface-2); border-radius: 8px; padding: 16px; text-align: center; margin-top: 12px; }
 #final-score { font-size: 3rem; font-weight: 700; color: var(--score); }
-button, input, select { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-2); color: inherit; }
-button:disabled { opacity: .5; }
+button, input, select { padding: 6px 14px; }
 .stem-mixer { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; }
 .stem-mixer legend { font-size: .8rem; opacity: .8; }
 .stem-mixer .stem { display: inline-flex; gap: 3px; align-items: center; }
@@ -97,5 +95,3 @@ body.tv #final-score { font-size: 7rem; }
 body.tv #phone-box { position: fixed; right: 16px; bottom: 16px; margin: 0; padding: 10px; border-radius: 12px; background: var(--overlay-strong); box-shadow: 0 4px 24px var(--shadow); }
 body.tv #phone-qr svg { width: clamp(10rem, 28vh, 18rem); }
 body.tv #phone-link { display: none; }
-[hidden] { display: none !important; }
-a { color: var(--link); }
