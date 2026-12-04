@@ -84,32 +84,6 @@ class Message(TypedDict):
     schema_id: int | None  # the registry id the producer stamped on the record, if any
 
 
-class BrokerInfo(TypedDict):
-    id: int
-    host: str
-    port: int
-
-
-class ClusterInfo(TypedDict):
-    brokers: list[BrokerInfo]
-    controller: int | None
-    topics: list[str]
-
-
-class PartitionInfo(TypedDict):
-    id: int
-    leader: int
-    replicas: list[int]
-    isr: list[int]
-
-
-class TopicInfo(TypedDict):
-    name: str
-    partitions: int
-    replication_factor: int
-    partition_details: list[PartitionInfo]
-
-
 def message_with(value: JSONValue, *, topic: str = "test", key: str | None = None) -> Message:
     """A ``Message`` carrying ``value``, as ``poll_messages`` would return it (for tests and tools)."""
     return Message(topic=topic, partition=0, offset=0, key=key, value=value, timestamp=0, schema_id=None)
@@ -428,30 +402,6 @@ class RedpandaClient:
         headers = None if schema_id is None else [(SCHEMA_ID_HEADER, str(schema_id).encode())]
         return self._get_producer().send(topic, value=value, key=key, partition=partition, headers=headers)
 
-    async def send_messages_batch(self, topic: str, messages: list[JSONObject], key_field: str | None = None) -> bool:
-        """
-        Send several JSON objects (each with a timestamp and this client's id added) and wait for all of them.
-
-        Returns:
-            True once all are sent; False when skipped because the interpreter is exiting
-        """
-        what = f"Sending a batch to {topic}"
-        futures = []
-        for message in messages:
-            key = message.get(key_field) if key_field else None
-            data: JSONObject = {**message, "timestamp": int(time.time() * 1000), "client_id": self.client_id}
-            future = await self._run(
-                what, MessageSendError, None, self._producer_send, topic, data, None if key is None else str(key)
-            )
-            if future is None:
-                return False
-            futures.append(future)
-        for future in futures:
-            if await self._run(what, MessageSendError, None, future.get, timeout=10) is None:
-                return False
-        logger.info("Successfully sent %s messages to %s", len(messages), topic)
-        return True
-
     def _get_consumer(self, topics: list[str], group_id: str | None = None) -> KafkaConsumer:
         """Get or create consumer instance."""
         if not self._consumer:
@@ -568,77 +518,6 @@ class RedpandaClient:
         except RedpandaClientError:
             return False
         return topic in topics
-
-    def _cluster_metadata_fallback(self, admin: KafkaAdminClient) -> dict[str, Any]:
-        """Build cluster metadata from the admin client's cluster view and topic list."""
-        # kafka-python has no public view of the cluster when describe_cluster() fails (see get_cluster_info)
-        cluster = admin._manager.cluster  # noqa: SLF001 - kafka-python internals, no public alternative
-        controller = cluster.controller
-        return {
-            "brokers": [{"node_id": b.node_id, "host": b.host, "port": b.port} for b in cluster.brokers()],
-            "controller": {"node_id": controller.node_id} if controller else None,
-            "topics": admin.list_topics(),
-        }
-
-    def _describe_cluster(self, admin: KafkaAdminClient) -> dict[str, Any]:
-        try:
-            described: dict[str, Any] = admin.describe_cluster()
-        except KeyError:
-            # kafka-python 3.x describe_cluster() pops an 'endpoint_type' field that
-            # Redpanda's DescribeCluster response omits; rebuild from client metadata.
-            return self._cluster_metadata_fallback(admin)
-        return described
-
-    async def get_cluster_info(self) -> ClusterInfo:
-        """The brokers, the controller and the topic names."""
-        try:
-            admin = await self._admin()
-        except RPConnectionError as err:
-            msg = f"Cluster info retrieval failed: {err}"
-            raise RedpandaClientError(msg) from err
-        metadata = await self._run("Cluster info retrieval", RedpandaClientError, None, self._describe_cluster, admin)
-        if metadata is None:
-            return ClusterInfo(brokers=[], controller=None, topics=[])
-        controller = metadata.get("controller")
-        topics: dict[str, object] | list[str] = metadata.get("topics", [])
-        return ClusterInfo(
-            brokers=[
-                BrokerInfo(
-                    id=int(broker.get("node_id", broker.get("broker_id", broker.get("id", 0)))),
-                    host=str(broker.get("host", "")),
-                    port=int(broker.get("port", 0)),
-                )
-                for broker in metadata.get("brokers", [])
-            ],
-            controller=controller.get("node_id", controller.get("id")) if isinstance(controller, dict) else None,
-            topics=list(topics.keys()) if isinstance(topics, dict) else list(topics),
-        )
-
-    async def get_topic_info(self, topic: str) -> TopicInfo:
-        """A topic's partitions, their leaders and replicas."""
-        admin = await self._wrap_admin("Topic info retrieval")
-        described = await self._run("Topic info retrieval", TopicError, None, admin.describe_topics, [topic])
-        if described is None:
-            return TopicInfo(name=topic, partitions=0, replication_factor=0, partition_details=[])
-        if not described:
-            msg = f"Topic {topic} not found"
-            raise TopicError(msg)
-        metadata = described[0]
-        partitions = metadata.get("partitions", [])
-        return TopicInfo(
-            name=str(metadata.get("name", topic)),
-            partitions=len(partitions),
-            replication_factor=len(partitions[0].get("replicas", [])) if partitions else 0,
-            partition_details=[
-                PartitionInfo(
-                    id=int(partition.get("partition", partition.get("id", 0))),
-                    leader=int(partition.get("leader", -1)),
-                    replicas=list(partition.get("replicas", [])),
-                    isr=list(partition.get("isr", [])),
-                )
-                for partition in partitions
-            ],
-        )
 
 
 def create_redpanda_client(brokers: list[str] | None = None, client_id: str | None = None) -> RedpandaClient:
