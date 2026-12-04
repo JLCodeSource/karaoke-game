@@ -261,6 +261,8 @@ if [ -n "$e2e" ] && pipeline_changed; then
   REDPANDA_TLS_CA="$e2e_tls/ca.pem" FORCE_CPU_MODE=1 timeout 1200 flock /tmp/karaoke-gpu.lock \
     uv run --no-project --with pytest --with httpx --with kafka-python --with minio --with numpy \
     pytest -m e2e tests/e2e -ra -p no:cacheprovider
+  section "e2e browsers (frontend/e2e/specs)"
+  browser_e2e "$PWD/frontend"
 elif [ -n "$images" ] && [ ${#built[@]} -gt 0 ]; then
   section "images: ${built[*]}"
   "${COMPOSE[@]}" build "${built[@]}"
