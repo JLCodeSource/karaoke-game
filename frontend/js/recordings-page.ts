@@ -3,7 +3,7 @@
 import { byId as $, makeButton } from "./dom.js";
 import { whoAmI } from "./account.js";
 import { describeError } from "./errors.js";
-import { deleteRecording, myRecordings, recordingUrl, type Recording, type RecordingKind } from "./recordings.js";
+import { deleteRecording, mediaPlayer, myRecordings, recordingUrl, type Recording, type RecordingKind } from "./recordings.js";
 
 const KIND_NAMES = { audio: "Audio take", video: "Video" } as const;
 
@@ -24,10 +24,7 @@ function row(recording: Recording): HTMLLIElement {
   when.className = "when";
   when.textContent = ` · ${new Date(recording.created_at * 1000).toLocaleString()}`;
   what.append(describe(recording), when);
-  const media = document.createElement(recording.kind === "video" ? "video" : "audio");
-  media.setAttribute("controls", "");
-  media.setAttribute("preload", "metadata");
-  media.src = recordingUrl(recording.recording_id);
+  const media = mediaPlayer(recording.kind, recordingUrl(recording.recording_id));
   li.append(what, media, ...deleteButtons(recording, li));
   return li;
 }
