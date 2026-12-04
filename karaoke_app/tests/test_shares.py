@@ -4,20 +4,12 @@ import hashlib
 import re
 
 import pytest
-from fakes import FakeStorage
+from fakes import FakeClock, FakeStorage
 
 from shares import ShareStore
 from store import list_names
 
 REC = "0123456789abcdef0123456789abcdef"
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = 1_000_000.0
-
-    def __call__(self) -> float:
-        return self.now
 
 
 @pytest.fixture
@@ -26,12 +18,12 @@ def storage() -> FakeStorage:
 
 
 @pytest.fixture
-def clock() -> Clock:
-    return Clock()
+def clock() -> FakeClock:
+    return FakeClock(1_000_000.0)
 
 
 @pytest.fixture
-def shares(storage: FakeStorage, clock: Clock) -> ShareStore:
+def shares(storage: FakeStorage, clock: FakeClock) -> ShareStore:
     return ShareStore(storage, "recordings", clock=clock)
 
 
@@ -64,7 +56,7 @@ async def test_the_token_finds_its_share_and_nothing_else_does(shares: ShareStor
 
 
 @pytest.mark.asyncio
-async def test_an_expiring_share_stops_working_when_it_expires(shares: ShareStore, clock: Clock) -> None:
+async def test_an_expiring_share_stops_working_when_it_expires(shares: ShareStore, clock: FakeClock) -> None:
     share, token = await shares.create("ann", REC, expires_in=3600)
     assert share.expires_at == clock.now + 3600
     clock.now += 3599

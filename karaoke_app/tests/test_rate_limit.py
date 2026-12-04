@@ -1,16 +1,9 @@
 """The shared sliding-window limiter, on a fake clock."""
 
 import pytest
+from fakes import FakeClock
 
 from rate_limit import SlidingWindow
-
-
-class FakeClock:
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
 
 
 @pytest.fixture
