@@ -1,0 +1,28 @@
+{
+  "format": [
+    "python",
+    "typescript"
+  ],
+  "minTokens": 50,
+  "minLines": 5,
+  "noSymlinks": true,
+  "gitignore": true,
+  "reporters": [
+    "console"
+  ],
+  "ignore": [
+    "**/node_modules/**",
+    "**/.venv/**",
+    "**/vendor/**",
+    "**/tests/**",
+    "**/test_*.py",
+    "**/*_test.py",
+    "**/conftest.py",
+    "**/*.test.ts",
+    "**/*.d.ts",
+    "frontend/e2e/**",
+    "frontend/coverage/**",
+    "**/migrations/**",
+    "**/*_pb2.py"
+  ]
+}

@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fakeStream, fakeTrack, streamOf } from "./fake-rtc.ts";
+import { aRecording } from "./helpers.ts";
+
+const SAVED = aRecording({ kind: "video", content_type: "video/webm" }); // what the fake upload answers
 import { createPerformanceKeeper, createPerformanceRecorder, FRAME_HEIGHT, FRAME_RATE, FRAME_WIDTH, VIDEO_BITS_PER_SECOND, type ComposeAudio, type ComposerEnv, type ConsentState, type PerformanceKeeperOptions, type PerformanceParts, type PerformanceRecorder as Recorder } from "../js/tv-recording.js";
 
 type Draw = { image: unknown; w: number; h: number; y: number };
@@ -153,7 +156,7 @@ function keeperBench(signedIn = true) {
     upload: async (songId, blob, opts) => {
       if (uploadFails) throw new Error("down");
       uploads.push({ songId, blob, video: opts?.video });
-      return { recording_id: "r1" };
+      return SAVED;
     },
   };
   const keeper = createPerformanceKeeper(options);
@@ -194,7 +197,7 @@ test("the singer agrees, the song starts, the video is made, and it is saved to 
   assert.equal(b.composed[0]?.parts.singer, camera);
   assert.equal(b.composed[0]?.parts.backing, b.backing);
   assert.equal(b.composed[0]?.parts.overlay, null, "no lyrics and score unless asked");
-  assert.deepEqual(await b.keeper.ended(), { recording_id: "r1" });
+  assert.deepEqual(await b.keeper.ended(), SAVED);
   assert.equal(b.uploads[0]?.songId, "s1");
   assert.equal(b.uploads[0]?.video, true);
   assert.equal(await b.uploads[0]?.blob.text(), "v");
