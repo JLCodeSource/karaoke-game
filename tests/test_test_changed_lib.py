@@ -601,3 +601,18 @@ def test_the_run_checks_its_stack_is_gone_after_taking_it_down() -> None:
     script = (SCRIPTS / "test-changed.sh").read_text()
     cleanup = script[script.index("cleanup() {") : script.index("trap cleanup EXIT")]
     assert cleanup.index("down -v --remove-orphans") < cleanup.index("stack_leftovers")
+
+
+def test_the_browser_tests_join_the_stacks_own_network_when_named(tmp_path: Path, docker_log: Path) -> None:
+    """On the host network Chrome saw every other run's Docker networks come and go, and failed pages with
+    net::ERR_NETWORK_CHANGED. Inside the stack's own network it sees none of that, and reaches karaoke-app by name."""
+    call = browser_e2e_call(
+        tmp_path, docker_log, E2E_API_URL="http://localhost:41234", E2E_NETWORK="karaoke-ci-1_default", KARAOKE_API_KEY="k"
+    )
+    assert option_values(call, "--network") == ["karaoke-ci-1_default"]
+    assert "E2E_API_URL=http://karaoke-app:5000" in option_values(call, "-e")
+
+
+def test_the_e2e_step_names_its_stacks_network_for_the_browser_tests() -> None:
+    script = (SCRIPTS / "test-changed.sh").read_text()
+    assert 'E2E_NETWORK="${project}_default" browser_e2e "$PWD/frontend"' in script
