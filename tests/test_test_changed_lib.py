@@ -804,3 +804,84 @@ def test_the_full_check_lock_is_not_taken_twice_under_a_caller_that_holds_it(loc
     result = take_lock(lock, under=f"flock {lock}")
     assert result is not None
     assert result.stdout.strip().endswith("took")
+
+
+LOCK_STUBS = (*STUBS, "docker", "npm", "node", "google-chrome")
+
+
+def run_while_locked(repo: Path, tmp_path: Path, lock: Path, seconds: float = 4) -> tuple[bool, list[str]]:
+    """Run the real script with every tool it calls stubbed to log its command line, while another run holds LOCK. Return
+    whether it finished within SECONDS, and the tools it called."""
+    bin_dir, log = tmp_path / "locked-bin", tmp_path / "locked-calls.log"
+    bin_dir.mkdir(exist_ok=True)
+    for name in LOCK_STUBS:
+        stub_tool(bin_dir, name, f'echo "{name} $*" >> "{log}"')
+    run = subprocess.Popen(
+        ["bash", "scripts/test-changed.sh"],  # noqa: S607
+        cwd=repo, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+        env=clean_env(PATH=path_with(bin_dir), KARAOKE_FULLCHECK_LOCK=str(lock)),
+    )  # fmt: skip
+    try:
+        run.wait(timeout=seconds)
+        finished = True
+    except subprocess.TimeoutExpired:
+        os.killpg(run.pid, 9)
+        run.wait()
+        finished = False
+    return finished, log.read_text().splitlines() if log.exists() else []
+
+
+def branch_changing_all(repo: Path, *changed_files: str) -> None:
+    cut_from_dev(repo, changed_files[0])
+    for name in changed_files[1:]:
+        commit(repo, name)
+    install_scripts(repo)
+
+
+@pytest.mark.usefixtures("lock_held")
+@pytest.mark.parametrize("changed_file", ["mcp_service/x.py", "frontend/src/x.ts", ".github/workflows/x.yml"])
+def test_sections_that_start_no_servers_run_while_another_run_holds_the_lock(
+    repo: Path, tmp_path: Path, lock: Path, changed_file: str
+) -> None:
+    branch_changing(repo, changed_file)
+    finished, calls = run_while_locked(repo, tmp_path, lock)
+    assert finished, calls
+    assert any(c.startswith("uvx ruff") for c in calls)
+
+
+@pytest.mark.usefixtures("lock_held")
+@pytest.mark.parametrize("changed_file", ["notes_service/x.py", "karaoke_app/x.py", "tests/test_new_thing.py"])
+def test_sections_that_start_servers_wait_for_the_lock_after_the_rest(
+    repo: Path, tmp_path: Path, lock: Path, changed_file: str
+) -> None:
+    """Lint, the MCP server's suite and the player run first, so a run waits only once the rest is done."""
+    branch_changing_all(repo, "mcp_service/x.py", "frontend/src/x.ts", changed_file)
+    finished, calls = run_while_locked(repo, tmp_path, lock)
+    assert not finished
+    assert any(c.startswith("uvx ruff") for c in calls)
+    assert any("pytest" in c for c in calls), "the MCP server's suite runs before the wait"
+    assert any(c.startswith(("npm", "docker run")) for c in calls), "the player runs before the wait"
+    assert not [c for c in calls if "docker run" in c and "karaoke-test" in c], "no test server starts before the lock"
+    assert not [c for c in calls if "pytest" in c and "mcp" not in c and "--cov" in c and "tests " in f"{c} "]
+
+
+SCRIPT = SCRIPTS / "test-changed.sh"
+
+
+def section_text(name: str) -> str:
+    """The script's text from `section "NAME` to the next section."""
+    text = SCRIPT.read_text()
+    start = text.index(f'section "{name}')
+    end = text.find("\n  section ", start + 1)
+    return text[start:end]
+
+
+@pytest.mark.parametrize("name", ["e2e pipeline", "root tests"])
+def test_the_sections_that_start_servers_or_stacks_take_the_lock(name: str) -> None:
+    assert "take_fullcheck_lock" in section_text(name)
+
+
+def test_the_test_servers_are_started_under_the_lock() -> None:
+    text = SCRIPT.read_text()
+    servers = text[text.index("servers() {") :]
+    assert "take_fullcheck_lock" in servers[: servers.index("\n}\n")]
