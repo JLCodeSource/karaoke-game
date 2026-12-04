@@ -12,11 +12,11 @@ import os
 import time
 import uuid
 from collections.abc import Generator
-from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from shared.json_types import JSONObject
 from shared.utils.logger import logger
 from shared.utils.redpanda import (
     MessageSendError,
@@ -27,9 +27,6 @@ from shared.utils.redpanda import (
     create_redpanda_client,
     message_text,
 )
-
-if TYPE_CHECKING:
-    from shared.json_types import JSONObject
 
 pytestmark = pytest.mark.usefixtures("redpanda_env")  # the test server (shared/testing/servers.py)
 
@@ -76,6 +73,11 @@ def test_topic() -> Generator[str]:
 def test_consumer_group() -> str:
     """A unique consumer group for each test (groups need no cleanup)."""
     return f"test-group-{uuid.uuid4().hex[:8]}"
+
+
+async def send_each(client: RedpandaClient, topic: str, messages: list[JSONObject]) -> list[bool]:
+    """Send each message as JSON, keyed by its id, one after another; what each send returned."""
+    return [await client.send_message(topic, json.dumps(message), str(message["id"])) for message in messages]
 
 
 @pytest.fixture(scope="module")
@@ -232,9 +234,7 @@ class TestRedpandaProducer:
         batch_size = 100
         messages: list[JSONObject] = [{"content": f"Batch message {i}", "id": i} for i in range(batch_size)]
 
-        # Send them one after another
-        for message in messages:
-            assert await redpanda_client.send_message(test_topic, json.dumps(message), str(message["id"]))
+        assert all(await send_each(redpanda_client, test_topic, messages))
 
         # Verify all messages received
         await redpanda_client.subscribe([test_topic], "batch-test")
@@ -665,17 +665,10 @@ class TestRedpandaPerformance:
         await redpanda_client.create_topic(test_topic, partitions=3)
 
         message_count = 1000
-        batch_size = 100
 
-        # Produce messages in batches
+        # Produce every message, one after another
         start_time = time.time()
-
-        for i in range(0, message_count, batch_size):
-            batch: list[JSONObject] = [
-                {"content": f"Perf test {j}", "id": j} for j in range(i, min(i + batch_size, message_count))
-            ]
-            for message in batch:
-                await redpanda_client.send_message(test_topic, json.dumps(message), str(message["id"]))
+        await send_each(redpanda_client, test_topic, [{"content": f"Perf test {j}", "id": j} for j in range(message_count)])
 
         produce_time = time.time() - start_time
 
