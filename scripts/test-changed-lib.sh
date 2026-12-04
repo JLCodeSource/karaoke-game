@@ -18,15 +18,39 @@ run_name() {
   echo "karaoke-ci-$where-$$-$RANDOM"
 }
 
-# A passed run is recorded per worktree against the commit and level, so scripts/push.sh can run the checks before the
-# connection opens and the pre-push hook (which git runs with the connection already open) finds them done.
+# A passed run is recorded against the git tree it ran on and its mode, under the clone's common git dir
+# (karaoke-fullcheck/<tree>), so every worktree sees it and a merge commit that changes no file is covered too. A mode lists
+# what the run did beyond the quick checks, from: everything (TEST_EVERYTHING), images, e2e; "quick" when none. A pass covers a
+# mode that asks for nothing it did not run. scripts/push.sh runs the checks before the connection opens, and the pre-push
+# hook (which git runs with the connection already open) finds them done; a review of a tree that already passed skips too.
 tree_clean() { [ -z "$(git status --porcelain)" ]; }
-pass_stamp() { git rev-parse --git-path test-changed-pass; }
+head_tree() { git rev-parse 'HEAD^{tree}'; }
+pass_stamp() { echo "$(git rev-parse --path-format=absolute --git-common-dir)/karaoke-fullcheck/$1"; }
+# record_pass MODE TREE: TREE is what HEAD had when the run started; nothing is recorded unless HEAD still has it, clean.
 record_pass() {
-  ! tree_clean || echo "$(git rev-parse HEAD) $1" >"$(pass_stamp)"
+  local stamp
+  if ! tree_clean || [ "$(head_tree)" != "$2" ]; then return 0; fi
+  stamp=$(pass_stamp "$2")
+  mkdir -p "${stamp%/*}"
+  echo "$1 | commit $(git rev-parse HEAD) | $(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$stamp"
 }
+# passed_before MODE: succeeds, printing the record, when the clean tree HEAD has passed in a mode that covers MODE.
 passed_before() {
-  tree_clean && [ -f "$(pass_stamp)" ] && grep -qxF "$(git rev-parse HEAD) $1" "$(pass_stamp)"
+  local stamp line ran word covered
+  tree_clean || return 1
+  stamp=$(pass_stamp "$(head_tree)")
+  [ -f "$stamp" ] || return 1
+  while IFS= read -r line; do
+    ran=" ${line%% | *} " covered=1
+    for word in $1; do
+      if [ "$word" != quick ] && [[ $ran != *" $word "* ]]; then covered=''; fi
+    done
+    if [ -n "$covered" ]; then
+      echo "$line"
+      return 0
+    fi
+  done <"$stamp"
+  return 1
 }
 
 # node_docker IMAGE DIR COMMAND...: run COMMAND in IMAGE with DIR mounted at its own path (so the paths in c8's report are the

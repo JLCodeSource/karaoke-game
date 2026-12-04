@@ -57,6 +57,8 @@ The coordinator fills in the task section below and starts the worker with it.
    - Merge the latest `origin/dev` into your branch. Never rebase: merge commits only.
    - Run the full checks: `pre-commit run --all-files && TEST_EVERYTHING=1 scripts/test-changed.sh`, with a private
      `TMPDIR` that you delete afterwards: `TMPDIR=$(mktemp -d); trap 'rm -rf "$TMPDIR"' EXIT`.
+     A pass is recorded for the tree, so the push afterwards (and the coordinator's review, if dev has not moved) prints
+     that pass and runs nothing. Say in the PR which commit the full check passed on.
    - Push (`scripts/push.sh`; the first push is `scripts/push.sh -u origin beads/<bead id>`), and open a PR into `dev` on the first push, with the bead id in the PR title (for
      example `docs: beads rules (pf-buc)`). Every later push updates that PR, so pushed work always has a
      PR.
