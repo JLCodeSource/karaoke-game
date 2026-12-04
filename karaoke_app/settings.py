@@ -69,6 +69,7 @@ class Settings:
     rate_limit_guest_scores: int  # guest scores one address may post per window (RATE_LIMIT_GUEST_SCORES)
     rate_limit_phone_rooms: int  # phone rooms one address may open per window (RATE_LIMIT_PHONE_ROOMS)
     rate_limit_sign_up: int  # accounts one address may create per window (RATE_LIMIT_SIGN_UP)
+    rate_limit_shared_views: int  # stub: not read yet
     phone_room_hours: float  # PHONE_ROOM_HOURS
     phone_idle_minutes: float  # PHONE_IDLE_MINUTES
     phone_max_rooms: int  # PHONE_MAX_ROOMS
@@ -110,6 +111,7 @@ def get_settings() -> Settings:
         rate_limit_guest_scores=_int_env("RATE_LIMIT_GUEST_SCORES", DEFAULT_RATE_LIMIT_GUEST_SCORES),
         rate_limit_phone_rooms=_int_env("RATE_LIMIT_PHONE_ROOMS", DEFAULT_RATE_LIMIT_PHONE_ROOMS),
         rate_limit_sign_up=_int_env("RATE_LIMIT_SIGN_UP", DEFAULT_RATE_LIMIT_SIGN_UP),
+        rate_limit_shared_views=0,
         phone_room_hours=_float_env("PHONE_ROOM_HOURS", DEFAULT_PHONE_ROOM_HOURS),
         phone_idle_minutes=_float_env("PHONE_IDLE_MINUTES", DEFAULT_PHONE_IDLE_MINUTES),
         phone_max_rooms=_int_env("PHONE_MAX_ROOMS", DEFAULT_PHONE_MAX_ROOMS),
