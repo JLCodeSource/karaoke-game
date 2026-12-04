@@ -85,10 +85,26 @@ histories in temp repos with `tests/git_support.py`, which strips the `GIT_*` va
 
 git runs the pre-push hook with its connection to GitHub open, and GitHub drops an idle connection, so a hook that runs
 for more than a few minutes makes the push fail after the checks passed. Use `scripts/push.sh` (the arguments are
-`git push`'s): it runs the checks first, before any connection exists, then pushes with an SSH keepalive. A passed run is
-recorded for the commit and level, so the hook then returns at once. Any edit or new commit invalidates the record.
-Plain `git push` still works; for a long run, set the keepalive once:
-`git config core.sshCommand "ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=40"`.
+`git push`'s): it runs the checks first, before any connection exists, then pushes with an SSH keepalive. The hook then
+finds the tree already passed and returns at once (next section). Plain `git push` still works; for a long run, set the
+keepalive once: `git config core.sshCommand "ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=40"`.
+
+## A tree that passed is not checked again
+
+`scripts/test-changed.sh` records each run that passes everything it ran, keyed by the git tree it ran on, under the clone's
+common git dir (`.git/karaoke-fullcheck/<tree>`, one line per pass: its mode, commit and time). Every worktree of the clone
+sees the record, and the tree, not the commit, is the key: a merge that changes no file is covered too.
+
+- **Mode.** A run's mode is the words of what it adds to the quick checks: `everything` (`TEST_EVERYTHING=1`), `images`
+  (`--images`) and `e2e` (`--e2e`), or `quick` for none. A pass covers a run that asks for nothing it did not run: the
+  worker's `TEST_EVERYTHING=1 ... --e2e` pass covers the plain pre-push run and `scripts/push.sh`, and the coordinator's
+  `TEST_EVERYTHING=1 ... --e2e` review of the same tree. A quick pass never covers a `TEST_EVERYTHING` run.
+- **Skipping.** A covered run runs nothing and prints the pass it found:
+  `test-changed: tree <tree> already passed (everything e2e | commit <hash> | <time>); nothing to run for quick`.
+  `TEST_RERUN=1` runs it anyway.
+- **What never writes a record.** A failed or interrupted run (the record is the last step), a run with uncommitted or
+  untracked changes, and a run whose HEAD moved to another tree while it ran. A record is only ever read for HEAD's own
+  tree with a clean working tree, so any edit or new content runs the checks again.
 
 ## Test servers leave nothing behind
 
