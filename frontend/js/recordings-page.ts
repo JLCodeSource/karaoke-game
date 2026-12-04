@@ -81,6 +81,15 @@ $("kind").onchange = () => showList();
 
 void show();
 
+/** Run a share action; if the server refuses, say why in #message. */
+async function reporting(action: () => Promise<void>): Promise<void> {
+  try {
+    await action();
+  } catch (err: unknown) {
+    $("message").textContent = describeError(err);
+  }
+}
+
 const EXPIRY_CHOICES: [string, string][] = [["", "Never (until revoked)"], ["1", "In 1 day"], ["7", "In 7 days"], ["30", "In 30 days"]];
 const dateOf = (seconds: number): string => new Date(seconds * 1000).toLocaleDateString();
 
@@ -127,15 +136,17 @@ function sharing(recording: Recording): HTMLElement[] {
   };
   const refresh = async (): Promise<void> => showLinks(await listShares(recording.recording_id));
   const make = classed("make-link", makeButton("Make a link", `Make a link to the ${name}`, async () => {
-    const made = await createShare(recording.recording_id, expiry.value ? Number(expiry.value) : null);
-    link.value = `${location.origin}${made.path}`;
-    link.hidden = false;
-    await refresh();
+    await reporting(async () => {
+      const made = await createShare(recording.recording_id, expiry.value ? Number(expiry.value) : null);
+      link.value = `${location.origin}${made.path}`;
+      link.hidden = false;
+      await refresh();
+    });
   }));
   panel.append(expiry, make, link, links, none);
   const open = classed("share", makeButton("Share", `Share the ${name}`, async () => {
     panel.hidden = !panel.hidden;
-    if (!panel.hidden) await refresh();
+    if (!panel.hidden) await reporting(refresh);
   }));
   return [open, panel];
 }
@@ -145,8 +156,10 @@ function linkRow(share: Share, name: string, refresh: () => Promise<void>): HTML
   const until = share.expires_at === null ? "works until revoked" : `expires ${dateOf(share.expires_at)}`;
   li.append(`Link made ${dateOf(share.created_at)}, ${until} `);
   li.append(classed("revoke", makeButton("Revoke", `Revoke a link to the ${name}`, async () => {
-    await revokeShare(share.share_id);
-    await refresh();
+    await reporting(async () => {
+      await revokeShare(share.share_id);
+      await refresh();
+    });
   })));
   return li;
 }
