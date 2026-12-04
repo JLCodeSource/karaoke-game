@@ -1,5 +1,6 @@
 // Recording the singer (MediaRecorder on any MediaStream: the phone's, from karaoke-9pd, or the browser's own) and
 // playing a saved take back together with the backing track.
+import { ensureOk } from "./errors.js";
 
 export interface TakeResult {
   blob: Blob;
@@ -84,10 +85,6 @@ export function createRecorder(stream: MediaStream, { video = false, videoBitsPe
 
 const fetchDefault: typeof fetch = (input, init) => fetch(input, init);
 
-/** Throw the error the page shows when the server refused: "Could not save the recording (413)". */
-function ensureOk(res: Response, doing: "save" | "delete"): void {
-  if (!res.ok) throw new Error(`Could not ${doing} the recording (${res.status})`);
-}
 
 export async function uploadRecording(songId: string, blob: Blob, { video = false, offsetMs = 0, fetchImpl = fetchDefault }: { video?: boolean; offsetMs?: number } & FetchOptions = {}): Promise<Recording> {
   const kind: RecordingKind = video ? "video" : "audio";
@@ -98,7 +95,7 @@ export async function uploadRecording(songId: string, blob: Blob, { video = fals
     headers: { "Content-Type": blob.type || "application/octet-stream" },
     body: blob,
   });
-  ensureOk(res, "save");
+  ensureOk(res, "save the recording");
   return (await res.json()) as Recording;
 }
 
@@ -125,7 +122,7 @@ export const recordingUrl = (id: string): string => `/api/v1/recordings/${encode
 
 export async function deleteRecording(id: string, { fetchImpl = fetchDefault }: FetchOptions = {}): Promise<void> {
   const res = await fetchImpl(recordingUrl(id), { method: "DELETE", credentials: "same-origin" });
-  ensureOk(res, "delete");
+  ensureOk(res, "delete the recording");
 }
 
 /**
