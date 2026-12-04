@@ -147,5 +147,28 @@ stack_leftovers() {
   [ -z "$left" ] || { echo "test-changed: compose project $1 left behind:" >&2; echo "$left" >&2; return 1; }
 }
 
-# take_fullcheck_lock: the lock that serialises test servers and compose stacks between runs.
-take_fullcheck_lock() { :; }
+# take_fullcheck_lock: wait for, then hold until the run ends, the lock that serialises test servers and compose stacks
+# between runs (KARAOKE_FULLCHECK_LOCK, default /tmp/karaoke-fullcheck.lock). Only the sections that start them take it, so
+# lint, types and the player's unit tests run while another run holds it. A caller that still wraps the whole script in
+# flock of the same file already holds it for this run: waiting on it then would never end.
+take_fullcheck_lock() {
+  local lock=${KARAOKE_FULLCHECK_LOCK:-/tmp/karaoke-fullcheck.lock}
+  [ -z "${fullcheck_locked:-}" ] || return 0
+  fullcheck_locked=1
+  exec 9>>"$lock"
+  if flock -n 9 || lock_held_by_caller "$lock"; then return 0; fi
+  echo "test-changed: waiting for $lock (another run's test servers)"
+  flock 9
+}
+
+# lock_held_by_caller FILE: succeeds when a process this shell descends from holds an flock on FILE (/proc/locks).
+lock_held_by_caller() {
+  local inode holders pid=$$
+  inode=$(stat -c %i "$1") || return 1
+  holders=" $(awk -v inode="$inode" '$2 == "FLOCK" { split($6, id, ":"); if (id[3] == inode) printf "%s ", $5 }' /proc/locks)"
+  while [ "$pid" -gt 1 ]; do
+    if [[ $holders == *" $pid "* ]]; then return 0; fi
+    pid=$(awk '{ print $4 }' "/proc/$pid/stat" 2>/dev/null) || return 1
+  done
+  return 1
+}
