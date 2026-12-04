@@ -605,12 +605,15 @@ def test_the_run_checks_its_stack_is_gone_after_taking_it_down() -> None:
 
 def test_the_browser_tests_join_the_stacks_own_network_when_named(tmp_path: Path, docker_log: Path) -> None:
     """On the host network Chrome saw every other run's Docker networks come and go, and failed pages with
-    net::ERR_NETWORK_CHANGED. Inside the stack's own network it sees none of that, and reaches karaoke-app by name."""
+    net::ERR_NETWORK_CHANGED. Inside the stack's own network it sees none of that, and reaches karaoke-app by name,
+    forwarded to localhost: the microphone needs a secure origin, and Chrome's headless shell ignored
+    --unsafely-treat-insecure-origin-as-secure (navigator.mediaDevices stayed undefined)."""
     call = browser_e2e_call(
         tmp_path, docker_log, E2E_API_URL="http://localhost:41234", E2E_NETWORK="karaoke-ci-1_default", KARAOKE_API_KEY="k"
     )
     assert option_values(call, "--network") == ["karaoke-ci-1_default"]
-    assert "E2E_API_URL=http://karaoke-app:5000" in option_values(call, "-e")
+    assert "E2E_API_URL=http://localhost:5000" in option_values(call, "-e")
+    assert 'connect(5000, "karaoke-app")' in call[-1]  # localhost is forwarded to the stack's karaoke-app
 
 
 def test_the_e2e_step_names_its_stacks_network_for_the_browser_tests() -> None:
