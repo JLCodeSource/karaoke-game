@@ -4,14 +4,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { settle, type FakeElement } from "./fake-dom.ts";
-import { aRecording } from "./helpers.ts";
+import { aRecording, missingIds } from "./helpers.ts";
 import { RECORDINGS_IDS, mediaOf, openRecordingsPage } from "./recordings-page-fake.ts";
 const HTML = new URL("../recordings.html", import.meta.url);
 
 test("recordings.html has every element the page uses, its own stylesheet and module, and no inline style", () => {
   assert.ok(existsSync(HTML), "recordings.html is missing");
   const html = readFileSync(HTML, "utf8");
-  for (const id of RECORDINGS_IDS) assert.match(html, new RegExp(`id="${id}"`), id);
+  assert.deepEqual(missingIds(html, RECORDINGS_IDS), []);
   assert.match(html, /<link rel="stylesheet" href="css\/recordings.css">/);
   assert.ok(existsSync(new URL("../css/recordings.css", import.meta.url)), "css/recordings.css is missing");
   assert.match(html, /<script type="module" src="js\/recordings-page.js"><\/script>/);
