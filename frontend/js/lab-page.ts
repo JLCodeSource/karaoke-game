@@ -76,6 +76,16 @@ function play(listening: LabSong, candidate: Candidate): void {
   say("");
 }
 
+/** Each separation option's state for the song, or null when the server cannot say. */
+async function optionStates(songId: string): Promise<Record<string, string> | null> {
+  try {
+    const res = await fetch(`/songs/${encodeURIComponent(songId)}/status`);
+    return res.ok ? (((await res.json()) as { options?: Record<string, string> }).options ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function chooseSong(): Promise<void> {
   const summary = summaries.get(songSelect.value);
   candidates = [];
@@ -93,7 +103,7 @@ async function chooseSong(): Promise<void> {
   if (!stems || stems.options.length < 2) {
     song = null;
     reset();
-    return say(oneOptionNote(stems?.options ?? [], null));
+    return say(oneOptionNote(stems?.options ?? [], await optionStates(chosen.id)));
   }
   candidates = blindCandidates(stems.options);
   buttons = candidates.map((candidate) => {
