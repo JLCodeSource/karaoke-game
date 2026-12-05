@@ -147,3 +147,40 @@ def test_each_page_marks_its_one_main_action_primary() -> None:
         primaries = re.findall(r'<button[^>]*\bid="([^"]+)"[^>]*class="[^"]*\bbtn-primary\b', PAGES[name])
         primaries += re.findall(r'<button[^>]*class="[^"]*\bbtn-primary\b[^"]*"[^>]*\bid="([^"]+)"', PAGES[name])
         assert primaries == [button_id], f"{name}: primary buttons {primaries}, want only #{button_id}"
+
+
+def _luminance(colour: str) -> float:
+    """WCAG relative luminance of a #rrggbb colour."""
+    channels = [int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def _contrast(fore: str, back: str) -> float:
+    lighter, darker = sorted((_luminance(fore), _luminance(back)), reverse=True)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def _tokens(selector: str) -> dict[str, str]:
+    return dict(re.findall(r"(--[\w-]+)\s*:\s*(#[0-9a-fA-F]{6})\b", _block(TOKENS.read_text(), selector)))
+
+
+# Text and the ground it is read on, in the dark theme (design audit X4: axe, WCAG 1.4.3 at 4.5:1)
+DARK_TEXT = [
+    ("--ink", "--bg"),
+    ("--ink", "--surface-2"),
+    ("--dim", "--bg"),
+    ("--dim", "--surface"),
+    ("--dim", "--surface-2"),
+    ("--lyric-unsung", "--surface-2"),  # the lines not yet sung, on the lyric panel
+    ("--lyric-unsung", "--bg"),  # an unplayable song in the song list
+    ("--accent-ink", "--accent"),
+    ("--link", "--bg"),
+]
+
+
+@pytest.mark.parametrize(("fore", "back"), DARK_TEXT)
+def test_text_reads_at_aa_contrast_on_its_ground(fore: str, back: str) -> None:
+    dark = _tokens(":root")
+    ratio = _contrast(dark[fore], dark[back])
+    assert ratio >= 4.5, f"{fore} on {back} is {ratio:.2f}:1, under 4.5:1"
