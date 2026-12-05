@@ -86,6 +86,14 @@ finds the singer's pitch in an AudioWorklet on the CPU, which also needs no GPU.
 `frontend/` is TypeScript (strict, no `any`) compiled by `tsc` to ES modules next to the sources, served by `karaoke_app` (the Docker image builds them). The audio element is the clock.
 
 * `sync.js`, `roll.js`, `lyrics-view.js`, `transport.js`: lyrics timing, piano roll geometry and drawing.
+* `backdrop.js`: the optional parallax scenes behind the notes (the player's Background picker, saved per browser).
+  - Each scene is a few layers of plain rectangles, made once per stage size from a seeded generator. They are drawn on
+    the roll's own canvas, between its background and its grid, so a scene adds rect fills but no repaint area.
+    Measured in Chromium at 800×260: about 0.11 ms a frame for the plain roll, and 0.12–0.30 ms more with a scene.
+  - Each layer moves left with song time, slower than the notes (far layers slowest). Pausing, seeking and changing
+    the speed move the scene with the song; there is no tempo in a song's data, so time is the beat it keeps.
+  - The colours are the `--scene-*` tokens: dim, with at least 3:1 contrast for the notes (a test checks it). The
+    lyrics are a separate panel, so a scene never sits behind them. With `prefers-reduced-motion` the scene holds still.
 * `mic.js` and `services/pitch-worklet.js`: the microphone (echo cancellation and noise suppression are off
   because they distort pitch) feeds an AudioWorklet that low-passes and decimates to about 16 kHz, keeps a 32 ms ring
   buffer and runs the McLeod pitch method every 10 ms; its clarity and a loudness floor are the voicing gate. Only
