@@ -2,7 +2,7 @@ SERVICES := karaoke_app separation_service notes_service mcp_service
 RUFF := uvx ruff@0.12.9
 COMPOSE_E2E := docker compose -f docker-compose.yml -f docker-compose.e2e.yml
 
-.PHONY: help install lint format check test test-changed test-frontend smoke test-services-clean build up down e2e clip \
+.PHONY: help install lint format check test test-changed test-frontend test-services-clean build up down e2e clip \
 	$(addprefix test-,$(SERVICES)) $(addprefix unit-,$(SERVICES)) $(addprefix types-,$(SERVICES))
 
 help:  ## List targets
@@ -44,10 +44,6 @@ $(addprefix test-,$(SERVICES)): test-%:  ## Run one service's tests, e.g. make t
 
 test-frontend:  ## Unit tests of the player (needs Node 24; or use the container command in the README)
 	cd frontend && npm ci --silent && npm test
-
-smoke:  ## The player's browser smoke test, in the Playwright container
-	docker run --rm -v "$$PWD/frontend":/app -w /app mcr.microsoft.com/playwright:v1.49.1-jammy \
-	  bash -c "npm ci --silent && npm run build && npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 && node e2e/smoke.mjs"
 
 e2e:  ## Whole pipeline on the compose stack, CPU only (see tests/e2e/README.md)
 	$(COMPOSE_E2E) up -d --build redpanda minio separation-service notes-service karaoke-app

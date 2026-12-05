@@ -50,12 +50,13 @@ function setup(initial: Turn[] = [], songs: SongSummary[] = [], { host = false }
   } as unknown as QueueClient;
   const views: RemoteView[] = [];
   const shownResults: SongChoice[][] = [];
+  const emptyLines: string[] = [];
   const notices: (string | null)[] = [];
   const problems: (string | null)[] = [];
   const confirms: boolean[] = [];
   const screen: RemoteScreen = {
     show: (v) => void views.push(v),
-    results: (r) => void shownResults.push(r),
+    results: (r, empty) => void (shownResults.push(r), emptyLines.push(empty)),
     notice: (t) => void notices.push(t),
     problem: (t) => void problems.push(t),
     confirming: (on) => void confirms.push(on),
@@ -81,6 +82,7 @@ function setup(initial: Turn[] = [], songs: SongSummary[] = [], { host = false }
     calls,
     views,
     shownResults,
+    emptyLines,
     notices,
     problems,
     confirms,
@@ -136,6 +138,15 @@ test("a search lists at most a screenful, and an empty search lists the library"
   await t.remote.search("");
   assert.equal(t.asked[0], "sort=title");
   assert.equal(t.shownResults[0]?.length, RESULT_LIMIT);
+});
+
+// design audit R1: in an empty library "No songs match." reads as a failed search, and gives no way on
+test("an empty library says there are no songs yet and where to add them; an empty search says what was searched", async () => {
+  const t = setup([], []);
+  await t.remote.search("");
+  assert.equal(t.emptyLines.at(-1), "No songs yet. Add songs on the computer, from Add a song or Your music.");
+  await t.remote.search("  zebra ");
+  assert.equal(t.emptyLines.at(-1), 'No songs match "zebra".');
 });
 
 test("a search that fails says so", async () => {

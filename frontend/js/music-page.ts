@@ -1,4 +1,5 @@
 // The "Your music" page: what is in the music folder and what each file already has.
+import { describeError } from "./errors.js";
 import { hideKeyForHost, KEY_STORE } from "./host-key.js";
 import { byId as $ } from "./dom.js";
 import {
@@ -39,6 +40,14 @@ function coverImage(src: string, title = ""): HTMLImageElement {
   return img;
 }
 
+/** A new element with a class and text, either left out when empty. */
+function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text) el.textContent = text;
+  return el;
+}
+
 function row(file: MusicFile): FileRow {
   const pick = document.createElement("input");
   pick.setAttribute("type", "checkbox");
@@ -46,32 +55,22 @@ function row(file: MusicFile): FileRow {
   pick.checked = false;
   pick.onchange = showChosen;
   const tr = Object.assign(document.createElement("tr"), { file, pick, parts: {} as RowCells });
-  const cover = document.createElement("td");
-  cover.className = "cover";
+  const cover = make("td", "cover");
   const url = artUrl(file);
   if (url) cover.append(coverImage(url));
-  const what = document.createElement("td");
-  const name = document.createElement("div");
-  name.textContent = describeFile(file);
-  const where = document.createElement("div");
-  where.className = "hint";
-  where.textContent = file.album ? `${file.album} · ${file.path}` : file.path;
-  what.append(name, where);
-  const length = document.createElement("td");
-  length.textContent = formatDuration(file.duration);
-  const lyrics = document.createElement("td");
-  lyrics.textContent = lyricsLabel(file);
-  lyrics.className = file.lyrics === "synced" ? "good" : file.lyrics ? "some" : "none";
-  const action = document.createElement("td");
+  const what = make("td");
+  what.append(make("div", "", describeFile(file)), make("div", "hint", file.album ? `${file.album} · ${file.path}` : file.path));
+  const length = make("td", "", formatDuration(file.duration));
+  const lyrics = make("td", file.lyrics === "synced" ? "good" : file.lyrics ? "some" : "none", lyricsLabel(file));
+  const action = make("td");
   if (needsLookup(file)) {
-    const button = document.createElement("button");
-    button.textContent = "Find missing";
+    const button = make("button", "", "Find missing");
     button.title = file.art_from ? "Look for timed lyrics online" : "Look for timed lyrics and cover art online";
     button.onclick = () => lookUp(tr);
     action.append(button);
     tr.dataset.lookup = "1";
   }
-  const chosen = document.createElement("td");
+  const chosen = make("td");
   chosen.append(pick);
   tr.parts = { cover, lyrics, action, chosen };
   tr.append(cover, what, length, lyrics, action, chosen);
@@ -103,7 +102,7 @@ async function lookUp(tr: FileRow): Promise<void> {
     action.textContent = missed.length ? `No ${missed.join(" or ")} found` : "Found";
     action.className = missed.length ? "none" : "found";
   } catch (err) {
-    action.textContent = err instanceof Error ? err.message : String(err);
+    action.textContent = describeError(err);
     action.className = "none";
   }
   delete tr.dataset.lookup;
@@ -150,7 +149,7 @@ async function importOne(file: MusicFile, apiKey: string): Promise<ImportResult>
     return (await importSongs([file.path], { apiKey, host }))[0] ?? { path: file.path, status: "failed", reason: "The server gave no answer" };
   } catch (err) {
     if (err instanceof KeyRefusedError) throw err; // every other song would meet the same answer
-    return { path: file.path, status: "failed", reason: err instanceof Error ? err.message : String(err) };
+    return { path: file.path, status: "failed", reason: describeError(err) };
   }
 }
 
@@ -171,7 +170,7 @@ async function importChosen(): Promise<void> {
   } catch (err) {
     importing = false; // a refused key: stop, and leave the rest chosen for another try
     showChosen();
-    $("status").textContent = err instanceof Error ? err.message : String(err);
+    $("status").textContent = describeError(err);
     return;
   }
   importing = false;
@@ -203,7 +202,7 @@ async function refresh(): Promise<void> {
         ? `Showing ${listing.files.length} of ${listing.total} files - narrow it down with the search.`
         : `${listing.total} file${listing.total === 1 ? "" : "s"}`;
   } catch (err) {
-    if (ask === latest) $("status").textContent = err instanceof Error ? err.message : String(err);
+    if (ask === latest) $("status").textContent = describeError(err);
   }
 }
 
