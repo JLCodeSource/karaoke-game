@@ -8,6 +8,8 @@ review and for screenshot tests.
 
 import re
 
+import pytest
+
 from tests.frontend_support import CSS, FRONTEND, PAGES, stylesheets, without_comments
 
 TOKENS = CSS / "tokens.css"
@@ -112,18 +114,18 @@ RAW_COLOUR = re.compile(
 )
 
 
-def test_every_page_links_the_shared_stylesheets_first() -> None:
-    for name, html in PAGES.items():
-        assert stylesheets(html)[:2] == ["css/tokens.css", "css/ui.css"], f"{name} does not start with the shared css"
+@pytest.mark.parametrize("name", sorted(PAGES))
+def test_every_page_links_the_shared_stylesheets_first(name: str) -> None:
+    assert stylesheets(PAGES[name])[:2] == ["css/tokens.css", "css/ui.css"], f"{name} does not start with the shared css"
 
 
-def test_no_page_stylesheet_sets_a_raw_colour() -> None:
-    for name, html in PAGES.items():
-        for href in stylesheets(html):
-            if href == "css/tokens.css":
-                continue
-            raw = RAW_COLOUR.findall(without_comments((FRONTEND / href).read_text()))
-            assert not raw, f"{name}: {href} sets raw colours {raw}; use a token from css/tokens.css"
+@pytest.mark.parametrize("name", sorted(PAGES))
+def test_no_page_stylesheet_sets_a_raw_colour(name: str) -> None:
+    for href in stylesheets(PAGES[name]):
+        if href == "css/tokens.css":
+            continue
+        raw = RAW_COLOUR.findall(without_comments((FRONTEND / href).read_text()))
+        assert not raw, f"{name}: {href} sets raw colours {raw}; use a token from css/tokens.css"
 
 
 # Each page's one main action (design audit X3: no page had a primary button).
