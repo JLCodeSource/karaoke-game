@@ -144,7 +144,7 @@ class Rooms:
         return room
 
     def _drop_oldest(self, rooms: list[Room]) -> None:
-        del self._rooms[min(rooms, key=lambda room: room.opened).code]
+        del self._rooms[min(rooms, key=lambda room: (bool(room.sockets), room.last_active)).code]
 
     def open_rooms(self) -> list[Room]:
         return [room for room in self._rooms.values() if room.alive()]
