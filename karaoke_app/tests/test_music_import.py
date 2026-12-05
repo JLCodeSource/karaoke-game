@@ -19,6 +19,7 @@ from sqlalchemy import text
 import deps
 from db import make_engine
 from settings import get_settings
+from shared.schemas.audio_command import AudioProcessingCommandType
 from shared.schemas.lyrics_event import LyricsEvent, LyricsEventStatus
 from shared.utils.minio import MinioClient
 from store import SongStore
@@ -87,7 +88,8 @@ async def test_a_song_is_imported_like_an_upload(
     assert row.source_ref == f"file:{hashlib.sha256((music / LANTERNS).read_bytes()).hexdigest()}"
     assert (row.doc.title, row.doc.artist, row.doc.has_cover) == ("Paper Lanterns", "The Invented Band", True)
     assert await store.get_cover(result["song_id"]) == (PNG, "image/png")
-    assert [c.song_id for c in publisher.commands()] == [result["song_id"]], "it goes on to separation and notes"
+    first_runs = [c for c in publisher.commands() if not (c.params or {}).get("later")]
+    assert [c.song_id for c in first_runs] == [result["song_id"]], "it goes on to separation and notes"
 
 
 @pytest.mark.usefixtures("music", "catalog")
@@ -101,12 +103,13 @@ async def test_importing_the_same_file_again_returns_the_song(
     client: TestClient, music: Path, catalog: FakeCatalog, publisher: FakePublisher
 ) -> None:
     first = client.post(URL, json={"paths": [LANTERNS]}).json()["results"][0]
+    queued = len(publisher.commands())
     (music / "copy.wav").write_bytes((music / LANTERNS).read_bytes())  # the same audio under another name
     second, third = client.post(URL, json={"paths": [LANTERNS, "copy.wav"]}).json()["results"]
     assert (second["status"], second["song_id"]) == ("already_there", first["song_id"])
     assert (third["status"], third["song_id"]) == ("already_there", first["song_id"])
     assert len(catalog.songs) == 1
-    assert len(publisher.commands()) == 1, "an existing song is not processed again"
+    assert len(publisher.commands()) == queued, "an existing song is not processed again"
 
 
 @pytest.mark.integration
@@ -134,7 +137,7 @@ def test_importing_twice_on_real_postgres_and_minio(
     assert (again["status"], again["song_id"]) == ("already_there", first["song_id"])
     assert catalog_rows() == 1
     assert len(asyncio.run(minio_storage.list_objects(get_settings().source_bucket))) == 3  # audio, manifest, cover
-    assert len(publisher.commands()) == 1
+    assert len([c for c in publisher.commands() if not (c.params or {}).get("later")]) == 1
 
 
 @pytest.mark.asyncio
@@ -254,3 +257,41 @@ def test_an_import_needs_the_api_key_like_an_upload(client: TestClient, publishe
     headers = {} if key is None else {"X-API-Key": key}
     assert client.post(URL, json={"paths": [LANTERNS]}, headers=headers).status_code == 401
     assert publisher.commands() == []
+
+
+def _splits(publisher: FakePublisher) -> list[tuple[str, bool]]:
+    """Each SPLIT queued, in order: its option and whether it is a later run."""
+    return [
+        (str((c.params or {}).get("quality")), bool((c.params or {}).get("later")))
+        for c in publisher.commands()
+        if c.command is AudioProcessingCommandType.SPLIT
+    ]
+
+
+@pytest.mark.usefixtures("music", "catalog")
+def test_an_import_runs_the_fastest_option_first_and_the_others_later_fastest_first(
+    client: TestClient, publisher: FakePublisher, store: SongStore
+) -> None:
+    [result] = client.post(URL, json={"paths": [LANTERNS]}).json()["results"]
+
+    assert _splits(publisher) == [("fast", False), ("melband", True), ("high", True), ("bsr368", True)]
+    assert {c.song_id for c in publisher.commands()} == {result["song_id"]}
+    assert len({str((c.params or {}).get("source_key")) for c in publisher.commands()}) == 1, "all from the one original"
+    stored = asyncio.run(store.get_song(result["song_id"]))
+    assert stored is not None
+    assert stored.active_option == "fast", "the song plays the first run's stems"
+
+
+@pytest.mark.usefixtures("music", "catalog")
+def test_the_import_options_are_a_setting(
+    client: TestClient, publisher: FakePublisher, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("IMPORT_SEPARATION_OPTIONS", "bsr368, high")
+    client.post(URL, json={"paths": [LANTERNS]})
+    assert _splits(publisher) == [("high", False), ("bsr368", True)]
+
+
+def test_an_unknown_import_option_stops_the_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("IMPORT_SEPARATION_OPTIONS", "fast,warp9")
+    with pytest.raises(ValueError, match="warp9"):
+        get_settings()
