@@ -15,8 +15,6 @@ const PHONE = {
   expired: "This link has expired. Scan the QR code on the player again.",
   released: "Your turn is over: the TV has moved on to the next singer. Thanks for singing!",
 };
-/** A phone turned away before its socket opens: Chrome reports the refused upgrade (HTTP 403) on the console. */
-const REFUSED_UPGRADE = [/WebSocket connection to .* failed: Error during WebSocket handshake: Unexpected response code: 403/];
 
 /** The TV's player on a song with its phone box open: the room the server opened, and the join link's path here. */
 async function tvWithRoom(open, seed, { allow = [] } = {}) {
@@ -82,11 +80,11 @@ test("a phone whose microphone is refused says so and offers to try again; the T
 
 test("one phone per room: a second is turned away, the first resumes after a reload, and a new turn releases it", async ({ open, seed }) => {
   const { tv, room, path } = await tvWithRoom(open, seed);
-  const first = await phoneOn(open, path, { allow: REFUSED_UPGRADE });
+  const first = await phoneOn(open, path);
   await expect(first.page.locator("#status")).toHaveText(PHONE.connected);
 
   // a second phone scans while the first is live: it is turned away, and the first carries on
-  const second = await phoneOn(open, path, { allow: REFUSED_UPGRADE });
+  const second = await phoneOn(open, path);
   await expect(second.page.locator("#status")).toHaveText(PHONE.taken);
   await expect(first.page.locator("#status")).toHaveText(PHONE.connected);
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
@@ -177,7 +175,7 @@ test("an address's rooms are capped: its stalest empty room ends, and too many o
   for (let i = 0; i < 20; i++) expect((await openRoom()).status).toBe(201);
   await expect(phone.page.locator("#status")).toHaveText(PHONE.connected);
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
-  const late = await phoneOn(open, joinPath(stale.join_url), { allow: REFUSED_UPGRADE });
+  const late = await phoneOn(open, joinPath(stale.join_url));
   await expect(late.page.locator("#status")).toHaveText(PHONE.expired); // the room it scanned has ended
 
   // opening rooms is limited per address (RATE_LIMIT_PHONE_ROOMS a window): past it, the TV's phone button says so
