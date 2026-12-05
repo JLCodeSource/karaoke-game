@@ -238,22 +238,8 @@ class SeparationCommandHandler:
 
             if vocal_exists and accompaniment_exists:
                 logger.info("Separated files already exist for song_id=%s, skipping processing", command.song_id)
-                # Emit complete event without processing
-                complete_event = self._event(command, SeparatedEventStatus.COMPLETE)
-                await self._emit_message(self.event_topic, complete_event)
-
-                # Emit EXTRACT_MELODY command even when files already exist
-                # The notes_service will check if it has previously executed and skip if so
-                melody_command = self._create_extract_melody_command(
-                    song_id=command.song_id,
-                    user_id=command.user_id,
-                    request_id=command.request_id,
-                    version=command.version,
-                    option=quality,
-                )
-                if not later:  # a later run's vocals are not the active option's: the first run made the notes
-                    await self._emit_message(self.command_topic, melody_command)
-
+                # The notes are still asked for: notes_service skips them if it has made them already
+                await self._finish_split(command, quality, later=later)
                 return
 
             # The ingest endpoint names the stored audio in params.source_key (any supported format);
@@ -261,24 +247,9 @@ class SeparationCommandHandler:
             source_key = str((command.params or {}).get("source_key") or f"{command.song_id}.mp3")
             audio_path = f"minio://{self.source_bucket}/{source_key}"
 
-            # Perform audio separation
             async with self.run_order.turn(later=later):
                 separated_parts = await self.separator.separate_audio(command.song_id, audio_path, quality)
-
-            # Emit complete event
-            complete_event = self._event(command, SeparatedEventStatus.COMPLETE)
-            await self._emit_message(self.event_topic, complete_event)
-
-            # Emit EXTRACT_MELODY command for notes_service
-            melody_command = self._create_extract_melody_command(
-                song_id=command.song_id,
-                user_id=command.user_id,
-                request_id=command.request_id,
-                version=command.version,
-                option=quality,
-            )
-            if not later:
-                await self._emit_message(self.command_topic, melody_command)
+            await self._finish_split(command, quality, later=later)
 
             logger.info("Completed split for %s (%d parts)", command.song_id, len(separated_parts))
 
@@ -286,6 +257,22 @@ class SeparationCommandHandler:
             logger.exception("Error in handle_split for request_id=%s", command.request_id)
             error_event = self._event(command, SeparatedEventStatus.ERROR, str(e))
             await self._emit_message(self.event_topic, error_event)
+
+    async def _finish_split(self, command: AudioProcessingCommand, option: str, *, later: bool) -> None:
+        """Say the split is complete and, for a first run, have notes_service make the notes from its vocals.
+
+        A later run makes no notes: its vocals are not the active option's, and the first run made them already.
+        """
+        await self._emit_message(self.event_topic, self._event(command, SeparatedEventStatus.COMPLETE))
+        if not later:
+            melody_command = self._create_extract_melody_command(
+                song_id=command.song_id,
+                user_id=command.user_id,
+                request_id=command.request_id,
+                version=command.version,
+                option=option,
+            )
+            await self._emit_message(self.command_topic, melody_command)
 
     async def _handle_unknown_command(self, command: AudioProcessingCommand) -> None:
         logger.warning(
