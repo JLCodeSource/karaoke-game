@@ -9,14 +9,18 @@
   <link rel="stylesheet" href="css/recordings.css">
 </head>
 <body>
+<header class="site-header">
+  <a class="site-name" href="./">Karaoke</a>
+  <nav aria-label="Main"><a href="player.html">Sing</a><a href="tv.html">Tonight</a><a href="add.html">Add a song</a><a href="music.html">Your music</a><a href="recordings.html" aria-current="page">Recordings</a><a href="account.html">Account</a></nav>
+</header>
 <main>
   <h1>Your recordings</h1>
   <section id="signed-out" hidden>
     <p>Sign in to see your recordings. Only you can see, play or delete them.</p>
-    <p><a href="account.html">Sign in</a> · <a href="player.html">Back to the player</a></p>
+    <p><a href="account.html">Sign in</a></p>
   </section>
   <section id="signed-in" hidden>
-    <p>Signed in as <strong id="me"></strong>. Only you can see, play or delete these. <a href="player.html">To the player</a></p>
+    <p>Signed in as <strong id="me"></strong>. Only you can see, play or delete these.</p>
     <label for="kind">Show</label>
     <select id="kind">
       <option value="">Everything</option>
