@@ -8,7 +8,7 @@ what the API lets the server's own key do. Within that, the server narrows thing
 
 | Secret | Who holds it | What it opens |
 | --- | --- | --- |
-| `KARAOKE_API_KEY` | the MCP server only (its container's environment, or the stdio client's configuration) | every **host-or-key** route of the API ([api-auth.md](api-auth.md)): ingest, reprocessing, lyrics and melody edits, import from the music folder |
+| `KARAOKE_API_KEY` | the MCP server only (its container's environment, or the stdio client's configuration) | every **host-or-key** route of the API ([api-auth.md](api-auth.md)): ingest, reprocessing, lyrics and melody edits, import from the music folder, the phone rooms listing |
 | `KARAOKE_MCP_TOKEN` | each MCP client on HTTP | the MCP endpoint, and through it **only the tools the server offers** (`KARAOKE_MCP_SCOPES`) |
 
 The assistant never sees the API key. With the token it can call tools, but it can't send its own requests to the
@@ -28,6 +28,7 @@ guard decides whether the API accepts the call. A refusal comes back as the tool
 | Scope | Tool | What it can do | Route and guard |
 | --- | --- | --- | --- |
 | (always) | `search_songs`, `song_details`, `song_status`, `pipeline_status`, `get_queue` | Read the catalog, a song's lyrics and status, and the queue: what every screen at the party already shows | open GET routes |
+| (always) | `list_phone_rooms` | See which phone rooms are open, how old they are and whether a phone is connected. No room's tokens or resume secret: it can't join or take over a room | `GET /api/v1/phone/rooms`: host-or-key (a read, so not audited) |
 | (always) | resources `karaoke://songs`, `karaoke://queue`, `…/lyrics`, `…/notes` | The same data, as context | open GET routes |
 | `queue` | `queue_song` | Add a song to the shared queue | `POST /api/v1/queue`: same-origin (a request not from a page passes), rate limit `RATE_LIMIT_QUEUE` |
 | `queue` | `next_turn` | End the turn being sung and start the next. **Destructive**: whoever is singing is cut off | `POST /api/v1/queue/next`: same-origin, rate limit |
@@ -38,13 +39,14 @@ guard decides whether the API accepts the call. A refusal comes back as the tool
 
 So:
 
-- **No scopes (the default):** the assistant can only read what the party can already see.
+- **No scopes (the default):** the assistant can only read what the party can already see, and which phone rooms
+  are open.
 - **`queue`:** it can change the queue like a guest at the party, plus `next_turn`, which a guest can also do from any
   screen. Every queue change is rate limited like a phone's.
 - **`admin`:** it can make the game fetch from the internet and spend GPU time on imports. Offer it only to an
   assistant you would trust with the host's import page.
 
-No tool uploads, deletes or edits songs, and none touches accounts, sessions or phone rooms. A tool that did would
+No tool uploads, deletes or edits songs, and none touches accounts or sessions, or opens, joins or closes a phone room. A tool that did would
 need the API key's other routes, and none is offered.
 
 ## What the server doesn't hide
