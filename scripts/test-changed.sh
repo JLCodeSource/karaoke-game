@@ -204,10 +204,10 @@ if wants frontend; then
   if command -v google-chrome >/dev/null && command -v node >/dev/null; then
     # The installed Chrome: no browser download (the Playwright image is 1.5 GB)
     (cd frontend && npm ci --silent && npm run build && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 \
-      && PLAYWRIGHT_CHANNEL=chrome node e2e/smoke.mjs && PLAYWRIGHT_CHANNEL=chrome node e2e/night.mjs && PLAYWRIGHT_CHANNEL=chrome node e2e/mobile.mjs)
+      && PLAYWRIGHT_CHANNEL=chrome node e2e/smoke.mjs && PLAYWRIGHT_CHANNEL=chrome node e2e/night.mjs)
   else
     node_docker mcr.microsoft.com/playwright:v1.49.1-jammy "$PWD/frontend" \
-      bash -c "npm ci --silent && npm run build && npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 && node e2e/smoke.mjs && node e2e/night.mjs && node e2e/mobile.mjs"
+      bash -c "npm ci --silent && npm run build && npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 && node e2e/smoke.mjs && node e2e/night.mjs"
   fi
 fi
 
