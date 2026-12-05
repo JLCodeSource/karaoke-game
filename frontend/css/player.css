@@ -66,8 +66,17 @@ button, input, select { padding: 6px 14px; }
 .transport #mic { font-size: 1.2rem; }
 .transport #time { color: var(--dim); font-variant-numeric: tabular-nums; }
 .drawer { margin: 8px 0; }
-.drawer > summary { display: inline-flex; align-items: center; min-height: var(--tap); cursor: pointer; color: var(--dim); }
+.drawer > summary { display: list-item; width: max-content; padding: .7rem .5rem; cursor: pointer; color: var(--dim); } /* list-item keeps the open/shut marker; 2.8rem tall */
 .drawer > .controls { margin-top: 4px; }
+/* on a phone (narrow, or on its side): Play and the microphone in a bar fixed at the bottom, in the thumb's reach and clear
+   of the home bar (design audit P4); the page ends with room for the bar, so it never hides the last thing on the page */
+@media (max-width: 600px), (max-height: 500px) {
+  main { padding-bottom: calc(7rem + env(safe-area-inset-bottom)); }
+  .transport { position: fixed; z-index: 3; left: 0; right: 0; bottom: 0; margin: 0; justify-content: center; gap: 8px;
+    padding: 8px max(8px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    background: var(--surface); box-shadow: 0 -4px 24px var(--shadow); }
+  .transport #play { padding: .5rem 1.6rem; }
+}
 .stem-mixer { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; }
 .stem-mixer legend { font-size: .8rem; opacity: .8; }
 .stem-mixer .stem { display: inline-flex; gap: 3px; align-items: center; }
