@@ -30,3 +30,12 @@ export function sungWav(notes, seconds, rate = 16000) {
 
 /** The tune every seeded song uses and the fake microphone sings: eight notes from 1 s, 0.6 s apart. */
 export const TUNE = [62, 64, 66, 67, 66, 64, 62, 59].map((pitch, i) => ({ pitch, start: 1 + i * 0.6, duration: 0.5 }));
+
+/**
+ * A song sung on one pitch: `count` notes from 1 s, 0.6 s apart. With a microphone that `held` that pitch, a singer who
+ * starts at any moment is in tune on every note (the fake microphone loops its file from whenever it starts).
+ */
+export const ONE_PITCH = 62;
+export const oneNote = (count = 8, pitch = ONE_PITCH) => Array.from({ length: count }, (_, i) => ({ pitch, start: 1 + i * 0.6, duration: 0.5 }));
+/** A fake microphone that holds `pitch` (MIDI) for longer than it loops. */
+export const held = (pitch = ONE_PITCH) => [{ pitch, start: 0, duration: 9 }];
