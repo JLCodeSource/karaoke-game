@@ -30,13 +30,13 @@
       <p>Scan this with the app, then enter the code it shows:</p>
       <div id="totp-qr"></div>
       <p class="hint">Or type this key into the app: <code id="totp-secret"></code></p>
-      <label for="totp-code">Code from the app</label>
+      <label class="field" for="totp-code">Code from the app</label>
       <input id="totp-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8">
       <button id="totp-confirm">Switch it on</button>
     </div>
     <div id="totp-on" hidden>
       <p>On: signing in needs a code from your app.</p>
-      <label for="totp-off-code">To switch it off, enter a code from the app</label>
+      <label class="field" for="totp-off-code">To switch it off, enter a code from the app</label>
       <input id="totp-off-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8">
       <button id="totp-remove">Switch it off</button>
     </div>
@@ -46,13 +46,13 @@
       all of your recordings and pitch traces. It cannot be undone.</p>
     <button id="delete-start" class="danger">Delete my account</button>
     <div id="delete-confirm" hidden>
-      <label for="delete-password">To confirm, enter your password</label>
+      <label class="field" for="delete-password">To confirm, enter your password</label>
       <input id="delete-password" type="password" autocomplete="current-password">
       <div id="delete-code-box" hidden>
-        <label for="delete-code">Code from your authenticator app</label>
+        <label class="field" for="delete-code">Code from your authenticator app</label>
         <input id="delete-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8">
       </div>
-      <label class="check"><input id="delete-sure" type="checkbox"> I understand my account and everything of mine will be deleted.</label>
+      <label class="field check"><input id="delete-sure" type="checkbox"> I understand my account and everything of mine will be deleted.</label>
       <button id="delete-go" class="danger" disabled>Delete everything now</button>
       <button id="delete-cancel">Keep my account</button>
       <button id="delete-passkey" class="danger" hidden>Confirm with a passkey instead</button>
@@ -60,12 +60,12 @@
     <p id="delete-message" role="alert"></p>
   </section>
   <form id="form" hidden>
-    <label for="name">Name</label>
+    <label class="field" for="name">Name</label>
     <input id="name" autocomplete="username" maxlength="24" required>
-    <label for="password">Password</label>
+    <label class="field" for="password">Password</label>
     <input id="password" type="password" autocomplete="current-password" required>
     <div id="code-box" hidden>
-      <label for="code">Code from your authenticator app</label>
+      <label class="field" for="code">Code from your authenticator app</label>
       <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8">
     </div>
     <p class="hint">A new account needs a password of at least 10 characters.</p>
