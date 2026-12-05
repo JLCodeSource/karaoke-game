@@ -117,7 +117,7 @@ def test_the_tv_screens_keep_clear_of_the_overscan(selector: str) -> None:
 
 def test_the_idle_screen_points_at_the_code_to_scan() -> None:
     # from the sofa the way in is the code in the corner, not a phone app nobody has opened yet
-    idle = re.search(r'<div id="tv-idle">(.*?)</div>', PAGES["tv.html"], re.S)
+    idle = re.search(r'<div id="tv-idle">(.*?)</span>', PAGES["tv.html"], re.S)  # to the end of its words
     assert idle, "tv.html has no idle screen"
     assert re.search(r"[Ss]can the code", idle.group(1)), f"the idle screen does not point at the code: {idle.group(1)}"
 
@@ -152,3 +152,11 @@ def _stilled(sheet: str) -> set[str]:
 @pytest.mark.parametrize(("sheet", "selector"), [*_moving("tv.css"), *_moving("player.css")])
 def test_every_tv_transition_stops_for_reduced_motion(sheet: str, selector: str) -> None:
     assert selector in _stilled(sheet), f"{sheet} {selector} moves even when the room asks for reduced motion"
+
+
+def test_the_idle_screens_code_is_big_enough_to_scan_across_the_room() -> None:
+    # a phone camera reads a code from about ten times its width: 40% of a 55" TV's height is about 27 cm, so 2.7 m
+    width = re.search(r"(?<![-\w])width:\s*([^;]+)", _block("tv.css", "#tv-idle .qr"))
+    assert width, "#tv-idle .qr sets no width"
+    px = px_on_tv(width.group(1)) or 0
+    assert px >= 0.4 * TV_HEIGHT, f"the idle screen's code is {px:.0f}px across on a 1080p TV, under 40% of its height"

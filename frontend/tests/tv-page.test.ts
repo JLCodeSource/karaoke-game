@@ -91,6 +91,13 @@ test("a phone is told where to find the remote: a QR code and the address, on th
   }
 });
 
+test("the idle screen carries the remote's code too, large in the middle of the screen, for the room to scan (design audit T4)", () => {
+  const qr = page.el("tv-idle-qr");
+  assert.equal(qr.children.length, 1);
+  assert.equal(qr.children[0]?.tagName, "svg");
+  assert.equal(qr.children[0]?.attributes["viewBox"], "0 0 33 33");
+});
+
 test("without https the TV says phones need it for the microphone and camera, and still offers the plain link", () => {
   for (const note of ["tv-remote-note", "tv-start-note"]) {
     assert.equal(page.el(note).hidden, false);
