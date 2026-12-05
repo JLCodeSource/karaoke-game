@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import segno
+from conftest import API_KEY
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
 from starlette.websockets import WebSocketDisconnect
@@ -680,3 +681,56 @@ def test_guessing_tokens_is_throttled_per_address(client: TestClient) -> None:
     with pytest.raises(WebSocketDisconnect) as throttled, client.websocket_connect(PEER.format(room, "player", player)):
         pass  # even the right token waits: the address is over its allowance
     assert throttled.value.code == CLOSE_RATE_LIMITED
+
+
+ROOMS = "/api/v1/phone/rooms"
+KEY = {"X-API-Key": API_KEY}
+
+
+def _listed(client: TestClient, code: str) -> dict[str, object]:
+    """The listing's entry for room ``code``, read with the API key (other tests' rooms may be listed too)."""
+    response = client.get(ROOMS, headers=KEY)
+    assert response.status_code == 200, response.text
+    [entry] = [room for room in response.json()["rooms"] if room["room"] == code]
+    return dict(entry)
+
+
+def test_the_key_lists_an_open_room_with_who_is_in_it(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Clock(monkeypatch)
+    room, player, _ = _open(client)
+    clock.now += 90
+    with client.websocket_connect(PEER.format(room, "player", player)):
+        entry = _listed(client, room)
+    assert entry == {
+        "room": room,
+        "age_seconds": 90,
+        "expires_in_seconds": DEFAULT_PHONE_ROOM_HOURS * 3600 - 90,
+        "player_connected": True,
+        "phone_connected": False,
+    }
+
+
+def test_the_room_listing_never_shows_a_token_or_the_resume_secret(client: TestClient) -> None:
+    room, player, phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(room, "player", player)) as host,
+        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
+    ):
+        host.receive_json()
+        secret = _resume_secret(guest)
+        response = client.get(ROOMS, headers=KEY)
+        assert _listed(client, room)["phone_connected"] is True
+    for value in (player, phone, secret):
+        assert value not in response.text
+
+
+def test_an_ended_room_is_not_listed(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Clock(monkeypatch)
+    room, _, _ = _open(client)
+    clock.now += DEFAULT_PHONE_IDLE_MINUTES * 60 + 1
+    assert room not in [entry["room"] for entry in client.get(ROOMS, headers=KEY).json()["rooms"]]
+
+
+def test_a_guest_cannot_list_the_rooms(client: TestClient) -> None:
+    _open(client)
+    assert client.get(ROOMS).status_code == 401

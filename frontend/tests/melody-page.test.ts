@@ -52,6 +52,7 @@ const clickNote = (i: number) => click(((notes[i]?.start ?? 0) + 0.2) * 50, 240 
 test("loading shows the title, the remembered key, the vocal and which notes look doubtful", () => {
   assert.equal(el("title").textContent, "Invented - Nobody");
   assert.equal(el("back").href, "player.html?id=song%201");
+  assert.equal(el("compare").href, "lab.html?id=song%201");
   assert.equal(el("api-key").value, "remembered");
   assert.equal(el("revert").hidden, true);
   assert.equal(el("vocal").src, "/vocal.wav");

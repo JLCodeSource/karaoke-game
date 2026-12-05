@@ -10,8 +10,11 @@ PAGES = {page.name: page.read_text() for page in sorted(FRONTEND.glob("*.html"))
 
 
 def stylesheets(html: str) -> list[str]:
-    """The hrefs of the stylesheets a page links, in order."""
-    return re.findall(r'<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"', html)
+    """The stylesheets a page links, in order, relative to frontend/.
+
+    A page served at any depth (404.html) links them from the root ("/css/ui.css"); that is the same file.
+    """
+    return [href.removeprefix("/") for href in re.findall(r'<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"', html)]
 
 
 def without_comments(css: str) -> str:
