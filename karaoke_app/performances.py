@@ -85,6 +85,12 @@ class UnknownSongError(LookupError):
     pass
 
 
+@dataclass(frozen=True)
+class OwnedTurn:
+    player_id: str
+    song_id: str
+
+
 class UnknownTurnError(LookupError):
     pass
 
@@ -181,6 +187,26 @@ class Performances:
                 )
                 saved.append(SavedSinger(name=owner.name if owner else name, player=owner is not None))
         return saved
+
+    async def turn_owner(self, entry_id: str) -> OwnedTurn:
+        """The account a sung turn belongs to: the player who queued it signed in, with their own name among its singers.
+
+        Whoever is signed in on the TV has no say. A turn still waiting, older than ``OLDEST_TURN`` or nobody's has none.
+        """
+        try:
+            key = uuid.UUID(entry_id)
+        except ValueError as err:
+            raise UnknownTurnError(entry_id) from err
+        async with self.sessions() as session:
+            entry = await session.get(QueueEntry, key)
+            if entry is None:
+                raise UnknownTurnError(entry_id)
+            if entry.status == "waiting" or entry.created_at < datetime.now(UTC) - OLDEST_TURN:
+                raise TurnNotOpenError(entry_id)
+            joined = await session.get(Player, entry.player_id) if entry.player_id else None
+            if joined is None or joined.name.casefold() not in {name.casefold() for name in entry.singers}:
+                raise TurnNotOpenError(entry_id)
+            return OwnedTurn(player_id=str(joined.player_id), song_id=str(entry.song_id))
 
     async def claim(self, player_id: str, claim_token: str) -> int:
         """Move the guest's scores under the token to the player; how many moved (0 for an unknown or used token)."""
