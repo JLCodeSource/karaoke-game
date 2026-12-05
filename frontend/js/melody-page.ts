@@ -7,6 +7,8 @@ import { pitchName } from "./roll.js";
 import type { Note } from "./types.js";
 const params = new URLSearchParams(location.search);
 const songId = params.get("id");
+/** Where the song's notes are read, saved and reverted. */
+const melodyUrl = `/api/v1/songs/${encodeURIComponent(songId ?? "")}/melody`;
 /** What the server keeps of a song's melody: the extracted notes and the saved corrections (or null). */
 interface Versions {
   original: Note[];
@@ -186,7 +188,7 @@ async function save(): Promise<void> {
     return;
   }
   if (key) sessionStorage.setItem(KEY_STORE, key);
-  const res = await fetch(`/api/v1/songs/${encodeURIComponent(songId ?? "")}/melody`, {
+  const res = await fetch(melodyUrl, {
     method: "PUT",
     headers: { "Content-Type": "application/json", ...changeHeaders(key) },
     body: JSON.stringify({ notes: current().notes() }),
@@ -206,7 +208,7 @@ async function save(): Promise<void> {
 
 async function revert(): Promise<void> {
   const key = $<HTMLInputElement>("api-key").value.trim();
-  const res = await fetch(`/api/v1/songs/${encodeURIComponent(songId ?? "")}/melody`, { method: "DELETE", headers: changeHeaders(key) });
+  const res = await fetch(melodyUrl, { method: "DELETE", headers: changeHeaders(key) });
   if (res.status === 412) {
     $("status").textContent = `Not reverted: ${STALE}`;
     return;
@@ -215,7 +217,7 @@ async function revert(): Promise<void> {
     $("status").textContent = res.status === 401 ? (host && !key ? HOST_SESSION_REFUSED : "Enter the game's API key to revert.") : `Could not revert (${res.status}).`;
     return;
   }
-  const versions = (await (await fetch(`/api/v1/songs/${encodeURIComponent(songId ?? "")}/melody`)).json()) as Versions;
+  const versions = (await (await fetch(melodyUrl)).json()) as Versions;
   editor = createEditor(versions.original);
   version = versions.version;
   edited = false;
@@ -234,7 +236,7 @@ async function init(): Promise<void> {
   $<HTMLInputElement>("api-key").value = sessionStorage.getItem(KEY_STORE) ?? "";
   const [song, versions] = await Promise.all([
     fetch(`/songs/${encodeURIComponent(songId)}`).then((r) => (r.ok ? (r.json() as Promise<SongInfo>) : Promise.reject(new Error(`song: ${r.status}`)))),
-    fetch(`/api/v1/songs/${encodeURIComponent(songId)}/melody`).then((r) => (r.ok ? (r.json() as Promise<Versions>) : Promise.reject(new Error(`notes: ${r.status}`)))),
+    fetch(melodyUrl).then((r) => (r.ok ? (r.json() as Promise<Versions>) : Promise.reject(new Error(`notes: ${r.status}`)))),
   ]);
   $("title").textContent = song.artist ? `${song.title} - ${song.artist}` : song.title;
   edited = versions.edited !== null;
