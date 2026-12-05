@@ -12,7 +12,8 @@ export interface BackdropPage {
   xs(color: string): number[];
 }
 
-export function backdropPage(search: string, { saved, reducedMotion = false }: { saved?: string; reducedMotion?: boolean } = {}): BackdropPage {
+/** `tokens`: custom properties the page's styles give (getComputedStyle); without it, the page has no styles to read. */
+export function backdropPage(search: string, { saved, reducedMotion = false, tokens }: { saved?: string; reducedMotion?: boolean; tokens?: Record<string, string> } = {}): BackdropPage {
   const player = installPlayer(search);
   if (saved !== undefined) player.local.setItem("karaoke.backdrop", saved);
   const roll: { color: string; rect: number[] }[] = [];
@@ -34,6 +35,7 @@ export function backdropPage(search: string, { saved, reducedMotion = false }: {
   const window = { ...(globalThis as unknown as { window: object }).window, matchMedia: () => ({ matches: reducedMotion }), parent: { postMessage: () => {} } };
   setGlobal("window", window);
   setGlobal("navigator", {});
+  if (tokens) setGlobal("getComputedStyle", () => ({ getPropertyValue: (name: string) => tokens[name] ?? "" }));
   setGlobal("fetch", fetchStub((url) => (url === "/songs/s1" ? reply(songPayload()) : reply({}, { status: 404 }))));
   return { player, roll, xs: (wanted) => roll.filter((r) => r.color === wanted).map((r) => r.rect[0]!) };
 }
