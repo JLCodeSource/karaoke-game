@@ -89,3 +89,4 @@ class SongStatus(BaseModel):
     progress: int
     stages: dict[str, StageState]
     error: str | None = None
+    options: dict[str, StageState] = {}  # each separation option's own state: the first run's and the later ones'
