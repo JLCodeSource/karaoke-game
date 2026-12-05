@@ -1,5 +1,5 @@
 // The phone remote's page (remote.html). Wiring only: remote.ts decides, this draws.
-import { byId as $, makeButton } from "./dom.js";
+import { byId as $, makeButton, say } from "./dom.js";
 import { listSongs } from "./ingest.js";
 import { debounce } from "./library.js";
 import { createQueueClient, describeTurn, describeSingers } from "./queue.js";
@@ -63,18 +63,11 @@ const screen: RemoteScreen = {
     $("remote-queue").replaceChildren(...waiting.map(turnRow));
   },
   results(songs, empty) {
-    $("remote-results-empty").hidden = songs.length > 0;
-    $("remote-results-empty").textContent = empty;
+    say("remote-results-empty", songs.length ? null : empty);
     $("remote-results").replaceChildren(...songs.map(songRow));
   },
-  notice(text) {
-    $("remote-notice").hidden = text === null;
-    $("remote-notice").textContent = text ?? "";
-  },
-  problem(text) {
-    $("remote-problem").hidden = text === null;
-    $("remote-problem").textContent = text ?? "";
-  },
+  notice: (text) => say("remote-notice", text),
+  problem: (text) => say("remote-problem", text),
   confirming(on) {
     confirming = on;
     showNext();
