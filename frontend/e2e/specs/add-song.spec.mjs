@@ -5,6 +5,7 @@
 import { randomBytes } from "node:crypto";
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 import { held, oneNote, sungWav } from "../harness/wav.mjs";
+import { sing } from "../harness/player.mjs";
 
 const NOTES = oneNote(); // one pitch throughout, so a microphone holding it is in tune whenever it starts
 const LYRICS = NOTES.map((n, i) => ({ text: `la${i + 1}`, start: n.start, duration: n.duration }));
@@ -68,11 +69,9 @@ test("a host adds a song, watches it process, finds it in the catalog, and a pla
   await listed.locator("a").click();
   await expect(player.page.locator("#player")).toBeVisible();
   await expect(player.page.locator("#title")).toContainText(title);
-  await player.page.locator("#mic").click();
-  await player.page.locator("#play").click();
-  await expect(player.page.locator("#results"), "the results after the song").toBeVisible({ timeout: 60_000 });
-  expect(parseInt(await player.page.locator("#final-score").textContent(), 10), "an in-tune take scores well").toBeGreaterThan(60);
-  await expect(player.page.locator("#saved")).not.toHaveText("");
+  const take = await sing(player.page);
+  expect(take.final, "an in-tune take scores well").toBeGreaterThan(60);
+  expect(take.saved).not.toBe("");
 });
 
 test("the add page says why an upload is refused", async ({ open, seed }) => {
