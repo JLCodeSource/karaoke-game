@@ -52,13 +52,10 @@ cache); only the release check, which runs audio through the real containers, ca
 
 `frontend/e2e/smoke.mjs` and `night.mjs` serve the pages with the Content-Security-Policy in `frontend/e2e/csp.txt`
 (`tests/test_caddyfile.py` keeps it equal to `ops/Caddyfile`), so a script, style or socket the policy forbids is a console
-error that fails them. `passkeys.mjs` drives a running game with a database (`GAME_URL`, default `http://localhost:8000`)
-and adds the same policy to each response itself, because Caddy, which sends it in production, is not in front of that game.
-The policy forbids eval, so these scripts wait by polling `evaluate` (`frontend/e2e/poll.mjs`), not `waitForFunction`.
-
-```bash
-cd frontend && npm run build && node e2e/passkeys.mjs   # with playwright installed, as for smoke.mjs
-```
+error that fails them. The accounts spec (`frontend/e2e/specs/accounts.spec.mjs`, below) adds the same policy to each
+response itself, because Caddy, which sends it in production, is not in front of the e2e stack's game.
+The policy forbids eval, so these tests never wait with `waitForFunction`: the scripts poll `evaluate`
+(`frontend/e2e/poll.mjs`), and the specs use `expect`'s retries.
 
 ## Workflow tests: several browsers against the real stack
 
@@ -77,6 +74,9 @@ The fixtures (`frontend/e2e/harness/fixtures.mjs`):
 - `seed.song(title, notes)`: a synthesised song (voice only: a synthesised backing bleeds into the vocal stem) uploaded through the API and processed by the pipeline, once per run per title.
 - `seed.account(context)`: a new account, signed in in that context.
 - The microphone is Chrome's fake device playing a synthesised tune (`harness/wav.mjs`), never a recording.
+- Accounts (`accounts.spec.mjs`): passkeys run on Chrome's virtual authenticator, and the authenticator app's codes are
+  computed from the link its QR code is read as. The lock-out test plays its own address in `X-Forwarded-For`, which the
+  e2e overlay trusts from its network, so its lock reaches no other test.
 
 A failed test keeps its trace, screenshots and video in `frontend/e2e-results/artifacts`
 (`npx playwright show-trace <trace.zip>`). Against a stack you started yourself:
