@@ -379,6 +379,23 @@ class SongStore:
         if await self.storage.object_exists(self.settings.melody_bucket, self.edited_melody_key(song_id)):
             await self.storage.delete_object(self.settings.melody_bucket, self.edited_melody_key(song_id))
 
+    @staticmethod
+    def edited_lyrics_key(song_id: str) -> str:
+        return f"{song_id}.edited.json"
+
+    async def get_edited_lyrics(self, song_id: str) -> list[LyricItem] | None:
+        """The host's corrected lyric lines, or None when the song has none."""
+        key = self.edited_lyrics_key(song_id)
+        if not await self.storage.object_exists(self.settings.lyrics_bucket, key):
+            return None
+        return normalize_lyrics(json.loads(await self.storage.get_object(self.settings.lyrics_bucket, key)))
+
+    async def put_edited_lyrics(self, song_id: str, lines: list[LyricItem]) -> None:
+        """Save corrected lyric lines beside the song's lyrics (which are kept, so the edit can be undone)."""
+        await self.storage.put_bytes(
+            self.settings.lyrics_bucket, self.edited_lyrics_key(song_id), lyrics_json(lines), content_type="application/json"
+        )
+
     async def _stem_option(self, song_id: str, option: str | None) -> str | None:
         """``option``, or the song's active one (None: the stems with the plain keys)."""
         if option is not None:

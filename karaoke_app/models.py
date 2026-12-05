@@ -1,8 +1,8 @@
 """Response models of the karaoke_app API. The song package itself is defined in shared/schemas/song_package.py."""
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from shared.schemas.song_package import LyricItem, SeparationQuality
 
@@ -58,6 +58,26 @@ class MelodyEdit(BaseModel):
 class MelodyVersions(BaseModel):
     original: list[MelodyNote]
     edited: list[MelodyNote] | None
+
+
+MAX_LINE_TEXT = 300
+
+
+class EditedLine(BaseModel):
+    """A lyric line in a host's correction: its text trimmed and checked, and a plausible time."""
+
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_LINE_TEXT)]
+    start: float = Field(ge=0)
+    duration: float = Field(gt=0, le=60)
+
+
+class LyricLinesEdit(BaseModel):
+    lines: list[EditedLine] = Field(max_length=2000)
+
+
+class LyricLineVersions(BaseModel):
+    original: list[LyricItem]
+    edited: list[LyricItem] | None
 
 
 class IngestResponse(BaseModel):
