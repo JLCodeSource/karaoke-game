@@ -19,6 +19,8 @@ export interface Manifest {
 export interface SongStatus {
   status: string;
   stages?: Record<string, string>;
+  /** Each separation option's own state. */
+  options?: Record<string, string>;
   [field: string]: unknown;
 }
 
@@ -110,6 +112,13 @@ export function describeStages(status: SongStatus): StageRow[] {
   }));
 }
 
+/** The song's processing status once (GET /songs/{id}/status); throws when the server answers with an error. */
+export async function fetchStatus(id: string, { base = "", fetchImpl = fetch }: { base?: string; fetchImpl?: typeof fetch } = {}): Promise<SongStatus> {
+  const res = await fetchImpl(`${base}/songs/${encodeURIComponent(id)}/status`);
+  if (!res.ok) throw new Error(`Status check failed (${res.status}).`);
+  return (await res.json()) as SongStatus;
+}
+
 /** Poll /songs/{id}/status until completed or failed. `onUpdate(status)` runs after each poll. */
 export async function pollStatus(
   id: string,
@@ -130,9 +139,7 @@ export async function pollStatus(
   } = {},
 ): Promise<SongStatus> {
   for (let i = 0; i < maxPolls; i++) {
-    const res = await fetchImpl(`${base}/songs/${encodeURIComponent(id)}/status`);
-    if (!res.ok) throw new Error(`Status check failed (${res.status}).`);
-    const status = (await res.json()) as SongStatus;
+    const status = await fetchStatus(id, { base, fetchImpl });
     onUpdate(status);
     if (status.status === "completed" || status.status === "failed") return status;
     await sleep(intervalMs);
