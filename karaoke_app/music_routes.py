@@ -264,7 +264,7 @@ async def _import_one(
         if known is not None:
             return ImportResult(path=path, status="already_there", song_id=known.song_id)
         ingested = await ingest_package(
-            await _package_of(file, audio, scanner, settings.import_separation_options[0]),
+            await _package_of(file, audio, scanner, settings.first_import_option),
             source_ref,
             store=store,
             publisher=publisher,
@@ -287,7 +287,7 @@ async def _queue_later_options(song_id: str, store: SongStore, publisher: Publis
     stored = await store.get_song(song_id)
     if stored is None:  # removed in the meantime
         return
-    for option in settings.import_separation_options[1:]:
+    for option in settings.later_import_options:
         await processing.queue(
             publisher, settings, song_id, stored.audio_key, quality=option, stems_supplied=False, later=True
         )
