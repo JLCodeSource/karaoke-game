@@ -107,6 +107,7 @@ Files: `api` = `karaoke_app/api.py`, and so on. "Gap" means a bead has been rais
 | POST | `/api/v1/queue`, `/queue/next`, `/queue/{id}/move` | queue_routes | same-origin | every screen edits the queue; guests have no account. **Fixed in this audit**: they were open to cross-site requests. Moving a turn is for the browser that queued it or a host (`403`), see [hosts.md](hosts.md#the-queue-guests-and-hosts) |
 | DELETE | `/api/v1/queue/{id}` | queue_routes | same-origin | as above, and only the browser that queued the turn or a host |
 | POST | `/api/v1/phone/rooms` | phone_routes | open | pairing a phone has no login; the room token is the secret. Bead `karaoke-security-phone-rooms-websocket` |
+| GET | `/api/v1/phone/rooms` | phone_routes | host-or-key | the open rooms (code, age, time left, which sides are connected) for a host or the MCP server; never a room's tokens or the resume secret. Bead `karaoke-kdbk-rooms` |
 | WS | `/api/v1/phone/rooms/{code}/ws` | phone_routes | open | the room's per-side random token is checked in the handler (close 4401). Same bead |
 
 ## Residual risk of the open routes

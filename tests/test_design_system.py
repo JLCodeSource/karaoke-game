@@ -130,7 +130,7 @@ def test_no_page_stylesheet_sets_a_raw_colour(name: str) -> None:
 
 # Each page's one main action (design audit X3: no page had a primary button).
 PRIMARY = {
-    "index.html": "submit",
+    "add.html": "submit",
     "account.html": "sign-in",
     "player.html": "play",
     "melody.html": "save",
