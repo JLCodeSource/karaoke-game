@@ -144,11 +144,16 @@ song's catalog record and returned by `GET /songs/{id}` as `lyrics_status` and `
 
 ## `GET|PUT|DELETE /api/v1/songs/{id}/melody`
 
-`GET` returns `{"original": [notes], "edited": [notes] | null}`: the extracted notes and the corrected copy, if any
-(`409` while the notes are not ready). `PUT` (host) with `{"notes": [{"pitch", "start", "duration"}]}` (up to
-20,000; pitch 0–127, duration above 0 and at most 30 s) saves a corrected copy and answers `{"notes": n}`;
-`GET /songs/{id}` then serves it with `melody_edited: true`. `DELETE` (host) drops the correction (`204`). The
-melody check page (`melody.html`) uses these.
+`GET` returns `{"original": [notes], "edited": [notes] | null, "version": "..."}`: the extracted notes, the corrected
+copy if any, and which corrections these are (`"original"` while there are none; the same notes always give the same
+version). It answers `409` while the notes are not ready. `PUT` (host) with `{"notes": [{"pitch", "start", "duration"}]}` (up to
+20,000; pitch 0–127, duration above 0 and at most 30 s) saves a corrected copy and answers `{"notes": n, "version": "..."}`;
+`GET /songs/{id}` then serves it with `melody_edited: true`. `DELETE` (host) drops the correction (`204`).
+
+`PUT` and `DELETE` take an optional `If-Match` header with the version the caller last read. If someone has saved
+other corrections since, the change is refused with `412` and nothing is changed, so a second host can't silently
+undo the first host's save. Without the header nothing is checked. The melody check page (`melody.html`) sends it, and
+tells the host to reload when it is refused.
 
 ## `PUT /api/v1/songs/{id}/lyric-offset` (host)
 
