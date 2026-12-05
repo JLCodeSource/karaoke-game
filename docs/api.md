@@ -150,6 +150,16 @@ song's catalog record and returned by `GET /songs/{id}` as `lyrics_status` and `
 `GET /songs/{id}` then serves it with `melody_edited: true`. `DELETE` (host) drops the correction (`204`). The
 melody check page (`melody.html`) uses these.
 
+## `GET|PUT|DELETE /api/v1/songs/{id}/lyric-lines`
+
+`GET` returns `{"original": [lines], "edited": [lines] | null}`: the song's lyric lines (`{text, start, duration}`) and
+a host's corrected copy, if any. `PUT` (host only: the API key does not open it) with `{"lines": [{"text", "start",
+"duration"}]}` saves the corrected copy beside the original, which is kept. It takes at most 2,000 lines, each with
+1–300 characters (trimmed), a start of 0 or more, and a duration above 0 and at most 60 s. Lines are kept in time
+order, and the answer is `{"lines": n}`. `GET /songs/{id}` then serves these lines with `lyrics_edited: true` and no word
+timing, because the alignment or LRCLIB's words were made for the old text. `DELETE` (host) drops the correction
+(`204`). Removing the song removes it too. The lyrics page (`lyrics.html?id=`, linked from the notes page) uses these.
+
 ## `PUT /api/v1/songs/{id}/lyric-offset` (host)
 
 `{"seconds": -1.5}` shifts the song's lyrics (positive: later), between -30 and 30. `GET /songs/{id}` returns it as
@@ -186,7 +196,7 @@ lyrics instead of the aligned or LRCLIB-timed ones.
 ```
 
 `lyrics` is always a list (empty when none were supplied). `pitch` is a MIDI number; times are seconds. Further
-fields: `lyric_offset` (seconds), `melody_edited`, `lyrics_aligned`, `lyric_words` (per-word times, or null),
+fields: `lyric_offset` (seconds), `melody_edited`, `lyrics_edited` (the lines are a host's correction), `lyrics_aligned`, `lyric_words` (per-word times, or null),
 `plain_lyrics` (untimed lines, only when `lyrics` is empty), `lyrics_status` and `lyrics_reason` (what the LRCLIB lookup
 found, or null).
 
