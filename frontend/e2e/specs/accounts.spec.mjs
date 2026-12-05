@@ -2,10 +2,11 @@
 // QR code (read from the screen as a phone would), a passkey on Chrome's virtual authenticator, signing out and back in
 // each way, lock-out after failed sign-ins, and one browser's session staying out of another's. Ported from passkeys.mjs
 // and totp-qr.mjs.
-import { createHmac, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 import { policy } from "../static.mjs";
 import { expectQr } from "../qr.mjs";
+import { totp } from "../harness/totp.mjs";
 
 /** Serve `context`'s pages under the production policy: the stack has no Caddy in front, so add its header here. */
 async function underPolicy(context) {
@@ -24,17 +25,8 @@ async function virtualAuthenticator(context, page) {
   });
 }
 
-/** The code an authenticator app shows for the otpauth:// `uri` at `step` (30 s steps): RFC 6238 with SHA-1, 6 digits. */
-function totpCode(uri, step = Math.floor(Date.now() / 30_000)) {
-  const secret = new URL(uri).searchParams.get("secret");
-  const bits = [...secret.replace(/=+$/, "").toUpperCase()].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
-  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(step));
-  const mac = createHmac("sha1", key).update(counter).digest();
-  const at = mac[mac.length - 1] & 0xf;
-  return String((mac.readUInt32BE(at) & 0x7fffffff) % 1_000_000).padStart(6, "0");
-}
+/** The code an authenticator app shows for the otpauth:// `uri` in time step `step`. */
+const codeFor = (uri, step) => totp(new URL(uri).searchParams.get("secret"), step);
 
 const randomName = (who) => `${who} ${Math.random().toString(16).slice(2, 8)}`;
 const randomPassword = () => `pw-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
@@ -99,7 +91,7 @@ for (const role of ["host", "phone"]) {
     await expectQr(page.locator("#totp-qr svg"), page.viewportSize(), { minWidth: 220, expected: uri, what: `the ${role}'s authenticator QR code` });
 
     const step = Math.floor(Date.now() / 30_000);
-    await page.locator("#totp-code").fill(totpCode(uri, step));
+    await page.locator("#totp-code").fill(codeFor(uri, step));
     await page.locator("#totp-confirm").click();
     await expect(page.locator("#totp-message")).toHaveText("Switched on.");
     await expect(page.locator("#totp-on")).toBeVisible();
@@ -109,7 +101,7 @@ for (const role of ["host", "phone"]) {
     await submit(page, "#sign-in", account);
     await expect(page.locator("#code-box")).toBeVisible();
     await expect(page.locator("#signed-in")).toBeHidden();
-    await page.locator("#code").fill(totpCode(uri, step + 1));
+    await page.locator("#code").fill(codeFor(uri, step + 1));
     await page.locator("#sign-in").click();
     await expectSignedInAs(page, account.name);
   });
