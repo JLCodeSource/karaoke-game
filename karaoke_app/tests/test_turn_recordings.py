@@ -3,7 +3,6 @@
 
 import asyncio
 import importlib
-import secrets
 import uuid
 from collections.abc import Iterator
 
@@ -13,13 +12,13 @@ from conftest import HOST_SESSION
 from fakes import FakeStorage
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from turns import as_player, queue_turn
 
 from catalog import Catalog, SongDoc
 from db import make_engine, make_sessions
 from recordings import RecordingStore
 from settings import get_settings
 
-PASSWORD = secrets.token_urlsafe(16)
 VIDEO = bytes(range(256)) * 8  # invented bytes stand in for a video: the route never decodes it
 
 
@@ -51,18 +50,6 @@ def api(database_url: str, monkeypatch: pytest.MonkeyPatch, request: pytest.Fixt
     with TestClient(app, base_url="http://game.test") as client:
         yield client
     app.dependency_overrides.pop(deps.get_recordings, None)
-
-
-def as_player(api: TestClient, name: str) -> None:
-    api.cookies.clear()
-    if api.post("/api/v1/players", json={"name": name, "password": PASSWORD}).status_code != 201:
-        api.post("/api/v1/sessions", json={"name": name, "password": PASSWORD})
-
-
-def queue_turn(api: TestClient, song_id: str, singers: list[str]) -> str:
-    response = api.post("/api/v1/queue", json={"song_id": song_id, "singers": singers})
-    assert response.status_code == 201, response.text
-    return str(response.json()["entry_id"])
 
 
 def tv_saves_video(

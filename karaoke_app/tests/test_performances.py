@@ -2,7 +2,6 @@
 
 import asyncio
 import importlib
-import secrets
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -12,11 +11,10 @@ import pytest
 from conftest import HOST_SESSION
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from turns import as_player, queue_turn
 
 from catalog import Catalog, SongDoc
 from db import make_engine, make_sessions
-
-PASSWORD = secrets.token_urlsafe(16)  # a fresh one each run: nothing secret in the source
 
 
 @pytest.fixture
@@ -42,11 +40,6 @@ def api(database_url: str, monkeypatch: pytest.MonkeyPatch, request: pytest.Fixt
     monkeypatch.setenv("DATABASE_URL", database_url)
     with TestClient(importlib.import_module("main").app, base_url="http://game.test") as client:
         yield client
-
-
-def as_player(api: TestClient, name: str) -> None:
-    api.cookies.clear()
-    api.post("/api/v1/players", json={"name": name, "password": PASSWORD})
 
 
 def test_results_rank_on_the_board_and_personal_bests(api: TestClient, song_ids: list[str]) -> None:
@@ -191,12 +184,6 @@ def test_a_night_reaches_back_a_day_at_most(api: TestClient, song_ids: list[str]
     run_sql(database_url, "UPDATE performances SET created_at = now() - interval '2 days' WHERE guest_name = 'Old'")
     week_ago = datetime.now(UTC) - timedelta(days=7)
     assert [entry["name"] for entry in night_board(api, week_ago)] == ["New"], "an open board never lists older scores"
-
-
-def queue_turn(api: TestClient, song_id: str, singers: list[str]) -> str:
-    response = api.post("/api/v1/queue", json={"song_id": song_id, "singers": singers})
-    assert response.status_code == 201, response.text
-    return str(response.json()["entry_id"])
 
 
 def turn_result(
