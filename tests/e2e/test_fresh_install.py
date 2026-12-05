@@ -21,7 +21,7 @@ import httpx
 import pytest
 
 from scripts.kafka_ready import kafka_answers
-from shared.testing.ports import free_ports
+from shared.testing.ports import free_ports, free_subnet
 
 pytestmark = pytest.mark.e2e
 
@@ -42,6 +42,16 @@ KEPT_ENVIRONMENT = ("PATH", "HOME", "DOCKER_HOST", "DOCKER_CONFIG", "XDG_RUNTIME
 STARTUP_SECONDS = 240
 
 
+def docker_subnets() -> list[str]:
+    """The subnets docker's networks hold now (the live stack's, other runs'), which the scratch stack must not overlap."""
+    networks = subprocess.run(["docker", "network", "ls", "-q"], capture_output=True, text=True, check=True).stdout.split()  # noqa: S607
+    inspected = subprocess.run(  # noqa: S603 -- network ids from docker
+        ["docker", "network", "inspect", "--format", "{{range .IPAM.Config}}{{.Subnet}} {{end}}", *networks],  # noqa: S607
+        capture_output=True, text=True, check=True,
+    ).stdout  # fmt: skip
+    return [subnet for subnet in inspected.split() if "." in subnet]  # IPv4 only
+
+
 class Clone:
     """A scratch copy of the repository with its own compose project, ports, subnet and .env."""
 
@@ -50,7 +60,7 @@ class Clone:
         root.mkdir()
         self.project = f"karaoke-fresh-{uuid.uuid4().hex[:8]}"
         self.ports = dict(zip(PORT_SETTINGS, free_ports(len(PORT_SETTINGS)), strict=True))
-        self.subnet = f"10.{200 + secrets.randbelow(50)}.{secrets.randbelow(256)}.0/24"
+        self.subnet = free_subnet(docker_subnets())
         self.environment = {k: v for k, v in os.environ.items() if k in KEPT_ENVIRONMENT}
         self._copy_tree()
         self._write_env()

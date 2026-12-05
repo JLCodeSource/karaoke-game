@@ -16,8 +16,10 @@ The band is shared out between the projects that run tests on the same machine, 
 KARAOKE_TEST_PORT_LOW moves the start of this project's band. Standard library only: the system python3 runs it.
 """
 
+import ipaddress
 import os
 import random
+import secrets
 import socket
 import sys
 from collections.abc import Iterator
@@ -68,4 +70,11 @@ if __name__ == "__main__":
 
 
 def free_subnet(taken: list[str]) -> str:
-    return taken[0]
+    """A random 10.x.y.0/24 that overlaps none of TAKEN (the subnets docker's networks hold: `docker network inspect`), for a
+    compose project that must pin one. 10.0.0.0/8 is outside the pools docker hands out by itself (172.16.0.0/12,
+    192.168.0.0/16), so docker never takes it meanwhile."""
+    held = [ipaddress.ip_network(subnet) for subnet in taken]
+    while True:
+        candidate = ipaddress.IPv4Network(f"10.{secrets.randbelow(256)}.{secrets.randbelow(256)}.0/24")
+        if not any(candidate.overlaps(subnet) for subnet in held):
+            return str(candidate)

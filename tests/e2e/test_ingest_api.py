@@ -16,7 +16,7 @@ from shared.utils.synth_clip import OPEN_STRINGS, write_wav
 
 pytestmark = pytest.mark.e2e
 
-BASE = os.getenv("E2E_API_URL", "http://localhost:8000")
+BASE = os.environ["E2E_API_URL"]  # the e2e stack's, from scripts/test-changed.sh: never the live stack
 API_KEY = os.getenv("KARAOKE_API_KEY", "e2e-api-key")
 TIMEOUT = float(os.getenv("E2E_TIMEOUT", "900"))
 

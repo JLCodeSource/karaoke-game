@@ -23,7 +23,7 @@ from shared.utils.synth_clip import write_wav  # tests/e2e/conftest.py puts the 
 pytestmark = pytest.mark.e2e
 
 
-BROKER = os.getenv("E2E_BROKER", "localhost:19092")
+BROKER = os.environ["E2E_BROKER"]  # the e2e stack's, from scripts/test-changed.sh: never the live stack
 # The stack's broker is TLS and requires a login (scripts/test-changed.sh exports both, as it does for the compose stack)
 LOGIN = {
     "security_protocol": "SASL_SSL",
@@ -32,7 +32,7 @@ LOGIN = {
     "sasl_plain_username": os.environ["REDPANDA_SASL_USER"],
     "sasl_plain_password": os.environ["REDPANDA_SASL_PASSWORD"],
 }
-MINIO_ENDPOINT = os.getenv("E2E_MINIO_ENDPOINT", "localhost:9000")
+MINIO_ENDPOINT = os.environ["E2E_MINIO_ENDPOINT"]
 MINIO_KEY = os.getenv("MINIO_ACCESS_KEY", "")
 MINIO_SECRET = os.getenv("MINIO_SECRET_KEY", "")
 TIMEOUT = float(os.getenv("E2E_TIMEOUT", "900"))
@@ -103,9 +103,9 @@ def _statuses(events: list[dict[str, object]]) -> list[str]:
 
 
 SERVICE_PORTS = {
-    "separation-service": int(os.getenv("E2E_SEPARATION_PORT", "5002")),
-    "notes-service": int(os.getenv("E2E_NOTES_PORT", "5003")),
-    "karaoke-app": int(os.getenv("E2E_API_URL", "http://localhost:8000").rsplit(":", 1)[1]),
+    "separation-service": int(os.environ["E2E_SEPARATION_PORT"]),
+    "notes-service": int(os.environ["E2E_NOTES_PORT"]),
+    "karaoke-app": int(os.environ["E2E_API_URL"].rsplit(":", 1)[1]),
 }
 
 
