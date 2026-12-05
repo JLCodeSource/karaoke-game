@@ -85,3 +85,20 @@ async def test_the_player_sings_the_saved_lines_over_any_word_timing(client: Tes
     played = client.get(f"/songs/{song}").json()
     assert (played["lyrics"], played["lyric_words"], played["lyrics_edited"]) == (FIXED, None, True)
     assert (played["lyrics_aligned"], played["plain_lyrics"]) == (False, [])
+
+
+def test_a_host_reverts_to_the_songs_own_lines(client: TestClient, song: str) -> None:
+    path = f"/api/v1/songs/{song}/lyric-lines"
+    client.put(path, json={"lines": FIXED}, headers=HOST_SESSION)
+    assert client.delete(path).status_code == 401
+    assert client.delete(path, headers={"X-API-Key": API_KEY}).status_code == 401, "not the key"
+    assert client.delete(path, headers=HOST_SESSION).status_code == 204
+    played = client.get(f"/songs/{song}").json()
+    assert (played["lyrics"], played["lyrics_edited"]) == (ORIGINAL, False)
+    assert client.delete(path, headers=HOST_SESSION).status_code == 204, "reverting twice is fine"
+
+
+def test_removing_a_song_removes_its_corrected_lines(client: TestClient, storage: FakeStorage, song: str) -> None:
+    client.put(f"/api/v1/songs/{song}/lyric-lines", json={"lines": FIXED}, headers=HOST_SESSION)
+    assert client.delete(f"/api/v1/songs/{song}", headers=HOST_SESSION).status_code in {200, 204}
+    assert (LYRICS_BUCKET, f"{song}.edited.json") not in storage.objects
