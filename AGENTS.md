@@ -107,7 +107,12 @@ refactor.
 
   - `TEST_EVERYTHING=1` runs every service's suite and the player's tests, not just the ones the branch changed.
   - The pre-push hook runs `scripts/test-changed.sh` once `pre-commit install` has set it up.
+  - A tree that already passed is not run again: `scripts/test-changed.sh` records each pass by git tree and mode,
+    and a later run of the same tree in a mode it covers (the push, a review) prints that pass and runs nothing.
+    `TEST_RERUN=1` runs it anyway. `docs/testing.md` has the rules.
   - GPU tests take `/tmp/karaoke-gpu.lock`, so a run may wait for another job.
+  - Test servers and compose stacks take `/tmp/karaoke-fullcheck.lock` inside the script, so a run may wait there too.
+    Don't wrap the script or `scripts/push.sh` in `flock` of it.
 - **Types:** `mypy --strict` must pass in every service and in `utils/`, `prototypes/`, `scripts/`, `tests/e2e/` and `tests/test_coverage_gate.py`.
   - Per service: `make types-<service>`, with settings in each `pyproject.toml`. Repo scripts: `uv run mypy` from the
     repo root, with settings in the root `pyproject.toml`.
@@ -204,7 +209,8 @@ refactor.
      on the branch yourself before merging (tests stay green; same commit rules). If it is too large for this PR, raise
      its own bead and send the cycle back for a smaller real refactor, so no merged cycle ends without one.
   5. **Checks:** merge the latest `dev` into the branch and run the full checks yourself on that merged result. Don't
-     take the worker's word for it.
+     take the worker's word for it. If the merge left the tree the worker's full check passed (dev had not moved), the
+     script's own record of that pass covers it and the run prints it instead of running again.
   6. **Merge:** merge with a merge commit, delete the branch, and move on to the next PR.
      - If the review sent it back, reopen its bead.
 - **Answer every worker message.** A worker that reports `blocked`, asks a question or sends a report is waiting on

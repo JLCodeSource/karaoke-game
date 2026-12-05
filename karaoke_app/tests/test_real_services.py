@@ -253,6 +253,28 @@ async def test_recordings_in_a_real_bucket(minio_storage: MinioClient) -> None:
 
 @pytest.mark.integration
 @pytest.mark.asyncio
+async def test_share_links_in_a_real_bucket_beside_the_recordings(minio_storage: MinioClient) -> None:
+    import hashlib
+
+    from recordings import RecordingStore
+    from shares import ShareStore
+    from store import list_names
+
+    bucket = get_settings().recordings_bucket
+    shares = ShareStore(minio_storage, bucket)
+    assert await shares.list_for("ann") == [], "no bucket yet is no shares"
+    share, token = await shares.create("ann", "a" * 32, expires_in=60)
+    names = [n for n in await list_names(minio_storage, bucket) if n]
+    assert names == [f"share.{hashlib.sha256(token.encode()).hexdigest()}.json"]
+    assert token.encode() not in await minio_storage.get_object(bucket, names[0])
+    assert await shares.find(token) == share
+    assert await RecordingStore(minio_storage, bucket, 1000).list_for("ann") == [], "a share is not a recording"
+    assert await shares.revoke("ann", share.share_id)
+    assert await shares.find(token) is None
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
 async def test_pitch_traces_in_a_real_private_bucket(minio_storage: MinioClient, minio: MinioServer) -> None:
     from pitch_traces import FIELDS, PitchTrace, PitchTraceStore
 

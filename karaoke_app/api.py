@@ -45,7 +45,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import IntegrityError
 
 import processing
-from auth import require_host
+from auth import require_host, require_host_or_key
 from catalog import MAX_PAGE_SIZE, Catalog, SongDoc, Sort, StoredFile
 from cover_backfill import usable_cover
 from deps import get_backfill_jobs, get_catalog, get_lookup_client, get_publisher, get_store
@@ -289,7 +289,7 @@ async def _record(
     return None
 
 
-@router.post("/api/v1/songs", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_host)])
+@router.post("/api/v1/songs", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_host_or_key)])
 async def ingest_song(
     manifest: Annotated[UploadFile, File(description="manifest.json")],
     audio: Annotated[UploadFile, File(description="the song audio (mp3, flac, wav, m4a or ogg)")],
@@ -798,7 +798,9 @@ async def get_stem_options(song_id: str, store: Store) -> StemOptions:
     )
 
 
-@router.put("/api/v1/songs/{song_id}/stems/active", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_host)])
+@router.put(
+    "/api/v1/songs/{song_id}/stems/active", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_host_or_key)]
+)
 async def choose_stems(
     song_id: str, body: ChooseStems, store: Store, publisher: Pub, settings: Config, catalog: Cat
 ) -> IngestResponse:
@@ -822,7 +824,9 @@ class ReprocessRequest(BaseModel):
     melody_only: bool = False  # keep the stems, redo the notes
 
 
-@router.post("/api/v1/songs/{song_id}/reprocess", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_host)])
+@router.post(
+    "/api/v1/songs/{song_id}/reprocess", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_host_or_key)]
+)
 async def reprocess_song(
     song_id: str, store: Store, publisher: Pub, settings: Config, catalog: Cat, body: ReprocessRequest | None = None
 ) -> IngestResponse:
@@ -845,7 +849,7 @@ async def reprocess_song(
     )
 
 
-@router.post("/api/v1/reprocess", dependencies=[Depends(require_host)])
+@router.post("/api/v1/reprocess", dependencies=[Depends(require_host_or_key)])
 async def reprocess_outdated(store: Store, publisher: Pub, settings: Config, catalog: Cat) -> dict[str, list[str]]:
     """Process again every song made by an older separation or melody version (needs the catalog)."""
     if catalog is None:
