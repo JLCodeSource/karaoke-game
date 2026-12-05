@@ -142,7 +142,7 @@ def build_server(client: httpx.AsyncClient, scopes: frozenset[str] = frozenset()
 
 
 def add_read_tools(mcp: FastMCP, api: KaraokeApi) -> None:
-    """The read-only tools, offered in every scope: search, song details and status, the queue."""
+    """The read-only tools, offered in every scope: search, song details and status, the queue, the phone rooms."""
 
     @mcp.tool(annotations=READ_ONLY)
     async def search_songs(
@@ -183,6 +183,13 @@ def add_read_tools(mcp: FastMCP, api: KaraokeApi) -> None:
     async def get_queue() -> dict[str, object]:
         """The shared singing queue: the turn being sung and the waiting turns, in order, with a version number."""
         return await api.queue()
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def list_phone_rooms() -> dict[str, object]:
+        """The open phone rooms: each room's code, age and seconds left, and whether the TV's player and a phone are
+        connected. Never a room's tokens or its resume secret."""
+        rooms: dict[str, object] = (await api.get("/api/v1/phone/rooms")).json()
+        return rooms
 
     @mcp.tool(annotations=READ_ONLY)
     async def pipeline_status() -> dict[str, int]:
