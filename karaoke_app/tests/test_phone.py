@@ -64,6 +64,13 @@ def _resume_secret(guest: WebSocketTestSession) -> str:
     return str(hello["secret"])
 
 
+def _refusal(client: TestClient, url: str) -> int:
+    """The close code that turns ``url`` away, at the upgrade or just after it (as test_a_turned_away_page_hears_why)."""
+    with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(url) as turned_away:
+        turned_away.receive_text()
+    return refused.value.code
+
+
 @contextmanager
 def _paired(client: TestClient) -> Iterator[tuple[WebSocketTestSession, WebSocketTestSession]]:
     """The player's and the phone's connections to a new room, both past the "joined" announcements."""
@@ -99,9 +106,7 @@ def test_wrong_token_and_unknown_room_are_refused(client: TestClient) -> None:
         (PEER.format(room, "player", phone), CLOSE_BAD_TOKEN),
         (PEER.format("nope", "player", player), CLOSE_NO_ROOM),
     ):
-        with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(url) as turned_away:
-            turned_away.receive_text()
-        assert refused.value.code == code
+        assert _refusal(client, url) == code
 
 
 def test_a_turned_away_page_hears_why(client: TestClient) -> None:
@@ -256,9 +261,7 @@ def test_a_second_scan_is_refused_while_the_first_phone_is_live(client: TestClie
         _resume_secret(guest)
         guest.receive_json()
         for url in (PEER.format(room, "phone", phone), PEER.format(room, "phone", phone) + "&resume=guess"):
-            with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(url) as turned_away:
-                turned_away.receive_text()
-            assert refused.value.code == CLOSE_TAKEN
+            assert _refusal(client, url) == CLOSE_TAKEN
         guest.send_text('{"type":"candidate"}')  # the first phone is still the one in the room
         assert host.receive_json() == {"type": "candidate"}
 
@@ -289,9 +292,7 @@ def test_once_the_first_phone_has_gone_a_new_scan_is_admitted_with_a_new_secret(
         with client.websocket_connect(PEER.format(room, "phone", phone)) as second:  # a fresh scan, no secret
             assert _resume_secret(second) != first_secret
             url = PEER.format(room, "phone", phone) + f"&resume={first_secret}"
-            with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(url) as turned_away:
-                turned_away.receive_text()  # the first phone's secret no longer opens the room
-            assert refused.value.code == CLOSE_TAKEN
+            assert _refusal(client, url) == CLOSE_TAKEN  # the first phone's secret no longer opens the room
 
 
 def test_a_player_for_a_new_singer_releases_the_last_singers_phone(client: TestClient) -> None:
@@ -311,9 +312,7 @@ def test_a_player_for_a_new_singer_releases_the_last_singers_phone(client: TestC
             with client.websocket_connect(PEER.format(room, "phone", phone)) as next_singer:  # a fresh scan
                 assert _resume_secret(next_singer) != secret
                 url = PEER.format(room, "phone", phone) + f"&resume={secret}"
-                with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(url) as turned_away:
-                    turned_away.receive_text()  # the last singer's phone cannot take the room back
-                assert refused.value.code == CLOSE_TAKEN
+                assert _refusal(client, url) == CLOSE_TAKEN  # the last singer's phone cannot take the room back
 
 
 def test_a_player_for_the_same_singer_keeps_the_phone(client: TestClient) -> None:
@@ -628,12 +627,7 @@ def test_a_room_nobody_is_in_ends_when_it_has_been_idle(client: TestClient, monk
     clock = Clock(monkeypatch)
     room, player, _ = _open(client)
     clock.now += DEFAULT_PHONE_IDLE_MINUTES * 60 + 1
-    with (
-        pytest.raises(WebSocketDisconnect) as refused,
-        client.websocket_connect(PEER.format(room, "player", player)) as turned_away,
-    ):
-        turned_away.receive_text()
-    assert refused.value.code == CLOSE_NO_ROOM
+    assert _refusal(client, PEER.format(room, "player", player)) == CLOSE_NO_ROOM
 
 
 def test_a_room_in_use_is_not_idle(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -689,12 +683,7 @@ def test_phone_idle_minutes_setting_ends_an_empty_room_sooner(client: TestClient
     clock = Clock(monkeypatch)
     room, player, _ = _open(client)
     clock.now += 121  # well under the default thirty minutes
-    with (
-        pytest.raises(WebSocketDisconnect) as refused,
-        client.websocket_connect(PEER.format(room, "player", player)) as turned_away,
-    ):
-        turned_away.receive_text()
-    assert refused.value.code == CLOSE_NO_ROOM
+    assert _refusal(client, PEER.format(room, "player", player)) == CLOSE_NO_ROOM
 
 
 def test_phone_max_rooms_setting_caps_all_rooms(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -757,35 +746,17 @@ def test_phone_join_attempts_setting_sets_the_join_allowance(client: TestClient,
     monkeypatch.setenv("PHONE_JOIN_ATTEMPTS_PER_WINDOW", "2")
     room, player, _ = _open(client)
     for _ in range(2):
-        with (
-            pytest.raises(WebSocketDisconnect) as refused,
-            client.websocket_connect(PEER.format(room, "player", "guess")) as turned_away,
-        ):
-            turned_away.receive_text()
-        assert refused.value.code == CLOSE_BAD_TOKEN
-    with (
-        pytest.raises(WebSocketDisconnect) as throttled,
-        client.websocket_connect(PEER.format(room, "player", player)) as turned_away,
-    ):
-        turned_away.receive_text()
-    assert throttled.value.code == CLOSE_RATE_LIMITED
+        assert _refusal(client, PEER.format(room, "player", "guess")) == CLOSE_BAD_TOKEN
+    assert _refusal(client, PEER.format(room, "player", player)) == CLOSE_RATE_LIMITED
 
 
 def test_guessing_tokens_is_throttled_per_address(client: TestClient) -> None:
     room, player, _ = _open(client)
     for _ in range(DEFAULT_PHONE_JOIN_ATTEMPTS_PER_WINDOW):
-        with (
-            pytest.raises(WebSocketDisconnect) as refused,
-            client.websocket_connect(PEER.format(room, "player", "guess")) as turned_away,
-        ):
-            turned_away.receive_text()
-        assert refused.value.code == CLOSE_BAD_TOKEN
-    with (
-        pytest.raises(WebSocketDisconnect) as throttled,
-        client.websocket_connect(PEER.format(room, "player", player)) as turned_away,
-    ):
-        turned_away.receive_text()  # even the right token waits: the address is over its allowance
-    assert throttled.value.code == CLOSE_RATE_LIMITED
+        assert _refusal(client, PEER.format(room, "player", "guess")) == CLOSE_BAD_TOKEN
+    assert (
+        _refusal(client, PEER.format(room, "player", player)) == CLOSE_RATE_LIMITED
+    )  # even the right token waits: the address is over its allowance
 
 
 ROOMS = "/api/v1/phone/rooms"
