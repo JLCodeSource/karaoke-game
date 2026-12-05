@@ -351,6 +351,15 @@ test("on a turn with no account the phone explains why nothing is recorded", asy
   assert.equal(page.el("record-note").hidden, true);
 });
 
+test("with no host on the TV the phone says a host must sign in there", async () => {
+  const socket = await singingWithCamera();
+  await page.el("record-toggle").fire("click");
+  socket.receive({ type: "record-state", state: "needs-host" });
+  assert.equal(page.el("record-badge").hidden, true);
+  assert.equal(page.el("record-note").hidden, false);
+  assert.match(page.el("record-note").textContent, /a host must be signed in on the TV/i);
+});
+
 test("turning the camera off ends the say-so, and a performance that ends puts the phone back to off", async () => {
   const socket = await singingWithCamera();
   await page.el("record-toggle").fire("click");
