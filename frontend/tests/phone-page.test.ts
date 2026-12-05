@@ -39,6 +39,36 @@ setGlobal("RTCPeerConnection", FakePc);
 
 await import("../js/phone-page.js");
 
+/** The player joins the phone's room and the call connects. */
+async function playerJoins(): Promise<void> {
+  FakeSocket.last.receive({ type: "peer", state: "joined" });
+  await settle();
+  FakePc.last.connect();
+}
+
+test("opened from its link, the page asks for the one tap it needs, not for the QR code it came from (design audit F1)", () => {
+  assert.equal(page.el("status").textContent, "Tap Start microphone to sing through this phone.");
+  assert.equal(page.el("status").dataset["state"], "ready");
+});
+
+test("the singer can tell at a glance where the phone stands: the status carries its state, and the level is a meter", async () => {
+  getUserMedia = async () => fakeStream(["audio"]);
+  level = 0.1;
+  await page.el("start-mic").fire("click");
+  await settle();
+  assert.equal(page.el("status").dataset["state"], "waiting");
+  assert.equal(page.el("level").attributes["aria-valuenow"], "40");
+  level = 1;
+  frames.shift()?.();
+  assert.equal(page.el("level").attributes["aria-valuenow"], "100");
+  await playerJoins();
+  assert.equal(page.el("status").dataset["state"], "connected");
+  await page.el("stop").fire("click");
+  assert.equal(page.el("status").dataset["state"], "stopped");
+  frames.shift()?.();
+  level = 0.1; // as the tests after this one expect it
+});
+
 test("tapping Start microphone joins the room, shows a level bar, and Stop leaves again", async () => {
   const stream = fakeStream(["audio"]);
   const asked: unknown[] = [];
@@ -60,9 +90,7 @@ test("tapping Start microphone joins the room, shows a level bar, and Stop leave
   frames.shift()?.();
   assert.equal(page.el("level").firstElementChild?.style.width, "100%");
 
-  FakeSocket.last.receive({ type: "peer", state: "joined" });
-  await settle();
-  FakePc.last.connect();
+  await playerJoins();
   assert.equal(page.el("status").textContent, "Connected: your voice is going to the player. Keep this page open.");
   FakeSocket.last.close();
   FakeSocket.last.onclose?.({ code: 4401 });
@@ -220,9 +248,7 @@ test("a refused lock is explained on the page and the connection carries on", as
   assert.match(page.el("wake-note").textContent, /could not keep the screen on.*Low battery/i);
   assert.match(page.el("wake-note").textContent, /still going to the player/i);
   assert.equal(page.el("stop").hidden, false);
-  FakeSocket.last.receive({ type: "peer", state: "joined" });
-  await settle();
-  FakePc.last.connect();
+  await playerJoins();
   assert.match(page.el("status").textContent, /^Connected/);
   wakeLock.refuse = null;
   await page.document.hide();

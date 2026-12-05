@@ -1,10 +1,32 @@
-body { padding: 1.5rem; background: var(--bg-deep); color: var(--ink); text-align: center; }
-button { font-size: 1.2rem; padding: .8rem 1.4rem; margin: .5rem; border-radius: .6rem; }
-.hint, #camera-note, #record-badge, #record-note, #wake-note { max-width: 24rem; margin: 1rem auto; }
+/* the page reaches the screen's edges (viewport-fit=cover): its content keeps clear of the notch, and of the bar below */
+body { background: var(--bg-deep); color: var(--ink); text-align: center;
+  padding: 1.5rem max(1.5rem, env(safe-area-inset-right)) calc(7rem + env(safe-area-inset-bottom)) max(1.5rem, env(safe-area-inset-left)); }
+
+/* thumb-sized: every control at least --tap each way; a checkbox is tapped through its whole label */
+button, .btn { min-height: var(--tap); min-width: var(--tap); font-size: 1.2rem; padding: .8rem 1.4rem; margin: .5rem; border-radius: .6rem; }
+label { display: inline-flex; align-items: center; gap: .6rem; min-height: var(--tap); }
+input[type=checkbox] { width: 1.5rem; height: 1.5rem; }
+
+/* Start microphone, then Stop: the one action at a time, fixed at the bottom where the thumb is, above the home bar */
+#start-box, #stop { position: fixed; z-index: 2; left: max(1rem, env(safe-area-inset-left)); right: max(1rem, env(safe-area-inset-right));
+  bottom: calc(.75rem + env(safe-area-inset-bottom)); max-width: 30rem; margin: 0 auto; }
+#start-mic, #stop { min-height: 4rem; font-size: 1.3rem; }
+#start-mic { width: 100%; margin: 0; }
+#stop { box-shadow: 0 4px 24px var(--shadow); }
+
+/* the lines under the heading: where the phone stands, readable at a glance (live in green, on its way in blue, a problem
+   in amber), and the notes on the camera, the recording and the screen lock */
+#status, .hint, #camera-note, #record-badge, #record-note, #wake-note { max-width: 24rem; margin: 1rem auto; }
+#status { padding: .7rem 1rem; border-radius: .6rem; background: var(--surface); }
+#status[data-state="connected"] { background: var(--ok); color: var(--bg-deep); font-weight: 700; font-size: 1.2rem; }
+#status[data-state="waiting"] { border: 2px solid var(--cool); }
+#status:is([data-state="left"], [data-state="closed"], [data-state="refused"], [data-state="taken"], [data-state="failed"]) { border: 2px solid var(--warn); color: var(--warn-soft); }
 #camera-note { color: var(--danger); }
 #record-badge { background: var(--danger-strong); color: var(--on-strong); font-weight: 700; padding: .7rem 1rem; border-radius: .6rem; }
 #record-note, #wake-note { color: var(--warn-soft); }
-video { max-width: 100%; border-radius: .6rem; }
-#level { height: .6rem; background: var(--surface-2); border-radius: .3rem; overflow: hidden; margin: 1rem auto; max-width: 20rem; }
+
+/* the microphone's level, and the camera's preview */
+#level { height: 1.5rem; background: var(--surface-2); border-radius: .3rem; overflow: hidden; margin: 1rem auto; max-width: 20rem; }
 #level div { height: 100%; width: 0; background: var(--ok); }
+video { max-width: 100%; border-radius: .6rem; }
 #wake-video { position: absolute; width: 1px; height: 1px; opacity: 0; }
