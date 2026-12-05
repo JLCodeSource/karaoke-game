@@ -96,3 +96,18 @@ def test_the_header_has_a_place_for_who_is_signed_in(name: str) -> None:
     html = PAGES[name]
     assert '<span id="site-who" class="site-who" hidden></span>' in _header(html), f"{name}: no signed-in slot"
     assert '<script type="module" src="js/site-header.js"></script>' in html, f"{name} does not load the header"
+
+
+def test_the_not_found_page_leads_back_into_the_app() -> None:
+    page = PAGES.get("404.html", "")
+    assert "<title>Page not found</title>" in page
+    assert re.search(r"<h1>Page not found</h1>", page)
+    # served at whatever address was missing, so every link and asset is from the root
+    assert re.findall(r'href="([^"]+)"', page) == [
+        "/css/tokens.css",
+        "/css/ui.css",
+        "/css/404.css",
+        "/",
+        "/player.html",
+        "/music.html",
+    ]
