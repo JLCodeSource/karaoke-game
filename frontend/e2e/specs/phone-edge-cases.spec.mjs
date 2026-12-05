@@ -1,9 +1,10 @@
 // A phone as the microphone, at a phone's screen size, where things go wrong: the TV's player (player.html on the TV's
 // screen) opens a room, and phones (phone.html) join it from its QR code. Each test says what the TV shows meanwhile.
 import { test, expect, SIGNED_OUT, DEVICES, watch } from "../harness/fixtures.mjs";
+import { TV_WAITING, joinPath, openPhoneBox } from "../harness/phone.mjs";
 
 const TV = {
-  waiting: "Scan with your phone's camera, then tap Start microphone.",
+  waiting: TV_WAITING,
   connected: "Phone connected.",
   left: "Phone disconnected. Scan again to reconnect.",
 };
@@ -19,17 +20,9 @@ const REFUSED_UPGRADE = [/WebSocket connection to .* failed: Error during WebSoc
 async function tvWithRoom(open, seed, { allow = [] } = {}) {
   const song = await seed.song("Harness Test Tune");
   const tv = await open("tv", { allow: [...SIGNED_OUT, ...allow] });
-  await tv.page.goto(`/player.html?id=${song}`);
-  await expect(tv.page.locator("#player")).toBeVisible();
-  const opened = tv.page.waitForResponse((r) => r.url().endsWith("/api/v1/phone/rooms") && r.request().method() === "POST");
-  await tv.page.locator("#phone").click();
-  const room = await (await opened).json();
-  await expect(tv.page.locator("#phone-status")).toHaveText(TV.waiting);
+  const room = await openPhoneBox(tv.page, song);
   return { tv, room, path: joinPath(room.join_url) };
 }
-
-/** The join link names the LAN address phones use; the test's phones reach the stack where the test does. */
-const joinPath = (joinUrl) => `${new URL(joinUrl).pathname}${new URL(joinUrl).hash}`;
 
 /** A phone with the join link open, its microphone started from a tap. */
 async function phoneOn(open, path, options) {
