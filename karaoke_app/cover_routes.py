@@ -1,5 +1,5 @@
 """
-Cover art for the songs that have none, as a background job (the API key opens both routes):
+Cover art for the songs that have none, as a background job (a host opens both routes; the API key does not):
 
 * ``POST /api/v1/covers/backfill``           start it; the job comes back at once (409 while one is running)
 * ``GET /api/v1/covers/backfill/{job_id}``   how far it has got, and what became of each song so far

@@ -30,7 +30,6 @@ import json
 import os
 import secrets
 import shutil
-import socket
 import subprocess
 import tempfile
 import time
@@ -47,6 +46,7 @@ from kafka.admin import NewTopic
 from kafka.errors import KafkaError
 from minio import Minio
 
+from shared.testing import ports
 from shared.testing.reaper import LABEL, owner_labels, reap
 from shared.testing.redpanda_options import broker_options, container_options
 from shared.utils.minio import MinioClient
@@ -110,10 +110,9 @@ def _docker_or_skip(what: str) -> None:
 
 
 def free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port: int = sock.getsockname()[1]
-        return port
+    """A host port for a test server, below the kernel's ephemeral range (shared/testing/ports.py)."""
+    (port,) = ports.free_ports(1)
+    return port
 
 
 @dataclass(frozen=True)

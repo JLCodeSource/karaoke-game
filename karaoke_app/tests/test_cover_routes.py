@@ -10,7 +10,7 @@ from pathlib import Path
 import httpx
 import pytest
 from audio_fixtures import synth_wav
-from conftest import API_KEY
+from conftest import AUTH
 from fakes import FakeCatalog
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -28,7 +28,7 @@ from shared.json_types import JSONObject
 from shared.utils.minio import MinioClient
 from store import SongStore
 
-HEADERS = {"X-API-Key": API_KEY}
+HEADERS = AUTH  # the key for the scripts' routes, a host for the rest
 BACKFILL = "/api/v1/covers/backfill"
 
 

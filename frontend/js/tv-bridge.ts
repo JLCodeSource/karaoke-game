@@ -155,7 +155,7 @@ export interface RoomKeeper {
   handover(): boolean;
 }
 
-export const PHONE_ROOM = "karaokeTvPhoneRoom";
+const PHONE_ROOM = "karaokeTvPhoneRoom";
 
 /** The TV page's own hold on the keeper: it says who sings each turn. */
 export interface NightRooms {

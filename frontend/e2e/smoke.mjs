@@ -76,6 +76,21 @@ at = "account";
 await p.goto("http://localhost:8099/account.html");
 await p.waitForFunction(() => document.body.textContent.includes("Tester"));
 
+at = "recordings"; // a signed-in player's recordings, each with a player, under the page policy
+await p.route("**/api/v1/me/recordings*", json({ recordings: [{ recording_id: "v1", player_id: "p1", song_id: "tune", kind: "video", content_type: "video/webm", size: 4, created_at: 1700000000, offset_ms: 0 }] }));
+await p.route("**/api/v1/recordings/v1", (route) => route.fulfill({ status: 204 }));
+await p.goto("http://localhost:8099/recordings.html");
+await p.waitForSelector("#recording-list li video");
+if (!(await p.textContent("#recording-list li")).includes("Video of tune")) throw new Error("recordings page row text wrong");
+
+at = "watch"; // a share link's viewer: one recording, under the page policy, with nothing signed in
+const shareToken = "Abc_-0123456789abcdefghijklmnopqrstuvwxyzAB";
+await p.route(`**/api/v1/shared/${shareToken}`, json({ kind: "video", content_type: "video/webm", created_at: 1700000000 }));
+await p.route(`**/api/v1/shared/${shareToken}/media`, (route) => route.fulfill({ status: 204 }));
+await p.goto(`http://localhost:8099/watch.html#${shareToken}`);
+await p.waitForSelector("#player video");
+if ((await p.$$("#player > *")).length !== 1) throw new Error("the viewer shows more than the one recording");
+
 at = "phone";
 await p.goto("http://localhost:8099/phone.html#room=r&token=t");
 await p.waitForSelector("#start-box:not([hidden])");

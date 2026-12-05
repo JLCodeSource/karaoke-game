@@ -218,3 +218,6 @@ __marimo__/
 
 # Node (frontend tests)
 node_modules/
+
+# The browser workflow tests (frontend/e2e): traces, screenshots and videos of failed tests
+frontend/e2e-results/

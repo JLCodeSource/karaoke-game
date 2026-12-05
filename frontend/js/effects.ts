@@ -18,7 +18,7 @@ export function effectFor(judgement: Judgement, combo: number): EffectKind {
 }
 
 /** Every effect, smallest first: a particle remembers its effect as an index into this. */
-export const KINDS: readonly EffectKind[] = ["none", "small", "big", "milestone"];
+const KINDS: readonly EffectKind[] = ["none", "small", "big", "milestone"];
 
 /** Particles a burst throws, by effect. */
 export const BURST_SIZE: Readonly<Record<EffectKind, number>> = { none: 0, small: 6, big: 14, milestone: 36 };
@@ -96,8 +96,8 @@ export function createParticles(max = MAX_PARTICLES): Particles {
 }
 
 /** Where each player setting is kept (this browser only). */
-export const EFFECTS_KEY = "karaoke.effects";
-export const EFFECTS_SOUND_KEY = "karaoke.effects-sound";
+const EFFECTS_KEY = "karaoke.effects";
+const EFFECTS_SOUND_KEY = "karaoke.effects-sound";
 
 /** A yes/no kept as "1" or "0"; storage that is missing or blocked just means the default. */
 function readFlag(key: string, fallback: boolean, storage: KeyValueStorage | undefined): boolean {
@@ -124,7 +124,7 @@ export const loadEffectsSound = (storage: KeyValueStorage | undefined = globalTh
 export const saveEffectsSound = (on: boolean, storage: KeyValueStorage | undefined = globalThis.localStorage): void => writeFlag(EFFECTS_SOUND_KEY, on, storage);
 
 /** The system-wide request for less motion (a page setting of the operating system or browser). */
-export const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 export function prefersReducedMotion(win: { matchMedia?: (query: string) => { matches: boolean } } | undefined = globalThis.window): boolean {
   return win?.matchMedia?.(REDUCED_MOTION_QUERY).matches ?? false;
 }
@@ -136,10 +136,10 @@ export const effectsActive = (wanted: boolean, reducedMotion: boolean): boolean 
 export const CHIME_BASE_HZ = 523.25;
 export const CHIME_RATIOS: readonly number[] = [1, 5 / 4, 3 / 2, 2, 5 / 2];
 /** Seconds between chime notes, and how long each rings. */
-export const CHIME_GAP = 0.07;
+const CHIME_GAP = 0.07;
 export const CHIME_RING = 0.25;
 /** How loud each note starts (0-1): quiet, under the singer's own voice. */
-export const CHIME_GAIN = 0.12;
+const CHIME_GAIN = 0.12;
 
 /** The pitches (Hz) of the chime for a milestone: more notes the longer the combo, up to all CHIME_RATIOS. */
 export function chimeNotes(combo: number): number[] {
@@ -214,7 +214,7 @@ export interface EffectsRig {
 }
 
 /** What each effect's particles are painted. */
-export const TINTS: Readonly<Record<EffectKind, string>> = { none: "#ffffff", small: "#60a5fa", big: "#34d399", milestone: "#fbbf24" };
+const TINTS: Readonly<Record<EffectKind, string>> = { none: "#ffffff", small: "#60a5fa", big: "#34d399", milestone: "#fbbf24" };
 /** The side of a particle in CSS pixels at scale 1. */
 export const PARTICLE_SIZE = 4;
 
