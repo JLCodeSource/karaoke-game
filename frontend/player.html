@@ -9,13 +9,18 @@
   <link rel="stylesheet" href="css/player.css">
 </head>
 <body>
+<header class="site-header">
+  <a class="site-name" href="./">Karaoke</a>
+  <nav aria-label="Main"><a href="player.html" aria-current="page">Sing</a><a href="tv.html">Tonight</a><a href="add.html">Add a song</a><a href="music.html">Your music</a><a href="recordings.html">Recordings</a><a href="account.html">Account</a></nav>
+  <span id="site-who" class="site-who" hidden></span>
+</header>
 <main>
   <img id="cover" class="cover" alt="" hidden>
-  <h1>Karaoke Player <small id="title"></small> <a id="check-notes" class="small" hidden>Check the notes</a> <small id="account" class="account"><a id="account-link" href="account.html">Sign in</a></small></h1>
+  <h1>Karaoke Player <small id="title"></small> <a id="check-notes" class="small" hidden>Check the notes</a> <a id="compare" class="small" hidden>Compare separations</a> <small id="account" class="account"><a id="account-link" href="account.html">Sign in</a></small></h1>
   <form id="song-form" class="controls">
     <input id="song-id" placeholder="Song id" aria-label="Song id">
     <button type="submit">Load</button>
-    <a href="?mock=1">Try mock data</a> · <a href="index.html">Add a song</a> · <a href="music.html">Your music</a>
+    <a href="?mock=1">Try mock data</a>
   </form>
   <section id="queue-box" hidden>
     <h2>Tonight's queue</h2>
@@ -152,5 +157,6 @@
   </section>
 </main>
 <script type="module" src="js/app.js"></script>
+<script type="module" src="js/site-header.js"></script>
 </body>
 </html>

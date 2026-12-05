@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { FakeOption, installPage, setGlobal, settle } from "./fake-dom.ts";
 import { reply } from "./helpers.ts";
 
-const page = installPage(["song", "start", "duration", "stem", "score", "save", "status", "excerpt", "choices", "rate", "audio"], {
+const page = installPage(["song", "start", "duration", "stem", "score", "save", "status", "excerpt", "choices", "rate", "audio", "song-links", "sing-link", "notes-link"], {
   song: "select",
   start: "input",
   duration: "input",
