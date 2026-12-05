@@ -2,6 +2,7 @@
 
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -53,7 +54,14 @@ def test_hook_and_bare_ruff_agree() -> None:
     assert ruff_check(version, *args).stdout == ruff_check(version).stdout
 
 
-SERVICES = ["notes_service", "separation_service"]
+def py311_services() -> list[str]:
+    """The services the root ruff.toml targets at Python 3.11, read from its per-file-target-version (shared/ is no
+    service): naming them there once keeps a new service from being left out here."""
+    targets = tomllib.loads((ROOT / "ruff.toml").read_text())["per-file-target-version"]
+    return sorted(glob.removesuffix("/**") for glob, version in targets.items() if version == "py311" and glob != "shared/**")
+
+
+SERVICES = py311_services()
 
 
 def ruff_in_service(version: str, service: str, *args: str) -> subprocess.CompletedProcess[str]:
