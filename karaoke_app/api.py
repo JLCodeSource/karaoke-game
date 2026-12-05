@@ -481,12 +481,14 @@ async def get_song(
     notes = edited if edited is not None else await store.get_melody(song_id)
     if notes is None or not await store.has_accompaniment(song_id):
         raise HTTPException(status.HTTP_409_CONFLICT, "Song data not ready")
-    alignment = await store.get_aligned_lyrics(song_id) if aligned else None
-    timed = alignment or (await store.get_word_lyrics(song_id) if aligned else None)  # the alignment, else LRCLIB's words
+    corrected = await store.get_edited_lyrics(song_id)  # a host's lines: word timing made for the old text is dropped
+    alignment = await store.get_aligned_lyrics(song_id) if aligned and corrected is None else None
+    timed = alignment or (await store.get_word_lyrics(song_id) if aligned and corrected is None else None)
     doc = await _catalog_doc(catalog, song_id)
     lookup = _lyrics_lookup_of(doc)
-    plain = [] if timed else await store.get_plain_lyrics(song_id)
-    lyrics = timed.line_items() if timed else await store.get_lyrics(song_id)
+    plain = [] if timed or corrected is not None else await store.get_plain_lyrics(song_id)
+    stored = timed.line_items() if timed else await store.get_lyrics(song_id) if corrected is None else []
+    lyrics = corrected if corrected is not None else stored
     return SongData(
         song_id=song_id,
         title=song.manifest.title,
@@ -501,6 +503,7 @@ async def get_song(
         audio_url=f"/data/accompaniment/{song_id}",
         vocal_audio_url=f"/data/vocals/{song_id}" if await store.has_vocals(song_id) else None,
         melody_edited=edited is not None,
+        lyrics_edited=corrected is not None,
         lyric_offset=doc.lyric_offset if doc is not None else 0.0,
         cover_url=f"/api/v1/songs/{song_id}/cover" if doc is not None and doc.has_cover else None,
     )
