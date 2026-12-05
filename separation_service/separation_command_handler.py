@@ -48,24 +48,17 @@ class SeparationCommandHandler:
         )
         self._semaphore = asyncio.Semaphore(self.max_concurrent)
 
-    def _create_event(
-        self,
-        song_id: str,
-        user_id: str | None,
-        status: SeparatedEventStatus,
-        request_id: str | None,
-        version: str,
-        error: str | None = None,
-        command: AudioProcessingCommand | None = None,
-    ) -> SeparatedEvent:
-        """Create a SeparatedEvent with common parameters, naming the option and run of a split ``command``."""
-        option, later = _run_of(command) if command is not None else (None, False)
+    @staticmethod
+    def _event(command: AudioProcessingCommand, status: SeparatedEventStatus, error: str | None = None) -> SeparatedEvent:
+        """The event about ``command``: its song, request and version, and for a split its option and whether it is a
+        later run."""
+        option, later = _run_of(command) if command.command is AudioProcessingCommandType.SPLIT else (None, False)
         return SeparatedEvent(
-            song_id=song_id,
-            user_id=user_id,
+            song_id=command.song_id,
+            user_id=command.user_id,
             status=status,
-            request_id=request_id,
-            version=version,
+            request_id=command.request_id,
+            version=command.version,
             error=error,
             option=option,
             later=later,
@@ -112,14 +105,7 @@ class SeparationCommandHandler:
             return
 
         # Emit PENDING
-        pending_event = self._create_event(
-            song_id=command.song_id,
-            user_id=command.user_id,
-            status=SeparatedEventStatus.PENDING,
-            request_id=command.request_id,
-            version=command.version,
-            command=command,
-        )
+        pending_event = self._event(command, SeparatedEventStatus.PENDING)
         await self._emit_message(self.event_topic, pending_event)
 
         async with self._semaphore:
@@ -222,14 +208,7 @@ class SeparationCommandHandler:
     async def process_command(self, command: AudioProcessingCommand) -> None:
         logger.info("Processing command: %s for request_id=%s", command.command, command.request_id)
 
-        processing_event = self._create_event(
-            song_id=command.song_id,
-            user_id=command.user_id,
-            status=SeparatedEventStatus.PROCESSING,
-            request_id=command.request_id,
-            version=command.version,
-            command=command,
-        )
+        processing_event = self._event(command, SeparatedEventStatus.PROCESSING)
         await self._emit_message(self.event_topic, processing_event)
 
         try:
@@ -255,14 +234,7 @@ class SeparationCommandHandler:
             if vocal_exists and accompaniment_exists:
                 logger.info("Separated files already exist for song_id=%s, skipping processing", command.song_id)
                 # Emit complete event without processing
-                complete_event = self._create_event(
-                    song_id=command.song_id,
-                    user_id=command.user_id,
-                    status=SeparatedEventStatus.COMPLETE,
-                    request_id=command.request_id,
-                    version=command.version,
-                    command=command,
-                )
+                complete_event = self._event(command, SeparatedEventStatus.COMPLETE)
                 await self._emit_message(self.event_topic, complete_event)
 
                 # Emit EXTRACT_MELODY command even when files already exist
@@ -288,14 +260,7 @@ class SeparationCommandHandler:
             separated_parts = await self.separator.separate_audio(command.song_id, audio_path, quality)
 
             # Emit complete event
-            complete_event = self._create_event(
-                song_id=command.song_id,
-                user_id=command.user_id,
-                status=SeparatedEventStatus.COMPLETE,
-                request_id=command.request_id,
-                version=command.version,
-                command=command,
-            )
+            complete_event = self._event(command, SeparatedEventStatus.COMPLETE)
             await self._emit_message(self.event_topic, complete_event)
 
             # Emit EXTRACT_MELODY command for notes_service
@@ -313,15 +278,7 @@ class SeparationCommandHandler:
 
         except Exception as e:
             logger.exception("Error in handle_split for request_id=%s", command.request_id)
-            error_event = self._create_event(
-                song_id=command.song_id,
-                user_id=command.user_id,
-                status=SeparatedEventStatus.ERROR,
-                request_id=command.request_id,
-                version=command.version,
-                error=str(e),
-                command=command,
-            )
+            error_event = self._event(command, SeparatedEventStatus.ERROR, str(e))
             await self._emit_message(self.event_topic, error_event)
 
     async def _handle_unknown_command(self, command: AudioProcessingCommand) -> None:
@@ -331,12 +288,5 @@ class SeparationCommandHandler:
             command.song_id,
             command.request_id,
         )
-        error_event = self._create_event(
-            song_id=command.song_id,
-            user_id=command.user_id,
-            status=SeparatedEventStatus.ERROR,
-            request_id=command.request_id,
-            version=command.version,
-            error=f"Unknown command: {command.command}",
-        )
+        error_event = self._event(command, SeparatedEventStatus.ERROR, f"Unknown command: {command.command}")
         await self._emit_message(self.event_topic, error_event)
