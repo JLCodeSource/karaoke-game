@@ -3,7 +3,7 @@ import { KEY_STORE } from "./host-key.js";
 import { describeSaved, saveGuestResult, saveResult, songBoard } from "./performances.js";
 import { whoAmI, type Player } from "./account.js";
 import { describeDifficulty, stars } from "./difficulty.js";
-import { listSongs } from "./ingest.js";
+import { changeSong, explainStatus, fetchStatus, listSongs } from "./ingest.js";
 import { wordTimingOutcome } from "./word-timing.js";
 import { SORTS, applyLibrary, coverUrl, debounce, describeSong, libraryParams, songPage, type SongSummary } from "./library.js";
 import { createReporter, installBackingHook } from "./tv-bridge.js";
@@ -753,7 +753,41 @@ function showCover(img: HTMLImageElement, url: string | null): void {
   img.hidden = url === null;
 }
 
-function renderSongList(songs: SongSummary[]): void {
+/**
+ * Under a song that is not ready: what its status says (why it failed, or each step's progress), and for a failed one
+ * Try again and Remove (a second press removes). `changed` lists the songs again after either.
+ */
+async function explainSong(li: HTMLLIElement, song: SongSummary, changed: () => Promise<void>): Promise<void> {
+  li.querySelector(".song-problem")?.remove();
+  const box = document.createElement("p");
+  box.className = "song-problem";
+  const why = document.createElement("span");
+  why.className = "song-why";
+  box.append(why);
+  try {
+    const status = await fetchStatus(song.song_id);
+    why.textContent = explainStatus(status);
+    if (status.status === "failed") {
+      const act = (change: "retry" | "remove", done: string) => () =>
+        changeSong(song.song_id, change)
+          .then(() => {
+            $("status").textContent = done;
+            return changed();
+          })
+          .catch(showStatusError);
+      const remove = makeButton("Remove", `Remove ${song.title}`, () => {
+        if (remove.textContent !== "Remove") return act("remove", `${song.title} is removed.`)();
+        remove.textContent = "Press again to remove";
+      });
+      box.append(" ", makeButton("Try again", `Try ${song.title} again`, act("retry", `${song.title} is queued again: it can be sung once it is ready.`)), " ", remove);
+    }
+  } catch (err) {
+    why.textContent = describeError(err);
+  }
+  li.append(box);
+}
+
+function renderSongList(songs: SongSummary[], changed: () => Promise<void> = async () => {}): void {
   const ul = $("song-list");
   ul.textContent = "";
   for (const song of songs) {
@@ -793,8 +827,10 @@ function renderSongList(songs: SongSummary[]): void {
       rating.setAttribute("aria-label", rating.title);
       li.append(" ", rating);
     }
-    for (const text of badges) {
-      const badge = document.createElement("span");
+    for (const [i, text] of badges.entries()) {
+      // a song that is not ready ends on its state: pressing it says why, and what can be done
+      const opens = !playable && i === badges.length - 1;
+      const badge = opens ? makeButton(text, `${text}: why, and what next`, () => explainSong(li, song, changed)) : document.createElement("span");
       badge.className = "badge";
       badge.textContent = text;
       li.append(badge);
@@ -816,7 +852,7 @@ async function showSongList(): Promise<void> {
     const choice = { q: $<HTMLInputElement>("song-search").value, sort: sort.value };
     try {
       const songs = applyLibrary(await listSongs({ params: libraryParams(choice) }), choice);
-      renderSongList(songs);
+      renderSongList(songs, refresh);
       $("song-list-box").hidden = false;
     } catch {
       /* no backend or no songs yet: the id box still works */

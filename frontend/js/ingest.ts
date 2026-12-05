@@ -1,5 +1,6 @@
 // Song entry: build the song package, upload it with progress, then follow the processing status.
 
+import { ensureOk } from "./errors.js";
 import type { SongSummary } from "./library.js";
 
 export interface ManifestInput {
@@ -119,9 +120,28 @@ export async function fetchStatus(id: string, { base = "", fetchImpl = fetch }: 
   return (await res.json()) as SongStatus;
 }
 
-/** A song that is not ready yet, in plain words: why it failed, or which steps are still to come. Stub. */
-export function explainStatus(_status: SongStatus): string {
-  return "";
+/** A song that is not ready yet, in plain words: why it failed, or which steps are still to come. */
+export function explainStatus(status: SongStatus): string {
+  const rows = describeStages(status);
+  if (status.status === "failed") {
+    const step = rows.find((row) => row.state === "error");
+    const why = typeof status.error === "string" && status.error ? status.error : null;
+    if (!why) return step ? `It failed while ${step.label.toLowerCase()}, and the server gave no reason.` : "It failed, and the server gave no reason.";
+    return step ? `It failed while ${step.label.toLowerCase()}: ${why}.` : `It failed: ${why}.`;
+  }
+  const steps = rows.filter((row) => row.state !== "none").map((row) => `${row.label}: ${row.mark}.`);
+  return [...steps, "It can be sung once every step is done."].join(" ");
+}
+
+/** What a refusal to retry or remove a song means (both are a host's). */
+export const HOST_ONLY = "Only a host can retry or remove a song: a host signs in on the account page.";
+
+/** Change a song as a host: queue it again from its original, or delete it. Throws what to show when refused. */
+export async function changeSong(id: string, change: "retry" | "remove", fetchImpl: typeof fetch = fetch): Promise<void> {
+  const url = `/api/v1/songs/${encodeURIComponent(id)}`;
+  const res = await fetchImpl(change === "retry" ? `${url}/reprocess` : url, { method: change === "retry" ? "POST" : "DELETE", credentials: "same-origin" });
+  if (res.status === 401 || res.status === 403) throw new Error(HOST_ONLY);
+  ensureOk(res, change === "retry" ? "queue the song again" : "remove the song");
 }
 
 /** Poll /songs/{id}/status until completed or failed. `onUpdate(status)` runs after each poll. */
