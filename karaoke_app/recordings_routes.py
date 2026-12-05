@@ -131,8 +131,10 @@ async def remove(recording_id: str, player: PlayerDep, store: RecordingsDep, sha
 
 
 @router.delete("/api/v1/me/recordings", dependencies=[Depends(same_origin)])
-async def remove_all_mine(player: PlayerDep, store: RecordingsDep) -> dict[str, int]:
-    return {"deleted": await store.delete_all(str(player.player_id))}
+async def remove_all_mine(player: PlayerDep, store: RecordingsDep, shares: SharesDep) -> dict[str, int]:
+    deleted = await store.delete_all(str(player.player_id))
+    await shares.revoke_all(str(player.player_id))
+    return {"deleted": deleted}
 
 
 async def owned(store: RecordingStore, player_id: object, recording_id: str) -> RecordingInfo:

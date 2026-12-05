@@ -38,7 +38,7 @@ from webauthn.helpers.structs import (
 )
 
 from client_guards import over_https
-from deps import get_pitch_traces, get_recordings
+from deps import get_pitch_traces, get_recordings, get_shares
 from performances import Performances
 from pitch_traces import PitchTraceStore
 from players_routes import (
@@ -57,6 +57,7 @@ from players_routes import (
     sign_in_as,
 )
 from recordings import RecordingStore
+from shares import ShareStore
 
 router = APIRouter()
 CHALLENGE_SECONDS = 300
@@ -246,6 +247,7 @@ async def delete_account_with_passkey(
     recordings: Annotated[RecordingStore, Depends(get_recordings)],
     traces: Annotated[PitchTraceStore, Depends(get_pitch_traces)],
     performances: Annotated[Performances, Depends(_performances)],
+    shares: Annotated[ShareStore, Depends(get_shares)],
 ) -> Response:
     """Delete the signed-in player's account and data, confirmed by an answer from one of their own passkeys."""
     address = address_key(request)
@@ -270,4 +272,4 @@ async def delete_account_with_passkey(
     except InvalidAuthenticationResponse as err:
         record_failure(address)
         raise refused from err
-    return await erase_account(player, accounts, recordings, traces, performances)
+    return await erase_account(player, accounts, recordings, traces, performances, shares)
