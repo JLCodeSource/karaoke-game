@@ -33,6 +33,7 @@ class SongData(BaseModel):
     vocal_audio_url: str | None = None  # the isolated vocals, if available
     lyric_offset: float = 0.0  # seconds to add to every lyric time (lyrics timed to a slightly different recording)
     melody_edited: bool = False  # the notes are a corrected copy (see PUT /api/v1/songs/{id}/melody)
+    lyrics_edited: bool = False  # the lines are a host's corrected copy (see PUT /api/v1/songs/{id}/lyric-lines)
     lyrics_aligned: bool = False  # ``lyrics`` are the lines aligned to the vocal stem (the original is kept)
     lyric_words: list[LyricItem] | None = None  # per-word times of the aligned lyrics
     plain_lyrics: list[str] = Field(default_factory=list)  # untimed lines, until they are timed to the vocals
