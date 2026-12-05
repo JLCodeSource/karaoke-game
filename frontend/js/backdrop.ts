@@ -37,6 +37,16 @@ const NEAR = "#1c2444";
 const STAR_FAR = "#2a3260";
 const STAR_NEAR = "#3a4478";
 
+/** The design tokens (tokens.css) each kind of scene mark is painted in. */
+export const SCENE_TOKENS: Readonly<Record<string, string>> = {};
+
+export type SceneColors = Record<string, string>;
+
+/** The scene's colours, read from the page's tokens (stub). */
+export function sceneColors(_read: (token: string) => string): SceneColors {
+  return {};
+}
+
 /** A small seeded random generator (mulberry32), so a scene comes out the same every time. */
 function seeded(seed: number): () => number {
   let a = seed >>> 0;
@@ -86,7 +96,7 @@ function stars(width: number, height: number, random: () => number, count: numbe
 }
 
 /** The layers of a scene for a stage of this size, far (slowest) first. */
-export function sceneLayers(id: SceneId, width: number, height: number): Layer[] {
+export function sceneLayers(id: SceneId, width: number, height: number, _colors?: SceneColors): Layer[] {
   switch (id) {
     case "hills": {
       const wave = (x: number, scale: number, phase: number): number => scale * height * (0.5 + 0.25 * Math.sin((2 * Math.PI * x) / width + phase) + 0.15 * Math.sin((6 * Math.PI * x) / width));
