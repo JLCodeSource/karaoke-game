@@ -76,6 +76,14 @@ test("clicking a note selects it and enables its buttons; clicking nothing desel
   assert.equal(el("delete").disabled, true);
 });
 
+// Design audit N2, WCAG 1.4.1: the selection was told from the other notes by its pink alone
+test("the selected note is outlined in the ink colour, not told apart by colour alone", async () => {
+  const from = ctx.outlines.length;
+  await clickNote(0);
+  assert.ok(ctx.outlines.slice(from).includes("#f4f1ff"), `outlines drawn: ${ctx.outlines.slice(from).join(", ")}`);
+  await click(590, 5); // leave nothing selected for the tests after
+});
+
 test("the arrow keys move the note (shift: an octave), Delete removes, Ctrl+Z undoes, other keys are left alone", async () => {
   await clickNote(0);
   let event = await key("ArrowUp");
