@@ -14,17 +14,18 @@ TV_WIDTH, TV_HEIGHT, ROOT_PX = 1920, 1080, 16
 FLOOR_PX = 28
 
 
-def _split(args: str) -> list[str]:
+def _split(value: str, sep: str = ",") -> list[str]:
+    """A CSS value split at the top-level separator, outside any brackets; empty pieces dropped."""
     parts, depth, current = [], 0, ""
-    for ch in args:
+    for ch in value.strip():
         depth += ch == "("
         depth -= ch == ")"
-        if ch == "," and depth == 0:
+        if ch == sep and depth == 0:
             parts.append(current)
             current = ""
         else:
             current += ch
-    return [*parts, current]
+    return [part for part in [*parts, current] if part.strip()]
 
 
 def px_on_tv(value: str) -> float | None:
@@ -91,23 +92,9 @@ def _padding(sheet: str, selector: str) -> tuple[float, float]:
     """The (vertical, horizontal) padding a rule sets, in px on a 1080p TV; the smaller side of each."""
     padding = re.search(r"padding:\s*([^;]+)", _block(sheet, selector))
     assert padding, f"{selector} sets no padding"
-    sides = [px_on_tv(side) or 0 for side in _split_spaces(padding.group(1))]
+    sides = [px_on_tv(side) or 0 for side in _split(padding.group(1), " ")]
     top, right, bottom, left = _four(sides)
     return min(top, bottom), min(left, right)
-
-
-def _split_spaces(value: str) -> list[str]:
-    parts, depth, current = [], 0, ""
-    for ch in value.strip():
-        depth += ch == "("
-        depth -= ch == ")"
-        if ch == " " and depth == 0:
-            if current:
-                parts.append(current)
-            current = ""
-        else:
-            current += ch
-    return [*parts, current] if current else parts
 
 
 def _four(sides: list[float]) -> tuple[float, float, float, float]:
