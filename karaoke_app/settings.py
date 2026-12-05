@@ -90,6 +90,16 @@ class Settings:
     # the separation options an import runs, fastest first: the first makes the song playable, the rest run later
     import_separation_options: tuple[str, ...] = ()
 
+    @property
+    def first_import_option(self) -> str:
+        """The option an import separates with first, the fastest: it makes the song playable."""
+        return self.import_separation_options[0]
+
+    @property
+    def later_import_options(self) -> tuple[str, ...]:
+        """The options an import runs after its first, fastest first, when no first run is waiting."""
+        return self.import_separation_options[1:]
+
 
 def _fastest_first(names: str) -> tuple[str, ...]:
     """The comma-separated option names, fastest first by their benchmarked rate (an unknown name is a ValueError)."""
