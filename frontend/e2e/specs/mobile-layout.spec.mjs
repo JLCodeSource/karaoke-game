@@ -1,7 +1,8 @@
-// The phone's pages (remote.html, phone.html) at phone sizes (karaoke-frontend.15, design audit P4, R2): every control is
-// a tap target of at least 44 x 44 CSS px, nothing scrolls sideways, and the page's main action stays in the thumb's
-// reach, the lower half of the screen, wherever the page is scrolled.
-import { test, expect } from "../harness/fixtures.mjs";
+// The pages a phone opens (remote.html, phone.html, player.html) at phone sizes (karaoke-frontend.15 and .16, design audit
+// P4, R2): every control is a tap target of at least 44 x 44 CSS px, nothing scrolls sideways, and the page's main action
+// stays in the thumb's reach, the lower half of the screen, wherever the page is scrolled.
+import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
+import { openPlayer } from "../harness/player.mjs";
 
 /** The phone held upright, a small phone, and a phone on its side. */
 const SIZES = [
@@ -11,12 +12,13 @@ const SIZES = [
 ];
 const MIN = 44; // px: the smallest tap target a thumb hits reliably (WCAG 2.5.5, Apple's guidelines)
 
-/** The page's controls smaller than a thumb (a checkbox measured by its label), and whether it is wider than the screen. */
-const measure = (min) => {
+/** The controls under `scope` smaller than a thumb (a checkbox measured by its label), and whether the page is wider than
+ * the screen. */
+const measure = ({ min, scope }) => {
   const shown = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
   const name = (e) => (e.id ? `#${e.id}` : `${e.tagName.toLowerCase()} "${(e.textContent || e.getAttribute("aria-label") || "").trim().slice(0, 30)}"`);
   const small = [];
-  for (const control of document.querySelectorAll("button, a[href], input:not([type=hidden]), select, textarea")) {
+  for (const control of document.querySelector(scope).querySelectorAll("button, a[href], input:not([type=hidden]), select, textarea")) {
     if (!shown(control)) continue;
     const target = control.matches("input[type=checkbox], input[type=radio]") ? (control.closest("label") ?? control) : control;
     const box = target.getBoundingClientRect();
@@ -41,13 +43,14 @@ const reach = (selector) => {
   return [top && `at the top of the page ${top}`, end && `at the end of the page ${end}`].filter(Boolean);
 };
 
-/** Everything wrong with the page at each size: small controls, sideways scroll, a main action out of reach. */
-async function problems(page, actions) {
+/** Everything wrong with the page at each size: small controls (under `scope`), sideways scroll, a main action out of
+ * reach. */
+async function problems(page, actions, scope = "body") {
   const found = [];
   for (const { width, height, size } of SIZES) {
     await page.setViewportSize({ width, height });
     const where = `${size} (${width}x${height})`;
-    const { small, wide } = await page.evaluate(measure, MIN);
+    const { small, wide } = await page.evaluate(measure, { min: MIN, scope });
     found.push(...small.map((s) => `${where}: ${s}, under ${MIN}x${MIN}`));
     if (wide) found.push(`${where}: scrolls sideways`);
     for (const action of actions) found.push(...(await page.evaluate(reach, action)).map((w) => `${where}: ${action} ${w}`));
@@ -86,4 +89,12 @@ test("the phone microphone page is thumb-sized: Start, then Stop, at the bottom"
     for (const id of ["camera-box", "record-box", "stop", "level"]) document.getElementById(id).hidden = false;
   });
   expect(await problems(phone.page, ["#start-mic", "#stop"]), "the phone page at phone sizes").toEqual([]);
+});
+
+test("the player on a phone: Play and the microphone in thumb reach, without scrolling to them", async ({ open, seed }) => {
+  const song = await seed.song("Harness Test Tune");
+  const { page } = await open("phone", { allow: SIGNED_OUT });
+  await openPlayer(page, song);
+  // the player's finer controls (the queue's arrows, the stem mixer) are a separate bead: here, the transport row
+  expect(await problems(page, ["#play", "#mic"], ".transport"), "the player at phone sizes").toEqual([]);
 });

@@ -370,3 +370,18 @@ test("turning the camera off ends the say-so, and a performance that ends puts t
   assert.equal(page.el("record-box").hidden, true);
   assert.equal(page.el("record-badge").hidden, true);
 });
+
+test("Stop still says Stopped. when the stopped link's socket reports that it closed", async () => {
+  await page.el("stop").fire("click"); // the earlier tests left their sessions running
+  await page.el("start-mic").fire("click");
+  await settle();
+  const socket = FakeSocket.last;
+  socket.receive({ type: "peer", state: "joined" });
+  await settle();
+  FakePc.last.connect();
+  await page.el("stop").fire("click");
+  await settle(); // the socket reports the close Stop asked for, after the page moved on
+  assert.equal(socket.closed, true);
+  assert.equal(page.el("status").textContent, "Stopped.");
+  assert.equal(page.el("start-box").hidden, false, "it offers to start again");
+});
