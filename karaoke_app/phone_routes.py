@@ -358,6 +358,17 @@ def _admit(websocket: WebSocket, code: str, role: Role, token: str) -> Room | in
     return room
 
 
+# The refusals the pages explain (phone.ts): a browser sees a close code only on a socket that opened.
+EXPLAINED = frozenset({CLOSE_BAD_TOKEN, CLOSE_NO_ROOM, CLOSE_TAKEN})
+
+
+async def _turn_away(websocket: WebSocket, code: int) -> None:
+    """Refuse the upgrade with ``code``: one the pages explain is accepted first, so the page hears it."""
+    if code in EXPLAINED:
+        await websocket.accept()
+    await websocket.close(code)
+
+
 @router.websocket("/api/v1/phone/rooms/{code}/ws")
 async def room_socket(
     websocket: WebSocket,
@@ -370,11 +381,11 @@ async def room_socket(
 ) -> None:
     room = _admit(websocket, code, role, token)
     if isinstance(room, int):
-        await websocket.close(room)
+        await _turn_away(websocket, room)
         return
     secret = room.claim_phone(resume) if role == "phone" else None
     if role == "phone" and secret is None:  # a second scan while the first phone is live
-        await websocket.close(CLOSE_TAKEN)
+        await _turn_away(websocket, CLOSE_TAKEN)
         return
     await websocket.accept()
     released = room.release_phone() if role == "player" and release else None  # a new singer's turn
