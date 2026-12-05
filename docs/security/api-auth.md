@@ -56,6 +56,9 @@ Files: `api` = `karaoke_app/api.py`, and so on. "Gap" means a bead has been rais
 | GET | `/api/v1/songs/{id}/melody` | api | open | melody versions; the player reads them |
 | PUT | `/api/v1/songs/{id}/melody` | api | host | |
 | DELETE | `/api/v1/songs/{id}/melody` | api | host | |
+| GET | `/api/v1/songs/{id}/lyric-lines` | lyric_lines_routes | open | the song's lines and a host's corrected copy |
+| PUT | `/api/v1/songs/{id}/lyric-lines` | lyric_lines_routes | host | |
+| DELETE | `/api/v1/songs/{id}/lyric-lines` | lyric_lines_routes | host | |
 | GET | `/data/lyrics/{id}`, `/data/melody/{id}` | api | open | files the player loads |
 | GET | `/data/accompaniment/{id}`, `/data/vocals/{id}` | api | open | audio the player loads (Range) |
 | GET | `/data/stems/{id}/{option}/{stem}` | api | open | kept stems the player previews |
