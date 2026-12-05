@@ -17,7 +17,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from auth import host_only
-from deps import get_recordings
+from deps import get_recordings, get_shares
 from error_handlers import refusal
 from performances import TurnNotOpenError, UnknownTurnError
 from performances_routes import PerformancesDep, guest_score_guards
@@ -25,9 +25,11 @@ from players_routes import PlayerDep, same_origin
 from ranged import ranged_response
 from recordings import EmptyError, RecordingInfo, RecordingStore, TooLargeError
 from shared.schemas.song_package import SONG_ID_PATTERN
+from shares import ShareStore
 
 router = APIRouter()
 StoreDep = Annotated[RecordingStore, Depends(get_recordings)]
+SharesDep = Annotated[ShareStore, Depends(get_shares)]
 MEDIA_TYPES = ("audio/", "video/")
 
 
@@ -121,9 +123,10 @@ async def play(recording_id: str, request: Request, player: PlayerDep, store: St
 @router.delete(
     "/api/v1/recordings/{recording_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)]
 )
-async def remove(recording_id: str, player: PlayerDep, store: StoreDep) -> Response:
+async def remove(recording_id: str, player: PlayerDep, store: StoreDep, shares: SharesDep) -> Response:
     if not await store.delete(str(player.player_id), recording_id):
         raise _not_found()
+    await shares.revoke_all(str(player.player_id), recording_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
