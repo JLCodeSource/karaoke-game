@@ -1,18 +1,15 @@
-body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--ink); }
 main { max-width: 720px; margin: 0 auto; padding: 20px; }
 h1 { font-size: 1.5rem; }
-a { color: var(--link); }
-[hidden] { display: none !important; }
 #recording-list { list-style: none; padding: 0; }
 #recording-list li { border-bottom: 1px solid var(--surface-2); padding: 12px 0; }
 .what { margin: 0 0 6px; }
 .when { color: var(--dim); font-size: .85rem; }
 video, audio { display: block; width: 100%; max-width: 100%; }
 video { max-height: 360px; background: var(--bg-deep); border-radius: 6px; }
-button { font: inherit; padding: 4px 10px; margin: 8px 8px 0 0; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-2); color: inherit; cursor: pointer; }
+button { margin: 8px 8px 0 0; }
 .danger { border-color: var(--danger); }
-select { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-2); color: inherit; margin-left: 6px; }
+select { margin-left: 6px; }
 label[for="kind"] { color: var(--dim); }
 .share-panel { margin-top: 8px; padding: 8px; border: 1px solid var(--surface-2); border-radius: 6px; }
-.share-panel input.link { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-2); color: inherit; }
+.share-panel input.link { display: block; width: 100%; margin-top: 8px; }
 .links { padding-left: 18px; }
