@@ -112,10 +112,14 @@ class KaraokeApi:
         page: list[object] = response.json()
         return int(response.headers["X-Total-Count"]), page
 
+    async def get_object(self, path: str, params: dict[str, str | int] | None = None) -> dict[str, object]:
+        """A GET whose answer is a JSON object, passed on as the API answered it."""
+        answer: dict[str, object] = (await self.get(path, params)).json()
+        return answer
+
     async def queue(self) -> dict[str, object]:
         """The shared singing queue, as GET /api/v1/queue answers it."""
-        queue: dict[str, object] = (await self.get("/api/v1/queue")).json()
-        return queue
+        return await self.get_object("/api/v1/queue")
 
     async def song_json(self, path: str) -> dict[str, Any]:
         """GET one of a song's routes; the API's 404 and 409 become tool errors that say what they mean."""
@@ -188,8 +192,7 @@ def add_read_tools(mcp: FastMCP, api: KaraokeApi) -> None:
     async def list_phone_rooms() -> dict[str, object]:
         """The open phone rooms: each room's code, age and seconds left, and whether the TV's player and a phone are
         connected. Never a room's tokens or its resume secret."""
-        rooms: dict[str, object] = (await api.get("/api/v1/phone/rooms")).json()
-        return rooms
+        return await api.get_object("/api/v1/phone/rooms")
 
     @mcp.tool(annotations=READ_ONLY)
     async def pipeline_status() -> dict[str, int]:
@@ -283,8 +286,7 @@ def add_admin_actions(mcp: FastMCP, api: KaraokeApi) -> None:
     ) -> dict[str, object]:
         """The audio files in the game's music folder (matching ``query``), with what each already has."""
         params: dict[str, str | int] = {} if query is None else {"q": query}
-        listing: dict[str, object] = (await api.get("/api/v1/music", params=params)).json()
-        return listing
+        return await api.get_object("/api/v1/music", params)
 
     @mcp.tool(annotations=action_hints(destructive=False, idempotent=True, open_world=True))
     async def look_up_song(path: MusicPath) -> dict[str, object]:
