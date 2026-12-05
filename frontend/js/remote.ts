@@ -66,6 +66,12 @@ export interface RemoteOptions {
   clearTimer?: (handle: unknown) => void;
 }
 
+/** What the search shows when it finds nothing: with nothing typed, the library itself is empty. */
+export function noResults(text: string): string {
+  const q = text.trim();
+  return q ? `No songs match "${q}".` : "No songs yet. Add songs on the computer, from Add a song or Your music.";
+}
+
 export function remoteView(turns: readonly Turn[], host = false): RemoteView {
   const now = turns.find((t) => t.status === "singing") ?? null;
   const waiting = turns.filter((t) => t.status === "waiting");
@@ -118,7 +124,7 @@ export function createRemote({ queue, screen, listSongs, setTimer = (fn, ms) => 
       const choice = { q: text, sort: "title" };
       try {
         const songs = applyLibrary(await listSongs(libraryParams(choice)), choice).slice(0, RESULT_LIMIT);
-        screen.results(songs.map((song) => ({ song_id: song.song_id, ...describeSong(song) })), "No songs match.");
+        screen.results(songs.map((song) => ({ song_id: song.song_id, ...describeSong(song) })), noResults(text));
         screen.problem(null);
       } catch (err) {
         screen.problem(describeError(err));
