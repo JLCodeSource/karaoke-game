@@ -39,6 +39,30 @@ setGlobal("RTCPeerConnection", FakePc);
 
 await import("../js/phone-page.js");
 
+test("opened from its link, the page asks for the one tap it needs, not for the QR code it came from (design audit F1)", () => {
+  assert.equal(page.el("status").textContent, "Tap Start microphone to sing through this phone.");
+  assert.equal(page.el("status").dataset["state"], "ready");
+});
+
+test("the singer can tell at a glance where the phone stands: the status carries its state, and the level is a meter", async () => {
+  getUserMedia = async () => fakeStream(["audio"]);
+  level = 0.1;
+  await page.el("start-mic").fire("click");
+  await settle();
+  assert.equal(page.el("status").dataset["state"], "waiting");
+  assert.equal(page.el("level").attributes["aria-valuenow"], "40");
+  level = 1;
+  frames.shift()?.();
+  assert.equal(page.el("level").attributes["aria-valuenow"], "100");
+  FakeSocket.last.receive({ type: "peer", state: "joined" });
+  await settle();
+  FakePc.last.connect();
+  assert.equal(page.el("status").dataset["state"], "connected");
+  await page.el("stop").fire("click");
+  assert.equal(page.el("status").dataset["state"], "stopped");
+  frames.shift()?.();
+});
+
 test("tapping Start microphone joins the room, shows a level bar, and Stop leaves again", async () => {
   const stream = fakeStream(["audio"]);
   const asked: unknown[] = [];
