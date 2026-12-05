@@ -37,13 +37,13 @@ def test_the_home_page_leads_to_each_main_task() -> None:
 
 @pytest.mark.parametrize("element_id", ["song-form", "api-key", "title", "audio", "submit"])
 def test_the_upload_form_lives_on_the_add_page(element_id: str) -> None:
-    add = PAGES.get("add.html", "")
+    add = PAGES["add.html"]
     assert f'id="{element_id}"' in add, f"add.html has no #{element_id}"
     assert f'id="{element_id}"' not in PAGES["index.html"], f"the home page still has #{element_id}"
 
 
 def test_the_add_page_runs_the_upload_script() -> None:
-    assert '<script type="module" src="js/entry.js"></script>' in PAGES.get("add.html", "")
+    assert '<script type="module" src="js/entry.js"></script>' in PAGES["add.html"]
 
 
 # The desktop pages, which share one header; the TV, remote, phone and share-link pages are screens of their own.
