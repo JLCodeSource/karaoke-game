@@ -49,10 +49,16 @@ aside { display: flex; flex-direction: column; gap: 1.2vw; min-height: 0; }
 #tv-start-box { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; gap: 2vw; padding: 3.5vh 3.5vw; background: var(--scrim); z-index: 5; }
 #tv-start-box p { font-size: clamp(1.4rem, 3vw, 4rem); margin: 0; }
 #tv-start { font-size: clamp(1.6rem, 3.4vw, 4.4rem); padding: .5em 1.4em; border-radius: .6em; font-weight: 800; }
-/* During a song the sidebar holds the score as well, and must still fit the screen: the remote's code keeps a size a
-   phone can scan, the up-next list shows the turns that fit, and the address and note under the code (on the idle and
-   start screens) wait until the song is over. */
+/* During a song the sidebar holds the score as well, and must fit the screen down to 720p without smaller type: the
+   remote's code keeps a size a phone can scan, with its heading beside it; the score's label sits beside the score, and
+   the score and video cards keep less padding; the up-next list shows the turns that fit, its first one whole; and the
+   address and note under the code (on the idle and start screens) wait until the song is over. */
 aside > .card { flex: none; }
 aside > .card:has(#tv-upnext) { flex: 0 1 auto; min-height: 0; overflow: hidden; }
 #tv-root:has(#tv-frame:not([hidden])) :is(#tv-remote-link, #tv-remote-note, .card:has(#tv-video-mode) h2) { display: none; }
-#tv-root:has(#tv-frame:not([hidden])) .join .qr { width: clamp(9rem, min(15vw, 24vh), 20rem); }
+#tv-root:has(#tv-frame:not([hidden])) :is(#tv-score-box, .card:has(#tv-video-mode)) { padding-block: .6vw; }
+#tv-root:has(#tv-frame:not([hidden])) #tv-score-box { display: flex; align-items: baseline; justify-content: space-between; gap: 1.2vw; }
+#tv-root:has(#tv-frame:not([hidden])) .join { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 1.2vw; }
+#tv-root:has(#tv-frame:not([hidden])) :is(#tv-score-box, .join) h2 { margin: 0; }
+#tv-root:has(#tv-frame:not([hidden])) .join h2 { grid-column: 2; grid-row: 1; }
+#tv-root:has(#tv-frame:not([hidden])) .join .qr { grid-column: 1; grid-row: 1; width: clamp(9rem, min(15vw, 24vh), 20rem); }

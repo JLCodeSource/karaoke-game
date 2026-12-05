@@ -8,7 +8,7 @@ fix. It also names the bead that will carry the fix.
 
 - **Pages:** `index`, `account`, `player`, `tv`, `remote`, `phone`, `music`, `melody` and `lab`, served as the browser
   tests serve them. The policy from `frontend/e2e/static.mjs` applies, and a small fake of the game server answers the
-  API, in the manner of `frontend/e2e/night.mjs`. The songs, names and lyrics are invented.
+  API, in the manner of `frontend/e2e/smoke.mjs`. The songs, names and lyrics are invented.
 - **Sizes:** each page at three sizes:
   - desktop, 1440x900
   - TV, 1920x1080
