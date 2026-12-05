@@ -7,7 +7,9 @@ the policy allows) but never write a ``style`` attribute as markup.
 
 import re
 
-from tests.frontend_support import FRONTEND, PAGES, stylesheets
+import pytest
+
+from tests.frontend_support import CSS, FRONTEND, PAGES, stylesheets
 
 CSP_FILE = FRONTEND / "e2e" / "csp.txt"  # the policy the browser tests serve the pages under
 
@@ -44,3 +46,15 @@ def test_scripts_never_write_a_style_attribute_as_markup() -> None:
         assert "cssText" not in text, f"{script.name} sets cssText"
         assert not re.search(r"""createElement\(\s*["']style["']""", text), f"{script.name} makes a <style> element"
         assert not re.search(r"""style\s*=\s*\\?["']""", text), f"{script.name} writes style= into markup"
+
+
+# The phone's pages on a notched phone (karaoke-frontend.15): the page reaches the screen's edges (viewport-fit=cover), so
+# it keeps its own controls clear of the notch and the home bar with the safe-area insets.
+@pytest.mark.parametrize(("page", "sheet"), [("remote.html", "remote.css"), ("phone.html", "phone.css")])
+def test_the_phone_pages_keep_clear_of_the_notch_and_home_bar(page: str, sheet: str) -> None:
+    viewport = re.search(r'<meta name="viewport" content="([^"]+)"', PAGES[page])
+    assert viewport, f"{page} has no viewport"
+    assert "viewport-fit=cover" in viewport.group(1), f"{page} does not reach the screen's edges"
+    css = (CSS / sheet).read_text()
+    for side in ("left", "right", "bottom"):
+        assert f"env(safe-area-inset-{side}" in css, f"{sheet} ignores the safe area on the {side}"

@@ -1,5 +1,6 @@
 // The phone's pages (remote.html, phone.html) at phone sizes, in a real browser: every control is a tap target of at
-// least 44 x 44 CSS px, and nothing scrolls sideways (karaoke-frontend.15, design audit P4, R2).
+// least 44 x 44 CSS px, nothing scrolls sideways, and the page's main action stays in the thumb's reach, the lower half of
+// the screen, wherever the page is scrolled (karaoke-frontend.15, design audit P4, R2).
 // Needs playwright, like smoke.mjs: PLAYWRIGHT_CHANNEL=chrome node e2e/mobile.mjs
 import { chromium } from "playwright";
 import http from "node:http";
@@ -37,12 +38,28 @@ const measure = (min) => {
   return { small, wide };
 };
 
-async function check(page, what) {
+/** Where the main action is, scrolled to the top and to the end: on screen, and its middle in the screen's lower half. */
+const reach = (selector) => {
+  const at = () => {
+    const box = document.querySelector(selector).getBoundingClientRect();
+    const middle = box.top + box.height / 2;
+    return box.top < 0 || box.bottom > window.innerHeight ? "off screen" : middle < window.innerHeight / 2 ? `${Math.round(middle)}px down, in the top half` : null;
+  };
+  window.scrollTo(0, 0);
+  const top = at();
+  window.scrollTo(0, document.documentElement.scrollHeight);
+  const end = at();
+  window.scrollTo(0, 0);
+  return [top && `at the top of the page ${top}`, end && `at the end of the page ${end}`].filter(Boolean);
+};
+
+async function check(page, what, actions) {
   for (const [width, height, size] of SIZES) {
     await page.setViewportSize({ width, height });
     const { small, wide } = await page.evaluate(measure, MIN);
     for (const s of small) problems.push(`${what}, ${size} (${width}x${height}): ${s}, under ${MIN}x${MIN}`);
     if (wide) problems.push(`${what}, ${size} (${width}x${height}): scrolls sideways`);
+    for (const action of actions) for (const where of await page.evaluate(reach, action)) problems.push(`${what}, ${size} (${width}x${height}): ${action} ${where}`);
   }
 }
 
@@ -57,13 +74,13 @@ await page.goto(`${ORIGIN}/remote.html`);
 await until(page, () => document.querySelectorAll("#remote-queue li").length === 3);
 await page.fill("#remote-search", "tune"); // the results list, with its Add buttons
 await until(page, () => document.querySelectorAll("#remote-results li").length > 0);
-await check(page, "remote");
+await check(page, "remote", ["#remote-next"]);
 
 await page.goto(`${ORIGIN}/phone.html#room=r&token=t`);
 await page.waitForSelector("#start-mic", { state: "visible" });
 // layout only (no player here to connect to): every control the page can show, at once
 await page.evaluate(() => { for (const id of ["camera-box", "record-box", "stop", "level"]) document.getElementById(id).hidden = false; });
-await check(page, "phone");
+await check(page, "phone", ["#start-mic", "#stop"]);
 
 await browser.close(); srv.close();
 if (problems.length) {
