@@ -22,6 +22,8 @@ export interface SongStatus {
   stages?: Record<string, string>;
   /** Each separation option's own state. */
   options?: Record<string, string>;
+  /** How far along the whole job is, 0 to 100 (the upload is 5, each pipeline stage 45). */
+  progress?: number;
   [field: string]: unknown;
 }
 
@@ -144,14 +146,28 @@ export async function changeSong(id: string, change: "retry" | "remove", fetchIm
   ensureOk(res, change === "retry" ? "queue the song again" : "remove the song");
 }
 
-/** How far along the whole job is, 0 to 1: the upload's own share until the server answers, then the server's. Stub. */
-export function jobProgress(_status: SongStatus | null, uploaded: number): number {
-  return uploaded;
+/** The upload's share of the whole job, as the server counts it (karaoke_app/status.py: the upload is 5 of 100). */
+const UPLOAD_SHARE = 0.05;
+
+/** How far along the whole job is, 0 to 1: the upload's share until the server answers, then the server's progress. */
+export function jobProgress(status: SongStatus | null, uploaded: number): number {
+  if (!status) return uploaded * UPLOAD_SHARE;
+  if (status.status === "completed") return 1;
+  return typeof status.progress === "number" ? status.progress / 100 : UPLOAD_SHARE;
 }
 
-/** One step's line while it runs: how long so far and, for the separation, how long it usually takes. Stub. */
-export function stepLine(row: StageRow, _elapsedSeconds: number | null, _quality: string): string {
-  return `${row.label}: ${row.mark}`;
+/** Seconds of separating per minute of song, by quality: the benchmarked rates in shared/separation_options.py, rounded. */
+const SEPARATION_SECONDS_PER_MINUTE: Record<string, number> = { fast: 8, high: 27 };
+
+const clock = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+
+/** One step's line: while it runs, how long so far and, for the separation, how long it usually takes. */
+export function stepLine(row: StageRow, elapsedSeconds: number | null, quality: string): string {
+  const line = `${row.label}: ${row.mark}`;
+  if (row.state !== "processing") return line;
+  const soFar = elapsedSeconds === null ? "" : `, ${clock(elapsedSeconds)} so far`;
+  const rate = row.name === "separation" ? SEPARATION_SECONDS_PER_MINUTE[quality] : undefined;
+  return `${line}${soFar}${rate ? ` (usually about ${rate} s per minute of song)` : ""}`;
 }
 
 /** Poll /songs/{id}/status until completed or failed. `onUpdate(status)` runs after each poll. */
