@@ -1,4 +1,4 @@
-// The song entry page (index.html): upload a song package and follow its processing.
+// The song entry page (add.html): upload a song package and follow its processing.
 import { byId as $ } from "./dom.js";
 import { hideKeyForHost } from "./host-key.js";
 import { buildForm, buildManifest, describeStages, pollStatus, uploadSong, type SongStatus } from "./ingest.js";
