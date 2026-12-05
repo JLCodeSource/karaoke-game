@@ -24,13 +24,13 @@ button, input, select { padding: 6px 14px; }
 #line-flash { position: absolute; top: 10px; right: 14px; font-size: 1.6rem; font-weight: 800; pointer-events: none;
   opacity: 0; transform: translateY(6px); transition: opacity .25s, transform .25s; text-shadow: 0 2px 6px var(--shadow-hard); }
 #line-flash.show { opacity: 1; transform: none; }
-#note-flash { position: absolute; left: 25%; bottom: 8px; padding: 2px 12px; border-radius: 999px; font-weight: 800; font-size: 1.1rem;
+#note-flash { position: absolute; left: 25%; bottom: 8px; padding: 2px 12px; border-radius: 999px; font-weight: 800; font-size: 1.6rem;
   background: var(--overlay); border: 2px solid currentColor; pointer-events: none; opacity: 0;
   transform: translateX(-50%) translateY(8px) scale(.9); transition: opacity .2s, transform .2s; }
 #note-flash.show { opacity: 1; transform: translateX(-50%); }
 .judgement-perfect { color: var(--judge-perfect); } .judgement-great { color: var(--judge-great); } .judgement-good { color: var(--judge-good); } .judgement-miss { color: var(--judge-miss); }
 #fx { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
-#combo-flash { position: absolute; top: 10px; left: 14px; padding: 2px 12px; border-radius: 999px; font-weight: 800; font-size: 1.1rem;
+#combo-flash { position: absolute; top: 10px; left: 14px; padding: 2px 12px; border-radius: 999px; font-weight: 800; font-size: 1.6rem;
   color: var(--warn); background: var(--overlay); border: 2px solid currentColor; pointer-events: none; opacity: 0;
   transform: scale(.9); transition: opacity .2s, transform .2s; }
 #combo-flash.show { opacity: 1; transform: none; }
@@ -39,7 +39,7 @@ button, input, select { padding: 6px 14px; }
 /* the lyrics under the stage, the count-in, and practice loops */
 #lyrics { height: 160px; overflow-y: auto; text-align: center; padding: 8px; margin-top: 12px; background: var(--surface-2); border-radius: 8px; }
 .lyric-line { margin: 6px 0; font-size: 1.1rem; color: var(--lyric-unsung); transition: color .15s, font-size .15s; cursor: pointer; }
-.lyric-line.active { color: var(--ink); font-size: 1.5rem; font-weight: 700; }
+.lyric-line.active { color: var(--ink); font-size: 1.8rem; font-weight: 700; }
 .lyric-line.active .sung { color: var(--sung); }
 .lyric-line.looped { background: var(--loop-bg); border-left: 3px solid var(--warn); border-radius: 4px; }
 #loop-info { color: var(--dim); font-size: .9rem; }
@@ -102,6 +102,14 @@ button, input, select { padding: 6px 14px; }
 
 /* The join QR code has a viewBox and no size of its own (phone_routes.py): this gives it one, whole and square */
 #phone-qr svg { display: block; width: 180px; height: auto; aspect-ratio: 1; background: var(--paper); border-radius: 6px; shape-rendering: crispEdges; }
+
+/* while a song plays (app.ts marks the body): the singing first, and what was set up before the song out of the way
+   (Music, Key and Speed stay: a song turns out too high, too fast or too loud mid-song);
+   a pause brings it back */
+body.singing #song-form, body.singing #queue-box, body.singing #song-list-box, body.singing .drawer,
+body.singing #word-timing { display: none; }
+body.singing #score-box { color: var(--ink); }
+body.singing #pitch { font-size: 1.6rem; font-weight: 700; }
 
 /* On the TV page's frame (?tv=1, see tv.html): nobody touches this screen, so only the show remains, big */
 body.tv { background: var(--bg); font-size: clamp(1.1rem, 3vh, 2.6rem); } /* 3vh: about 28 px even in the TV page's frame, which is shorter than the screen */
