@@ -110,6 +110,7 @@ test("a karaoke night: the TV, the host's remote and three phones", async ({ ope
   await expect(remote.page.locator("#remote-next")).toHaveText("Tap again to skip");
   await remote.page.locator("#remote-next").click();
   await expect(tv.page.locator("#tv-who")).toHaveText(bobAccount.name);
+  await expect(remote.page.locator("#remote-who"), "the remote says who is singing").toHaveText(bobAccount.name);
   await joinAndSing(bob.page, tv.page, joinUrl);
   await expect(tv.page.locator("#tv-score-label")).toHaveText("Final score", { timeout: 30_000 });
   expect(roomsOpened, "one phone room for the whole night").toHaveLength(1);
@@ -121,4 +122,5 @@ test("a karaoke night: the TV, the host's remote and three phones", async ({ ope
   // ranked by score, so compare the names, not their order; Cat was skipped before her song ended
   await expect.poll(async () => (await tv.page.locator("#tv-night li .who").allTextContents()).sort(), { message: "the night's ranking", timeout: 15_000 })
     .toEqual(["Ann", bobAccount.name].sort());
+  await expect(tv.page.locator("#tv-song-board-box"), "no song's board on the idle screen").toBeHidden();
 });
