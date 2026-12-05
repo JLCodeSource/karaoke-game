@@ -793,18 +793,18 @@ def test_the_run_checks_its_stack_is_gone_after_taking_it_down() -> None:
 
 
 @pytest.fixture
-def lock(tmp_path: Path) -> Path:
-    """Where the test slots' lock files start, private to the test (KARAOKE_FULLCHECK_LOCK): slot N is `<lock>.N`."""
+def slot_base(tmp_path: Path) -> Path:
+    """Where the test slots' lock files start, private to the test (KARAOKE_FULLCHECK_LOCK): slot N is `<slot_base>.N`."""
     return tmp_path / "fullcheck.lock"
 
 
 @contextlib.contextmanager
-def slots_held(lock: Path, tmp_path: Path, *slots: int) -> Iterator[None]:
+def slots_held(slot_base: Path, tmp_path: Path, *slots: int) -> Iterator[None]:
     """Other runs holding test slots SLOTS until the block ends."""
     holders = []
     for slot in slots:
         ready = tmp_path / f"holding-{slot}"
-        holders.append(subprocess.Popen(["flock", f"{lock}.{slot}", "sh", "-c", f'touch "{ready}"; sleep 60']))  # noqa: S603, S607
+        holders.append(subprocess.Popen(["flock", f"{slot_base}.{slot}", "sh", "-c", f'touch "{ready}"; sleep 60']))  # noqa: S603, S607
         for _ in range(100):
             if ready.exists():
                 break
@@ -818,13 +818,13 @@ def slots_held(lock: Path, tmp_path: Path, *slots: int) -> Iterator[None]:
 
 
 @pytest.fixture
-def lock_held(lock: Path, tmp_path: Path) -> Iterator[None]:
+def all_slots_held(slot_base: Path, tmp_path: Path) -> Iterator[None]:
     """Other runs holding every one of the default three test slots until the test ends."""
-    with slots_held(lock, tmp_path, 0, 1, 2):
+    with slots_held(slot_base, tmp_path, 0, 1, 2):
         yield
 
 
-def take_lock(lock: Path, *, under: str = "", seconds: float = 3, **env: str) -> subprocess.CompletedProcess[str] | None:
+def take_slot(slot_base: Path, *, under: str = "", seconds: float = 3, **env: str) -> subprocess.CompletedProcess[str] | None:
     """Run take_test_slot (inside UNDER, a command prefix, when given) and say "took"; None if it was still waiting after
     SECONDS."""
     script = f'source "{LIB}"; take_test_slot; echo took'
@@ -832,61 +832,61 @@ def take_lock(lock: Path, *, under: str = "", seconds: float = 3, **env: str) ->
         return subprocess.run(  # noqa: S603 -- arguments from the tests
             [*under.split(), "bash", "-c", script],
             capture_output=True, text=True, timeout=seconds,
-            env=clean_env(KARAOKE_FULLCHECK_LOCK=str(lock), **env),
+            env=clean_env(KARAOKE_FULLCHECK_LOCK=str(slot_base), **env),
         )  # fmt: skip
     except subprocess.TimeoutExpired:
         return None
 
 
-def test_a_run_takes_a_free_slot_while_other_runs_hold_the_rest(lock: Path, tmp_path: Path) -> None:
-    with slots_held(lock, tmp_path, 0, 2):
-        result = take_lock(lock)
+def test_a_run_takes_a_free_slot_while_other_runs_hold_the_rest(slot_base: Path, tmp_path: Path) -> None:
+    with slots_held(slot_base, tmp_path, 0, 2):
+        result = take_slot(slot_base)
     assert result is not None
     assert result.stdout.strip() == "took"
 
 
-def test_with_one_slot_a_run_waits_while_another_holds_it(lock: Path, tmp_path: Path) -> None:
-    with slots_held(lock, tmp_path, 0):
-        assert take_lock(lock, seconds=1.5, KARAOKE_TEST_SLOTS="1") is None
+def test_with_one_slot_a_run_waits_while_another_holds_it(slot_base: Path, tmp_path: Path) -> None:
+    with slots_held(slot_base, tmp_path, 0):
+        assert take_slot(slot_base, seconds=1.5, KARAOKE_TEST_SLOTS="1") is None
 
 
 @pytest.mark.parametrize(("slots", "held"), [("2", (0,)), ("4", (0, 1, 2))])
 def test_karaoke_test_slots_sets_how_many_runs_go_at_once(
-    lock: Path, tmp_path: Path, slots: str, held: tuple[int, ...]
+    slot_base: Path, tmp_path: Path, slots: str, held: tuple[int, ...]
 ) -> None:
-    with slots_held(lock, tmp_path, *held):
-        assert take_lock(lock, seconds=1.5, KARAOKE_TEST_SLOTS=slots) is not None
+    with slots_held(slot_base, tmp_path, *held):
+        assert take_slot(slot_base, seconds=1.5, KARAOKE_TEST_SLOTS=slots) is not None
 
 
-def test_the_full_check_lock_is_taken_at_once_when_free(lock: Path) -> None:
-    result = take_lock(lock)
+def test_a_slot_is_taken_at_once_when_all_are_free(slot_base: Path) -> None:
+    result = take_slot(slot_base)
     assert result is not None
     assert result.stdout.strip() == "took"
 
 
-@pytest.mark.usefixtures("lock_held")
-def test_the_full_check_lock_waits_while_another_run_holds_it(lock: Path) -> None:
-    assert take_lock(lock, seconds=1.5) is None
+@pytest.mark.usefixtures("all_slots_held")
+def test_a_run_waits_while_other_runs_hold_every_slot(slot_base: Path) -> None:
+    assert take_slot(slot_base, seconds=1.5) is None
 
 
-def test_the_full_check_lock_is_not_taken_twice_under_a_caller_that_holds_it(lock: Path) -> None:
-    """Callers used to wrap the whole script in `flock` of this lock: until they all stop, that must not deadlock."""
-    result = take_lock(lock, under=f"flock {lock}")
+def test_a_caller_still_wrapping_the_script_in_flock_does_not_block_a_slot(slot_base: Path) -> None:
+    """Callers used to wrap the whole script in `flock` of the old single lock: until they all stop, that must not deadlock."""
+    result = take_slot(slot_base, under=f"flock {slot_base}")
     assert result is not None
     assert result.stdout.strip().endswith("took")
 
 
-LOCK_STUBS = (*STUBS, "docker", "npm", "node", "google-chrome")
+SLOT_STUBS = (*STUBS, "docker", "npm", "node", "google-chrome")
 
 
-def run_while_locked(repo: Path, tmp_path: Path, lock: Path, seconds: float = 4) -> tuple[bool, list[str]]:
-    """Run the real script with every tool it calls stubbed to log its command line, while another run holds LOCK. Return
+def run_while_slots_held(repo: Path, tmp_path: Path, slot_base: Path, seconds: float = 4) -> tuple[bool, list[str]]:
+    """Run the real script with every tool it calls stubbed to log its command line, while other runs hold every slot. Return
     whether it finished within SECONDS, and the tools it called."""
-    bin_dir, log = logging_stubs(tmp_path, LOCK_STUBS)
+    bin_dir, log = logging_stubs(tmp_path, SLOT_STUBS)
     run = subprocess.Popen(
         ["bash", "scripts/test-changed.sh"],  # noqa: S607
         cwd=repo, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
-        env=clean_env(PATH=path_with(bin_dir), KARAOKE_FULLCHECK_LOCK=str(lock)),
+        env=clean_env(PATH=path_with(bin_dir), KARAOKE_FULLCHECK_LOCK=str(slot_base)),
     )  # fmt: skip
     try:
         run.wait(timeout=seconds)
@@ -905,30 +905,30 @@ def branch_changing_all(repo: Path, *changed_files: str) -> None:
     install_scripts(repo)
 
 
-@pytest.mark.usefixtures("lock_held")
+@pytest.mark.usefixtures("all_slots_held")
 @pytest.mark.parametrize("changed_file", ["mcp_service/x.py", "frontend/src/x.ts", ".github/workflows/x.yml"])
-def test_sections_that_start_no_servers_run_while_another_run_holds_the_lock(
-    repo: Path, tmp_path: Path, lock: Path, changed_file: str
+def test_sections_that_start_no_servers_run_while_every_slot_is_held(
+    repo: Path, tmp_path: Path, slot_base: Path, changed_file: str
 ) -> None:
     branch_changing(repo, changed_file)
-    finished, calls = run_while_locked(repo, tmp_path, lock)
+    finished, calls = run_while_slots_held(repo, tmp_path, slot_base)
     assert finished, calls
     assert any(c.startswith("uvx ruff") for c in calls)
 
 
-@pytest.mark.usefixtures("lock_held")
+@pytest.mark.usefixtures("all_slots_held")
 @pytest.mark.parametrize("changed_file", ["notes_service/x.py", "karaoke_app/x.py", "tests/test_new_thing.py"])
-def test_sections_that_start_servers_wait_for_the_lock_after_the_rest(
-    repo: Path, tmp_path: Path, lock: Path, changed_file: str
+def test_sections_that_start_servers_wait_for_a_slot_after_the_rest(
+    repo: Path, tmp_path: Path, slot_base: Path, changed_file: str
 ) -> None:
     """Lint, the MCP server's suite and the player run first, so a run waits only once the rest is done."""
     branch_changing_all(repo, "mcp_service/x.py", "frontend/src/x.ts", changed_file)
-    finished, calls = run_while_locked(repo, tmp_path, lock)
+    finished, calls = run_while_slots_held(repo, tmp_path, slot_base)
     assert not finished
     assert any(c.startswith("uvx ruff") for c in calls)
     assert any("pytest" in c for c in calls), "the MCP server's suite runs before the wait"
     assert any(c.startswith(("npm", "docker run")) for c in calls), "the player runs before the wait"
-    assert not [c for c in calls if "docker run" in c and "karaoke-test" in c], "no test server starts before the lock"
+    assert not [c for c in calls if "docker run" in c and "karaoke-test" in c], "no test server starts before a slot"
     assert not [c for c in calls if "pytest" in c and "mcp" not in c and "--cov" in c and "tests " in f"{c} "]
 
 
@@ -944,11 +944,11 @@ def section_text(name: str) -> str:
 
 
 @pytest.mark.parametrize("name", ["e2e pipeline", "root tests"])
-def test_the_sections_that_start_servers_or_stacks_take_the_lock(name: str) -> None:
+def test_the_sections_that_start_servers_or_stacks_take_a_slot(name: str) -> None:
     assert "take_test_slot" in section_text(name)
 
 
-def test_the_test_servers_are_started_under_the_lock() -> None:
+def test_the_test_servers_are_started_in_a_slot() -> None:
     text = SCRIPT.read_text()
     servers = text[text.index("servers() {") :]
     assert "take_test_slot" in servers[: servers.index("\n}\n")]
