@@ -2,6 +2,7 @@
 import { byId as $ } from "./dom.js";
 import { hideKeyForHost } from "./host-key.js";
 import { buildForm, buildManifest, describeStages, pollStatus, uploadSong, type SongStatus } from "./ingest.js";
+import { songPage } from "./library.js";
 
 function showStages(status: SongStatus): void {
   const ul = $("stages");
@@ -40,7 +41,7 @@ $("song-form").onsubmit = async (event) => {
     $("upload-label").textContent = "Uploaded. Processing...";
     const final = await pollStatus(queued.song_id, { onUpdate: showStages });
     if (final.status === "completed") {
-      $<HTMLAnchorElement>("play-link").href = `player.html?id=${encodeURIComponent(queued.song_id)}`;
+      $<HTMLAnchorElement>("play-link").href = songPage("player", queued.song_id);
       $("done").hidden = false;
       $("upload-label").textContent = "Done.";
     } else {
