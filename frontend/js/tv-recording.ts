@@ -2,7 +2,7 @@
 // the lyrics and score on top when the singer asked. See tv-recording.test.ts for how the parts come together.
 
 import type { RecordingRequest, RecordingState } from "./phone.js";
-import { createRecorder, uploadRecording, type Recording, type TakeResult } from "./recordings.js";
+import { createRecorder, uploadTurnVideo, type TakeResult } from "./recordings.js";
 
 /** What goes into a performance's video. */
 export interface PerformanceParts {
@@ -166,9 +166,15 @@ export function createPerformanceRecorder(parts: PerformanceParts, env: Composer
 /** Where the singer's say-so stands (see phone.ts): "off" is the way every performance starts. */
 export type ConsentState = RecordingState;
 
+/** The queued turn being sung, as the queue gives it. */
+export interface KeptTurn {
+  entry_id: string;
+  song_id: string;
+  /** A signed-in singer queued it for themself: the server keeps its video for them. Otherwise it keeps none. */
+  has_account?: boolean;
+}
+
 export interface PerformanceKeeperOptions {
-  /** Whether someone is signed in on this TV (a guest's performance is never kept). */
-  signedIn: () => Promise<boolean>;
   /** The song's sound, when the player can offer it. */
   backing: () => MediaStream | null;
   /** The player's lyrics and score, as an image. */
@@ -176,25 +182,25 @@ export interface PerformanceKeeperOptions {
   /** Told whenever the state changes, so the phone can show it. */
   onState: (state: ConsentState) => void;
   compose?: typeof createPerformanceRecorder;
-  upload?: typeof uploadRecording;
+  upload?: typeof uploadTurnVideo;
 }
 
 export interface PerformanceKeeper {
-  /** A new turn begins (its song id), or none: whatever was being kept is dropped and consent starts over at "off". */
-  turn(songId: string | null): void;
+  /** A new turn begins, or none: whatever was being kept is dropped and consent starts over at "off". */
+  turn(next: KeptTurn | null): void;
   /** The singer's stream (camera and voice), or null when there is none. */
   singer(stream: MediaStream | null): void;
   /** The singer agrees or withdraws; the state it leads to. */
   request(request: RecordingRequest): Promise<ConsentState>;
   /** The song is playing: the recording begins if the singer agreed and their camera is there. */
   playing(): Promise<void>;
-  /** The song has ended: the video is saved to the singer's account; null when nothing was kept or it could not be saved. */
-  ended(): Promise<Recording | null>;
+  /** The song has ended: the video is sent for the turn's account; false when nothing was kept or it could not be saved. */
+  ended(): Promise<boolean>;
   state(): ConsentState;
 }
 
-export function createPerformanceKeeper({ signedIn, backing, overlay, onState, compose = createPerformanceRecorder, upload = uploadRecording }: PerformanceKeeperOptions): PerformanceKeeper {
-  let songId: string | null = null;
+export function createPerformanceKeeper({ backing, overlay, onState, compose = createPerformanceRecorder, upload = uploadTurnVideo }: PerformanceKeeperOptions): PerformanceKeeper {
+  let current: KeptTurn | null = null;
   let stream: MediaStream | null = null;
   let consent: RecordingRequest | null = null;
   let state: ConsentState = "off";
@@ -214,7 +220,7 @@ export function createPerformanceKeeper({ signedIn, backing, overlay, onState, c
   };
   const playing = async (): Promise<void> => {
     songPlaying = true;
-    if (!consent || !stream || recorder || songId === null || stream.getVideoTracks().length === 0) return;
+    if (!consent || !stream || recorder || current === null || stream.getVideoTracks().length === 0) return;
     const made = compose({ singer: stream, backing: backing(), overlay: consent.overlay ? overlay : null });
     recorder = made;
     try {
@@ -228,7 +234,7 @@ export function createPerformanceKeeper({ signedIn, backing, overlay, onState, c
     turn(next) {
       abandon();
       songPlaying = false;
-      songId = next;
+      current = next;
     },
     singer(next) {
       stream = next;
@@ -237,7 +243,7 @@ export function createPerformanceKeeper({ signedIn, backing, overlay, onState, c
     async request(request) {
       if (!request.on) {
         abandon();
-      } else if (await signedIn()) {
+      } else if (current?.has_account) {
         consent = request;
         set("on");
         if (songPlaying) await playing(); // agreed once the song was going: from now on
@@ -250,17 +256,18 @@ export function createPerformanceKeeper({ signedIn, backing, overlay, onState, c
     playing,
     async ended() {
       const made = recorder;
-      const song = songId;
+      const turn = current;
       songPlaying = false;
       recorder = null;
       consent = null;
       set("off");
-      if (!made || song === null) return null;
+      if (!made || turn === null) return false;
       try {
         const { blob, offsetMs } = await made.stop();
-        return await upload(song, blob, { video: true, offsetMs });
+        await upload(turn.entry_id, blob, { offsetMs });
+        return true;
       } catch {
-        return null; // the score is saved either way; a missing video is not worth an error
+        return false; // the score is saved either way; a missing video is not worth an error
       }
     },
     state: () => state,

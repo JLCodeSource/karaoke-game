@@ -38,7 +38,7 @@ if (!join) {
       $(id).textContent = visible ? text : "";
     };
     show("record-badge", asked === "on", "\u25CF Recording this performance: your camera, your voice and the song are being kept for your account.");
-    show("record-note", asked === "needs-account", "Nothing is being recorded: sign in on the TV first, then tap Record again.");
+    show("record-note", asked === "needs-account", "Nothing is being recorded: a video is kept only when you queue the song yourself, signed in, with your own name among its singers.");
   };
   const heard = (state: RecordingState): void => {
     asked = state;

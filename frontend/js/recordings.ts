@@ -99,6 +99,17 @@ export async function uploadRecording(songId: string, blob: Blob, { video = fals
   return (await res.json()) as Recording;
 }
 
+/** The TV's video of a sung turn: the server keeps it for the turn's account, whoever is signed in on the TV. */
+export async function uploadTurnVideo(entryId: string, blob: Blob, { offsetMs = 0, fetchImpl = fetchDefault }: { offsetMs?: number } & FetchOptions = {}): Promise<void> {
+  const res = await fetchImpl(`/api/v1/queue/${encodeURIComponent(entryId)}/recording?offset_ms=${offsetMs}`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": blob.type || "application/octet-stream" },
+    body: blob,
+  });
+  ensureOk(res, "save the video");
+}
+
 export async function myRecordings(songId: string | undefined, { kind, fetchImpl = fetchDefault }: { kind?: RecordingKind } & FetchOptions = {}): Promise<Recording[]> {
   const params = new URLSearchParams();
   if (songId) params.set("song_id", songId);
