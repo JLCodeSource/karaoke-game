@@ -7,6 +7,9 @@ import { openPlayer, sing } from "../harness/player.mjs";
 const SONG = oneNote(); // one pitch throughout, so a held microphone is in tune (or not) on every note
 const TRITONE = 6; // far enough off key that the score tells it apart (an octave would count as in tune)
 const SAVED = "Saved: the player now scores against these notes.";
+/** The browser's own reports of the refused save (412), which the second host's page expects and explains. */
+const STALE_SAVE = [/^412 PUT \/api\/v1\/songs\/[^/]+\/melody$/, /status of 412 \(Precondition Failed\)/];
+const NOT_SAVED = "Not saved: someone else saved this song's notes after you opened this page. Reload to see their changes.";
 
 /** The song's notes as the server keeps them: the extracted ones, and the corrections (or null). */
 const versions = async (page, song) => (await page.request.get(`/api/v1/songs/${song}/melody`)).json();
@@ -34,8 +37,8 @@ const revert = (page, song) => page.evaluate(async (song) => (await fetch(`/api/
 
 /** A signed-in host in a new browser with the melody page open on `song`; `fresh` first drops corrections left by an
  * earlier run on the same stack. */
-async function hostOn(open, seed, song, { fresh = false } = {}) {
-  const host = await open("host");
+async function hostOn(open, seed, song, { fresh = false, allow = [] } = {}) {
+  const host = await open("host", { allow });
   await seed.host(host.context);
   if (fresh) {
     await host.page.goto("/melody.html");
@@ -88,13 +91,11 @@ test("a host moves and deletes notes and saves; a player is scored against the c
   expect((await versions(host.page, song)).edited).toBeNull();
 });
 
-// This test documents today's behaviour: a save replaces the corrections whole, with no check that the page was current.
-// When melody saves detect a stale page (bead karaoke-melody-save-conflict), flip it to expect the second host's conflict.
-test("two hosts save the same song's notes: the last save wins", async ({ open, seed }) => {
+test("two hosts save the same song's notes: the second, whose page is behind, is told and saves after a reload", async ({ open, seed }) => {
   test.setTimeout(20 * 60_000);
   const song = await seed.song("Notes Saved Twice", SONG);
   const first = await hostOn(open, seed, song, { fresh: true });
-  const second = await hostOn(open, seed, song);
+  const second = await hostOn(open, seed, song, { allow: STALE_SAVE });
   const { original } = await versions(first.page, song);
 
   // the first host deletes the first note and saves
@@ -103,17 +104,23 @@ test("two hosts save the same song's notes: the last save wins", async ({ open, 
   await first.page.locator("#save").click();
   await expect(first.page.locator("#status")).toHaveText(SAVED);
 
-  // the second host, whose page still shows every note, moves the second note up and saves over it
+  // the second host, whose page still shows every note, moves the second note up and saves: refused, and told why
   await clickNote(second.page, original[1], original);
   await second.page.keyboard.press("ArrowUp");
   await second.page.locator("#save").click();
-  await expect(second.page.locator("#status")).toHaveText(SAVED);
+  await expect(second.page.locator("#status")).toHaveText(NOT_SAVED);
+  const afterFirst = original.slice(1);
+  expect((await versions(first.page, song)).edited.map((n) => [n.start, n.pitch]), "the first host's save stands").toEqual(
+    afterFirst.map((n) => [n.start, n.pitch]),
+  );
 
-  // the second save replaced the first: the deleted note is back, and nobody was told
+  // the second host reloads, sees the first host's correction, and makes their own on top of it
+  await openNotes(second.page, song);
+  await clickNote(second.page, afterFirst[0], afterFirst);
+  await second.page.keyboard.press("ArrowUp");
+  await second.page.locator("#save").click();
+  await expect(second.page.locator("#status")).toHaveText(SAVED);
   const { edited } = await versions(first.page, song);
-  expect(edited.map((n) => [n.start, n.pitch])).toEqual(original.map((n, i) => [n.start, n.pitch + (i === 1 ? 1 : 0)]));
-  await first.page.reload();
-  await expect(first.page.locator("#status")).toHaveText(/notes look doubtful/, { timeout: 60_000 });
-  expect((await versions(first.page, song)).edited).toHaveLength(original.length);
+  expect(edited.map((n) => [n.start, n.pitch]), "both corrections are kept").toEqual(afterFirst.map((n, i) => [n.start, n.pitch + (i === 0 ? 1 : 0)]));
   expect(await revert(first.page, song)).toBe(204);
 });
