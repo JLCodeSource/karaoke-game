@@ -96,6 +96,8 @@ button, input, select { padding: 6px 14px; }
 #result-badge { color: var(--ok); min-height: 1.2em; }
 #results { background: var(--surface-2); border-radius: 8px; padding: 16px; text-align: center; margin-top: 12px; }
 #final-score { font-size: 3rem; font-weight: 700; color: var(--score); }
+#results-title { margin: 0; font-size: 1rem; font-weight: 400; color: var(--dim); }
+#again { min-height: var(--tap); font-size: 1.3rem; padding: .5rem 2rem; }
 #board { display: inline-block; text-align: left; margin: 4px 0; }
 #board li.me { color: var(--sung); font-weight: 700; }
 .stars { color: var(--warn); font-size: .85rem; letter-spacing: 1px; }

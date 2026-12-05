@@ -542,6 +542,10 @@ function setup(song: Song): void {
     }
     renderBreakdown(breakdown(song.lines, song.notes, scorer));
     $("results").hidden = false;
+    if (!tvMode) { // on the TV nobody presses anything, and its frame shows the results where they are
+      $("results").scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
+      $("again").focus(); // Enter sings again
+    }
     if (!useMock && !tvMode && singerVoiced()) { // nothing sung: nothing to keep; on the TV, its page keeps it
       if (signedIn) saveAndShowBoard(song.id, r, judgements, combo);
       else saveAsGuest(song.id, r, judgements, combo);
