@@ -88,8 +88,12 @@ class ShareStore:
 
     async def revoke_all(self, player_id: str, recording_id: str | None = None) -> int:
         """Remove the player's shares (of one recording, when given); how many were removed."""
-        del player_id, recording_id  # stub: nothing removed yet
-        return 0
+        removed = 0
+        for hashed, share in await self._all():
+            if share.player_id == player_id and (recording_id is None or share.recording_id == recording_id):
+                await self.storage.delete_object(self.bucket, self.key(hashed))
+                removed += 1
+        return removed
 
     async def _put(self, hashed: str, share: ShareInfo) -> None:
         await self.storage.put_bytes(
