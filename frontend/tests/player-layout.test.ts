@@ -92,3 +92,25 @@ test("on the TV's frame the drawers go with the control rows: nobody there opens
   const hidden = /([^{}]*)\{ display: none !important; \}/.exec(css.slice(css.indexOf("body.tv .site-header")))?.[1] ?? "";
   assert.match(hidden, /body\.tv \.drawer\b/);
 });
+
+/** The declarations of the rule whose selector list is exactly `selectors`. */
+function rule(selectors: string): string {
+  const at = css.indexOf(`${selectors} {`);
+  assert.notEqual(at, -1, `player.css has no rule for ${selectors}`);
+  return css.slice(at, css.indexOf("}", at));
+}
+
+test("while singing, what was set before the song steps out of the way", () => {
+  const away = /([^{}]*)\{ display: none; \}/.exec(css.slice(css.indexOf("body.singing")))?.[1] ?? "";
+  for (const part of ["#song-form", "#queue-box", "#song-list-box", ".mix", ".drawer", "#word-timing"]) {
+    assert.match(away, new RegExp(`body\\.singing ${part.replace(".", "\\.")}\\b`), `${part} still shows while singing`);
+  }
+});
+
+test("mid-song, the singing reads at a glance: the judgement, the combo, the line being sung, your note and score", () => {
+  assert.match(rule("#note-flash"), /font-size: 1\.6rem/);
+  assert.match(rule("#combo-flash"), /font-size: 1\.6rem/);
+  assert.match(rule(".lyric-line.active"), /font-size: 1\.8rem/);
+  assert.match(rule("body.singing #pitch"), /font-size: 1\.6rem/);
+  assert.match(rule("body.singing #score-box"), /color: var\(--ink\)/);
+});
