@@ -102,9 +102,11 @@ function rule(selectors: string): string {
 
 test("while singing, what was set before the song steps out of the way", () => {
   const away = /([^{}]*)\{ display: none; \}/.exec(css.slice(css.indexOf("body.singing")))?.[1] ?? "";
-  for (const part of ["#song-form", "#queue-box", "#song-list-box", ".mix", ".drawer", "#word-timing"]) {
+  for (const part of ["#song-form", "#queue-box", "#song-list-box", ".drawer", "#word-timing"]) {
     assert.match(away, new RegExp(`body\\.singing ${part.replace(".", "\\.")}\\b`), `${part} still shows while singing`);
   }
+  // Music, Key and Speed stay: a singer finds out mid-song that it is too high, too fast or too loud
+  assert.doesNotMatch(away, /\.mix\b/);
 });
 
 test("mid-song, the singing reads at a glance: the judgement, the combo, the line being sung, your note and score", () => {
