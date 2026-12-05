@@ -5,7 +5,7 @@
 import { createHmac } from "node:crypto";
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 import { policy } from "../static.mjs";
-import { decodeQrIn } from "../qr.mjs";
+import { expectQr } from "../qr.mjs";
 
 /** Serve `context`'s pages under the production policy: the stack has no Caddy in front, so add its header here. */
 async function underPolicy(context) {
@@ -95,18 +95,11 @@ for (const role of ["host", "phone"]) {
     await expect(page.locator("#totp-setup")).toBeVisible();
     await expect(page.locator("#totp-secret")).toHaveText(secret);
 
-    // the code is whole, on screen, square and big enough to scan, and a phone reads the setup link from it
-    const qr = page.locator("#totp-qr svg");
-    const box = await qr.boundingBox();
-    const view = page.viewportSize();
-    expect(Math.abs(box.width - box.height), "the QR code is square").toBeLessThanOrEqual(1);
-    expect(box.width, "the QR code is big enough to scan").toBeGreaterThanOrEqual(220);
-    expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= view.width && box.y + box.height <= view.height, "the QR code is on screen").toBe(true);
-    const scanned = await decodeQrIn(qr);
-    expect(scanned, "what the QR code says").toBe(uri);
+    // the code is whole, on screen, square and big enough to scan, and reads as the setup link the codes below come from
+    await expectQr(page.locator("#totp-qr svg"), page.viewportSize(), { minWidth: 220, expected: uri, what: `the ${role}'s authenticator QR code` });
 
     const step = Math.floor(Date.now() / 30_000);
-    await page.locator("#totp-code").fill(totpCode(scanned, step));
+    await page.locator("#totp-code").fill(totpCode(uri, step));
     await page.locator("#totp-confirm").click();
     await expect(page.locator("#totp-message")).toHaveText("Switched on.");
     await expect(page.locator("#totp-on")).toBeVisible();
@@ -116,7 +109,7 @@ for (const role of ["host", "phone"]) {
     await submit(page, "#sign-in", account);
     await expect(page.locator("#code-box")).toBeVisible();
     await expect(page.locator("#signed-in")).toBeHidden();
-    await page.locator("#code").fill(totpCode(scanned, step + 1));
+    await page.locator("#code").fill(totpCode(uri, step + 1));
     await page.locator("#sign-in").click();
     await expectSignedInAs(page, account.name);
   });
