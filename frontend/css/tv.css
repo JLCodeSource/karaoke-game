@@ -1,6 +1,6 @@
 html, body { height: 100%; }
 body { background: radial-gradient(120% 90% at 20% 0%, var(--bg-glow) 0%, var(--bg) 60%); color: var(--ink); overflow: hidden; }
-#tv-root { height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr) clamp(18rem, 26vw, 34rem); grid-template-rows: auto minmax(0, 1fr); gap: 1.2vw; padding: 1.2vw; }
+#tv-root { height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr) clamp(18rem, 26vw, 34rem); grid-template-rows: auto minmax(0, 1fr); gap: 1.2vw; padding: 3.5vh 3.5vw; }
 header { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 2vw; flex-wrap: wrap; }
 .tag { font-size: clamp(1rem, 1.6vw, 2rem); letter-spacing: .25em; text-transform: uppercase; color: var(--cool); }
 #tv-who { font-size: clamp(2.4rem, 5.4vw, 7rem); font-weight: 800; line-height: 1.05; color: var(--accent); }
@@ -44,7 +44,7 @@ aside { display: flex; flex-direction: column; gap: 1.2vw; min-height: 0; }
 #tv-start-box .qr { width: min(36vh, 30vw); justify-self: center; }
 #tv-start-box .note { font-size: clamp(1.2rem, 2vw, 2.6rem); }
 #tv-problem { color: var(--warn); font-size: clamp(1rem, 1.6vw, 2rem); margin: 0; }
-#tv-start-box { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; gap: 2vw; background: var(--scrim); z-index: 5; }
+#tv-start-box { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; gap: 2vw; padding: 3.5vh 3.5vw; background: var(--scrim); z-index: 5; }
 #tv-start-box p { font-size: clamp(1.4rem, 3vw, 4rem); margin: 0; }
 #tv-start { font-size: clamp(1.6rem, 3.4vw, 4.4rem); padding: .5em 1.4em; border-radius: .6em; font-weight: 800; }
 /* During a song the sidebar holds the score as well, and must still fit the screen: the remote's code keeps a size a
