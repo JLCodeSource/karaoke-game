@@ -1,6 +1,6 @@
 html, body { height: 100%; }
 body { background: radial-gradient(120% 90% at 20% 0%, var(--bg-glow) 0%, var(--bg) 60%); color: var(--ink); overflow: hidden; }
-#tv-root { height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr) clamp(18rem, 26vw, 34rem); grid-template-rows: auto minmax(0, 1fr); gap: 1.2vw; padding: 1.2vw; }
+#tv-root { height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr) clamp(18rem, 26vw, 34rem); grid-template-rows: auto minmax(0, 1fr); gap: 1.2vw; padding: 3.5vh 3.5vw; }
 header { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 2vw; flex-wrap: wrap; }
 .tag { font-size: clamp(1rem, 1.6vw, 2rem); letter-spacing: .25em; text-transform: uppercase; color: var(--cool); }
 #tv-who { font-size: clamp(2.4rem, 5.4vw, 7rem); font-weight: 800; line-height: 1.05; color: var(--accent); }
@@ -16,6 +16,7 @@ main { position: relative; border-radius: 1.2vw; overflow: hidden; background: v
 #tv-rec { margin-left: auto; font-size: clamp(1rem, 1.8vw, 2.4rem); font-weight: 700; color: var(--on-strong); background: var(--danger-strong); border-radius: .4em; padding: .15em .6em; }
 #tv-idle { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 1.5vw; padding: 4vw; }
 #tv-idle strong { font-size: clamp(2rem, 5vw, 6rem); color: var(--accent); }
+#tv-idle .qr { width: min(40vh, 30vw); justify-self: center; } /* about 2.7 m away on a 55" TV */
 #tv-idle span { font-size: clamp(1.2rem, 2.4vw, 3rem); color: var(--dim); }
 /* Between turns: the night's ranking and the song's all-time board, over the player's results. */
 #tv-boards { position: absolute; inset: 0; z-index: 2; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2vw; padding: 3vw; background: var(--scrim); align-content: start; }
@@ -29,10 +30,11 @@ main { position: relative; border-radius: 1.2vw; overflow: hidden; background: v
 #tv-night-leaders { color: var(--warn); font-size: clamp(1rem, 1.8vw, 2.4rem); margin: 1vw 0 0; }
 aside { display: flex; flex-direction: column; gap: 1.2vw; min-height: 0; }
 .card { background: var(--surface); border-radius: 1.2vw; padding: 1.2vw 1.6vw; }
-.card h2 { margin: 0 0 .6vw; font-size: clamp(.9rem, 1.4vw, 1.8rem); letter-spacing: .2em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
-#tv-score { font-size: clamp(4rem, 10vw, 13rem); font-weight: 800; line-height: 1; color: var(--cool); font-variant-numeric: tabular-nums; }
+.card h2 { margin: 0 0 .6vw; font-size: clamp(1rem, 1.5vw, 1.8rem); letter-spacing: .2em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+#tv-score { font-size: clamp(3rem, min(10vw, 12vh), 13rem); font-weight: 800; line-height: 1; color: var(--cool); font-variant-numeric: tabular-nums; }
 #tv-upnext { margin: 0; padding-left: 1.6em; font-size: clamp(1.1rem, 2vw, 2.6rem); line-height: 1.35; }
 #tv-upnext li { margin-bottom: .5vw; }
+#tv-upnext-empty { color: var(--dim); font-size: clamp(1.1rem, 2vw, 2.6rem); margin: 0; }
 #tv-more { color: var(--dim); font-size: clamp(1rem, 1.6vw, 2rem); margin: .4vw 0 0; }
 .join { margin-top: auto; }
 .qr { width: clamp(9rem, 15vw, 20rem); background: var(--paper); padding: .6vw; border-radius: .8vw; }
@@ -44,14 +46,19 @@ aside { display: flex; flex-direction: column; gap: 1.2vw; min-height: 0; }
 #tv-start-box .qr { width: min(36vh, 30vw); justify-self: center; }
 #tv-start-box .note { font-size: clamp(1.2rem, 2vw, 2.6rem); }
 #tv-problem { color: var(--warn); font-size: clamp(1rem, 1.6vw, 2rem); margin: 0; }
-#tv-start-box { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; gap: 2vw; background: var(--scrim); z-index: 5; }
+#tv-start-box { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; gap: 2vw; padding: 3.5vh 3.5vw; background: var(--scrim); z-index: 5; }
 #tv-start-box p { font-size: clamp(1.4rem, 3vw, 4rem); margin: 0; }
 #tv-start { font-size: clamp(1.6rem, 3.4vw, 4.4rem); padding: .5em 1.4em; border-radius: .6em; font-weight: 800; }
-/* During a song the sidebar holds the score as well, and must still fit the screen: the remote's code keeps a size a
-   phone can scan, the up-next list shows the turns that fit, and the address and note under the code (on the idle and
-   start screens) wait until the song is over. */
+/* During a song the sidebar holds the score as well, and must fit the screen down to 720p without smaller type: the
+   remote's code keeps a size a phone can scan, with its heading beside it; the score's label sits beside the score, and
+   the score and video cards keep less padding; the up-next list shows the turns that fit, its first one whole; and the
+   address and note under the code (on the idle and start screens) wait until the song is over. */
 aside > .card { flex: none; }
 aside > .card:has(#tv-upnext) { flex: 0 1 auto; min-height: 0; overflow: hidden; }
 #tv-root:has(#tv-frame:not([hidden])) :is(#tv-remote-link, #tv-remote-note, .card:has(#tv-video-mode) h2) { display: none; }
-#tv-score { font-size: clamp(3rem, min(10vw, 12vh), 13rem); }
-#tv-root:has(#tv-frame:not([hidden])) .join .qr { width: clamp(9rem, min(15vw, 24vh), 20rem); }
+#tv-root:has(#tv-frame:not([hidden])) :is(#tv-score-box, .card:has(#tv-video-mode)) { padding-block: .6vw; }
+#tv-root:has(#tv-frame:not([hidden])) #tv-score-box { display: flex; align-items: baseline; justify-content: space-between; gap: 1.2vw; }
+#tv-root:has(#tv-frame:not([hidden])) .join { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 1.2vw; }
+#tv-root:has(#tv-frame:not([hidden])) :is(#tv-score-box, .join) h2 { margin: 0; }
+#tv-root:has(#tv-frame:not([hidden])) .join h2 { grid-column: 2; grid-row: 1; }
+#tv-root:has(#tv-frame:not([hidden])) .join .qr { grid-column: 1; grid-row: 1; width: clamp(9rem, min(15vw, 24vh), 20rem); }

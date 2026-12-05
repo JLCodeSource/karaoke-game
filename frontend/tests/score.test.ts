@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createScorer, pitchError, gradeFor, noteAt, hzToMidi, midiName, type Scorer } from "../js/score.js";
+import { createScorer, formatCounts, pitchError, gradeFor, noteAt, hzToMidi, midiName, type Scorer } from "../js/score.js";
 import { must } from "./helpers.ts";
 
 const melody = [
@@ -159,4 +159,9 @@ test("asking for the summary during the song does not break the streak", () => {
   const r = s.summary();
   assert.equal(r.counts.miss, 1);
   assert.equal(r.bestStreak, 4);
+});
+
+test("formatCounts names each grade's count and the longest streak", () => {
+  const summary = { score: 71, notesDone: 10, counts: { perfect: 4, good: 3, ok: 2, miss: 1 }, bestStreak: 6 };
+  assert.equal(formatCounts(summary), "4 perfect, 3 good, 2 ok, 1 missed - longest streak 6");
 });

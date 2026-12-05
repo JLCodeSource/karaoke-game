@@ -1,13 +1,15 @@
 // The singer's camera and the performance video, on the real stack: one turn sung from a phone with Chrome's fake camera.
 // The camera is off until the singer turns it on; then it shows on the TV, in its box or dimmed behind the song, from either
-// camera, and turning it off leaves the voice and the song going. Recording is the singer's choice and needs an account
-// signed in on the TV: a guest TV says so; a signed-in one makes one video, keeps it private to that account, and it plays
-// with picture and sound. Between turns the TV shows the song's all-time board (players only) beside the night's ranking;
-// the next singer's turn lets this phone go.
+// camera, and turning it off leaves the voice and the song going. Recording is the singer's choice: the host's TV makes
+// one video of a turn a signed-in singer queued under their own name, keeps it private to that singer's account, and it
+// plays with picture and sound. Between turns the TV shows the song's all-time board
+// (players only) beside the night's ranking; the next singer's turn lets this phone go. Nothing is recorded of a guest's
+// turn, nor on a TV with no host signed in, and the phone says why.
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 import { expectQr } from "../harness/qr.mjs";
 import { held, oneNote } from "../harness/wav.mjs";
-import { clearQueue } from "../harness/queue.mjs";
+import { clearQueue, queueSong } from "../harness/queue.mjs";
+import { joinPhone } from "../harness/phone.mjs";
 
 const ROOMS = "/api/v1/phone/rooms";
 const TITLE = "Video One Note Long";
@@ -23,14 +25,14 @@ test("the singer's camera on the TV, and their performance video", async ({ open
   const host = await seed.host(remote.context);
   await clearQueue(remote.context.request);
   const tv = await open("tv-hd", { allow: SIGNED_OUT });
+  await seed.host(tv.context); // the night's TV is the host's screen
   const roomsOpened = [];
   tv.page.on("response", (r) => r.request().method() === "POST" && r.url().endsWith(ROOMS) && roomsOpened.push(r));
   await tv.page.goto("/tv.html?video=box&results=120");
   await expect(tv.page.locator("#tv-remote-link")).toHaveText(/\/remote\.html$/);
   const remoteUrl = await tv.page.locator("#tv-remote-link").textContent();
   await remote.page.goto(new URL(remoteUrl).pathname);
-  await remote.page.locator("#remote-singers").fill(`Cat & ${host.name}`);
-  await remote.page.locator(`#remote-results li:has-text("${TITLE}") button:has-text("Add")`).click();
+  await queueSong(remote.page, TITLE, `Cat & ${host.name}`);
   await expect(remote.page.locator("#remote-next")).toHaveText("Start the first turn");
   await remote.page.locator("#remote-next").click();
   if (await tv.page.locator("#tv-start-box").isVisible()) await tv.page.locator("#tv-start").click();
@@ -46,11 +48,7 @@ test("the singer's camera on the TV, and their performance video", async ({ open
 
   // --- the singer's phone joins; its camera is off until asked
   const singer = await open("phone", { allow: SIGNED_OUT, mic: IN_TUNE });
-  const link = new URL(joinUrl);
-  await singer.page.goto(`${link.pathname}${link.hash}`);
-  await singer.page.locator("#start-mic").tap();
-  await expect(singer.page.locator("#status")).toHaveText(/^Connected/);
-  await expect(song.locator("#phone-status")).toHaveText("Phone connected.");
+  await joinPhone(singer.page, song, joinUrl);
   await expect(singer.page.locator("#preview"), "the camera is off until the singer turns it on").toBeHidden();
   await expect(tv.page.locator("#tv-video-box")).toBeHidden();
   await expect(singer.page.locator("#record-box"), "recording is offered only with the camera on").toBeHidden();
@@ -66,6 +64,14 @@ test("the singer's camera on the TV, and their performance video", async ({ open
   await videoOnTv();
   await expect(tv.page.locator("#tv-video-box")).toHaveAttribute("data-layout", "box");
   await expect(song.locator("#phone-video")).toBeHidden();
+  // a 720p TV's sidebar fits the screen during a song: the up-next card still shows its first line, whole
+  const sidebar = await tv.page.evaluate(() => {
+    const card = document.getElementById("tv-upnext").closest(".card").getBoundingClientRect();
+    const line = (document.querySelector("#tv-upnext li") ?? document.getElementById("tv-upnext-empty")).getBoundingClientRect();
+    return { card: card.bottom, line: line.bottom, join: document.querySelector("aside > .join").getBoundingClientRect().bottom, screen: innerHeight };
+  });
+  expect(sidebar.line, "the up-next card's first line is cut off").toBeLessThanOrEqual(sidebar.card);
+  expect(sidebar.join, "the sidebar runs off the screen").toBeLessThanOrEqual(sidebar.screen);
   await expectQr(tv.page.locator("#tv-qr svg"), tv.page.viewportSize(), { minWidth: 150, expected: remoteUrl, what: "remote's code during a song, video in its box" });
 
   // --- the back camera, then dimmed behind the song
@@ -82,19 +88,11 @@ test("the singer's camera on the TV, and their performance video", async ({ open
   await expect.poll(rollTime, { message: "the song carries on" }).toBeGreaterThan(before);
   await expect(singer.page.locator("#status"), "the microphone stays on").toHaveText(/^Connected/);
 
-  // --- recording: off until asked; a TV nobody is signed in on says so and records nothing
+  // --- recording: off until asked; then the turn, queued by the signed-in host under their own name, is recorded for them
   await singer.page.locator("#camera-toggle").tap();
   await videoOnTv();
   await expect(singer.page.locator("#record-badge")).toBeHidden();
   await expect(tv.page.locator("#tv-rec")).toBeHidden();
-  await singer.page.locator("#record-toggle").tap();
-  await expect(singer.page.locator("#record-note")).toBeVisible();
-  await expect(singer.page.locator("#record-note")).toHaveText(/sign in on the TV/i);
-  await expect(singer.page.locator("#record-badge"), "a guest is not recorded").toBeHidden();
-  await expect(tv.page.locator("#tv-rec")).toBeHidden();
-
-  // --- someone signs in on the TV: the performance is recorded, with the song's overlay, for their account
-  await seed.account(tv.context, "Filmed");
   await singer.page.locator("#record-overlay").check();
   await singer.page.locator("#record-toggle").tap();
   await expect(singer.page.locator("#record-badge")).toHaveText(/Recording/);
@@ -102,10 +100,10 @@ test("the singer's camera on the TV, and their performance video", async ({ open
   await tv.page.waitForTimeout(3000); // a few seconds of singing, to the camera
   await expect(tv.page.locator("#tv-score-label")).toHaveText("Final score", { timeout: 40_000 });
 
-  // --- one video, the TV account's, of this song; the phone is back to off
-  const videos = async () => (await (await tv.context.request.get("/api/v1/me/recordings?kind=video")).json()).recordings;
-  await expect.poll(async () => (await videos()).length, { message: "the video is uploaded when the song ends", timeout: 15_000 }).toBe(1);
-  const [video] = await videos();
+  // --- one video of this song, the turn's account's; the phone is back to off
+  const videos = async (context) => (await (await context.request.get("/api/v1/me/recordings?kind=video")).json()).recordings;
+  await expect.poll(async () => (await videos(remote.context)).length, { message: "the video is uploaded when the song ends", timeout: 15_000 }).toBe(1);
+  const [video] = await videos(remote.context);
   expect(video.kind).toBe("video");
   expect(video.content_type).toMatch(/^video\/(webm|mp4)/);
   expect(video.size, "big enough to be a video").toBeGreaterThan(5000);
@@ -113,7 +111,7 @@ test("the singer's camera on the TV, and their performance video", async ({ open
   await expect(singer.page.locator("#record-toggle")).toHaveText("Record this performance");
 
   // --- it plays: 960x540, the length of the take, a picture that is not black, and sound
-  const played = await tv.page.evaluate(async (id) => {
+  const played = await remote.page.evaluate(async (id) => {
     const blob = await (await fetch(`/api/v1/recordings/${id}`)).blob();
     const v = document.createElement("video"); v.muted = false; v.src = URL.createObjectURL(blob);
     const ctx = new AudioContext(), source = ctx.createMediaElementSource(v), analyser = ctx.createAnalyser(); source.connect(analyser);
@@ -148,14 +146,28 @@ test("the singer's camera on the TV, and their performance video", async ({ open
   }
 
   // --- a new singer's turn: the TV lets this phone go (microphone off, told why), in the night's one room
-  await remote.page.locator("#remote-singers").fill("Dee");
-  await remote.page.locator(`#remote-results li:has-text("${TITLE}") button:has-text("Add")`).click();
+  await queueSong(remote.page, TITLE, "Dee");
   await expect(remote.page.locator("#remote-next")).toBeEnabled();
   await remote.page.locator("#remote-next").click();
   if (await remote.page.locator("#remote-next").textContent() === "Tap again to skip") await remote.page.locator("#remote-next").click();
   await expect(tv.page.locator("#tv-who")).toHaveText("Dee");
   await expect(singer.page.locator("#status")).toHaveText(/next singer/);
   await expect(singer.page.locator("#stop"), "the released phone's microphone is off").toBeHidden();
+
+  // --- Dee's phone joins the same room; nothing is recorded of a guest's turn, nor with no host on the TV, and it says why
+  const dee = await open("phone", { allow: SIGNED_OUT, mic: IN_TUNE });
+  await joinPhone(dee.page, song, joinUrl);
+  await dee.page.locator("#camera-toggle").tap();
+  await expect(dee.page.locator("#record-box")).toBeVisible({ timeout: 15_000 });
+  const asksToRecord = async (note) => {
+    await dee.page.locator("#record-toggle").tap();
+    await expect(dee.page.locator("#record-note")).toHaveText(note);
+    await expect(dee.page.locator("#record-badge"), "nothing is recorded").toBeHidden();
+    await expect(tv.page.locator("#tv-rec")).toBeHidden();
+  };
+  await asksToRecord(/queue the song yourself, signed in/i);
+  expect((await tv.context.request.delete("/api/v1/sessions", { headers: { origin: new URL(baseURL).origin } })).status(), "the host signs out on the TV").toBe(204);
+  await asksToRecord(/a host must be signed in on the TV/i);
   expect(roomsOpened, "one phone room for the night").toHaveLength(1);
   await clearQueue(remote.context.request);
 });

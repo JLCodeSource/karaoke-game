@@ -48,6 +48,10 @@ export interface Summary {
   bestStreak: number;
 }
 
+/** The results' counts line: how many notes earned each grade, and the longest run without a miss. */
+export const formatCounts = ({ counts, bestStreak }: Summary): string =>
+  `${counts.perfect} perfect, ${counts.good} good, ${counts.ok} ok, ${counts.miss} missed - longest streak ${bestStreak}`;
+
 export interface Scorer {
   options: ScoreOptions;
   addSample(t: number, midi: number | null | undefined): SampleResult | null;
