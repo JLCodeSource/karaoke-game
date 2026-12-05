@@ -38,7 +38,8 @@ test("frames that change nothing on screen leave the time and the score alone", 
   }
   assert.equal(page.el("time").textContent, "1.2s");
   assert.equal(timeWrites(), 1, "the time is written once, when it first reads 1.2 s");
-  assert.equal(scoreWrites(), 1, "the score is written once while it stays the same");
+  assert.equal(page.el("score").textContent, "0");
+  assert.equal(scoreWrites(), 0, "the score already shows 0, so it is not written again");
   audio.currentTime = 1.31;
   player.frame();
   assert.equal(page.el("time").textContent, "1.3s");
