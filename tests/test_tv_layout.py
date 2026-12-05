@@ -120,3 +120,35 @@ def test_the_idle_screen_points_at_the_code_to_scan() -> None:
     idle = re.search(r'<div id="tv-idle">(.*?)</div>', PAGES["tv.html"], re.S)
     assert idle, "tv.html has no idle screen"
     assert re.search(r"[Ss]can the code", idle.group(1)), f"the idle screen does not point at the code: {idle.group(1)}"
+
+
+# Motion on the TV (design audit T5): a room that asks for reduced motion gets none. A transition timed by the tokens
+# (--fast, --slow) stops through them; any other needs a reduced-motion rule of its own for the same element.
+REDUCED = re.compile(r"@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{((?:[^{}]*\{[^{}]*\})*)\s*\}")
+
+
+def _moving(sheet: str) -> list[tuple[str, str]]:
+    css = without_comments((CSS / sheet).read_text())
+    outside = REDUCED.sub("", css)
+    return [
+        (sheet, selector.strip())
+        for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", outside)
+        if re.search(r"(transition|animation)\s*:", body) and not re.search(r"var\(--(fast|slow)\)", body)
+        for selector in selectors.split(",")
+    ]
+
+
+def _stilled(sheet: str) -> set[str]:
+    css = without_comments((CSS / sheet).read_text())
+    return {
+        selector.strip()
+        for block in REDUCED.findall(css)
+        for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", block)
+        if re.search(r"(transition|animation)\s*:\s*none", body)
+        for selector in selectors.split(",")
+    }
+
+
+@pytest.mark.parametrize(("sheet", "selector"), [*_moving("tv.css"), *_moving("player.css")])
+def test_every_tv_transition_stops_for_reduced_motion(sheet: str, selector: str) -> None:
+    assert selector in _stilled(sheet), f"{sheet} {selector} moves even when the room asks for reduced motion"
