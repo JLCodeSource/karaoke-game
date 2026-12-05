@@ -1,18 +1,18 @@
-body { margin: 0; font-family: system-ui, sans-serif; background: #1a202c; color: #e2e8f0; }
+body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--ink); }
 main { max-width: 720px; margin: 0 auto; padding: 20px; }
 h1 { font-size: 1.5rem; }
-a { color: #90cdf4; }
+a { color: var(--link); }
 [hidden] { display: none !important; }
 #recording-list { list-style: none; padding: 0; }
-#recording-list li { border-bottom: 1px solid #2d3748; padding: 12px 0; }
+#recording-list li { border-bottom: 1px solid var(--surface-2); padding: 12px 0; }
 .what { margin: 0 0 6px; }
-.when { color: #a0aec0; font-size: .85rem; }
+.when { color: var(--dim); font-size: .85rem; }
 video, audio { display: block; width: 100%; max-width: 100%; }
-video { max-height: 360px; background: #000; border-radius: 6px; }
-button { font: inherit; padding: 4px 10px; margin: 8px 8px 0 0; border-radius: 6px; border: 1px solid #4a5568; background: #2d3748; color: inherit; cursor: pointer; }
-.danger { border-color: #c53030; }
-select { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid #4a5568; background: #2d3748; color: inherit; margin-left: 6px; }
-label[for="kind"] { color: #a0aec0; }
-.share-panel { margin-top: 8px; padding: 8px; border: 1px solid #2d3748; border-radius: 6px; }
-.share-panel input.link { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid #4a5568; background: #2d3748; color: inherit; }
+video { max-height: 360px; background: var(--bg-deep); border-radius: 6px; }
+button { font: inherit; padding: 4px 10px; margin: 8px 8px 0 0; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-2); color: inherit; cursor: pointer; }
+.danger { border-color: var(--danger); }
+select { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-2); color: inherit; margin-left: 6px; }
+label[for="kind"] { color: var(--dim); }
+.share-panel { margin-top: 8px; padding: 8px; border: 1px solid var(--surface-2); border-radius: 6px; }
+.share-panel input.link { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-2); color: inherit; }
 .links { padding-left: 18px; }
