@@ -16,6 +16,7 @@ from db import make_engine
 from recordings import RecordingStore
 from settings import get_settings
 from shares import ShareStore
+from store import list_names
 
 PASSWORD = secrets.token_urlsafe(16)
 SONG = str(uuid.uuid4())
@@ -23,7 +24,12 @@ TAKE = bytes(range(256)) * 40  # invented bytes stand in for a video: the routes
 
 
 @pytest.fixture
-def api(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+def storage() -> FakeStorage:
+    return FakeStorage()
+
+
+@pytest.fixture
+def api(database_url: str, monkeypatch: pytest.MonkeyPatch, storage: FakeStorage) -> Iterator[TestClient]:
     async def wipe() -> None:
         engine = make_engine(database_url)
         async with engine.begin() as conn:
@@ -33,7 +39,6 @@ def api(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
     monkeypatch.setenv("DATABASE_URL", database_url)
     deps = importlib.import_module("deps")
     app = importlib.import_module("main").app
-    storage = FakeStorage()
     bucket = get_settings().recordings_bucket
     app.dependency_overrides[deps.get_recordings] = lambda: RecordingStore(storage, bucket, 1_000_000)
     app.dependency_overrides[deps.get_shares] = lambda: ShareStore(storage, bucket)
@@ -136,6 +141,22 @@ def test_a_revoked_link_and_a_deleted_recording_stop_playing(api: TestClient) ->
     assert api.delete(f"/api/v1/recordings/{rec_id}").status_code == 204
     assert api.get(f"/api/v1/shared/{second['token']}").status_code == 404
     assert api.get(f"/api/v1/shared/{second['token']}/media").status_code == 404
+
+
+async def share_objects(storage: FakeStorage) -> list[str]:
+    return sorted(n for n in await list_names(storage, get_settings().recordings_bucket) if n and n.startswith("share."))
+
+
+def test_deleting_a_recording_removes_its_share_links_from_the_bucket(api: TestClient, storage: FakeStorage) -> None:
+    sign_up(api, "Ann")
+    doomed, kept = record(api), record(api)
+    share(api, doomed)
+    share(api, doomed, expires_in_days=1)
+    share(api, kept)
+    assert len(asyncio.run(share_objects(storage))) == 3
+    assert api.delete(f"/api/v1/recordings/{doomed}").status_code == 204
+    assert len(asyncio.run(share_objects(storage))) == 1, "only the other recording's share is left"
+    assert len(api.get(f"/api/v1/recordings/{kept}/shares").json()["shares"]) == 1
 
 
 def test_a_link_may_expire_after_whole_days(api: TestClient) -> None:
