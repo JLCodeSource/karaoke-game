@@ -43,7 +43,9 @@ def runs(monkeypatch: pytest.MonkeyPatch) -> list[Run]:
 async def test_serve_runs_the_server_on_stdio(runs: list[Run]) -> None:
     await serve(ENV)
 
-    assert runs == [({"get_queue", "pipeline_status", "search_songs", "song_details", "song_status"}, "stdio")]
+    assert runs == [
+        ({"get_queue", "list_phone_rooms", "pipeline_status", "search_songs", "song_details", "song_status"}, "stdio")
+    ]
 
 
 def test_the_action_scopes_come_from_karaoke_mcp_scopes() -> None:
