@@ -355,14 +355,13 @@ class SongStore:
         """The song's notes: the corrected copy when there is one (unless ``edited`` is False), else as extracted."""
         if edited and (corrected := await self.get_edited_melody(song_id)) is not None:
             return corrected
-        key = f"{song_id}.json"
-        if not await self.storage.object_exists(self.settings.melody_bucket, key):
-            return None
-        notes: list[dict[str, Any]] = json.loads(await self.storage.get_object(self.settings.melody_bucket, key))
-        return notes
+        return await self._read_notes(f"{song_id}.json")
 
     async def get_edited_melody(self, song_id: str) -> list[dict[str, Any]] | None:
-        key = self.edited_melody_key(song_id)
+        return await self._read_notes(self.edited_melody_key(song_id))
+
+    async def _read_notes(self, key: str) -> list[dict[str, Any]] | None:
+        """The notes kept under ``key`` in the melody bucket, or None when there is no such object."""
         if not await self.storage.object_exists(self.settings.melody_bucket, key):
             return None
         notes: list[dict[str, Any]] = json.loads(await self.storage.get_object(self.settings.melody_bucket, key))
