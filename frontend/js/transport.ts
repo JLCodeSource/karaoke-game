@@ -9,6 +9,10 @@ export interface Transport {
 export interface TransportOptions {
   raf?: (callback: FrameRequestCallback) => number;
   caf?: (handle: number) => void;
+  /** The clock frames are paced by, in ms. */
+  now?: () => number;
+  /** The least time between published frames, in ms (0: every frame). */
+  gapMs?: () => number;
 }
 
 export function createTransport(
