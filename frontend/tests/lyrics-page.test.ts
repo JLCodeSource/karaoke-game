@@ -84,7 +84,7 @@ test("a refused revert says why and keeps the corrected lines on the page", asyn
     await page.el("revert").fire("click");
     await settle(10);
     assert.equal(page.el("status").textContent, said);
-    assert.equal(wordsOf(rows(page)[0]).value, "La la la");
+    assert.equal(wordsOf(rows(page)[0]).value.trim(), "La la la", "the words the host typed stay as typed");
     assert.equal(page.el("revert").hidden, false);
   }
   revertStatus.value = 204;

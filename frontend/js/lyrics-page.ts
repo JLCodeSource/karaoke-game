@@ -78,7 +78,11 @@ async function save(): Promise<void> {
 }
 
 async function revert(): Promise<void> {
-  await fetch(linesUrl, { method: "DELETE" });
+  const res = await fetch(linesUrl, { method: "DELETE" });
+  if (!res.ok) {
+    $("status").textContent = res.status === 401 ? "Sign in again as a host to revert." : `Could not revert (${res.status}).`;
+    return;
+  }
   const versions = (await (await fetch(linesUrl)).json()) as Versions;
   show(versions.original);
   $("revert").hidden = true;
