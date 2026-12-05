@@ -65,6 +65,8 @@ test("loading shows the title, the remembered key, the vocal and which notes loo
   for (const id of ["listen", "down", "up", "delete", "undo", "save"]) assert.equal(el(id).disabled, true, id);
   assert.ok(ctx.texts.includes("C4"), "octave labels are drawn");
   assert.ok(ctx.strokes >= 1, "the suspect is outlined");
+  // dashed, so it reads apart from the selection's solid outline without its amber (design audit N2)
+  assert.ok(ctx.dashes.some((d) => Array.isArray(d) && d.length > 0), "the suspect's outline is dashed");
 });
 
 test("clicking a note selects it and enables its buttons; clicking nothing deselects", async () => {
