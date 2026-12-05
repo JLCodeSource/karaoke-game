@@ -14,6 +14,9 @@ const NOT_SAVED = "Not saved: someone else saved this song's notes after you ope
 /** The song's notes as the server keeps them: the extracted ones, and the corrections (or null). */
 const versions = async (page, song) => (await page.request.get(`/api/v1/songs/${song}/melody`)).json();
 
+/** Each note's [start, pitch], its pitch raised by `raise(i)` semitones: what a check of saved notes compares. */
+const placed = (notes, raise = () => 0) => notes.map((n, i) => [n.start, n.pitch + raise(i)]);
+
 /** Open the melody page for `song` on a host's `page`, and wait for its notes and the vocal's analysis. */
 async function openNotes(page, song) {
   await page.goto(`/melody.html?id=${song}`);
@@ -73,7 +76,7 @@ test("a host moves and deletes notes and saves; a player is scored against the c
   // the server keeps both: the extracted notes, and the corrections the player now uses
   const after = await versions(host.page, song);
   expect(after.original).toEqual(original);
-  expect(after.edited.map((n) => [n.start, n.pitch])).toEqual(original.slice(0, -1).map((n) => [n.start, n.pitch + TRITONE]));
+  expect(placed(after.edited)).toEqual(placed(original.slice(0, -1), () => TRITONE));
 
   // a player in another browser, holding the corrected pitch, sings in tune: against the extracted notes it is a tritone off
   const player = await open("host", { mic: held(ONE_PITCH + TRITONE) });
@@ -110,9 +113,7 @@ test("two hosts save the same song's notes: the second, whose page is behind, is
   await second.page.locator("#save").click();
   await expect(second.page.locator("#status")).toHaveText(NOT_SAVED);
   const afterFirst = original.slice(1);
-  expect((await versions(first.page, song)).edited.map((n) => [n.start, n.pitch]), "the first host's save stands").toEqual(
-    afterFirst.map((n) => [n.start, n.pitch]),
-  );
+  expect(placed((await versions(first.page, song)).edited), "the first host's save stands").toEqual(placed(afterFirst));
 
   // the second host reloads, sees the first host's correction, and makes their own on top of it
   await openNotes(second.page, song);
@@ -121,6 +122,6 @@ test("two hosts save the same song's notes: the second, whose page is behind, is
   await second.page.locator("#save").click();
   await expect(second.page.locator("#status")).toHaveText(SAVED);
   const { edited } = await versions(first.page, song);
-  expect(edited.map((n) => [n.start, n.pitch]), "both corrections are kept").toEqual(afterFirst.map((n, i) => [n.start, n.pitch + (i === 0 ? 1 : 0)]));
+  expect(placed(edited), "both corrections are kept").toEqual(placed(afterFirst, (i) => (i === 0 ? 1 : 0)));
   expect(await revert(first.page, song)).toBe(204);
 });
