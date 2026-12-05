@@ -18,6 +18,8 @@ API key loses most of its powers.
 * The pages use the host's session instead of the API key. The queue has guest and host rules: a guest manages only
   their own turns.
 * The API key opens only the scripts' routes (see the note below).
+* A host can correct a song's lyric lines (words and start times) on a new lyrics page, linked from the notes page. The
+  original lyrics are kept, so a correction can be reverted.
 * Authenticator codes and passkey removal limit failed attempts.
 
 ### Phone rooms and the phone page
@@ -187,6 +189,8 @@ Do these in order. The commands assume the `https` profile; leave `--profile htt
    - **Database migrations 0007 to 0010** (hosts, host actions, turn players, queue owners) run by themselves when
      `karaoke-app` starts (Alembic upgrades to head). There's no command to run.
    - The separator's models download again into the new `separation-tmp` volume.
+   - Lyric corrections are stored beside each song's own lyrics in the MinIO lyrics bucket (`<song id>.edited.json`), so
+     they need no migration either.
 6. **Check the stack:**
 
    ```bash
