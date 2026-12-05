@@ -17,7 +17,7 @@ const MESSAGES: Record<PhoneState, string> = {
   closed: "Disconnected from the game.",
   refused: "This link has expired. Scan the QR code on the player again.",
   taken: "Another phone is already connected to this player.",
-  reconnecting: "", // stub
+  reconnecting: "Connection lost. Reconnecting...",
   released: "Your turn is over: the TV has moved on to the next singer. Thanks for singing!",
 };
 
