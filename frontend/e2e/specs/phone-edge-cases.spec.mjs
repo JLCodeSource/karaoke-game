@@ -57,6 +57,22 @@ test("a phone joins from the TV's QR code, and the TV shows it waiting, connecte
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
 });
 
+test("a phone browser without the Wake Lock API keeps its screen on with a hidden video", async ({ open, seed }) => {
+  const { tv, path } = await tvWithRoom(open, seed);
+  const phone = await open("phone");
+  await phone.context.addInitScript(() => delete Navigator.prototype.wakeLock); // as an older phone browser has none
+  await phone.page.goto(path);
+  await phone.page.locator("#start-mic").tap();
+  await expect(phone.page.locator("#status")).toHaveText(PHONE.connected);
+  await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
+  await expect(phone.page.locator("#wake-note")).toHaveText(/^This browser cannot lock the screen, so the page is playing a video you cannot see/);
+  await expect.poll(() => phone.page.locator("#wake-video").evaluate((video) => !video.paused && video.currentTime > 0), { message: "the hidden video plays" }).toBe(true);
+
+  await phone.page.locator("#stop").tap();
+  await expect.poll(() => phone.page.locator("#wake-video").evaluate((video) => video.paused), { message: "and stops with the microphone" }).toBe(true);
+  await expect(phone.page.locator("#wake-note")).toBeHidden();
+});
+
 test("a phone whose microphone is refused says so and offers to try again; the TV keeps waiting", async ({ open, seed, playwright, launchOptions, baseURL }) => {
   const { tv, path } = await tvWithRoom(open, seed);
   // a browser whose permission prompt is answered "deny" (the harness's browsers answer "allow")
