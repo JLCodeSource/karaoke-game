@@ -116,11 +116,12 @@ test("phone: an answer or candidate before it has offered is ignored; the offer 
   assert.equal(FakePc.all.at(-1)?.remote, null);
 });
 
-test("phone: a closed socket is 'refused' for the server's expiry codes and 'closed' otherwise", async () => {
-  for (const [code, state] of [[4401, "refused"], [4404, "refused"], [1006, "closed"]] as const) {
-    const { states, socket } = await phone();
+test("phone: a closed socket is 'refused' for the server's expiry codes, 'closed' for its other codes, and a dropped one reconnects", async () => {
+  for (const [code, state] of [[4401, "refused"], [4404, "refused"], [4409, "closed"], [1006, "reconnecting"]] as const) {
+    const { states, socket, session } = await phone();
     socket.onclose?.({ code });
     assert.equal(states.at(-1), state);
+    session.stop(); // no attempt left waiting
   }
 });
 

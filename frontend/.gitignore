@@ -69,3 +69,5 @@ js/qr-svg.js
 js/host-key.js
 js/tv-recording.js
 js/scoreboard.js
+js/backdrop.js
+js/motion.js

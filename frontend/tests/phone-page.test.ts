@@ -385,3 +385,19 @@ test("Stop still says Stopped. when the stopped link's socket reports that it cl
   assert.equal(page.el("status").textContent, "Stopped.");
   assert.equal(page.el("start-box").hidden, false, "it offers to start again");
 });
+
+test("a dropped connection says the phone is reconnecting, not that it is disconnected", async () => {
+  await page.el("stop").fire("click"); // the earlier tests left their sessions running
+  await page.el("start-mic").fire("click");
+  await settle();
+  const socket = FakeSocket.last;
+  socket.receive({ type: "resume", secret: "s" });
+  await playerJoins();
+  socket.closed = true;
+  socket.onclose?.({ code: 1006 }); // the network dropped it
+  assert.equal(page.el("status").textContent, "Connection lost. Reconnecting...");
+  assert.equal(page.el("status").dataset["state"], "reconnecting");
+  assert.equal(page.el("stop").hidden, false, "the singer can still stop");
+  await page.el("stop").fire("click"); // and the waiting attempt goes with it
+  assert.equal(page.el("status").textContent, "Stopped.");
+});
