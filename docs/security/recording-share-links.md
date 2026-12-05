@@ -52,7 +52,12 @@ chat app arrives from elsewhere.
 
 ## Expiry and revocation
 
-- An expired share is treated as gone at once; its object stays until the owner revokes it.
-- Revoking deletes the object, so the link stops working on the next request. Deleting the recording also stops every
-  link to it (the lookup finds no recording); the share objects are left behind. Removing them with the recording, and
-  with the account, is a follow-up.
+- An expired share is treated as gone at once. Its object stays until the owner revokes it, or until the recording or
+  the account is deleted.
+- Revoking deletes the object, so the link stops working on the next request.
+- Deleting a recording (`DELETE /api/v1/recordings/{id}`) deletes every share object of that recording too. Deleting
+  all of one's recordings (`DELETE /api/v1/me/recordings`) or the account (by password or passkey) deletes every share
+  object of the player's.
+  - The share objects go after the recordings, so a link already finds no recording while they are being removed.
+  - For the account, they go before the account itself, so a failure part-way leaves the player able to try again.
+  - Other players' shares are never touched. `ShareStore.revoke_all` picks shares by the owner recorded in each one.
