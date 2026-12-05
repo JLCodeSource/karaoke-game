@@ -9,10 +9,15 @@
   <link rel="stylesheet" href="css/melody.css">
 </head>
 <body>
+<header class="site-header">
+  <a class="site-name" href="./">Karaoke</a>
+  <nav aria-label="Main"><a href="player.html">Sing</a><a href="tv.html">Tonight</a><a href="add.html">Add a song</a><a href="music.html">Your music</a><a href="recordings.html">Recordings</a><a href="account.html">Account</a></nav>
+  <span id="site-who" class="site-who" hidden></span>
+</header>
 <main>
   <h1>Check the notes <small id="title"></small></h1>
   <p class="hint">The blue dots are the singer's own pitch from the separated vocal; the bars are the notes the game
-    scores you against. Notes the vocal mostly disagrees with are outlined. <a id="back" href="player.html">Back to the player</a></p>
+    scores you against. Notes the vocal mostly disagrees with are outlined. <a id="back" href="player.html">Sing this song</a> · <a id="compare" href="lab.html">Compare separations</a></p>
   <p id="status" aria-live="polite">Loading…</p>
   <canvas id="roll" aria-label="Melody notes and the vocal's pitch" tabindex="0"></canvas>
   <div class="controls">
@@ -42,5 +47,6 @@
   <audio id="vocal" preload="auto"></audio>
 </main>
 <script type="module" src="js/melody-page.js"></script>
+<script type="module" src="js/site-header.js"></script>
 </body>
 </html>
