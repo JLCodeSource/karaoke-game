@@ -7,21 +7,12 @@
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 import { expectQr } from "../harness/qr.mjs";
 import { held, oneNote } from "../harness/wav.mjs";
+import { clearQueue } from "../harness/queue.mjs";
 
 const ROOMS = "/api/v1/phone/rooms";
 const TITLE = "Video One Note Long";
 // one note, held by the phone's microphone, for 25 s: time to join, film, flip, record and still be singing
 const SONG = oneNote(40), IN_TUNE = held();
-
-/** The night starts from an empty queue (the stack is shared by the run's tests): the host clears it. */
-async function clearQueue(request) {
-  for (;;) {
-    const { turns } = await (await request.get("/api/v1/queue")).json();
-    if (turns.length === 0) return;
-    for (const turn of turns.filter((t) => t.status !== "singing")) expect((await request.delete(`/api/v1/queue/${turn.entry_id}`)).status()).toBe(204);
-    if (turns.some((t) => t.status === "singing")) await request.post("/api/v1/queue/next");
-  }
-}
 
 test("the singer's camera on the TV, and their performance video", async ({ open, seed, playwright, baseURL }) => {
   test.setTimeout(30 * 60_000); // the song through separation on the first run
