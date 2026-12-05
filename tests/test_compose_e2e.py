@@ -2,6 +2,8 @@
 
 import re
 
+import pytest
+
 from shared.testing.redpanda_options import broker_options
 from tests.compose_support import ROOT, e2e_config, e2e_volumes, environ_without
 
@@ -23,34 +25,23 @@ def test_the_e2e_stack_bind_mounts_no_data_folder_from_the_worktree() -> None:
     assert mounts == []
 
 
-AIO_CAP = "--max-networking-io-control-blocks=1000"
+# Each Redpanda reserves ~11,000 of the kernel's 65,536 async I/O slots (fs.aio-max-nr), and the live stack, every run's
+# test servers and the e2e stack all hold one: with the limit used up the next one dies at startup with "Could not setup
+# Async I/O" and the e2e tests find nothing on the Kafka port. The cap on networking blocks brings one down to ~2,000, and
+# polling the network with epoll leaves async I/O to the disk alone, ~1,000.
+FEW_AIO_SLOTS = pytest.mark.parametrize("flag", ["--max-networking-io-control-blocks=1000", "--reactor-backend=epoll"])
 
 
-def test_the_e2e_redpanda_reserves_few_kernel_aio_slots() -> None:
-    """Each Redpanda reserves ~11,000 of the kernel's 65,536 async I/O slots (fs.aio-max-nr), and the live stack, every
-    run's test servers and the e2e stack all hold one: with the limit used up the next one dies at startup with "Could
-    not setup Async I/O" and the e2e tests find nothing on the Kafka port. The flag brings one down to ~2,000."""
+@FEW_AIO_SLOTS
+def test_the_e2e_redpanda_reserves_few_kernel_aio_slots(flag: str) -> None:
     command = " ".join(str(c) for c in e2e_config(environ_without("HOST_PORT_"))["redpanda"]["command"])
-    assert AIO_CAP in command
+    assert flag in command
 
 
-def test_every_test_broker_reserves_few_kernel_aio_slots() -> None:
+@FEW_AIO_SLOTS
+def test_every_test_broker_reserves_few_kernel_aio_slots(flag: str) -> None:
     """The throwaway servers of scripts/test-changed.sh and the pytest-started broker take their options from one place."""
-    assert AIO_CAP in broker_options(1, 2, 3, "u", "p")
-
-
-EPOLL = "--reactor-backend=epoll"
-
-
-def test_the_e2e_redpanda_polls_the_network_with_epoll() -> None:
-    """With the network on epoll Redpanda keeps async I/O for its disk alone: a test broker then takes ~1,000 of the kernel's
-    slots, not ~2,000, so more runs' brokers fit beside the live stack's."""
-    command = " ".join(str(c) for c in e2e_config(environ_without("HOST_PORT_"))["redpanda"]["command"])
-    assert EPOLL in command
-
-
-def test_every_test_broker_polls_the_network_with_epoll() -> None:
-    assert EPOLL in broker_options(1, 2, 3, "u", "p")
+    assert flag in broker_options(1, 2, 3, "u", "p")
 
 
 GIB = 1024**3
