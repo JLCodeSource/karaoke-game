@@ -2,7 +2,9 @@ import { chromium } from "playwright";
 import http from "node:http";
 import { serveFile } from "./static.mjs";
 const root = new URL("..", import.meta.url).pathname;
-const srv = http.createServer((q, r) => serveFile(root, q.url, r)).listen(8099);
+const srv = http.createServer((q, r) => serveFile(root, q.url, r)).listen(0, "127.0.0.1"); // a port the OS picks: runs at once never clash
+await new Promise((ok) => srv.once("listening", ok));
+const ORIGIN = `http://127.0.0.1:${srv.address().port}`;
 // PLAYWRIGHT_CHANNEL=chrome uses the installed Chrome instead of a downloaded browser (CI, scripts/test-changed.sh)
 const b = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: ["--autoplay-policy=no-user-gesture-required"] });
 const p = await b.newPage({ viewport: { width: 1000, height: 760 } });
@@ -11,7 +13,7 @@ p.on("pageerror", (e) => errs.push(`${at}: ${e.message}`)); p.on("console", (m) 
 p.on("response", (r) => r.status() >= 400 && errs.push(`${at}: ${r.status()} ${new URL(r.url()).pathname}`)); // say which file
 
 // Player in mock mode with a pretend singer: playback, lyrics and live scoring
-await p.goto("http://localhost:8099/player.html?mock=1&fakemic=1");
+await p.goto(`${ORIGIN}/player.html?mock=1&fakemic=1`);
 await p.waitForSelector("#player:not([hidden])");
 console.log("status:", await p.textContent("#status"));
 await p.click("#play");
@@ -61,25 +63,25 @@ await p.route("**/songs/mock", json({ title: "Tune", artist: "Band", vocal_audio
 await p.route("**/api/v1/songs/mock/melody", json({ original: [{ pitch: 60, start: 1, duration: 1 }, { pitch: 64, start: 2, duration: 1 }], edited: null }));
 
 at = "index"; // song entry page renders its form
-await p.goto("http://localhost:8099/index.html");
+await p.goto(`${ORIGIN}/index.html`);
 await p.waitForSelector("#song-form #audio");
 
 at = "music";
-await p.goto("http://localhost:8099/music.html");
+await p.goto(`${ORIGIN}/music.html`);
 await p.waitForSelector("#music-rows tr");
 
 at = "melody";
-await p.goto("http://localhost:8099/melody.html?id=mock");
+await p.goto(`${ORIGIN}/melody.html?id=mock`);
 await p.waitForFunction(() => document.querySelector("#title")?.textContent === "Tune - Band");
 
 at = "account";
-await p.goto("http://localhost:8099/account.html");
+await p.goto(`${ORIGIN}/account.html`);
 await p.waitForFunction(() => document.body.textContent.includes("Tester"));
 
 at = "recordings"; // a signed-in player's recordings, each with a player, under the page policy
 await p.route("**/api/v1/me/recordings*", json({ recordings: [{ recording_id: "v1", player_id: "p1", song_id: "tune", kind: "video", content_type: "video/webm", size: 4, created_at: 1700000000, offset_ms: 0 }] }));
 await p.route("**/api/v1/recordings/v1", (route) => route.fulfill({ status: 204 }));
-await p.goto("http://localhost:8099/recordings.html");
+await p.goto(`${ORIGIN}/recordings.html`);
 await p.waitForSelector("#recording-list li video");
 if (!(await p.textContent("#recording-list li")).includes("Video of tune")) throw new Error("recordings page row text wrong");
 
@@ -87,12 +89,12 @@ at = "watch"; // a share link's viewer: one recording, under the page policy, wi
 const shareToken = "Abc_-0123456789abcdefghijklmnopqrstuvwxyzAB";
 await p.route(`**/api/v1/shared/${shareToken}`, json({ kind: "video", content_type: "video/webm", created_at: 1700000000 }));
 await p.route(`**/api/v1/shared/${shareToken}/media`, (route) => route.fulfill({ status: 204 }));
-await p.goto(`http://localhost:8099/watch.html#${shareToken}`);
+await p.goto(`${ORIGIN}/watch.html#${shareToken}`);
 await p.waitForSelector("#player video");
 if ((await p.$$("#player > *")).length !== 1) throw new Error("the viewer shows more than the one recording");
 
 at = "phone";
-await p.goto("http://localhost:8099/phone.html#room=r&token=t");
+await p.goto(`${ORIGIN}/phone.html#room=r&token=t`);
 await p.waitForSelector("#start-box:not([hidden])");
 
 if (errs.length) throw new Error("errors: " + errs.join("|"));

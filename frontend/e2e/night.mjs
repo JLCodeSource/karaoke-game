@@ -9,13 +9,12 @@ import { serveFile } from "./static.mjs";
 import { until } from "./poll.mjs";
 import { sineWav } from "./harness/wav.mjs";
 const root = new URL("..", import.meta.url).pathname;
-const PORT = 8098, ORIGIN = `http://127.0.0.1:${PORT}`;
 // what GET /api/v1/phone/remote answers: a real QR code made by the server's own helper (segno, omitsize), of this address
 // (karaoke_app/tests/test_phone.py checks the file still is what the server makes)
 const REMOTE_URL = "http://192.0.2.20:8098/remote.html";
 const REMOTE_QR = fs.readFileSync(new URL("remote-qr.svg", import.meta.url), "utf8");
 // what POST /api/v1/phone/rooms answers: the server's QR code of the join link below (test_phone.py checks this file too)
-const JOIN_URL = `${ORIGIN}/phone.html#room=r&token=t`;
+const JOIN_URL = "http://127.0.0.1:8098/phone.html#room=r&token=t"; // fixture address: only the QR code's text, never fetched
 const JOIN_QR = fs.readFileSync(new URL("phone-qr.svg", import.meta.url), "utf8");
 
 // --- the fake server: the queue the way queue_routes.py keeps it
@@ -92,7 +91,9 @@ const srv = http.createServer((q, res) => {
     if (p.startsWith("/api/")) return answer(res, { detail: "not here" }, 404);
     serveFile(root, p, res);
   });
-}).listen(PORT);
+}).listen(0, "127.0.0.1"); // a port the OS picks: runs at once never clash
+await new Promise((ok) => srv.once("listening", ok));
+const ORIGIN = `http://127.0.0.1:${srv.address().port}`;
 
 const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: ["--autoplay-policy=no-user-gesture-required", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
 const errs = [];
