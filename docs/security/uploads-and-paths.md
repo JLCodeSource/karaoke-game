@@ -10,6 +10,7 @@ Every limit below has a test, mostly in `karaoke_app/tests/test_security_uploads
 | --- | --- | --- | --- |
 | `POST /api/v1/songs` (API key) | `manifest`, `audio`, optional `lyrics`, `vocals`, `accompaniment` parts and a `source_ref` form field | manifest 64 KiB; lyrics 1 MiB; each audio part `MAX_UPLOAD_MB` (default 100); audio up to 30 minutes by its header; extension in `mp3 flac wav m4a ogg`; stems `mp3`; `source_ref` matches `SOURCE_REF_PATTERN` | `test_security_uploads.py` (size, content, length), `test_ingest.py` |
 | `PUT /api/v1/songs/{id}/melody` (API key) | JSON `{notes}` | at most 20,000 notes; pitch 0-127, start at least 0, duration up to 30 s | `test_security_uploads.py`, `test_melody_edits.py` |
+| `PUT /api/v1/songs/{id}/lyric-lines` (host) | JSON `{lines}` | at most 2,000 lines; 1-300 characters after trimming, start at least 0, duration above 0 and up to 60 s | `test_lyric_edits.py` |
 | `GET /api/v1/music`, `/music/art`, `/music/found-art`, `POST /music/enrich`, `POST /music/import` | a file path inside the music folder (`MUSIC_ROOT`), a search text; an import takes 1 to 50 paths and reads each file whole | path 1-1000 characters; an imported file gets the upload's own checks (extension, `MAX_UPLOAD_MB`, content is the type it claims, 30 minutes), and its cover is kept only if it is a PNG, JPEG or WebP of at most 10 MiB; search 200; listing at most 2,000 files out of 20,000 scanned; `.lrc` sidecar at most 1 MiB; cover image at most 10 MiB | `test_security_uploads.py`, `test_music_api.py`, `test_music_scan.py`, `test_music_import.py` |
 | Song id in every route that takes one (`/songs/{id}`, `/data/...`, `/api/v1/songs/{id}/...`) | a path segment | must be a whole lower-case UUID | `test_security_uploads.py` |
 | `/data/stems/{id}/{option}/{stem}`, `?option=` | option and stem names | option must be a registry name or `supplied`; stem must be one that option keeps | `test_security_uploads.py` |
@@ -63,6 +64,7 @@ Starlette's multipart parser writes every file part to a temp file (spooled to d
 | --- | --- | --- |
 | `POST /api/v1/songs` | 3 × `MAX_UPLOAD_MB` + 2 MiB + `MAX_COVER_BYTES` (default 312 MiB) | Three audio parts (original, vocals, accompaniment) at `MAX_UPLOAD_MB` each, plus the manifest (64 KiB cap) and lyrics (1 MiB cap), rounded up to 2 MiB for multipart framing, and the optional cover (`MAX_COVER_BYTES`, 10 MiB). |
 | `POST /api/v1/recordings` | `MAX_UPLOAD_MB` (default 100 MiB) | The take is the raw body, and the store refuses more than `MAX_UPLOAD_MB` itself. |
+| `POST /api/v1/queue/{id}/recording` | `MAX_UPLOAD_MB` (default 100 MiB) | A turn's video from the host's TV: the raw body, under the same store cap. |
 | `POST /api/v1/debug/pitch-traces` | `PITCH_TRACE_MAX_BYTES` | Same figure the route enforces. |
 | `PUT /api/v1/songs/{id}/melody` | 4 MiB | `MelodyEdit` allows 20,000 notes; at about 100 bytes of JSON a note that is 2 MiB. |
 | Everything else | 1 MiB | Small JSON bodies. |

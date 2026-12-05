@@ -1,8 +1,8 @@
 """The browser tests under frontend/e2e run under the page policy, which forbids eval.
 
-Playwright's ``waitForFunction`` compiles its predicate with eval, so ``passkeys.mjs`` polls ``evaluate`` instead, as
-``night.mjs`` does. It talks to a live game, which has no policy of its own (Caddy adds it in production), so the script
-applies the policy to the pages it loads, as ``static.mjs`` does for smoke and night.
+Playwright's ``waitForFunction`` compiles its predicate with eval, so ``passkeys.mjs`` polls ``evaluate`` instead. It
+talks to a live game, which has no policy of its own (Caddy adds it in production), so the script applies the policy to
+the pages it loads, as ``static.mjs`` does for smoke.
 """
 
 import re
@@ -11,9 +11,8 @@ from pathlib import Path
 E2E = Path(__file__).resolve().parents[1] / "frontend" / "e2e"
 
 
-def test_the_passkeys_and_night_tests_do_not_wait_with_eval() -> None:
-    for name in ("passkeys.mjs", "night.mjs"):
-        assert not re.search(r"\.waitForFunction\(", (E2E / name).read_text()), f"{name} uses waitForFunction"
+def test_the_passkeys_test_does_not_wait_with_eval() -> None:
+    assert not re.search(r"\.waitForFunction\(", (E2E / "passkeys.mjs").read_text()), "passkeys.mjs uses waitForFunction"
 
 
 def test_the_passkeys_test_serves_its_pages_under_the_policy() -> None:

@@ -2,7 +2,7 @@
 import { byId as $ } from "./dom.js";
 import { HOST_SESSION_REFUSED, hideKeyForHost, KEY_STORE, keyHeader } from "./host-key.js";
 import { analysePitch, createEditor, suspectNotes, type Editor, type PitchPoint } from "./melody-edit.js";
-import { songPage } from "./library.js";
+import { songPage, type SongPageName } from "./library.js";
 import { pitchName } from "./roll.js";
 import type { Note } from "./types.js";
 const params = new URLSearchParams(location.search);
@@ -20,6 +20,8 @@ interface SongInfo {
 }
 
 const SPAN = 12; // seconds shown at once
+/** The page's links to the song's other pages, by link id. */
+const LINKS: readonly (readonly [string, SongPageName])[] = [["back", "player"], ["compare", "lab"], ["lyrics", "lyrics"]];
 
 const canvas = $<HTMLCanvasElement>("roll");
 const context2d = canvas.getContext("2d");
@@ -237,8 +239,7 @@ async function init(): Promise<void> {
     $("status").textContent = "Open this page from a song (melody.html?id=...).";
     return;
   }
-  $<HTMLAnchorElement>("back").href = songPage("player", songId);
-  $<HTMLAnchorElement>("compare").href = songPage("lab", songId);
+  for (const [link, page] of LINKS) $<HTMLAnchorElement>(link).href = songPage(page, songId);
   $<HTMLInputElement>("api-key").value = sessionStorage.getItem(KEY_STORE) ?? "";
   const [song, versions] = await Promise.all([
     fetch(`/songs/${encodeURIComponent(songId)}`).then((r) => (r.ok ? (r.json() as Promise<SongInfo>) : Promise.reject(new Error(`song: ${r.status}`)))),

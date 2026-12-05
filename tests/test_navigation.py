@@ -53,6 +53,7 @@ DESKTOP_PAGES = [
     "player.html",
     "music.html",
     "melody.html",
+    "lyrics.html",
     "lab.html",
     "recordings.html",
     "account.html",
