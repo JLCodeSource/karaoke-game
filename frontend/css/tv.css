@@ -16,6 +16,7 @@ main { position: relative; border-radius: 1.2vw; overflow: hidden; background: v
 #tv-rec { margin-left: auto; font-size: clamp(1rem, 1.8vw, 2.4rem); font-weight: 700; color: var(--on-strong); background: var(--danger-strong); border-radius: .4em; padding: .15em .6em; }
 #tv-idle { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 1.5vw; padding: 4vw; }
 #tv-idle strong { font-size: clamp(2rem, 5vw, 6rem); color: var(--accent); }
+#tv-idle .qr { width: min(40vh, 30vw); justify-self: center; } /* about 2.7 m away on a 55" TV */
 #tv-idle span { font-size: clamp(1.2rem, 2.4vw, 3rem); color: var(--dim); }
 /* Between turns: the night's ranking and the song's all-time board, over the player's results. */
 #tv-boards { position: absolute; inset: 0; z-index: 2; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2vw; padding: 3vw; background: var(--scrim); align-content: start; }
