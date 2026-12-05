@@ -271,6 +271,11 @@ async def test_share_links_in_a_real_bucket_beside_the_recordings(minio_storage:
     assert await RecordingStore(minio_storage, bucket, 1000).list_for("ann") == [], "a share is not a recording"
     assert await shares.revoke("ann", share.share_id)
     assert await shares.find(token) is None
+    _, kept = await shares.create("bob", "a" * 32)
+    _, gone = await shares.create("ann", "a" * 32)
+    assert await shares.revoke_all("ann") == 1
+    assert await shares.find(gone) is None
+    assert await shares.find(kept) is not None
 
 
 @pytest.mark.integration
