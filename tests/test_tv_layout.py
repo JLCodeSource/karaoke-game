@@ -52,14 +52,10 @@ def _rules(sheet: str) -> list[tuple[str, str]]:
 
 
 def _tv_font_sizes() -> list[tuple[str, str]]:
-    sizes = [(f"tv.css {sel}", size) for sel, body in _rules("tv.css") for size in re.findall(r"font-size:\s*([^;]+)", body)]
-    sizes += [
-        (f"player.css {sel}", size)
-        for sel, body in _rules("player.css")
-        if "body.tv" in sel
-        for size in re.findall(r"font-size:\s*([^;]+)", body)
-    ]
-    return sizes
+    """Every font-size the TV shows: all of tv.css, and the player's rules for its TV frame."""
+    rules = [("tv.css", sel, body) for sel, body in _rules("tv.css")]
+    rules += [("player.css", sel, body) for sel, body in _rules("player.css") if "body.tv" in sel]
+    return [(f"{sheet} {sel}", size) for sheet, sel, body in rules for size in re.findall(r"font-size:\s*([^;]+)", body)]
 
 
 @pytest.mark.parametrize(("where", "size"), _tv_font_sizes())
