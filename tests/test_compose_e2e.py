@@ -39,6 +39,20 @@ def test_every_test_broker_reserves_few_kernel_aio_slots() -> None:
     assert AIO_CAP in broker_options(1, 2, 3, "u", "p")
 
 
+EPOLL = "--reactor-backend=epoll"
+
+
+def test_the_e2e_redpanda_polls_the_network_with_epoll() -> None:
+    """With the network on epoll Redpanda keeps async I/O for its disk alone: a test broker then takes ~1,000 of the kernel's
+    slots, not ~2,000, so more runs' brokers fit beside the live stack's."""
+    command = " ".join(str(c) for c in e2e_config(environ_without("HOST_PORT_"))["redpanda"]["command"])
+    assert EPOLL in command
+
+
+def test_every_test_broker_polls_the_network_with_epoll() -> None:
+    assert EPOLL in broker_options(1, 2, 3, "u", "p")
+
+
 GIB = 1024**3
 
 
