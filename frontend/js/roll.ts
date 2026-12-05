@@ -1,5 +1,6 @@
 // Piano-roll geometry (pure) and a canvas renderer.
 
+import type { Layer } from "./backdrop.js";
 import type { Grade } from "./score.js";
 import type { Note } from "./types.js";
 
@@ -50,6 +51,8 @@ export interface RollOptions extends ViewOptions {
   trail?: readonly PathRun[] | null;
   ghost?: readonly PathRun[] | null;
   padPitches?: number;
+  /** A parallax scene behind the notes (backdrop.ts), held still for reduced motion. */
+  scene?: { layers: readonly Layer[]; still: boolean } | null;
 }
 
 /** Pitch range [lo, hi] covering all notes, padded; sensible default when empty. */
@@ -139,7 +142,7 @@ export function drawRoll(
   ctx: CanvasRenderingContext2D,
   notes: readonly Note[],
   t: number,
-  { width, height, colors = {}, range, grades, singer, trail, ghost, ...opts }: RollOptions,
+  { width, height, colors = {}, range, grades, singer, trail, ghost, scene: _scene, ...opts }: RollOptions,
 ): void {
   const c: RollColors = { bg: "#111827", grid: "#1f2937", note: "#818cf8", active: "#f472b6", playhead: "#fbbf24", text: "#6b7280", singer: "#f9fafb", ...colors };
   const { lo, hi } = range ?? pitchRange(notes);
