@@ -81,6 +81,23 @@ quality at overlap 2 with fp16 has not been listened to yet. SwiftF0 is a 132 Ki
 (`docs/pitch-pipelines.md`), so the notes service has no GPU reservation and a plain Python base image. The browser
 finds the singer's pitch in an AudioWorklet on the CPU, which also needs no GPU.
 
+### Several options per song
+
+An import from the music folder runs every option named in `IMPORT_SEPARATION_OPTIONS` (default `fast`, `melband`,
+`high`, `bsr368`), fastest first by each option's benchmarked rate. The fastest is the song's first run: its stems
+become the active ones and its vocals make the notes, so the song is playable as soon as it finishes. The others are
+queued at the same time as later runs (`params.later` on the SPLIT command). A later run stores its option's stems
+beside the first's, makes no notes, and leaves the song's status alone; `GET /songs/{id}/status` shows each
+option's state under `options`, and the player can switch to any option that is complete.
+
+The separation service runs one separation at a time (one model fits the 4 GB card). Its run order (`run_order.py`)
+always starts a waiting first run before any waiting later run, so a new import is never queued behind another
+song's later options, and waiting later runs don't hold the service's `MAX_CONCURRENT_SEPARATIONS` slots. A later
+run that has already started is not stopped, so a first run that arrives then waits for it: at most one option's
+run (about 30 s per minute of audio for `high` or `bsr368`).
+
+Uploads are not affected: an upload runs the one option its manifest names.
+
 ## The player
 
 `frontend/` is TypeScript (strict, no `any`) compiled by `tsc` to ES modules next to the sources, served by `karaoke_app` (the Docker image builds them). The audio element is the clock.

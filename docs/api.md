@@ -159,11 +159,17 @@ melody check page (`melody.html`) uses these.
 
 ```json
 {"song_id": "...", "status": "processing", "progress": 50,
- "stages": {"upload": "complete", "separation": "complete", "melody": "processing", "lyrics": "none"}, "error": null}
+ "stages": {"upload": "complete", "separation": "complete", "melody": "processing", "lyrics": "none"}, "error": null,
+ "options": {"fast": "complete", "melband": "processing", "high": "pending"}}
 ```
 
 Stage values: `pending`, `processing`, `complete`, `error`, and `none` (lyrics not supplied). `error` carries the
 failing service's message when `status` is `failed`. 404 for an unknown id.
+
+`options` is each separation option's own state: `complete` once both of its stems are stored, otherwise what its
+last event said. It covers the song's first run and the options an import runs later. A later run never changes
+`status`, `stages` or `error`: a later option that fails leaves a playable song playable, with `error` against that
+option only.
 
 ## `GET /songs/{id}`
 
@@ -291,7 +297,7 @@ When `MUSIC_ROOT` is set (compose mounts `MUSIC_DIR` there, read-only), the "You
 | `GET /api/v1/music/art?path=` | the file's cover art (`404` if none, `400` for a path outside the folder) |
 | `POST /api/v1/music/enrich` | `{path}`: looks up timed lyrics on LRCLIB and cover art on the Cover Art Archive, answers `{path, looked_for, lyrics, art}`; `503` when `ENRICH_ONLINE=0` |
 | `GET /api/v1/music/found-art?path=` | the cover art `enrich` found |
-| `POST /api/v1/music/import` (API key, same-origin) | `{paths: [1 to 50 music-folder paths]}`: puts each song in the catalog like an upload and answers `{results: [{path, status, song_id, reason}]}`, one per path. `status` is `imported` (stored, separation and notes queued), `already_there` (the audio's hash is already a song's `source_ref`) or `failed` (`reason` says why: outside the folder, not readable audio, over `MAX_UPLOAD_MB`, longer than 30 minutes, ...). `source_ref` is `file:<sha256 of the audio>`, so importing a file twice (or a copy of it) returns the first song and queues nothing. Lyrics (the file's own, else those an earlier `enrich` found) and cover art (embedded, the folder's, else the one `enrich` found) go in with the song; an import never starts a lookup itself. `404` without a folder, `503` without the catalog |
+| `POST /api/v1/music/import` (API key, same-origin) | `{paths: [1 to 50 music-folder paths]}`: puts each song in the catalog like an upload and answers `{results: [{path, status, song_id, reason}]}`, one per path. `status` is `imported` (stored, separation and notes queued: the fastest of `IMPORT_SEPARATION_OPTIONS` first, the others later, see [architecture.md](architecture.md#several-options-per-song)), `already_there` (the audio's hash is already a song's `source_ref`) or `failed` (`reason` says why: outside the folder, not readable audio, over `MAX_UPLOAD_MB`, longer than 30 minutes, ...). `source_ref` is `file:<sha256 of the audio>`, so importing a file twice (or a copy of it) returns the first song and queues nothing. Lyrics (the file's own, else those an earlier `enrich` found) and cover art (embedded, the folder's, else the one `enrich` found) go in with the song; an import never starts a lookup itself. `404` without a folder, `503` without the catalog |
 | `GET /api/v1/songs/{id}/cover` | the song's cover art (`404` if it has none) |
 
 ## Pitch traces (debug)
