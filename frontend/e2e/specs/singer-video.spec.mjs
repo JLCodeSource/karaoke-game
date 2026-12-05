@@ -64,6 +64,14 @@ test("the singer's camera on the TV, and their performance video", async ({ open
   await videoOnTv();
   await expect(tv.page.locator("#tv-video-box")).toHaveAttribute("data-layout", "box");
   await expect(song.locator("#phone-video")).toBeHidden();
+  // a 720p TV's sidebar fits the screen during a song: the up-next card still shows its first line, whole
+  const sidebar = await tv.page.evaluate(() => {
+    const card = document.getElementById("tv-upnext").closest(".card").getBoundingClientRect();
+    const line = (document.querySelector("#tv-upnext li") ?? document.getElementById("tv-upnext-empty")).getBoundingClientRect();
+    return { card: card.bottom, line: line.bottom, join: document.querySelector("aside > .join").getBoundingClientRect().bottom, screen: innerHeight };
+  });
+  expect(sidebar.line, "the up-next card's first line is cut off").toBeLessThanOrEqual(sidebar.card);
+  expect(sidebar.join, "the sidebar runs off the screen").toBeLessThanOrEqual(sidebar.screen);
   await expectQr(tv.page.locator("#tv-qr svg"), tv.page.viewportSize(), { minWidth: 150, expected: remoteUrl, what: "remote's code during a song, video in its box" });
 
   // --- the back camera, then dimmed behind the song
