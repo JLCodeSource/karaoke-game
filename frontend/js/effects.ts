@@ -2,6 +2,7 @@
 
 import type { Judgement } from "./judgement.js";
 import { DEFAULTS } from "./roll.js";
+import { readText, writeText } from "./number-storage.js";
 import type { KeyValueStorage } from "./types.js";
 
 /** How big a moment is, smallest first. */
@@ -101,20 +102,10 @@ const EFFECTS_SOUND_KEY = "karaoke.effects-sound";
 
 /** A yes/no kept as "1" or "0"; storage that is missing or blocked just means the default. */
 function readFlag(key: string, fallback: boolean, storage: KeyValueStorage | undefined): boolean {
-  try {
-    const raw = storage?.getItem(key);
-    return raw == null ? fallback : raw === "1";
-  } catch {
-    return fallback;
-  }
+  const raw = readText(key, storage);
+  return raw == null ? fallback : raw === "1";
 }
-function writeFlag(key: string, on: boolean, storage: KeyValueStorage | undefined): void {
-  try {
-    storage?.setItem(key, on ? "1" : "0");
-  } catch {
-    // storage unavailable: the choice only lasts for this page
-  }
-}
+const writeFlag = (key: string, on: boolean, storage: KeyValueStorage | undefined): void => writeText(key, on ? "1" : "0", storage);
 
 /** Effects are on unless the player turned them off. */
 export const loadEffects = (storage: KeyValueStorage | undefined = globalThis.localStorage): boolean => readFlag(EFFECTS_KEY, true, storage);

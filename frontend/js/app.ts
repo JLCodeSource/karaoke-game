@@ -17,6 +17,7 @@ import { createTrail, trailPath } from "./trail.js";
 import { createTraceSession, toTraceFrame, traceDownload, traceRequested, type TraceOutcome, type TraceSource } from "./pitch-trace.js";
 import { createRecorder, ghostRuns, loadGhost, saveIfBest } from "./ghost.js";
 import { COMBO_SHOW_AT, comboOf, formatCombo, formatComboResult, type ComboResult } from "./combo.js";
+import { SCENES, loadScene, saveScene, sceneColors, sceneMaker, type SceneId } from "./backdrop.js";
 import { createEffects, loadEffects, prefersReducedMotion, loadEffectsSound, saveEffects, saveEffectsSound } from "./effects.js";
 import { JUDGEMENT_LABELS, createJudgementTracker, formatTally, judgementsUpTo, tallyJudgements, type Judgement, type Tally } from "./judgement.js";
 import { breakdown, createLineJudge, type LineRow } from "./line-score.js";
@@ -304,6 +305,16 @@ function setup(song: Song): void {
   });
   let lastFxMs = performance.now();
   let dims = size();
+  // A parallax scene behind the notes (see backdrop.ts)
+  const backdropBox = $<HTMLSelectElement>("backdrop");
+  for (const { id, label } of SCENES) backdropBox.append(new Option(label, id));
+  backdropBox.value = loadScene();
+  const sceneFor = sceneMaker(sceneColors((token) => (typeof getComputedStyle === "function" ? getComputedStyle(document.documentElement).getPropertyValue(token) : "")));
+  const scene = () => sceneFor(backdropBox.value as SceneId, dims.width, dims.height, prefersReducedMotion);
+  backdropBox.onchange = () => {
+    saveScene(backdropBox.value);
+    render(songTime());
+  };
   const practice = createPractice(scorer, song.notes, song.lines);
   const render = (t: number): void => {
     if (!audio.paused) {
@@ -329,7 +340,7 @@ function setup(song: Song): void {
         singer: { midi: newest && newest.midi !== null && singerMidi !== null ? newest.midi : singerMidi },
       };
     }
-    drawRoll(ctx, song.notes, t, { ...dims, range, ...overlay });
+    drawRoll(ctx, song.notes, t, { ...dims, range, ...overlay, scene: scene() });
     view.update(lyricTime(t, song.lyricOffset + nudge));
     showCue(song.lyricsTimed ? cueAt(song.lines, lyricTime(t, song.lyricOffset + nudge)) : null);
     $("time").textContent = `${t.toFixed(1)}s`;
