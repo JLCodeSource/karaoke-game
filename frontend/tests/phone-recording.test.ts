@@ -55,10 +55,11 @@ test("the phone shows what the player says, ignores what it cannot read, and sta
   const { states, socket } = await phone();
   socket.receive({ type: "record-state", state: "on" });
   socket.receive({ type: "record-state", state: "needs-account" });
+  socket.receive({ type: "record-state", state: "needs-host" });
   socket.receive({ type: "record-state", state: "maybe" });
-  assert.deepEqual(states, ["on", "needs-account"]);
+  assert.deepEqual(states, ["on", "needs-account", "needs-host"]);
   socket.receive({ type: "peer", state: "left" });
   socket.receive({ type: "peer", state: "joined" });
   await settle();
-  assert.deepEqual(states, ["on", "needs-account", "off", "off"], "a reloaded player knows nothing of an earlier say-so");
+  assert.deepEqual(states, ["on", "needs-account", "needs-host", "off", "off"], "a reloaded player knows nothing of an earlier say-so");
 });

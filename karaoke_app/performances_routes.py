@@ -18,7 +18,9 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import AwareDatetime, BaseModel, Field
 
+from auth import host_if_any
 from error_handlers import refusal
+from host_audit import Actor
 from performances import NightEntry, Performances, SavedSinger, TurnNotOpenError, UnknownSongError, UnknownTurnError
 from players_routes import PlayerDep, same_origin
 from rate_limit import same_origin_and_limited
@@ -92,10 +94,13 @@ async def record_guest_performance(body: GuestResult, performances: Performances
 
 
 @router.post("/api/v1/queue/{entry_id}/result", status_code=status.HTTP_201_CREATED, dependencies=guest_score_guards)
-async def record_turn_result(entry_id: str, body: TurnResult, performances: PerformancesDep) -> dict[str, list[SavedSinger]]:
+async def record_turn_result(
+    entry_id: str, body: TurnResult, performances: PerformancesDep, host: Annotated[Actor | None, Depends(host_if_any)]
+) -> dict[str, list[SavedSinger]]:
+    """Open to the party's network; only with a host signed in on the TV does a player's turn reach their account."""
     refuse_large_details(body)
     try:
-        return {"saved": await performances.record_turn(entry_id, body.score, body.details)}
+        return {"saved": await performances.record_turn(entry_id, body.score, body.details, on_accounts=host is not None)}
     except UnknownTurnError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such turn") from err
     except TurnNotOpenError as err:

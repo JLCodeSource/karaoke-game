@@ -20,7 +20,7 @@ async function queueChanged(next?: typeof queue): Promise<void> {
 }
 
 const bodies: Record<string, unknown> = {};
-let someoneSignedIn = true;
+let hostOnTv = true;
 let nightEntries = [
   { name: "Ann", total: 130, songs: 2, best_combo: 15, perfects: 7 },
   { name: "Bob", total: 85, songs: 1, best_combo: 10, perfects: 9 },
@@ -34,7 +34,7 @@ const answer = (url: string, init?: RequestInit): Response => {
     if (url === "/api/v1/queue/a/result") return reply({ saved: [{ name: "Ann", player: false }, { name: "Bob", player: false }] }, { status: 201 });
     if (url.startsWith("/api/v1/scoreboard/night?")) return reply({ entries: nightEntries });
     if (url === "/api/v1/songs/s-a/leaderboard?limit=5") return reply({ entries: [{ name: "Bob", score: 91 }] });
-    if (url === "/api/v1/me") return someoneSignedIn ? reply({ player_id: "p1", name: "Ann" }) : reply({}, { status: 401 });
+    if (url === "/api/v1/me") return reply({ player_id: "p1", name: "Ann", host: hostOnTv }); // a host's session, or Ann's own
     if (url.endsWith("/api/v1/phone/remote")) return reply({ url: "http://192.0.2.20:8080/remote.html", https: false, qr_svg: '<svg viewBox="0 0 33 33"></svg>' });
     return reply({}, { status: 404 });
 };
@@ -271,7 +271,7 @@ test("trouble with the queue is shown", async () => {
   assert.match(page.el("tv-problem").textContent, /catalog database/);
 });
 
-test("the singer's request to record is answered for the turn, whoever is signed in on the TV, shown on screen and told to the phone, and each turn starts unrecorded", async () => {
+test("the singer's request to record needs a host on the TV and a turn with an account, is shown on screen and told to the phone, and each turn starts unrecorded", async () => {
   const sink = tvWindow["karaokeTvVideo"] as { record(request: { on: boolean; overlay: boolean }): Promise<string> };
   setGlobal("fetch", fetchStub(answer)); // an earlier test left a server that is down
   const pushed: string[] = [];
@@ -280,12 +280,14 @@ test("the singer's request to record is answered for the turn, whoever is signed
   const ownTurn = turns(["k", "singing", ["Kim"]]);
   ownTurn.turns[0]!.has_account = true; // Kim queued it signed in, for themself
   await queueChanged(turns(["g", "singing", ["Gus"]])); // a guest's turn
-  someoneSignedIn = true; // someone signed in on the TV makes it no more anyone's
-  assert.equal(await sink.record({ on: true, overlay: false }), "needs-account");
+  assert.equal(await sink.record({ on: true, overlay: false }), "needs-account", "a host on the TV makes it no more anyone's");
   assert.deepEqual(pushed.filter((state) => state !== "off"), ["needs-account"]);
   assert.equal(page.el("tv-rec").hidden, true);
   await queueChanged(ownTurn);
-  someoneSignedIn = false; // and nobody signed in on the TV takes nothing from Kim
+  hostOnTv = false;
+  assert.equal(await sink.record({ on: true, overlay: false }), "needs-host", "Kim's turn, but no host vouches for this TV");
+  assert.equal(page.el("tv-rec").hidden, true);
+  hostOnTv = true;
   assert.equal(await sink.record({ on: true, overlay: true }), "on");
   assert.equal(pushed.at(-1), "on");
   assert.equal(page.el("tv-rec").hidden, false, "the screen says it is recording too");
@@ -293,4 +295,15 @@ test("the singer's request to record is answered for the turn, whoever is signed
   await queueChanged(turns(["z", "singing", []]));
   assert.equal(pushed.at(-1), "off", "a new turn: the phone is told it is off again");
   assert.equal(page.el("tv-rec").hidden, true);
+});
+
+test("a TV with no host signed in says so at each turn: scores stay off accounts and nothing is filmed", async () => {
+  setGlobal("fetch", fetchStub(answer)); // an earlier test may have left a server that is down
+  hostOnTv = false;
+  await queueChanged(turns(["h1", "singing", ["Hal"]]));
+  assert.equal(page.el("tv-no-host").hidden, false);
+  assert.match(page.el("tv-no-host").textContent, /No host is signed in on this TV/);
+  hostOnTv = true;
+  await queueChanged(turns(["h2", "singing", ["Hal"]]));
+  assert.equal(page.el("tv-no-host").hidden, true);
 });
