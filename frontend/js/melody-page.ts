@@ -38,6 +38,9 @@ let view = 0; // left edge, seconds
 let range = { lo: 48, hi: 72 };
 let songLength = 0;
 let edited = false; // the server already has corrections
+let version: string | undefined; // which corrections the page has, as the server named them
+/** What a save or revert from a page opened before someone else's save is told (the server answers 412). */
+const STALE = "someone else saved this song's notes after you opened this page. Reload to see their changes.";
 
 function size(): void {
   const dpr = window.devicePixelRatio || 1;
@@ -173,6 +176,9 @@ async function analyse(url: string): Promise<PitchPoint[]> {
 /** A signed-in host saves and reverts on their session: no key to type. */
 let host = false;
 
+/** The headers a save or revert sends: the key (if any) and the version the page has, so a stale page is refused. */
+const changeHeaders = (key: string): Record<string, string> => ({ ...keyHeader(key), ...(version ? { "If-Match": version } : {}) });
+
 async function save(): Promise<void> {
   const key = $<HTMLInputElement>("api-key").value.trim();
   if (!key && !host) {
@@ -182,13 +188,15 @@ async function save(): Promise<void> {
   if (key) sessionStorage.setItem(KEY_STORE, key);
   const res = await fetch(`/api/v1/songs/${encodeURIComponent(songId ?? "")}/melody`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json", ...keyHeader(key) },
+    headers: { "Content-Type": "application/json", ...changeHeaders(key) },
     body: JSON.stringify({ notes: current().notes() }),
   });
   if (!res.ok) {
-    $("status").textContent = res.status === 401 ? (key ? "That API key was not accepted." : HOST_SESSION_REFUSED) : `Could not save (${res.status}).`;
+    if (res.status === 412) $("status").textContent = `Not saved: ${STALE}`;
+    else $("status").textContent = res.status === 401 ? (key ? "That API key was not accepted." : HOST_SESSION_REFUSED) : `Could not save (${res.status}).`;
     return;
   }
+  version = ((await res.json()) as { version?: string }).version;
   edited = true;
   editor = createEditor(current().notes()); // saved: this is the new starting point
   $("revert").hidden = false;
@@ -198,13 +206,18 @@ async function save(): Promise<void> {
 
 async function revert(): Promise<void> {
   const key = $<HTMLInputElement>("api-key").value.trim();
-  const res = await fetch(`/api/v1/songs/${encodeURIComponent(songId ?? "")}/melody`, { method: "DELETE", headers: keyHeader(key) });
+  const res = await fetch(`/api/v1/songs/${encodeURIComponent(songId ?? "")}/melody`, { method: "DELETE", headers: changeHeaders(key) });
+  if (res.status === 412) {
+    $("status").textContent = `Not reverted: ${STALE}`;
+    return;
+  }
   if (!res.ok) {
     $("status").textContent = res.status === 401 ? (host && !key ? HOST_SESSION_REFUSED : "Enter the game's API key to revert.") : `Could not revert (${res.status}).`;
     return;
   }
   const versions = (await (await fetch(`/api/v1/songs/${encodeURIComponent(songId ?? "")}/melody`)).json()) as Versions;
   editor = createEditor(versions.original);
+  version = versions.version;
   edited = false;
   $("revert").hidden = true;
   $("status").textContent = "Back to the notes as they were extracted.";
@@ -225,6 +238,7 @@ async function init(): Promise<void> {
   ]);
   $("title").textContent = song.artist ? `${song.title} - ${song.artist}` : song.title;
   edited = versions.edited !== null;
+  version = versions.version;
   $("revert").hidden = !edited;
   editor = createEditor(versions.edited ?? versions.original);
   const all = current().notes();
