@@ -139,8 +139,7 @@ test("an empty music folder, and a search that matches nothing, list no songs", 
   await expect(page.locator("#import-selected")).toBeDisabled();
 
   // the stack has one folder, and it is not empty: the folder's listing is answered empty, as the server answers one
-  await page.route("**/api/v1/music?*", (route) => route.fulfill({ json: { configured: true, total: 0, files: [] } }));
-  await page.route("**/api/v1/music", (route) => route.fulfill({ json: { configured: true, total: 0, files: [] } }));
+  await page.route(/\/api\/v1\/music(\?|$)/, (route) => route.fulfill({ json: { configured: true, total: 0, files: [] } }));
   await page.reload();
   await expect(page.locator("#music-table")).toBeVisible();
   await expect(page.locator("#status")).toHaveText("0 files");

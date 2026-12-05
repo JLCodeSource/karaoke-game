@@ -8,6 +8,14 @@
 # CPU-only hosts such as CI runners.
 x-no-unit-tests: &no-unit-tests  # the docker CI job runs each image's own tests; the e2e run only needs the images
   RUN_TESTS: "0"
+# The e2e-only helpers (lookup-tls, music-stub): root, to write into a new named volume, with nothing else to fall back on
+x-locked-down: &locked-down
+  user: "0:0"
+  restart: "no"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  tmpfs: ["/tmp:size=16m"]
 x-tmpfs: &tmpfs
   type: tmpfs
   device: tmpfs
@@ -132,14 +140,9 @@ services:
   # writes synthesised tracks into music-e2e and answers https as the three lookup hosts, whose names it holds on this
   # network (tests/e2e/music_stub.py). lookup-tls makes its certificate first, with the broker image's openssl.
   lookup-tls:
+    <<: *locked-down
     image: docker.redpanda.com/redpandadata/redpanda@sha256:f932b4ebedf5711d4c19d3f38c428ee10208a162f232a313aa741e0271212f8a
-    user: "0:0"  # writes into a new named volume, which is root's
     entrypoint: ["/bin/sh", "/ops/lookup_tls.sh", "/tls"]
-    restart: "no"
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    read_only: true
-    tmpfs: ["/tmp:size=16m"]
     volumes:
       - ./tests/e2e/lookup_tls.sh:/ops/lookup_tls.sh:ro
       - lookup-tls-e2e:/tls
@@ -152,13 +155,8 @@ services:
       context: .
       dockerfile: ./karaoke_app/Dockerfile
       args: *no-unit-tests
-    user: "0:0"  # writes into music-e2e, a new named volume, which is root's
+    <<: *locked-down
     command: ["/app/.venv/bin/python", "/stub/music_stub.py"]
-    restart: "no"
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    read_only: true
-    tmpfs: ["/tmp:size=16m"]
     sysctls:
       net.ipv4.ip_unprivileged_port_start: 0  # https on 443 without a capability
     environment:

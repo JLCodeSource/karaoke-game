@@ -78,6 +78,11 @@ The fixtures (`frontend/e2e/harness/fixtures.mjs`):
 - `seed.account(context)`: a new account, signed in in that context.
 - The microphone is Chrome's fake device playing a synthesised tune (`harness/wav.mjs`), never a recording.
 
+`specs/your-music.spec.mjs` needs two services of the e2e overlay (`docker-compose.e2e.yml`): `music-stub`
+(`tests/e2e/music_stub.py`) writes a music folder of synthesised tracks and answers as LRCLIB, MusicBrainz and the Cover
+Art Archive, whose names it holds on the stack's network; `lookup-tls` (`tests/e2e/lookup_tls.sh`) makes its certificate
+first. The e2e app trusts only that certificate's CA (`SSL_CERT_FILE`), so no lookup leaves the stack.
+
 A failed test keeps its trace, screenshots and video in `frontend/e2e-results/artifacts`
 (`npx playwright show-trace <trace.zip>`). Against a stack you started yourself:
 
