@@ -39,7 +39,8 @@ export interface SongChoice {
 
 export interface RemoteScreen {
   show(view: RemoteView): void;
-  results(songs: SongChoice[]): void;
+  /** The songs found, and the line to show when there are none. */
+  results(songs: SongChoice[], empty: string): void;
   /** Good news for the person holding the phone (null clears it). */
   notice(text: string | null): void;
   problem(text: string | null): void;
@@ -63,6 +64,12 @@ export interface RemoteOptions {
   listSongs: (params: URLSearchParams) => Promise<SongSummary[]>;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
+}
+
+/** What the search shows when it finds nothing: with nothing typed, the library itself is empty. */
+export function noResults(text: string): string {
+  const q = text.trim();
+  return q ? `No songs match "${q}".` : "No songs yet. Add songs on the computer, from Add a song or Your music.";
 }
 
 export function remoteView(turns: readonly Turn[], host = false): RemoteView {
@@ -117,7 +124,7 @@ export function createRemote({ queue, screen, listSongs, setTimer = (fn, ms) => 
       const choice = { q: text, sort: "title" };
       try {
         const songs = applyLibrary(await listSongs(libraryParams(choice)), choice).slice(0, RESULT_LIMIT);
-        screen.results(songs.map((song) => ({ song_id: song.song_id, ...describeSong(song) })));
+        screen.results(songs.map((song) => ({ song_id: song.song_id, ...describeSong(song) })), noResults(text));
         screen.problem(null);
       } catch (err) {
         screen.problem(describeError(err));
