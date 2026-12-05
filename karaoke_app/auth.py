@@ -39,10 +39,15 @@ def get_host_accounts(request: Request) -> "Accounts | None":
 
 async def _host_session(request: Request, accounts: "Accounts | None", refusal: str) -> Actor:
     """The host whose second-factor session this request carries; 401 with ``refusal`` when there is none."""
-    host = await accounts.host_for(request.cookies.get(COOKIE)) if accounts is not None else None
+    host = await _signed_in_host(request, accounts)
     if host is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=refusal)
-    return Actor(host.name, host.player_id)
+    return host
+
+
+async def _signed_in_host(request: Request, accounts: "Accounts | None") -> Actor | None:
+    host = await accounts.host_for(request.cookies.get(COOKIE)) if accounts is not None else None
+    return Actor(host.name, host.player_id) if host is not None else None
 
 
 async def host_or_key(
@@ -77,8 +82,7 @@ async def host_only(
 
 async def host_if_any(request: Request, accounts: Annotated["Accounts | None", Depends(get_host_accounts)]) -> Actor | None:
     """The host signed in on this browser with a second factor, or None: for routes open to all that do more for a host."""
-    host = await accounts.host_for(request.cookies.get(COOKIE)) if accounts is not None else None
-    return Actor(host.name, host.player_id) if host is not None else None
+    return await _signed_in_host(request, accounts)
 
 
 def get_host_audit(request: Request) -> HostAudit | None:
