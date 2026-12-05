@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { manualTimers, settle } from "./fake-dom.ts";
 import { fakeImpls, FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
+import { memoryStorage } from "./helpers.ts";
 import { joinAsPhone, type PhoneState } from "../js/phone.js";
 
 // A phone whose connection to the server drops (a Wi-Fi blip, a network change) joins again by itself, showing the
@@ -9,11 +10,6 @@ import { joinAsPhone, type PhoneState } from "../js/phone.js";
 
 const timers = manualTimers();
 const mediaDevices = { getUserMedia: async () => fakeStream(["audio"]) } as unknown as MediaDevices;
-
-function memoryStorage() {
-  const items = new Map<string, string>();
-  return { items, getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => void items.set(key, value) };
-}
 
 async function join() {
   await timers.run(); // nothing left over from an earlier test
