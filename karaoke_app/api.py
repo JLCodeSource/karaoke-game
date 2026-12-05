@@ -465,6 +465,33 @@ async def get_song_status(song_id: str, store: Store) -> SongStatus:
     return current
 
 
+@dataclass(frozen=True)
+class SungLyrics:
+    """The lyrics the player gets: lines, untimed lines, word times, and where they came from."""
+
+    lines: list[LyricItem]
+    plain: list[str]
+    words: list[LyricItem] | None
+    aligned: bool  # the word times are an alignment to the vocal stem
+    edited: bool  # the lines are a host's correction
+
+
+async def _sung_lyrics(store: SongStore, song_id: str, *, aligned: bool) -> SungLyrics:
+    """A host's corrected lines first (word timing made for the old text is dropped); else the alignment, LRCLIB's
+    word timing (unless ``aligned`` is False), the stored lines, or the untimed lines, in that order."""
+    corrected = await store.get_edited_lyrics(song_id)
+    if corrected is not None:
+        return SungLyrics(lines=corrected, plain=[], words=None, aligned=False, edited=True)
+    alignment = await store.get_aligned_lyrics(song_id) if aligned else None
+    timed = alignment or (await store.get_word_lyrics(song_id) if aligned else None)
+    if timed is not None:
+        words = timed.word_items()
+        return SungLyrics(lines=timed.line_items(), plain=[], words=words, aligned=alignment is not None, edited=False)
+    lines = await store.get_lyrics(song_id)
+    plain = [] if lines else await store.get_plain_lyrics(song_id)
+    return SungLyrics(lines=lines, plain=plain, words=None, aligned=False, edited=False)
+
+
 @router.get("/songs/{song_id}")
 async def get_song(
     song_id: str,
@@ -481,29 +508,24 @@ async def get_song(
     notes = edited if edited is not None else await store.get_melody(song_id)
     if notes is None or not await store.has_accompaniment(song_id):
         raise HTTPException(status.HTTP_409_CONFLICT, "Song data not ready")
-    corrected = await store.get_edited_lyrics(song_id)  # a host's lines: word timing made for the old text is dropped
-    alignment = await store.get_aligned_lyrics(song_id) if aligned and corrected is None else None
-    timed = alignment or (await store.get_word_lyrics(song_id) if aligned and corrected is None else None)
+    sung = await _sung_lyrics(store, song_id, aligned=aligned)
     doc = await _catalog_doc(catalog, song_id)
     lookup = _lyrics_lookup_of(doc)
-    plain = [] if timed or corrected is not None else await store.get_plain_lyrics(song_id)
-    stored = timed.line_items() if timed else await store.get_lyrics(song_id) if corrected is None else []
-    lyrics = corrected if corrected is not None else stored
     return SongData(
         song_id=song_id,
         title=song.manifest.title,
         artist=song.manifest.artist,
-        lyrics=lyrics,
-        plain_lyrics=plain if not lyrics else [],
+        lyrics=sung.lines,
+        plain_lyrics=sung.plain,
         lyrics_status=str(lookup["status"]) if lookup and lookup.get("status") else None,
         lyrics_reason=str(lookup["reason"]) if lookup and lookup.get("reason") else None,
-        lyrics_aligned=alignment is not None,
-        lyric_words=timed.word_items() if timed else None,
+        lyrics_aligned=sung.aligned,
+        lyric_words=sung.words,
         melody_notes=[MelodyNote(**note) for note in notes],
         audio_url=f"/data/accompaniment/{song_id}",
         vocal_audio_url=f"/data/vocals/{song_id}" if await store.has_vocals(song_id) else None,
         melody_edited=edited is not None,
-        lyrics_edited=corrected is not None,
+        lyrics_edited=sung.edited,
         lyric_offset=doc.lyric_offset if doc is not None else 0.0,
         cover_url=f"/api/v1/songs/{song_id}/cover" if doc is not None and doc.has_cover else None,
     )
