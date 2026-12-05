@@ -57,10 +57,12 @@ function edited(): Line[] | string {
   return lines;
 }
 
-const REFUSED: Record<number, string> = {
-  401: "Sign in again as a host to save.",
-  422: "The server refused these lines: a line may be at most 300 characters and 60 seconds long.",
-};
+/** What to say when the server refused to `action` the lines. */
+function refusal(action: "save" | "revert", status: number): string {
+  if (status === 401) return `Sign in again as a host to ${action}.`;
+  if (status === 422) return "The server refused these lines: a line may be at most 300 characters and 60 seconds long.";
+  return `Could not ${action} (${status}).`;
+}
 
 async function save(): Promise<void> {
   const lines = edited();
@@ -70,7 +72,7 @@ async function save(): Promise<void> {
   }
   const res = await fetch(linesUrl, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines }) });
   if (!res.ok) {
-    $("status").textContent = REFUSED[res.status] ?? `Could not save (${res.status}).`;
+    $("status").textContent = refusal("save", res.status);
     return;
   }
   $("status").textContent = "Saved: the player now shows these lines.";
@@ -80,7 +82,7 @@ async function save(): Promise<void> {
 async function revert(): Promise<void> {
   const res = await fetch(linesUrl, { method: "DELETE" });
   if (!res.ok) {
-    $("status").textContent = res.status === 401 ? "Sign in again as a host to revert." : `Could not revert (${res.status}).`;
+    $("status").textContent = refusal("revert", res.status);
     return;
   }
   const versions = (await (await fetch(linesUrl)).json()) as Versions;
