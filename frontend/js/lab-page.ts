@@ -85,7 +85,10 @@ async function chooseSong(): Promise<void> {
   song = chosen;
   audio.removeAttribute("src"); // the last song's length is not this one's
   audio.load();
+  $("song-links").hidden = !chosen;
   if (!chosen) return reset();
+  $<HTMLAnchorElement>("sing-link").href = `player.html?id=${encodeURIComponent(chosen.id)}`;
+  $<HTMLAnchorElement>("notes-link").href = `melody.html?id=${encodeURIComponent(chosen.id)}`;
   const stems = await fetchStemOptions(chosen.id);
   if (!stems || stems.options.length < 2) {
     song = null;
@@ -137,3 +140,9 @@ songSelect.onchange = chooseSong;
 for (const input of [startInput, durationInput, stemSelect]) input.onchange = reset;
 $("save").onclick = save;
 await load();
+// opened for one song (the player and the notes page link here with ?id=): choose it at once
+const linked = new URLSearchParams(globalThis.location?.search ?? "").get("id");
+if (linked && summaries.has(linked)) {
+  songSelect.value = linked;
+  await chooseSong();
+}

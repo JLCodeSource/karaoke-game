@@ -162,6 +162,8 @@ function setup(song: Song): void {
   if (!useMock) {
     $<HTMLAnchorElement>("check-notes").href = `melody.html?id=${encodeURIComponent(song.id)}`;
     $<HTMLAnchorElement>("check-notes").hidden = false;
+    $<HTMLAnchorElement>("compare").href = `lab.html?id=${encodeURIComponent(song.id)}`;
+    $<HTMLAnchorElement>("compare").hidden = false;
   }
   const guideAudio = song.vocalUrl ? $<HTMLAudioElement>("guide-audio") : null;
   if (guideAudio && song.vocalUrl) guideAudio.src = song.vocalUrl;
