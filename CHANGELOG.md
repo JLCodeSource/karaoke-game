@@ -168,7 +168,8 @@ Do these in order. The commands assume the `https` profile; leave `--profile htt
      lists them.
 4. **Hand the data folders to the unprivileged user, once.** In 0.1.0 MinIO, Caddy and the backup ran as root, so their
    folders belong to root. `init` only hands over *empty* folders, so an existing install does this by hand, as root,
-   with the stack stopped (it was stopped in step 1):
+   with the stack stopped (it was stopped in step 1), **before the first start of the new images**. If you skip it,
+   MinIO, Caddy and the backup job, which now run as `DATA_UID`, can't write their folders:
 
    ```bash
    sudo ops/migrate-data-ownership.sh --dry-run   # what it would change
@@ -187,7 +188,9 @@ Do these in order. The commands assume the `https` profile; leave `--profile htt
    Add `--profile mcp` for the MCP server. It needs the `https` profile, because Caddy serves it at
    `https://<host>:HTTPS_PORT/mcp`.
    - **Database migrations 0007 to 0010** (hosts, host actions, turn players, queue owners) run by themselves when
-     `karaoke-app` starts (Alembic upgrades to head). There's no command to run.
+     `karaoke-app` starts (Alembic upgrades to head). There's no separate command. They only add tables and columns, and
+     existing rows are kept, so a 0.1.0 database needs no data step.
+   - Queue entries from before the upgrade have no owner or player. That's expected, and they still play.
    - The separator's models download again into the new `separation-tmp` volume.
    - Lyric corrections are stored beside each song's own lyrics in the MinIO lyrics bucket (`<song id>.edited.json`), so
      they need no migration either.
@@ -200,10 +203,10 @@ Do these in order. The commands assume the `https` profile; leave `--profile htt
    ```
 
    With the `mcp` profile, `mcp-service` should show `healthy`.
-7. **Make the first host straight away.** From now on the API key opens only the scripts' routes (see the note below), so
-   until there's a host, nobody can delete songs, correct notes or lyrics, or grant hosts. The host role is new in this
-   release:
-   1. sign up (or use your account)
+7. **Make the first host, now that the new app is up.** After the upgrade no account is a host, and the API key no longer
+   opens the managing routes (see the note below). Until there's a host, nobody can delete songs, correct notes or
+   lyrics, or grant hosts. Making a host needs the new app running, so it comes after the start, not before:
+   1. sign in once on the site with the player you want (or sign up)
    2. turn on an authenticator app or a passkey on the Account page
    3. run:
 
@@ -237,8 +240,8 @@ Before you redeploy:
 
 * **Make a host first** if you have none: sign up, turn on an authenticator app or a passkey, then run
   `docker compose exec karaoke-app /app/.venv/bin/python -m host_cli grant <name>`. `POST /api/v1/hosts` with the key
-  no longer works. Coming from 0.1.0, the host role and `host_cli` arrive with this release, so do this right after
-  the first start (step 7 above).
+  no longer works. "First" means as soon as the new app is up, not before: coming from 0.1.0, the host role and
+  `host_cli` arrive with this release (step 7 above).
 * **Scripts of your own** that send the key to any other route stop working; do that from a host's browser instead.
   The batch runner and the MCP server need no change.
 * **The pages** already use a host's session instead of the key. Someone who is not a host can still paste the key to
