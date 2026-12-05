@@ -1,0 +1,113 @@
+"""One way around the app (design audit X1): a home page, a shared header, links between a song's pages, a 404 page.
+
+The server serves ``index.html`` at ``/``, so that is the home. It leads to the five things people come to do. The
+upload form that used to live there is ``add.html``.
+"""
+
+import re
+
+import pytest
+
+from tests.frontend_support import PAGES
+
+# Where the home page leads, by the page each card opens.
+HOME_DESTINATIONS = {
+    "player.html": "Sing now",
+    "tv.html": "Start a night",
+    "add.html": "Add a song",
+    "music.html": "Your music",
+    "account.html": "Account",
+}
+
+
+def _links(html: str) -> list[str]:
+    return re.findall(r'<a[^>]*\bhref="([^"#?]+)', html)
+
+
+def test_the_home_page_leads_to_each_main_task() -> None:
+    home = PAGES["index.html"]
+    assert "<title>Karaoke</title>" in home
+    links = _links(home.split("<main", 1)[-1])
+    for href, words in HOME_DESTINATIONS.items():
+        assert href in links, f"the home page has no link to {href}"
+        assert re.search(r'<a[^>]*href="' + re.escape(href) + r'"[^>]*>[^<]*<strong>' + re.escape(words), home), (
+            f"the {href} card is not headed {words!r}"
+        )
+
+
+@pytest.mark.parametrize("element_id", ["song-form", "api-key", "title", "audio", "submit"])
+def test_the_upload_form_lives_on_the_add_page(element_id: str) -> None:
+    add = PAGES["add.html"]
+    assert f'id="{element_id}"' in add, f"add.html has no #{element_id}"
+    assert f'id="{element_id}"' not in PAGES["index.html"], f"the home page still has #{element_id}"
+
+
+def test_the_add_page_runs_the_upload_script() -> None:
+    assert '<script type="module" src="js/entry.js"></script>' in PAGES["add.html"]
+
+
+# The desktop pages, which share one header; the TV, remote, phone and share-link pages are screens of their own.
+DESKTOP_PAGES = [
+    "index.html",
+    "add.html",
+    "player.html",
+    "music.html",
+    "melody.html",
+    "lab.html",
+    "recordings.html",
+    "account.html",
+]
+NAV = ["player.html", "tv.html", "add.html", "music.html", "recordings.html", "account.html"]
+
+
+def _header(html: str) -> str:
+    match = re.search(r'<header class="site-header">(.*?)</header>', html, re.S)
+    assert match, "no site header"
+    return match.group(1)
+
+
+@pytest.mark.parametrize("name", DESKTOP_PAGES)
+def test_each_desktop_page_opens_with_the_shared_header(name: str) -> None:
+    html = PAGES[name]
+    assert html.split("<body", 1)[1].split(">", 1)[1].lstrip().startswith('<header class="site-header">'), (
+        f"{name} does not start its body with the site header"
+    )
+    header = _header(html)
+    assert re.search(r'<a class="site-name" href="\./"', header), f"{name}: the header's name does not lead home"
+    nav = re.search(r'<nav aria-label="Main">(.*?)</nav>', header, re.S)
+    assert nav, f"{name}: the header has no main nav"
+    assert _links(nav.group(1)) == NAV, f"{name}: the nav links {_links(nav.group(1))}, want {NAV}"
+
+
+@pytest.mark.parametrize("name", DESKTOP_PAGES)
+def test_the_header_marks_the_page_you_are_on(name: str) -> None:
+    current = re.findall(r'<a[^>]*href="([^"]+)"[^>]*aria-current="page"', _header(PAGES[name]))
+    want = ["./"] if name == "index.html" else [name] if name in NAV else []
+    assert current == want, f"{name}: aria-current on {current}, want {want}"
+
+
+@pytest.mark.parametrize("name", DESKTOP_PAGES)
+def test_no_page_has_its_own_back_to_the_player_link(name: str) -> None:
+    assert not re.search(r">\s*(Back to|To) the player\s*<", PAGES[name]), f"{name} still has its own player link"
+
+
+@pytest.mark.parametrize("name", DESKTOP_PAGES)
+def test_the_header_has_a_place_for_who_is_signed_in(name: str) -> None:
+    html = PAGES[name]
+    assert '<span id="site-who" class="site-who" hidden></span>' in _header(html), f"{name}: no signed-in slot"
+    assert '<script type="module" src="js/site-header.js"></script>' in html, f"{name} does not load the header"
+
+
+def test_the_not_found_page_leads_back_into_the_app() -> None:
+    page = PAGES.get("404.html", "")
+    assert "<title>Page not found</title>" in page
+    assert re.search(r"<h1>Page not found</h1>", page)
+    # served at whatever address was missing, so every link and asset is from the root
+    assert re.findall(r'href="([^"]+)"', page) == [
+        "/css/tokens.css",
+        "/css/ui.css",
+        "/css/404.css",
+        "/",
+        "/player.html",
+        "/music.html",
+    ]
