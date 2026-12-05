@@ -59,14 +59,18 @@ function columns(width: number, height: number, step: number, heightAt: (x: numb
   return blocks;
 }
 
-/** Towers of random widths standing side by side on the bottom edge. */
-function towers(width: number, height: number, random: () => number, minW: number, maxW: number, minH: number, maxH: number): Block[] {
+/** A range to draw from: [least, most]. */
+type Span = readonly [number, number];
+const pick = (random: () => number, [least, most]: Span): number => least + random() * (most - least);
+
+/** Towers standing side by side on the bottom edge: widths in pixels, heights as fractions of the stage. */
+function towers(width: number, height: number, random: () => number, widths: Span, heights: Span): Block[] {
   const blocks: Block[] = [];
   for (let x = 0; x < width; ) {
-    const w = Math.round(minW + random() * (maxW - minW));
-    const h = Math.round(height * (minH + random() * (maxH - minH)));
+    const w = Math.round(pick(random, widths));
+    const h = Math.round(height * pick(random, heights));
     blocks.push({ x, y: height - h, w, h });
-    x += w + Math.round(random() * 8);
+    x += w + Math.round(pick(random, [0, 8]));
   }
   return blocks;
 }
@@ -94,8 +98,8 @@ export function sceneLayers(id: SceneId, width: number, height: number): Layer[]
     case "skyline": {
       const random = seeded(7);
       return [
-        { speed: 0.12, color: FAR, blocks: towers(width, height, random, 30, 70, 0.3, 0.6) },
-        { speed: 0.35, color: NEAR, blocks: towers(width, height, random, 50, 110, 0.15, 0.35) },
+        { speed: 0.12, color: FAR, blocks: towers(width, height, random, [30, 70], [0.3, 0.6]) },
+        { speed: 0.35, color: NEAR, blocks: towers(width, height, random, [50, 110], [0.15, 0.35]) },
       ];
     }
     case "stars": {
