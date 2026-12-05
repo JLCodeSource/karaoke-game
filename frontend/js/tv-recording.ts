@@ -175,6 +175,8 @@ export interface KeptTurn {
 }
 
 export interface PerformanceKeeperOptions {
+  /** Whether a host is signed in on this TV: the server keeps a turn's video only from a host's TV. */
+  hostOnTv: () => Promise<boolean>;
   /** The song's sound, when the player can offer it. */
   backing: () => MediaStream | null;
   /** The player's lyrics and score, as an image. */
@@ -199,7 +201,7 @@ export interface PerformanceKeeper {
   state(): ConsentState;
 }
 
-export function createPerformanceKeeper({ backing, overlay, onState, compose = createPerformanceRecorder, upload = uploadTurnVideo }: PerformanceKeeperOptions): PerformanceKeeper {
+export function createPerformanceKeeper({ hostOnTv, backing, overlay, onState, compose = createPerformanceRecorder, upload = uploadTurnVideo }: PerformanceKeeperOptions): PerformanceKeeper {
   let current: KeptTurn | null = null;
   let stream: MediaStream | null = null;
   let consent: RecordingRequest | null = null;
@@ -243,14 +245,13 @@ export function createPerformanceKeeper({ backing, overlay, onState, compose = c
     async request(request) {
       if (!request.on) {
         abandon();
-      } else if (current?.has_account) {
-        consent = request;
-        set("on");
-        if (songPlaying) await playing(); // agreed once the song was going: from now on
-      } else {
-        consent = null;
-        set("needs-account");
+        return state;
       }
+      // a host vouches for this TV; the turn's account keeps the video
+      const refused: ConsentState | null = !(await hostOnTv()) ? "needs-host" : current?.has_account ? null : "needs-account";
+      consent = refused ? null : request;
+      set(refused ?? "on");
+      if (!refused && songPlaying) await playing(); // agreed once the song was going: from now on
       return state;
     },
     playing,

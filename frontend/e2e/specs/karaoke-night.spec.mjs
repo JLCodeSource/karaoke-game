@@ -68,6 +68,7 @@ test("a karaoke night: the TV, the host's remote and three phones", async ({ ope
   await remote.page.locator("#remote-next").click();
   if (await tv.page.locator("#tv-start-box").isVisible()) await tv.page.locator("#tv-start").click();
   await expect(tv.page.locator("#tv-who")).toHaveText("Ann");
+  await expect(tv.page.locator("#tv-no-host"), "no host is signed in on this TV, and it says what that means").toContainText("No host is signed in on this TV");
   await expect.poll(() => roomsOpened.length, { message: "the TV opens the night's phone room" }).toBe(1);
   const { join_url: joinUrl } = await roomsOpened[0].json();
   await joinPhone(ann.page, tv.page.frameLocator("#tv-frame"), joinUrl);
@@ -106,4 +107,6 @@ test("a karaoke night: the TV, the host's remote and three phones", async ({ ope
   await expect.poll(async () => (await tv.page.locator("#tv-night li .who").allTextContents()).sort(), { message: "the night's ranking", timeout: 15_000 })
     .toEqual(["Ann", bobAccount.name].sort());
   await expect(tv.page.locator("#tv-song-board-box"), "no song's board on the idle screen").toBeHidden();
+  // a TV with no host signed in saves each turn as guests': Bob is on the night's board by name, not on his account
+  expect((await (await bob.context.request.get("/api/v1/me/performances")).json()).performances).toEqual([]);
 });
