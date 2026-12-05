@@ -56,3 +56,11 @@ aside > .card { flex: none; }
 aside > .card:has(#tv-upnext) { flex: 0 1 auto; min-height: 0; overflow: hidden; }
 #tv-root:has(#tv-frame:not([hidden])) :is(#tv-remote-link, #tv-remote-note, .card:has(#tv-video-mode) h2) { display: none; }
 #tv-root:has(#tv-frame:not([hidden])) .join .qr { width: clamp(9rem, min(15vw, 24vh), 20rem); }
+/* The sidebar fits a 720p TV too, without smaller type: the score's label sits beside it, the code's heading beside the
+   code, and the score and video cards keep less padding, so the up-next card keeps its first turn whole. */
+#tv-root:has(#tv-frame:not([hidden])) #tv-score-box { display: flex; align-items: baseline; justify-content: space-between; gap: 1.2vw; }
+#tv-root:has(#tv-frame:not([hidden])) #tv-score-box h2 { margin: 0; }
+#tv-root:has(#tv-frame:not([hidden])) :is(#tv-score-box, .card:has(#tv-video-mode)) { padding-block: .6vw; }
+#tv-root:has(#tv-frame:not([hidden])) .join { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 1.2vw; }
+#tv-root:has(#tv-frame:not([hidden])) .join h2 { grid-column: 2; grid-row: 1; margin: 0; }
+#tv-root:has(#tv-frame:not([hidden])) .join .qr { grid-column: 1; grid-row: 1; }
