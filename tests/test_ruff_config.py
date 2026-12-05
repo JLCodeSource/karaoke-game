@@ -53,7 +53,7 @@ def test_hook_and_bare_ruff_agree() -> None:
     assert ruff_check(version, *args).stdout == ruff_check(version).stdout
 
 
-SERVICES = ["notes_service", "separation_service"]
+SERVICES = ["mcp_service", "notes_service", "separation_service"]
 
 
 def ruff_in_service(version: str, service: str, *args: str) -> subprocess.CompletedProcess[str]:
