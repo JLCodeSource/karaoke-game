@@ -20,6 +20,12 @@ const MESSAGES: Record<PhoneState, string> = {
   released: "Your turn is over: the TV has moved on to the next singer. Thanks for singing!",
 };
 
+/** The line under the heading, and the state it marks (`data-state`), which the page's colours follow. */
+function say(text: string, state: PhoneState | "ready" | "stopped" | "failed"): void {
+  $("status").textContent = text;
+  $("status").dataset["state"] = state;
+}
+
 const join = parseJoinHash(location.hash);
 if (!join) {
   $("status").textContent = "This link is missing its code. Scan the QR code on the player.";
@@ -27,6 +33,7 @@ if (!join) {
   $("status").textContent = "This page needs HTTPS to use the microphone (see docs/https.md).";
 } else {
   $("start-box").hidden = false;
+  say("Tap Start microphone to sing through this phone.", "ready");
   let link: PhoneSession | null = null;
   const wake = createWakeLock((text) => {
     $("wake-note").textContent = text ?? "";
@@ -90,20 +97,20 @@ if (!join) {
     $("camera-note").hidden = true;
     link = null;
     showCamera();
-    $("status").textContent = message;
+    say(message, startAgain ? "stopped" : "released");
     $("start-box").hidden = !startAgain;
   };
   /** Say where the connection stands; released means the TV has moved on to the next singer, so this turn is over. */
   const showState = (state: PhoneState): void => {
     if (state === "released") return finish(MESSAGES.released, false);
-    $("status").textContent = MESSAGES[state];
+    say(MESSAGES[state], state);
   };
   const start = async (): Promise<void> => {
     $("start-box").hidden = true;
     try {
       link = await joinAsPhone({ ...join, onState: showState, onRecording: heard });
     } catch (e) {
-      $("status").textContent = `Could not use the microphone: ${describeError(e)}`;
+      say(`Could not use the microphone: ${describeError(e)}`, "failed");
       $("start-box").hidden = false;
       return;
     }
@@ -140,7 +147,9 @@ function meter(stream: MediaStream): void {
   const tick = () => {
     analyser.getFloatTimeDomainData(samples);
     const rms = Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
-    ($("level").firstElementChild as HTMLElement).style.width = `${Math.min(100, rms * 400)}%`;
+    const percent = Math.min(100, rms * 400);
+    ($("level").firstElementChild as HTMLElement).style.width = `${percent}%`;
+    $("level").setAttribute("aria-valuenow", String(Math.round(percent)));
     if (!$("level").hidden) requestAnimationFrame(tick);
     else void context.close();
   };
