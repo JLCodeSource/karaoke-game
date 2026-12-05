@@ -6,9 +6,9 @@
 * ``GET    /api/v1/recordings/{id}``                                    the take's bytes (Range supported)
 * ``DELETE /api/v1/recordings/{id}``                                    remove it
 * ``DELETE /api/v1/me/recordings``                                      remove all of the player's takes (``{"deleted": n}``)
-* ``POST   /api/v1/queue/{entry_id}/recording?offset_ms=``              the TV's video of a sung turn, kept for the turn's
-  account (docs/api.md "Whose a turn's result is"), never for whoever is signed in on the TV: 201 ``{"saved": true}``,
-  409 for a turn that is nobody's, still waiting, too old or already has its video
+* ``POST   /api/v1/queue/{entry_id}/recording?offset_ms=``              the video of a sung turn from a TV with a host
+  signed in (401 without), kept for the turn's account (docs/api.md "Whose a turn's result is"), never the host's:
+  201 ``{"saved": true}``, 409 for a turn that is nobody's, still waiting, too old or already has its video
 """
 
 from collections.abc import AsyncIterator
@@ -16,6 +16,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
+from auth import host_only
 from deps import get_recordings
 from error_handlers import refusal
 from performances import TurnNotOpenError, UnknownTurnError
@@ -65,7 +66,11 @@ async def upload(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The recording is empty") from err
 
 
-@router.post("/api/v1/queue/{entry_id}/recording", status_code=status.HTTP_201_CREATED, dependencies=guest_score_guards)
+@router.post(
+    "/api/v1/queue/{entry_id}/recording",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(host_only), *guest_score_guards],
+)
 async def keep_turn_video(
     entry_id: str,
     request: Request,
@@ -73,7 +78,7 @@ async def keep_turn_video(
     performances: PerformancesDep,
     offset_ms: Annotated[int, Query(ge=0, le=3_600_000)] = 0,
 ) -> dict[str, bool]:
-    """Open like the turn's result: the turn, not the TV's sign-in, says whose video it is."""
+    """Only from a TV with a host signed in (401 otherwise); the turn, not the host, says whose video it is."""
     full_type = request.headers.get("content-type", "")
     if not full_type.split(";")[0].strip().lower().startswith("video/"):
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "A turn's video must be sent as video/*")
