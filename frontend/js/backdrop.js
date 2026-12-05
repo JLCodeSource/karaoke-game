@@ -7,6 +7,15 @@ export const SCENES = [
     { id: "skyline", label: "City at night" },
     { id: "stars", label: "Starfield" },
 ];
+const SCENE_KEY = "karaoke.backdrop";
+/** The scene the player chose last time; the plain roll when none was chosen or the scene is gone. */
+export function loadScene(storage = globalThis.localStorage) {
+    const saved = storage?.getItem(SCENE_KEY);
+    return SCENES.find((s) => s.id === saved)?.id ?? "none";
+}
+export function saveScene(id, storage = globalThis.localStorage) {
+    storage?.setItem(SCENE_KEY, id);
+}
 /** The design tokens (tokens.css) each kind of scene mark is painted in. */
 export const SCENE_TOKENS = { far: "--scene-far", near: "--scene-near", starFar: "--scene-star-far", starNear: "--scene-star-near" };
 /** The tokens' dark values, for a page whose styles cannot be read: dim, close to the roll's background. */

@@ -2,6 +2,8 @@
 // layer scrolls left with the song, slower than the notes (far layers slowest), and wraps round. A frame is only rect
 // fills on the roll's own canvas, which the roll repaints anyway, so a scene adds no repaint area.
 
+import type { KeyValueStorage } from "./types.js";
+
 export type SceneId = "none" | "hills" | "skyline" | "stars";
 
 export const SCENES: readonly { id: SceneId; label: string }[] = [
@@ -10,6 +12,18 @@ export const SCENES: readonly { id: SceneId; label: string }[] = [
   { id: "skyline", label: "City at night" },
   { id: "stars", label: "Starfield" },
 ];
+
+const SCENE_KEY = "karaoke.backdrop";
+
+/** The scene the player chose last time; the plain roll when none was chosen or the scene is gone. */
+export function loadScene(storage: KeyValueStorage | undefined = globalThis.localStorage): SceneId {
+  const saved = storage?.getItem(SCENE_KEY);
+  return SCENES.find((s) => s.id === saved)?.id ?? "none";
+}
+
+export function saveScene(id: string, storage: KeyValueStorage | undefined = globalThis.localStorage): void {
+  storage?.setItem(SCENE_KEY, id);
+}
 
 /** A rectangle of a layer, in the layer's own tile: one stage wide, repeated. */
 export interface Block {
