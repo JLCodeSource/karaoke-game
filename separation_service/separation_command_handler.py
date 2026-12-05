@@ -11,6 +11,12 @@ from shared.utils.redpanda import Message, command_from_message
 from stem_separator import StemSeparator
 
 
+def _run_of(command: AudioProcessingCommand) -> tuple[str, bool]:
+    """The option a split runs ("high" unless params name one) and whether it is a later run of the song."""
+    params = command.params or {}
+    return str(params.get("quality") or DEFAULT_OPTION), bool(params.get("later"))
+
+
 class SeparationCommandHandler:
     def __init__(
         self,
@@ -50,8 +56,10 @@ class SeparationCommandHandler:
         request_id: str | None,
         version: str,
         error: str | None = None,
+        command: AudioProcessingCommand | None = None,
     ) -> SeparatedEvent:
-        """Create a SeparatedEvent with common parameters."""
+        """Create a SeparatedEvent with common parameters, naming the option and run of a split ``command``."""
+        option, later = _run_of(command) if command is not None else (None, False)
         return SeparatedEvent(
             song_id=song_id,
             user_id=user_id,
@@ -59,6 +67,8 @@ class SeparationCommandHandler:
             request_id=request_id,
             version=version,
             error=error,
+            option=option,
+            later=later,
         )
 
     async def _emit_message(self, topic: str, message: SeparatedEvent | AudioProcessingCommand) -> None:
@@ -108,6 +118,7 @@ class SeparationCommandHandler:
             status=SeparatedEventStatus.PENDING,
             request_id=command.request_id,
             version=command.version,
+            command=command,
         )
         await self._emit_message(self.event_topic, pending_event)
 
@@ -217,6 +228,7 @@ class SeparationCommandHandler:
             status=SeparatedEventStatus.PROCESSING,
             request_id=command.request_id,
             version=command.version,
+            command=command,
         )
         await self._emit_message(self.event_topic, processing_event)
 
@@ -234,7 +246,7 @@ class SeparationCommandHandler:
         logger.info("Handling SPLIT for song_id=%s, request_id=%s", command.song_id, command.request_id)
         try:
             # "high" is the default; params {"quality": "fast"} asks for the small, quicker model
-            quality = str((command.params or {}).get("quality") or DEFAULT_OPTION)
+            quality, later = _run_of(command)
 
             # Check if this option's stems already exist (the game server removes them first to have them redone)
             vocal_exists = await self.check_separated_file_exists(command.song_id, "vocals", quality)
@@ -249,6 +261,7 @@ class SeparationCommandHandler:
                     status=SeparatedEventStatus.COMPLETE,
                     request_id=command.request_id,
                     version=command.version,
+                    command=command,
                 )
                 await self._emit_message(self.event_topic, complete_event)
 
@@ -261,7 +274,8 @@ class SeparationCommandHandler:
                     version=command.version,
                     option=quality,
                 )
-                await self._emit_message(self.command_topic, melody_command)
+                if not later:  # a later run's vocals are not the active option's: the first run made the notes
+                    await self._emit_message(self.command_topic, melody_command)
 
                 return
 
@@ -280,6 +294,7 @@ class SeparationCommandHandler:
                 status=SeparatedEventStatus.COMPLETE,
                 request_id=command.request_id,
                 version=command.version,
+                command=command,
             )
             await self._emit_message(self.event_topic, complete_event)
 
@@ -291,7 +306,8 @@ class SeparationCommandHandler:
                 version=command.version,
                 option=quality,
             )
-            await self._emit_message(self.command_topic, melody_command)
+            if not later:
+                await self._emit_message(self.command_topic, melody_command)
 
             logger.info("Completed split for %s (%d parts)", command.song_id, len(separated_parts))
 
@@ -304,6 +320,7 @@ class SeparationCommandHandler:
                 request_id=command.request_id,
                 version=command.version,
                 error=str(e),
+                command=command,
             )
             await self._emit_message(self.event_topic, error_event)
 
