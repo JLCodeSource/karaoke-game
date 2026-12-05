@@ -135,16 +135,18 @@ class Rooms:
         self._rooms = {room.code: room for room in self.open_rooms()}
         settings = get_settings()
         mine = [room for room in self._rooms.values() if room.owner == owner]
-        if len(mine) >= settings.phone_max_rooms_per_address:  # its own oldest goes, so it cannot push out other guests' rooms
-            self._drop_oldest(mine)
+        # its own stalest goes, so it cannot push out other guests' rooms
+        if len(mine) >= settings.phone_max_rooms_per_address:
+            self._drop_stalest(mine)
         if len(self._rooms) >= settings.phone_max_rooms:
-            self._drop_oldest(list(self._rooms.values()))
+            self._drop_stalest(list(self._rooms.values()))
         room = Room(owner)
         self._rooms[room.code] = room
         return room
 
-    def _drop_oldest(self, rooms: list[Room]) -> None:
-        del self._rooms[min(rooms, key=lambda room: room.opened).code]
+    def _drop_stalest(self, rooms: list[Room]) -> None:
+        """End the room of ``rooms`` used longest ago, one with nobody connected before any that has someone in it."""
+        del self._rooms[min(rooms, key=lambda room: (bool(room.sockets), room.last_active)).code]
 
     def open_rooms(self) -> list[Room]:
         return [room for room in self._rooms.values() if room.alive()]
