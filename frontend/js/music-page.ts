@@ -39,6 +39,14 @@ function coverImage(src: string, title = ""): HTMLImageElement {
   return img;
 }
 
+/** A new element with a class and text, either left out when empty. */
+function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text) el.textContent = text;
+  return el;
+}
+
 function row(file: MusicFile): FileRow {
   const pick = document.createElement("input");
   pick.setAttribute("type", "checkbox");
@@ -46,32 +54,22 @@ function row(file: MusicFile): FileRow {
   pick.checked = false;
   pick.onchange = showChosen;
   const tr = Object.assign(document.createElement("tr"), { file, pick, parts: {} as RowCells });
-  const cover = document.createElement("td");
-  cover.className = "cover";
+  const cover = make("td", "cover");
   const url = artUrl(file);
   if (url) cover.append(coverImage(url));
-  const what = document.createElement("td");
-  const name = document.createElement("div");
-  name.textContent = describeFile(file);
-  const where = document.createElement("div");
-  where.className = "hint";
-  where.textContent = file.album ? `${file.album} · ${file.path}` : file.path;
-  what.append(name, where);
-  const length = document.createElement("td");
-  length.textContent = formatDuration(file.duration);
-  const lyrics = document.createElement("td");
-  lyrics.textContent = lyricsLabel(file);
-  lyrics.className = file.lyrics === "synced" ? "good" : file.lyrics ? "some" : "none";
-  const action = document.createElement("td");
+  const what = make("td");
+  what.append(make("div", "", describeFile(file)), make("div", "hint", file.album ? `${file.album} · ${file.path}` : file.path));
+  const length = make("td", "", formatDuration(file.duration));
+  const lyrics = make("td", file.lyrics === "synced" ? "good" : file.lyrics ? "some" : "none", lyricsLabel(file));
+  const action = make("td");
   if (needsLookup(file)) {
-    const button = document.createElement("button");
-    button.textContent = "Find missing";
+    const button = make("button", "", "Find missing");
     button.title = file.art_from ? "Look for timed lyrics online" : "Look for timed lyrics and cover art online";
     button.onclick = () => lookUp(tr);
     action.append(button);
     tr.dataset.lookup = "1";
   }
-  const chosen = document.createElement("td");
+  const chosen = make("td");
   chosen.append(pick);
   tr.parts = { cover, lyrics, action, chosen };
   tr.append(cover, what, length, lyrics, action, chosen);
