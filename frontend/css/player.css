@@ -1,7 +1,25 @@
+/* the page: its width, the heading, the status line and the plain controls */
 main { max-width: 1000px; margin: 0 auto; padding: 20px; }
 h1 { font-size: 1.5rem; margin: 0 0 12px; }
 h1 small { font-size: 1rem; font-weight: 400; color: var(--dim); }
 #status { color: var(--warn); min-height: 1.4em; }
+img#cover { float: right; width: 56px; height: 56px; object-fit: cover; border-radius: 6px; margin-left: 12px; }
+button, input, select { padding: 6px 14px; }
+.account { float: right; font-size: .9rem; }
+.hint { font-size: .8rem; color: var(--warn); }
+
+/* the song list and tonight's queue */
+#song-list { list-style: none; padding: 0; }
+#song-list li { padding: 4px 0; }
+#song-list .badge { font-size: .75rem; margin-left: 8px; padding: 1px 6px; border-radius: 8px; background: var(--surface-2); color: var(--dim); }
+#song-list img.cover { width: 28px; height: 28px; object-fit: cover; border-radius: 4px; vertical-align: middle; margin-right: 8px; }
+#song-list .unplayable { color: var(--lyric-unsung); }
+#queue-list li { padding: 3px 0; }
+#queue-list li.singing { color: var(--sung); font-weight: 700; }
+#queue-list button, #song-list button { padding: 1px 8px; margin-left: 6px; font-size: .8rem; }
+#next-up { margin: 10px 0; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); }
+
+/* the stage: the note roll, the effects layer, and the flashes over it (line rating, note judgement, combo) */
 #stage { position: relative; }
 #line-flash { position: absolute; top: 10px; right: 14px; font-size: 1.6rem; font-weight: 800; pointer-events: none;
   opacity: 0; transform: translateY(6px); transition: opacity .25s, transform .25s; text-shadow: 0 2px 6px var(--shadow-hard); }
@@ -16,51 +34,30 @@ h1 small { font-size: 1rem; font-weight: 400; color: var(--dim); }
   color: var(--warn); background: var(--overlay); border: 2px solid currentColor; pointer-events: none; opacity: 0;
   transform: scale(.9); transition: opacity .2s, transform .2s; }
 #combo-flash.show { opacity: 1; transform: none; }
-#judgement-tally, #combo-result { margin: 4px 0; color: var(--dim); }
-.rating-Perfect { color: var(--rate-perfect); } .rating-Great { color: var(--rate-great); } .rating-OK { color: var(--rate-ok); } .rating-Missed { color: var(--rate-missed); }
-#line-breakdown { list-style: none; padding: 0; margin: 12px auto 0; max-width: 640px; text-align: left; }
-.lyric-line { cursor: pointer; }
+#roll { width: 100%; height: 260px; border-radius: 8px; display: block; background: var(--bg-deep); }
+
+/* the lyrics under the stage, the count-in, and practice loops */
+#lyrics { height: 160px; overflow-y: auto; text-align: center; padding: 8px; margin-top: 12px; background: var(--surface-2); border-radius: 8px; }
+.lyric-line { margin: 6px 0; font-size: 1.1rem; color: var(--lyric-unsung); transition: color .15s, font-size .15s; cursor: pointer; }
+.lyric-line.active { color: var(--ink); font-size: 1.5rem; font-weight: 700; }
+.lyric-line.active .sung { color: var(--sung); }
 .lyric-line.looped { background: var(--loop-bg); border-left: 3px solid var(--warn); border-radius: 4px; }
 #loop-info { color: var(--dim); font-size: .9rem; }
 #loop-info strong { color: var(--warn); }
-#line-breakdown button { padding: 1px 8px; font-size: .8rem; }
-#line-breakdown li { display: grid; grid-template-columns: 1fr 120px 3.5rem auto; gap: 10px; align-items: center; padding: 3px 6px; border-radius: 4px; }
-#line-breakdown li.weak { background: var(--weak-bg); }
-#line-breakdown li.weak .text::after { content: "  work on this"; font-size: .75rem; color: var(--warn); }
-#line-breakdown .bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
-#line-breakdown .bar span { display: block; height: 100%; background: currentColor; }
-#line-breakdown .pct { text-align: right; font-variant-numeric: tabular-nums; }
-#roll { width: 100%; height: 260px; border-radius: 8px; display: block; background: var(--bg-deep); }
-#lyrics { height: 160px; overflow-y: auto; text-align: center; padding: 8px; margin-top: 12px; background: var(--surface-2); border-radius: 8px; }
-.lyric-line { margin: 6px 0; font-size: 1.1rem; color: var(--lyric-unsung); transition: color .15s, font-size .15s; }
-.lyric-line.active { color: var(--ink); font-size: 1.5rem; font-weight: 700; }
+#cue { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 12px; min-height: 2.6rem; color: var(--dim); }
+#cue-count { font-size: 2.2rem; font-weight: 800; color: var(--warn); min-width: 1.5rem; text-align: center; }
+#cue-count:empty { display: none; }
+#lyrics-note { font-size: .8rem; color: var(--warn); }
+#lyrics-aligned, #lyrics-none { font-size: .8rem; color: var(--dim); }
+
 /* Reduced motion (after the rules it stills, so it wins): the flashes appear in place and the active lyric line changes at once. */
 @media (prefers-reduced-motion: reduce) {
   #note-flash, #note-flash.show, #combo-flash, #combo-flash.show, #line-flash, #line-flash.show, .lyric-line { transition: none; }
   #note-flash, #note-flash.show { transform: translateX(-50%); }
   #combo-flash, #combo-flash.show, #line-flash, #line-flash.show { transform: none; }
 }
-.lyric-line.active .sung { color: var(--sung); }
-#cue { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 12px; min-height: 2.6rem; color: var(--dim); }
-#cue-count { font-size: 2.2rem; font-weight: 800; color: var(--warn); min-width: 1.5rem; text-align: center; }
-#cue-count:empty { display: none; }
-#lyrics-note { font-size: .8rem; color: var(--warn); }
-#lyrics-aligned, #lyrics-none { font-size: .8rem; color: var(--dim); }
-#leaderboard { text-align: left; display: inline-block; margin: 8px auto; }
-#leaderboard li.mine { color: var(--warn); font-weight: bold; }
-#result-badge { color: var(--ok); min-height: 1.2em; }
-#singer { width: 9rem; }
-#song-list { list-style: none; padding: 0; }
-#song-list li { padding: 4px 0; }
-#song-list .badge { font-size: .75rem; margin-left: 8px; padding: 1px 6px; border-radius: 8px; background: var(--surface-2); color: var(--dim); }
-img#cover { float: right; width: 56px; height: 56px; object-fit: cover; border-radius: 6px; margin-left: 12px; }
-#song-list img.cover { width: 28px; height: 28px; object-fit: cover; border-radius: 4px; vertical-align: middle; margin-right: 8px; }
-#song-list .unplayable { color: var(--lyric-unsung); }
-#queue-list li { padding: 3px 0; }
-#queue-list li.singing { color: var(--sung); font-weight: 700; }
-#queue-list button, #song-list button { padding: 1px 8px; margin-left: 6px; font-size: .8rem; }
-#next-up { margin: 10px 0; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); }
-#pitch-debug { font: .8rem ui-monospace, monospace; color: var(--judge-miss); }
+
+/* the controls under the song */
 .controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
 /* the controls by weight (design audit P3): Play biggest, the microphone next, both thumb-sized; the timing and the rest
    wait in drawers, shut until opened */
@@ -71,23 +68,41 @@ img#cover { float: right; width: 56px; height: 56px; object-fit: cover; border-r
 .drawer { margin: 8px 0; }
 .drawer > summary { display: inline-flex; align-items: center; min-height: var(--tap); cursor: pointer; color: var(--dim); }
 .drawer > .controls { margin-top: 4px; }
-#score-box { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline; margin: 8px 0; color: var(--dim); }
-#score { font-size: 2.2rem; font-weight: 700; color: var(--score); }
-#results { background: var(--surface-2); border-radius: 8px; padding: 16px; text-align: center; margin-top: 12px; }
-#final-score { font-size: 3rem; font-weight: 700; color: var(--score); }
-button, input, select { padding: 6px 14px; }
 .stem-mixer { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; }
 .stem-mixer legend { font-size: .8rem; opacity: .8; }
 .stem-mixer .stem { display: inline-flex; gap: 3px; align-items: center; }
 .stem-mixer button { padding: 1px 7px; font-size: .8rem; }
 .stem-mixer button[aria-pressed="true"] { background: var(--pressed); border-color: var(--pressed-line); }
-.account { float: right; font-size: .9rem; }
+
+/* the singer's score while singing */
+#singer { width: 9rem; }
+#pitch-debug { font: .8rem ui-monospace, monospace; color: var(--judge-miss); }
+#score-box { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline; margin: 8px 0; color: var(--dim); }
+#score { font-size: 2.2rem; font-weight: 700; color: var(--score); }
+
+/* the results at the end of the song */
+#judgement-tally, #combo-result { margin: 4px 0; color: var(--dim); }
+.rating-Perfect { color: var(--rate-perfect); } .rating-Great { color: var(--rate-great); } .rating-OK { color: var(--rate-ok); } .rating-Missed { color: var(--rate-missed); }
+#line-breakdown { list-style: none; padding: 0; margin: 12px auto 0; max-width: 640px; text-align: left; }
+#line-breakdown button { padding: 1px 8px; font-size: .8rem; }
+#line-breakdown li { display: grid; grid-template-columns: 1fr 120px 3.5rem auto; gap: 10px; align-items: center; padding: 3px 6px; border-radius: 4px; }
+#line-breakdown li.weak { background: var(--weak-bg); }
+#line-breakdown li.weak .text::after { content: "  work on this"; font-size: .75rem; color: var(--warn); }
+#line-breakdown .bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+#line-breakdown .bar span { display: block; height: 100%; background: currentColor; }
+#line-breakdown .pct { text-align: right; font-variant-numeric: tabular-nums; }
+#leaderboard { text-align: left; display: inline-block; margin: 8px auto; }
+#leaderboard li.mine { color: var(--warn); font-weight: bold; }
+#result-badge { color: var(--ok); min-height: 1.2em; }
+#results { background: var(--surface-2); border-radius: 8px; padding: 16px; text-align: center; margin-top: 12px; }
+#final-score { font-size: 3rem; font-weight: 700; color: var(--score); }
 #board { display: inline-block; text-align: left; margin: 4px 0; }
 #board li.me { color: var(--sung); font-weight: 700; }
 .stars { color: var(--warn); font-size: .85rem; letter-spacing: 1px; }
-.hint { font-size: .8rem; color: var(--warn); }
+
 /* The join QR code has a viewBox and no size of its own (phone_routes.py): this gives it one, whole and square */
 #phone-qr svg { display: block; width: 180px; height: auto; aspect-ratio: 1; background: var(--paper); border-radius: 6px; shape-rendering: crispEdges; }
+
 /* On the TV page's frame (?tv=1, see tv.html): nobody touches this screen, so only the show remains, big */
 body.tv { background: var(--bg); font-size: clamp(1.1rem, 3vh, 2.6rem); } /* 3vh: about 28 px even in the TV page's frame, which is shorter than the screen */
 body.tv .hint { font-size: 1em; }
