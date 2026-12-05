@@ -18,11 +18,16 @@ export interface TransportOptions {
 export function createTransport(
   audio: HTMLMediaElement,
   onTick: (time: number) => void,
-  { raf = requestAnimationFrame, caf = cancelAnimationFrame }: TransportOptions = {},
+  { raf = requestAnimationFrame, caf = cancelAnimationFrame, now = () => performance.now(), gapMs = () => 0 }: TransportOptions = {},
 ): Transport {
   let id: number | null = null;
+  let lastMs = -Infinity;
   const tick = () => {
-    onTick(audio.currentTime);
+    const ms = now();
+    if (ms - lastMs >= gapMs()) {
+      lastMs = ms;
+      onTick(audio.currentTime);
+    }
     id = raf(tick);
   };
   const start = () => { if (id === null) id = raf(tick); };
