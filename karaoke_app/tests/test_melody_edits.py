@@ -2,7 +2,7 @@
 
 import pytest
 import pytest_asyncio
-from conftest import API_KEY
+from conftest import AUTH
 from fakes import FakeStorage
 from fastapi.testclient import TestClient
 from helpers import add_song, finish
@@ -10,7 +10,7 @@ from helpers import add_song, finish
 from shared.config import MELODY_BUCKET
 from store import SongStore
 
-HEADERS = {"X-API-Key": API_KEY}
+HEADERS = AUTH  # the key for the scripts' routes, a host for the rest
 ORIGINAL = [{"pitch": 60, "start": 1.0, "duration": 0.5}, {"pitch": 84, "start": 2.0, "duration": 0.1}]
 FIXED = [{"pitch": 60, "start": 1.0, "duration": 0.5}]
 

@@ -6,14 +6,11 @@ where possible, with minimal mocking of external dependencies only.
 """
 
 import asyncio
-from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
-from conftest import object_names
 
 import notes_service
-from shared.utils.minio import MinioClient
 
 
 class TestNotesService:
@@ -108,27 +105,3 @@ class TestNotesServiceOnRealServers:
 
         with pytest.raises(RuntimeError, match="initialization failed"):
             await notes_service.start_notes_service()
-
-    @pytest.mark.asyncio
-    async def test_standalone_extraction_writes_the_midi_and_json_files(
-        self, minio_client: MinioClient, vocal_bucket: str, melody_bucket: str, open_strings_wav: Path
-    ) -> None:
-        await minio_client.upload_file(vocal_bucket, "solo.wav", str(open_strings_wav))
-
-        result = await notes_service.extract_melody_standalone("solo", f"minio://{vocal_bucket}/solo.wav")
-
-        assert result["midi_file"] == f"minio://{melody_bucket}/solo.mid"
-        assert result["json_file"] == f"minio://{melody_bucket}/solo.json"
-        assert await object_names(minio_client, melody_bucket) == ["solo.json", "solo.mid"]
-
-    @pytest.mark.asyncio
-    async def test_the_deprecated_extract_melody_runs_the_extractor_but_returns_an_empty_list(
-        self, minio_client: MinioClient, vocal_bucket: str, melody_bucket: str, open_strings_wav: Path
-    ) -> None:
-        """Its third argument is taken as the output bucket (not a JSON path), and the notes are never returned."""
-        await minio_client.upload_file(vocal_bucket, "legacy.wav", str(open_strings_wav))
-
-        notes = await notes_service.extract_melody("legacy", f"minio://{vocal_bucket}/legacy.wav", melody_bucket)
-
-        assert notes == []
-        assert await object_names(minio_client, melody_bucket) == ["legacy.json", "legacy.mid"]

@@ -71,7 +71,7 @@ async def mine(
 
 @router.get("/api/v1/recordings/{recording_id}")
 async def play(recording_id: str, request: Request, player: PlayerDep, store: StoreDep) -> Response:
-    info = await _owned(store, player.player_id, recording_id)
+    info = await owned(store, player.player_id, recording_id)
     return ranged_response(request, await store.get_media(str(player.player_id), recording_id), info.content_type)
 
 
@@ -80,7 +80,7 @@ async def play(recording_id: str, request: Request, player: PlayerDep, store: St
 )
 async def remove(recording_id: str, player: PlayerDep, store: StoreDep) -> Response:
     if not await store.delete(str(player.player_id), recording_id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Recording not found")
+        raise _not_found()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -89,8 +89,14 @@ async def remove_all_mine(player: PlayerDep, store: StoreDep) -> dict[str, int]:
     return {"deleted": await store.delete_all(str(player.player_id))}
 
 
-async def _owned(store: RecordingStore, player_id: object, recording_id: str) -> RecordingInfo:
+async def owned(store: RecordingStore, player_id: object, recording_id: str) -> RecordingInfo:
+    """The player's recording, or the 404 that someone else's recording gets too (share links use it as well)."""
     info = await store.get_info(str(player_id), recording_id)
-    if info is None:  # someone else's take is 404 too: its existence is not revealed
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Recording not found")
+    if info is None:
+        raise _not_found()
     return info
+
+
+def _not_found() -> HTTPException:
+    """The one answer for a take that is missing or someone else's, so another player's take is never revealed."""
+    return HTTPException(status.HTTP_404_NOT_FOUND, "Recording not found")

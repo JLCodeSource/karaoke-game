@@ -7,7 +7,7 @@ import wave
 import numpy as np
 import pytest
 import pytest_asyncio
-from conftest import API_KEY
+from conftest import AUTH
 from fakes import FakeStorage
 from fastapi.testclient import TestClient
 from helpers import add_song, finish
@@ -17,7 +17,7 @@ from shared.config import VOCALS_BUCKET
 from shared.schemas.song_package import LyricItem
 from store import SongStore
 
-HEADERS = {"X-API-Key": API_KEY}
+HEADERS = AUTH  # the key for the scripts' routes, a host for the rest
 EARLY = 1.7  # the stored lyrics sit this much before the singing
 
 

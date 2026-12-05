@@ -23,7 +23,9 @@ with the owner's id, so no route can reach another player's object by naming an 
 | `DELETE /api/v1/recordings/{id}` | the owner | deletes one take (media, then details); 404 for anyone else's |
 | `DELETE /api/v1/me/recordings` | signed in | deletes all of the caller's takes (`{"deleted": n}`) |
 
-The API key has **no** route to recordings: the coordinator cannot list or fetch a take. Nothing is public.
+The API key has **no** route to recordings: the coordinator cannot list or fetch a take. Nothing is public. The one way
+anyone else can play a take is a share link its owner made, which the owner can revoke
+([recording-share-links.md](recording-share-links.md)).
 
 ## Pitch traces (MinIO, `pitch-traces` bucket)
 

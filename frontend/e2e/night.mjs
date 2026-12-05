@@ -7,6 +7,7 @@ import fs from "node:fs";
 import { expectQr } from "./qr.mjs";
 import { serveFile } from "./static.mjs";
 import { until } from "./poll.mjs";
+import { sineWav } from "./harness/wav.mjs";
 const root = new URL("..", import.meta.url).pathname;
 const PORT = 8098, ORIGIN = `http://127.0.0.1:${PORT}`;
 // what GET /api/v1/phone/remote answers: a real QR code made by the server's own helper (segno, omitsize), of this address
@@ -45,13 +46,6 @@ const startNext = () => { turns = turns.filter((t) => t.status !== "singing"); c
 const notes = [62, 64, 66, 67, 66, 64, 62, 59].map((pitch, i) => ({ pitch, start: 1 + i * 0.6, duration: 0.5 }));
 const songJson = (id) => ({ song_id: id, title: titleOf(id), artist: "Nobody", melody_notes: notes, lyrics: notes.map((n, i) => ({ text: `la${i}`, start: n.start, duration: 0.5 })), vocal_audio_url: null });
 const LONG_SONG = "s1"; // the recording scenario needs time for the singer to join and agree after the song has begun
-function wav(seconds = 6.5, rate = 8000) {
-  const n = Math.floor(seconds * rate), buf = Buffer.alloc(44 + n * 2);
-  buf.write("RIFF", 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write("WAVEfmt ", 8); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
-  buf.writeUInt32LE(rate, 24); buf.writeUInt32LE(rate * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34); buf.write("data", 36); buf.writeUInt32LE(n * 2, 40);
-  for (let i = 0; i < n; i++) buf.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 220 * i) / rate) * 3000), 44 + i * 2);
-  return buf;
-}
 const answer = (res, body, status = 200) => { res.writeHead(status, { "content-type": "application/json" }); res.end(body === null ? "" : JSON.stringify(body)); };
 const srv = http.createServer((q, res) => {
   const url = new URL(q.url, ORIGIN), p = url.pathname;
@@ -94,7 +88,7 @@ const srv = http.createServer((q, res) => {
     const board = p.match(/^\/api\/v1\/songs\/([^/]+)\/leaderboard$/);
     if (board) return answer(res, { entries: boardOf(board[1]) });
     if (/^\/songs\/s\d$/.test(p)) return answer(res, songJson(p.slice(7)));
-    if (p.startsWith("/data/accompaniment/")) { res.writeHead(200, { "content-type": "audio/wav" }); return res.end(wav(p.endsWith(`/${LONG_SONG}`) ? 16 : 6.5)); }
+    if (p.startsWith("/data/accompaniment/")) { res.writeHead(200, { "content-type": "audio/wav" }); return res.end(sineWav(p.endsWith(`/${LONG_SONG}`) ? 16 : 6.5)); }
     if (p.startsWith("/api/")) return answer(res, { detail: "not here" }, 404);
     serveFile(root, p, res);
   });
