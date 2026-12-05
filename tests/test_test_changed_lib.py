@@ -15,6 +15,13 @@ LIB = Path(__file__).resolve().parent.parent / "scripts" / "test-changed-lib.sh"
 
 
 @pytest.fixture(autouse=True)
+def private_fullcheck_lock(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run of the script in a test takes a lock of its own, never the real one: a full check holding that (the one that
+    runs these tests, or another worktree's) would make the test wait for it."""
+    monkeypatch.setenv("KARAOKE_FULLCHECK_LOCK", str(tmp_path_factory.mktemp("lock") / "fullcheck.lock"))
+
+
+@pytest.fixture(autouse=True)
 def as_a_pre_push_hook_runs_it(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """Git exports GIT_DIR to its hooks, and the pre-push hook runs scripts/test-changed.sh and so these tests. Every test
     here runs with GIT_DIR naming a scratch repo that stands for the real one; what the tests do to their own temp repos
@@ -173,6 +180,29 @@ def test_a_pass_covers_a_mode_that_asks_for_no_more_than_it_ran(repo: Path, aske
 def test_a_pass_never_covers_a_mode_that_asks_for_more(repo: Path, recorded: str, asked: str) -> None:
     record(repo, recorded)
     assert not passed(repo, asked)
+
+
+def test_a_pass_of_the_changed_areas_covers_only_the_same_base(repo: Path) -> None:
+    """Without `everything` a run tests what differs from its base: the same tree against another base is another test."""
+    record(repo, "base:aaa")
+    assert passed(repo, "base:aaa")
+    assert not passed(repo, "base:bbb")
+
+
+def test_a_pass_of_everything_covers_any_base(repo: Path) -> None:
+    record(repo, "everything e2e")
+    assert passed(repo, "base:bbb e2e")
+
+
+def test_a_quick_pass_is_not_reused_once_dev_has_moved(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    assert stubbed_run(repo, tmp_path)[0] == 0
+    assert stubbed_run(repo, tmp_path)[2] == []  # the same tree and base: skipped
+    origin = tmp_path / "origin"
+    git(origin, "checkout", "-q", "dev")
+    commit(origin, "notes_service/elsewhere.py")
+    git(repo, "fetch", "-q", "origin")
+    assert stubbed_run(repo, tmp_path)[2] != []
 
 
 def test_the_recorded_pass_is_printed_with_its_mode_and_commit(repo: Path) -> None:
@@ -360,18 +390,30 @@ def stub_tool(bin_dir: Path, name: str, body: str) -> None:
     stub.chmod(0o755)
 
 
+def logging_stubs(tmp_path: Path, names: tuple[str, ...], fail: str = "") -> tuple[Path, Path]:
+    """A fresh bin folder whose NAMES each append their command line to a fresh log (FAIL, when named, then exits 1).
+    Return the folder and the log."""
+    bin_dir, log = tmp_path / "stub-bin", tmp_path / "calls.log"
+    bin_dir.mkdir(exist_ok=True)
+    log.unlink(missing_ok=True)
+    for name in names:
+        stub_tool(bin_dir, name, f'echo "{name} $*" >> "{log}"' + ("; exit 1" if name == fail else ""))
+    return bin_dir, log
+
+
+def logged_calls(log: Path) -> list[str]:
+    return log.read_text().splitlines() if log.exists() else []
+
+
 def run_with_stubbed_tools(repo: Path, tmp_path: Path) -> list[str]:
     """Run the real script with uv, uvx and python3 replaced by stubs that only log their command line; return the log."""
-    bin_dir, log = tmp_path / "stub-bin", tmp_path / "calls.log"
-    bin_dir.mkdir()
-    for name in STUBS:
-        stub_tool(bin_dir, name, f'echo "{name} $*" >> "{log}"')
+    bin_dir, log = logging_stubs(tmp_path, STUBS)
     subprocess.run(
         ["bash", "scripts/test-changed.sh"],  # noqa: S607
         cwd=repo, capture_output=True, text=True, check=True,
         env=clean_env(PATH=path_with(bin_dir)),
     )  # fmt: skip
-    return log.read_text().splitlines()
+    return logged_calls(log)
 
 
 def root_pytest_calls(calls: list[str]) -> list[str]:
@@ -474,18 +516,13 @@ def clean_branch(repo: Path) -> None:
 def stubbed_run(repo: Path, tmp_path: Path, *args: str, fail: bool = False, **env: str) -> tuple[int, str, list[str]]:
     """Run the real script with the STUBS logging their command lines (uvx failing when FAIL); return its exit code, its
     output and the tools it called."""
-    bin_dir, log = tmp_path / "run-bin", tmp_path / "run-calls.log"
-    bin_dir.mkdir(exist_ok=True)
-    log.unlink(missing_ok=True)
-    for name in STUBS:
-        stub_tool(bin_dir, name, f'echo "{name} $*" >> "{log}"' + ("; exit 1" if fail and name == "uvx" else ""))
+    bin_dir, log = logging_stubs(tmp_path, STUBS, fail="uvx" if fail else "")
     result = subprocess.run(  # noqa: S603 -- arguments from the tests
         ["bash", "scripts/test-changed.sh", *args],  # noqa: S607
         cwd=repo, capture_output=True, text=True,
         env=clean_env(PATH=path_with(bin_dir), **env),
     )  # fmt: skip
-    calls = log.read_text().splitlines() if log.exists() else []
-    return result.returncode, result.stdout + result.stderr, calls
+    return result.returncode, result.stdout + result.stderr, logged_calls(log)
 
 
 def test_pushing_a_tree_that_passed_the_full_check_runs_nothing_and_shows_the_pass(repo: Path, tmp_path: Path) -> None:
@@ -752,3 +789,133 @@ def test_the_run_checks_its_stack_is_gone_after_taking_it_down() -> None:
     script = (SCRIPTS / "test-changed.sh").read_text()
     cleanup = script[script.index("cleanup() {") : script.index("trap cleanup EXIT")]
     assert cleanup.index("down -v --remove-orphans") < cleanup.index("stack_leftovers")
+
+
+@pytest.fixture
+def lock(tmp_path: Path) -> Path:
+    """The full-check lock file, private to the test (KARAOKE_FULLCHECK_LOCK)."""
+    return tmp_path / "fullcheck.lock"
+
+
+@pytest.fixture
+def lock_held(lock: Path, tmp_path: Path) -> Iterator[subprocess.Popen[bytes]]:
+    """Another run holding the lock until the test ends."""
+    ready = tmp_path / "holding"
+    holder = subprocess.Popen(["flock", str(lock), "sh", "-c", f'touch "{ready}"; sleep 60'])  # noqa: S603, S607
+    for _ in range(100):
+        if ready.exists():
+            break
+        subprocess.run(["sleep", "0.05"], check=True)  # noqa: S607
+    yield holder
+    holder.kill()
+    holder.wait()
+
+
+def take_lock(lock: Path, *, under: str = "", seconds: float = 3) -> subprocess.CompletedProcess[str] | None:
+    """Run take_fullcheck_lock (inside UNDER, a command prefix, when given) and say "took"; None if it was still waiting
+    after SECONDS."""
+    script = f'source "{LIB}"; take_fullcheck_lock; echo took'
+    try:
+        return subprocess.run(  # noqa: S603 -- arguments from the tests
+            [*under.split(), "bash", "-c", script],
+            capture_output=True, text=True, timeout=seconds,
+            env=clean_env(KARAOKE_FULLCHECK_LOCK=str(lock)),
+        )  # fmt: skip
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def test_the_full_check_lock_is_taken_at_once_when_free(lock: Path) -> None:
+    result = take_lock(lock)
+    assert result is not None
+    assert result.stdout.strip() == "took"
+
+
+@pytest.mark.usefixtures("lock_held")
+def test_the_full_check_lock_waits_while_another_run_holds_it(lock: Path) -> None:
+    assert take_lock(lock, seconds=1.5) is None
+
+
+def test_the_full_check_lock_is_not_taken_twice_under_a_caller_that_holds_it(lock: Path) -> None:
+    """Callers used to wrap the whole script in `flock` of this lock: until they all stop, that must not deadlock."""
+    result = take_lock(lock, under=f"flock {lock}")
+    assert result is not None
+    assert result.stdout.strip().endswith("took")
+
+
+LOCK_STUBS = (*STUBS, "docker", "npm", "node", "google-chrome")
+
+
+def run_while_locked(repo: Path, tmp_path: Path, lock: Path, seconds: float = 4) -> tuple[bool, list[str]]:
+    """Run the real script with every tool it calls stubbed to log its command line, while another run holds LOCK. Return
+    whether it finished within SECONDS, and the tools it called."""
+    bin_dir, log = logging_stubs(tmp_path, LOCK_STUBS)
+    run = subprocess.Popen(
+        ["bash", "scripts/test-changed.sh"],  # noqa: S607
+        cwd=repo, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+        env=clean_env(PATH=path_with(bin_dir), KARAOKE_FULLCHECK_LOCK=str(lock)),
+    )  # fmt: skip
+    try:
+        run.wait(timeout=seconds)
+        finished = True
+    except subprocess.TimeoutExpired:
+        os.killpg(run.pid, 9)
+        run.wait()
+        finished = False
+    return finished, logged_calls(log)
+
+
+def branch_changing_all(repo: Path, *changed_files: str) -> None:
+    cut_from_dev(repo, changed_files[0])
+    for name in changed_files[1:]:
+        commit(repo, name)
+    install_scripts(repo)
+
+
+@pytest.mark.usefixtures("lock_held")
+@pytest.mark.parametrize("changed_file", ["mcp_service/x.py", "frontend/src/x.ts", ".github/workflows/x.yml"])
+def test_sections_that_start_no_servers_run_while_another_run_holds_the_lock(
+    repo: Path, tmp_path: Path, lock: Path, changed_file: str
+) -> None:
+    branch_changing(repo, changed_file)
+    finished, calls = run_while_locked(repo, tmp_path, lock)
+    assert finished, calls
+    assert any(c.startswith("uvx ruff") for c in calls)
+
+
+@pytest.mark.usefixtures("lock_held")
+@pytest.mark.parametrize("changed_file", ["notes_service/x.py", "karaoke_app/x.py", "tests/test_new_thing.py"])
+def test_sections_that_start_servers_wait_for_the_lock_after_the_rest(
+    repo: Path, tmp_path: Path, lock: Path, changed_file: str
+) -> None:
+    """Lint, the MCP server's suite and the player run first, so a run waits only once the rest is done."""
+    branch_changing_all(repo, "mcp_service/x.py", "frontend/src/x.ts", changed_file)
+    finished, calls = run_while_locked(repo, tmp_path, lock)
+    assert not finished
+    assert any(c.startswith("uvx ruff") for c in calls)
+    assert any("pytest" in c for c in calls), "the MCP server's suite runs before the wait"
+    assert any(c.startswith(("npm", "docker run")) for c in calls), "the player runs before the wait"
+    assert not [c for c in calls if "docker run" in c and "karaoke-test" in c], "no test server starts before the lock"
+    assert not [c for c in calls if "pytest" in c and "mcp" not in c and "--cov" in c and "tests " in f"{c} "]
+
+
+SCRIPT = SCRIPTS / "test-changed.sh"
+
+
+def section_text(name: str) -> str:
+    """The script's text from `section "NAME` to the next section."""
+    text = SCRIPT.read_text()
+    start = text.index(f'section "{name}')
+    end = text.find("\n  section ", start + 1)
+    return text[start:end]
+
+
+@pytest.mark.parametrize("name", ["e2e pipeline", "root tests"])
+def test_the_sections_that_start_servers_or_stacks_take_the_lock(name: str) -> None:
+    assert "take_fullcheck_lock" in section_text(name)
+
+
+def test_the_test_servers_are_started_under_the_lock() -> None:
+    text = SCRIPT.read_text()
+    servers = text[text.index("servers() {") :]
+    assert "take_fullcheck_lock" in servers[: servers.index("\n}\n")]
