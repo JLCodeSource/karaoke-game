@@ -85,6 +85,7 @@ class Settings:
     max_sidecar_bytes: int
     max_cover_bytes: int
     enrich_online: bool  # look up missing lyrics and cover art on LRCLIB / MusicBrainz (ENRICH_ONLINE=0 to stop)
+    import_separation_options: tuple[str, ...] = ()  # stub: the options an import runs
 
 
 def get_settings() -> Settings:
