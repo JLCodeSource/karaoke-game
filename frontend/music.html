@@ -9,11 +9,14 @@
   <link rel="stylesheet" href="css/music.css">
 </head>
 <body>
+<header class="site-header">
+  <a class="site-name" href="./">Karaoke</a>
+  <nav aria-label="Main"><a href="player.html">Sing</a><a href="tv.html">Tonight</a><a href="add.html">Add a song</a><a href="music.html" aria-current="page">Your music</a><a href="recordings.html">Recordings</a><a href="account.html">Account</a></nav>
+</header>
 <main>
   <h1>Your music</h1>
   <p class="hint">The songs in your music folder and what they already have. Nothing here changes your files:
-    importing copies the songs you choose into the game, with their lyrics and cover art, ready to sing.
-    <a href="player.html">Back to the player</a></p>
+    importing copies the songs you choose into the game, with their lyrics and cover art, ready to sing.</p>
   <p class="hint">Want to compare how songs separate? <a href="lab.html">Open the listening lab</a></p>
   <div id="not-set" hidden>
     <p>No music folder is set. Put <code>MUSIC_DIR=/path/to/your/music</code> in <code>.env</code> and restart the

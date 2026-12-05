@@ -9,12 +9,16 @@
   <link rel="stylesheet" href="css/account.css">
 </head>
 <body>
+<header class="site-header">
+  <a class="site-name" href="./">Karaoke</a>
+  <nav aria-label="Main"><a href="player.html">Sing</a><a href="tv.html">Tonight</a><a href="add.html">Add a song</a><a href="music.html">Your music</a><a href="recordings.html">Recordings</a><a href="account.html" aria-current="page">Account</a></nav>
+</header>
 <main>
   <h1>Sign in</h1>
   <section id="signed-in" hidden>
     <p>Signed in as <strong id="me"></strong>.</p>
     <p id="claimed" role="status"></p>
-    <button id="sign-out">Sign out</button> <a href="player.html">To the player</a> · <a href="recordings.html">Your recordings</a>
+    <button id="sign-out">Sign out</button> <a href="recordings.html">Your recordings</a>
     <section id="passkeys-box" hidden>
       <h2>Passkeys</h2>
       <p class="hint">Sign in with this device's fingerprint, face or PIN instead of a password.</p>
@@ -72,7 +76,6 @@
     <p id="error" role="alert"></p>
     <button type="submit" id="sign-in" class="btn btn-primary">Sign in</button><button type="button" id="create">Create an account</button>
     <button type="button" id="passkey-sign-in" hidden>Sign in with a passkey</button>
-    <p><a href="player.html">Back to the player</a></p>
   </form>
   <p id="unavailable" hidden>Player accounts need the game's catalog database.</p>
 </main>

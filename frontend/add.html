@@ -9,10 +9,14 @@
   <link rel="stylesheet" href="css/add.css">
 </head>
 <body>
+<header class="site-header">
+  <a class="site-name" href="./">Karaoke</a>
+  <nav aria-label="Main"><a href="player.html">Sing</a><a href="tv.html">Tonight</a><a href="add.html" aria-current="page">Add a song</a><a href="music.html">Your music</a><a href="recordings.html">Recordings</a><a href="account.html">Account</a></nav>
+</header>
 <main>
   <h1>Add a song</h1>
   <p class="hint">Bring your own audio file. The game separates the vocals, finds the melody and builds the song.
-    Only use audio you have the right to use. <a href="player.html">Back to the player</a></p>
+    Only use audio you have the right to use.</p>
   <form id="song-form">
     <div id="api-key-box">
       <label class="field" for="api-key">API key (the server's KARAOKE_API_KEY)</label>
