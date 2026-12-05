@@ -159,6 +159,17 @@ def test_deleting_a_recording_removes_its_share_links_from_the_bucket(api: TestC
     assert len(api.get(f"/api/v1/recordings/{kept}/shares").json()["shares"]) == 1
 
 
+def test_deleting_all_of_ones_recordings_removes_ones_share_links_only(api: TestClient, storage: FakeStorage) -> None:
+    sign_up(api, "Bob")
+    share(api, record(api))
+    sign_up(api, "Ann")
+    share(api, record(api))
+    share(api, record(api))
+    assert len(asyncio.run(share_objects(storage))) == 3
+    assert api.delete("/api/v1/me/recordings").json() == {"deleted": 2}
+    assert len(asyncio.run(share_objects(storage))) == 1, "only Bob's share is left"
+
+
 def test_a_link_may_expire_after_whole_days(api: TestClient) -> None:
     sign_up(api, "Ann")
     rec_id = record(api)
