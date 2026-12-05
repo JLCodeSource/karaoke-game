@@ -16,7 +16,7 @@ button, input, select { padding: 6px 14px; }
 #song-list .unplayable { color: var(--lyric-unsung); }
 #queue-list li { padding: 3px 0; }
 #queue-list li.singing { color: var(--sung); font-weight: 700; }
-#queue-list button, #song-list button { padding: 1px 8px; margin-left: 6px; font-size: .8rem; }
+#queue-list button, #song-list button { min-height: var(--target); min-width: var(--target); padding: 1px 8px; margin-left: 6px; font-size: .8rem; }
 #next-up { margin: 10px 0; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); }
 
 /* the stage: the note roll, the effects layer, and the flashes over it (line rating, note judgement, combo) */

@@ -76,6 +76,8 @@
   --space-6: 2rem;
   /* touch: the smallest a control on the phone's pages is, each way (48 px; a thumb needs 44) */
   --tap: 3rem;
+  /* pointer: the smallest any control is, each way (WCAG 2.5.8 at AA: 24 px) */
+  --target: 1.5rem;
   /* radius */
   --radius-sm: .25rem;
   --radius-md: .45rem;
