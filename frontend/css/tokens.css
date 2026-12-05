@@ -34,6 +34,11 @@
   --note-suspect: #f59e0b;
   --note-selected: #f472b6;
   --note-vocal: #7dd3fc;
+  /* the player's parallax scenes behind the roll (js/backdrop.ts): dim, so the notes keep 3:1 on them */
+  --scene-far: #141a33;
+  --scene-near: #1c2444;
+  --scene-star-far: #2a3260;
+  --scene-star-near: #3a4478;
   /* the player: scores, judgements, ratings and lyrics */
   --score: #34d399;
   --judge-perfect: #fbbf24;
