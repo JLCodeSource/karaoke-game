@@ -25,8 +25,8 @@ DEFAULT_RATE_LIMIT_SHARED_VIEWS = 300  # share-link views and plays: a video pla
 # Phone rooms and their WebSocket (docs/security/phone-rooms.md). A room joins the TV's player page and a guest's phone.
 DEFAULT_PHONE_ROOM_HOURS = 6  # a room ends this long after it opened, even while connected
 DEFAULT_PHONE_IDLE_MINUTES = 30  # ... or this long after the last connection left
-DEFAULT_PHONE_MAX_ROOMS = 200  # live rooms in all; the oldest goes first
-DEFAULT_PHONE_MAX_ROOMS_PER_ADDRESS = 20  # live rooms one address holds; its own oldest goes first
+DEFAULT_PHONE_MAX_ROOMS = 200  # live rooms in all; the stalest goes first (connected rooms last)
+DEFAULT_PHONE_MAX_ROOMS_PER_ADDRESS = 20  # live rooms one address holds; its own stalest goes first
 DEFAULT_PHONE_MAX_FRAME_BYTES = 256 * 1024  # a larger frame closes the connection
 DEFAULT_PHONE_MAX_MESSAGES_PER_SECOND = 100  # per connection
 DEFAULT_PHONE_MAX_BYTES_PER_SECOND = 1024 * 1024  # per connection
