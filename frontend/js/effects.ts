@@ -114,6 +114,10 @@ export const saveEffects = (on: boolean, storage: KeyValueStorage | undefined = 
 export const loadEffectsSound = (storage: KeyValueStorage | undefined = globalThis.localStorage): boolean => readFlag(EFFECTS_SOUND_KEY, false, storage);
 export const saveEffectsSound = (on: boolean, storage: KeyValueStorage | undefined = globalThis.localStorage): void => writeFlag(EFFECTS_SOUND_KEY, on, storage);
 
+/** Low motion: the player's own setting for fewer, larger steps (a slow link such as a remote desktop). */
+export const loadLowMotion = (_storage: KeyValueStorage | undefined = globalThis.localStorage): boolean => false;
+export const saveLowMotion = (_on: boolean, _storage: KeyValueStorage | undefined = globalThis.localStorage): void => {};
+
 /** The system-wide request for less motion (a page setting of the operating system or browser). */
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 export function prefersReducedMotion(win: { matchMedia?: (query: string) => { matches: boolean } } | undefined = globalThis.window): boolean {
