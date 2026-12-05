@@ -47,10 +47,10 @@ const TIMEOUT = Number(process.env.E2E_SONG_TIMEOUT_MS || 12 * 60_000);
 const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 /**
- * A song's audio: `notes` sung, 7 s, with no backing. A synthesised backing is one steady pitch that separation cannot
+ * A song's audio: `notes` sung, at least 7 s, with no backing. A synthesised backing is one steady pitch that separation cannot
  * tell from a voice: it bled into the vocal stem, and the notes extracted from it put a phantom note in every gap.
  */
-const songAudio = (notes) => sungWav(notes, 7, 16000);
+const songAudio = (notes) => sungWav(notes, Math.max(7, ...notes.map((n) => n.start + n.duration + 1)), 16000);
 
 async function uploadSong(request, title, notes) {
   const lyrics = notes.map((n, i) => ({ text: `la${i + 1}`, start: n.start, duration: n.duration }));
