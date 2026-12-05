@@ -8,6 +8,11 @@ input[type=checkbox] { width: 1.5rem; height: 1.5rem; }
 #record-badge { background: var(--danger-strong); color: var(--on-strong); font-weight: 700; padding: .7rem 1rem; border-radius: .6rem; }
 #record-note, #wake-note { color: var(--warn-soft); }
 video { max-width: 100%; border-radius: .6rem; }
-#level { height: .6rem; background: var(--surface-2); border-radius: .3rem; overflow: hidden; margin: 1rem auto; max-width: 20rem; }
+#level { height: 1.5rem; background: var(--surface-2); border-radius: .3rem; overflow: hidden; margin: 1rem auto; max-width: 20rem; }
+/* where the phone stands, readable at a glance: live in green, on its way in blue, a problem in amber */
+#status { max-width: 24rem; margin: 1rem auto; padding: .7rem 1rem; border-radius: .6rem; background: var(--surface); }
+#status[data-state="connected"] { background: var(--ok); color: var(--bg-deep); font-weight: 700; font-size: 1.2rem; }
+#status[data-state="waiting"] { border: 2px solid var(--cool); }
+#status:is([data-state="left"], [data-state="closed"], [data-state="refused"], [data-state="taken"], [data-state="failed"]) { border: 2px solid var(--warn); color: var(--warn-soft); }
 #level div { height: 100%; width: 0; background: var(--ok); }
 #wake-video { position: absolute; width: 1px; height: 1px; opacity: 0; }
