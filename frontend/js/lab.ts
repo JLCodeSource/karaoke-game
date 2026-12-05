@@ -37,6 +37,11 @@ export type Saved = { ok: true } | { ok: false; message: string };
 export const DEFAULT_EXCERPT: Excerpt = { start: 45, duration: 60 };
 const MIN_SECONDS = 1;
 
+/** Why a song with fewer than two options cannot be compared yet, and what to do instead. Stub. */
+export function oneOptionNote(_ready: readonly string[], _states: Readonly<Record<string, string>> | null): string {
+  return "This song needs at least two options to compare.";
+}
+
 /** The options under letters in a random order, so the listener cannot tell which is which. */
 export function blindCandidates(options: readonly string[], random: () => number = Math.random): Candidate[] {
   const shuffled = [...options];

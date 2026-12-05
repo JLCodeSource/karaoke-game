@@ -1,7 +1,7 @@
 // The listening lab page: pick a song and an excerpt, play the separation options blind as letters, rate what you hear.
 import { byId as $ } from "./dom.js";
 import { describeError } from "./errors.js";
-import { DEFAULT_EXCERPT, blindCandidates, clampExcerpt, describeExcerpt, loopExcerpt, ratingBody, saveRating, songLength, stemUrl, type Candidate, type Excerpt, type LabSong, type Stem } from "./lab.js";
+import { DEFAULT_EXCERPT, blindCandidates, oneOptionNote, clampExcerpt, describeExcerpt, loopExcerpt, ratingBody, saveRating, songLength, stemUrl, type Candidate, type Excerpt, type LabSong, type Stem } from "./lab.js";
 import { describeSong, songPage, type SongSummary } from "./library.js";
 import { describeOption, fetchStemOptions, switchStems } from "./stem-options.js";
 
@@ -93,7 +93,7 @@ async function chooseSong(): Promise<void> {
   if (!stems || stems.options.length < 2) {
     song = null;
     reset();
-    return say("This song needs at least two options to compare.");
+    return say(oneOptionNote(stems?.options ?? [], null));
   }
   candidates = blindCandidates(stems.options);
   buttons = candidates.map((candidate) => {
