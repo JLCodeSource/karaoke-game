@@ -119,6 +119,7 @@ function drawBoards(board: Scoreboard | null): void {
 const screen: TvScreen = {
   show({ now, upcoming, more }) {
     const text = now ? headline(now) : { who: "", song: "" };
+    $("tv-now-tag").hidden = !now;
     $("tv-who").textContent = text.who;
     $("tv-song").textContent = text.song;
     $("tv-upnext").replaceChildren(
@@ -128,6 +129,8 @@ const screen: TvScreen = {
         return li;
       }),
     );
+    $("tv-upnext-empty").hidden = upcoming.length > 0;
+    $("tv-upnext-empty").textContent = "Nobody waiting yet";
     $("tv-more").hidden = more === 0;
     $("tv-more").textContent = `and ${more} more`;
   },

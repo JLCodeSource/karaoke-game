@@ -33,6 +33,7 @@ aside { display: flex; flex-direction: column; gap: 1.2vw; min-height: 0; }
 #tv-score { font-size: clamp(3rem, min(10vw, 12vh), 13rem); font-weight: 800; line-height: 1; color: var(--cool); font-variant-numeric: tabular-nums; }
 #tv-upnext { margin: 0; padding-left: 1.6em; font-size: clamp(1.1rem, 2vw, 2.6rem); line-height: 1.35; }
 #tv-upnext li { margin-bottom: .5vw; }
+#tv-upnext-empty { color: var(--dim); font-size: clamp(1.1rem, 2vw, 2.6rem); margin: 0; }
 #tv-more { color: var(--dim); font-size: clamp(1rem, 1.6vw, 2rem); margin: .4vw 0 0; }
 .join { margin-top: auto; }
 .qr { width: clamp(9rem, 15vw, 20rem); background: var(--paper); padding: .6vw; border-radius: .8vw; }
