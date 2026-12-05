@@ -1,6 +1,6 @@
 // Solo singing in the player, signed in: the same player sings a seeded song twice, in tune and off key. The playhead and
 // lyrics move, the live score, judgements and combo react to the singing, the key change works under the page policy, and
-// both results reach the song's leaderboard and the player's history. Ported from smoke.mjs's player checks.
+// both results reach the song's leaderboard and the player's history.
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 import { held, oneNote, ONE_PITCH } from "../harness/wav.mjs";
 

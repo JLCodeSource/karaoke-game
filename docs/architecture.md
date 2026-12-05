@@ -110,6 +110,5 @@ score is hit time over the time elapsed so far, from 0 to 100. Calibration shift
 1. Unit tests per service with in-memory fakes where possible; anything that talks to MinIO, Redpanda or Postgres is
    also tested on the real server. `shared/testing/servers.py` starts each server in Docker once per run (or reuses
    the one a `TEST_*` variable names), and each test gets its own buckets, topics and rows ([testing.md](testing.md)).
-2. Frontend unit tests (`node --test`) for every pure module, plus a Playwright smoke test of the player in mock mode
-   with a pretend singer.
+2. Frontend unit tests (`node --test`) for every pure module.
 3. `tests/e2e`: the real stack on a synthesised clip, CPU only.

@@ -96,8 +96,6 @@ the push.
 
 ```bash
 docker run --rm -v "$PWD/frontend":/app -w /app node:24-bookworm bash -c "npm ci && npm test"
-docker run --rm -v "$PWD/frontend":/app -w /app mcr.microsoft.com/playwright:v1.49.1-jammy \
-  bash -c "npm ci && npm run build && npm i --no-save --no-package-lock playwright@1.49.1 && node e2e/smoke.mjs"
 ```
 
 The end-to-end tests (`make e2e`, see [tests/e2e](tests/e2e/README.md)) run the whole pipeline on a synthesised

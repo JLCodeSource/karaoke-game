@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What a branch's changes need, on real servers: lint; then the types (mypy --strict) and whole suite of every service
-# it changes; the player's unit and browser smoke tests when the player changed; the root tests (tests/ and scripts/).
+# it changes; the player's unit tests when the player changed; the root tests (tests/ and scripts/).
 #
 #   scripts/test-changed.sh                  before every push (the pre-push hook; `make test-changed`)
 #   scripts/test-changed.sh --images --e2e   CI's full level (.github/workflows/ci.yml), in one job:
@@ -201,14 +201,6 @@ if wants frontend; then
     node_docker node:24 "$PWD/frontend" bash -c "npm ci --silent && npm run coverage"
   fi
   gate_areas+=("player=c8:$PWD/frontend/coverage/coverage-summary.json")
-  if command -v google-chrome >/dev/null && command -v node >/dev/null; then
-    # The installed Chrome: no browser download (the Playwright image is 1.5 GB)
-    (cd frontend && npm ci --silent && npm run build && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 \
-      && PLAYWRIGHT_CHANNEL=chrome node e2e/smoke.mjs)
-  else
-    node_docker mcr.microsoft.com/playwright:v1.49.1-jammy "$PWD/frontend" \
-      bash -c "npm ci --silent && npm run build && npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 && node e2e/smoke.mjs"
-  fi
 fi
 
 for service in karaoke_app separation_service notes_service; do
