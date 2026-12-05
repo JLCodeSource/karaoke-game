@@ -223,16 +223,21 @@ of it.
 | `POST /api/v1/queue/{entry_id}/move` | `{"by": -1}` or `{"by": 1}` moves a waiting turn up or down; `204`, `403` not this browser's turn (and not a host), `404` |
 | `DELETE /api/v1/queue/{entry_id}` | remove a turn; `204`, `403` as for move, `404` |
 | `GET /api/v1/queue/events` | server-sent events: `event: queue` with the current version number, then one per change, and `: keepalive` comments every 15 s; refetch `GET /api/v1/queue` when it changes |
-| `POST /api/v1/queue/{entry_id}/result` | the TV saves the turn it played: `{score: 0-100, details: {}}`; `201 {saved: [{name, player}]}`, one per singer (none for a turn open to anyone); `404` unknown turn; `409` a turn still waiting, already saved, or queued more than a day ago |
+| `POST /api/v1/queue/{entry_id}/result` | the TV saves the turn it played: `{score: 0-100, details: {}}`; `201 {saved: [{name, player}]}`, one per singer (none for a turn open to anyone; every singer a guest, `player: false`, unless a host is signed in on the TV); `404` unknown turn; `409` a turn still waiting, already saved, or queued more than a day ago |
 
 ### Whose a turn's result is
 
-The TV isn't signed in, and anyone at the party can use the queue. So the TV never says whose account a result goes
-to; the queue entry does:
+Anyone at the party can use the queue and reach these routes. So the TV never says whose account a result goes to;
+the queue entry does. What the TV adds is a **host signed in on it** (a host's session with the second factor, as for
+the managing routes): that vouches for the screen, and only then does a turn reach anyone's account.
 
 - **A player's account** gets the result only if that player queued the turn while signed in, with their own name
-  among its singers (`queue_entries.player_id`). Naming someone else doesn't do it: Bob, signed in, queueing "Ann &
+  among its singers (`queue_entries.player_id`), and a host is signed in on the TV that saves it. Naming someone else doesn't do it: Bob, signed in, queueing "Ann &
   Bob" makes the turn Bob's, not Ann's. A turn queued by nobody signed in is nobody's, even under a player's name.
+- **With no host on the TV,** every singer of the turn is saved as a guest. The night's board still works, but nothing
+  reaches an account, so someone on the party's network who saves a turn first can't put a score on a player's
+  account; they take only that turn's guest score, as `POST /api/v1/guest-performances` already lets anyone add one.
+  The TV says so at each turn: "No host is signed in on this TV".
 - **Every other singer** gets it under their name as a guest. It counts on the night's board, not on any song's board,
   and it has no claim token, so it can't be claimed later.
 - **Each singer** of a duet gets the whole score.
@@ -240,13 +245,12 @@ to; the queue entry does:
   wins. The route is same-origin and rate-limited like the other open writes, but someone on the party's network
   could still save a turn before the TV does. That's within the queue's trust model: anyone there can already skip
   or remove turns.
-- **A turn's video goes the same way.** A performance video the TV makes is kept for the turn's account, never for
-  whoever is signed in on the TV: Bob signed in on the TV doesn't get Ann's turn, and a TV nobody is signed in on still
-  keeps it for Ann. In a duet the video is the signed-in queuer's alone (a guest singer has no account to keep it). A
+- **A turn's video goes the same way, and needs the host.** A performance video the TV makes is kept for the turn's
+  account, never for the host signed in on the TV. A TV with no host keeps no video at all (`401`), and the singer's
+  phone is told a host must sign in on the TV. In a duet the video is the signed-in queuer's alone (a guest singer has no account to keep it). A
   turn that is nobody's keeps no video, so the TV tells the singer's phone why before it records anything. The TV
   sends it to `POST /api/v1/queue/{entry_id}/recording` (below): once per turn, after it is sung and within a day,
-  same-origin and rate-limited like the result. Someone on the party's network could send a video for a player's
-  turn before the TV does; it lands in that player's private recordings, where they can delete it.
+  same-origin and rate-limited like the result, and only with a host's session.
 
 ## Players, sign-in and two-factor (Postgres)
 
@@ -284,7 +288,7 @@ A take is kept in the private `karaoke-recordings` bucket, readable only by its 
 | Route | Does |
 |---|---|
 | `POST /api/v1/recordings?song_id=...&kind=audio\|video&offset_ms=0` | the body is the media (`Content-Type` `audio/*` or `video/*`, else `415`); `201` with `{recording_id, player_id, song_id, kind, content_type, size, created_at, offset_ms}`; `413` too large, `422` empty |
-| `POST /api/v1/queue/{entry_id}/recording?offset_ms=0` | the TV's video of a sung turn (`video/*`, else `415`), kept for the turn's account (see "Whose a turn's result is"), not the caller's: `201 {saved: true}`; `404` unknown turn; `409` a turn that is nobody's, still waiting, queued more than a day ago, or already has its video; `413`, `422` as above. The take's details carry its `entry_id` |
+| `POST /api/v1/queue/{entry_id}/recording?offset_ms=0` | a host's session (signed in on the TV; `401` without); the TV's video of a sung turn (`video/*`, else `415`), kept for the turn's account (see "Whose a turn's result is"), not the caller's: `201 {saved: true}`; `404` unknown turn; `409` a turn that is nobody's, still waiting, queued more than a day ago, or already has its video; `413`, `422` as above. The take's details carry its `entry_id` |
 | `GET /api/v1/me/recordings?song_id=...` | the player's takes, newest first |
 | `GET /api/v1/recordings/{id}` | the media (honours `Range`); someone else's take is `404` |
 | `DELETE /api/v1/recordings/{id}` | `204`, or `404` |
