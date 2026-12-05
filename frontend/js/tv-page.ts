@@ -185,6 +185,7 @@ function showRemote(link: RemoteLink): void {
     $(note).textContent = link.https ? "" : HTTPS_NOTE;
     $(note).hidden = link.https;
   }
+  showQr($("tv-idle-qr"), link.qrSvg);
 }
 void remoteLink({ origin: location.origin }).then(showRemote);
 director.start();
