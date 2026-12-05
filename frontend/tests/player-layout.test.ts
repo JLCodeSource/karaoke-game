@@ -87,3 +87,8 @@ test("Play is the biggest control under the song, the microphone next", () => {
   assert.match(css, /\.transport #mic \{[^}]*font-size: 1\.2rem/);
   assert.match(css, /\.transport button \{[^}]*min-height: var\(--tap\)/);
 });
+
+test("on the TV's frame the drawers go with the control rows: nobody there opens one", () => {
+  const hidden = /([^{}]*)\{ display: none !important; \}/.exec(css.slice(css.indexOf("body.tv .site-header")))?.[1] ?? "";
+  assert.match(hidden, /body\.tv \.drawer\b/);
+});
