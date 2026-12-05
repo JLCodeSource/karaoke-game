@@ -323,6 +323,7 @@ services:
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-karaoke}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-karaoke}
       - MUSIC_ROOT=/music
       - ENRICH_ONLINE=${ENRICH_ONLINE:-1}  # 0: never look up lyrics or covers online
+      - IMPORT_SEPARATION_OPTIONS=${IMPORT_SEPARATION_OPTIONS:-fast,melband,high,bsr368}  # an import's options, fastest first
       - ENRICH_USER_AGENT=${ENRICH_USER_AGENT:-}
       # Phone links (docs/https.md): the laptop's LAN address, and https on HTTPS_PORT when the https profile is on
       - KARAOKE_HOST=${KARAOKE_HOST:-}

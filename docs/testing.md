@@ -79,7 +79,7 @@ The fixtures (`frontend/e2e/harness/fixtures.mjs`):
 - The microphone is Chrome's fake device playing a synthesised tune (`harness/wav.mjs`), never a recording.
 - `harness/player.mjs`: `openPlayer(page, song)`, and `sing(page)`, which sings the open song through once and returns
   what the results panel and the live view showed.
-- `harness/phone.mjs`: `joinPhone(phone, player, joinUrl)`, a phone joining the TV's room and starting its microphone.
+- `harness/phone.mjs`: `openPhoneBox(page, song)` opens the player's phone room; `joinPhone(phone, player, joinUrl)` joins it from a phone and starts its microphone; `joinPath(joinUrl)` is the join link's path.
 - `harness/queue.mjs`: `queueSong(page, title, singers)` from a remote page, and `clearQueue(request)` as a host.
 
 `specs/your-music.spec.mjs` needs two services of the e2e overlay (`docker-compose.e2e.yml`): `music-stub`
