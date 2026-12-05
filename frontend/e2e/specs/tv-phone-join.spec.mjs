@@ -1,6 +1,7 @@
 // The example multi-device test: the player on the TV opens a phone room, a phone joins it from the join link and sings
 // into it with the fake microphone, and both screens say they are connected.
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
+import { joinPhone } from "../harness/phone.mjs";
 
 test("a phone joins the TV's player and its microphone reaches it", async ({ open, seed }) => {
   const song = await seed.song("Harness Test Tune");
@@ -15,10 +16,5 @@ test("a phone joins the TV's player and its microphone reaches it", async ({ ope
   await expect(tv.page.locator("#phone-box")).toBeVisible();
   await expect(tv.page.locator("#phone-status")).toHaveText(/Scan with your phone/);
 
-  // The join link names the LAN address phones use; this phone reaches the stack where the test does
-  const link = new URL(joinUrl);
-  await phone.page.goto(`${link.pathname}${link.hash}`);
-  await phone.page.locator("#start-mic").tap();
-  await expect(phone.page.locator("#status")).toHaveText(/^Connected/);
-  await expect(tv.page.locator("#phone-status")).toHaveText("Phone connected.");
+  await joinPhone(phone.page, tv.page, joinUrl);
 });

@@ -9,6 +9,7 @@ import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 import { expectQr } from "../harness/qr.mjs";
 import { held, oneNote } from "../harness/wav.mjs";
 import { clearQueue } from "../harness/queue.mjs";
+import { joinPhone } from "../harness/phone.mjs";
 
 const ROOMS = "/api/v1/phone/rooms";
 const TITLE = "Video One Note Long";
@@ -47,11 +48,7 @@ test("the singer's camera on the TV, and their performance video", async ({ open
 
   // --- the singer's phone joins; its camera is off until asked
   const singer = await open("phone", { allow: SIGNED_OUT, mic: IN_TUNE });
-  const link = new URL(joinUrl);
-  await singer.page.goto(`${link.pathname}${link.hash}`);
-  await singer.page.locator("#start-mic").tap();
-  await expect(singer.page.locator("#status")).toHaveText(/^Connected/);
-  await expect(song.locator("#phone-status")).toHaveText("Phone connected.");
+  await joinPhone(singer.page, song, joinUrl);
   await expect(singer.page.locator("#preview"), "the camera is off until the singer turns it on").toBeHidden();
   await expect(tv.page.locator("#tv-video-box")).toBeHidden();
   await expect(singer.page.locator("#record-box"), "recording is offered only with the camera on").toBeHidden();
@@ -153,10 +150,7 @@ test("the singer's camera on the TV, and their performance video", async ({ open
 
   // --- Dee is a guest: Dee's phone joins the same room, and asking to record on that turn records nothing and says why
   const dee = await open("phone", { allow: SIGNED_OUT, mic: IN_TUNE });
-  await dee.page.goto(`${link.pathname}${link.hash}`);
-  await dee.page.locator("#start-mic").tap();
-  await expect(dee.page.locator("#status")).toHaveText(/^Connected/);
-  await expect(song.locator("#phone-status")).toHaveText("Phone connected.");
+  await joinPhone(dee.page, song, joinUrl);
   await dee.page.locator("#camera-toggle").tap();
   await expect(dee.page.locator("#record-box")).toBeVisible({ timeout: 15_000 });
   await dee.page.locator("#record-toggle").tap();
