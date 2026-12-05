@@ -29,7 +29,7 @@ main { position: relative; border-radius: 1.2vw; overflow: hidden; background: v
 #tv-night-leaders { color: var(--warn); font-size: clamp(1rem, 1.8vw, 2.4rem); margin: 1vw 0 0; }
 aside { display: flex; flex-direction: column; gap: 1.2vw; min-height: 0; }
 .card { background: var(--surface); border-radius: 1.2vw; padding: 1.2vw 1.6vw; }
-.card h2 { margin: 0 0 .6vw; font-size: clamp(.9rem, 1.4vw, 1.8rem); letter-spacing: .2em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+.card h2 { margin: 0 0 .6vw; font-size: clamp(1rem, 1.5vw, 1.8rem); letter-spacing: .2em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
 #tv-score { font-size: clamp(4rem, 10vw, 13rem); font-weight: 800; line-height: 1; color: var(--cool); font-variant-numeric: tabular-nums; }
 #tv-upnext { margin: 0; padding-left: 1.6em; font-size: clamp(1.1rem, 2vw, 2.6rem); line-height: 1.35; }
 #tv-upnext li { margin-bottom: .5vw; }
