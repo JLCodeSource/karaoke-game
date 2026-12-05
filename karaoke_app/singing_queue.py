@@ -48,6 +48,7 @@ class Turn:
     singers: list[str]
     status: str
     added_by: str | None = None  # who queued it (never sent to pages: the routes say "mine" instead)
+    has_account: bool = False  # a signed-in singer queued it for themself: its result and video go to their account
 
 
 class UnknownSongError(LookupError):
@@ -71,6 +72,7 @@ def _turn(entry: QueueEntry, song: Song) -> Turn:
         list(entry.singers),
         entry.status,
         entry.added_by,
+        entry.player_id is not None,
     )
 
 
