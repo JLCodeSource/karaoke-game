@@ -6,6 +6,8 @@ export interface EffectsPage {
   player: PlayerPage;
   /** What was drawn on the effects canvas: the width of each rect filled, and how many times it was wiped. */
   fx: { rects: number[]; clears: number };
+  /** Press Play and let the song start, as the player does before singing (without the press there is nothing to judge). */
+  start(): Promise<void>;
   /** Advance the song to `end` seconds, one tenth of a second at a time, as a singing player would. */
   singUntil(end: number, from?: number): void;
 }
@@ -25,6 +27,10 @@ export function effectsPage(search: string, options: { reducedMotion?: boolean }
   return {
     player,
     fx,
+    async start() {
+      await player.page.el("play").fire("click");
+      await audio.fire("play");
+    },
     singUntil(end, from = 1) {
       for (let t = from; t < end; t += 0.1) {
         audio.currentTime = t;
