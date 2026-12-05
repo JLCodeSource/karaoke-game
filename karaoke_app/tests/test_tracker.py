@@ -8,10 +8,12 @@ import pytest
 from fakes import FakeCatalog, FakeStorage
 
 from catalog import SongDoc
+from models import SongStatus
 from shared.config import MELODY_EVENTS_TOPIC, SEPARATED_EVENTS_TOPIC, SOURCE_BUCKET
 from shared.json_types import JSONObject
 from shared.schemas.separated_event import SeparatedEvent, SeparatedEventStatus
 from shared.schemas.song_package import SongManifest
+from shared.separation_options import stem_key
 from shared.utils.redpanda import Message, message_payload, message_with
 from status import compute_status
 from store import SongStore
@@ -38,6 +40,13 @@ class NoEvents(EventSource):
         return []
 
 
+async def _status(store: SongStore, song_id: str) -> SongStatus:
+    """The status of a song the test added."""
+    status = await compute_status(store, song_id)
+    assert status is not None
+    return status
+
+
 def message(topic: str, event: JSONObject) -> Message:
     return message_with({"content": json.dumps(event), "timestamp": 1, "client_id": "x"}, topic=topic)
 
@@ -46,8 +55,7 @@ def message(topic: str, event: JSONObject) -> Message:
 async def test_events_update_stage_state(store: SongStore, song_id: str) -> None:
     await add(store, song_id)
     assert await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "status": "processing"})
-    status = await compute_status(store, song_id)
-    assert status is not None
+    status = await _status(store, song_id)
     assert status.stages["separation"] == "processing"
     assert status.status == "processing"
 
@@ -56,8 +64,7 @@ async def test_events_update_stage_state(store: SongStore, song_id: str) -> None
 async def test_an_error_event_fails_the_song_with_its_message(store: SongStore, song_id: str) -> None:
     await add(store, song_id)
     await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "status": "error", "error": "model failed to load"})
-    status = await compute_status(store, song_id)
-    assert status is not None
+    status = await _status(store, song_id)
     assert (status.status, status.error) == ("failed", "model failed to load")
 
 
@@ -164,3 +171,40 @@ async def test_an_event_for_a_song_that_vanished_leaves_the_catalog_alone(
     monkeypatch.setattr("tracker.compute_status", gone)
     assert await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "status": "processing"}, catalog)
     assert catalog.songs[song_id].status == "queued"
+
+
+@pytest.mark.asyncio
+async def test_a_later_run_is_recorded_for_its_option_and_leaves_the_song_alone(store: SongStore, song_id: str) -> None:
+    catalog = FakeCatalog()
+    await add(store, song_id)
+    await catalog.add(song_id, SongDoc(title="t"))
+    later: JSONObject = {"song_id": song_id, "option": "melband", "later": True}
+    await record_event(store, SEPARATED_EVENTS_TOPIC, {**later, "status": "processing"}, catalog)
+    await record_event(store, SEPARATED_EVENTS_TOPIC, {**later, "status": "error", "error": "out of memory"}, catalog)
+
+    status = await _status(store, song_id)
+    assert (status.stages["separation"], status.status, status.error) == ("pending", "queued", None)
+    assert catalog.songs[song_id].status != "failed"
+    assert status.options == {"melband": "error"}
+
+
+@pytest.mark.asyncio
+async def test_the_first_run_is_recorded_for_its_option_too(store: SongStore, song_id: str) -> None:
+    await add(store, song_id)
+    await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "option": "fast", "status": "processing"})
+
+    status = await _status(store, song_id)
+    assert status.stages["separation"] == "processing"
+    assert status.options == {"fast": "processing"}
+
+
+@pytest.mark.asyncio
+async def test_an_option_whose_stems_are_stored_is_complete(store: SongStore, storage: FakeStorage, song_id: str) -> None:
+    await add(store, song_id)
+    await record_event(
+        store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "option": "high", "later": True, "status": "processing"}
+    )
+    for bucket, part in ((store.settings.vocals_bucket, "vocals"), (store.settings.accompaniment_bucket, "accompaniment")):
+        await storage.put_bytes(bucket, stem_key(song_id, "high", part), b"mp3", content_type="audio/mpeg")
+
+    assert (await _status(store, song_id)).options == {"high": "complete"}
