@@ -10,8 +10,8 @@ name: CI
 #         which, and why), and by hand: ONE job running
 #         scripts/test-changed.sh --images --e2e, the same script as the pre-push hook. One MinIO and one Redpanda
 #         for every suite, each changed service's types and tests, its image (or the whole pipeline on the compose
-#         stack, which builds the images, when the pipeline changed), and the player's browser smoke test in the
-#         runner's own Chrome. Runs once per batch of features.
+#         stack, which builds the images, when the pipeline changed, with the browser workflow tests in the
+#         runner's own Chrome). Runs once per batch of features.
 #
 # Security scans (docs/security/static-scans.md): the fast level runs the secret scan of the new commits (gitleaks) and
 # semgrep's small ruleset, both seconds; ruff's S rules (bandit) are part of Lint. The full level adds what is slower

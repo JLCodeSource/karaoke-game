@@ -8,7 +8,7 @@ Code: `karaoke_app/shares.py` (the store), `karaoke_app/shares_routes.py` (the r
 `frontend/js/watch-page.ts` (the viewer) and the Share panel on `frontend/recordings.html`.
 Tests: `karaoke_app/tests/test_shares.py`, `test_share_routes.py`, `test_rate_limit_routes.py`, the share test in
 `test_real_services.py` (real MinIO), `frontend/tests/watch-page*.test.ts`, `recordings-page-share*.test.ts`, and the
-viewer step of `frontend/e2e/smoke.mjs` (under the page policy).
+viewer step of `frontend/e2e/specs/page-sweep.spec.mjs` (real stack, under the page policy).
 
 ## The token
 
