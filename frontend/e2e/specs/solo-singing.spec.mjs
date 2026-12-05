@@ -15,10 +15,15 @@ async function signIn(context, account) {
   expect(res.status(), await res.text()).toBe(200);
 }
 
-/** Sing the song through once in `page`; what the results panel and the live view showed. */
-async function sing(page, song) {
+/** Open the song in the player on `page`, and wait for the player to show. */
+async function openPlayer(page, song) {
   await page.goto(`/player.html?id=${song}`);
   await expect(page.locator("#player")).toBeVisible();
+}
+
+/** Sing the song through once in `page`; what the results panel and the live view showed. */
+async function sing(page, song) {
+  await openPlayer(page, song);
   await page.locator("#mic").click();
   await page.locator("#play").click();
   // the playhead advances and a lyric line lights up
@@ -76,8 +81,7 @@ test("a signed-in player sings in tune, then off key: the score tells them apart
 test("the key change works under the page policy", async ({ open, seed }) => {
   const song = await seed.song("Harness One Note", SONG);
   const { page } = await open("host", { allow: SIGNED_OUT });
-  await page.goto(`/player.html?id=${song}`);
-  await expect(page.locator("#player")).toBeVisible();
+  await openPlayer(page, song);
   // the pitch shifter is a WASM audio worklet made from a blob, which a strict page policy can forbid
   await page.locator("#key-up").click();
   await expect(page.locator("#key-value")).not.toHaveText("Original key");
@@ -96,8 +100,7 @@ test("the key change works under the page policy", async ({ open, seed }) => {
 test("at phone width the player keeps its order and never scrolls sideways", async ({ open, seed }) => {
   const song = await seed.song("Harness One Note", SONG);
   const { page } = await open("phone", { allow: SIGNED_OUT });
-  await page.goto(`/player.html?id=${song}`);
-  await expect(page.locator("#player")).toBeVisible();
+  await openPlayer(page, song);
   await page.evaluate(() => { document.getElementById("phone-box").hidden = false; }); // layout only: no phone session here
   const tops = await page.evaluate(() => ["roll", "lyrics", "play", "phone-box"].map((id) => document.getElementById(id).getBoundingClientRect().top));
   expect(tops.every((v, i) => i === 0 || v > tops[i - 1]), `top of roll, lyrics, play, phone box: ${tops}`).toBe(true);
