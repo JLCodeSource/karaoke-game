@@ -134,6 +134,7 @@ PRIMARY = {
     "account.html": "sign-in",
     "player.html": "play",
     "melody.html": "save",
+    "lyrics.html": "save",
     "music.html": "import-selected",
     "lab.html": "save",
     "phone.html": "start-mic",

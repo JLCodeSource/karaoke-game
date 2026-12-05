@@ -208,6 +208,7 @@ class SongStore:
             (s.lyrics_bucket, f"{song_id}.json"),
             (s.lyrics_bucket, self.words_key(song_id)),
             (s.lyrics_bucket, self.plain_key(song_id)),
+            (s.lyrics_bucket, self.edited_key(song_id)),
             *self._derived(song_id, keep_stems=False),
             *self._stems_of(song_id, (*option_names(), SUPPLIED_OPTION)),
         ]
@@ -272,6 +273,11 @@ class SongStore:
         if not keep_stems:
             targets += self._stems_of(song_id, (None, option) if option else (None,))
         return targets
+
+    async def _delete_if_present(self, bucket: str, key: str) -> None:
+        """Delete one object if it is there; unlike ``_remove``, an error is raised, not logged."""
+        if await self.storage.object_exists(bucket, key):
+            await self.storage.delete_object(bucket, key)
 
     async def _remove(self, targets: list[tuple[str, str]]) -> None:
         for bucket, key in targets:
@@ -340,15 +346,14 @@ class SongStore:
         )
 
     async def delete_word_lyrics(self, song_id: str) -> None:
-        if await self.storage.object_exists(self.settings.lyrics_bucket, self.words_key(song_id)):
-            await self.storage.delete_object(self.settings.lyrics_bucket, self.words_key(song_id))
+        await self._delete_if_present(self.settings.lyrics_bucket, self.words_key(song_id))
 
     async def delete_aligned_lyrics(self, song_id: str) -> None:
-        if await self.storage.object_exists(self.settings.lyrics_bucket, self.aligned_key(song_id)):
-            await self.storage.delete_object(self.settings.lyrics_bucket, self.aligned_key(song_id))
+        await self._delete_if_present(self.settings.lyrics_bucket, self.aligned_key(song_id))
 
     @staticmethod
-    def edited_melody_key(song_id: str) -> str:
+    def edited_key(song_id: str) -> str:
+        """Where a host's correction is kept, beside the original (notes in the melody bucket, lines in the lyrics one)."""
         return f"{song_id}.edited.json"
 
     async def get_melody(self, song_id: str, *, edited: bool = True) -> list[dict[str, Any]] | None:
@@ -362,7 +367,7 @@ class SongStore:
         return notes
 
     async def get_edited_melody(self, song_id: str) -> list[dict[str, Any]] | None:
-        key = self.edited_melody_key(song_id)
+        key = self.edited_key(song_id)
         if not await self.storage.object_exists(self.settings.melody_bucket, key):
             return None
         notes: list[dict[str, Any]] = json.loads(await self.storage.get_object(self.settings.melody_bucket, key))
@@ -372,12 +377,28 @@ class SongStore:
         """Save corrected notes beside the extracted ones (which are kept, so the edit can be undone)."""
         data = json.dumps(notes).encode()
         await self.storage.put_bytes(
-            self.settings.melody_bucket, self.edited_melody_key(song_id), data, content_type="application/json"
+            self.settings.melody_bucket, self.edited_key(song_id), data, content_type="application/json"
         )
 
     async def delete_edited_melody(self, song_id: str) -> None:
-        if await self.storage.object_exists(self.settings.melody_bucket, self.edited_melody_key(song_id)):
-            await self.storage.delete_object(self.settings.melody_bucket, self.edited_melody_key(song_id))
+        await self._delete_if_present(self.settings.melody_bucket, self.edited_key(song_id))
+
+    async def get_edited_lyrics(self, song_id: str) -> list[LyricItem] | None:
+        """The host's corrected lyric lines, or None when the song has none."""
+        key = self.edited_key(song_id)
+        if not await self.storage.object_exists(self.settings.lyrics_bucket, key):
+            return None
+        return normalize_lyrics(json.loads(await self.storage.get_object(self.settings.lyrics_bucket, key)))
+
+    async def put_edited_lyrics(self, song_id: str, lines: list[LyricItem]) -> None:
+        """Save corrected lyric lines beside the song's lyrics (which are kept, so the edit can be undone)."""
+        await self.storage.put_bytes(
+            self.settings.lyrics_bucket, self.edited_key(song_id), lyrics_json(lines), content_type="application/json"
+        )
+
+    async def delete_edited_lyrics(self, song_id: str) -> None:
+        """Drop a host's corrected lines: the song's own lyrics are used again."""
+        await self._delete_if_present(self.settings.lyrics_bucket, self.edited_key(song_id))
 
     async def _stem_option(self, song_id: str, option: str | None) -> str | None:
         """``option``, or the song's active one (None: the stems with the plain keys)."""
