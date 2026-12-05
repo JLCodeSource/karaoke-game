@@ -6,19 +6,16 @@ h1 small { font-size: 1rem; font-weight: 400; color: var(--dim); }
 #line-flash { position: absolute; top: 10px; right: 14px; font-size: 1.6rem; font-weight: 800; pointer-events: none;
   opacity: 0; transform: translateY(6px); transition: opacity .25s, transform .25s; text-shadow: 0 2px 6px var(--shadow-hard); }
 #line-flash.show { opacity: 1; transform: none; }
-@media (prefers-reduced-motion: reduce) { #line-flash, #line-flash.show { transition: none; transform: none; } }
 #note-flash { position: absolute; left: 25%; bottom: 8px; padding: 2px 12px; border-radius: 999px; font-weight: 800; font-size: 1.1rem;
   background: var(--overlay); border: 2px solid currentColor; pointer-events: none; opacity: 0;
   transform: translateX(-50%) translateY(8px) scale(.9); transition: opacity .2s, transform .2s; }
 #note-flash.show { opacity: 1; transform: translateX(-50%); }
 .judgement-perfect { color: var(--judge-perfect); } .judgement-great { color: var(--judge-great); } .judgement-good { color: var(--judge-good); } .judgement-miss { color: var(--judge-miss); }
-@media (prefers-reduced-motion: reduce) { #note-flash, #note-flash.show { transition: none; transform: translateX(-50%); } }
 #fx { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
 #combo-flash { position: absolute; top: 10px; left: 14px; padding: 2px 12px; border-radius: 999px; font-weight: 800; font-size: 1.1rem;
   color: var(--warn); background: var(--overlay); border: 2px solid currentColor; pointer-events: none; opacity: 0;
   transform: scale(.9); transition: opacity .2s, transform .2s; }
 #combo-flash.show { opacity: 1; transform: none; }
-@media (prefers-reduced-motion: reduce) { #combo-flash, #combo-flash.show { transition: none; transform: none; } }
 #judgement-tally, #combo-result { margin: 4px 0; color: var(--dim); }
 .rating-Perfect { color: var(--rate-perfect); } .rating-Great { color: var(--rate-great); } .rating-OK { color: var(--rate-ok); } .rating-Missed { color: var(--rate-missed); }
 #line-breakdown { list-style: none; padding: 0; margin: 12px auto 0; max-width: 640px; text-align: left; }
@@ -37,7 +34,12 @@ h1 small { font-size: 1rem; font-weight: 400; color: var(--dim); }
 #lyrics { height: 160px; overflow-y: auto; text-align: center; padding: 8px; margin-top: 12px; background: var(--surface-2); border-radius: 8px; }
 .lyric-line { margin: 6px 0; font-size: 1.1rem; color: var(--lyric-unsung); transition: color .15s, font-size .15s; }
 .lyric-line.active { color: var(--ink); font-size: 1.5rem; font-weight: 700; }
-@media (prefers-reduced-motion: reduce) { .lyric-line { transition: none; } }
+/* Reduced motion (after the rules it stills, so it wins): the flashes appear in place and the active lyric line changes at once. */
+@media (prefers-reduced-motion: reduce) {
+  #note-flash, #note-flash.show, #combo-flash, #combo-flash.show, #line-flash, #line-flash.show, .lyric-line { transition: none; }
+  #note-flash, #note-flash.show { transform: translateX(-50%); }
+  #combo-flash, #combo-flash.show, #line-flash, #line-flash.show { transform: none; }
+}
 .lyric-line.active .sung { color: var(--sung); }
 #cue { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 12px; min-height: 2.6rem; color: var(--dim); }
 #cue-count { font-size: 2.2rem; font-weight: 800; color: var(--warn); min-width: 1.5rem; text-align: center; }
