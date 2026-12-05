@@ -509,7 +509,7 @@ async def get_song(
 @router.get("/songs/{song_id}/lyric-notes")
 async def get_lyric_notes(song_id: str, store: Store, catalog: Cat) -> LyricNotes:
     """Each timed word with the melody notes it overlaps and a syllable per note (derived, never stored)."""
-    await _known_song(song_id, store)
+    await known_song(song_id, store)
     aligned = await store.get_aligned_lyrics(song_id)
     timed = aligned or await store.get_word_lyrics(song_id)
     if timed is None:
@@ -547,7 +547,7 @@ class AlignmentSummary(BaseModel):
 @router.post("/api/v1/songs/{song_id}/align-lyrics", dependencies=[Depends(require_host)])
 async def align_lyrics(song_id: str, store: Store) -> AlignmentSummary:
     """Align the lyrics to the vocal stem and store the result beside them (the original lyrics are kept)."""
-    await _known_song(song_id, store)
+    await known_song(song_id, store)
     try:
         result = await align_song(store, song_id)
     except AlignError as err:
@@ -697,7 +697,8 @@ async def set_lyric_offset(song_id: str, body: LyricOffset, catalog: Cat) -> Lyr
     return LyricOffset(seconds=round(body.seconds, 3))
 
 
-async def _known_song(song_id: str, store: SongStore) -> str:
+async def known_song(song_id: str, store: SongStore) -> str:
+    """``song_id`` when it names a stored song; any other id is a 404 (and never reaches an object key)."""
     if await store.get_song(_song_id(song_id)) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
     return song_id
@@ -706,7 +707,7 @@ async def _known_song(song_id: str, store: SongStore) -> str:
 @router.get("/api/v1/songs/{song_id}/melody")
 async def get_melody_versions(song_id: str, store: Store) -> MelodyVersions:
     """The notes as extracted, and the corrected copy if there is one: what the melody check page edits."""
-    await _known_song(song_id, store)
+    await known_song(song_id, store)
     original = await store.get_melody(song_id, edited=False)
     if original is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Song data not ready")
@@ -719,7 +720,7 @@ async def get_melody_versions(song_id: str, store: Store) -> MelodyVersions:
 @router.put("/api/v1/songs/{song_id}/melody", dependencies=[Depends(require_host)])
 async def put_melody(song_id: str, body: MelodyEdit, store: Store) -> dict[str, int]:
     """Save corrected notes; the player uses them from now on. The extracted notes are kept."""
-    await _known_song(song_id, store)
+    await known_song(song_id, store)
     notes = sorted((n.model_dump() for n in body.notes), key=lambda n: (n["start"], n["pitch"]))
     await store.put_edited_melody(song_id, notes)
     return {"notes": len(notes)}
@@ -728,7 +729,7 @@ async def put_melody(song_id: str, body: MelodyEdit, store: Store) -> dict[str, 
 @router.delete("/api/v1/songs/{song_id}/melody", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_host)])
 async def revert_melody(song_id: str, store: Store) -> Response:
     """Drop the corrections: the player goes back to the extracted notes."""
-    await _known_song(song_id, store)
+    await known_song(song_id, store)
     await store.delete_edited_melody(song_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
