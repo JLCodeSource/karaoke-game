@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from helpers import add_song, finish
 
 from shared.config import LYRICS_BUCKET
+from shared.schemas.lyric_alignment import AlignedLine, WordTimedLyrics
 from shared.schemas.song_package import LyricItem
 from store import SongStore
 
@@ -66,3 +67,21 @@ def test_unknown_songs_are_404(client: TestClient, song_id: str) -> None:
     path = f"/api/v1/songs/{song_id}/lyric-lines"
     assert client.get(path).status_code == 404
     assert client.put(path, json={"lines": FIXED}, headers=HOST_SESSION).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_the_player_sings_the_saved_lines_over_any_word_timing(client: TestClient, store: SongStore, song: str) -> None:
+    """Word timing (an alignment or LRCLIB's words) was made for the old text, so the corrected lines replace it."""
+    await store.put_word_lyrics(
+        song,
+        WordTimedLyrics(
+            lines=[AlignedLine(text="La la lah", start=1.0, duration=2.0, words=[LyricItem(text="La", start=1.0)])]
+        ),
+    )
+    before = client.get(f"/songs/{song}").json()
+    assert (before["lyric_words"] is not None, before["lyrics_edited"]) == (True, False)
+
+    client.put(f"/api/v1/songs/{song}/lyric-lines", json={"lines": FIXED}, headers=HOST_SESSION)
+    played = client.get(f"/songs/{song}").json()
+    assert (played["lyrics"], played["lyric_words"], played["lyrics_edited"]) == (FIXED, None, True)
+    assert (played["lyrics_aligned"], played["plain_lyrics"]) == (False, [])
