@@ -178,3 +178,6 @@ lock_held_by_caller() {
 
 # free_port: a free host port for a test server, below the ephemeral range (shared/testing/ports.py). Run from the repo root.
 free_port() { python3 -m shared.testing.ports 1; }
+
+# take_test_slot: a test slot for this run.
+take_test_slot() { take_fullcheck_lock; }

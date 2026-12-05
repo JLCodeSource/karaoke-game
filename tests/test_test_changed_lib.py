@@ -1,5 +1,6 @@
 """scripts/test-changed-lib.sh: which base a run diffs against, how a run is named, and when its checks may be skipped."""
 
+import contextlib
 import os
 import re
 import subprocess
@@ -793,36 +794,68 @@ def test_the_run_checks_its_stack_is_gone_after_taking_it_down() -> None:
 
 @pytest.fixture
 def lock(tmp_path: Path) -> Path:
-    """The full-check lock file, private to the test (KARAOKE_FULLCHECK_LOCK)."""
+    """Where the test slots' lock files start, private to the test (KARAOKE_FULLCHECK_LOCK): slot N is `<lock>.N`."""
     return tmp_path / "fullcheck.lock"
 
 
+@contextlib.contextmanager
+def slots_held(lock: Path, tmp_path: Path, *slots: int) -> Iterator[None]:
+    """Other runs holding test slots SLOTS until the block ends."""
+    holders = []
+    for slot in slots:
+        ready = tmp_path / f"holding-{slot}"
+        holders.append(subprocess.Popen(["flock", f"{lock}.{slot}", "sh", "-c", f'touch "{ready}"; sleep 60']))  # noqa: S603, S607
+        for _ in range(100):
+            if ready.exists():
+                break
+            subprocess.run(["sleep", "0.05"], check=True)  # noqa: S607
+    try:
+        yield
+    finally:
+        for holder in holders:
+            holder.kill()
+            holder.wait()
+
+
 @pytest.fixture
-def lock_held(lock: Path, tmp_path: Path) -> Iterator[subprocess.Popen[bytes]]:
-    """Another run holding the lock until the test ends."""
-    ready = tmp_path / "holding"
-    holder = subprocess.Popen(["flock", str(lock), "sh", "-c", f'touch "{ready}"; sleep 60'])  # noqa: S603, S607
-    for _ in range(100):
-        if ready.exists():
-            break
-        subprocess.run(["sleep", "0.05"], check=True)  # noqa: S607
-    yield holder
-    holder.kill()
-    holder.wait()
+def lock_held(lock: Path, tmp_path: Path) -> Iterator[None]:
+    """Other runs holding every one of the default three test slots until the test ends."""
+    with slots_held(lock, tmp_path, 0, 1, 2):
+        yield
 
 
-def take_lock(lock: Path, *, under: str = "", seconds: float = 3) -> subprocess.CompletedProcess[str] | None:
-    """Run take_fullcheck_lock (inside UNDER, a command prefix, when given) and say "took"; None if it was still waiting
-    after SECONDS."""
-    script = f'source "{LIB}"; take_fullcheck_lock; echo took'
+def take_lock(lock: Path, *, under: str = "", seconds: float = 3, **env: str) -> subprocess.CompletedProcess[str] | None:
+    """Run take_test_slot (inside UNDER, a command prefix, when given) and say "took"; None if it was still waiting after
+    SECONDS."""
+    script = f'source "{LIB}"; take_test_slot; echo took'
     try:
         return subprocess.run(  # noqa: S603 -- arguments from the tests
             [*under.split(), "bash", "-c", script],
             capture_output=True, text=True, timeout=seconds,
-            env=clean_env(KARAOKE_FULLCHECK_LOCK=str(lock)),
+            env=clean_env(KARAOKE_FULLCHECK_LOCK=str(lock), **env),
         )  # fmt: skip
     except subprocess.TimeoutExpired:
         return None
+
+
+def test_a_run_takes_a_free_slot_while_other_runs_hold_the_rest(lock: Path, tmp_path: Path) -> None:
+    with slots_held(lock, tmp_path, 0, 2):
+        result = take_lock(lock)
+    assert result is not None
+    assert result.stdout.strip() == "took"
+
+
+def test_with_one_slot_a_run_waits_while_another_holds_it(lock: Path, tmp_path: Path) -> None:
+    with slots_held(lock, tmp_path, 0):
+        assert take_lock(lock, seconds=1.5, KARAOKE_TEST_SLOTS="1") is None
+
+
+@pytest.mark.parametrize(("slots", "held"), [("2", (0,)), ("4", (0, 1, 2))])
+def test_karaoke_test_slots_sets_how_many_runs_go_at_once(
+    lock: Path, tmp_path: Path, slots: str, held: tuple[int, ...]
+) -> None:
+    with slots_held(lock, tmp_path, *held):
+        assert take_lock(lock, seconds=1.5, KARAOKE_TEST_SLOTS=slots) is not None
 
 
 def test_the_full_check_lock_is_taken_at_once_when_free(lock: Path) -> None:
@@ -912,10 +945,10 @@ def section_text(name: str) -> str:
 
 @pytest.mark.parametrize("name", ["e2e pipeline", "root tests"])
 def test_the_sections_that_start_servers_or_stacks_take_the_lock(name: str) -> None:
-    assert "take_fullcheck_lock" in section_text(name)
+    assert "take_test_slot" in section_text(name)
 
 
 def test_the_test_servers_are_started_under_the_lock() -> None:
     text = SCRIPT.read_text()
     servers = text[text.index("servers() {") :]
-    assert "take_fullcheck_lock" in servers[: servers.index("\n}\n")]
+    assert "take_test_slot" in servers[: servers.index("\n}\n")]
