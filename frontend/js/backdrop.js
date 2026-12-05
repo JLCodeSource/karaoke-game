@@ -8,13 +8,24 @@ export const SCENES = [
     { id: "stars", label: "Starfield" },
 ];
 const SCENE_KEY = "karaoke.backdrop";
-/** The scene the player chose last time; the plain roll when none was chosen or the scene is gone. */
+/** The scene the player chose last time; the plain roll when none was chosen, storage is blocked or the scene is gone. */
 export function loadScene(storage = globalThis.localStorage) {
-    const saved = storage?.getItem(SCENE_KEY);
+    let saved = null;
+    try {
+        saved = storage?.getItem(SCENE_KEY);
+    }
+    catch {
+        // storage blocked: the plain roll
+    }
     return SCENES.find((s) => s.id === saved)?.id ?? "none";
 }
 export function saveScene(id, storage = globalThis.localStorage) {
-    storage?.setItem(SCENE_KEY, id);
+    try {
+        storage?.setItem(SCENE_KEY, id);
+    }
+    catch {
+        // storage unavailable: the choice only lasts for this page
+    }
 }
 /** The design tokens (tokens.css) each kind of scene mark is painted in. */
 export const SCENE_TOKENS = { far: "--scene-far", near: "--scene-near", starFar: "--scene-star-far", starNear: "--scene-star-near" };
