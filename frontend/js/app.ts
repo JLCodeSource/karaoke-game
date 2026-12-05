@@ -40,7 +40,7 @@ import { heldNote, loadRange, saveRange, suggestShift, type VoiceRange } from ".
 import { SHOW, loadSingerName, recordScore, saveSingerName, type BoardEntry } from "./scores.js";
 import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
-import { byId as $, makeButton } from "./dom.js";
+import { byId as $, makeBadge, makeButton } from "./dom.js";
 import { describeError } from "./errors.js";
 import type { StretchNode } from "../vendor/signalsmith-stretch/SignalsmithStretch.mjs";
 import type { Song } from "./types.js";
@@ -829,11 +829,8 @@ function renderSongList(songs: SongSummary[], changed: () => Promise<void> = asy
     }
     for (const [i, text] of badges.entries()) {
       // a song that is not ready ends on its state: pressing it says why, and what can be done
-      const opens = !playable && i === badges.length - 1;
-      const badge = opens ? makeButton(text, `${text}: why, and what next`, () => explainSong(li, song, changed)) : document.createElement("span");
-      badge.className = "badge";
-      badge.textContent = text;
-      li.append(badge);
+      if (playable || i < badges.length - 1) li.append(makeBadge(text));
+      else li.append(Object.assign(makeButton(text, `${text}: why, and what next`, () => explainSong(li, song, changed)), { className: "badge" }));
     }
     ul.append(li);
   }
