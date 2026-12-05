@@ -217,7 +217,7 @@ of it.
 
 | Route | Does |
 |---|---|
-| `GET /api/v1/queue` | `{version, turns, host}`: the singing turn, then the waiting ones in order; `host` is true when the viewer is a host |
+| `GET /api/v1/queue` | `{version, turns, host}`: the singing turn, then the waiting ones in order; `host` is true when the viewer is a host. Each turn's `has_account` says whether it is a player's (see below), never whose |
 | `POST /api/v1/queue` | add `{song_id, singers: [names, up to 10], fair: false}`; `fair` places it by fair rotation (each singer's turns in rounds) instead of at the end; `201`, `404` unknown song, `409` song not ready. Queued by a signed-in player with their own name among the singers, the turn is also theirs (see below) |
 | `POST /api/v1/queue/next` | finish the singing turn and start the next waiting one: `{turn}` (null when empty) |
 | `POST /api/v1/queue/{entry_id}/move` | `{"by": -1}` or `{"by": 1}` moves a waiting turn up or down; `204`, `403` not this browser's turn (and not a host), `404` |
@@ -240,6 +240,13 @@ to; the queue entry does:
   wins. The route is same-origin and rate-limited like the other open writes, but someone on the party's network
   could still save a turn before the TV does. That's within the queue's trust model: anyone there can already skip
   or remove turns.
+- **A turn's video goes the same way.** A performance video the TV makes is kept for the turn's account, never for
+  whoever is signed in on the TV: Bob signed in on the TV doesn't get Ann's turn, and a TV nobody is signed in on still
+  keeps it for Ann. In a duet the video is the signed-in queuer's alone (a guest singer has no account to keep it). A
+  turn that is nobody's keeps no video, so the TV tells the singer's phone why before it records anything. The TV
+  sends it to `POST /api/v1/queue/{entry_id}/recording` (below): once per turn, after it is sung and within a day,
+  same-origin and rate-limited like the result. Someone on the party's network could send a video for a player's
+  turn before the TV does; it lands in that player's private recordings, where they can delete it.
 
 ## Players, sign-in and two-factor (Postgres)
 
@@ -277,6 +284,7 @@ A take is kept in the private `karaoke-recordings` bucket, readable only by its 
 | Route | Does |
 |---|---|
 | `POST /api/v1/recordings?song_id=...&kind=audio\|video&offset_ms=0` | the body is the media (`Content-Type` `audio/*` or `video/*`, else `415`); `201` with `{recording_id, player_id, song_id, kind, content_type, size, created_at, offset_ms}`; `413` too large, `422` empty |
+| `POST /api/v1/queue/{entry_id}/recording?offset_ms=0` | the TV's video of a sung turn (`video/*`, else `415`), kept for the turn's account (see "Whose a turn's result is"), not the caller's: `201 {saved: true}`; `404` unknown turn; `409` a turn that is nobody's, still waiting, queued more than a day ago, or already has its video; `413`, `422` as above. The take's details carry its `entry_id` |
 | `GET /api/v1/me/recordings?song_id=...` | the player's takes, newest first |
 | `GET /api/v1/recordings/{id}` | the media (honours `Range`); someone else's take is `404` |
 | `DELETE /api/v1/recordings/{id}` | `204`, or `404` |

@@ -2,7 +2,6 @@
 import { byId as $ } from "./dom.js";
 import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
-import { whoAmI } from "./account.js";
 import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
 import { createDirector, headline, HTTPS_NOTE, remoteLink, type RemoteLink, type Scoreboard, type TvScreen } from "./tv.js";
 import { createPerformanceKeeper } from "./tv-recording.js";
@@ -54,9 +53,9 @@ window.addEventListener("keydown", (event) => {
   showMode();
 });
 
-/** The performance on video: only when the singer's phone asks, and only for someone signed in on this TV. */
+/** The performance on video: only when the singer's phone asks, and only for a turn a signed-in singer queued for
+ * themself; the server keeps it for that singer, whoever is signed in on this TV. */
 const keeper = createPerformanceKeeper({
-  signedIn: async () => (await whoAmI()) !== null,
   backing: () => backingOf(frame.contentWindow),
   overlay: () => frame.contentDocument?.getElementById("roll") as HTMLCanvasElement | null, // the player's lyrics and score
   onState: (state) => {
@@ -76,7 +75,7 @@ installVideoSink(window, {
 
 function open(turn: Turn | null): void {
   if (turn) rooms.turn(turn.singers); // a new singer's player lets the last singer's phone go
-  keeper.turn(turn?.song_id ?? null); // and without the last singer's say-so to record
+  keeper.turn(turn); // and without the last singer's say-so to record
   keeper.singer(null);
   video.show(null); // a new turn starts without the last singer's video; its own phone sends its own
   frame.src = turn ? tvPlayerUrl(turn, { debug: params.get("debug"), fakemic: params.has("fakemic") }) : "about:blank";
