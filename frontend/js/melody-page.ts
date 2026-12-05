@@ -82,10 +82,18 @@ function draw(): void {
     const w = Math.max(2, (n.duration / SPAN) * g.width);
     ctx.fillStyle = i === selected ? "#f472b6" : "#818cf8";
     ctx.fillRect(x, g.y(n.pitch), w, Math.max(2, g.rowH - 1));
+    // a suspect's outline is dashed and the selection's solid, so neither is told by its colour alone (WCAG 1.4.1)
     if (suspects.includes(i)) {
       ctx.strokeStyle = "#f59e0b";
       ctx.lineWidth = 2;
+      ctx.setLineDash([4, 3]);
       ctx.strokeRect(x - 1, g.y(n.pitch) - 1, w + 2, Math.max(2, g.rowH - 1) + 2);
+      ctx.setLineDash([]);
+    }
+    if (i === selected) {
+      ctx.strokeStyle = "#f4f1ff";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x - 3, g.y(n.pitch) - 3, w + 6, Math.max(2, g.rowH - 1) + 6);
     }
   });
   // the vocal's pitch, folded next to the note it falls in (octave slips are not mistakes)
