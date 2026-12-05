@@ -19,6 +19,7 @@ SONG_UPLOAD_EXTRA = 2 * MIB
 MELODY_CAP = 4 * MIB  # PUT melody: up to 20,000 notes of JSON
 
 _MELODY = re.compile(r"/api/v1/songs/[^/]+/melody")
+_TURN_VIDEO = re.compile(r"/api/v1/queue/[^/]+/recording")
 
 
 def body_cap(method: str, path: str) -> int:
@@ -27,7 +28,7 @@ def body_cap(method: str, path: str) -> int:
     settings = get_settings()
     if method == "POST" and path == "/api/v1/songs":
         return 3 * settings.max_upload_bytes + SONG_UPLOAD_EXTRA + settings.max_cover_bytes
-    if method == "POST" and path == "/api/v1/recordings":
+    if method == "POST" and (path == "/api/v1/recordings" or _TURN_VIDEO.fullmatch(path)):
         return settings.max_upload_bytes
     if method == "POST" and path == "/api/v1/debug/pitch-traces":
         return settings.pitch_trace_max_bytes
