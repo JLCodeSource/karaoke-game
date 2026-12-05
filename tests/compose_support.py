@@ -89,7 +89,7 @@ def module_constants(path: Path) -> dict[str, int]:
 
 
 def mounts_of(service: dict[str, object], kind: str = "bind") -> dict[str, dict[str, object]]:
-    """The service's mounts of one KIND (bind, or volume for a named one) by container path."""
-    volumes = service["volumes"]
+    """The service's mounts of one KIND (bind, or volume for a named one) by container path; none when it mounts nothing."""
+    volumes = service.get("volumes", [])
     assert isinstance(volumes, list)
     return {str(m["target"]): m for m in volumes if m["type"] == kind}

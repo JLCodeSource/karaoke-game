@@ -4,13 +4,20 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Check the notes</title>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/ui.css">
   <link rel="stylesheet" href="css/melody.css">
 </head>
 <body>
+<header class="site-header">
+  <a class="site-name" href="./">Karaoke</a>
+  <nav aria-label="Main"><a href="player.html">Sing</a><a href="tv.html">Tonight</a><a href="add.html">Add a song</a><a href="music.html">Your music</a><a href="recordings.html">Recordings</a><a href="account.html">Account</a></nav>
+  <span id="site-who" class="site-who" hidden></span>
+</header>
 <main>
   <h1>Check the notes <small id="title"></small></h1>
   <p class="hint">The blue dots are the singer's own pitch from the separated vocal; the bars are the notes the game
-    scores you against. Notes the vocal mostly disagrees with are outlined. <a id="back" href="player.html">Back to the player</a></p>
+    scores you against. Notes the vocal mostly disagrees with are outlined. <a id="back" href="player.html">Sing this song</a> · <a id="compare" href="lab.html">Compare separations</a></p>
   <p id="status" aria-live="polite">Loading…</p>
   <canvas id="roll" aria-label="Melody notes and the vocal's pitch" tabindex="0"></canvas>
   <div class="controls">
@@ -33,12 +40,13 @@
   </div>
   <div class="controls">
     <input id="api-key" type="password" placeholder="API key (to save)" aria-label="API key" autocomplete="off">
-    <button id="save" disabled>Save corrections</button>
+    <button id="save" class="btn btn-primary" disabled>Save corrections</button>
     <button id="revert" hidden title="Go back to the notes as they were extracted">Revert to the original</button>
     <span class="hint">Keys: click a note, then <kbd>&uarr;</kbd> <kbd>&darr;</kbd> <kbd>Delete</kbd> <kbd>Space</kbd> <kbd>Ctrl+Z</kbd></span>
   </div>
   <audio id="vocal" preload="auto"></audio>
 </main>
 <script type="module" src="js/melody-page.js"></script>
+<script type="module" src="js/site-header.js"></script>
 </body>
 </html>

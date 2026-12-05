@@ -2,6 +2,7 @@
 
 import type { Judgement } from "./judgement.js";
 import { DEFAULTS } from "./roll.js";
+import { readFlag, writeFlag } from "./number-storage.js";
 import type { KeyValueStorage } from "./types.js";
 
 /** How big a moment is, smallest first. */
@@ -99,22 +100,6 @@ export function createParticles(max = MAX_PARTICLES): Particles {
 const EFFECTS_KEY = "karaoke.effects";
 const EFFECTS_SOUND_KEY = "karaoke.effects-sound";
 
-/** A yes/no kept as "1" or "0"; storage that is missing or blocked just means the default. */
-function readFlag(key: string, fallback: boolean, storage: KeyValueStorage | undefined): boolean {
-  try {
-    const raw = storage?.getItem(key);
-    return raw == null ? fallback : raw === "1";
-  } catch {
-    return fallback;
-  }
-}
-function writeFlag(key: string, on: boolean, storage: KeyValueStorage | undefined): void {
-  try {
-    storage?.setItem(key, on ? "1" : "0");
-  } catch {
-    // storage unavailable: the choice only lasts for this page
-  }
-}
 
 /** Effects are on unless the player turned them off. */
 export const loadEffects = (storage: KeyValueStorage | undefined = globalThis.localStorage): boolean => readFlag(EFFECTS_KEY, true, storage);
@@ -122,12 +107,6 @@ export const saveEffects = (on: boolean, storage: KeyValueStorage | undefined = 
 /** The milestone sounds are off unless the player turned them on. */
 export const loadEffectsSound = (storage: KeyValueStorage | undefined = globalThis.localStorage): boolean => readFlag(EFFECTS_SOUND_KEY, false, storage);
 export const saveEffectsSound = (on: boolean, storage: KeyValueStorage | undefined = globalThis.localStorage): void => writeFlag(EFFECTS_SOUND_KEY, on, storage);
-
-/** The system-wide request for less motion (a page setting of the operating system or browser). */
-const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
-export function prefersReducedMotion(win: { matchMedia?: (query: string) => { matches: boolean } } | undefined = globalThis.window): boolean {
-  return win?.matchMedia?.(REDUCED_MOTION_QUERY).matches ?? false;
-}
 
 /** Effects draw only when the player wants them and the system has not asked for less motion. */
 export const effectsActive = (wanted: boolean, reducedMotion: boolean): boolean => wanted && !reducedMotion;

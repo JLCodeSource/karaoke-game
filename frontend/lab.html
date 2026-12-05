@@ -4,14 +4,21 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Listening lab</title>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/ui.css">
   <link rel="stylesheet" href="css/lab.css">
 </head>
 <body>
+<header class="site-header">
+  <a class="site-name" href="./">Karaoke</a>
+  <nav aria-label="Main"><a href="player.html">Sing</a><a href="tv.html">Tonight</a><a href="add.html">Add a song</a><a href="music.html">Your music</a><a href="recordings.html">Recordings</a><a href="account.html">Account</a></nav>
+  <span id="site-who" class="site-who" hidden></span>
+</header>
 <main>
   <h1>Listening lab</h1>
   <p class="hint">Pick a song and an excerpt, then listen to each separation option under a letter, blind. Switching keeps
     the same spot in the song. Rate what you hear; the option is revealed once its rating is saved. You need to be signed in
-    to save. <a href="player.html">Back to the player</a></p>
+    to save.</p>
   <p id="status" aria-live="polite"></p>
   <div class="controls">
     <select id="song" aria-label="Song"><option value="">Loading…</option></select>
@@ -20,6 +27,7 @@
       <option value="backing">Backing track</option>
     </select>
   </div>
+  <p id="song-links" hidden><a id="sing-link" href="player.html">Sing this song</a> · <a id="notes-link" href="melody.html">Check the notes</a></p>
   <div class="controls">
     <label>Start (s) <input id="start" type="number" min="0" step="1"></label>
     <label>Length (s) <input id="duration" type="number" min="1" step="1"></label>
@@ -36,10 +44,11 @@
         <option value="5">5 - clean</option>
       </select>
     </label>
-    <button id="save">Save rating</button>
+    <button id="save" class="btn btn-primary">Save rating</button>
   </div>
   <audio id="audio" preload="auto"></audio>
 </main>
 <script type="module" src="js/lab-page.js"></script>
+<script type="module" src="js/site-header.js"></script>
 </body>
 </html>

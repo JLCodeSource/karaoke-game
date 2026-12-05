@@ -2,15 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Phone microphone</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/ui.css">
 <link rel="stylesheet" href="css/phone.css">
 </head>
 <body>
 <h1>Use this phone as the microphone</h1>
 <p id="status">Open this page from the QR code on the player.</p>
 <p id="start-box" hidden>
-  <button id="start-mic">Start microphone</button>
+  <button id="start-mic" class="btn btn-primary">Start microphone</button>
 </p>
 <p id="camera-box" hidden>
   <button id="camera-toggle">Turn camera on</button>
@@ -21,15 +23,19 @@
 <div id="record-box" hidden>
   <p><button id="record-toggle">Record this performance</button></p>
   <p><label><input type="checkbox" id="record-overlay"> Put the lyrics and score on the video</label></p>
-  <p class="hint">Off unless you tap, and only for this song. The TV then records your camera, your voice and the song as one video, kept private in your account (you must be signed in on the TV).</p>
+  <p class="hint">Off unless you tap, and only for this song. The TV then records your camera, your voice and the song as one video, kept private in the account of the signed-in singer who queued this song for themself.</p>
 </div>
 <p id="record-badge" role="status" hidden></p>
 <p id="record-note" role="status" hidden></p>
-<div id="level" hidden><div></div></div>
+<div id="level" role="meter" aria-label="Microphone level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><div></div></div>
 <video id="preview" muted playsinline hidden></video>
 <p id="wake-note" hidden></p>
-<!-- plays only where the Wake Lock API is missing: a moving video keeps the screen on -->
-<video id="wake-video" src="wake.mp4" muted loop playsinline></video>
+<!-- plays only where the Wake Lock API is missing: a moving video keeps the screen on. H.264 for the phones that lack
+     the API; VP8 for browsers without H.264 -->
+<video id="wake-video" muted loop playsinline>
+  <source src="wake.mp4" type="video/mp4">
+  <source src="wake.webm" type="video/webm">
+</video>
 <p><button id="stop" hidden>Stop</button></p>
 <script type="module" src="js/phone-page.js"></script>
 </body>

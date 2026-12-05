@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { manualTimers, settle } from "./fake-dom.ts";
 import { effectsPage } from "./effects-page.ts";
 
-const { player, fx, singUntil } = effectsPage("?id=s1&fakemic=1&singer=Ann");
+const { player, fx, start, singUntil } = effectsPage("?id=s1&fakemic=1&singer=Ann");
 const { page } = player;
 manualTimers();
 await import("../js/app.js");
@@ -14,8 +14,7 @@ await settle();
 const audio = page.el("audio");
 
 test("hitting notes bursts particles on the effects canvas", async () => {
-  await page.el("play").fire("click");
-  await audio.fire("play");
+  await start();
   singUntil(1.5);
   assert.deepEqual(fx.rects, [], "nothing before a note has ended");
   singUntil(3.0);

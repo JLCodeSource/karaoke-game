@@ -86,14 +86,15 @@ def test_the_key_never_reaches_the_logs_or_a_response(
 
 
 # Destructive or private routes and the protection each must have. Each is called with no key and no session.
-# The scripts' routes: the batch runner (ingest, reprocess, choosing stems) and the MCP server (import). The API key
-# opens these, and so does a host's session.
+# The scripts' routes: the batch runner (ingest, reprocess, choosing stems) and the MCP server (import, the phone
+# rooms). The API key opens these, and so does a host's session.
 KEY_ROUTES = [
     ("POST", "/api/v1/songs"),
     ("POST", f"/api/v1/songs/{SONG}/reprocess"),
     ("POST", "/api/v1/reprocess"),
     ("PUT", f"/api/v1/songs/{SONG}/stems/active"),
     ("POST", "/api/v1/music/import"),
+    ("GET", "/api/v1/phone/rooms"),
 ]
 # Every other managing route: a host's session only. The API key does not open them.
 HOST_ROUTES = [
@@ -213,7 +214,8 @@ INVENTORY = {
     ("POST", "/api/v1/passkeys/sign-in"): "same-origin",
     ("POST", "/api/v1/performances"): "session+same-origin",
     ("POST", "/api/v1/guest-performances"): "same-origin",
-    ("POST", "/api/v1/queue/{entry_id}/result"): "same-origin",  # the TV saves the turn it played; see the route
+    ("POST", "/api/v1/queue/{entry_id}/result"): "same-origin",  # open; only a host's TV reaches accounts; see the route
+    ("POST", "/api/v1/queue/{entry_id}/recording"): "host+same-origin",  # a host's TV; kept for the turn's account
     ("POST", "/api/v1/me/claim"): "session+same-origin",
     ("GET", "/api/v1/songs/{song_id}/leaderboard"): "open",
     ("GET", "/api/v1/scoreboard/night"): "open",  # the TV is not signed in: it shows the room the night's scores
@@ -222,6 +224,7 @@ INVENTORY = {
     ("DELETE", "/api/v1/me/performances/{performance_id}"): "session+same-origin",
     ("GET", "/api/v1/phone/remote"): "open",  # the TV is not signed in: it only learns the address phones use
     ("POST", "/api/v1/phone/rooms"): "open",  # karaoke-security-phone-rooms-websocket
+    ("GET", "/api/v1/phone/rooms"): "host-or-key+same-origin",  # the open rooms, never their tokens (the MCP server)
     ("WS", "/api/v1/phone/rooms/{code}/ws"): "open",  # the room's token is checked in the handler
     ("POST", "/api/v1/debug/pitch-traces"): "session+same-origin",
     ("GET", "/api/v1/debug/pitch-traces"): "host+same-origin",

@@ -4,12 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Karaoke night</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/ui.css">
 <link rel="stylesheet" href="css/tv.css">
 </head>
 <body>
 <div id="tv-root">
   <header>
-    <span class="tag">Now singing</span>
+    <span id="tv-now-tag" class="tag">Now singing</span>
     <span id="tv-who"></span>
     <span id="tv-song"></span>
     <span id="tv-rec" role="status" hidden></span>
@@ -28,7 +30,7 @@
         <ol id="tv-song-board"></ol>
       </div>
     </section>
-    <div id="tv-idle"><strong>Nobody is singing yet</strong><span>Pick a song on your phone and add your name</span></div>
+    <div id="tv-idle"><strong>Nobody is singing yet</strong><div id="tv-idle-qr" class="qr" role="img" aria-label="QR code for the phone remote"></div><span>Scan the code to pick a song and add your name</span></div>
   </main>
   <aside>
     <div id="tv-score-box" class="card" hidden>
@@ -38,6 +40,7 @@
     <div class="card">
       <h2>Up next</h2>
       <ol id="tv-upnext"></ol>
+      <p id="tv-upnext-empty"></p>
       <p id="tv-more" hidden></p>
     </div>
     <div class="card">
@@ -54,12 +57,13 @@
       <a id="tv-remote-link"></a>
       <p id="tv-remote-note" class="note" role="note" hidden></p>
       <p id="tv-problem" role="status" hidden></p>
+      <p id="tv-no-host" class="note" role="note" hidden></p>
     </div>
   </aside>
 </div>
 <div id="tv-start-box" hidden>
   <p>The browser needs one press before it lets the TV make sound.</p>
-  <button id="tv-start">Start the night</button>
+  <button id="tv-start" class="btn btn-primary">Start the night</button>
   <div id="tv-start-qr" class="qr" role="img" aria-label="QR code for the phone remote"></div>
   <a id="tv-start-link"></a>
   <p id="tv-start-note" class="note" role="note" hidden></p>

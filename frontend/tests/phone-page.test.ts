@@ -39,6 +39,36 @@ setGlobal("RTCPeerConnection", FakePc);
 
 await import("../js/phone-page.js");
 
+/** The player joins the phone's room and the call connects. */
+async function playerJoins(): Promise<void> {
+  FakeSocket.last.receive({ type: "peer", state: "joined" });
+  await settle();
+  FakePc.last.connect();
+}
+
+test("opened from its link, the page asks for the one tap it needs, not for the QR code it came from (design audit F1)", () => {
+  assert.equal(page.el("status").textContent, "Tap Start microphone to sing through this phone.");
+  assert.equal(page.el("status").dataset["state"], "ready");
+});
+
+test("the singer can tell at a glance where the phone stands: the status carries its state, and the level is a meter", async () => {
+  getUserMedia = async () => fakeStream(["audio"]);
+  level = 0.1;
+  await page.el("start-mic").fire("click");
+  await settle();
+  assert.equal(page.el("status").dataset["state"], "waiting");
+  assert.equal(page.el("level").attributes["aria-valuenow"], "40");
+  level = 1;
+  frames.shift()?.();
+  assert.equal(page.el("level").attributes["aria-valuenow"], "100");
+  await playerJoins();
+  assert.equal(page.el("status").dataset["state"], "connected");
+  await page.el("stop").fire("click");
+  assert.equal(page.el("status").dataset["state"], "stopped");
+  frames.shift()?.();
+  level = 0.1; // as the tests after this one expect it
+});
+
 test("tapping Start microphone joins the room, shows a level bar, and Stop leaves again", async () => {
   const stream = fakeStream(["audio"]);
   const asked: unknown[] = [];
@@ -60,9 +90,7 @@ test("tapping Start microphone joins the room, shows a level bar, and Stop leave
   frames.shift()?.();
   assert.equal(page.el("level").firstElementChild?.style.width, "100%");
 
-  FakeSocket.last.receive({ type: "peer", state: "joined" });
-  await settle();
-  FakePc.last.connect();
+  await playerJoins();
   assert.equal(page.el("status").textContent, "Connected: your voice is going to the player. Keep this page open.");
   FakeSocket.last.close();
   FakeSocket.last.onclose?.({ code: 4401 });
@@ -220,9 +248,7 @@ test("a refused lock is explained on the page and the connection carries on", as
   assert.match(page.el("wake-note").textContent, /could not keep the screen on.*Low battery/i);
   assert.match(page.el("wake-note").textContent, /still going to the player/i);
   assert.equal(page.el("stop").hidden, false);
-  FakeSocket.last.receive({ type: "peer", state: "joined" });
-  await settle();
-  FakePc.last.connect();
+  await playerJoins();
   assert.match(page.el("status").textContent, /^Connected/);
   wakeLock.refuse = null;
   await page.document.hide();
@@ -313,16 +339,25 @@ test("recording is off by default and offered once the camera is on; the singer'
   assert.equal(page.el("record-toggle").textContent, "Record this performance");
 });
 
-test("with nobody signed in on the TV the phone explains why nothing is recorded", async () => {
+test("on a turn with no account the phone explains why nothing is recorded", async () => {
   const socket = await singingWithCamera();
   await page.el("record-toggle").fire("click");
   socket.receive({ type: "record-state", state: "needs-account" });
   assert.equal(page.el("record-badge").hidden, true);
   assert.equal(page.el("record-note").hidden, false);
-  assert.match(page.el("record-note").textContent, /sign in on the TV/i);
+  assert.match(page.el("record-note").textContent, /queue the song yourself, signed in/i);
   assert.equal(page.el("record-toggle").textContent, "Record this performance");
   socket.receive({ type: "record-state", state: "off" });
   assert.equal(page.el("record-note").hidden, true);
+});
+
+test("with no host on the TV the phone says a host must sign in there", async () => {
+  const socket = await singingWithCamera();
+  await page.el("record-toggle").fire("click");
+  socket.receive({ type: "record-state", state: "needs-host" });
+  assert.equal(page.el("record-badge").hidden, true);
+  assert.equal(page.el("record-note").hidden, false);
+  assert.match(page.el("record-note").textContent, /a host must be signed in on the TV/i);
 });
 
 test("turning the camera off ends the say-so, and a performance that ends puts the phone back to off", async () => {
@@ -334,4 +369,35 @@ test("turning the camera off ends the say-so, and a performance that ends puts t
   assert.deepEqual(socket.sent.at(-1), { type: "record", on: false, overlay: false });
   assert.equal(page.el("record-box").hidden, true);
   assert.equal(page.el("record-badge").hidden, true);
+});
+
+test("Stop still says Stopped. when the stopped link's socket reports that it closed", async () => {
+  await page.el("stop").fire("click"); // the earlier tests left their sessions running
+  await page.el("start-mic").fire("click");
+  await settle();
+  const socket = FakeSocket.last;
+  socket.receive({ type: "peer", state: "joined" });
+  await settle();
+  FakePc.last.connect();
+  await page.el("stop").fire("click");
+  await settle(); // the socket reports the close Stop asked for, after the page moved on
+  assert.equal(socket.closed, true);
+  assert.equal(page.el("status").textContent, "Stopped.");
+  assert.equal(page.el("start-box").hidden, false, "it offers to start again");
+});
+
+test("a dropped connection says the phone is reconnecting, not that it is disconnected", async () => {
+  await page.el("stop").fire("click"); // the earlier tests left their sessions running
+  await page.el("start-mic").fire("click");
+  await settle();
+  const socket = FakeSocket.last;
+  socket.receive({ type: "resume", secret: "s" });
+  await playerJoins();
+  socket.closed = true;
+  socket.onclose?.({ code: 1006 }); // the network dropped it
+  assert.equal(page.el("status").textContent, "Connection lost. Reconnecting...");
+  assert.equal(page.el("status").dataset["state"], "reconnecting");
+  assert.equal(page.el("stop").hidden, false, "the singer can still stop");
+  await page.el("stop").fire("click"); // and the waiting attempt goes with it
+  assert.equal(page.el("status").textContent, "Stopped.");
 });

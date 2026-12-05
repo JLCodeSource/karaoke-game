@@ -30,3 +30,8 @@ test("a hostile remote QR shows no code on the page or the start screen, and sti
     assert.equal(page.el(link).textContent, "http://192.0.2.20:8080/remote.html");
   }
 });
+
+test("a hostile remote QR shows no code on the idle screen either", () => {
+  assert.deepEqual(page.el("tv-idle-qr").nodes, []);
+  assert.equal(page.el("tv-idle-qr").innerHTML, "", "nothing went in as markup either");
+});

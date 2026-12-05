@@ -6,6 +6,9 @@
 * ``GET    /api/v1/recordings/{id}``                                    the take's bytes (Range supported)
 * ``DELETE /api/v1/recordings/{id}``                                    remove it
 * ``DELETE /api/v1/me/recordings``                                      remove all of the player's takes (``{"deleted": n}``)
+* ``POST   /api/v1/queue/{entry_id}/recording?offset_ms=``              the video of a sung turn from a TV with a host
+  signed in (401 without), kept for the turn's account (docs/api.md "Whose a turn's result is"), never the host's:
+  201 ``{"saved": true}``, 409 for a turn that is nobody's, still waiting, too old or already has its video
 """
 
 from collections.abc import AsyncIterator
@@ -13,7 +16,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
+from auth import host_only
 from deps import get_recordings
+from error_handlers import refusal
+from performances import TurnNotOpenError, UnknownTurnError
+from performances_routes import PerformancesDep, guest_score_guards
 from players_routes import PlayerDep, same_origin
 from ranged import ranged_response
 from recordings import EmptyError, RecordingInfo, RecordingStore, TooLargeError
@@ -57,6 +64,42 @@ async def upload(
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "That recording is too large") from err
     except EmptyError as err:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The recording is empty") from err
+
+
+@router.post(
+    "/api/v1/queue/{entry_id}/recording",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(host_only), *guest_score_guards],
+)
+async def keep_turn_video(
+    entry_id: str,
+    request: Request,
+    store: StoreDep,
+    performances: PerformancesDep,
+    offset_ms: Annotated[int, Query(ge=0, le=3_600_000)] = 0,
+) -> dict[str, bool]:
+    """Only from a TV with a host signed in (401 otherwise); the turn, not the host, says whose video it is."""
+    full_type = request.headers.get("content-type", "")
+    if not full_type.split(";")[0].strip().lower().startswith("video/"):
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "A turn's video must be sent as video/*")
+    try:
+        turn = await performances.turn_owner(entry_id)
+    except UnknownTurnError as err:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such turn") from err
+    except TurnNotOpenError as err:
+        raise refusal(status.HTTP_409_CONFLICT, "This turn keeps no video", err, f"video of turn {entry_id}") from err
+    kept = await store.list_for(turn.player_id, turn.song_id, "video")
+    if any(info.entry_id == entry_id for info in kept):
+        raise HTTPException(status.HTTP_409_CONFLICT, "This turn already has its video")
+    try:
+        await store.save(
+            turn.player_id, turn.song_id, "video", RequestSource(request, full_type), offset_ms=offset_ms, entry_id=entry_id
+        )
+    except TooLargeError as err:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "That recording is too large") from err
+    except EmptyError as err:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The recording is empty") from err
+    return {"saved": True}
 
 
 @router.get("/api/v1/me/recordings")

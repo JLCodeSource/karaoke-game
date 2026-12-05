@@ -1,0 +1,79 @@
+/* Shared base and components, built only from tokens.css (karaoke-frontend.11). Every page links tokens.css, then
+   this, then its own stylesheet for its layout. components.html shows each component in both themes.
+   Plain elements (button, input, select) take the component look too, so controls a script makes match the rest. */
+
+/* base */
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; font-family: var(--font); background: var(--bg); color: var(--ink); }
+[data-theme] { background: var(--bg); color: var(--ink); }
+a { color: var(--link); }
+code, kbd { font-family: var(--mono); background: var(--surface-2); border-radius: var(--radius-sm); padding: 0 var(--space-1); }
+kbd { border: 1px solid var(--line); font-size: var(--text-xs); }
+.hint { font-size: var(--text-sm); color: var(--dim); }
+.heading { margin: 0 0 var(--space-2); font-size: var(--text-sm); letter-spacing: .18em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+[hidden] { display: none !important; }
+
+/* buttons: .btn is the everyday button, .btn-primary the one main action on a screen, .btn-danger one that destroys */
+button, .btn {
+  font: inherit; padding: var(--space-1) var(--space-3); border-radius: var(--radius-md); border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--ink); cursor: pointer;
+  transition: background var(--fast) var(--ease), border-color var(--fast) var(--ease);
+}
+button:hover:not(:disabled), .btn:hover:not(:disabled) { border-color: var(--dim); }
+button:disabled, .btn:disabled { opacity: .5; cursor: default; }
+a.btn { display: inline-block; text-decoration: none; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.btn-primary:hover:not(:disabled) { border-color: var(--ink); }
+.btn-danger { border-color: var(--danger); color: var(--danger); }
+.btn-small { padding: 0 var(--space-2); font-size: var(--text-sm); }
+.btn-big { min-height: 3rem; padding: var(--space-2) var(--space-5); font-size: var(--text-lg); border-radius: var(--radius-lg); }
+
+/* inputs: .field is a label over its control, .input the control itself */
+input, select, textarea, .input {
+  font: inherit; padding: var(--space-1) var(--space-3); border-radius: var(--radius-md); border: 1px solid var(--line);
+  background: var(--field); color: var(--ink);
+}
+input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
+input[type="range"] { accent-color: var(--accent); padding: 0; }
+.input { width: 100%; }
+.field { display: block; margin: var(--space-3) 0 var(--space-1); font-size: var(--text-sm); color: var(--dim); }
+.check { display: flex; gap: var(--space-2); align-items: center; }
+
+/* cards: a raised panel that groups one thing */
+.card { background: var(--surface); border-radius: var(--radius-lg); padding: var(--space-4); }
+
+/* lists: rows separated by a rule, with no bullets */
+.list { list-style: none; margin: 0; padding: 0; }
+.list > li { padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+.list > li:last-child { border-bottom: 0; }
+.badge { font-size: var(--text-xs); padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--surface-2); color: var(--dim); }
+
+/* dialogs */
+.dialog { background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--space-5); max-width: min(32rem, 92vw); box-shadow: 0 8px 32px var(--shadow); }
+.dialog::backdrop { background: var(--scrim); }
+.dialog h2 { margin-top: 0; font-size: var(--text-lg); }
+.dialog .actions { display: flex; gap: var(--space-2); justify-content: flex-end; margin-top: var(--space-4); }
+
+/* toasts: a short message about something that just happened; .toast-stack pins them to the bottom of the screen */
+.toast-stack { position: fixed; left: 50%; bottom: var(--space-4); transform: translateX(-50%); display: grid; gap: var(--space-2); z-index: 10; }
+.toast { background: var(--surface-2); color: var(--ink); border-left: 4px solid var(--cool); border-radius: var(--radius-md); padding: var(--space-2) var(--space-4); box-shadow: 0 4px 16px var(--shadow); }
+.toast-ok { border-left-color: var(--ok); }
+.toast-warn { border-left-color: var(--warn); }
+.toast-danger { border-left-color: var(--danger); }
+
+/* progress */
+.progress { appearance: none; width: 100%; height: .6rem; border: 0; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; color: var(--cool); }
+.progress::-webkit-progress-bar { background: var(--surface-2); }
+.progress::-webkit-progress-value { background: var(--cool); transition: width var(--slow) var(--ease); }
+.progress::-moz-progress-bar { background: var(--cool); }
+
+/* the site header: the app's name, leading home, and the main nav, on every desktop page */
+.site-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); padding: var(--space-2) var(--space-5); background: var(--surface); border-bottom: 1px solid var(--line); }
+.site-name { font-weight: 800; letter-spacing: .18em; text-transform: uppercase; color: var(--accent); text-decoration: none; }
+.site-header nav { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.site-header nav a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 var(--space-3); border-radius: var(--radius-md); color: var(--ink); text-decoration: none; }
+.site-header nav a:hover { background: var(--surface-2); }
+.site-header nav a[aria-current="page"] { background: var(--surface-2); color: var(--accent); font-weight: 700; }
+.site-who { margin-left: auto; color: var(--dim); font-size: var(--text-sm); }
+.site-who .badge { margin-left: var(--space-2); background: var(--accent); color: var(--accent-ink); font-weight: 700; }

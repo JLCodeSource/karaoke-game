@@ -159,11 +159,17 @@ melody check page (`melody.html`) uses these.
 
 ```json
 {"song_id": "...", "status": "processing", "progress": 50,
- "stages": {"upload": "complete", "separation": "complete", "melody": "processing", "lyrics": "none"}, "error": null}
+ "stages": {"upload": "complete", "separation": "complete", "melody": "processing", "lyrics": "none"}, "error": null,
+ "options": {"fast": "complete", "melband": "processing", "high": "pending"}}
 ```
 
 Stage values: `pending`, `processing`, `complete`, `error`, and `none` (lyrics not supplied). `error` carries the
 failing service's message when `status` is `failed`. 404 for an unknown id.
+
+`options` is each separation option's own state: `complete` once both of its stems are stored, otherwise what its
+last event said. It covers the song's first run and the options an import runs later. A later run never changes
+`status`, `stages` or `error`: a later option that fails leaves a playable song playable, with `error` against that
+option only.
 
 ## `GET /songs/{id}`
 
@@ -217,22 +223,27 @@ of it.
 
 | Route | Does |
 |---|---|
-| `GET /api/v1/queue` | `{version, turns, host}`: the singing turn, then the waiting ones in order; `host` is true when the viewer is a host |
+| `GET /api/v1/queue` | `{version, turns, host}`: the singing turn, then the waiting ones in order; `host` is true when the viewer is a host. Each turn's `has_account` says whether it is a player's (see below), never whose |
 | `POST /api/v1/queue` | add `{song_id, singers: [names, up to 10], fair: false}`; `fair` places it by fair rotation (each singer's turns in rounds) instead of at the end; `201`, `404` unknown song, `409` song not ready. Queued by a signed-in player with their own name among the singers, the turn is also theirs (see below) |
 | `POST /api/v1/queue/next` | finish the singing turn and start the next waiting one: `{turn}` (null when empty) |
 | `POST /api/v1/queue/{entry_id}/move` | `{"by": -1}` or `{"by": 1}` moves a waiting turn up or down; `204`, `403` not this browser's turn (and not a host), `404` |
 | `DELETE /api/v1/queue/{entry_id}` | remove a turn; `204`, `403` as for move, `404` |
 | `GET /api/v1/queue/events` | server-sent events: `event: queue` with the current version number, then one per change, and `: keepalive` comments every 15 s; refetch `GET /api/v1/queue` when it changes |
-| `POST /api/v1/queue/{entry_id}/result` | the TV saves the turn it played: `{score: 0-100, details: {}}`; `201 {saved: [{name, player}]}`, one per singer (none for a turn open to anyone); `404` unknown turn; `409` a turn still waiting, already saved, or queued more than a day ago |
+| `POST /api/v1/queue/{entry_id}/result` | the TV saves the turn it played: `{score: 0-100, details: {}}`; `201 {saved: [{name, player}]}`, one per singer (none for a turn open to anyone; every singer a guest, `player: false`, unless a host is signed in on the TV); `404` unknown turn; `409` a turn still waiting, already saved, or queued more than a day ago |
 
 ### Whose a turn's result is
 
-The TV isn't signed in, and anyone at the party can use the queue. So the TV never says whose account a result goes
-to; the queue entry does:
+Anyone at the party can use the queue and reach these routes. So the TV never says whose account a result goes to;
+the queue entry does. What the TV adds is a **host signed in on it** (a host's session with the second factor, as for
+the managing routes): that vouches for the screen, and only then does a turn reach anyone's account.
 
 - **A player's account** gets the result only if that player queued the turn while signed in, with their own name
-  among its singers (`queue_entries.player_id`). Naming someone else doesn't do it: Bob, signed in, queueing "Ann &
+  among its singers (`queue_entries.player_id`), and a host is signed in on the TV that saves it. Naming someone else doesn't do it: Bob, signed in, queueing "Ann &
   Bob" makes the turn Bob's, not Ann's. A turn queued by nobody signed in is nobody's, even under a player's name.
+- **With no host on the TV,** every singer of the turn is saved as a guest. The night's board still works, but nothing
+  reaches an account, so someone on the party's network who saves a turn first can't put a score on a player's
+  account; they take only that turn's guest score, as `POST /api/v1/guest-performances` already lets anyone add one.
+  The TV says so at each turn: "No host is signed in on this TV".
 - **Every other singer** gets it under their name as a guest. It counts on the night's board, not on any song's board,
   and it has no claim token, so it can't be claimed later.
 - **Each singer** of a duet gets the whole score.
@@ -240,6 +251,12 @@ to; the queue entry does:
   wins. The route is same-origin and rate-limited like the other open writes, but someone on the party's network
   could still save a turn before the TV does. That's within the queue's trust model: anyone there can already skip
   or remove turns.
+- **A turn's video goes the same way, and needs the host.** A performance video the TV makes is kept for the turn's
+  account, never for the host signed in on the TV. A TV with no host keeps no video at all (`401`), and the singer's
+  phone is told a host must sign in on the TV. In a duet the video is the signed-in queuer's alone (a guest singer has no account to keep it). A
+  turn that is nobody's keeps no video, so the TV tells the singer's phone why before it records anything. The TV
+  sends it to `POST /api/v1/queue/{entry_id}/recording` (below): once per turn, after it is sung and within a day,
+  same-origin and rate-limited like the result, and only with a host's session.
 
 ## Players, sign-in and two-factor (Postgres)
 
@@ -277,6 +294,7 @@ A take is kept in the private `karaoke-recordings` bucket, readable only by its 
 | Route | Does |
 |---|---|
 | `POST /api/v1/recordings?song_id=...&kind=audio\|video&offset_ms=0` | the body is the media (`Content-Type` `audio/*` or `video/*`, else `415`); `201` with `{recording_id, player_id, song_id, kind, content_type, size, created_at, offset_ms}`; `413` too large, `422` empty |
+| `POST /api/v1/queue/{entry_id}/recording?offset_ms=0` | a host's session (signed in on the TV; `401` without); the TV's video of a sung turn (`video/*`, else `415`), kept for the turn's account (see "Whose a turn's result is"), not the caller's: `201 {saved: true}`; `404` unknown turn; `409` a turn that is nobody's, still waiting, queued more than a day ago, or already has its video; `413`, `422` as above. The take's details carry its `entry_id` |
 | `GET /api/v1/me/recordings?song_id=...` | the player's takes, newest first |
 | `GET /api/v1/recordings/{id}` | the media (honours `Range`); someone else's take is `404` |
 | `DELETE /api/v1/recordings/{id}` | `204`, or `404` |
@@ -291,7 +309,7 @@ When `MUSIC_ROOT` is set (compose mounts `MUSIC_DIR` there, read-only), the "You
 | `GET /api/v1/music/art?path=` | the file's cover art (`404` if none, `400` for a path outside the folder) |
 | `POST /api/v1/music/enrich` | `{path}`: looks up timed lyrics on LRCLIB and cover art on the Cover Art Archive, answers `{path, looked_for, lyrics, art}`; `503` when `ENRICH_ONLINE=0` |
 | `GET /api/v1/music/found-art?path=` | the cover art `enrich` found |
-| `POST /api/v1/music/import` (API key, same-origin) | `{paths: [1 to 50 music-folder paths]}`: puts each song in the catalog like an upload and answers `{results: [{path, status, song_id, reason}]}`, one per path. `status` is `imported` (stored, separation and notes queued), `already_there` (the audio's hash is already a song's `source_ref`) or `failed` (`reason` says why: outside the folder, not readable audio, over `MAX_UPLOAD_MB`, longer than 30 minutes, ...). `source_ref` is `file:<sha256 of the audio>`, so importing a file twice (or a copy of it) returns the first song and queues nothing. Lyrics (the file's own, else those an earlier `enrich` found) and cover art (embedded, the folder's, else the one `enrich` found) go in with the song; an import never starts a lookup itself. `404` without a folder, `503` without the catalog |
+| `POST /api/v1/music/import` (API key, same-origin) | `{paths: [1 to 50 music-folder paths]}`: puts each song in the catalog like an upload and answers `{results: [{path, status, song_id, reason}]}`, one per path. `status` is `imported` (stored, separation and notes queued: the fastest of `IMPORT_SEPARATION_OPTIONS` first, the others later, see [architecture.md](architecture.md#several-options-per-song)), `already_there` (the audio's hash is already a song's `source_ref`) or `failed` (`reason` says why: outside the folder, not readable audio, over `MAX_UPLOAD_MB`, longer than 30 minutes, ...). `source_ref` is `file:<sha256 of the audio>`, so importing a file twice (or a copy of it) returns the first song and queues nothing. Lyrics (the file's own, else those an earlier `enrich` found) and cover art (embedded, the folder's, else the one `enrich` found) go in with the song; an import never starts a lookup itself. `404` without a folder, `503` without the catalog |
 | `GET /api/v1/songs/{id}/cover` | the song's cover art (`404` if it has none) |
 
 ## Pitch traces (debug)

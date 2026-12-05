@@ -2,18 +2,25 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Karaoke Player</title>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/ui.css">
   <link rel="stylesheet" href="css/player.css">
 </head>
 <body>
+<header class="site-header">
+  <a class="site-name" href="./">Karaoke</a>
+  <nav aria-label="Main"><a href="player.html" aria-current="page">Sing</a><a href="tv.html">Tonight</a><a href="add.html">Add a song</a><a href="music.html">Your music</a><a href="recordings.html">Recordings</a><a href="account.html">Account</a></nav>
+  <span id="site-who" class="site-who" hidden></span>
+</header>
 <main>
   <img id="cover" class="cover" alt="" hidden>
-  <h1>Karaoke Player <small id="title"></small> <a id="check-notes" class="small" hidden>Check the notes</a> <small id="account" class="account"><a id="account-link" href="account.html">Sign in</a></small></h1>
+  <h1>Karaoke Player <small id="title"></small> <a id="check-notes" class="small" hidden>Check the notes</a> <a id="compare" class="small" hidden>Compare separations</a> <small id="account" class="account"><a id="account-link" href="account.html">Sign in</a></small></h1>
   <form id="song-form" class="controls">
     <input id="song-id" placeholder="Song id" aria-label="Song id">
     <button type="submit">Load</button>
-    <a href="?mock=1">Try mock data</a> · <a href="index.html">Add a song</a> · <a href="music.html">Your music</a>
+    <a href="?mock=1">Try mock data</a>
   </form>
   <section id="queue-box" hidden>
     <h2>Tonight's queue</h2>
@@ -54,48 +61,18 @@
       <span id="word-timing-result" role="status"></span>
     </div>
     <div id="cue" aria-live="polite" hidden><span id="cue-count"></span><span id="cue-text"></span></div>
-    <div class="controls">
-      <button id="play">Play</button>
-      <button id="restart">Restart</button>
-      <span id="time">0.0s</span>
+    <!-- the controls by weight (design audit P3): Play and the microphone first, then what a singer sets before a song,
+         then drawers for the timing and for the rest -->
+    <div class="controls transport">
+      <button id="play" class="btn btn-primary">Play</button>
       <button id="mic">Enable microphone</button>
       <button id="phone" title="Sing into your phone: scan a QR code">Use phone</button>
-      <button id="calibrate" disabled title="Tap or clap along with four clicks to measure your delay">Calibrate</button>
-      <span class="offset" title="Move the lyrics if they run ahead of or behind the singing">
-        Lyrics <button id="lyrics-earlier" aria-label="Show lyrics earlier">&minus;</button>
-        <span id="lyrics-offset">0 s</span>
-        <button id="lyrics-later" aria-label="Show lyrics later">+</button>
-      </span>
-      <span class="offset" title="If you hear the music later than the roll moves (Bluetooth, remote desktop), add delay until they match. Remembered for every song.">
-        Audio delay <button id="audio-delay-less" aria-label="Less audio delay">&minus;</button>
-        <span id="audio-delay-value">0 ms</span>
-        <button id="audio-delay-more" aria-label="More audio delay">+</button>
-      </span>
+      <button id="restart">Restart</button>
+      <span id="time">0.0s</span>
     </div>
     <div class="controls mix" aria-label="Mix">
-      <label id="mix-mode-box" hidden title="Hear the backing and the original singer together, or either alone">
-        Hear <select id="mix-mode" aria-label="What to hear">
-          <option value="backing">Backing only</option>
-          <option value="vocals">Vocals only</option>
-          <option value="both">Both (original mix)</option>
-          <option value="custom" hidden>Custom</option>
-        </select>
-      </label>
       <label title="The backing track">
         Music <input id="music-level" type="range" min="0" max="1" step="0.05" aria-label="Music volume">
-      </label>
-      <label id="guide-box" hidden title="Mix the original singer back in, to help learn the song">
-        Guide vocals <input id="guide" type="range" min="0" max="1" step="0.05" aria-label="Guide vocals volume">
-      </label>
-      <label id="stems-box" hidden title="Play the song as separated by another option; it carries on from where it was">
-        Separation <select id="stems" aria-label="Separation option"></select>
-      </label>
-      <fieldset id="stem-mixer-box" class="stem-mixer" hidden title="Mute (M) or solo (S) any stem of the song, to practise with or without it">
-        <legend>Stems</legend>
-        <span id="stem-mixer"></span>
-      </fieldset>
-      <label id="monitor-box" hidden title="Hear your own microphone through the speakers">
-        Your mic <input id="monitor-level" type="range" min="0" max="1" step="0.05" aria-label="Your microphone volume">
       </label>
       <span id="key-box" title="Move the song up or down to suit your voice; the notes to sing move with it">
         Key <button id="key-down" aria-label="Key down a semitone">&minus;</button>
@@ -104,12 +81,56 @@
         <button id="key-suggest" title="Pick the key that suits your voice (finds your range the first time)">Suggest</button>
         <button id="range-again" title="Sing your lowest and highest notes again">Find my range</button>
       </span>
-      <span id="headphones" class="hint" hidden>Use headphones: speakers will feed back into the microphone.</span>
-    </div>
-    <div id="practice" class="controls">
       <label title="Slow the song down to practise; the pitch stays the same">Speed <select id="speed" aria-label="Playback speed"></select></label>
-      <label title="A burst for each note you hit, a bigger one at combo milestones"><input id="effects" type="checkbox" checked> Effects</label>
-      <label title="A short chime at combo milestones"><input id="effects-sound" type="checkbox"> Effect sounds</label>
+    </div>
+    <details id="timing" class="drawer">
+      <summary>Timing</summary>
+      <div class="controls">
+        <span class="offset" title="Move the lyrics if they run ahead of or behind the singing">
+          Lyrics <button id="lyrics-earlier" aria-label="Show lyrics earlier">&minus;</button>
+          <span id="lyrics-offset">0 s</span>
+          <button id="lyrics-later" aria-label="Show lyrics later">+</button>
+        </span>
+        <span class="offset" title="If you hear the music later than the roll moves (Bluetooth, remote desktop), add delay until they match. Remembered for every song.">
+          Audio delay <button id="audio-delay-less" aria-label="Less audio delay">&minus;</button>
+          <span id="audio-delay-value">0 ms</span>
+          <button id="audio-delay-more" aria-label="More audio delay">+</button>
+        </span>
+        <button id="calibrate" disabled title="Tap or clap along with four clicks to measure your delay">Calibrate</button>
+      </div>
+    </details>
+    <details id="more" class="drawer">
+      <summary>More</summary>
+      <div class="controls">
+        <label id="mix-mode-box" hidden title="Hear the backing and the original singer together, or either alone">
+          Hear <select id="mix-mode" aria-label="What to hear">
+            <option value="backing">Backing only</option>
+            <option value="vocals">Vocals only</option>
+            <option value="both">Both (original mix)</option>
+            <option value="custom" hidden>Custom</option>
+          </select>
+        </label>
+        <label id="guide-box" hidden title="Mix the original singer back in, to help learn the song">
+          Guide vocals <input id="guide" type="range" min="0" max="1" step="0.05" aria-label="Guide vocals volume">
+        </label>
+        <label id="stems-box" hidden title="Play the song as separated by another option; it carries on from where it was">
+          Separation <select id="stems" aria-label="Separation option"></select>
+        </label>
+        <fieldset id="stem-mixer-box" class="stem-mixer" hidden title="Mute (M) or solo (S) any stem of the song, to practise with or without it">
+          <legend>Stems</legend>
+          <span id="stem-mixer"></span>
+        </fieldset>
+        <label id="monitor-box" hidden title="Hear your own microphone through the speakers">
+          Your mic <input id="monitor-level" type="range" min="0" max="1" step="0.05" aria-label="Your microphone volume">
+        </label>
+        <span id="headphones" class="hint" hidden>Use headphones: speakers will feed back into the microphone.</span>
+        <label title="A burst for each note you hit, a bigger one at combo milestones"><input id="effects" type="checkbox" checked> Effects</label>
+        <label title="A short chime at combo milestones"><input id="effects-sound" type="checkbox"> Effect sounds</label>
+        <label title="A scene behind the notes that moves with the song; it holds still if your system asks for less motion">Background <select id="backdrop" aria-label="Background scene"></select></label>
+        <label title="Fewer, larger steps: the notes move about eight times a second, the scene holds still and effects are off. Smoother over a remote desktop"><input id="low-motion" type="checkbox"> Low motion</label>
+      </div>
+    </details>
+    <div id="practice" class="controls">
       <span id="loop-info">Click a lyric line to loop it; Shift+click another to loop several.</span>
       <button id="loop-clear" hidden>Stop looping</button>
     </div>
@@ -127,19 +148,20 @@
       <span>Next up: <strong id="next-up-text"></strong></span>
       <button id="next-up-go">Start</button>
     </div>
-    <div id="results" hidden>
-      <div>Final score</div>
+    <!-- the results, top down: what you scored, how, what next, then the detail and the boards -->
+    <section id="results" hidden aria-labelledby="results-title">
+      <h2 id="results-title">Your score</h2>
       <div id="final-score">0</div>
-      <div id="result-detail"></div>
+      <div id="result-badge"></div>
       <div id="judgement-tally"></div>
       <div id="combo-result"></div>
-      <p id="saved"></p>
-      <div id="board-box" hidden><div>Best on this song</div><ol id="board"></ol></div>
-      <ol id="line-breakdown" aria-label="Score for each line"></ol>
-      <div id="result-badge"></div>
-      <ol id="leaderboard" aria-label="Best scores for this song"></ol>
+      <div id="result-detail"></div>
       <p><button id="again">Sing again</button></p>
-    </div>
+      <p id="saved"></p>
+      <ol id="line-breakdown" aria-label="Score for each line"></ol>
+      <div id="board-box" hidden><div>Best on this song</div><ol id="board"></ol></div>
+      <ol id="leaderboard" aria-label="Best scores for this song"></ol>
+    </section>
     <div id="phone-box" class="controls" hidden>
       <span id="phone-qr"></span>
       <span><span id="phone-status" class="hint"></span><br><a id="phone-link" class="small"></a></span>
@@ -150,5 +172,6 @@
   </section>
 </main>
 <script type="module" src="js/app.js"></script>
+<script type="module" src="js/site-header.js"></script>
 </body>
 </html>

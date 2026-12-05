@@ -190,6 +190,7 @@ if wants mcp_service; then
   measure mcp_service
   (cd mcp_service && uv run pytest -q --cov --cov-report=)
   gate mcp_service mcp_service
+  built+=("$(compose_name mcp_service)")
 fi
 
 if wants frontend; then
@@ -254,7 +255,7 @@ fi
 # The compose stack needs these; the values only live as long as the run.
 export MINIO_ROOT_USER=e2e MINIO_ROOT_PASSWORD=e2e-password-not-a-secret MINIO_ACCESS_KEY=e2e
 export MINIO_SECRET_KEY=e2e-password-not-a-secret MINIO_ENDPOINT=minio:9000 MINIO_BUCKET=e2e
-export REDPANDA_BROKERS=redpanda:9092 KARAOKE_API_KEY=e2e-api-key
+export REDPANDA_BROKERS=redpanda:9092 KARAOKE_API_KEY=e2e-api-key KARAOKE_MCP_TOKEN=e2e-mcp-token
 export REDPANDA_SASL_USER=e2e REDPANDA_SASL_PASSWORD=e2e-redpanda-password-not-a-secret
 export POSTGRES_PASSWORD=e2e-postgres-password-not-a-secret
 
@@ -273,7 +274,9 @@ if [ -n "$e2e" ] && pipeline_changed; then
   tls_dirs+=("$e2e_tls")
   ops/redpanda-tls.sh "$e2e_tls" >/dev/null
   export REDPANDA_TLS_DIR=$e2e_tls
-  "${COMPOSE[@]}" up -d --build redpanda minio separation-service notes-service karaoke-app
+  # Caddy and the MCP server too (tests/e2e/test_mcp_http.py). Exported, so the clean-up's `down -v` takes them as well
+  export COMPOSE_PROFILES=https,mcp
+  "${COMPOSE[@]}" up -d --build redpanda minio separation-service notes-service karaoke-app caddy mcp-service
   redpanda_healthy() { "${COMPOSE[@]}" exec -T redpanda rpk cluster health | grep -q 'Healthy:.*true'; }
   # The API's /health says nothing about the broker, and Docker accepts on the published Kafka port before Redpanda
   # listens (or when it died at startup): pytest bootstraps from that port, so wait for it. A stack that never gets
@@ -291,7 +294,8 @@ if [ -n "$e2e" ] && pipeline_changed; then
     uv run --no-project --with pytest --with httpx --with kafka-python --with minio --with numpy \
     pytest -m e2e tests/e2e -ra -p no:cacheprovider
   section "e2e browsers (frontend/e2e/specs)"
-  browser_e2e "$PWD/frontend"
+  eval "$(python3 scripts/e2e_host.py "$E2E_API_URL" -- "${COMPOSE[@]}")"  # the host the night's tests sign in as
+  E2E_NETWORK="${project}_default" browser_e2e "$PWD/frontend"
 elif [ -n "$images" ] && [ ${#built[@]} -gt 0 ]; then
   section "images: ${built[*]}"
   "${COMPOSE[@]}" build "${built[@]}"

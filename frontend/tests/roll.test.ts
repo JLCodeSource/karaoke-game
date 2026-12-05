@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TRAIL_COLORS, pitchRange, visibleNotes, noteRect, pitchName, drawRoll } from "../js/roll.js";
+import type { Layer } from "../js/backdrop.js";
 
 const notes = [{ pitch: 60, start: 0, duration: 1 }, { pitch: 72, start: 10, duration: 1 }, { pitch: 64, start: 100, duration: 1 }];
 
@@ -80,4 +81,27 @@ test("drawRoll draws the singer's trail as lines in their status colours", () =>
   drawRoll(ctx, notes, 0, { width: 100, height: 100, trail });
   assert.deepEqual(strokes.slice(-2), [TRAIL_COLORS.hit, TRAIL_COLORS.off], "coloured lines over the outlines");
   assert.equal(strokes.length, 4);
+});
+
+test("a scene is painted over the background and under the notes, moving with the song", () => {
+  const layers: Layer[] = [{ speed: 0.5, color: "SCENE", blocks: [{ x: 100, y: 10, w: 50, h: 20 }] }];
+  const at = (t: number, still = false): { fills: string[]; calls: unknown[][] } => {
+    const { ctx, log } = recordingContext();
+    drawRoll(ctx, [{ pitch: 60, start: t, duration: 1 }], t, { width: 400, height: 100, pxPerSec: 100, colors: { bg: "BG", note: "NOTE", active: "NOTE" }, scene: { layers, still } });
+    return log;
+  };
+  const { fills, calls } = at(0);
+  assert.ok(fills.indexOf("BG") < fills.indexOf("SCENE"), "over the background");
+  assert.ok(fills.indexOf("SCENE") >= 0 && fills.indexOf("SCENE") < fills.indexOf("NOTE"), "under the notes");
+  assert.deepEqual(calls.filter((c) => c[0] === "fillRect")[1], ["fillRect", 100, 10, 50, 20]);
+  assert.deepEqual(at(2).calls.filter((c) => c[0] === "fillRect")[1], ["fillRect", 0, 10, 50, 20], "half the notes' 100 px/s for 2 s");
+  assert.deepEqual(at(2, true).calls.filter((c) => c[0] === "fillRect")[1], ["fillRect", 100, 10, 50, 20], "held still");
+});
+
+test("with no scene the roll is painted as before", () => {
+  const { ctx, log } = recordingContext();
+  drawRoll(ctx, [], 0, { width: 400, height: 100, colors: { bg: "BG" }, scene: null });
+  const { ctx: plainCtx, log: plain } = recordingContext();
+  drawRoll(plainCtx, [], 0, { width: 400, height: 100, colors: { bg: "BG" } });
+  assert.deepEqual(log, plain);
 });

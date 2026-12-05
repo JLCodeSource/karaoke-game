@@ -81,11 +81,47 @@ quality at overlap 2 with fp16 has not been listened to yet. SwiftF0 is a 132 Ki
 (`docs/pitch-pipelines.md`), so the notes service has no GPU reservation and a plain Python base image. The browser
 finds the singer's pitch in an AudioWorklet on the CPU, which also needs no GPU.
 
+### Several options per song
+
+An import from the music folder runs every option named in `IMPORT_SEPARATION_OPTIONS` (default `fast`, `melband`,
+`high`, `bsr368`), fastest first by each option's benchmarked rate. The fastest is the song's first run: its stems
+become the active ones and its vocals make the notes, so the song is playable as soon as it finishes. The others are
+queued at the same time as later runs (`params.later` on the SPLIT command). A later run stores its option's stems
+beside the first's, makes no notes, and leaves the song's status alone; `GET /songs/{id}/status` shows each
+option's state under `options`, and the player can switch to any option that is complete.
+
+The separation service runs one separation at a time (one model fits the 4 GB card). Its run order (`run_order.py`)
+always starts a waiting first run before any waiting later run, so a new import is never queued behind another
+song's later options, and waiting later runs don't hold the service's `MAX_CONCURRENT_SEPARATIONS` slots. A later
+run that has already started is not stopped, so a first run that arrives then waits for it: at most one option's
+run (about 30 s per minute of audio for `high` or `bsr368`).
+
+Uploads are not affected: an upload runs the one option its manifest names.
+
 ## The player
 
 `frontend/` is TypeScript (strict, no `any`) compiled by `tsc` to ES modules next to the sources, served by `karaoke_app` (the Docker image builds them). The audio element is the clock.
 
 * `sync.js`, `roll.js`, `lyrics-view.js`, `transport.js`: lyrics timing, piano roll geometry and drawing.
+* `backdrop.js`: the optional parallax scenes behind the notes (the player's Background picker, saved per browser).
+  - Each scene is a few layers of plain rectangles, made once per stage size from a seeded generator. They are drawn on
+    the roll's own canvas, between its background and its grid, so a scene adds rect fills but no repaint area.
+    Measured in Chromium at 800×260: about 0.11 ms a frame for the plain roll, and 0.12–0.30 ms more with a scene.
+  - Each layer moves left with song time, slower than the notes (far layers slowest). Pausing, seeking and changing
+    the speed move the scene with the song; there is no tempo in a song's data, so time is the beat it keeps.
+  - The colours are the `--scene-*` tokens: dim, with at least 3:1 contrast for the notes (a test checks it). The
+    lyrics are a separate panel, so a scene never sits behind them. With `prefers-reduced-motion` the scene holds still.
+* `motion.js`: how much the player moves. The system's `prefers-reduced-motion`, and the player's own **Low motion**
+  box (saved per browser), for a remote desktop or a slow screen share, where every redrawn frame is sent again.
+  - Either one stills the scene and turns off the hit effects. Low motion also has `transport.js` publish a frame at
+    most every 125 ms (`LOW_MOTION_FRAME_MS`), so the roll moves in fewer, larger steps. A seek, pause or end still
+    shows at once, and scoring is unaffected: pitch samples come from the microphone, not the frame loop.
+  - Measured in headless Chromium over 5 s of playback (mock song, 1280×800), plain roll: 60 redraws a second, about
+    1,150 canvas calls and 5.8 ms of frame work a second. With Low motion: 7.4 redraws, 142 canvas calls and 1.7 ms.
+    With Low motion off, the figures match the player before the setting existed.
+  - The frame loop writes the time and score text only when it changes (`setText` in `dom.js`).
+  - The pitch worklet costs about 0.03 ms per 128-sample block on average (p99 0.10 ms), against the 2.67 ms the
+    block lasts, so pitch detection is not where the frame time goes.
 * `mic.js` and `services/pitch-worklet.js`: the microphone (echo cancellation and noise suppression are off
   because they distort pitch) feeds an AudioWorklet that low-passes and decimates to about 16 kHz, keeps a 32 ms ring
   buffer and runs the McLeod pitch method every 10 ms; its clarity and a loudness floor are the voicing gate. Only
@@ -97,7 +133,7 @@ finds the singer's pitch in an AudioWorklet on the CPU, which also needs no GPU.
 * The rest of the player talks to the game server: `queue.js` (the shared singing queue), `account.js` and
   `performances.js` (sign-in, scores), `recordings.js`, `library.js` and `music.js` (song list, your music folder),
   `phone.js` and `phone-box.js` (the phone as microphone and camera over WebRTC, [api.md](api.md)), `melody-edit.js`
-  (correcting notes) and `pitch-trace.js` (the `?debug=pitch` capture, [testing.md](testing.md)). Pages: `index.html`,
+  (correcting notes) and `pitch-trace.js` (the `?debug=pitch` capture, [testing.md](testing.md)). Pages: `index.html` (home), `add.html` (upload a song),
   `player.html`, `melody.html`, `music.html`, `lab.html` (blind A/B listening lab), `account.html` and `phone.html`.
 
 Scoring: each pitch sample counts for the time since the previous one (at most 0.1 s). It is a hit when it is

@@ -22,7 +22,7 @@ const titleOf = (id) => library.find((s) => s[0] === id)?.[1];
 let turns = [], version = 1, ids = 0, roomsOpened = 0; const streams = new Set();
 // the recordings store as recordings_routes.py keeps it: private to the owner, who must be signed in
 let signedIn = true, recIds = 0; const recordings = new Map();
-const ME = { player_id: "p1", name: "Tester" };
+const ME = { player_id: "p1", name: "Tester", host: true }; // the night's host, signed in on the TV and the remote
 // the results the TV saves for each turn, as performances.py keeps them: on the account of the player who joined the turn
 // signed in (queue_entries.player_id), and under a guest's name for every other singer
 const scored = [];
@@ -56,13 +56,26 @@ const { srv, origin: ORIGIN } = await listen((q, res) => {
       answer(res, { recording_id: id, player_id: ME.player_id, song_id: query.song_id, kind: query.kind, content_type: q.headers["content-type"], size: Buffer.concat(parts).length, created_at: Date.now() / 1000, offset_ms: Number(query.offset_ms) }, 201);
     });
   }
+  const turnVideo = p.match(/^\/api\/v1\/queue\/([^/]+)\/recording$/);
+  if (turnVideo && q.method === "POST") { // the TV's video of a turn: kept for the turn's account, whoever is signed in on the TV
+    const parts = []; q.on("data", (c) => parts.push(c));
+    return q.on("end", () => {
+      if (!signedIn) return answer(res, { detail: "Sign in as a host" }, 401); // only a host's TV keeps a video
+      const t = sung.get(turnVideo[1]);
+      if (!t) return answer(res, { detail: "No such turn" }, 404);
+      if (!joiners.get(t.entry_id) || [...recordings.values()].some((r) => r.query.entry_id === t.entry_id)) return answer(res, { detail: "This turn keeps no video" }, 409);
+      const id = `rec${++recIds}`, query = { kind: "video", song_id: t.song_id, entry_id: t.entry_id, offset_ms: url.searchParams.get("offset_ms") };
+      recordings.set(id, { owner: ME.player_id, type: q.headers["content-type"], bytes: Buffer.concat(parts), query });
+      answer(res, { saved: true }, 201);
+    });
+  }
   let raw = ""; q.on("data", (c) => (raw += c)); q.on("end", () => {
     const own = p.match(/^\/api\/v1\/recordings\/([^/]+)$/);
     if (own && q.method === "GET") { const r = signedIn && recordings.get(own[1]); if (!r || r.owner !== ME.player_id) return answer(res, { detail: "Recording not found" }, 404); res.writeHead(200, { "content-type": r.type, "content-length": r.bytes.length }); return res.end(r.bytes); }
     const body = raw ? JSON.parse(raw) : {};
     if (p === "/api/v1/queue/events") { res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" }); res.write(`event: queue\ndata: ${version}\n\n`); streams.add(res); return res.on("close", () => streams.delete(res)); }
     if (p === "/api/v1/queue" && q.method === "GET") return answer(res, { version, turns, host: true }); // the e2e runs the night as its host
-    if (p === "/api/v1/queue" && q.method === "POST") { const t = { entry_id: `e${++ids}`, song_id: body.song_id, title: titleOf(body.song_id), artist: "Nobody", singers: body.singers, status: "waiting" }; joiners.set(t.entry_id, signedIn && body.singers.some((n) => n.toLowerCase() === ME.name.toLowerCase())); turns.push(t); bump(); return answer(res, t, 201); }
+    if (p === "/api/v1/queue" && q.method === "POST") { const t = { entry_id: `e${++ids}`, song_id: body.song_id, title: titleOf(body.song_id), artist: "Nobody", singers: body.singers, status: "waiting" }; joiners.set(t.entry_id, signedIn && body.singers.some((n) => n.toLowerCase() === ME.name.toLowerCase())); t.has_account = joiners.get(t.entry_id); turns.push(t); bump(); return answer(res, t, 201); }
     const result = p.match(/^\/api\/v1\/queue\/([^/]+)\/result$/);
     if (result) {
       const t = sung.get(result[1]);
@@ -271,7 +284,7 @@ if (await rollTime() <= before) throw new Error("the song stopped");
 
 
 // --- the performance on video: the singer asks from the phone, the TV makes one video and keeps it for their account
-step("recording is the singer's choice: a guest is told to sign in, a signed-in singer is recorded and the video is theirs and plays");
+step("recording is the singer's choice: on a host's TV the turn a signed-in singer queued is recorded, and the video is theirs and plays");
 await phone.click("#remote-next"); // skip the turn on screen (two taps)
 if ((await text(phone, "#remote-next")) === "Tap again to skip") await phone.click("#remote-next");
 await phone.fill("#remote-singers", `Cat & ${ME.name}`); // the same singers as the last turn, so their phone stays; queued from a phone signed in as one of them
@@ -287,12 +300,6 @@ await mustBeHidden("recording is offered before the camera is on", [singer, "#re
 await singer.click("#camera-toggle");
 await videoOnTv();
 await mustBeHidden("recording must be off until the singer asks", [singer, "#record-badge"], [tv2, "#tv-rec"]);
-signedIn = false;
-await singer.click("#record-toggle");
-await singer.waitForSelector("#record-note:not([hidden])");
-if (!/sign in on the TV/i.test(await singer.textContent("#record-note"))) throw new Error("a guest is not told to sign in");
-await mustBeHidden("a guest must not be recorded", [singer, "#record-badge"], [tv2, "#tv-rec"]);
-signedIn = true;
 await singer.check("#record-overlay");
 await singer.click("#record-toggle");
 await singer.waitForSelector("#record-badge:not([hidden])", { timeout: 15000 });
@@ -306,7 +313,7 @@ const [[id, rec] = []] = await uploaded();
 if (!rec) throw new Error("the video was not uploaded when the song ended");
 if (recordings.size !== 1) throw new Error(`${recordings.size} videos were uploaded`);
 if (rec.owner !== ME.player_id) throw new Error("the video is not the singer's");
-if (rec.query.kind !== "video" || rec.query.song_id !== "s1") throw new Error("upload query: " + JSON.stringify(rec.query));
+if (rec.query.kind !== "video" || rec.query.song_id !== "s1" || !rec.query.entry_id) throw new Error("upload query: " + JSON.stringify(rec.query));
 if (!/^video\/(webm|mp4)/.test(rec.type) || rec.bytes.length < 5000) throw new Error(`not a video: ${rec.type}, ${rec.bytes.length} bytes`);
 await singer.waitForSelector("#record-badge", { state: "hidden" }); // one performance only: the phone is back to off
 step("between turns the TV shows the night's ranking and the song's all-time board: Cat as a guest, the signed-in singer on their account");
@@ -360,6 +367,13 @@ await dee.click("#start-mic");
 await until(dee, () => document.getElementById("status").textContent.startsWith("Connected"), null, { timeout: 15000 });
 await until(song(), () => document.getElementById("phone-status").textContent === "Phone connected.", null, { timeout: 15000 });
 if (roomsOpened !== 1) throw new Error(`the TV opened ${roomsOpened} phone rooms; one is the night's`);
+step("Dee is a guest: a signed-in TV records nothing on that turn, and the phone says why");
+await dee.click("#camera-toggle");
+await dee.waitForSelector("#record-box:not([hidden])", { timeout: 15000 });
+await dee.click("#record-toggle");
+await dee.waitForSelector("#record-note:not([hidden])");
+if (!/queue the song yourself, signed in/i.test(await dee.textContent("#record-note"))) throw new Error("a guest is not told why nothing is recorded");
+await mustBeHidden("a guest's turn must not be recorded", [dee, "#record-badge"], [tv2, "#tv-rec"]);
 
 if (errs.length) throw new Error("errors: " + errs.join("|"));
 console.log("NIGHT OK"); await browser.close(); srv.close(); for (const res of streams) res.end();

@@ -87,13 +87,16 @@ on_error() {
   echo "test-changed: FAILED (exit $1) in section '${current:-start}': $2 (line $3)" >&2
 }
 
-# e2e_ports: export HOST_PORT_* (the host ports docker-compose.yml publishes) as free, distinct ports, and E2E_* (where tests/e2e
-# looks for the stack) to match. The e2e stack then runs beside the live one, whatever ports that holds.
+# e2e_ports: export HOST_PORT_*, HTTPS_PORT and HTTP_PORT (the host ports docker-compose.yml publishes) as free, distinct ports,
+# and E2E_* (where tests/e2e looks for the stack) to match. The e2e stack then runs beside the live one, whatever ports that holds.
 e2e_ports() {
   local names=(KAFKA SCHEMA PROXY ADMIN CONSOLE MINIO MINIO_CONSOLE SEPARATION NOTES API) ports i
   # Distinct, and below the kernel's ephemeral range so nothing takes them before docker binds them (shared/testing/ports.py)
-  mapfile -t ports < <(python3 -m shared.testing.ports "${#names[@]}")
+  mapfile -t ports < <(python3 -m shared.testing.ports "$((${#names[@]} + 2))")  # + Caddy's two
   for i in "${!names[@]}"; do export "HOST_PORT_${names[$i]}=${ports[$i]}"; done
+  # Caddy's (the https profile, in front of the MCP server): the last two
+  export HTTPS_PORT=${ports[${#names[@]}]} HTTP_PORT=${ports[$((${#names[@]} + 1))]}
+  export E2E_MCP_URL="https://localhost:$HTTPS_PORT/mcp"
   export E2E_API_URL="http://localhost:$HOST_PORT_API" E2E_BROKER="localhost:$HOST_PORT_KAFKA"
   export E2E_MINIO_ENDPOINT="localhost:$HOST_PORT_MINIO" E2E_SEPARATION_PORT=$HOST_PORT_SEPARATION E2E_NOTES_PORT=$HOST_PORT_NOTES
 }
@@ -126,8 +129,7 @@ reap_test_servers() {
 
 # browser_e2e FRONTEND_DIR: the browser workflow tests (frontend/e2e/specs, Playwright Test) against the stack at E2E_API_URL.
 # Playwright Test is the version the smoke scripts use (scripts/test-changed.sh), installed for the run only. The installed
-# Chrome on a host with Node 24 (CI); else the Playwright image, on the host network: the stack publishes karaoke-app on a
-# localhost port, and localhost is the secure origin a microphone needs.
+# Chrome on a host with Node 24 (CI), against E2E_API_URL; else the Playwright image.
 browser_e2e() {
   local dir=$1 version run
   version=$(grep -oE 'playwright@[0-9.]+' "$(dirname "${BASH_SOURCE[0]}")/test-changed.sh" | head -1 | cut -d@ -f2)
@@ -135,7 +137,15 @@ browser_e2e() {
   if command -v google-chrome >/dev/null && command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 24 ]; then
     (cd "$dir" && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 PLAYWRIGHT_CHANNEL=chrome bash -c "$run")
   else
-    node_docker --network host -e E2E_API_URL -e KARAOKE_API_KEY -e CI "mcr.microsoft.com/playwright:v$version-jammy" "$dir" bash -c "$run"
+    # In the stack's own network (E2E_NETWORK) when named: on the host network Chrome sees every other run's Docker
+    # networks come and go, and fails pages with net::ERR_NETWORK_CHANGED. There, localhost:5000 is forwarded to
+    # karaoke-app, so the pages keep localhost's secure origin, which the microphone needs.
+    local where=(--network host -e E2E_API_URL)
+    if [ -n "${E2E_NETWORK:-}" ]; then
+      where=(--network "$E2E_NETWORK" -e E2E_API_URL=http://localhost:5000)
+      run="node -e 'require(\"net\").createServer((c) => { const s = require(\"net\").connect(5000, \"karaoke-app\"); s.on(\"error\", () => c.destroy()); c.on(\"error\", () => s.destroy()); c.pipe(s).pipe(c); }).listen(5000)' & $run"
+    fi
+    node_docker "${where[@]}" -e KARAOKE_API_KEY -e E2E_HOST_NAME -e E2E_HOST_PASSWORD -e E2E_HOST_TOTP -e CI "mcr.microsoft.com/playwright:v$version-jammy" "$dir" bash -c "$run"
   fi
 }
 

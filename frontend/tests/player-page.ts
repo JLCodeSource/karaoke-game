@@ -3,7 +3,7 @@
 // so each sets its URL and fakes first, then imports the script.
 import { readFileSync } from "node:fs";
 import { FakeElement, FakeOption, installPage, setGlobal, type FakePage } from "./fake-dom.ts";
-import { memoryStorage } from "./helpers.ts";
+import { fetchStub, memoryStorage, reply } from "./helpers.ts";
 
 const html = readFileSync(new URL("../player.html", import.meta.url), "utf8");
 
@@ -90,6 +90,19 @@ export function installPlayer(search: string): PlayerPage {
 }
 
 export type { FakeElement };
+
+/**
+ * The player with song s1 to load (any other request is a 404), inside a parent page it can post to, on a browser
+ * with no devices, that asks for reduced motion only when told to.
+ */
+export function installSongPlayer(search: string, { reducedMotion = false }: { reducedMotion?: boolean } = {}): PlayerPage {
+  const player = installPlayer(search);
+  const window = { ...(globalThis as unknown as { window: object }).window, matchMedia: () => ({ matches: reducedMotion }), parent: { postMessage: () => {} } };
+  setGlobal("window", window);
+  setGlobal("navigator", {});
+  setGlobal("fetch", fetchStub((url) => (url === "/songs/s1" ? reply(songPayload()) : reply({}, { status: 404 }))));
+  return player;
+}
 
 /** A song as the server sends it: six short notes and three timed lines (invented). */
 export function songPayload(extra: Record<string, unknown> = {}): Record<string, unknown> {

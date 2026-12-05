@@ -1,8 +1,8 @@
 // The TV page (tv.html): the night on a big screen. Wiring only: tv.ts decides, this draws.
+import { isHost } from "./account.js";
 import { byId as $ } from "./dom.js";
 import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
-import { whoAmI } from "./account.js";
 import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
 import { createDirector, headline, HTTPS_NOTE, remoteLink, type RemoteLink, type Scoreboard, type TvScreen } from "./tv.js";
 import { createPerformanceKeeper } from "./tv-recording.js";
@@ -54,14 +54,14 @@ window.addEventListener("keydown", (event) => {
   showMode();
 });
 
-/** The performance on video: only when the singer's phone asks, and only for someone signed in on this TV. */
+/** The performance on video: only when the singer's phone asks, and only for a turn a signed-in singer queued for
+ * themself; the server keeps it for that singer, whoever is signed in on this TV. */
 const keeper = createPerformanceKeeper({
-  signedIn: async () => (await whoAmI()) !== null,
+  hostOnTv: () => isHost().catch(() => false),
   backing: () => backingOf(frame.contentWindow),
   overlay: () => frame.contentDocument?.getElementById("roll") as HTMLCanvasElement | null, // the player's lyrics and score
   onState: (state) => {
-    $("tv-rec").hidden = state !== "on";
-    $("tv-rec").textContent = state === "on" ? "\u25CF Recording" : "";
+    say("tv-rec", state === "on" ? "\u25CF Recording" : null);
     pushRecordingState(frame.contentWindow, state); // the phone shows it too
   },
 });
@@ -74,9 +74,22 @@ installVideoSink(window, {
   record: (request) => keeper.request(request),
 });
 
+/** Show a line of text, or hide it (and empty it) with null. */
+function say(id: string, text: string | null): void {
+  $(id).hidden = text === null;
+  $(id).textContent = text ?? "";
+}
+
+/** A TV with no host signed in still keeps the night's board, as guests, but no account's score or video: say so. */
+async function showHostNotice(): Promise<void> {
+  const host = await isHost().catch(() => false);
+  say("tv-no-host", host ? null : "No host is signed in on this TV: scores count on tonight's board only, not on anyone's account, and nothing is filmed. A host signs in on this TV's account page.");
+}
+
 function open(turn: Turn | null): void {
   if (turn) rooms.turn(turn.singers); // a new singer's player lets the last singer's phone go
-  keeper.turn(turn?.song_id ?? null); // and without the last singer's say-so to record
+  if (turn) void showHostNotice();
+  keeper.turn(turn); // and without the last singer's say-so to record
   keeper.singer(null);
   video.show(null); // a new turn starts without the last singer's video; its own phone sends its own
   frame.src = turn ? tvPlayerUrl(turn, { debug: params.get("debug"), fakemic: params.has("fakemic") }) : "about:blank";
@@ -116,20 +129,28 @@ function drawBoards(board: Scoreboard | null): void {
   $("tv-song-board").replaceChildren(...(song?.entries ?? []).map((entry) => boardRow(["who", entry.name ?? ""], ["total", String(entry.score)])));
 }
 
+/** Up next: the turns that fit, how many more wait behind them, or that nobody is waiting. */
+function drawUpNext(upcoming: readonly Turn[], more: number): void {
+  $("tv-upnext").replaceChildren(
+    ...upcoming.map((turn) => {
+      const li = document.createElement("li");
+      li.textContent = describeTurn(turn);
+      return li;
+    }),
+  );
+  $("tv-upnext-empty").hidden = upcoming.length > 0;
+  $("tv-upnext-empty").textContent = "Nobody waiting yet";
+  $("tv-more").hidden = more === 0;
+  $("tv-more").textContent = `and ${more} more`;
+}
+
 const screen: TvScreen = {
   show({ now, upcoming, more }) {
     const text = now ? headline(now) : { who: "", song: "" };
+    $("tv-now-tag").hidden = !now;
     $("tv-who").textContent = text.who;
     $("tv-song").textContent = text.song;
-    $("tv-upnext").replaceChildren(
-      ...upcoming.map((turn) => {
-        const li = document.createElement("li");
-        li.textContent = describeTurn(turn);
-        return li;
-      }),
-    );
-    $("tv-more").hidden = more === 0;
-    $("tv-more").textContent = `and ${more} more`;
+    drawUpNext(upcoming, more);
   },
   play(turn) {
     $("tv-idle").hidden = turn !== null;
@@ -144,8 +165,7 @@ const screen: TvScreen = {
   },
   scoreboard: drawBoards,
   problem(text) {
-    $("tv-problem").hidden = text === null;
-    $("tv-problem").textContent = text ?? "";
+    say("tv-problem", text);
   },
 };
 
@@ -174,9 +194,9 @@ function showRemote(link: RemoteLink): void {
     const address = $<HTMLAnchorElement>(anchor);
     address.textContent = link.url;
     address.href = link.url;
-    $(note).textContent = link.https ? "" : HTTPS_NOTE;
-    $(note).hidden = link.https;
+    say(note, link.https ? null : HTTPS_NOTE);
   }
+  showQr($("tv-idle-qr"), link.qrSvg);
 }
 void remoteLink({ origin: location.origin }).then(showRemote);
 director.start();

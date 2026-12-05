@@ -1,0 +1,118 @@
+/* Design tokens: the one place colours, type sizes, spacing, radii and motion are set (karaoke-frontend.11).
+   The dark theme is the default and is taken from the TV and remote pages (design audit X3). The light theme applies
+   to any element marked data-theme="light", the whole page or one part of it. Pages and components use these through
+   var(--name) and never write a raw colour of their own (tests/test_design_system.py). */
+:root {
+  color-scheme: dark;
+  /* colour */
+  --bg: #0b1020;
+  --bg-deep: #060913;
+  --bg-glow: #1b2250;
+  --surface: #151b33;
+  --surface-2: #1e2646;
+  --surface-3: #3a4170;
+  --field: #0e1430;
+  --ink: #f4f1ff;
+  --dim: #9aa3c7;
+  --line: #2a3258;
+  --accent: #ff5ca8;
+  --accent-ink: #190a14;
+  --cool: #5eead4;
+  --warn: #fbbf24;
+  --warn-soft: #fcd34d;
+  --danger: #fc8181;
+  --danger-strong: #b91c1c;
+  --on-strong: #ffffff;
+  --ok: #68d391;
+  --link: #90cdf4;
+  --focus: #5eead4;
+  --paper: #ffffff;
+  --shadow: #00000088;
+  --scrim: #060913f0;
+  /* the note roll's marks, which the legend repeats (the canvas draws them in js/melody-page.ts) */
+  --note: #818cf8;
+  --note-suspect: #f59e0b;
+  --note-selected: #f472b6;
+  --note-vocal: #7dd3fc;
+  /* the player's parallax scenes behind the roll (js/backdrop.ts): dim, so the notes keep 3:1 on them */
+  --scene-far: #141a33;
+  --scene-near: #1c2444;
+  --scene-star-far: #2a3260;
+  --scene-star-near: #3a4478;
+  /* the player: scores, judgements, ratings and lyrics */
+  --score: #34d399;
+  --judge-perfect: #fbbf24;
+  --judge-great: #34d399;
+  --judge-good: #60a5fa;
+  --judge-miss: #94a3b8;
+  --rate-perfect: #34d399;
+  --rate-great: #a3e635;
+  --rate-ok: #facc15;
+  --rate-missed: #9ca3af;
+  --lyric-unsung: #718096;
+  --sung: #f472b6;
+  --loop-bg: #2c3e50;
+  --weak-bg: #3b2f1e;
+  --pressed: #2b6cb0;
+  --pressed-line: #63b3ed;
+  --overlay: #0b1020cc;
+  --overlay-strong: #0b1020e6;
+  --shadow-hard: #000000;
+  /* type scale */
+  --font: system-ui, sans-serif;
+  --mono: ui-monospace, monospace;
+  --text-xs: .75rem;
+  --text-sm: .85rem;
+  --text-md: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 2.2rem;
+  /* spacing */
+  --space-1: .25rem;
+  --space-2: .5rem;
+  --space-3: .75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  /* touch: the smallest a control on the phone's pages is, each way (48 px; a thumb needs 44) */
+  --tap: 3rem;
+  /* radius */
+  --radius-sm: .25rem;
+  --radius-md: .45rem;
+  --radius-lg: 1rem;
+  --radius-pill: 999px;
+  /* motion */
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --fast: .15s;
+  --slow: .3s;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f6f5fb;
+  --bg-deep: #e4e3f0;
+  --bg-glow: #ecebf8;
+  --surface: #ffffff;
+  --surface-2: #ecebf5;
+  --surface-3: #c9c8de;
+  --field: #ffffff;
+  --ink: #191530;
+  --dim: #55597a;
+  --line: #d4d3e6;
+  --accent: #c2185b;
+  --accent-ink: #ffffff;
+  --cool: #0f766e;
+  --warn: #92400e;
+  --warn-soft: #a16207;
+  --danger: #b91c1c;
+  --danger-strong: #b91c1c;
+  --on-strong: #ffffff;
+  --ok: #15803d;
+  --link: #1d4ed8;
+  --focus: #0f766e;
+  --paper: #ffffff;
+  --shadow: #19153033;
+  --scrim: #f6f5fbf0;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --fast: 0s; --slow: 0s; }
+}

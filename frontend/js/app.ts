@@ -5,7 +5,7 @@ import { whoAmI, type Player } from "./account.js";
 import { describeDifficulty, stars } from "./difficulty.js";
 import { listSongs } from "./ingest.js";
 import { wordTimingOutcome } from "./word-timing.js";
-import { SORTS, applyLibrary, coverUrl, debounce, describeSong, libraryParams, type SongSummary } from "./library.js";
+import { SORTS, applyLibrary, coverUrl, debounce, describeSong, libraryParams, songPage, type SongSummary } from "./library.js";
 import { createReporter, installBackingHook } from "./tv-bridge.js";
 import { createQueueClient, describeQueueError, inOrder, describeTurn, mayChange, nextWaiting, parseSingers, turnUrl } from "./queue.js";
 
@@ -17,7 +17,9 @@ import { createTrail, trailPath } from "./trail.js";
 import { createTraceSession, toTraceFrame, traceDownload, traceRequested, type TraceOutcome, type TraceSource } from "./pitch-trace.js";
 import { createRecorder, ghostRuns, loadGhost, saveIfBest } from "./ghost.js";
 import { COMBO_SHOW_AT, comboOf, formatCombo, formatComboResult, type ComboResult } from "./combo.js";
-import { createEffects, loadEffects, prefersReducedMotion, loadEffectsSound, saveEffects, saveEffectsSound } from "./effects.js";
+import { SCENES, loadScene, saveScene, sceneColors, sceneMaker, type SceneId } from "./backdrop.js";
+import { createEffects, loadEffects, loadEffectsSound, saveEffects, saveEffectsSound } from "./effects.js";
+import { LOW_MOTION_FRAME_MS, loadLowMotion, prefersReducedMotion, saveLowMotion } from "./motion.js";
 import { JUDGEMENT_LABELS, createJudgementTracker, formatTally, judgementsUpTo, tallyJudgements, type Judgement, type Tally } from "./judgement.js";
 import { breakdown, createLineJudge, type LineRow } from "./line-score.js";
 import { SPEEDS, createPractice, describeLoop, loopFor, playFrom, type PassResult } from "./practice.js";
@@ -25,7 +27,7 @@ import { createLyricsView } from "./lyrics-view.js";
 import { cueAt, type Cue as CountdownCue } from "./countdown.js";
 import { createTransport, heardDelay } from "./transport.js";
 import { formatAudioDelay, loadAudioDelay, saveAudioDelay, stepAudioDelay } from "./audio-delay.js";
-import { createScorer, midiName, type Summary } from "./score.js";
+import { createScorer, formatCounts, midiName, type Summary } from "./score.js";
 import { startMic, playClicks, type MicHandle } from "./mic.js";
 import { setupPhoneBox } from "./phone-box.js";
 import { createTakeKeeper } from "./recordings.js";
@@ -39,7 +41,7 @@ import { heldNote, loadRange, saveRange, suggestShift, type VoiceRange } from ".
 import { SHOW, loadSingerName, recordScore, saveSingerName, type BoardEntry } from "./scores.js";
 import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
-import { byId as $, makeButton } from "./dom.js";
+import { byId as $, makeButton, setText } from "./dom.js";
 import { describeError } from "./errors.js";
 import type { StretchNode } from "../vendor/signalsmith-stretch/SignalsmithStretch.mjs";
 import type { Song } from "./types.js";
@@ -160,8 +162,10 @@ function setup(song: Song): void {
   showCover($<HTMLImageElement>("cover"), song.coverUrl);
   audio.src = song.audioUrl;
   if (!useMock) {
-    $<HTMLAnchorElement>("check-notes").href = `melody.html?id=${encodeURIComponent(song.id)}`;
+    $<HTMLAnchorElement>("check-notes").href = songPage("melody", song.id);
     $<HTMLAnchorElement>("check-notes").hidden = false;
+    $<HTMLAnchorElement>("compare").href = songPage("lab", song.id);
+    $<HTMLAnchorElement>("compare").hidden = false;
   }
   const guideAudio = song.vocalUrl ? $<HTMLAudioElement>("guide-audio") : null;
   if (guideAudio && song.vocalUrl) guideAudio.src = song.vocalUrl;
@@ -289,20 +293,52 @@ function setup(song: Song): void {
   effectsBox.checked = loadEffects();
   soundBox.checked = loadEffectsSound();
   effectsBox.onchange = () => saveEffects(effectsBox.checked);
+  // Low motion: fewer, larger steps (see motion.ts); the system's own request for less motion stills the same things
+  const lowMotionBox = $<HTMLInputElement>("low-motion");
+  lowMotionBox.checked = loadLowMotion();
+  lowMotionBox.onchange = () => {
+    saveLowMotion(lowMotionBox.checked);
+    render(songTime());
+  };
+  const lessMotion = (): boolean => lowMotionBox.checked || prefersReducedMotion();
   soundBox.onchange = () => saveEffectsSound(soundBox.checked);
   let fxAudio: AudioContext | undefined; // made at the first chime, long after the player's first click
   const effects = createEffects({
     ctx: fxCtx,
     size: () => dims,
     wanted: () => effectsBox.checked,
-    reducedMotion: () => prefersReducedMotion(),
+    reducedMotion: lessMotion,
     sound: () => soundBox.checked,
     audio: () => (typeof AudioContext === "undefined" ? undefined : (fxAudio ??= new AudioContext())),
     scale: tvMode ? TV_EFFECTS_SCALE : 1,
   });
   let lastFxMs = performance.now();
   let dims = size();
+  // A parallax scene behind the notes (see backdrop.ts)
+  const backdropBox = $<HTMLSelectElement>("backdrop");
+  for (const { id, label } of SCENES) backdropBox.append(new Option(label, id));
+  backdropBox.value = loadScene();
+  const sceneFor = sceneMaker(sceneColors((token) => (typeof getComputedStyle === "function" ? getComputedStyle(document.documentElement).getPropertyValue(token) : "")));
+  const scene = () => sceneFor(backdropBox.value as SceneId, dims.width, dims.height, lessMotion);
+  backdropBox.onchange = () => {
+    saveScene(backdropBox.value);
+    render(songTime());
+  };
   const practice = createPractice(scorer, song.notes, song.lines);
+  /** What the singer adds to the roll at song time t: grades, their pitch trail, the best attempt's line and the dot. */
+  const rollOverlay = (t: number) => {
+    if (!mic) return {};
+    const behind = (dims.width * ROLL.playheadFrac) / ROLL.pxPerSec; // seconds visible left of the playhead
+    const ahead = (dims.width - dims.width * ROLL.playheadFrac) / ROLL.pxPerSec;
+    const newest = trail.last();
+    return {
+      grades: scorer.grades(t),
+      trail: trailPath(trail.runs(t - behind, t), t, { ...dims, ...range }),
+      ghost: ghost && $<HTMLInputElement>("ghost").checked ? trailPath(ghostRuns(ghost.points, t - behind, t + ahead), t, { ...dims, ...range }) : undefined,
+      // the dot shows the pitch in the same octave as the line, once there is a line
+      singer: { midi: newest && newest.midi !== null && singerMidi !== null ? newest.midi : singerMidi },
+    };
+  };
   const render = (t: number): void => {
     if (!audio.paused) {
       const lap = practice.tick(t);
@@ -312,25 +348,10 @@ function setup(song: Song): void {
         return;
       }
     }
-    let overlay = {};
-    if (mic) {
-      const behind = (dims.width * ROLL.playheadFrac) / ROLL.pxPerSec; // seconds visible left of the playhead
-      const newest = trail.last();
-      overlay = {
-        grades: scorer.grades(t),
-        trail: trailPath(trail.runs(t - behind, t), t, { ...dims, ...range }),
-        ghost:
-          ghost && $<HTMLInputElement>("ghost").checked
-            ? trailPath(ghostRuns(ghost.points, t - behind, t + (dims.width - dims.width * ROLL.playheadFrac) / ROLL.pxPerSec), t, { ...dims, ...range })
-            : undefined,
-        // the dot shows the pitch in the same octave as the line, once there is a line
-        singer: { midi: newest && newest.midi !== null && singerMidi !== null ? newest.midi : singerMidi },
-      };
-    }
-    drawRoll(ctx, song.notes, t, { ...dims, range, ...overlay });
+    drawRoll(ctx, song.notes, t, { ...dims, range, ...rollOverlay(t), scene: scene() });
     view.update(lyricTime(t, song.lyricOffset + nudge));
     showCue(song.lyricsTimed ? cueAt(song.lines, lyricTime(t, song.lyricOffset + nudge)) : null);
-    $("time").textContent = `${t.toFixed(1)}s`;
+    setText($("time"), `${t.toFixed(1)}s`);
     canvas.dataset.time = t.toFixed(2);
     if (mic && !audio.paused) {
       const finished = judge.update(t).at(-1);
@@ -349,13 +370,15 @@ function setup(song: Song): void {
     lastFxMs = nowMs;
     if (mic) {
       const { score } = scorer.summary(t);
-      $("score").textContent = String(score);
-      $("score").dataset.value = $("score").textContent;
+      setText($("score"), String(score));
+      $("score").dataset.value = String(score);
       report.score(score);
     }
   };
   window.addEventListener("resize", () => { dims = size(); render(songTime()); });
-  const transport = createTransport(audio, (t) => render(t - heardDelay(shiftDelay, mixer?.context, audioDelay)));
+  const transport = createTransport(audio, (t) => render(t - heardDelay(shiftDelay, mixer?.context, audioDelay)), {
+    gapMs: () => (lowMotionBox.checked ? LOW_MOTION_FRAME_MS : 0),
+  });
 
   let levelSink: ((frame: Frame) => void) | null = null; // set while calibrating: receives every frame's level
   const onFrame = (frame: Frame): void => {
@@ -531,7 +554,7 @@ function setup(song: Song): void {
     $("final-score").textContent = String(r.score);
     $("judgement-tally").textContent = formatTally(judgements);
     $("combo-result").textContent = formatComboResult(combo);
-    $("result-detail").textContent = `${r.counts.perfect} perfect, ${r.counts.good} good, ${r.counts.ok} ok, ${r.counts.miss} missed - longest streak ${r.bestStreak}`;
+    $("result-detail").textContent = formatCounts(r);
     const kept = saveIfBest(song.id, recorder.points(), r.score);
     if (kept.saved) {
       ghost = loadGhost(song.id);
@@ -540,6 +563,10 @@ function setup(song: Song): void {
     }
     renderBreakdown(breakdown(song.lines, song.notes, scorer));
     $("results").hidden = false;
+    if (!tvMode) { // on the TV nobody presses anything, and its frame shows the results where they are
+      $("results").scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
+      $("again").focus(); // Enter sings again
+    }
     if (!useMock && !tvMode && singerVoiced()) { // nothing sung: nothing to keep; on the TV, its page keeps it
       if (signedIn) saveAndShowBoard(song.id, r, judgements, combo);
       else saveAsGuest(song.id, r, judgements, combo);
@@ -606,15 +633,21 @@ function setup(song: Song): void {
     return audio.play();
   };
   $("play").onclick = togglePlay;
+  /** Show whether the song is playing: the Play button's label, and the mark player.css reads to put the singing first. */
+  const showPlaying = (playing: boolean): void => {
+    $("play").textContent = playing ? "Pause" : "Play";
+    document.body.classList.toggle("singing", playing);
+  };
   audio.addEventListener("play", () => {
-    $("play").textContent = "Pause";
+    showPlaying(true);
     takes.begin(audio.currentTime); // a phone's stream is recorded from the start of a run
   });
   audio.addEventListener("pause", () => {
-    $("play").textContent = "Play";
+    showPlaying(false);
     void trace.finish().then(showTrace); // a trace is one stretch of playing: stopping uploads it
   });
   audio.addEventListener("ended", () => {
+    showPlaying(false); // a browser pauses at the end too; this holds whichever comes first
     const loop = practice.loop();
     if (loop) {
       transport.seek(playFrom(loop)); // the loop ran to the end of the song: go round again

@@ -2,8 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Karaoke remote</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/ui.css">
 <link rel="stylesheet" href="css/remote.css">
 </head>
 <body>
@@ -12,7 +14,7 @@
   <section aria-label="Now singing">
     <div id="remote-who"></div>
     <div id="remote-song"></div>
-    <button id="remote-next" disabled>Nobody is waiting</button>
+    <button id="remote-next" class="btn btn-primary" disabled>Nobody is waiting</button>
   </section>
   <p id="remote-notice" role="status" hidden></p>
   <p id="remote-problem" role="alert" hidden></p>
@@ -25,7 +27,8 @@
     <h2>Add a song</h2>
     <form id="remote-form">
       <input id="remote-singers" type="text" maxlength="100" placeholder="Who sings? Ann, Bob (blank: anyone)" aria-label="Who sings">
-      <label><input id="remote-fair" type="checkbox" checked> Fair rotation</label>
+      <label><input id="remote-fair" type="checkbox" checked aria-describedby="remote-fair-hint"> Fair rotation</label>
+      <p id="remote-fair-hint" class="hint">Nobody sings twice before everyone named has had a turn.</p>
       <input id="remote-search" type="search" placeholder="Search title or artist" aria-label="Search songs">
     </form>
     <ul id="remote-results"></ul>

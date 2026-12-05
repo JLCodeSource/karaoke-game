@@ -12,3 +12,6 @@ services:
   karaoke-app:
     build:
       cache_from: ["type=gha,scope=karaoke-app"]
+  mcp-service:
+    build:
+      cache_from: ["type=gha,scope=mcp-service"]

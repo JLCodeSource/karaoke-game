@@ -1,10 +1,21 @@
 # Test overrides for the end-to-end tests (tests/e2e). Use with the base file:
 #   docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build \
 #       redpanda minio separation-service notes-service karaoke-app
+# (scripts/test-changed.sh also turns on the https and mcp profiles and starts caddy and mcp-service)
 # The API key comes from the environment like the live stack (scripts/test-changed.sh exports one).
 # Only the services the pipeline needs are started (no console), the images are built without running their
 # own unit tests (the docker CI job does that), and the GPU reservation is dropped so the stack runs on
 # CPU-only hosts such as CI runners.
+x-no-unit-tests: &no-unit-tests  # the docker CI job runs each image's own tests; the e2e run only needs the images
+  RUN_TESTS: "0"
+# The e2e-only helpers (lookup-tls, music-stub): root, to write into a new named volume, with nothing else to fall back on
+x-locked-down: &locked-down
+  user: "0:0"
+  restart: "no"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  tmpfs: ["/tmp:size=16m"]
 x-tmpfs: &tmpfs
   type: tmpfs
   device: tmpfs
@@ -85,7 +96,7 @@ services:
   separation-service:
     build:
       args:
-        RUN_TESTS: "0"
+        <<: *no-unit-tests
         ACCEL: cpu
     environment:
       - REDPANDA_BROKERS=redpanda:9092
@@ -95,8 +106,7 @@ services:
 
   notes-service:
     build:
-      args:
-        RUN_TESTS: "0"
+      args: *no-unit-tests
     environment:
       - REDPANDA_BROKERS=redpanda:9092
       - SCHEMA_REGISTRY_URL=http://redpanda:8081
@@ -115,12 +125,72 @@ services:
         source: redpanda-ca
         target: /tls
         read_only: true
+      - lookup-tls-e2e:/lookup-tls:ro
     build:
-      args:
-        RUN_TESTS: "0"
+      args: *no-unit-tests
     environment:
       - REDPANDA_BROKERS=redpanda:9092
       - SCHEMA_REGISTRY_URL=http://redpanda:8081
+      # Online lookups trust only the stub's CA: they reach music-stub, and nothing on the internet would be accepted
+      - SSL_CERT_FILE=/lookup-tls/ca.pem
+    depends_on:
+      music-stub:
+        condition: service_healthy
+
+  # The music folder and the outside world of the "Your music" e2e (frontend/e2e/specs/your-music.spec.mjs): music-stub
+  # writes synthesised tracks into music-e2e and answers https as the three lookup hosts, whose names it holds on this
+  # network (tests/e2e/music_stub.py). lookup-tls makes its certificate first, with the broker image's openssl.
+  lookup-tls:
+    <<: *locked-down
+    image: docker.redpanda.com/redpandadata/redpanda@sha256:f932b4ebedf5711d4c19d3f38c428ee10208a162f232a313aa741e0271212f8a
+    entrypoint: ["/bin/sh", "/ops/lookup_tls.sh", "/tls"]
+    volumes:
+      - ./tests/e2e/lookup_tls.sh:/ops/lookup_tls.sh:ro
+      - lookup-tls-e2e:/tls
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+  music-stub:
+    build:
+      context: .
+      dockerfile: ./karaoke_app/Dockerfile
+      args: *no-unit-tests
+    <<: *locked-down
+    command: ["/app/.venv/bin/python", "/stub/music_stub.py"]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0  # https on 443 without a capability
+    environment:
+      - MUSIC_DIR=/music
+      - TLS_DIR=/tls
+      - PYTHONDONTWRITEBYTECODE=1
+    volumes:
+      - ./tests/e2e/music_stub.py:/stub/music_stub.py:ro
+      - music-e2e:/music
+      - lookup-tls-e2e:/tls:ro
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      lookup-tls:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "test", "-e", "/music/.stub-ready"]
+      interval: 1s
+      timeout: 2s
+      retries: 120
+    networks:
+      default:
+        aliases: [lrclib.net, musicbrainz.org, coverartarchive.org]
+
+  # Caddy (the https profile) fronts the MCP server for tests/e2e/test_mcp_http.py: its certificates go in a throwaway volume
+  caddy:
+    volumes: !override
+      - ./ops/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-e2e:/data
+
+  mcp-service:
+    build:
+      args: *no-unit-tests
 
 # Not pinned like the base file's: a second project cannot hold the live stack's subnet, so Docker picks one.
 networks:
@@ -142,12 +212,13 @@ volumes:
       o: size=1g,uid=${DATA_UID:-10001},gid=${DATA_GID:-10001}
   postgres-e2e:
   music-e2e:
+  lookup-tls-e2e:
   backups-e2e:
     driver: local
     driver_opts:
       <<: *tmpfs
       o: size=256m,uid=${DATA_UID:-10001},gid=${DATA_GID:-10001}
-  caddy-e2e:  # Caddy is not started here: the init service just needs a folder to look at
+  caddy-e2e:  # the init service gives it to Caddy's user; Caddy keeps its local CA and certificates here
     driver: local
     driver_opts:
       <<: *tmpfs

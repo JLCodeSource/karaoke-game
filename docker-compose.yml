@@ -323,6 +323,7 @@ services:
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-karaoke}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-karaoke}
       - MUSIC_ROOT=/music
       - ENRICH_ONLINE=${ENRICH_ONLINE:-1}  # 0: never look up lyrics or covers online
+      - IMPORT_SEPARATION_OPTIONS=${IMPORT_SEPARATION_OPTIONS:-fast,melband,high,bsr368}  # an import's options, fastest first
       - ENRICH_USER_AGENT=${ENRICH_USER_AGENT:-}
       # Phone links (docs/https.md): the laptop's LAN address, and https on HTTPS_PORT when the https profile is on
       - KARAOKE_HOST=${KARAOKE_HOST:-}
@@ -342,6 +343,32 @@ services:
         condition: service_healthy
     ports:
       - "${HOST_PORT_API:-8000}:5000"  # the API and the player: http://localhost:8000
+
+  mcp-service:
+    # Optional MCP server for AI assistants: `docker compose --profile https --profile mcp up -d`. It publishes no port:
+    # Caddy sends https://<host>:HTTPS_PORT/mcp here, so it gets the app's TLS and headers (mcp_service/README.md).
+    profiles: ["mcp"]
+    <<: *hardened
+    tmpfs: ["/tmp:size=16m"]
+    build:
+      context: .
+      dockerfile: ./mcp_service/Dockerfile
+    environment:
+      - KARAOKE_MCP_TRANSPORT=http
+      - KARAOKE_API_URL=http://karaoke-app:5000
+      - KARAOKE_API_KEY=${KARAOKE_API_KEY}
+      # Clients send this as a bearer token; without it the server will not start (openssl rand -hex 24)
+      - KARAOKE_MCP_TOKEN=${KARAOKE_MCP_TOKEN}
+      - KARAOKE_MCP_SCOPES=${KARAOKE_MCP_SCOPES:-}  # empty: read-only; queue, admin or both add the action tools
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    depends_on:
+      <<: *after-init
+      karaoke-app:
+        condition: service_started
 
   caddy:
     # Optional HTTPS for phones: `docker compose --profile https up -d`. See docs/https.md.

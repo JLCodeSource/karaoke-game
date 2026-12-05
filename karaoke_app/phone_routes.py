@@ -34,6 +34,7 @@ from fastapi import APIRouter, Depends, Query, Request, WebSocket, WebSocketDisc
 from pydantic import BaseModel
 
 import rate_limit
+from auth import require_host_or_key
 from client_guards import address_key, is_cross_origin
 from rate_limit import limit_by_address
 from settings import get_settings
@@ -93,6 +94,7 @@ class Room:
         now = time.monotonic()
         self.expires = now + settings.phone_room_hours * 3600
         self.idle_seconds = settings.phone_idle_minutes * 60
+        self.opened = now
         self.last_active = now
 
     def alive(self) -> bool:
@@ -130,19 +132,24 @@ class Rooms:
         self._rooms: dict[str, Room] = {}
 
     def open(self, owner: str = "") -> Room:
-        self._rooms = {code: room for code, room in self._rooms.items() if room.alive()}
+        self._rooms = {room.code: room for room in self.open_rooms()}
         settings = get_settings()
         mine = [room for room in self._rooms.values() if room.owner == owner]
-        if len(mine) >= settings.phone_max_rooms_per_address:  # its own oldest goes, so it cannot push out other guests' rooms
-            self._drop_oldest(mine)
+        # its own stalest goes, so it cannot push out other guests' rooms
+        if len(mine) >= settings.phone_max_rooms_per_address:
+            self._drop_stalest(mine)
         if len(self._rooms) >= settings.phone_max_rooms:
-            self._drop_oldest(list(self._rooms.values()))
+            self._drop_stalest(list(self._rooms.values()))
         room = Room(owner)
         self._rooms[room.code] = room
         return room
 
-    def _drop_oldest(self, rooms: list[Room]) -> None:
-        del self._rooms[min(rooms, key=lambda room: room.expires).code]
+    def _drop_stalest(self, rooms: list[Room]) -> None:
+        """End the room of ``rooms`` used longest ago, one with nobody connected before any that has someone in it."""
+        del self._rooms[min(rooms, key=lambda room: (bool(room.sockets), room.last_active)).code]
+
+    def open_rooms(self) -> list[Room]:
+        return [room for room in self._rooms.values() if room.alive()]
 
     def get(self, code: str) -> Room | None:
         room = self._rooms.get(code)
@@ -189,6 +196,18 @@ class RemoteInfo(BaseModel):
     url: str
     https: bool
     qr_svg: str
+
+
+class OpenRoom(BaseModel):
+    room: str
+    age_seconds: int
+    expires_in_seconds: int
+    player_connected: bool
+    phone_connected: bool
+
+
+class OpenRooms(BaseModel):
+    rooms: list[OpenRoom]
 
 
 class RoomInfo(BaseModel):
@@ -240,6 +259,24 @@ async def open_room(request: Request) -> RoomInfo:
     room = get_rooms().open(address_key(request))
     join_url = f"{_origin(request)}/phone.html#room={room.code}&token={room.tokens['phone']}"
     return RoomInfo(room=room.code, player_token=room.tokens["player"], join_url=join_url, qr_svg=_qr_svg(join_url))
+
+
+@router.get("/api/v1/phone/rooms", dependencies=[Depends(require_host_or_key)])
+async def list_rooms() -> OpenRooms:
+    """The live rooms, for a host or the API key (the MCP server): never a room's tokens or the resume secret."""
+    now = time.monotonic()
+    return OpenRooms(
+        rooms=[
+            OpenRoom(
+                room=room.code,
+                age_seconds=int(now - room.opened),
+                expires_in_seconds=int(room.expires - now),
+                player_connected="player" in room.sockets,
+                phone_connected="phone" in room.sockets,
+            )
+            for room in get_rooms().open_rooms()
+        ]
+    )
 
 
 @router.get("/api/v1/phone/remote")
@@ -321,6 +358,17 @@ def _admit(websocket: WebSocket, code: str, role: Role, token: str) -> Room | in
     return room
 
 
+# The refusals the pages explain (phone.ts): a browser sees a close code only on a socket that opened.
+EXPLAINED = frozenset({CLOSE_BAD_TOKEN, CLOSE_NO_ROOM, CLOSE_TAKEN})
+
+
+async def _turn_away(websocket: WebSocket, code: int) -> None:
+    """Refuse the upgrade with ``code``: one the pages explain is accepted first, so the page hears it."""
+    if code in EXPLAINED:
+        await websocket.accept()
+    await websocket.close(code)
+
+
 @router.websocket("/api/v1/phone/rooms/{code}/ws")
 async def room_socket(
     websocket: WebSocket,
@@ -333,11 +381,11 @@ async def room_socket(
 ) -> None:
     room = _admit(websocket, code, role, token)
     if isinstance(room, int):
-        await websocket.close(room)
+        await _turn_away(websocket, room)
         return
     secret = room.claim_phone(resume) if role == "phone" else None
     if role == "phone" and secret is None:  # a second scan while the first phone is live
-        await websocket.close(CLOSE_TAKEN)
+        await _turn_away(websocket, CLOSE_TAKEN)
         return
     await websocket.accept()
     released = room.release_phone() if role == "player" and release else None  # a new singer's turn

@@ -11,8 +11,9 @@ export type SignalMessage =
   | { type: "record-state"; state: RecordingState }; // player -> phone: where it stands
 
 /** Where recording the performance stands, as the singer's phone shows it: not recorded ("off"), recorded ("on"), or asked
- * for but impossible because nobody is signed in on the TV ("needs-account"). */
-export type RecordingState = "off" | "on" | "needs-account";
+ * for but impossible because the turn has no account to keep it ("needs-account") or no host is signed in on the TV
+ * ("needs-host"). */
+export type RecordingState = "off" | "on" | "needs-account" | "needs-host";
 
 /** What the singer's phone asks of the TV: the performance on video, with or without the lyrics and score. */
 export interface RecordingRequest {
@@ -20,11 +21,11 @@ export interface RecordingRequest {
   overlay: boolean;
 }
 
-const RECORDING_STATES: readonly RecordingState[] = ["off", "on", "needs-account"];
+const RECORDING_STATES: readonly RecordingState[] = ["off", "on", "needs-account", "needs-host"];
 
 export type PeerState = "joined" | "left";
 export type LinkState = "waiting" | "connected" | "left";
-export type PhoneState = LinkState | "closed" | "refused" | "taken" | "released";
+export type PhoneState = LinkState | "closed" | "refused" | "taken" | "released" | "reconnecting";
 
 /** Where the phone page keeps its resume secret: `sessionStorage`, or a stand-in. */
 export type ResumeStorage = Pick<Storage, "getItem" | "setItem">;
@@ -124,6 +125,12 @@ const CLOSE_RELEASED = 4410;
 /** A second phone while the first is live. */
 const CLOSE_TAKEN = 4423;
 
+/** Another page showed this phone's resume secret and took its place. */
+const CLOSE_REPLACED = 4409;
+const CLOSE_BAD_ORIGIN = 4403;
+const CLOSE_BAD_MESSAGE = 4400;
+const CLOSE_TOO_BIG = 1009;
+
 /** What the phone page says for each: a wrong token or ended room, a released phone, a second scan. */
 const CLOSE_STATES: Readonly<Record<number, PhoneState>> = {
   [CLOSE_BAD_TOKEN]: "refused",
@@ -132,6 +139,12 @@ const CLOSE_STATES: Readonly<Record<number, PhoneState>> = {
   [CLOSE_TAKEN]: "taken",
 };
 
+/** Closes the server sends on purpose: joining again would not help. Any other close is a dropped connection. */
+const FINAL_CLOSES: ReadonlySet<number> = new Set([...Object.keys(CLOSE_STATES).map(Number), CLOSE_REPLACED, CLOSE_BAD_ORIGIN, CLOSE_BAD_MESSAGE, CLOSE_TOO_BIG]);
+/** How long a dropped phone waits before joining again: doubling from the first wait, up to the longest. */
+const RETRY_FIRST_MS = 1000;
+const RETRY_LONGEST_MS = 15000;
+
 /** The page's `sessionStorage`, or null where a browser blocks it. */
 function sessionStorageOrNull(): ResumeStorage | null {
   try {
@@ -139,6 +152,31 @@ function sessionStorageOrNull(): ResumeStorage | null {
   } catch {
     return null; // storage blocked: the phone still joins, it just cannot resume
   }
+}
+
+/** A room's resume secret: read from `storage` once, and kept there and in memory (for a reconnect where storage is
+ * blocked) whenever the server sends one. A browser that blocks storage still joins; a reload just cannot resume. */
+function resumeSecret(storage: ResumeStorage | null, room: string): { value: string | undefined; keep(secret: string): void } {
+  const key = `phone-resume:${room}`;
+  let value: string | undefined;
+  try {
+    value = storage?.getItem(key) ?? undefined;
+  } catch {
+    value = undefined; // storage blocked
+  }
+  return {
+    get value() {
+      return value;
+    },
+    keep(secret) {
+      value = secret;
+      try {
+        storage?.setItem(key, secret);
+      } catch {
+        // storage blocked: the secret lasts only as long as this page
+      }
+    },
+  };
 }
 
 /** A socket that tells `onPeer("joined"|"left")` and `onMessage(object)`; `send(object)`; `close()`. */
@@ -311,21 +349,16 @@ export async function joinAsPhone({
     cameraSender = null;
     return true;
   };
-  const resumeKey = `phone-resume:${room}`;
-  let resume: string | undefined;
-  try {
-    resume = storage?.getItem(resumeKey) ?? undefined;
-  } catch {
-    resume = undefined; // storage blocked
-  }
-  const socket = openSocket(roomSocketUrl(origin, room, "phone", token, resume), {
+  const resume = resumeSecret(storage, room);
+  let stopped = false;
+  let wait = RETRY_FIRST_MS;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  /** The room's socket; a dropped one is opened again after a wait, showing the resume secret. */
+  const connect = () => openSocket(roomSocketUrl(origin, room, "phone", token, resume.value), {
     WebSocketImpl: impls.WebSocketImpl,
     onResume: (secret) => {
-      try {
-        storage?.setItem(resumeKey, secret);
-      } catch {
-        // storage blocked: the secret only lasts as long as this connection
-      }
+      resume.keep(secret);
+      wait = RETRY_FIRST_MS; // this join worked
     },
     onPeer: (state) => {
       onRecording?.("off"); // a player that comes or goes knows nothing of an earlier say-so: every performance starts unrecorded
@@ -337,8 +370,14 @@ export async function joinAsPhone({
       else if (message.type === "candidate" && pc) await pc.addIceCandidate(message.candidate);
       else if (message.type === "record-state" && RECORDING_STATES.includes(message.state)) onRecording?.(message.state);
     },
-    onClose: (code) => onState(CLOSE_STATES[code] ?? "closed"),
+    onClose: (code) => {
+      if (stopped || FINAL_CLOSES.has(code)) return onState(CLOSE_STATES[code] ?? "closed");
+      onState("reconnecting");
+      retry = setTimeout(() => (socket = connect()), wait);
+      wait = Math.min(wait * 2, RETRY_LONGEST_MS);
+    },
   });
+  let socket = connect();
   onState("waiting");
   return {
     stream,
@@ -362,6 +401,8 @@ export async function joinAsPhone({
       socket.send({ type: "record", on, overlay: on && overlay });
     },
     stop() {
+      stopped = true;
+      clearTimeout(retry);
       pc?.close();
       socket.close();
       stream.getTracks().forEach((track) => track.stop());
