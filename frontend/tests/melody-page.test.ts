@@ -66,6 +66,8 @@ test("loading shows the title, the remembered key, the vocal and which notes loo
   for (const id of ["listen", "down", "up", "delete", "undo", "save"]) assert.equal(el(id).disabled, true, id);
   assert.ok(ctx.texts.includes("C4"), "octave labels are drawn");
   assert.ok(ctx.strokes >= 1, "the suspect is outlined");
+  // dashed, so it reads apart from the selection's solid outline without its amber (design audit N2)
+  assert.ok(ctx.dashes.some((d) => Array.isArray(d) && d.length > 0), "the suspect's outline is dashed");
 });
 
 test("clicking a note selects it and enables its buttons; clicking nothing deselects", async () => {
@@ -75,6 +77,14 @@ test("clicking a note selects it and enables its buttons; clicking nothing desel
   assert.equal(el("delete").disabled, false);
   await click(590, 5); // no note there
   assert.equal(el("delete").disabled, true);
+});
+
+// Design audit N2, WCAG 1.4.1: the selection was told from the other notes by its pink alone
+test("the selected note is outlined in the ink colour, not told apart by colour alone", async () => {
+  const from = ctx.outlines.length;
+  await clickNote(0);
+  assert.ok(ctx.outlines.slice(from).includes("#f4f1ff"), `outlines drawn: ${ctx.outlines.slice(from).join(", ")}`);
+  await click(590, 5); // leave nothing selected for the tests after
 });
 
 test("the arrow keys move the note (shift: an octave), Delete removes, Ctrl+Z undoes, other keys are left alone", async () => {
