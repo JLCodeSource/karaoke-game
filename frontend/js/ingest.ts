@@ -119,6 +119,11 @@ export async function fetchStatus(id: string, { base = "", fetchImpl = fetch }: 
   return (await res.json()) as SongStatus;
 }
 
+/** A song that is not ready yet, in plain words: why it failed, or which steps are still to come. Stub. */
+export function explainStatus(_status: SongStatus): string {
+  return "";
+}
+
 /** Poll /songs/{id}/status until completed or failed. `onUpdate(status)` runs after each poll. */
 export async function pollStatus(
   id: string,
