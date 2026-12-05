@@ -24,7 +24,7 @@ const titleOf = (id) => library.find((s) => s[0] === id)?.[1];
 let turns = [], version = 1, ids = 0, roomsOpened = 0; const streams = new Set();
 // the recordings store as recordings_routes.py keeps it: private to the owner, who must be signed in
 let signedIn = true, recIds = 0; const recordings = new Map();
-const ME = { player_id: "p1", name: "Tester" };
+const ME = { player_id: "p1", name: "Tester", host: true }; // the night's host, signed in on the TV and the remote
 // the results the TV saves for each turn, as performances.py keeps them: on the account of the player who joined the turn
 // signed in (queue_entries.player_id), and under a guest's name for every other singer
 const scored = [];
@@ -62,6 +62,7 @@ const srv = http.createServer((q, res) => {
   if (turnVideo && q.method === "POST") { // the TV's video of a turn: kept for the turn's account, whoever is signed in on the TV
     const parts = []; q.on("data", (c) => parts.push(c));
     return q.on("end", () => {
+      if (!signedIn) return answer(res, { detail: "Sign in as a host" }, 401); // only a host's TV keeps a video
       const t = sung.get(turnVideo[1]);
       if (!t) return answer(res, { detail: "No such turn" }, 404);
       if (!joiners.get(t.entry_id) || [...recordings.values()].some((r) => r.query.entry_id === t.entry_id)) return answer(res, { detail: "This turn keeps no video" }, 409);
@@ -285,7 +286,7 @@ if (await rollTime() <= before) throw new Error("the song stopped");
 
 
 // --- the performance on video: the singer asks from the phone, the TV makes one video and keeps it for their account
-step("recording is the singer's choice: the turn a signed-in singer queued is recorded, with nobody signed in on the TV, and the video is theirs and plays");
+step("recording is the singer's choice: on a host's TV the turn a signed-in singer queued is recorded, and the video is theirs and plays");
 await phone.click("#remote-next"); // skip the turn on screen (two taps)
 if ((await text(phone, "#remote-next")) === "Tap again to skip") await phone.click("#remote-next");
 await phone.fill("#remote-singers", `Cat & ${ME.name}`); // the same singers as the last turn, so their phone stays; queued from a phone signed in as one of them
@@ -301,7 +302,6 @@ await mustBeHidden("recording is offered before the camera is on", [singer, "#re
 await singer.click("#camera-toggle");
 await videoOnTv();
 await mustBeHidden("recording must be off until the singer asks", [singer, "#record-badge"], [tv2, "#tv-rec"]);
-signedIn = false; // the TV's own sign-in has no say: the turn is the signed-in singer's
 await singer.check("#record-overlay");
 await singer.click("#record-toggle");
 await singer.waitForSelector("#record-badge:not([hidden])", { timeout: 15000 });
@@ -318,7 +318,6 @@ if (rec.owner !== ME.player_id) throw new Error("the video is not the singer's")
 if (rec.query.kind !== "video" || rec.query.song_id !== "s1" || !rec.query.entry_id) throw new Error("upload query: " + JSON.stringify(rec.query));
 if (!/^video\/(webm|mp4)/.test(rec.type) || rec.bytes.length < 5000) throw new Error(`not a video: ${rec.type}, ${rec.bytes.length} bytes`);
 await singer.waitForSelector("#record-badge", { state: "hidden" }); // one performance only: the phone is back to off
-signedIn = true;
 step("between turns the TV shows the night's ranking and the song's all-time board: Cat as a guest, the signed-in singer on their account");
 await tv2.waitForSelector("#tv-boards:not([hidden])", { timeout: 15000 });
 if ((await tv2.textContent("#tv-song-board-title")) !== "All-time: Tune one") throw new Error("song board: " + (await tv2.textContent("#tv-song-board-title")));
