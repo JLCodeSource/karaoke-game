@@ -97,7 +97,7 @@ finds the singer's pitch in an AudioWorklet on the CPU, which also needs no GPU.
 * The rest of the player talks to the game server: `queue.js` (the shared singing queue), `account.js` and
   `performances.js` (sign-in, scores), `recordings.js`, `library.js` and `music.js` (song list, your music folder),
   `phone.js` and `phone-box.js` (the phone as microphone and camera over WebRTC, [api.md](api.md)), `melody-edit.js`
-  (correcting notes) and `pitch-trace.js` (the `?debug=pitch` capture, [testing.md](testing.md)). Pages: `index.html`,
+  (correcting notes) and `pitch-trace.js` (the `?debug=pitch` capture, [testing.md](testing.md)). Pages: `index.html` (home), `add.html` (upload a song),
   `player.html`, `melody.html`, `music.html`, `lab.html` (blind A/B listening lab), `account.html` and `phone.html`.
 
 Scoring: each pitch sample counts for the time since the previous one (at most 0.1 s). It is a hit when it is

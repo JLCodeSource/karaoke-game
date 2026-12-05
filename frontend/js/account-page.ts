@@ -18,6 +18,8 @@ async function show(): Promise<void> {
   $("signed-in").hidden = !me;
   $("form").hidden = Boolean(me);
   if (me) {
+    $("heading").textContent = "Your account";
+    document.title = "Your account";
     $("me").textContent = me.name;
     const claimed = await claimGuestScores().catch(() => 0);
     if (claimed) $("claimed").textContent = `${claimed} score${claimed === 1 ? "" : "s"} you sang as a guest ${claimed === 1 ? "is" : "are"} now yours.`;
