@@ -2,6 +2,7 @@
 // screen) opens a room, and phones (phone.html) join it from its QR code. Each test says what the TV shows meanwhile.
 import { test, expect, SIGNED_OUT, DEVICES, watch } from "../harness/fixtures.mjs";
 import { TV_WAITING, joinPath, openPhoneBox } from "../harness/phone.mjs";
+import { held, oneNote } from "../harness/wav.mjs";
 
 const TV = {
   waiting: TV_WAITING,
@@ -10,15 +11,16 @@ const TV = {
 };
 const PHONE = {
   connected: /^Connected: your voice is going to the player/,
-  closed: "Disconnected from the game.",
+  reconnecting: "Connection lost. Reconnecting...",
   taken: "Another phone is already connected to this player.",
   expired: "This link has expired. Scan the QR code on the player again.",
   released: "Your turn is over: the TV has moved on to the next singer. Thanks for singing!",
 };
 
-/** The TV's player on a song with its phone box open: the room the server opened, and the join link's path here. */
-async function tvWithRoom(open, seed, { allow = [] } = {}) {
-  const song = await seed.song("Harness Test Tune");
+/** The TV's player on a song (the TUNE, or one pitch with `onePitch`) with its phone box open: the room the server
+ * opened, and the join link's path here. */
+async function tvWithRoom(open, seed, { allow = [], onePitch = false } = {}) {
+  const song = await (onePitch ? seed.song("Harness One Pitch", oneNote()) : seed.song("Harness Test Tune"));
   const tv = await open("tv", { allow: [...SIGNED_OUT, ...allow] });
   const room = await openPhoneBox(tv.page, song);
   return { tv, room, path: joinPath(room.join_url) };
@@ -146,24 +148,24 @@ test("one phone per room: a second is turned away, the first resumes after a rel
   await expect(second.page.locator("#start-mic"), "a released phone does not offer to start again").toBeHidden();
 });
 
-test("the phone's connection drops: both screens say so, and after a reload the phone's voice reaches the TV again", async ({ open, seed }) => {
-  const { tv, path } = await tvWithRoom(open, seed);
+test("the phone's connection drops: both screens say so, and once the network is back the phone rejoins by itself", async ({ open, seed }) => {
+  // a song on one pitch and a phone that holds it: the phone's microphone keeps running through the drop, so the singer
+  // is in tune whenever the song starts (with the TUNE, a microphone not restarted just before Play sings it off the beat)
+  const { tv, path } = await tvWithRoom(open, seed, { onePitch: true });
   // Playwright's offline mode leaves open sockets and WebRTC alone, so the drop also closes the page's socket to the
   // server, as a lost network does: the page's sockets are kept where the test can reach them
-  const phone = await phoneOn(open, path, { init: keepSockets });
+  const phone = await phoneOn(open, path, { init: keepSockets, mic: held() });
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
 
   await phone.context.setOffline(true);
   await phone.page.evaluate(() => window.openSockets.forEach((socket) => socket.close()));
-  await expect(phone.page.locator("#status")).toHaveText(PHONE.closed);
-  await expect(phone.page.locator("#start-mic"), "today the page offers no way back but a reload (bead karaoke-phone-auto-reconnect)").toBeHidden();
+  await expect(phone.page.locator("#status")).toHaveText(PHONE.reconnecting);
+  await expect(phone.page.locator("#stop"), "the singer can still stop while it tries").toBeVisible();
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.left);
 
-  // the network is back: a reload (with the resume secret) and a tap reconnect it
+  // the network is back: the page rejoins on its own (with the resume secret), with no reload and no tap
   await phone.context.setOffline(false);
-  await phone.page.reload();
-  await phone.page.locator("#start-mic").tap();
-  await expect(phone.page.locator("#status")).toHaveText(PHONE.connected);
+  await expect(phone.page.locator("#status")).toHaveText(PHONE.connected, { timeout: 30_000 });
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
 
   // the TV plays the song with the phone as its microphone, and the phone's voice (the fake microphone sings the tune) scores

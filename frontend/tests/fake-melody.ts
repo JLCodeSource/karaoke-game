@@ -2,7 +2,7 @@
 import { installPage, setGlobal, type FakePage } from "./fake-dom.ts";
 import { memoryStorage } from "./helpers.ts";
 
-export const MELODY_IDS = ["roll", "title", "back", "compare", "api-key", "vocal", "position", "status", "where", "listen", "down", "up", "delete", "undo", "save", "next-suspect", "revert"];
+export const MELODY_IDS = ["roll", "title", "back", "compare", "lyrics", "api-key", "vocal", "position", "status", "where", "listen", "down", "up", "delete", "undo", "save", "next-suspect", "revert"];
 
 /** A 2D context that records the rectangles, outlines (by colour), line dashes and text it was asked to draw, and keeps any property set on it. */
 export function recordingContext(): Record<string, unknown> & { rects: unknown[][]; texts: string[]; strokes: number; outlines: unknown[]; dashes: unknown[] } {

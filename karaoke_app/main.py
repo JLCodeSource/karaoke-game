@@ -21,6 +21,7 @@ from difficulty import rate_unrated
 from error_handlers import register as register_error_handlers
 from host_audit import HostAudit
 from hosts_routes import router as hosts_router
+from lyric_lines_routes import router as lyric_lines_router
 from lyrics_fetch import BackfillSummary
 from lyrics_jobs import BackfillJobs
 from music_routes import router as music_router
@@ -149,6 +150,7 @@ def make_app(*, api_docs: bool) -> FastAPI:
     DefaultEndpoints(service_name="karaoke-app").register_endpoints(app)
     app.include_router(api_router)
     app.include_router(music_router)
+    app.include_router(lyric_lines_router)
     app.include_router(cover_router)
     app.include_router(queue_router)
     app.include_router(ratings_router)

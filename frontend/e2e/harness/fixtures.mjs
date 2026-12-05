@@ -1,7 +1,8 @@
 // The fixtures every workflow test uses: import { test, expect } from "../harness/fixtures.mjs".
 //
-//   open(role, { allow, mic })  a new browser context and page for one device: "tv" (1920x1080), "phone" and "remote"
-//                          (mobile, touch) or "host" (a desktop). Each device is its own context: its own cookies, as
+//   open(role, { allow, mic })  a new browser context and page for one device: "tv" (1920x1080), "tv-hd" (1280x720) and
+//                          "tv-small" (800x600), both sharp enough to read a QR code from, "phone" and "remote" (mobile,
+//                          touch) or "host" (a desktop). Each device is its own context: its own cookies, as
 //                          separate people are. Every page fails the test on a console error, an uncaught error, a CSP
 //                          violation or a 4xx/5xx response, unless a regexp in `allow` matches the report. `mic`
 //                          ({pitch, start, duration} notes) is what its fake microphone sings, from a browser of its
@@ -24,6 +25,8 @@ import { freshCode } from "./totp.mjs";
 /** Each role's screen, as the person holding it sees it. */
 export const DEVICES = {
   tv: { viewport: { width: 1920, height: 1080 } },
+  "tv-hd": { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 }, // 2: a QR code is read from sharp pixels
+  "tv-small": { viewport: { width: 800, height: 600 }, deviceScaleFactor: 2 },
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true },
   remote: { viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
   host: { viewport: { width: 1440, height: 900 } },

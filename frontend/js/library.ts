@@ -87,5 +87,8 @@ export function debounce<A extends unknown[]>(
   };
 }
 
-/** The address of one of a song's pages: singing it, checking its notes, or comparing its separations. */
-export const songPage = (page: "player" | "melody" | "lab", songId: string): string => `${page}.html?id=${encodeURIComponent(songId)}`;
+/** A song's own pages: singing it, checking its notes, comparing its separations, or fixing its lyrics. */
+export type SongPageName = "player" | "melody" | "lab" | "lyrics";
+
+/** The address of one of a song's pages. */
+export const songPage = (page: SongPageName, songId: string): string => `${page}.html?id=${encodeURIComponent(songId)}`;
