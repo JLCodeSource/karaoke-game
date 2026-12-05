@@ -132,3 +132,13 @@ def test_one_video_per_turn_once_it_is_sung_and_only_a_video(api: TestClient, so
     assert tv_saves_video(api, str(uuid.uuid4())).status_code == 404
     assert tv_saves_video(api, "not-a-turn").status_code == 404
     assert len(videos_of(api, "Ann")) == 1
+
+
+def test_the_queue_says_which_turns_can_keep_a_video_but_not_whose(api: TestClient, song_id: str) -> None:
+    as_player(api, "Ann")
+    anns = queue_turn(api, song_id, ["Ann"])
+    nobodys = queue_turn(api, song_id, ["Dee"])  # Ann queued it for someone else
+    api.cookies.clear()  # the TV, signed in or not, sees the same
+    turns = {turn["entry_id"]: turn for turn in api.get("/api/v1/queue").json()["turns"]}
+    assert (turns[anns]["has_account"], turns[nobodys]["has_account"]) == (True, False)
+    assert "player_id" not in turns[anns]  # whose it is stays on the server
