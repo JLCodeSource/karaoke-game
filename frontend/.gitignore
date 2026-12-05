@@ -39,6 +39,7 @@ js/dom.js
 js/music-page.js
 js/entry.js
 js/melody-page.js
+js/lyrics-page.js
 js/app.js
 js/errors.js
 services/frame-capture.js
