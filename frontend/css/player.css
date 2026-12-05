@@ -76,7 +76,8 @@ button, input, select { padding: 6px 14px; }
 /* The join QR code has a viewBox and no size of its own (phone_routes.py): this gives it one, whole and square */
 #phone-qr svg { display: block; width: 180px; height: auto; aspect-ratio: 1; background: var(--paper); border-radius: 6px; shape-rendering: crispEdges; }
 /* On the TV page's frame (?tv=1, see tv.html): nobody touches this screen, so only the show remains, big */
-body.tv { background: var(--bg); }
+body.tv { background: var(--bg); font-size: clamp(1.1rem, 3vh, 2.6rem); } /* 3vh: about 28 px even in the TV page's frame, which is shorter than the screen */
+body.tv .hint { font-size: 1em; }
 body.tv main { max-width: none; padding: 8px 24px; }
 body.tv h1, body.tv #song-form, body.tv #queue-box, body.tv #song-list-box, body.tv .controls:not(#phone-box), body.tv #practice,
 body.tv #word-timing, body.tv #lyrics-note, body.tv #lyrics-aligned, body.tv #lyrics-none, body.tv #score-box, body.tv #pitch-debug,
