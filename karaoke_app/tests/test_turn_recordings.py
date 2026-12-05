@@ -9,6 +9,7 @@ from collections.abc import Iterator
 
 import httpx2
 import pytest
+from conftest import HOST_SESSION
 from fakes import FakeStorage
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -64,12 +65,16 @@ def queue_turn(api: TestClient, song_id: str, singers: list[str]) -> str:
     return str(response.json()["entry_id"])
 
 
-def tv_saves_video(api: TestClient, entry_id: str, content_type: str = "video/webm") -> httpx2.Response:
+def tv_saves_video(
+    api: TestClient, entry_id: str, content_type: str = "video/webm", *, host_on_tv: bool = True
+) -> httpx2.Response:
+    """The TV sends a turn's video, with a host signed in on it (and nobody else) unless ``host_on_tv`` is False."""
+    api.cookies.clear()
     return api.post(
         f"/api/v1/queue/{entry_id}/recording",
         params={"offset_ms": 40},
         content=VIDEO,
-        headers={"Content-Type": content_type},
+        headers={"Content-Type": content_type, **(HOST_SESSION if host_on_tv else {})},
     )
 
 
@@ -79,12 +84,11 @@ def videos_of(api: TestClient, name: str) -> list[dict[str, object]]:
     return found
 
 
-def test_the_video_goes_to_the_turns_account_whoever_is_signed_in_on_the_tv(api: TestClient, song_id: str) -> None:
+def test_the_video_goes_to_the_turns_account_not_the_host_on_the_tv(api: TestClient, song_id: str) -> None:
     as_player(api, "Ann")
     entry = queue_turn(api, song_id, ["Ann"])
     api.post("/api/v1/queue/next")
-    as_player(api, "Bob")  # Bob is signed in on the TV: that makes the video no more his
-    saved = tv_saves_video(api, entry)
+    saved = tv_saves_video(api, entry)  # the host signed in on the TV only vouches for the screen
     assert saved.status_code == 201, saved.text
     assert saved.json() == {"saved": True}
     assert videos_of(api, "Bob") == []
@@ -93,12 +97,15 @@ def test_the_video_goes_to_the_turns_account_whoever_is_signed_in_on_the_tv(api:
     assert api.get(f"/api/v1/recordings/{video['recording_id']}").content == VIDEO
 
 
-def test_a_tv_nobody_is_signed_in_on_still_saves_it_for_the_turn(api: TestClient, song_id: str) -> None:
+def test_with_no_host_on_the_tv_nothing_is_kept(api: TestClient, song_id: str) -> None:
     as_player(api, "Ann")
     entry = queue_turn(api, song_id, ["Ann", "Cal"])  # a duet: Ann queued it signed in; Cal is a guest
     api.post("/api/v1/queue/next")
-    api.cookies.clear()
-    assert tv_saves_video(api, entry).status_code == 201
+    refused = tv_saves_video(api, entry, host_on_tv=False)  # anyone on the party's network could send this
+    assert refused.status_code == 401
+    assert "host" in refused.json()["detail"]
+    assert videos_of(api, "Ann") == []
+    assert tv_saves_video(api, entry).status_code == 201, "a host's TV still can, and the duet's video is Ann's"
     assert len(videos_of(api, "Ann")) == 1
 
 
@@ -124,7 +131,7 @@ def test_one_video_per_turn_once_it_is_sung_and_only_a_video(api: TestClient, so
     other_site = api.post(
         f"/api/v1/queue/{entry}/recording",
         content=VIDEO,
-        headers={"Content-Type": "video/webm", "Origin": "https://evil.example"},
+        headers={"Content-Type": "video/webm", "Origin": "https://evil.example", **HOST_SESSION},
     )
     assert other_site.status_code == 403
     assert tv_saves_video(api, entry).status_code == 201
