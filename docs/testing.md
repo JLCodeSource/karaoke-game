@@ -13,6 +13,24 @@ real servers (one MinIO, one Redpanda, and karaoke_app's own Postgres).
 - **Parallel worktrees.** Each run gets its own compose project (`karaoke-ci-<worktree>-<pid>-<n>`) and its own throwaway
   MinIO and Redpanda on free ports. The e2e stack publishes free host ports (`HOST_PORT_*` in `docker-compose.yml`, chosen by `e2e_ports`), so it runs beside
   the live stack; e2e runs still take turns on `/tmp/karaoke-e2e.lock`; the GPU suites already take turns on `/tmp/karaoke-gpu.lock`.
+- **The full-check lock.** Runs take turns on `/tmp/karaoke-fullcheck.lock` (`KARAOKE_FULLCHECK_LOCK` overrides it) only
+  for what starts test servers or compose stacks: the service suites and shared tests (from their first `servers` call,
+  after their types), the root tests (some start containers) and the e2e pipeline with its browser tests. Lint, the MCP
+  server's suite and the player's unit and smoke tests take no lock and run first, so they go ahead while another run
+  holds it; a run that must wait prints `test-changed: waiting for <lock>`. Once taken, the lock is held to the end of the
+  run. Callers don't wrap the script, or `scripts/push.sh`, in `flock` of this lock any more: the script takes it itself.
+  A caller that still does is detected (its `flock` holds the lock for this run) and does not deadlock.
+- **Ports below the ephemeral range.** Test servers and e2e stacks take their host ports from `shared/testing/ports.py`,
+  which picks free ports from 30000 up to the kernel's ephemeral range (`/proc/sys/net/ipv4/ip_local_port_range`, 32768 by
+  default: about 2,700 ports). A port-0 pick comes from that range, which outgoing connections and other programs share, so
+  it could be taken before docker bound it ("address already in use"), and on a busy machine it was. The bands below are
+  shared out between the projects that test on the same machine; keep them apart:
+
+  | Ports | Used by |
+  |---|---|
+  | below 20000 | the live stack's default host ports (`docker-compose.yml`) |
+  | 10000-19999, 20000-29999 | another project's test harness (kept privately) |
+  | 30000 up to the ephemeral range | this project's test servers and e2e stacks (`KARAOKE_TEST_PORT_LOW` moves the start) |
 
 ## Container changes run the e2e pipeline
 
@@ -87,10 +105,29 @@ histories in temp repos with `tests/git_support.py`, which strips the `GIT_*` va
 
 git runs the pre-push hook with its connection to GitHub open, and GitHub drops an idle connection, so a hook that runs
 for more than a few minutes makes the push fail after the checks passed. Use `scripts/push.sh` (the arguments are
-`git push`'s): it runs the checks first, before any connection exists, then pushes with an SSH keepalive. A passed run is
-recorded for the commit and level, so the hook then returns at once. Any edit or new commit invalidates the record.
-Plain `git push` still works; for a long run, set the keepalive once:
-`git config core.sshCommand "ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=40"`.
+`git push`'s): it runs the checks first, before any connection exists, then pushes with an SSH keepalive. The hook then
+finds the tree already passed and returns at once (next section). Plain `git push` still works; for a long run, set the
+keepalive once: `git config core.sshCommand "ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=40"`.
+
+## A tree that passed is not checked again
+
+`scripts/test-changed.sh` records each run that passes everything it ran, keyed by the git tree it ran on, under the clone's
+common git dir (`.git/karaoke-fullcheck/<tree>`, one line per pass: its mode, commit and time). Every worktree of the clone
+sees the record, and the tree, not the commit, is the key: a merge that changes no file is covered too.
+
+- **Mode.** A run's mode is the words of what it adds to the quick checks: `everything` (`TEST_EVERYTHING=1`), `images`
+  (`--images`) and `e2e` (`--e2e`), or `quick` for none. A pass covers a run that asks for nothing it did not run: the
+  worker's `TEST_EVERYTHING=1 ... --e2e` pass covers the plain pre-push run and `scripts/push.sh`, and the coordinator's
+  `TEST_EVERYTHING=1 ... --e2e` review of the same tree. A quick pass never covers a `TEST_EVERYTHING` run.
+  A run without `everything` tests only what differs from its base, so its mode also carries `base:<sha>` (the commit
+  `origin/dev` or `BASE` named) and its pass covers only the same base: once dev moves, the same tree runs again. An
+  `everything` pass covers any base.
+- **Skipping.** A covered run runs nothing and prints the pass it found:
+  `test-changed: tree <tree> already passed (everything e2e | commit <hash> | <time>); nothing to run for base:<sha>`.
+  `TEST_RERUN=1` runs it anyway.
+- **What never writes a record.** A failed or interrupted run (the record is the last step), a run with uncommitted or
+  untracked changes, and a run whose HEAD moved to another tree while it ran. A record is only ever read for HEAD's own
+  tree with a clean working tree, so any edit or new content runs the checks again.
 
 ## Test servers leave nothing behind
 
@@ -245,11 +282,13 @@ sound over WebRTC. So the trace is switched on in the player's URL, and the phon
 3. Press **Play**, sing the song (or the part that goes wrong), then press **Pause** or let the song end. Pausing is the
    stop: the trace is uploaded then, and a **Download pitch trace** link appears with a note saying whether the upload
    worked. Each play-to-pause stretch is its own trace; the ring buffer keeps the last two minutes (12,000 frames).
-4. Tell the coordinator, or fetch the traces yourself (the key is `KARAOKE_API_KEY`):
+4. Tell the coordinator, or fetch the traces yourself as a host: in a browser signed in as a host (with the
+   authenticator code or a passkey), open these addresses and save the second one as `trace.json`. The API key does
+   not open them.
 
-   ```bash
-   curl -s -H "X-API-Key: $KARAOKE_API_KEY" http://localhost:8000/api/v1/debug/pitch-traces          # newest first
-   curl -s -H "X-API-Key: $KARAOKE_API_KEY" http://localhost:8000/api/v1/debug/pitch-traces/<trace_id> > trace.json
+   ```text
+   http://localhost:8000/api/v1/debug/pitch-traces                (newest first)
+   http://localhost:8000/api/v1/debug/pitch-traces/<trace_id>
    ```
 
 A trace is JSON: `fields` names the columns and every row is one frame, about 100 a second: `t` (ms), `source` (`phone`
@@ -257,7 +296,7 @@ or `laptop`), `detector` (`mpm`), `hz` (raw), `clarity`, `rms`, `voiced`, `smoot
 given), `shown_midi` (what the trail drew, folded into the target's octave), `target_midi` and `song_time`.
 
 The server keeps traces in its own private bucket (`MINIO_PITCH_TRACES_BUCKET`, default `karaoke-pitch-traces`), takes at
-most `PITCH_TRACE_MAX_BYTES` (2 MB) per upload, refuses other sites' pages and signed-out clients, and lets only the API key read or delete them (`DELETE` the same URL). It keeps the
+most `PITCH_TRACE_MAX_BYTES` (2 MB) per upload, refuses other sites' pages and signed-out clients, and lets only a host read or delete them (`DELETE` the same URL). It keeps the
 newest `PITCH_TRACE_MAX_COUNT` (200) traces from the last `PITCH_TRACE_MAX_AGE_DAYS` (7) days and drops the rest on each upload.
 The singer's voice is not in a trace, only the numbers the detector made from it.
 

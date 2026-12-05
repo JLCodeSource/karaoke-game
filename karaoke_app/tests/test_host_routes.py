@@ -9,11 +9,13 @@ import secrets
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
+from dataclasses import dataclass
 from datetime import datetime
 
 import pyotp
 import pytest
-from conftest import API_KEY
+from conftest import API_KEY, HOST_SESSION
+from fakes import FakeStorage
 from fastapi.testclient import TestClient
 from soft_authenticator import SoftAuthenticator
 from sqlalchemy import text
@@ -29,8 +31,27 @@ ORIGIN = "http://localhost"
 type OnAccounts = Callable[[Callable[[Accounts], Awaitable[object]]], object]
 
 
+@dataclass
+class FrozenClock:
+    """The server's clock in these tests: it moves only when a test moves it."""
+
+    now: float = 1_800_000_015.0  # a quarter of the way into a 30 s step
+
+    def __call__(self) -> float:
+        return self.now
+
+
+CLOCK = FrozenClock()
+
+
 @pytest.fixture
-def api(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+def clock() -> FrozenClock:
+    CLOCK.now = FrozenClock.now  # each test starts at the same moment
+    return CLOCK
+
+
+@pytest.fixture
+def api(database_url: str, monkeypatch: pytest.MonkeyPatch, clock: FrozenClock) -> Iterator[TestClient]:
     async def wipe() -> None:
         engine = make_engine(database_url)
         async with engine.begin() as conn:
@@ -40,7 +61,9 @@ def api(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
     asyncio.run(wipe())
     monkeypatch.setenv("DATABASE_URL", database_url)
     monkeypatch.setattr(importlib.import_module("players_routes"), "limiter", LoginLimiter(limit=50))
+    monkeypatch.setattr(importlib.import_module("deps"), "MinioClient", FakeStorage)  # the script routes need a store
     with TestClient(importlib.import_module("main").app, base_url=ORIGIN) as client:
+        importlib.import_module("main").app.state.accounts.clock = clock  # codes are checked against the frozen clock
         yield client
 
 
@@ -62,16 +85,15 @@ def accounts(database_url: str) -> OnAccounts:
 
 
 class App:
-    """An authenticator app: codes for the next few time steps, each usable once."""
+    """An authenticator app on the frozen clock: each code is for a new step, so it is current and never reused."""
 
-    def __init__(self, secret: str) -> None:
+    def __init__(self, secret: str, clock: FrozenClock = CLOCK) -> None:
         self.totp = pyotp.TOTP(secret)
-        self.step = int(time.time() // 30) - 1  # the server accepts the step before, this one and the next
+        self.clock = clock
 
     def code(self) -> str:
-        code = self.totp.at(self.step * 30)
-        self.step += 1
-        return code
+        self.clock.now += 30  # the next step: the server takes it and has not seen it
+        return self.totp.at(self.clock.now)
 
 
 def register(api: TestClient, name: str) -> None:
@@ -83,6 +105,14 @@ def turn_on_app(api: TestClient) -> App:
     app = App(api.post("/api/v1/me/totp").json()["secret"])
     assert api.post("/api/v1/me/totp/confirm", json={"code": app.code()}).status_code == 200
     return app
+
+
+def test_the_first_code_still_works_when_the_step_changes_before_it_is_sent(api: TestClient, clock: FrozenClock) -> None:
+    """At a 30 s boundary the code the app made a moment ago must still be one the server takes."""
+    register(api, "Ann")
+    app = App(api.post("/api/v1/me/totp").json()["secret"], clock)
+    clock.now += 30  # the server's step moves on between making the code and sending it
+    assert api.post("/api/v1/me/totp/confirm", json={"code": app.code()}).status_code == 200
 
 
 def add_passkey(api: TestClient) -> SoftAuthenticator:
@@ -136,8 +166,8 @@ def test_signing_in_with_a_passkey_gives_a_host_session(api: TestClient, account
 # --- what a host session opens -------------------------------------------------------------------------------------
 # A key route answers 422 to this nonsense body once its guard lets the request through, and 401 when it does not.
 SONG = "00000000-0000-4000-8000-000000000001"
-KEY_ROUTE = ("PUT", f"/api/v1/songs/{SONG}/lyric-offset")
-NONSENSE = {"offset": "nonsense"}
+KEY_ROUTE = ("PUT", f"/api/v1/songs/{SONG}/stems/active")  # a script route: the batch runner chooses stems
+NONSENSE = {"option": ["nonsense"]}
 
 
 def call_key_route(api: TestClient, **headers: str) -> int:
@@ -215,13 +245,12 @@ def host_names(api: TestClient, **headers: str) -> list[str]:
     return [host["name"] for host in api.get("/api/v1/hosts", headers=headers).json()["hosts"]]
 
 
-def test_the_api_key_makes_the_first_host(api: TestClient) -> None:
+def test_the_api_key_no_longer_makes_a_host(api: TestClient) -> None:
+    """Only the scripts' routes take the key: the first host is made with host_cli (karaoke-security-api-key-scope)."""
     signed_out_player_with_app(api, "Ann")
-    key = {"X-API-Key": API_KEY}
-    made = api.post("/api/v1/hosts", json={"name": "ann"}, headers=key)
-    assert made.status_code == 201, made.text
-    assert made.json()["name"] == "Ann"
-    assert host_names(api, **key) == ["Ann"]
+    refused = api.post("/api/v1/hosts", json={"name": "ann"}, headers={"X-API-Key": API_KEY})
+    assert refused.status_code == 401, refused.text
+    assert host_names(api, **HOST_SESSION) == []
 
 
 def test_a_host_grants_and_revokes_another_host(api: TestClient, accounts: OnAccounts) -> None:
@@ -238,13 +267,13 @@ def test_a_host_grants_and_revokes_another_host(api: TestClient, accounts: OnAcc
 def test_only_a_player_with_a_second_factor_can_be_made_a_host(api: TestClient) -> None:
     register(api, "Bob")
     api.cookies.clear()
-    refused = api.post("/api/v1/hosts", json={"name": "Bob"}, headers={"X-API-Key": API_KEY})
+    refused = api.post("/api/v1/hosts", json={"name": "Bob"}, headers=HOST_SESSION)
     assert refused.status_code == 409
     assert "authenticator" in refused.json()["detail"]
 
 
 def test_an_unknown_name_cannot_be_made_a_host(api: TestClient) -> None:
-    assert api.post("/api/v1/hosts", json={"name": "Nobody"}, headers={"X-API-Key": API_KEY}).status_code == 404
+    assert api.post("/api/v1/hosts", json={"name": "Nobody"}, headers=HOST_SESSION).status_code == 404
 
 
 # --- the audit log -------------------------------------------------------------------------------------------------
@@ -262,7 +291,7 @@ def test_a_hosts_change_is_logged_with_who_what_and_when(api: TestClient, accoun
     before = time.time()
     call_key_route(api)
     newest = host_actions(api)[0]
-    assert (newest["actor"], newest["action"], newest["target"]) == ("Ann", f"PUT /api/v1/songs/{SONG}/lyric-offset", None)
+    assert (newest["actor"], newest["action"], newest["target"]) == ("Ann", f"PUT /api/v1/songs/{SONG}/stems/active", None)
     assert newest["at"] is not None
     assert datetime.fromisoformat(newest["at"]).timestamp() >= before - 1
 
@@ -276,11 +305,10 @@ def test_reading_is_not_logged(api: TestClient, accounts: OnAccounts) -> None:
 
 def test_granting_and_revoking_are_logged_with_the_player(api: TestClient) -> None:
     signed_out_player_with_app(api, "Bob")
-    key = {"X-API-Key": API_KEY}
-    bob = api.post("/api/v1/hosts", json={"name": "bob"}, headers=key).json()
-    api.delete(f"/api/v1/hosts/{bob['player_id']}", headers=key)
-    logged = [(a["actor"], a["action"], a["target"]) for a in host_actions(api, **key)]
-    assert logged == [("API key", "revoke host", "Bob"), ("API key", "grant host", "Bob")], "newest first"
+    bob = api.post("/api/v1/hosts", json={"name": "bob"}, headers=HOST_SESSION).json()
+    api.delete(f"/api/v1/hosts/{bob['player_id']}", headers=HOST_SESSION)
+    logged = [(a["actor"], a["action"], a["target"]) for a in host_actions(api, **HOST_SESSION)]
+    assert logged == [("Test host", "revoke host", "Bob"), ("Test host", "grant host", "Bob")], "newest first"
 
 
 def me(api: TestClient) -> dict[str, object]:

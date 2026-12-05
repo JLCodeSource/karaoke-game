@@ -4,14 +4,18 @@ These tests have no database, so a request that gets past the limiter ends in 50
 answer is 429 with Retry-After. The addresses are what uvicorn resolved from Caddy's X-Forwarded-For (address_key).
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 import httpx2
 import pytest
+from fakes import FakeStorage
 from fastapi.testclient import TestClient
 
+from deps import get_recordings, get_shares
 from main import app
+from recordings import RecordingStore
 from settings import get_settings
+from shares import ShareStore
 
 OWN = {"Origin": "http://testserver"}
 EVIL = {"Origin": "http://evil.example"}
@@ -24,6 +28,17 @@ def _no_database(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(app.state, "queue", None, raising=False)
     monkeypatch.setattr(app.state, "performances", None, raising=False)
     monkeypatch.setattr(app.state, "accounts", None, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _in_memory_shares() -> Iterator[None]:
+    """The share-link routes read in-memory stores (these tests run no MinIO)."""
+    storage = FakeStorage()
+    app.dependency_overrides[get_shares] = lambda: ShareStore(storage, "recordings")
+    app.dependency_overrides[get_recordings] = lambda: RecordingStore(storage, "recordings", 1024)
+    yield
+    app.dependency_overrides.pop(get_shares, None)
+    app.dependency_overrides.pop(get_recordings, None)
 
 
 def _from(address: str) -> TestClient:
@@ -53,6 +68,7 @@ def test_the_default_limits_are_generous_but_finite() -> None:
     assert settings.rate_limit_guest_scores == 30
     assert settings.rate_limit_phone_rooms == 60
     assert settings.rate_limit_sign_up == 10
+    assert settings.rate_limit_shared_views == 300  # a video plays as many Range requests
 
 
 def test_the_limits_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -61,10 +77,12 @@ def test_the_limits_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("RATE_LIMIT_GUEST_SCORES", "8")
     monkeypatch.setenv("RATE_LIMIT_PHONE_ROOMS", "9")
     monkeypatch.setenv("RATE_LIMIT_SIGN_UP", "4")
+    monkeypatch.setenv("RATE_LIMIT_SHARED_VIEWS", "5")
     settings = get_settings()
     assert (settings.rate_limit_window_seconds, settings.rate_limit_queue) == (10, 7)
     assert (settings.rate_limit_guest_scores, settings.rate_limit_phone_rooms) == (8, 9)
     assert settings.rate_limit_sign_up == 4
+    assert settings.rate_limit_shared_views == 5
 
 
 @pytest.mark.parametrize("send", [_add_song, _next, _move, _remove])
@@ -134,12 +152,31 @@ def test_cross_site_sign_ups_do_not_use_up_the_allowance(monkeypatch: pytest.Mon
     assert _sign_up(client).status_code == 503
 
 
+def _view_share(client: TestClient) -> httpx2.Response:
+    return client.get("/api/v1/shared/no-such-link")  # malformed: refused before any storage is asked
+
+
+def _play_share(client: TestClient) -> httpx2.Response:
+    return client.get("/api/v1/shared/no-such-link/media")
+
+
+def test_viewing_and_playing_a_shared_link_share_one_allowance(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A guesser cannot double their tries by alternating the two routes."""
+    monkeypatch.setenv("RATE_LIMIT_SHARED_VIEWS", "2")
+    client = _from("198.51.100.1")
+    assert [_view_share(client).status_code, _play_share(client).status_code] == [404, 404]
+    assert _view_share(client).status_code == 429
+    assert _play_share(client).status_code == 429
+
+
 # (the limit's variable, a request on its route, what the route answers when it is let through)
 OPEN_ROUTES = [
     pytest.param("RATE_LIMIT_QUEUE", _add_song, 503, id="queue"),
     pytest.param("RATE_LIMIT_GUEST_SCORES", _guest_score, 503, id="guest-scores"),
     pytest.param("RATE_LIMIT_PHONE_ROOMS", _open_room, 201, id="phone-rooms"),
     pytest.param("RATE_LIMIT_SIGN_UP", _sign_up, 503, id="sign-up"),
+    pytest.param("RATE_LIMIT_SHARED_VIEWS", _view_share, 404, id="shared-view"),
+    pytest.param("RATE_LIMIT_SHARED_VIEWS", _play_share, 404, id="shared-media"),
 ]
 
 

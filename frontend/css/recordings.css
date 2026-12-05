@@ -13,3 +13,6 @@ button { font: inherit; padding: 4px 10px; margin: 8px 8px 0 0; border-radius: 6
 .danger { border-color: #c53030; }
 select { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid #4a5568; background: #2d3748; color: inherit; margin-left: 6px; }
 label[for="kind"] { color: #a0aec0; }
+.share-panel { margin-top: 8px; padding: 8px; border: 1px solid #2d3748; border-radius: 6px; }
+.share-panel input.link { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid #4a5568; background: #2d3748; color: inherit; }
+.links { padding-left: 18px; }

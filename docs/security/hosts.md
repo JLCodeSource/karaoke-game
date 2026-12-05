@@ -23,28 +23,32 @@ grant/revoke helpers), `hosts_routes.py` (HTTP), `host_cli.py` (command line). T
 
 ## What a host can do
 
-Every route that took `X-API-Key` now takes either the key or a host's session. The guard is `auth.host_or_key`;
-`auth.require_host` adds the audit log, and is what the managing routes use. The route inventory calls this
-`host-or-key` (see [api-auth.md](api-auth.md)).
+A host's session opens every managing route. The API key opens only the routes scripts call (bead
+`karaoke-security-api-key-scope`); the route inventory names the two guards ([api-auth.md](api-auth.md)):
 
-- **The API key keeps working** for scripts (the batch runner, ingest with curl). A key that is sent is always checked,
-  so a wrong key is refused (401) even from a host's browser; it never falls back to the session.
+| Guard | Routes | Who |
+| --- | --- | --- |
+| `host-or-key` (`auth.host_or_key`, with the audit log `auth.require_host_or_key`) | `POST /api/v1/songs`, `POST /api/v1/songs/{id}/reprocess`, `POST /api/v1/reprocess`, `PUT /api/v1/songs/{id}/stems/active`, `POST /api/v1/music/import` | a host, or the key: the batch runner, ingest with curl, the MCP server |
+| `host` (`auth.host_only`, with the audit log `auth.require_host`) | every other managing route: deleting a song, note and lyric corrections, word timing, the lyrics and cover backfills, the debug pitch traces, the hosts routes and the audit log | a host only; the key alone is `401` |
+
+- **On the scripts' routes, a key that is sent is always checked**, so a wrong key is refused (401) even from a host's
+  browser; it never falls back to the session.
+- **On the host routes, a key is ignored**: it neither opens them nor trips a host whose browser still stores one.
 - **A host session counts only from this site's own pages.** The guard includes `same_origin`, so another site's page
   cannot use a host's cookie (403). Scripts send no `Origin` and are not affected.
-- **With no `KARAOKE_API_KEY` set**, a request with a key is still 503 (the key is disabled), but hosts can still sign
-  in and manage songs.
+- **With no `KARAOKE_API_KEY` set**, a request with a key to a script route is still 503 (the key is disabled), but
+  hosts can still sign in and manage songs.
 
 ## Making the first host, and the others
 
 | How | Who can | Command |
 | --- | --- | --- |
 | Command line, on the server | whoever can run commands in the app container | `docker compose exec karaoke-app /app/.venv/bin/python -m host_cli grant <name>` (also `revoke <name>`, `list`) |
-| HTTP with the API key | whoever holds the key | `curl -X POST -H "X-API-Key: $KARAOKE_API_KEY" -H 'Content-Type: application/json' -d '{"name": "<name>"}' http://localhost:8000/api/v1/hosts` |
 | HTTP as a host | any host | `POST /api/v1/hosts {name}`, `DELETE /api/v1/hosts/{player_id}`, `GET /api/v1/hosts` |
 
 The player signs up first (any name), turns on an authenticator app or adds a passkey on the account page, and is then
 granted the role. A host can grant and revoke any host, including themselves; if the last host is revoked, the command
-line or the key makes a new one.
+line makes a new one. The API key no longer can (`401`).
 
 ## The audit log
 
@@ -56,7 +60,7 @@ line or the key makes a new one.
   request that then fails (404, 422) is still logged as attempted.
 - Granting and revoking are logged as `grant host` / `revoke host` with the player's name, whether from HTTP or the
   command line. Reads (`GET`) are not logged.
-- `GET /api/v1/host-actions` lists the newest 500, newest first, to hosts and the key.
+- `GET /api/v1/host-actions` lists the newest 500, newest first, to hosts.
 - The actor's name is copied into the row, so the log reads right after a rename. When a host deletes their account the
   player id is cleared (`ON DELETE SET NULL`) and the name stays.
 - Nothing in a row is secret: no key, cookie or request body is stored.
@@ -65,7 +69,8 @@ line or the key makes a new one.
 
 The pages that used to ask for the pasted key ask `GET /api/v1/me` first; its `host` field is true only for a session
 that has host powers (the same test as the guard). For a host they hide the key field and send no key header, so the
-session carries the request. Anyone else sees the key field as before. Code: `frontend/js/host-key.ts`.
+session carries the request. Anyone else sees the key field as before, but since the key was scoped it works only for
+the upload and the import; correcting notes and word timing need a host. Code: `frontend/js/host-key.ts`.
 
 | Page | What a host no longer pastes the key for |
 | --- | --- |
@@ -105,8 +110,8 @@ screen.**
 
 ## Decided for now, and open
 
-- **The key is not scoped yet.** It still opens every managing route. Scoping it to ingest only is possible now that
-  the pages use host sessions.
+- **The key is scoped to the scripts' routes** (bead `karaoke-security-api-key-scope`, see the table above and the
+  redeploy notes in `CHANGELOG.md`).
 - **No limit on the log's size.** It grows by one row per change; at a party's scale that is small. Pruning can come
   with backups.
 - **Turns follow the browser, not the account.** A signed-in player's turns belong to the browser they queued them

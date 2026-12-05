@@ -21,6 +21,7 @@ DEFAULT_RATE_LIMIT_QUEUE = 120  # a few changes a second from one screen
 DEFAULT_RATE_LIMIT_GUEST_SCORES = 30  # a song takes minutes; this is generous
 DEFAULT_RATE_LIMIT_PHONE_ROOMS = 60  # one room per phone pairing; the browser tests open many
 DEFAULT_RATE_LIMIT_SIGN_UP = 10  # accounts per address per window: a table of friends signing up, not a bot
+DEFAULT_RATE_LIMIT_SHARED_VIEWS = 300  # share-link views and plays: a video plays as many Range requests
 # Phone rooms and their WebSocket (docs/security/phone-rooms.md). A room joins the TV's player page and a guest's phone.
 DEFAULT_PHONE_ROOM_HOURS = 6  # a room ends this long after it opened, even while connected
 DEFAULT_PHONE_IDLE_MINUTES = 30  # ... or this long after the last connection left
@@ -69,6 +70,7 @@ class Settings:
     rate_limit_guest_scores: int  # guest scores one address may post per window (RATE_LIMIT_GUEST_SCORES)
     rate_limit_phone_rooms: int  # phone rooms one address may open per window (RATE_LIMIT_PHONE_ROOMS)
     rate_limit_sign_up: int  # accounts one address may create per window (RATE_LIMIT_SIGN_UP)
+    rate_limit_shared_views: int  # share-link views and plays one address may make per window (RATE_LIMIT_SHARED_VIEWS)
     phone_room_hours: float  # PHONE_ROOM_HOURS
     phone_idle_minutes: float  # PHONE_IDLE_MINUTES
     phone_max_rooms: int  # PHONE_MAX_ROOMS
@@ -110,6 +112,7 @@ def get_settings() -> Settings:
         rate_limit_guest_scores=_int_env("RATE_LIMIT_GUEST_SCORES", DEFAULT_RATE_LIMIT_GUEST_SCORES),
         rate_limit_phone_rooms=_int_env("RATE_LIMIT_PHONE_ROOMS", DEFAULT_RATE_LIMIT_PHONE_ROOMS),
         rate_limit_sign_up=_int_env("RATE_LIMIT_SIGN_UP", DEFAULT_RATE_LIMIT_SIGN_UP),
+        rate_limit_shared_views=_int_env("RATE_LIMIT_SHARED_VIEWS", DEFAULT_RATE_LIMIT_SHARED_VIEWS),
         phone_room_hours=_float_env("PHONE_ROOM_HOURS", DEFAULT_PHONE_ROOM_HOURS),
         phone_idle_minutes=_float_env("PHONE_IDLE_MINUTES", DEFAULT_PHONE_IDLE_MINUTES),
         phone_max_rooms=_int_env("PHONE_MAX_ROOMS", DEFAULT_PHONE_MAX_ROOMS),
