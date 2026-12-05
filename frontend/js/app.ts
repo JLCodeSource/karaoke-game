@@ -18,7 +18,8 @@ import { createTraceSession, toTraceFrame, traceDownload, traceRequested, type T
 import { createRecorder, ghostRuns, loadGhost, saveIfBest } from "./ghost.js";
 import { COMBO_SHOW_AT, comboOf, formatCombo, formatComboResult, type ComboResult } from "./combo.js";
 import { SCENES, loadScene, saveScene, sceneColors, sceneMaker, type SceneId } from "./backdrop.js";
-import { createEffects, loadEffects, prefersReducedMotion, loadEffectsSound, saveEffects, saveEffectsSound } from "./effects.js";
+import { createEffects, loadEffects, loadEffectsSound, saveEffects, saveEffectsSound } from "./effects.js";
+import { prefersReducedMotion } from "./motion.js";
 import { JUDGEMENT_LABELS, createJudgementTracker, formatTally, judgementsUpTo, tallyJudgements, type Judgement, type Tally } from "./judgement.js";
 import { breakdown, createLineJudge, type LineRow } from "./line-score.js";
 import { SPEEDS, createPractice, describeLoop, loopFor, playFrom, type PassResult } from "./practice.js";
