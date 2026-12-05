@@ -2,6 +2,7 @@
 import { byId as $ } from "./dom.js";
 import { describeError } from "./errors.js";
 import { DEFAULT_EXCERPT, blindCandidates, oneOptionNote, clampExcerpt, describeExcerpt, loopExcerpt, ratingBody, saveRating, songLength, stemUrl, type Candidate, type Excerpt, type LabSong, type Stem } from "./lab.js";
+import { fetchStatus } from "./ingest.js";
 import { describeSong, songPage, type SongSummary } from "./library.js";
 import { describeOption, fetchStemOptions, switchStems } from "./stem-options.js";
 
@@ -76,16 +77,6 @@ function play(listening: LabSong, candidate: Candidate): void {
   say("");
 }
 
-/** Each separation option's state for the song, or null when the server cannot say. */
-async function optionStates(songId: string): Promise<Record<string, string> | null> {
-  try {
-    const res = await fetch(`/songs/${encodeURIComponent(songId)}/status`);
-    return res.ok ? (((await res.json()) as { options?: Record<string, string> }).options ?? null) : null;
-  } catch {
-    return null;
-  }
-}
-
 async function chooseSong(): Promise<void> {
   const summary = summaries.get(songSelect.value);
   candidates = [];
@@ -103,7 +94,7 @@ async function chooseSong(): Promise<void> {
   if (!stems || stems.options.length < 2) {
     song = null;
     reset();
-    return say(oneOptionNote(stems?.options ?? [], await optionStates(chosen.id)));
+    return say(oneOptionNote(stems?.options ?? [], await fetchStatus(chosen.id).then((found) => found.options ?? null, () => null)));
   }
   candidates = blindCandidates(stems.options);
   buttons = candidates.map((candidate) => {
