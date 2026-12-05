@@ -121,6 +121,9 @@ services:
     environment:
       - REDPANDA_BROKERS=redpanda:9092
       - SCHEMA_REGISTRY_URL=http://redpanda:8081
+      # The browser tests run on this project's own network, whose subnet Docker picks (below), and play each player's
+      # address the way Caddy forwards it, so one test's lock-out of an address does not reach the rest of the run.
+      - TRUSTED_PROXIES=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
 
   # Caddy (the https profile) fronts the MCP server for tests/e2e/test_mcp_http.py: its certificates go in a throwaway volume
   caddy:
