@@ -7,16 +7,16 @@ export const SCENES = [
     { id: "skyline", label: "City at night" },
     { id: "stars", label: "Starfield" },
 ];
-/** Dim colours close to the roll's background, so the notes stay easy to read on top. */
-const FAR = "#141a33";
-const NEAR = "#1c2444";
-const STAR_FAR = "#2a3260";
-const STAR_NEAR = "#3a4478";
 /** The design tokens (tokens.css) each kind of scene mark is painted in. */
-export const SCENE_TOKENS = {};
-/** The scene's colours, read from the page's tokens (stub). */
-export function sceneColors(_read) {
-    return {};
+export const SCENE_TOKENS = { far: "--scene-far", near: "--scene-near", starFar: "--scene-star-far", starNear: "--scene-star-near" };
+/** The tokens' dark values, for a page whose styles cannot be read: dim, close to the roll's background. */
+const FALLBACK = { far: "#141a33", near: "#1c2444", starFar: "#2a3260", starNear: "#3a4478" };
+/** The scene's colours, read from the page's tokens (`read` gives a custom property's value, "" when unset). */
+export function sceneColors(read) {
+    const colors = { ...FALLBACK };
+    for (const key of Object.keys(SCENE_TOKENS))
+        colors[key] = read(SCENE_TOKENS[key]).trim() || FALLBACK[key];
+    return colors;
 }
 /** A small seeded random generator (mulberry32), so a scene comes out the same every time. */
 function seeded(seed) {
@@ -60,27 +60,27 @@ function stars(width, height, random, count, side) {
     }));
 }
 /** The layers of a scene for a stage of this size, far (slowest) first. */
-export function sceneLayers(id, width, height, _colors) {
+export function sceneLayers(id, width, height, colors = FALLBACK) {
     switch (id) {
         case "hills": {
             const wave = (x, scale, phase) => scale * height * (0.5 + 0.25 * Math.sin((2 * Math.PI * x) / width + phase) + 0.15 * Math.sin((6 * Math.PI * x) / width));
             return [
-                { speed: 0.1, color: FAR, blocks: columns(width, height, 16, (x) => wave(x, 0.6, 0)) },
-                { speed: 0.3, color: NEAR, blocks: columns(width, height, 24, (x) => wave(x, 0.35, 2)) },
+                { speed: 0.1, color: colors.far, blocks: columns(width, height, 16, (x) => wave(x, 0.6, 0)) },
+                { speed: 0.3, color: colors.near, blocks: columns(width, height, 24, (x) => wave(x, 0.35, 2)) },
             ];
         }
         case "skyline": {
             const random = seeded(7);
             return [
-                { speed: 0.12, color: FAR, blocks: towers(width, height, random, [30, 70], [0.3, 0.6]) },
-                { speed: 0.35, color: NEAR, blocks: towers(width, height, random, [50, 110], [0.15, 0.35]) },
+                { speed: 0.12, color: colors.far, blocks: towers(width, height, random, [30, 70], [0.3, 0.6]) },
+                { speed: 0.35, color: colors.near, blocks: towers(width, height, random, [50, 110], [0.15, 0.35]) },
             ];
         }
         case "stars": {
             const random = seeded(11);
             return [
-                { speed: 0.05, color: STAR_FAR, blocks: stars(width, height, random, 40, 2) },
-                { speed: 0.2, color: STAR_NEAR, blocks: stars(width, height, random, 25, 3) },
+                { speed: 0.05, color: colors.starFar, blocks: stars(width, height, random, 40, 2) },
+                { speed: 0.2, color: colors.starNear, blocks: stars(width, height, random, 25, 3) },
             ];
         }
         default:
