@@ -134,7 +134,7 @@ test("stopping hands back the video and lets everything go", async () => {
 /** A queued turn as the TV gets it; with has_account, a signed-in singer queued it for themself. */
 const turnOf = (songId: string, hasAccount = true): KeptTurn => ({ entry_id: `turn-${songId}`, song_id: songId, has_account: hasAccount });
 
-function keeperBench() {
+function keeperBench(hostOnTv = true) {
   const states: ConsentState[] = [];
   const composed: { parts: PerformanceParts; started: number; stopped: number; discarded: number }[] = [];
   const uploads: { entryId: string; blob: Blob }[] = [];
@@ -142,6 +142,7 @@ function keeperBench() {
   const overlayImage = { id: "roll" } as unknown as CanvasImageSource;
   let uploadFails = false;
   const options: PerformanceKeeperOptions = {
+    hostOnTv: async () => hostOnTv,
     backing: () => backing,
     overlay: () => overlayImage,
     onState: (state) => void states.push(state),
@@ -181,6 +182,17 @@ test("asking to record needs a turn with an account: a guest's turn keeps no vid
   await b.keeper.playing();
   assert.equal(b.composed.length, 0);
   assert.deepEqual(b.states, ["needs-account"]);
+});
+
+test("with no host signed in on the TV nothing is recorded, even on a turn with an account, and the phone is told why", async () => {
+  const b = keeperBench(false);
+  b.keeper.turn(turnOf("s1"));
+  b.keeper.singer(fakeStream(["video", "audio"]));
+  assert.equal(await b.keeper.request({ on: true, overlay: false }), "needs-host");
+  await b.keeper.playing();
+  assert.equal(b.composed.length, 0);
+  assert.deepEqual(b.states, ["needs-host"]);
+  assert.equal(await b.keeper.ended(), false);
 });
 
 test("the singer agrees, the song starts, the video is made, and it is saved for the turn at the end", async () => {
