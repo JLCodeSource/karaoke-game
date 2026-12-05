@@ -4,6 +4,7 @@
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 import { expectQr } from "../harness/qr.mjs";
 import { oneNote } from "../harness/wav.mjs";
+import { queueSong } from "../harness/queue.mjs";
 
 /** Check the QR code in `selector` on `page` reads as `expected` and is at least `minWidth` px wide. */
 const checkQr = (page, selector, minWidth, expected, what) => expectQr(page.locator(`${selector} svg`), page.viewportSize(), { minWidth, expected, what });
@@ -36,8 +37,7 @@ test("the remote fits a phone: no sideways scroll, one line per turn, thumb-size
   await seed.song(title, oneNote());
   const remote = await open("remote", { allow: SIGNED_OUT });
   await remote.page.goto("/remote.html");
-  await remote.page.locator("#remote-singers").fill("Eve");
-  await remote.page.locator(`#remote-results li:has-text("${title}") button:has-text("Add")`).click();
+  await queueSong(remote.page, title, "Eve");
   const mine = remote.page.locator('#remote-queue li:has-text("Eve")');
   await expect(mine.locator("button").first()).toBeVisible();
 

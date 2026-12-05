@@ -8,7 +8,7 @@
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 import { expectQr } from "../harness/qr.mjs";
 import { held, oneNote } from "../harness/wav.mjs";
-import { clearQueue } from "../harness/queue.mjs";
+import { clearQueue, queueSong } from "../harness/queue.mjs";
 import { joinPhone } from "../harness/phone.mjs";
 
 const ROOMS = "/api/v1/phone/rooms";
@@ -32,8 +32,7 @@ test("the singer's camera on the TV, and their performance video", async ({ open
   await expect(tv.page.locator("#tv-remote-link")).toHaveText(/\/remote\.html$/);
   const remoteUrl = await tv.page.locator("#tv-remote-link").textContent();
   await remote.page.goto(new URL(remoteUrl).pathname);
-  await remote.page.locator("#remote-singers").fill(`Cat & ${host.name}`);
-  await remote.page.locator(`#remote-results li:has-text("${TITLE}") button:has-text("Add")`).click();
+  await queueSong(remote.page, TITLE, `Cat & ${host.name}`);
   await expect(remote.page.locator("#remote-next")).toHaveText("Start the first turn");
   await remote.page.locator("#remote-next").click();
   if (await tv.page.locator("#tv-start-box").isVisible()) await tv.page.locator("#tv-start").click();
@@ -147,8 +146,7 @@ test("the singer's camera on the TV, and their performance video", async ({ open
   }
 
   // --- a new singer's turn: the TV lets this phone go (microphone off, told why), in the night's one room
-  await remote.page.locator("#remote-singers").fill("Dee");
-  await remote.page.locator(`#remote-results li:has-text("${TITLE}") button:has-text("Add")`).click();
+  await queueSong(remote.page, TITLE, "Dee");
   await expect(remote.page.locator("#remote-next")).toBeEnabled();
   await remote.page.locator("#remote-next").click();
   if (await remote.page.locator("#remote-next").textContent() === "Tap again to skip") await remote.page.locator("#remote-next").click();
