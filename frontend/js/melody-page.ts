@@ -11,6 +11,7 @@ const songId = params.get("id");
 interface Versions {
   original: Note[];
   edited: Note[] | null;
+  version: string; // which corrections these are: sent back as If-Match, so a stale page cannot save over newer ones
 }
 
 interface SongInfo {
