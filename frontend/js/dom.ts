@@ -29,3 +29,8 @@ export function makeButton(text: string, label: string, onclick: () => unknown, 
   el.onclick = onclick;
   return el;
 }
+
+/** Show `text` in `el`, touching the page only when it differs (a rewrite repaints the box even with the same text). */
+export function setText(el: HTMLElement, text: string): void {
+  if (el.textContent !== text) el.textContent = text;
+}
