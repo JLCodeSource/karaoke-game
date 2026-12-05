@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx2
 import pytest
+from conftest import HOST_SESSION
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
@@ -198,8 +199,15 @@ def queue_turn(api: TestClient, song_id: str, singers: list[str]) -> str:
     return str(response.json()["entry_id"])
 
 
-def turn_result(api: TestClient, entry_id: str, score: int, details: dict[str, object] | None = None) -> httpx2.Response:
-    return api.post(f"/api/v1/queue/{entry_id}/result", json={"score": score, "details": details or {}})
+def turn_result(
+    api: TestClient, entry_id: str, score: int, details: dict[str, object] | None = None, *, host_on_tv: bool = True
+) -> httpx2.Response:
+    """The TV saves the turn it played, with a host signed in on it unless ``host_on_tv`` is False."""
+    return api.post(
+        f"/api/v1/queue/{entry_id}/result",
+        json={"score": score, "details": details or {}},
+        headers=HOST_SESSION if host_on_tv else {},
+    )
 
 
 def test_the_tv_saves_a_turns_result_under_its_singers(api: TestClient, song_ids: list[str]) -> None:
@@ -208,7 +216,7 @@ def test_the_tv_saves_a_turns_result_under_its_singers(api: TestClient, song_ids
     as_player(api, "Ann")
     entry = queue_turn(api, lanterns, ["Ann", "Cal"])  # Ann joins the turn signed in; Cal has no account
     api.post("/api/v1/queue/next")
-    api.cookies.clear()  # the TV is not signed in
+    api.cookies.clear()  # the TV has a host signed in, and no player
 
     saved = turn_result(api, entry, 80, played(6, 12))
 
@@ -218,6 +226,24 @@ def test_the_tv_saves_a_turns_result_under_its_singers(api: TestClient, song_ids
     assert [(e["name"], e["score"]) for e in board] == [("Ann", 80)], "Ann's account has it; Cal's is a guest's"
     night = [(e["name"], e["total"], e["perfects"]) for e in night_board(api, since)]
     assert night == [("Ann", 80, 6), ("Cal", 80, 6)], "each singer of the turn is on the night's board"
+
+
+def test_with_no_host_on_the_tv_a_turns_result_goes_on_no_account(api: TestClient, song_ids: list[str]) -> None:
+    lanterns = song_ids[0]
+    since = datetime.now(UTC)
+    as_player(api, "Ann")
+    entry = queue_turn(api, lanterns, ["Ann", "Cal"])
+    api.post("/api/v1/queue/next")
+    api.cookies.clear()  # anyone on the party's network could send this: it must not reach Ann's account
+
+    saved = turn_result(api, entry, 80, played(6, 12), host_on_tv=False)
+
+    assert saved.status_code == 201, saved.text
+    assert saved.json() == {"saved": [{"name": "Ann", "player": False}, {"name": "Cal", "player": False}]}
+    assert api.get(f"/api/v1/songs/{lanterns}/leaderboard").json()["entries"] == [], "no account has it"
+    night = [(e["name"], e["total"]) for e in night_board(api, since)]
+    assert night == [("Ann", 80), ("Cal", 80)], "the night's board still counts both, as guests"
+    assert turn_result(api, entry, 99).status_code == 409, "saved once: a host's TV coming second can't change it"
 
 
 def test_only_the_player_who_joined_a_turn_signed_in_gets_it_on_their_account(api: TestClient, song_ids: list[str]) -> None:
