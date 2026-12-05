@@ -104,6 +104,29 @@ def test_wrong_token_and_unknown_room_are_refused(client: TestClient) -> None:
         assert refused.value.code == code
 
 
+def test_a_turned_away_page_hears_why(client: TestClient) -> None:
+    """A browser sees a close code only on a socket that opened (a refused upgrade is an HTTP 403 and code 1006), so the
+    refusals phone.html explains (wrong token, ended room, another phone live) are accepted and closed with the code."""
+    room, player, phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(room, "player", player)) as host,
+        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
+    ):
+        host.receive_json()
+        _resume_secret(guest)
+        for url, code in (
+            (PEER.format(room, "phone", player), CLOSE_BAD_TOKEN),
+            (PEER.format("nope", "phone", phone), CLOSE_NO_ROOM),
+            (PEER.format(room, "phone", phone), CLOSE_TAKEN),
+        ):
+            with client.websocket_connect(url) as turned_away:  # the upgrade is accepted...
+                with pytest.raises(WebSocketDisconnect) as closed:
+                    turned_away.receive_text()  # ...and closed with the reason, before anything is sent
+                assert closed.value.code == code
+        guest.send_text('{"type":"candidate"}')  # the live phone was not disturbed
+        assert host.receive_json() == {"type": "candidate"}
+
+
 @pytest.mark.parametrize("origin", ["https://evil.example", "null", "http://testserver.evil.example"])
 def test_a_cross_origin_upgrade_is_refused_even_with_the_right_token(client: TestClient, origin: str) -> None:
     room, player, _ = _open(client)
