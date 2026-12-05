@@ -9,6 +9,8 @@
 //   seed.song(title, notes)  a song made of synthesised audio (`notes`, default the TUNE, sung), uploaded through the API and processed by the real
 //                          pipeline; the same title gives the same song for the whole run (source_ref)
 //   seed.account(context)  a new player account, signed in in that context
+//   seed.host(context)     signs that context in as the stack's host (E2E_HOST_*, made by scripts/e2e_host.py), with a
+//                          fresh authenticator code: a host may move or remove anyone's turn
 //
 // Traces, screenshots and videos of a failed test are kept in frontend/e2e-results/artifacts (playwright.config.mjs).
 import { test as base, expect } from "@playwright/test";
@@ -16,6 +18,7 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { sungWav, TUNE } from "./wav.mjs";
+import { freshCode } from "./totp.mjs";
 
 /** Each role's screen, as the person holding it sees it. */
 export const DEVICES = {
@@ -87,6 +90,13 @@ export const test = base.extend({
         const res = await context.request.post("/api/v1/players", { data: account });
         expect(res.status(), `sign-up of ${account.name}: ${await res.text()}`).toBe(201);
         return account;
+      },
+      host: async (context) => {
+        const { E2E_HOST_NAME: name, E2E_HOST_PASSWORD: password, E2E_HOST_TOTP: secret } = process.env;
+        if (!name || !password || !secret) throw new Error("no seeded host: scripts/e2e_host.py sets E2E_HOST_NAME, E2E_HOST_PASSWORD and E2E_HOST_TOTP");
+        const res = await context.request.post("/api/v1/sessions", { data: { name, password, code: await freshCode(secret) } });
+        expect(res.status(), `host sign-in: ${await res.text()}`).toBe(200);
+        return { name };
       },
     });
   },
