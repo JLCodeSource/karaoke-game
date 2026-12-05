@@ -1,0 +1,149 @@
+"""The shared design system: one set of tokens and one set of components, in ``frontend/css/``.
+
+``tokens.css`` holds the custom properties (colour, type scale, spacing, radius and motion) for a dark theme, the
+default, and a light one under ``[data-theme="light"]``. ``ui.css`` builds the shared components from those tokens:
+buttons, inputs, cards, lists, dialogs, toasts and progress. ``components.html`` renders each one, in both themes, for
+review and for screenshot tests.
+"""
+
+import re
+
+import pytest
+
+from tests.frontend_support import CSS, FRONTEND, PAGES, stylesheets, without_comments
+
+TOKENS = CSS / "tokens.css"
+UI = CSS / "ui.css"
+COMPONENTS_PAGE = FRONTEND / "components.html"
+
+# Each group of tokens the components draw on, by the names they use.
+TOKEN_GROUPS = {
+    "colour": [
+        "--bg",
+        "--surface",
+        "--surface-2",
+        "--ink",
+        "--dim",
+        "--line",
+        "--accent",
+        "--accent-ink",
+        "--cool",
+        "--warn",
+        "--danger",
+        "--ok",
+        "--link",
+        "--focus",
+    ],
+    "type scale": ["--font", "--mono", "--text-xs", "--text-sm", "--text-md", "--text-lg", "--text-xl", "--text-2xl"],
+    "spacing": ["--space-1", "--space-2", "--space-3", "--space-4", "--space-5", "--space-6"],
+    "radius": ["--radius-sm", "--radius-md", "--radius-lg", "--radius-pill"],
+    "motion": ["--ease", "--fast", "--slow"],
+}
+# Each component and the class (or element) it is drawn with.
+COMPONENTS = {
+    "button": r"\.btn\b",
+    "primary button": r"\.btn-primary\b",
+    "danger button": r"\.btn-danger\b",
+    "input": r"\.input\b",
+    "field label": r"\.field\b",
+    "card": r"\.card\b",
+    "list": r"\.list\b",
+    "dialog": r"\.dialog\b",
+    "toast": r"\.toast\b",
+    "progress": r"\.progress\b",
+}
+
+
+def _block(css: str, selector: str) -> str:
+    """The declarations of the first rule whose selector list is exactly ``selector``."""
+    css = without_comments(css)
+    match = re.search(r"(?:^|\})\s*" + re.escape(selector) + r"\s*\{([^}]*)\}", css)
+    assert match, f"no rule for {selector}"
+    return match.group(1)
+
+
+def _defined(block: str) -> set[str]:
+    return set(re.findall(r"(--[\w-]+)\s*:", block))
+
+
+def test_the_dark_theme_defines_every_token() -> None:
+    dark = _defined(_block(TOKENS.read_text(), ":root"))
+    for group, names in TOKEN_GROUPS.items():
+        missing = [name for name in names if name not in dark]
+        assert not missing, f"the {group} tokens lack {missing}"
+
+
+def test_the_light_theme_redefines_every_colour() -> None:
+    light = _defined(_block(TOKENS.read_text(), '[data-theme="light"]'))
+    missing = [name for name in TOKEN_GROUPS["colour"] if name not in light]
+    assert not missing, f"the light theme lacks {missing}"
+
+
+def test_reduced_motion_turns_the_motion_tokens_off() -> None:
+    css = TOKENS.read_text()
+    reduced = re.search(r"@media \(prefers-reduced-motion: reduce\)\s*\{\s*:root\s*\{([^}]*)\}", css)
+    assert reduced, "tokens.css has no reduced-motion override"
+    assert {"--fast", "--slow"} <= _defined(reduced.group(1))
+
+
+def test_the_shared_stylesheet_draws_every_component() -> None:
+    css = UI.read_text()
+    for name, pattern in COMPONENTS.items():
+        assert re.search(pattern + r"[^{]*\{", css), f"ui.css has no {name} ({pattern})"
+
+
+def test_the_components_draw_on_the_tokens_not_raw_values() -> None:
+    css = without_comments(UI.read_text())
+    assert "var(--" in css
+    raw = re.findall(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(", css)
+    assert not raw, f"ui.css uses raw colours {raw}"
+
+
+def test_the_components_page_renders_each_component_in_both_themes() -> None:
+    html = COMPONENTS_PAGE.read_text()
+    assert stylesheets(html)[:2] == ["css/tokens.css", "css/ui.css"]
+    assert 'data-theme="light"' in html
+    for name, pattern in COMPONENTS.items():
+        cls = pattern.removeprefix(r"\.").removesuffix(r"\b")
+        assert re.search(r'class="[^"]*\b' + re.escape(cls) + r"\b", html), f"components.html shows no {name}"
+
+
+RAW_COLOUR = re.compile(
+    r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(|"
+    r":\s*(?:white|black|red|green|blue|yellow|orange|pink|purple|grey|gray|silver|navy)\b"
+)
+
+
+@pytest.mark.parametrize("name", sorted(PAGES))
+def test_every_page_links_the_shared_stylesheets_first(name: str) -> None:
+    assert stylesheets(PAGES[name])[:2] == ["css/tokens.css", "css/ui.css"], f"{name} does not start with the shared css"
+
+
+@pytest.mark.parametrize("name", sorted(PAGES))
+def test_no_page_stylesheet_sets_a_raw_colour(name: str) -> None:
+    for href in stylesheets(PAGES[name]):
+        if href == "css/tokens.css":
+            continue
+        raw = RAW_COLOUR.findall(without_comments((FRONTEND / href).read_text()))
+        assert not raw, f"{name}: {href} sets raw colours {raw}; use a token from css/tokens.css"
+
+
+# Each page's one main action (design audit X3: no page had a primary button).
+PRIMARY = {
+    "index.html": "submit",
+    "account.html": "sign-in",
+    "player.html": "play",
+    "melody.html": "save",
+    "music.html": "import-selected",
+    "lab.html": "save",
+    "phone.html": "start-mic",
+    "tv.html": "tv-start",
+    "remote.html": "remote-next",
+}
+
+
+def test_each_page_marks_its_one_main_action_primary() -> None:
+    for name, button_id in PRIMARY.items():
+        primaries = re.findall(r'<button[^>]*\bid="([^"]+)"[^>]*class="[^"]*\bbtn-primary\b', PAGES[name])
+        primaries += re.findall(r'<button[^>]*class="[^"]*\bbtn-primary\b[^"]*"[^>]*\bid="([^"]+)"', PAGES[name])
+        assert primaries == [button_id], f"{name}: primary buttons {primaries}, want only #{button_id}"

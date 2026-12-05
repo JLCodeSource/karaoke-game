@@ -1,7 +1,6 @@
-body { margin: 0; font-family: system-ui, sans-serif; background: #1a202c; color: #e2e8f0; }
 main { max-width: 900px; margin: 0 auto; padding: 20px; }
 h1 { font-size: 1.3rem; }
 video, audio { display: block; width: 100%; max-width: 100%; }
-video { max-height: 70vh; background: #000; border-radius: 6px; }
-#when { color: #a0aec0; font-size: .9rem; }
-#message { color: #fbd38d; }
+video { max-height: 70vh; background: var(--bg-deep); border-radius: 6px; }
+#when { color: var(--dim); font-size: .9rem; }
+#message { color: var(--warn-soft); }

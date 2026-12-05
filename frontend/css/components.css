@@ -1,0 +1,9 @@
+/* The components page: the two themes side by side, each a column of cards. */
+main { max-width: 1200px; margin: 0 auto; padding: var(--space-5); }
+h1 { font-size: var(--text-xl); }
+.themes { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: var(--space-5); }
+.theme { display: grid; gap: var(--space-4); align-content: start; padding: var(--space-4); border-radius: var(--radius-lg); border: 1px solid var(--line); }
+.row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-bottom: var(--space-2); }
+.stack { display: grid; gap: var(--space-2); }
+/* the open dialog is shown in place, not over the page */
+.dialog-demo .dialog { position: static; margin: 0; }

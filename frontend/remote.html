@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Karaoke remote</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/ui.css">
 <link rel="stylesheet" href="css/remote.css">
 </head>
 <body>
@@ -12,7 +14,7 @@
   <section aria-label="Now singing">
     <div id="remote-who"></div>
     <div id="remote-song"></div>
-    <button id="remote-next" disabled>Nobody is waiting</button>
+    <button id="remote-next" class="btn btn-primary" disabled>Nobody is waiting</button>
   </section>
   <p id="remote-notice" role="status" hidden></p>
   <p id="remote-problem" role="alert" hidden></p>
