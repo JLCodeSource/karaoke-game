@@ -41,7 +41,7 @@ import { heldNote, loadRange, saveRange, suggestShift, type VoiceRange } from ".
 import { SHOW, loadSingerName, recordScore, saveSingerName, type BoardEntry } from "./scores.js";
 import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
-import { byId as $, makeButton } from "./dom.js";
+import { byId as $, makeButton, setText } from "./dom.js";
 import { describeError } from "./errors.js";
 import type { StretchNode } from "../vendor/signalsmith-stretch/SignalsmithStretch.mjs";
 import type { Song } from "./types.js";
@@ -352,7 +352,7 @@ function setup(song: Song): void {
     drawRoll(ctx, song.notes, t, { ...dims, range, ...overlay, scene: scene() });
     view.update(lyricTime(t, song.lyricOffset + nudge));
     showCue(song.lyricsTimed ? cueAt(song.lines, lyricTime(t, song.lyricOffset + nudge)) : null);
-    $("time").textContent = `${t.toFixed(1)}s`;
+    setText($("time"), `${t.toFixed(1)}s`);
     canvas.dataset.time = t.toFixed(2);
     if (mic && !audio.paused) {
       const finished = judge.update(t).at(-1);
@@ -371,8 +371,8 @@ function setup(song: Song): void {
     lastFxMs = nowMs;
     if (mic) {
       const { score } = scorer.summary(t);
-      $("score").textContent = String(score);
-      $("score").dataset.value = $("score").textContent;
+      setText($("score"), String(score));
+      $("score").dataset.value = String(score);
       report.score(score);
     }
   };
