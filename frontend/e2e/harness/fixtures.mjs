@@ -11,6 +11,7 @@
 //   seed.account(context)  a new player account, signed in in that context
 //   seed.host(context)     signs that context in as the stack's host (E2E_HOST_*, made by scripts/e2e_host.py), with a
 //                          fresh authenticator code: a host may move or remove anyone's turn
+//   processed(request, id)  waits for the pipeline to finish with a song, as after a reprocessing (imported, not a fixture)
 //
 // Traces, screenshots and videos of a failed test are kept in frontend/e2e-results/artifacts (playwright.config.mjs).
 import { test as base, expect } from "@playwright/test";
@@ -65,12 +66,18 @@ async function uploadSong(request, title, notes) {
   });
   expect(res.status(), `upload of ${title}: ${await res.text()}`).toBeLessThan(300);
   const { song_id: id } = await res.json();
-  await expect.poll(async () => {
+  await processed(request, id, title);
+  return id;
+}
+
+/** Wait until the pipeline has finished with song `id` (`title` names it in the failure), after an upload or a
+ * reprocessing; a song the pipeline gave up on fails at once. */
+export function processed(request, id, title = id) {
+  return expect.poll(async () => {
     const status = (await (await request.get(`/songs/${id}/status`)).json()).status;
     if (status === "failed") throw new Error(`${title} failed in the pipeline`);
     return status;
   }, { message: `${title} should finish processing`, timeout: TIMEOUT, intervals: [2000] }).toBe("completed");
-  return id;
 }
 
 export const test = base.extend({
