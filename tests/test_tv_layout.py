@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from tests.frontend_support import CSS, without_comments
+from tests.frontend_support import CSS, PAGES, without_comments
 
 TV_WIDTH, TV_HEIGHT, ROOT_PX = 1920, 1080, 16
 FLOOR_PX = 28
@@ -113,3 +113,10 @@ def test_the_tv_screens_keep_clear_of_the_overscan(selector: str) -> None:
     vertical, horizontal = _padding("tv.css", selector)
     assert vertical >= SAFE * TV_HEIGHT, f"{selector}: {vertical:.0f}px from the top and bottom, under {SAFE:.1%}"
     assert horizontal >= SAFE * TV_WIDTH, f"{selector}: {horizontal:.0f}px from the sides, under {SAFE:.1%}"
+
+
+def test_the_idle_screen_points_at_the_code_to_scan() -> None:
+    # from the sofa the way in is the code in the corner, not a phone app nobody has opened yet
+    idle = re.search(r'<div id="tv-idle">(.*?)</div>', PAGES["tv.html"], re.S)
+    assert idle, "tv.html has no idle screen"
+    assert re.search(r"[Ss]can the code", idle.group(1)), f"the idle screen does not point at the code: {idle.group(1)}"
