@@ -1,7 +1,7 @@
 // The TV page (tv.html) as its tests need it: an element for each id it declares, with the ones that start hidden.
 import { installPage, type FakePage } from "./fake-dom.ts";
 
-const IDS = ["tv-root", "tv-frame", "tv-idle", "tv-who", "tv-song", "tv-score-box", "tv-score-label", "tv-score", "tv-upnext", "tv-more", "tv-remote-link", "tv-qr", "tv-remote-note", "tv-problem", "tv-start-box", "tv-start", "tv-start-qr", "tv-start-link", "tv-start-note", "tv-video-box", "tv-video", "tv-video-mode", "tv-rec", "tv-boards", "tv-night", "tv-night-leaders", "tv-song-board-box", "tv-song-board-title", "tv-song-board"];
+const IDS = ["tv-root", "tv-frame", "tv-idle", "tv-who", "tv-song", "tv-score-box", "tv-score-label", "tv-score", "tv-upnext", "tv-upnext-empty", "tv-now-tag", "tv-more", "tv-remote-link", "tv-qr", "tv-remote-note", "tv-problem", "tv-start-box", "tv-start", "tv-start-qr", "tv-start-link", "tv-start-note", "tv-video-box", "tv-video", "tv-video-mode", "tv-rec", "tv-boards", "tv-night", "tv-night-leaders", "tv-song-board-box", "tv-song-board-title", "tv-song-board"];
 
 export const tvPageIds: readonly string[] = IDS;
 

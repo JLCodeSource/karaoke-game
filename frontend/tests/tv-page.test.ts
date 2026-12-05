@@ -77,6 +77,8 @@ test("the queue is on screen: who sings, the song, and what is up next", () => {
   assert.deepEqual(page.el("tv-upnext").children.map((li) => li.textContent), ["Anyone - Song b", "Cat - Song c"]);
   assert.equal(page.el("tv-more").hidden, true);
   assert.equal(page.el("tv-idle").hidden, true);
+  assert.equal(page.el("tv-now-tag").hidden, false);
+  assert.equal(page.el("tv-upnext-empty").hidden, true, "with turns waiting, no 'nobody waiting' line");
 });
 
 test("a phone is told where to find the remote: a QR code and the address, on the page and on the start screen", () => {
@@ -227,6 +229,13 @@ test("an empty queue shows the idle screen with the way to add songs", async () 
   assert.equal(frame.hidden, true);
   assert.equal(page.el("tv-who").textContent, "");
   assert.equal(page.el("tv-upnext").children.length, 0);
+});
+
+test("with nobody singing, the header does not say Now singing, and Up next says nobody is waiting (design audit T4)", async () => {
+  await queueChanged(turns());
+  assert.equal(page.el("tv-now-tag").hidden, true);
+  assert.equal(page.el("tv-upnext-empty").hidden, false);
+  assert.equal(page.el("tv-upnext-empty").textContent, "Nobody waiting yet");
 });
 
 test("the idle screen shows the night's ranking alone, and no board at all before anyone has sung", async () => {
