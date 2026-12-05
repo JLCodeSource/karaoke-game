@@ -16,6 +16,8 @@ export interface Turn {
   status?: string;
   /** This browser queued it: it may move or remove it (a host may change any turn). */
   mine?: boolean;
+  /** A signed-in singer queued it for themself: its result and video go to their account (never says whose). */
+  has_account?: boolean;
 }
 
 /** The whole queue as GET /api/v1/queue answers. */

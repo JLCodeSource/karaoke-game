@@ -214,7 +214,8 @@ INVENTORY = {
     ("POST", "/api/v1/passkeys/sign-in"): "same-origin",
     ("POST", "/api/v1/performances"): "session+same-origin",
     ("POST", "/api/v1/guest-performances"): "same-origin",
-    ("POST", "/api/v1/queue/{entry_id}/result"): "same-origin",  # the TV saves the turn it played; see the route
+    ("POST", "/api/v1/queue/{entry_id}/result"): "same-origin",  # open; only a host's TV reaches accounts; see the route
+    ("POST", "/api/v1/queue/{entry_id}/recording"): "host+same-origin",  # a host's TV; kept for the turn's account
     ("POST", "/api/v1/me/claim"): "session+same-origin",
     ("GET", "/api/v1/songs/{song_id}/leaderboard"): "open",
     ("GET", "/api/v1/scoreboard/night"): "open",  # the TV is not signed in: it shows the room the night's scores

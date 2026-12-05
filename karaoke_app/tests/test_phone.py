@@ -6,6 +6,7 @@ import socket
 from collections.abc import Iterator
 from contextlib import contextmanager
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -42,6 +43,9 @@ from settings import (
     get_settings,
 )
 
+if TYPE_CHECKING:
+    from fastapi import WebSocket
+
 PEER = "/api/v1/phone/rooms/{}/ws?role={}&token={}"
 
 
@@ -57,6 +61,13 @@ def _resume_secret(guest: WebSocketTestSession) -> str:
     hello = guest.receive_json()
     assert hello["type"] == "resume"
     return str(hello["secret"])
+
+
+def _refusal(client: TestClient, url: str) -> int:
+    """The close code that turns ``url`` away, at the upgrade or just after it (as test_a_turned_away_page_hears_why)."""
+    with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(url) as turned_away:
+        turned_away.receive_text()
+    return refused.value.code
 
 
 @contextmanager
@@ -94,9 +105,30 @@ def test_wrong_token_and_unknown_room_are_refused(client: TestClient) -> None:
         (PEER.format(room, "player", phone), CLOSE_BAD_TOKEN),
         (PEER.format("nope", "player", player), CLOSE_NO_ROOM),
     ):
-        with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(url):
-            pass
-        assert refused.value.code == code
+        assert _refusal(client, url) == code
+
+
+def test_a_turned_away_page_hears_why(client: TestClient) -> None:
+    """A browser sees a close code only on a socket that opened (a refused upgrade is an HTTP 403 and code 1006), so the
+    refusals phone.html explains (wrong token, ended room, another phone live) are accepted and closed with the code."""
+    room, player, phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(room, "player", player)) as host,
+        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
+    ):
+        host.receive_json()
+        _resume_secret(guest)
+        for url, code in (
+            (PEER.format(room, "phone", player), CLOSE_BAD_TOKEN),
+            (PEER.format("nope", "phone", phone), CLOSE_NO_ROOM),
+            (PEER.format(room, "phone", phone), CLOSE_TAKEN),
+        ):
+            with client.websocket_connect(url) as turned_away:  # the upgrade is accepted...
+                with pytest.raises(WebSocketDisconnect) as closed:
+                    turned_away.receive_text()  # ...and closed with the reason, before anything is sent
+                assert closed.value.code == code
+        guest.send_text('{"type":"candidate"}')  # the live phone was not disturbed
+        assert host.receive_json() == {"type": "candidate"}
 
 
 @pytest.mark.parametrize("origin", ["https://evil.example", "null", "http://testserver.evil.example"])
@@ -228,9 +260,7 @@ def test_a_second_scan_is_refused_while_the_first_phone_is_live(client: TestClie
         _resume_secret(guest)
         guest.receive_json()
         for url in (PEER.format(room, "phone", phone), PEER.format(room, "phone", phone) + "&resume=guess"):
-            with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(url):
-                pass
-            assert refused.value.code == CLOSE_TAKEN
+            assert _refusal(client, url) == CLOSE_TAKEN
         guest.send_text('{"type":"candidate"}')  # the first phone is still the one in the room
         assert host.receive_json() == {"type": "candidate"}
 
@@ -261,9 +291,7 @@ def test_once_the_first_phone_has_gone_a_new_scan_is_admitted_with_a_new_secret(
         with client.websocket_connect(PEER.format(room, "phone", phone)) as second:  # a fresh scan, no secret
             assert _resume_secret(second) != first_secret
             url = PEER.format(room, "phone", phone) + f"&resume={first_secret}"
-            with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(url):
-                pass  # the first phone's secret no longer opens the room
-            assert refused.value.code == CLOSE_TAKEN
+            assert _refusal(client, url) == CLOSE_TAKEN  # the first phone's secret no longer opens the room
 
 
 def test_a_player_for_a_new_singer_releases_the_last_singers_phone(client: TestClient) -> None:
@@ -283,9 +311,7 @@ def test_a_player_for_a_new_singer_releases_the_last_singers_phone(client: TestC
             with client.websocket_connect(PEER.format(room, "phone", phone)) as next_singer:  # a fresh scan
                 assert _resume_secret(next_singer) != secret
                 url = PEER.format(room, "phone", phone) + f"&resume={secret}"
-                with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(url):
-                    pass  # the last singer's phone cannot take the room back
-                assert refused.value.code == CLOSE_TAKEN
+                assert _refusal(client, url) == CLOSE_TAKEN  # the last singer's phone cannot take the room back
 
 
 def test_a_player_for_the_same_singer_keeps_the_phone(client: TestClient) -> None:
@@ -359,6 +385,52 @@ def test_a_busy_address_never_pushes_out_another_guests_room(monkeypatch: pytest
     assert rooms.get(guest.code) is guest
     live = [room for room in busy if rooms.get(room.code) is not None]
     assert live == busy[-DEFAULT_PHONE_MAX_ROOMS_PER_ADDRESS:], "the newest rooms stay, the oldest of that address went first"
+
+
+def _night(monkeypatch: pytest.MonkeyPatch, owners: list[str]) -> tuple[Rooms, Room, list[Room]]:
+    """The TV's room, opened first and in use all night, then newer rooms (one per owner) that nobody uses."""
+    clock = Clock(monkeypatch)
+    rooms = Rooms()
+    tv = rooms.open(owners[0])
+    others = []
+    for owner in owners[1:]:
+        clock.now += 1
+        tv.touch()  # the TV's room keeps being used
+        others.append(rooms.open(owner))
+    clock.now += 1
+    tv.touch()
+    return rooms, tv, others
+
+
+def test_an_address_over_its_quota_keeps_its_busy_room_and_loses_the_stalest(monkeypatch: pytest.MonkeyPatch) -> None:
+    rooms, tv, idle = _night(monkeypatch, ["addr:192.0.2.7"] * DEFAULT_PHONE_MAX_ROOMS_PER_ADDRESS)
+    rooms.open("addr:192.0.2.7")
+    assert rooms.get(tv.code) is tv, "the TV's busy night room was evicted"
+    assert rooms.get(idle[0].code) is None, "the stalest room goes"
+
+
+def test_a_full_table_keeps_the_busy_room_and_loses_the_stalest(monkeypatch: pytest.MonkeyPatch) -> None:
+    owners = [f"addr:192.0.2.{number}" for number in range(DEFAULT_PHONE_MAX_ROOMS)]
+    rooms, tv, idle = _night(monkeypatch, owners)
+    rooms.open("addr:192.0.2.250")
+    assert rooms.get(tv.code) is tv, "the TV's busy night room was evicted"
+    assert rooms.get(idle[0].code) is None, "the stalest room goes"
+
+
+def test_a_connected_room_is_evicted_last_however_long_since_it_was_touched(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Clock(monkeypatch)
+    rooms = Rooms()
+    connected = rooms.open("addr:192.0.2.7")
+    connected.sockets["player"] = cast("WebSocket", object())  # the TV is in it, quietly
+    idle = []
+    for _ in range(DEFAULT_PHONE_MAX_ROOMS_PER_ADDRESS - 1):
+        clock.now += 1
+        idle.append(rooms.open("addr:192.0.2.7"))
+        idle[-1].touch()
+    clock.now += 1
+    rooms.open("addr:192.0.2.7")
+    assert rooms.get(connected.code) is connected, "a room with someone in it was evicted"
+    assert rooms.get(idle[0].code) is None
 
 
 def test_the_quota_counts_the_address_that_opened_the_room(client: TestClient) -> None:
@@ -541,9 +613,7 @@ def test_a_room_nobody_is_in_ends_when_it_has_been_idle(client: TestClient, monk
     clock = Clock(monkeypatch)
     room, player, _ = _open(client)
     clock.now += DEFAULT_PHONE_IDLE_MINUTES * 60 + 1
-    with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(PEER.format(room, "player", player)):
-        pass
-    assert refused.value.code == CLOSE_NO_ROOM
+    assert _refusal(client, PEER.format(room, "player", player)) == CLOSE_NO_ROOM
 
 
 def test_a_room_in_use_is_not_idle(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -599,9 +669,7 @@ def test_phone_idle_minutes_setting_ends_an_empty_room_sooner(client: TestClient
     clock = Clock(monkeypatch)
     room, player, _ = _open(client)
     clock.now += 121  # well under the default thirty minutes
-    with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(PEER.format(room, "player", player)):
-        pass
-    assert refused.value.code == CLOSE_NO_ROOM
+    assert _refusal(client, PEER.format(room, "player", player)) == CLOSE_NO_ROOM
 
 
 def test_phone_max_rooms_setting_caps_all_rooms(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -664,23 +732,17 @@ def test_phone_join_attempts_setting_sets_the_join_allowance(client: TestClient,
     monkeypatch.setenv("PHONE_JOIN_ATTEMPTS_PER_WINDOW", "2")
     room, player, _ = _open(client)
     for _ in range(2):
-        with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(PEER.format(room, "player", "guess")):
-            pass
-        assert refused.value.code == CLOSE_BAD_TOKEN
-    with pytest.raises(WebSocketDisconnect) as throttled, client.websocket_connect(PEER.format(room, "player", player)):
-        pass
-    assert throttled.value.code == CLOSE_RATE_LIMITED
+        assert _refusal(client, PEER.format(room, "player", "guess")) == CLOSE_BAD_TOKEN
+    assert _refusal(client, PEER.format(room, "player", player)) == CLOSE_RATE_LIMITED
 
 
 def test_guessing_tokens_is_throttled_per_address(client: TestClient) -> None:
     room, player, _ = _open(client)
     for _ in range(DEFAULT_PHONE_JOIN_ATTEMPTS_PER_WINDOW):
-        with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(PEER.format(room, "player", "guess")):
-            pass
-        assert refused.value.code == CLOSE_BAD_TOKEN
-    with pytest.raises(WebSocketDisconnect) as throttled, client.websocket_connect(PEER.format(room, "player", player)):
-        pass  # even the right token waits: the address is over its allowance
-    assert throttled.value.code == CLOSE_RATE_LIMITED
+        assert _refusal(client, PEER.format(room, "player", "guess")) == CLOSE_BAD_TOKEN
+    assert (
+        _refusal(client, PEER.format(room, "player", player)) == CLOSE_RATE_LIMITED
+    )  # even the right token waits: the address is over its allowance
 
 
 ROOMS = "/api/v1/phone/rooms"

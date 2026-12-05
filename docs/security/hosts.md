@@ -102,6 +102,11 @@ screen.**
   browser that queues.
 - **Hosts** (a second-factor session, as for the managing routes) may move or remove any turn. Each such change goes in
   the audit log as `<METHOD> <path>`, like the managing routes; a guest's changes to their own turns are not logged.
+- **The TV is a host's screen for accounts.** A turn's result reaches a player's account, and its video is kept at all,
+  only from a TV with a host signed in ([api.md](../api.md#whose-a-turns-result-is)). The host vouches for the screen;
+  the turn still decides whose account it is, never the host. With no host the TV still saves each turn's result,
+  every singer as a guest, so the night's board works, and it says so on screen. These saves are not in the audit log:
+  they are the TV's routine, one per turn, not a host managing anything.
 - **Starting the next turn stays open to every screen.** The TV starts the next turn by itself when a song ends, and
   the remote's big button does the same; neither is signed in. Taking someone's turn out while they sing is a remove,
   so it is a host's (or their own).

@@ -11,3 +11,10 @@ export async function clearQueue(request) {
     if (turns.some((t) => t.status === "singing")) await request.post("/api/v1/queue/next");
   }
 }
+
+/** Queue `title` from a remote page (`page`), sung by `singers`; wait until the remote says it is added. */
+export async function queueSong(page, title, singers) {
+  await page.locator("#remote-singers").fill(singers);
+  await page.locator(`#remote-results li:has-text("${title}") button:has-text("Add")`).click();
+  await expect(page.locator("#remote-notice")).toContainText(title);
+}
