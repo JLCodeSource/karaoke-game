@@ -58,6 +58,7 @@ class MelodyEdit(BaseModel):
 class MelodyVersions(BaseModel):
     original: list[MelodyNote]
     edited: list[MelodyNote] | None
+    version: str  # which corrections these are: a page sends it back as If-Match when it saves
 
 
 class IngestResponse(BaseModel):

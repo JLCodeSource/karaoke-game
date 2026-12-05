@@ -28,6 +28,7 @@ from fastapi import (
     Depends,
     File,
     Form,
+    Header,
     HTTPException,
     Query,
     Request,
@@ -703,6 +704,23 @@ async def _known_song(song_id: str, store: SongStore) -> str:
     return song_id
 
 
+UNEDITED_MELODY = "original"  # the version of a song's notes while it has no corrections
+STALE_MELODY = "Someone else saved this song's notes after you opened them. Reload to see their changes."
+
+
+def _melody_version(edited: list[dict[str, object]] | None) -> str:
+    """Which corrections a page has: "original" for none, else a digest of the notes (the same notes, the same version)."""
+    if edited is None:
+        return UNEDITED_MELODY
+    return hashlib.sha256(json.dumps(edited, sort_keys=True).encode()).hexdigest()[:16]
+
+
+async def _check_current(song_id: str, store: SongStore, if_match: str | None) -> None:
+    """Refuse (412) a change from a page that opened an older version of the corrections; no If-Match, no check."""
+    if if_match is not None and if_match != _melody_version(await store.get_edited_melody(song_id)):
+        raise HTTPException(status.HTTP_412_PRECONDITION_FAILED, STALE_MELODY)
+
+
 @router.get("/api/v1/songs/{song_id}/melody")
 async def get_melody_versions(song_id: str, store: Store) -> MelodyVersions:
     """The notes as extracted, and the corrected copy if there is one: what the melody check page edits."""
@@ -712,23 +730,32 @@ async def get_melody_versions(song_id: str, store: Store) -> MelodyVersions:
         raise HTTPException(status.HTTP_409_CONFLICT, "Song data not ready")
     edited = await store.get_edited_melody(song_id)
     return MelodyVersions(
-        original=[MelodyNote(**n) for n in original], edited=None if edited is None else [MelodyNote(**n) for n in edited]
+        original=[MelodyNote(**n) for n in original],
+        edited=None if edited is None else [MelodyNote(**n) for n in edited],
+        version=_melody_version(edited),
     )
 
 
 @router.put("/api/v1/songs/{song_id}/melody", dependencies=[Depends(require_host)])
-async def put_melody(song_id: str, body: MelodyEdit, store: Store) -> dict[str, int]:
-    """Save corrected notes; the player uses them from now on. The extracted notes are kept."""
+async def put_melody(
+    song_id: str, body: MelodyEdit, store: Store, if_match: Annotated[str | None, Header()] = None
+) -> dict[str, int | str]:
+    """Save corrected notes; the player uses them from now on. The extracted notes are kept.
+
+    With If-Match (the version the page opened), a save over someone else's newer one is refused (412).
+    """
     await _known_song(song_id, store)
+    await _check_current(song_id, store, if_match)
     notes = sorted((n.model_dump() for n in body.notes), key=lambda n: (n["start"], n["pitch"]))
     await store.put_edited_melody(song_id, notes)
-    return {"notes": len(notes)}
+    return {"notes": len(notes), "version": _melody_version(notes)}
 
 
 @router.delete("/api/v1/songs/{song_id}/melody", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_host)])
-async def revert_melody(song_id: str, store: Store) -> Response:
-    """Drop the corrections: the player goes back to the extracted notes."""
+async def revert_melody(song_id: str, store: Store, if_match: Annotated[str | None, Header()] = None) -> Response:
+    """Drop the corrections: the player goes back to the extracted notes (with If-Match, only from a current page)."""
     await _known_song(song_id, store)
+    await _check_current(song_id, store, if_match)
     await store.delete_edited_melody(song_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
