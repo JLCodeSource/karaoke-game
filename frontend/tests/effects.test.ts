@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Judgement } from "../js/judgement.js";
 import { memoryStorage, storageWith } from "./helpers.ts";
-import { BURST_SIZE, MAX_PARTICLES, MILESTONE_EVERY, PARTICLE_LIFE, createParticles, effectFor, effectsActive, loadEffects, loadEffectsSound, loadLowMotion, saveEffects, saveEffectsSound, saveLowMotion } from "../js/effects.js";
+import { BURST_SIZE, MAX_PARTICLES, MILESTONE_EVERY, PARTICLE_LIFE, createParticles, effectFor, effectsActive, loadEffects, loadEffectsSound, saveEffects, saveEffectsSound } from "../js/effects.js";
 
 test("a Miss gets no effect, even at a milestone number", () => {
   assert.equal(effectFor("miss", 0), "none");
@@ -84,18 +84,6 @@ test("the milestone sounds are off by default and the choice is remembered", () 
   assert.equal(loadEffectsSound(storage), true);
   saveEffectsSound(false, storage);
   assert.equal(loadEffectsSound(storage), false);
-});
-
-test("low motion is off by default and the choice is remembered", () => {
-  const storage = memoryStorage();
-  assert.equal(loadLowMotion(storage), false);
-  saveLowMotion(true, storage);
-  assert.equal(loadLowMotion(storage), true);
-  assert.equal(loadLowMotion(memoryStorage()), false, "kept per browser");
-  saveLowMotion(false, storage);
-  assert.equal(loadLowMotion(storage), false);
-  assert.equal(loadLowMotion(undefined), false);
-  assert.doesNotThrow(() => saveLowMotion(true, broken));
 });
 
 test("settings fall back to their defaults when storage is missing or blocked", () => {
