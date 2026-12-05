@@ -105,21 +105,26 @@ def caddy_on_ip() -> Iterator[int]:
     require_docker()
     port = free_port()
     name = f"caddyfile-test-{uuid.uuid4().hex[:8]}"
-    started = start_caddy(name, f"{IP_HOST}:{port}:443", {"KARAOKE_UPSTREAM": "127.0.0.1:5000"})
+    upstreams = {"KARAOKE_UPSTREAM": "127.0.0.1:5000", "KARAOKE_MCP_UPSTREAM": "127.0.0.1:5001"}
+    started = start_caddy(name, f"{IP_HOST}:{port}:443", upstreams)
     assert started.returncode == 0, started.stderr
-    # A stand-in for the app on port 5000 inside Caddy's own network namespace: the headers only appear on answers
-    # that came from an upstream, not on Caddy's own 502 error page
-    upstream = docker(
-        *("run", "-d", "--rm", "--label", "karaoke-test", "--name", f"{name}-app", "--network", f"container:{name}"),
-        caddy_image(),
-        *("caddy", "respond", "--listen", ":5000", "ok"),
-    )
+    # Stand-ins for the app (port 5000) and the MCP server (5001) inside Caddy's own network namespace: the headers
+    # only appear on answers that came from an upstream, not on Caddy's own 502 error page
+    stand_ins = [
+        docker(
+            *("run", "-d", "--rm", "--label", "karaoke-test", "--name", f"{name}-{role}", "--network", f"container:{name}"),
+            caddy_image(),
+            *("caddy", "respond", "--listen", f":{listen}", role),
+        )
+        for role, listen in (("app", 5000), ("mcp", 5001))
+    ]
     try:
-        assert upstream.returncode == 0, upstream.stderr
+        for stand_in in stand_ins:
+            assert stand_in.returncode == 0, stand_in.stderr
         wait_until_ready(name)
         yield port
     finally:
-        docker("rm", "-f", "-v", name, f"{name}-app")
+        docker("rm", "-f", "-v", name, f"{name}-app", f"{name}-mcp")
 
 
 def test_https_handshake_without_sni_succeeds_on_an_ip_host(caddy_on_ip: int) -> None:
@@ -172,22 +177,39 @@ def test_caddy_accepts_the_caddyfile() -> None:
     assert check.returncode == 0, check.stderr
 
 
-def https_headers(port: int) -> dict[str, str]:
-    """Response headers of GET / over HTTPS (Caddy's own CA is not trusted here).
+def https_get(port: int, path: str = "/") -> tuple[dict[str, str], str]:
+    """Response headers and body of GET ``path`` over HTTPS (Caddy's own CA is not trusted here).
 
-    The fixture yields once Caddy has its certificate, so only the stand-in app can still be starting: until it listens,
+    The fixture yields once Caddy has its certificate, so only the stand-ins can still be starting: until one listens,
     Caddy answers 502 with no headers.
     """
     context = untrusting_context()
     deadline = time.monotonic() + 30
     while True:
         conn = http.client.HTTPSConnection(IP_HOST, port, context=context, timeout=10)
-        conn.request("GET", "/")
+        conn.request("GET", path)
         response = conn.getresponse()
+        body = response.read().decode()
         if response.status == HTTP_OK:
-            return {name.lower(): value for name, value in response.getheaders()}
+            return {name.lower(): value for name, value in response.getheaders()}, body
         assert time.monotonic() < deadline, "Caddy never answered 200"
         time.sleep(RETRY_INTERVAL)
+
+
+def https_headers(port: int) -> dict[str, str]:
+    """Response headers of GET / over HTTPS."""
+    return https_get(port)[0]
+
+
+def test_mcp_requests_go_to_the_mcp_server_under_the_apps_headers(caddy_on_ip: int) -> None:
+    """The MCP server publishes no port: Caddy is its only way in, with the same policy and headers as the app."""
+    headers, body = https_get(caddy_on_ip, "/mcp")
+    assert body == "mcp"
+    assert headers["content-security-policy"] == csp_policy()
+    assert headers["x-frame-options"] == "SAMEORIGIN"
+    assert headers["x-content-type-options"] == "nosniff"
+    assert "server" not in headers
+    assert https_get(caddy_on_ip, "/")[1] == "app"
 
 
 def test_responses_carry_the_security_headers_and_hide_the_server(caddy_on_ip: int) -> None:

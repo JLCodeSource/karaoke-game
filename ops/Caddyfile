@@ -50,4 +50,7 @@ http://{$KARAOKE_HOST:localhost} {
 		# Set, not appended to, so an X-Forwarded-For a client sent never reaches the app
 		header_up X-Forwarded-For {remote_host}
 	}
+	# The MCP server (the mcp profile), under the same headers: it publishes no port, so this is its only way in. Without
+	# the profile nothing answers here, and Caddy says 502.
+	reverse_proxy /mcp {$KARAOKE_MCP_UPSTREAM:mcp-service:8000}
 }
