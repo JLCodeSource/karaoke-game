@@ -50,6 +50,7 @@ class QueueTurn(BaseModel):
     singers: list[str]
     status: str
     mine: bool = False  # this browser queued it, so it may move or remove it
+    has_account: bool = False  # the turn is a signed-in singer's, so it can keep a video (never says whose)
 
 
 class QueueView(BaseModel):
@@ -140,6 +141,7 @@ def _out(turn: Turn, me: str | None) -> QueueTurn:
         singers=turn.singers,
         status=turn.status,
         mine=same_owner(turn.added_by, me),
+        has_account=turn.has_account,
     )
 
 
