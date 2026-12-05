@@ -1,4 +1,5 @@
 // The "Your music" page: what is in the music folder and what each file already has.
+import { describeError } from "./errors.js";
 import { hideKeyForHost, KEY_STORE } from "./host-key.js";
 import { byId as $ } from "./dom.js";
 import {
@@ -103,7 +104,7 @@ async function lookUp(tr: FileRow): Promise<void> {
     action.textContent = missed.length ? `No ${missed.join(" or ")} found` : "Found";
     action.className = missed.length ? "none" : "found";
   } catch (err) {
-    action.textContent = err instanceof Error ? err.message : String(err);
+    action.textContent = describeError(err);
     action.className = "none";
   }
   delete tr.dataset.lookup;
@@ -150,7 +151,7 @@ async function importOne(file: MusicFile, apiKey: string): Promise<ImportResult>
     return (await importSongs([file.path], { apiKey, host }))[0] ?? { path: file.path, status: "failed", reason: "The server gave no answer" };
   } catch (err) {
     if (err instanceof KeyRefusedError) throw err; // every other song would meet the same answer
-    return { path: file.path, status: "failed", reason: err instanceof Error ? err.message : String(err) };
+    return { path: file.path, status: "failed", reason: describeError(err) };
   }
 }
 
@@ -171,7 +172,7 @@ async function importChosen(): Promise<void> {
   } catch (err) {
     importing = false; // a refused key: stop, and leave the rest chosen for another try
     showChosen();
-    $("status").textContent = err instanceof Error ? err.message : String(err);
+    $("status").textContent = describeError(err);
     return;
   }
   importing = false;
@@ -203,7 +204,7 @@ async function refresh(): Promise<void> {
         ? `Showing ${listing.files.length} of ${listing.total} files - narrow it down with the search.`
         : `${listing.total} file${listing.total === 1 ? "" : "s"}`;
   } catch (err) {
-    if (ask === latest) $("status").textContent = err instanceof Error ? err.message : String(err);
+    if (ask === latest) $("status").textContent = describeError(err);
   }
 }
 
