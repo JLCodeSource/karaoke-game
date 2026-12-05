@@ -61,6 +61,7 @@ test("the singer can tell at a glance where the phone stands: the status carries
   await page.el("stop").fire("click");
   assert.equal(page.el("status").dataset["state"], "stopped");
   frames.shift()?.();
+  level = 0.1; // as the tests after this one expect it
 });
 
 test("tapping Start microphone joins the room, shows a level bar, and Stop leaves again", async () => {
