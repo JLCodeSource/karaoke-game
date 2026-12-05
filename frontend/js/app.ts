@@ -18,7 +18,8 @@ import { createTraceSession, toTraceFrame, traceDownload, traceRequested, type T
 import { createRecorder, ghostRuns, loadGhost, saveIfBest } from "./ghost.js";
 import { COMBO_SHOW_AT, comboOf, formatCombo, formatComboResult, type ComboResult } from "./combo.js";
 import { SCENES, loadScene, saveScene, sceneColors, sceneMaker, type SceneId } from "./backdrop.js";
-import { createEffects, loadEffects, prefersReducedMotion, loadEffectsSound, saveEffects, saveEffectsSound } from "./effects.js";
+import { createEffects, loadEffects, loadEffectsSound, saveEffects, saveEffectsSound } from "./effects.js";
+import { LOW_MOTION_FRAME_MS, loadLowMotion, prefersReducedMotion, saveLowMotion } from "./motion.js";
 import { JUDGEMENT_LABELS, createJudgementTracker, formatTally, judgementsUpTo, tallyJudgements, type Judgement, type Tally } from "./judgement.js";
 import { breakdown, createLineJudge, type LineRow } from "./line-score.js";
 import { SPEEDS, createPractice, describeLoop, loopFor, playFrom, type PassResult } from "./practice.js";
@@ -40,7 +41,7 @@ import { heldNote, loadRange, saveRange, suggestShift, type VoiceRange } from ".
 import { SHOW, loadSingerName, recordScore, saveSingerName, type BoardEntry } from "./scores.js";
 import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
-import { byId as $, makeBadge, makeButton } from "./dom.js";
+import { byId as $, makeBadge, makeButton, setText } from "./dom.js";
 import { describeError } from "./errors.js";
 import type { StretchNode } from "../vendor/signalsmith-stretch/SignalsmithStretch.mjs";
 import type { Song } from "./types.js";
@@ -292,13 +293,21 @@ function setup(song: Song): void {
   effectsBox.checked = loadEffects();
   soundBox.checked = loadEffectsSound();
   effectsBox.onchange = () => saveEffects(effectsBox.checked);
+  // Low motion: fewer, larger steps (see motion.ts); the system's own request for less motion stills the same things
+  const lowMotionBox = $<HTMLInputElement>("low-motion");
+  lowMotionBox.checked = loadLowMotion();
+  lowMotionBox.onchange = () => {
+    saveLowMotion(lowMotionBox.checked);
+    render(songTime());
+  };
+  const lessMotion = (): boolean => lowMotionBox.checked || prefersReducedMotion();
   soundBox.onchange = () => saveEffectsSound(soundBox.checked);
   let fxAudio: AudioContext | undefined; // made at the first chime, long after the player's first click
   const effects = createEffects({
     ctx: fxCtx,
     size: () => dims,
     wanted: () => effectsBox.checked,
-    reducedMotion: () => prefersReducedMotion(),
+    reducedMotion: lessMotion,
     sound: () => soundBox.checked,
     audio: () => (typeof AudioContext === "undefined" ? undefined : (fxAudio ??= new AudioContext())),
     scale: tvMode ? TV_EFFECTS_SCALE : 1,
@@ -310,12 +319,26 @@ function setup(song: Song): void {
   for (const { id, label } of SCENES) backdropBox.append(new Option(label, id));
   backdropBox.value = loadScene();
   const sceneFor = sceneMaker(sceneColors((token) => (typeof getComputedStyle === "function" ? getComputedStyle(document.documentElement).getPropertyValue(token) : "")));
-  const scene = () => sceneFor(backdropBox.value as SceneId, dims.width, dims.height, prefersReducedMotion);
+  const scene = () => sceneFor(backdropBox.value as SceneId, dims.width, dims.height, lessMotion);
   backdropBox.onchange = () => {
     saveScene(backdropBox.value);
     render(songTime());
   };
   const practice = createPractice(scorer, song.notes, song.lines);
+  /** What the singer adds to the roll at song time t: grades, their pitch trail, the best attempt's line and the dot. */
+  const rollOverlay = (t: number) => {
+    if (!mic) return {};
+    const behind = (dims.width * ROLL.playheadFrac) / ROLL.pxPerSec; // seconds visible left of the playhead
+    const ahead = (dims.width - dims.width * ROLL.playheadFrac) / ROLL.pxPerSec;
+    const newest = trail.last();
+    return {
+      grades: scorer.grades(t),
+      trail: trailPath(trail.runs(t - behind, t), t, { ...dims, ...range }),
+      ghost: ghost && $<HTMLInputElement>("ghost").checked ? trailPath(ghostRuns(ghost.points, t - behind, t + ahead), t, { ...dims, ...range }) : undefined,
+      // the dot shows the pitch in the same octave as the line, once there is a line
+      singer: { midi: newest && newest.midi !== null && singerMidi !== null ? newest.midi : singerMidi },
+    };
+  };
   const render = (t: number): void => {
     if (!audio.paused) {
       const lap = practice.tick(t);
@@ -325,25 +348,10 @@ function setup(song: Song): void {
         return;
       }
     }
-    let overlay = {};
-    if (mic) {
-      const behind = (dims.width * ROLL.playheadFrac) / ROLL.pxPerSec; // seconds visible left of the playhead
-      const newest = trail.last();
-      overlay = {
-        grades: scorer.grades(t),
-        trail: trailPath(trail.runs(t - behind, t), t, { ...dims, ...range }),
-        ghost:
-          ghost && $<HTMLInputElement>("ghost").checked
-            ? trailPath(ghostRuns(ghost.points, t - behind, t + (dims.width - dims.width * ROLL.playheadFrac) / ROLL.pxPerSec), t, { ...dims, ...range })
-            : undefined,
-        // the dot shows the pitch in the same octave as the line, once there is a line
-        singer: { midi: newest && newest.midi !== null && singerMidi !== null ? newest.midi : singerMidi },
-      };
-    }
-    drawRoll(ctx, song.notes, t, { ...dims, range, ...overlay, scene: scene() });
+    drawRoll(ctx, song.notes, t, { ...dims, range, ...rollOverlay(t), scene: scene() });
     view.update(lyricTime(t, song.lyricOffset + nudge));
     showCue(song.lyricsTimed ? cueAt(song.lines, lyricTime(t, song.lyricOffset + nudge)) : null);
-    $("time").textContent = `${t.toFixed(1)}s`;
+    setText($("time"), `${t.toFixed(1)}s`);
     canvas.dataset.time = t.toFixed(2);
     if (mic && !audio.paused) {
       const finished = judge.update(t).at(-1);
@@ -362,13 +370,15 @@ function setup(song: Song): void {
     lastFxMs = nowMs;
     if (mic) {
       const { score } = scorer.summary(t);
-      $("score").textContent = String(score);
-      $("score").dataset.value = $("score").textContent;
+      setText($("score"), String(score));
+      $("score").dataset.value = String(score);
       report.score(score);
     }
   };
   window.addEventListener("resize", () => { dims = size(); render(songTime()); });
-  const transport = createTransport(audio, (t) => render(t - heardDelay(shiftDelay, mixer?.context, audioDelay)));
+  const transport = createTransport(audio, (t) => render(t - heardDelay(shiftDelay, mixer?.context, audioDelay)), {
+    gapMs: () => (lowMotionBox.checked ? LOW_MOTION_FRAME_MS : 0),
+  });
 
   let levelSink: ((frame: Frame) => void) | null = null; // set while calibrating: receives every frame's level
   const onFrame = (frame: Frame): void => {

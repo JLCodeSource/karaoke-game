@@ -111,6 +111,17 @@ Uploads are not affected: an upload runs the one option its manifest names.
     the speed move the scene with the song; there is no tempo in a song's data, so time is the beat it keeps.
   - The colours are the `--scene-*` tokens: dim, with at least 3:1 contrast for the notes (a test checks it). The
     lyrics are a separate panel, so a scene never sits behind them. With `prefers-reduced-motion` the scene holds still.
+* `motion.js`: how much the player moves. The system's `prefers-reduced-motion`, and the player's own **Low motion**
+  box (saved per browser), for a remote desktop or a slow screen share, where every redrawn frame is sent again.
+  - Either one stills the scene and turns off the hit effects. Low motion also has `transport.js` publish a frame at
+    most every 125 ms (`LOW_MOTION_FRAME_MS`), so the roll moves in fewer, larger steps. A seek, pause or end still
+    shows at once, and scoring is unaffected: pitch samples come from the microphone, not the frame loop.
+  - Measured in headless Chromium over 5 s of playback (mock song, 1280×800), plain roll: 60 redraws a second, about
+    1,150 canvas calls and 5.8 ms of frame work a second. With Low motion: 7.4 redraws, 142 canvas calls and 1.7 ms.
+    With Low motion off, the figures match the player before the setting existed.
+  - The frame loop writes the time and score text only when it changes (`setText` in `dom.js`).
+  - The pitch worklet costs about 0.03 ms per 128-sample block on average (p99 0.10 ms), against the 2.67 ms the
+    block lasts, so pitch detection is not where the frame time goes.
 * `mic.js` and `services/pitch-worklet.js`: the microphone (echo cancellation and noise suppression are off
   because they distort pitch) feeds an AudioWorklet that low-passes and decimates to about 16 kHz, keeps a 32 ms ring
   buffer and runs the McLeod pitch method every 10 ms; its clarity and a loudness floor are the voicing gate. Only
