@@ -2,6 +2,7 @@
 // layer scrolls left with the song, slower than the notes (far layers slowest), and wraps round. A frame is only rect
 // fills on the roll's own canvas, which the roll repaints anyway, so a scene adds no repaint area.
 
+import { readText, writeText } from "./number-storage.js";
 import type { KeyValueStorage } from "./types.js";
 
 export type SceneId = "none" | "hills" | "skyline" | "stars";
@@ -17,22 +18,11 @@ const SCENE_KEY = "karaoke.backdrop";
 
 /** The scene the player chose last time; the plain roll when none was chosen, storage is blocked or the scene is gone. */
 export function loadScene(storage: KeyValueStorage | undefined = globalThis.localStorage): SceneId {
-  let saved: string | null | undefined = null;
-  try {
-    saved = storage?.getItem(SCENE_KEY);
-  } catch {
-    // storage blocked: the plain roll
-  }
+  const saved = readText(SCENE_KEY, storage);
   return SCENES.find((s) => s.id === saved)?.id ?? "none";
 }
 
-export function saveScene(id: string, storage: KeyValueStorage | undefined = globalThis.localStorage): void {
-  try {
-    storage?.setItem(SCENE_KEY, id);
-  } catch {
-    // storage unavailable: the choice only lasts for this page
-  }
-}
+export const saveScene = (id: string, storage: KeyValueStorage | undefined = globalThis.localStorage): void => writeText(SCENE_KEY, id, storage);
 
 /** A rectangle of a layer, in the layer's own tile: one stage wide, repeated. */
 export interface Block {

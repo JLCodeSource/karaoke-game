@@ -1,6 +1,7 @@
 // Parallax scenes behind the piano roll: a few original, procedural scenes made of plain rectangles in layers. Each
 // layer scrolls left with the song, slower than the notes (far layers slowest), and wraps round. A frame is only rect
 // fills on the roll's own canvas, which the roll repaints anyway, so a scene adds no repaint area.
+import { readText, writeText } from "./number-storage.js";
 export const SCENES = [
     { id: "none", label: "Plain" },
     { id: "hills", label: "Rolling hills" },
@@ -10,23 +11,10 @@ export const SCENES = [
 const SCENE_KEY = "karaoke.backdrop";
 /** The scene the player chose last time; the plain roll when none was chosen, storage is blocked or the scene is gone. */
 export function loadScene(storage = globalThis.localStorage) {
-    let saved = null;
-    try {
-        saved = storage?.getItem(SCENE_KEY);
-    }
-    catch {
-        // storage blocked: the plain roll
-    }
+    const saved = readText(SCENE_KEY, storage);
     return SCENES.find((s) => s.id === saved)?.id ?? "none";
 }
-export function saveScene(id, storage = globalThis.localStorage) {
-    try {
-        storage?.setItem(SCENE_KEY, id);
-    }
-    catch {
-        // storage unavailable: the choice only lasts for this page
-    }
-}
+export const saveScene = (id, storage = globalThis.localStorage) => writeText(SCENE_KEY, id, storage);
 /** The design tokens (tokens.css) each kind of scene mark is painted in. */
 export const SCENE_TOKENS = { far: "--scene-far", near: "--scene-near", starFar: "--scene-star-far", starNear: "--scene-star-near" };
 /** The tokens' dark values, for a page whose styles cannot be read: dim, close to the roll's background. */
