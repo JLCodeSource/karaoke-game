@@ -217,6 +217,7 @@ async function init(): Promise<void> {
   }
   $<HTMLAnchorElement>("back").href = songPage("player", songId);
   $<HTMLAnchorElement>("compare").href = songPage("lab", songId);
+  $<HTMLAnchorElement>("lyrics").href = songPage("lyrics", songId);
   $<HTMLInputElement>("api-key").value = sessionStorage.getItem(KEY_STORE) ?? "";
   const [song, versions] = await Promise.all([
     fetch(`/songs/${encodeURIComponent(songId)}`).then((r) => (r.ok ? (r.json() as Promise<SongInfo>) : Promise.reject(new Error(`song: ${r.status}`)))),
