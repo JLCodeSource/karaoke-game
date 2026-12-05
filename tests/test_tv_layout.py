@@ -80,3 +80,49 @@ def test_the_players_tv_frame_sets_its_own_text_size() -> None:
 def test_the_small_print_on_the_tv_frame_grows_with_it() -> None:
     # .hint (the phone microphone instructions) is small text everywhere else; on the TV it is body text
     assert re.search(r"font-size:\s*(1em|inherit)", _block("player.css", "body.tv .hint")), "body.tv .hint stays small"
+
+
+# Many TVs crop the picture's edges (overscan). Keeping everything 3.5% in from each edge (the "action safe" area of
+# broadcast practice) means nothing the room needs is cut off.
+SAFE = 0.035
+
+
+def _padding(sheet: str, selector: str) -> tuple[float, float]:
+    """The (vertical, horizontal) padding a rule sets, in px on a 1080p TV; the smaller side of each."""
+    padding = re.search(r"padding:\s*([^;]+)", _block(sheet, selector))
+    assert padding, f"{selector} sets no padding"
+    sides = [px_on_tv(side) or 0 for side in _split_spaces(padding.group(1))]
+    top, right, bottom, left = _four(sides)
+    return min(top, bottom), min(left, right)
+
+
+def _split_spaces(value: str) -> list[str]:
+    parts, depth, current = [], 0, ""
+    for ch in value.strip():
+        depth += ch == "("
+        depth -= ch == ")"
+        if ch == " " and depth == 0:
+            if current:
+                parts.append(current)
+            current = ""
+        else:
+            current += ch
+    return [*parts, current] if current else parts
+
+
+def _four(sides: list[float]) -> tuple[float, float, float, float]:
+    """Top, right, bottom and left from a padding shorthand's one to four values."""
+    if len(sides) == 1:
+        return sides[0], sides[0], sides[0], sides[0]
+    if len(sides) == 2:
+        return sides[0], sides[1], sides[0], sides[1]
+    if len(sides) == 3:
+        return sides[0], sides[1], sides[2], sides[1]
+    return sides[0], sides[1], sides[2], sides[3]
+
+
+@pytest.mark.parametrize("selector", ["#tv-root", "#tv-start-box"])
+def test_the_tv_screens_keep_clear_of_the_overscan(selector: str) -> None:
+    vertical, horizontal = _padding("tv.css", selector)
+    assert vertical >= SAFE * TV_HEIGHT, f"{selector}: {vertical:.0f}px from the top and bottom, under {SAFE:.1%}"
+    assert horizontal >= SAFE * TV_WIDTH, f"{selector}: {horizontal:.0f}px from the sides, under {SAFE:.1%}"
