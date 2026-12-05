@@ -62,16 +62,38 @@ const geometry = () => {
 
 const fold = (midi: number, target: number): number => target + (midi - target) - 12 * Math.round((midi - target) / 12);
 
+/** The roll's colours: the marks repeat tokens.css's --note, --note-suspect, --note-selected, --note-vocal and --ink. */
+const ROLL = {
+  ground: "#111827",
+  octave: "#1f2937",
+  label: "#6b7280",
+  note: "#818cf8",
+  suspect: "#f59e0b",
+  selected: "#f472b6",
+  outline: "#f4f1ff",
+  vocal: "#7dd3fc",
+  playhead: "#fbbf24",
+};
+
+/** Outline a note's box, `pad` pixels out, in `colour`: dashed for `dash`. */
+function outline(x: number, y: number, w: number, h: number, colour: string, pad: number, dash: number[] = []): void {
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = 2;
+  ctx.setLineDash(dash);
+  ctx.strokeRect(x - pad, y - pad, w + 2 * pad, h + 2 * pad);
+  ctx.setLineDash([]);
+}
+
 function draw(): void {
   const g = geometry();
-  ctx.fillStyle = "#111827";
+  ctx.fillStyle = ROLL.ground;
   ctx.fillRect(0, 0, g.width, g.height);
   ctx.font = "10px sans-serif";
   for (let p = range.lo; p <= range.hi; p++) {
     if (p % 12) continue;
-    ctx.fillStyle = "#1f2937";
+    ctx.fillStyle = ROLL.octave;
     ctx.fillRect(0, g.y(p), g.width, g.rowH);
-    ctx.fillStyle = "#6b7280";
+    ctx.fillStyle = ROLL.label;
     ctx.fillText(pitchName(p), 4, g.y(p) + g.rowH - 2);
   }
   const notes = current().notes();
@@ -80,24 +102,16 @@ function draw(): void {
     if (n.start + n.duration < view || n.start > view + SPAN) return;
     const x = g.x(n.start);
     const w = Math.max(2, (n.duration / SPAN) * g.width);
-    ctx.fillStyle = i === selected ? "#f472b6" : "#818cf8";
-    ctx.fillRect(x, g.y(n.pitch), w, Math.max(2, g.rowH - 1));
+    const y = g.y(n.pitch);
+    const h = Math.max(2, g.rowH - 1);
+    ctx.fillStyle = i === selected ? ROLL.selected : ROLL.note;
+    ctx.fillRect(x, y, w, h);
     // a suspect's outline is dashed and the selection's solid, so neither is told by its colour alone (WCAG 1.4.1)
-    if (suspects.includes(i)) {
-      ctx.strokeStyle = "#f59e0b";
-      ctx.lineWidth = 2;
-      ctx.setLineDash([4, 3]);
-      ctx.strokeRect(x - 1, g.y(n.pitch) - 1, w + 2, Math.max(2, g.rowH - 1) + 2);
-      ctx.setLineDash([]);
-    }
-    if (i === selected) {
-      ctx.strokeStyle = "#f4f1ff";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x - 3, g.y(n.pitch) - 3, w + 6, Math.max(2, g.rowH - 1) + 6);
-    }
+    if (suspects.includes(i)) outline(x, y, w, h, ROLL.suspect, 1, [4, 3]);
+    if (i === selected) outline(x, y, w, h, ROLL.outline, 3);
   });
   // the vocal's pitch, folded next to the note it falls in (octave slips are not mistakes)
-  ctx.fillStyle = "#7dd3fc";
+  ctx.fillStyle = ROLL.vocal;
   for (const p of curve) {
     if (p.midi === null || p.t < view || p.t > view + SPAN) continue;
     const note = notes.find((n) => p.t >= n.start && p.t <= n.start + n.duration);
@@ -107,7 +121,7 @@ function draw(): void {
   const vocal = $<HTMLMediaElement>("vocal");
   const playing = !vocal.paused;
   if (playing) {
-    ctx.fillStyle = "#fbbf24";
+    ctx.fillStyle = ROLL.playhead;
     ctx.fillRect(g.x(vocal.currentTime) - 1, 0, 2, g.height);
   }
   $("where").textContent = `${view.toFixed(1)}-${(view + SPAN).toFixed(1)} s of ${songLength.toFixed(0)} s`;
