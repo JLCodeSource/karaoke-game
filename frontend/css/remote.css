@@ -14,7 +14,8 @@ button:disabled { opacity: .35; }
   bottom: calc(.75rem + env(safe-area-inset-bottom)); max-width: 32rem; margin: 0 auto; min-height: 4rem; font-size: 1.3rem; font-weight: 800;
   box-shadow: 0 4px 24px var(--shadow); }
 #remote-next.confirming { background: var(--warn); }
-#remote-next:disabled { background: var(--surface-3); color: var(--dim); opacity: 1; }
+/* nobody waiting: the big button reads as a line of text, not a button to press */
+#remote-next:disabled { background: var(--bg); border-color: transparent; box-shadow: none; color: var(--dim); font-weight: 600; opacity: 1; }
 ol, ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
 li { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
 #remote-queue li { flex-wrap: nowrap; }

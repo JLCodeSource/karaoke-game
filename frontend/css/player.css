@@ -14,6 +14,9 @@ button, input, select { padding: 6px 14px; }
 #song-list .badge { font-size: .75rem; margin-left: 8px; padding: 1px 6px; border-radius: 8px; background: var(--surface-2); color: var(--dim); }
 #song-list img.cover { width: 28px; height: 28px; object-fit: cover; border-radius: 4px; vertical-align: middle; margin-right: 8px; }
 #song-list .unplayable { color: var(--lyric-unsung); }
+/* a song that is not ready: its state is a button that opens why, and what can be done */
+#song-list button.badge { border: 1px solid var(--line); cursor: pointer; text-decoration: underline dotted; }
+#song-list .song-problem { margin: 4px 0 2px 36px; color: var(--ink); font-size: .9rem; }
 #queue-list li { padding: 3px 0; }
 #queue-list li.singing { color: var(--sung); font-weight: 700; }
 #queue-list button, #song-list button { padding: 1px 8px; margin-left: 6px; font-size: .8rem; }

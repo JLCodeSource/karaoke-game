@@ -1,6 +1,6 @@
 // The TV page (tv.html): the night on a big screen. Wiring only: tv.ts decides, this draws.
 import { isHost } from "./account.js";
-import { byId as $ } from "./dom.js";
+import { byId as $, say } from "./dom.js";
 import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
 import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
@@ -73,12 +73,6 @@ installVideoSink(window, {
   },
   record: (request) => keeper.request(request),
 });
-
-/** Show a line of text, or hide it (and empty it) with null. */
-function say(id: string, text: string | null): void {
-  $(id).hidden = text === null;
-  $(id).textContent = text ?? "";
-}
 
 /** A TV with no host signed in still keeps the night's board, as guests, but no account's score or video: say so. */
 async function showHostNotice(): Promise<void> {
