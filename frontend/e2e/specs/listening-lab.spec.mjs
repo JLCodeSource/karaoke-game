@@ -1,6 +1,6 @@
 // The listening lab (lab.html) on the real pipeline: a song separated by two options, played blind under letters, switched
 // at the same spot and rated; then the better-rated option is made the song's own, and the player plays and scores it.
-import { test, expect } from "../harness/fixtures.mjs";
+import { test, expect, processed } from "../harness/fixtures.mjs";
 import { held, oneNote, ONE_PITCH } from "../harness/wav.mjs";
 import { openPlayer, sing } from "../harness/player.mjs";
 
@@ -9,12 +9,6 @@ const READY = "Press a letter to listen, press another to switch at the same spo
 
 /** The song's separation options, and the active one. */
 const stems = async (request, song) => (await request.get(`/api/v1/songs/${song}/stems`)).json();
-
-/** Wait until the song's processing has finished. */
-const processed = (request, song) =>
-  expect.poll(async () => (await (await request.get(`/songs/${song}/status`)).json()).status, {
-    message: "the song's processing", timeout: 10 * 60_000, intervals: [3_000],
-  }).toBe("completed");
 
 /** What the lab's audio element plays: the option, the stem's route, and where it is. */
 const playing = (page) => page.locator("#audio").evaluate((audio) => {
