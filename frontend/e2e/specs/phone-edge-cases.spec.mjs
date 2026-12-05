@@ -47,9 +47,9 @@ test("a phone joins from the TV's QR code, and the TV shows it waiting, connecte
   await expect(phone.page.locator("#wake-note")).toHaveText(/^Could not keep the screen on \(.+\)\. Your voice is still going to the player/);
 
   await phone.page.locator("#stop").tap();
-  // today: "Stopped." is replaced when the stopped link's socket closes (bead karaoke-phone-stop-message)
-  await expect(phone.page.locator("#status")).toHaveText(PHONE.closed);
   await expect(phone.page.locator("#start-mic"), "a stopped phone can start again").toBeVisible();
+  await phone.page.waitForTimeout(1_000); // the stopped socket's close has been reported by now
+  await expect(phone.page.locator("#status")).toHaveText("Stopped.");
   await expect(phone.page.locator("#wake-note")).toBeHidden();
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.left);
   await phone.page.locator("#start-mic").tap(); // the same phone starts again: the same room takes it back
