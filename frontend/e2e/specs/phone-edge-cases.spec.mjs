@@ -11,6 +11,8 @@ const TV = {
 const PHONE = {
   connected: /^Connected: your voice is going to the player/,
   closed: "Disconnected from the game.",
+  taken: "Another phone is already connected to this player.",
+  expired: "This link has expired. Scan the QR code on the player again.",
   released: "Your turn is over: the TV has moved on to the next singer. Thanks for singing!",
 };
 /** A phone turned away before its socket opens: Chrome reports the refused upgrade (HTTP 403) on the console. */
@@ -85,7 +87,7 @@ test("one phone per room: a second is turned away, the first resumes after a rel
 
   // a second phone scans while the first is live: it is turned away, and the first carries on
   const second = await phoneOn(open, path, { allow: REFUSED_UPGRADE });
-  await expect(second.page.locator("#status")).toHaveText(PHONE.closed); // today: the refusal never reaches the page (bead karaoke-phone-refusal-codes)
+  await expect(second.page.locator("#status")).toHaveText(PHONE.taken);
   await expect(first.page.locator("#status")).toHaveText(PHONE.connected);
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
 
@@ -104,7 +106,7 @@ test("one phone per room: a second is turned away, the first resumes after a rel
   await expect(second.page.locator("#status")).toHaveText(PHONE.connected);
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
   await first.page.locator("#start-mic").tap();
-  await expect(first.page.locator("#status")).toHaveText(PHONE.closed); // turned away, as the second was above
+  await expect(first.page.locator("#status")).toHaveText(PHONE.taken); // turned away, as the second was above
 
   // the next singer's turn: its player joins the room with release=1, as the TV page's handover does, and the phone is let go
   const joined = await tv.page.evaluate(({ code, token }) => new Promise((done) => {
@@ -176,7 +178,7 @@ test("an address's rooms are capped: its stalest empty room ends, and too many o
   await expect(phone.page.locator("#status")).toHaveText(PHONE.connected);
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
   const late = await phoneOn(open, joinPath(stale.join_url), { allow: REFUSED_UPGRADE });
-  await expect(late.page.locator("#status")).toHaveText(PHONE.closed); // today: the refusal never reaches the page (bead karaoke-phone-refusal-codes)
+  await expect(late.page.locator("#status")).toHaveText(PHONE.expired); // the room it scanned has ended
 
   // opening rooms is limited per address (RATE_LIMIT_PHONE_ROOMS a window): past it, the TV's phone button says so
   let refused = null;
