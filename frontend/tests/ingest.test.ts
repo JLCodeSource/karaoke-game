@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fetchStub, reply, must } from "./helpers.ts";
-import { buildManifest, buildForm, uploadSong, pollStatus, describeStages, errorMessage, hasAllowedExtension, listSongs } from "../js/ingest.js";
+import { buildManifest, buildForm, uploadSong, pollStatus, describeStages, explainStatus, errorMessage, hasAllowedExtension, listSongs } from "../js/ingest.js";
 
 const file = (name: string, content = "x"): File => new File([content], name);
 
@@ -104,6 +104,22 @@ test("pollStatus returns failed, throws on HTTP errors and gives up", async () =
   assert.equal(failed.status, "failed");
   await assert.rejects(pollStatus("id", { fetchImpl: fetchStub(() => reply({}, { status: 404 })), sleep: async () => {} }), /404/);
   await assert.rejects(pollStatus("id", { maxPolls: 2, fetchImpl: fetchStub(() => reply({ status: "processing" })), sleep: async () => {} }), /Gave up/);
+});
+
+// design audit P2: a "failed" or "being prepared" tag said nothing of why, how far along, or what to do
+test("a failed song says at which step and why, in plain words", () => {
+  assert.equal(
+    explainStatus({ status: "failed", stages: { upload: "complete", separation: "error", melody: "pending", lyrics: "none" }, error: "out of GPU memory" }),
+    "It failed while separating vocals: out of GPU memory.",
+  );
+  assert.equal(explainStatus({ status: "failed", stages: { upload: "complete" }, error: null }), "It failed, and the server gave no reason.");
+});
+
+test("a song being prepared lists its steps and what each is doing; lyrics nobody supplied are left out", () => {
+  assert.equal(
+    explainStatus({ status: "processing", stages: { upload: "complete", separation: "processing", melody: "pending", lyrics: "none" } }),
+    "Uploaded: done. Separating vocals: working. Finding the notes: waiting. It can be sung once every step is done.",
+  );
 });
 
 test("describeStages labels every stage in order", () => {
