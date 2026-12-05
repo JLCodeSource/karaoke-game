@@ -245,17 +245,13 @@ export function createPerformanceKeeper({ hostOnTv, backing, overlay, onState, c
     async request(request) {
       if (!request.on) {
         abandon();
-      } else if (!(await hostOnTv())) {
-        consent = null;
-        set("needs-host");
-      } else if (current?.has_account) {
-        consent = request;
-        set("on");
-        if (songPlaying) await playing(); // agreed once the song was going: from now on
-      } else {
-        consent = null;
-        set("needs-account");
+        return state;
       }
+      // a host vouches for this TV; the turn's account keeps the video
+      const refused: ConsentState | null = !(await hostOnTv()) ? "needs-host" : current?.has_account ? null : "needs-account";
+      consent = refused ? null : request;
+      set(refused ?? "on");
+      if (!refused && songPlaying) await playing(); // agreed once the song was going: from now on
       return state;
     },
     playing,
