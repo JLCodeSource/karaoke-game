@@ -19,7 +19,7 @@ from sqlalchemy import text
 import deps
 from db import make_engine
 from settings import get_settings
-from shared.schemas.audio_command import AudioProcessingCommandType
+from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessingCommandType
 from shared.schemas.lyrics_event import LyricsEvent, LyricsEventStatus
 from shared.utils.minio import MinioClient
 from store import SongStore
@@ -27,6 +27,16 @@ from store import SongStore
 URL = "/api/v1/music/import"
 SOUND = synth_wav(1.0)
 LANTERNS = "Invented Band/lanterns.wav"
+
+
+def _param(command: AudioProcessingCommand, name: str) -> object:
+    """One of a queued command's params, None when it has none of that name."""
+    return (command.params or {}).get(name)
+
+
+def _first_runs(publisher: FakePublisher) -> list[AudioProcessingCommand]:
+    """The commands an import queued for its songs' first runs, without the later options."""
+    return [command for command in publisher.commands() if not _param(command, "later")]
 
 
 @pytest.fixture(autouse=True)
@@ -88,8 +98,7 @@ async def test_a_song_is_imported_like_an_upload(
     assert row.source_ref == f"file:{hashlib.sha256((music / LANTERNS).read_bytes()).hexdigest()}"
     assert (row.doc.title, row.doc.artist, row.doc.has_cover) == ("Paper Lanterns", "The Invented Band", True)
     assert await store.get_cover(result["song_id"]) == (PNG, "image/png")
-    first_runs = [c for c in publisher.commands() if not (c.params or {}).get("later")]
-    assert [c.song_id for c in first_runs] == [result["song_id"]], "it goes on to separation and notes"
+    assert [c.song_id for c in _first_runs(publisher)] == [result["song_id"]], "it goes on to separation and notes"
 
 
 @pytest.mark.usefixtures("music", "catalog")
@@ -137,7 +146,7 @@ def test_importing_twice_on_real_postgres_and_minio(
     assert (again["status"], again["song_id"]) == ("already_there", first["song_id"])
     assert catalog_rows() == 1
     assert len(asyncio.run(minio_storage.list_objects(get_settings().source_bucket))) == 3  # audio, manifest, cover
-    assert len([c for c in publisher.commands() if not (c.params or {}).get("later")]) == 1
+    assert len(_first_runs(publisher)) == 1
 
 
 @pytest.mark.asyncio
@@ -262,7 +271,7 @@ def test_an_import_needs_the_api_key_like_an_upload(client: TestClient, publishe
 def _splits(publisher: FakePublisher) -> list[tuple[str, bool]]:
     """Each SPLIT queued, in order: its option and whether it is a later run."""
     return [
-        (str((c.params or {}).get("quality")), bool((c.params or {}).get("later")))
+        (str(_param(c, "quality")), bool(_param(c, "later")))
         for c in publisher.commands()
         if c.command is AudioProcessingCommandType.SPLIT
     ]
@@ -276,7 +285,7 @@ def test_an_import_runs_the_fastest_option_first_and_the_others_later_fastest_fi
 
     assert _splits(publisher) == [("fast", False), ("melband", True), ("high", True), ("bsr368", True)]
     assert {c.song_id for c in publisher.commands()} == {result["song_id"]}
-    assert len({str((c.params or {}).get("source_key")) for c in publisher.commands()}) == 1, "all from the one original"
+    assert len({_param(c, "source_key") for c in publisher.commands()}) == 1, "all from the one original"
     stored = asyncio.run(store.get_song(result["song_id"]))
     assert stored is not None
     assert stored.active_option == "fast", "the song plays the first run's stems"
