@@ -9,7 +9,7 @@ import { installTvPage, tvPageIds } from "./tv-page-fake.ts";
 const page = installTvPage();
 const timers = manualTimers();
 
-const turns = (...list: [string, string, string[], string?][]) => ({ version: 1, turns: list.map(([entry_id, status, singers, artist]) => ({ entry_id, song_id: `s-${entry_id}`, title: `Song ${entry_id}`, artist: artist ?? null, singers, status })) });
+const turns = (...list: [string, string, string[], string?][]) => ({ version: 1, turns: list.map(([entry_id, status, singers, artist]) => ({ entry_id, song_id: `s-${entry_id}`, title: `Song ${entry_id}`, artist: artist ?? null, singers, status, has_account: false as boolean })) });
 let queue = turns(["a", "singing", ["Ann", "Bob"], "Nobody"], ["b", "waiting", []], ["c", "waiting", ["Cat"]]);
 const requests: string[] = [];
 /** The queue changes (to `next`, when given): the server's event reaches the TV page, which redraws. */
@@ -271,17 +271,21 @@ test("trouble with the queue is shown", async () => {
   assert.match(page.el("tv-problem").textContent, /catalog database/);
 });
 
-test("the singer's request to record is answered by the TV, shown on screen and told to the phone, and each turn starts unrecorded", async () => {
+test("the singer's request to record is answered for the turn, whoever is signed in on the TV, shown on screen and told to the phone, and each turn starts unrecorded", async () => {
   const sink = tvWindow["karaokeTvVideo"] as { record(request: { on: boolean; overlay: boolean }): Promise<string> };
   setGlobal("fetch", fetchStub(answer)); // an earlier test left a server that is down
   const pushed: string[] = [];
   (frame as unknown as { contentWindow: object }).contentWindow = { karaokeRecordingState: (state: string) => void pushed.push(state) };
   assert.equal(page.el("tv-rec").hidden, true, "nothing is recorded unless asked");
-  someoneSignedIn = false;
+  const ownTurn = turns(["k", "singing", ["Kim"]]);
+  ownTurn.turns[0]!.has_account = true; // Kim queued it signed in, for themself
+  await queueChanged(turns(["g", "singing", ["Gus"]])); // a guest's turn
+  someoneSignedIn = true; // someone signed in on the TV makes it no more anyone's
   assert.equal(await sink.record({ on: true, overlay: false }), "needs-account");
-  assert.deepEqual(pushed, ["needs-account"]);
+  assert.deepEqual(pushed.filter((state) => state !== "off"), ["needs-account"]);
   assert.equal(page.el("tv-rec").hidden, true);
-  someoneSignedIn = true;
+  await queueChanged(ownTurn);
+  someoneSignedIn = false; // and nobody signed in on the TV takes nothing from Kim
   assert.equal(await sink.record({ on: true, overlay: true }), "on");
   assert.equal(pushed.at(-1), "on");
   assert.equal(page.el("tv-rec").hidden, false, "the screen says it is recording too");

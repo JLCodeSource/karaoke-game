@@ -339,13 +339,13 @@ test("recording is off by default and offered once the camera is on; the singer'
   assert.equal(page.el("record-toggle").textContent, "Record this performance");
 });
 
-test("with nobody signed in on the TV the phone explains why nothing is recorded", async () => {
+test("on a turn with no account the phone explains why nothing is recorded", async () => {
   const socket = await singingWithCamera();
   await page.el("record-toggle").fire("click");
   socket.receive({ type: "record-state", state: "needs-account" });
   assert.equal(page.el("record-badge").hidden, true);
   assert.equal(page.el("record-note").hidden, false);
-  assert.match(page.el("record-note").textContent, /sign in on the TV/i);
+  assert.match(page.el("record-note").textContent, /queue the song yourself, signed in/i);
   assert.equal(page.el("record-toggle").textContent, "Record this performance");
   socket.receive({ type: "record-state", state: "off" });
   assert.equal(page.el("record-note").hidden, true);

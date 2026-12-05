@@ -85,12 +85,32 @@ class UnknownSongError(LookupError):
     pass
 
 
+@dataclass(frozen=True)
+class OwnedTurn:
+    player_id: str
+    song_id: str
+
+
 class UnknownTurnError(LookupError):
     pass
 
 
 class TurnNotOpenError(ValueError):
     """The turn has no result to save now: still waiting, already saved, or too old."""
+
+
+async def _sung_turn(session: AsyncSession, entry_id: str, *, for_update: bool = False) -> QueueEntry:
+    """The turn, once the TV has played it and while it is no older than ``OLDEST_TURN``."""
+    try:
+        key = uuid.UUID(entry_id)
+    except ValueError as err:
+        raise UnknownTurnError(entry_id) from err
+    entry = await session.get(QueueEntry, key, with_for_update=for_update)
+    if entry is None:
+        raise UnknownTurnError(entry_id)
+    if entry.status == "waiting" or entry.created_at < datetime.now(UTC) - OLDEST_TURN:
+        raise TurnNotOpenError(entry_id)
+    return entry
 
 
 class Performances:
@@ -153,16 +173,10 @@ class Performances:
         Only the player who joined the turn signed in (``QueueEntry.player_id``) gets it on their account; every other
         name is a guest's, so a screen that isn't signed in can never put a score on anyone else's account.
         """
-        try:
-            key = uuid.UUID(entry_id)
-        except ValueError as err:
-            raise UnknownTurnError(entry_id) from err
         saved: list[SavedSinger] = []
         async with self.sessions() as session, session.begin():
-            entry = await session.get(QueueEntry, key, with_for_update=True)  # two saves of one turn: the second waits
-            if entry is None:
-                raise UnknownTurnError(entry_id)
-            if entry.status == "waiting" or entry.scored_at is not None or entry.created_at < datetime.now(UTC) - OLDEST_TURN:
+            entry = await _sung_turn(session, entry_id, for_update=True)  # two saves of one turn: the second waits
+            if entry.scored_at is not None:
                 raise TurnNotOpenError(entry_id)
             entry.scored_at = func.now()
             joined = await session.get(Player, entry.player_id) if entry.player_id else None
@@ -181,6 +195,18 @@ class Performances:
                 )
                 saved.append(SavedSinger(name=owner.name if owner else name, player=owner is not None))
         return saved
+
+    async def turn_owner(self, entry_id: str) -> OwnedTurn:
+        """The account a sung turn belongs to: the player who queued it signed in, with their own name among its singers.
+
+        Whoever is signed in on the TV has no say. A turn still waiting, older than ``OLDEST_TURN`` or nobody's has none.
+        """
+        async with self.sessions() as session:
+            entry = await _sung_turn(session, entry_id)
+            joined = await session.get(Player, entry.player_id) if entry.player_id else None
+            if joined is None or joined.name.casefold() not in {name.casefold() for name in entry.singers}:
+                raise TurnNotOpenError(entry_id)
+            return OwnedTurn(player_id=str(joined.player_id), song_id=str(entry.song_id))
 
     async def claim(self, player_id: str, claim_token: str) -> int:
         """Move the guest's scores under the token to the player; how many moved (0 for an unknown or used token)."""
