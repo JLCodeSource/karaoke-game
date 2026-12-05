@@ -5,6 +5,8 @@ later run, so the game records them per option and leaves the song's own status 
 the notes come from the active option's vocals, which the first run made.
 """
 
+import asyncio
+from collections.abc import Awaitable, Callable
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -18,12 +20,18 @@ from shared.schemas.separated_event import SeparatedEvent
 VOCALS, BACKING, SOURCE = "vocals-bucket", "backing-bucket", "source-bucket"
 
 
-def _handler(producer: AsyncMock, *, stems_exist: bool = False) -> SeparationCommandHandler:
+def _handler(
+    producer: AsyncMock,
+    *,
+    stems_exist: bool = False,
+    separate: Callable[[str, str, str], Awaitable[dict[str, str]]] | None = None,
+    max_concurrent: int = 5,
+) -> SeparationCommandHandler:
     with patch("separation_command_handler.StemSeparator") as separator_class:
         separator = MagicMock()
         separator.vocal_bucket, separator.accompaniment_bucket = VOCALS, BACKING
         separator.minio_client.object_exists = AsyncMock(return_value=stems_exist)
-        separator.separate_audio = AsyncMock(return_value={})
+        separator.separate_audio = separate or AsyncMock(return_value={})
         separator_class.return_value = separator
         return SeparationCommandHandler(
             producer=producer,
@@ -31,6 +39,7 @@ def _handler(producer: AsyncMock, *, stems_exist: bool = False) -> SeparationCom
             vocal_bucket=VOCALS,
             accompaniment_bucket=BACKING,
             source_bucket=SOURCE,
+            max_concurrent=max_concurrent,
         )
 
 
@@ -74,3 +83,62 @@ async def test_the_first_run_still_makes_the_notes() -> None:
 
     [melody] = [sent for sent in _sent(producer) if isinstance(sent, AudioProcessingCommand)]
     assert melody.command == AudioProcessingCommandType.EXTRACT_MELODY
+
+
+class _GatedSeparator:
+    """separate_audio that records which option started and holds each run until the test lets it finish."""
+
+    def __init__(self) -> None:
+        self.started: list[str] = []
+        self.release: dict[str, asyncio.Event] = {}
+
+    async def separate_audio(self, _song_id: str, _audio_path: str, option: str) -> dict[str, str]:
+        self.started.append(option)
+        await self.release.setdefault(option, asyncio.Event()).wait()
+        return {}
+
+    def finish(self, option: str) -> None:
+        self.release.setdefault(option, asyncio.Event()).set()
+
+
+async def _settle() -> None:
+    for _ in range(20):
+        await asyncio.sleep(0)
+
+
+@pytest.mark.asyncio
+async def test_a_first_run_goes_before_later_runs_queued_ahead_of_it() -> None:
+    gated = _GatedSeparator()
+    handler = _handler(AsyncMock(spec=BaseProducer), separate=gated.separate_audio)
+    running = asyncio.create_task(handler.handle(_split("high", later=True)))
+    await _settle()
+    waiting = [asyncio.create_task(handler.handle(_split(option, later=True))) for option in ("melband", "bsr368")]
+    first = asyncio.create_task(handler.handle(_split("fast", later=False)))
+    await _settle()
+    assert gated.started == ["high"], "one run at a time"
+
+    gated.finish("high")
+    await _settle()
+    assert gated.started == ["high", "fast"], "the waiting first run goes before the later runs queued ahead of it"
+
+    for option in ("fast", "melband", "bsr368"):
+        gated.finish(option)
+    await asyncio.gather(running, first, *waiting)
+    assert gated.started == ["high", "fast", "melband", "bsr368"], "later runs in the order they came"
+
+
+@pytest.mark.asyncio
+async def test_waiting_later_runs_never_take_the_slots_a_first_run_needs() -> None:
+    gated = _GatedSeparator()
+    # one slot: a later run waiting in it would shut out the first run
+    handler = _handler(AsyncMock(spec=BaseProducer), separate=gated.separate_audio, max_concurrent=1)
+    later = [asyncio.create_task(handler.handle(_split(option, later=True))) for option in ("high", "melband")]
+    await _settle()
+    first = asyncio.create_task(handler.handle(_split("fast", later=False)))
+    gated.finish("high")
+    await _settle()
+    assert gated.started == ["high", "fast"]
+
+    gated.finish("fast")
+    gated.finish("melband")
+    await asyncio.gather(first, *later)
