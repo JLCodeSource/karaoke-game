@@ -4,7 +4,9 @@ import os
 from dataclasses import dataclass
 
 from shared import config
+from shared.separation_options import get_option
 
+DEFAULT_IMPORT_SEPARATION_OPTIONS = "fast,melband,high,bsr368"
 DEFAULT_MAX_UPLOAD_MB = 100
 DEFAULT_PITCH_TRACE_MAX_BYTES = 2 * 1024 * 1024  # two minutes of 100 frames a second is about 1 MB
 DEFAULT_MAX_COUNT = 200  # pitch traces kept; saving another drops the oldest
@@ -85,6 +87,29 @@ class Settings:
     max_sidecar_bytes: int
     max_cover_bytes: int
     enrich_online: bool  # look up missing lyrics and cover art on LRCLIB / MusicBrainz (ENRICH_ONLINE=0 to stop)
+    # the separation options an import runs, fastest first: the first makes the song playable, the rest run later
+    import_separation_options: tuple[str, ...] = ()
+
+    @property
+    def first_import_option(self) -> str:
+        """The option an import separates with first, the fastest: it makes the song playable."""
+        return self.import_separation_options[0]
+
+    @property
+    def later_import_options(self) -> tuple[str, ...]:
+        """The options an import runs after its first, fastest first, when no first run is waiting."""
+        return self.import_separation_options[1:]
+
+
+def _fastest_first(names: str) -> tuple[str, ...]:
+    """The comma-separated option names, fastest first by their benchmarked rate (an unknown name is a ValueError)."""
+    options = [get_option(name.strip()) for name in names.split(",") if name.strip()]
+    if not options:
+        msg = "IMPORT_SEPARATION_OPTIONS names no separation option"
+        raise ValueError(msg)
+    unmeasured = float("inf")  # an option without a measured rate goes after the measured ones
+    ordered = sorted(options, key=lambda option: option.expected_seconds_per_audio_minute or unmeasured)
+    return tuple(dict.fromkeys(option.name for option in ordered))
 
 
 def get_settings() -> Settings:
@@ -127,6 +152,7 @@ def get_settings() -> Settings:
         max_sidecar_bytes=_int_env("MAX_SIDECAR_BYTES", DEFAULT_MAX_SIDECAR_BYTES),
         max_cover_bytes=_int_env("MAX_COVER_BYTES", DEFAULT_MAX_COVER_BYTES),
         enrich_online=os.getenv("ENRICH_ONLINE", "1") != "0",
+        import_separation_options=_fastest_first(os.getenv("IMPORT_SEPARATION_OPTIONS", DEFAULT_IMPORT_SEPARATION_OPTIONS)),
         karaoke_host=os.getenv("KARAOKE_HOST", "").strip() or None,
         https=os.getenv("KARAOKE_HTTPS", "") not in ("", "0"),
         https_port=_int_env("HTTPS_PORT", 8443),

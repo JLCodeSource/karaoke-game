@@ -58,7 +58,7 @@ async def test_emit_without_a_producer_sends_nothing(
         vocal_bucket=vocal_bucket,
         accompaniment_bucket=accompaniment_bucket,
     )
-    event = handler._create_event("song", "user", SeparatedEventStatus.PENDING, "req", "1.0")
+    event = SeparatedEvent(song_id="song", user_id="user", status=SeparatedEventStatus.PENDING, request_id="req")
     await handler._emit_message("topic", event)  # returns quietly: no producer to call
 
 
