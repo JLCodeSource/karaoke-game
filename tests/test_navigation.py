@@ -89,3 +89,10 @@ def test_the_header_marks_the_page_you_are_on(name: str) -> None:
 @pytest.mark.parametrize("name", DESKTOP_PAGES)
 def test_no_page_has_its_own_back_to_the_player_link(name: str) -> None:
     assert not re.search(r">\s*(Back to|To) the player\s*<", PAGES[name]), f"{name} still has its own player link"
+
+
+@pytest.mark.parametrize("name", DESKTOP_PAGES)
+def test_the_header_has_a_place_for_who_is_signed_in(name: str) -> None:
+    html = PAGES[name]
+    assert '<span id="site-who" class="site-who" hidden></span>' in _header(html), f"{name}: no signed-in slot"
+    assert '<script type="module" src="js/site-header.js"></script>' in html, f"{name} does not load the header"
