@@ -125,6 +125,12 @@ const CLOSE_RELEASED = 4410;
 /** A second phone while the first is live. */
 const CLOSE_TAKEN = 4423;
 
+/** Another page showed this phone's resume secret and took its place. */
+const CLOSE_REPLACED = 4409;
+const CLOSE_BAD_ORIGIN = 4403;
+const CLOSE_BAD_MESSAGE = 4400;
+const CLOSE_TOO_BIG = 1009;
+
 /** What the phone page says for each: a wrong token or ended room, a released phone, a second scan. */
 const CLOSE_STATES: Readonly<Record<number, PhoneState>> = {
   [CLOSE_BAD_TOKEN]: "refused",
@@ -132,6 +138,12 @@ const CLOSE_STATES: Readonly<Record<number, PhoneState>> = {
   [CLOSE_RELEASED]: "released",
   [CLOSE_TAKEN]: "taken",
 };
+
+/** Closes the server sends on purpose: joining again would not help. Any other close is a dropped connection. */
+const FINAL_CLOSES: ReadonlySet<number> = new Set([...Object.keys(CLOSE_STATES).map(Number), CLOSE_REPLACED, CLOSE_BAD_ORIGIN, CLOSE_BAD_MESSAGE, CLOSE_TOO_BIG]);
+/** How long a dropped phone waits before joining again: doubling from the first wait, up to the longest. */
+const RETRY_FIRST_MS = 1000;
+const RETRY_LONGEST_MS = 15000;
 
 /** The page's `sessionStorage`, or null where a browser blocks it. */
 function sessionStorageOrNull(): ResumeStorage | null {
@@ -319,9 +331,15 @@ export async function joinAsPhone({
   } catch {
     resume = undefined; // storage blocked
   }
-  const socket = openSocket(roomSocketUrl(origin, room, "phone", token, resume), {
+  let stopped = false;
+  let wait = RETRY_FIRST_MS;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  /** The room's socket; a dropped one is opened again after a wait, showing the resume secret. */
+  const connect = () => openSocket(roomSocketUrl(origin, room, "phone", token, resume), {
     WebSocketImpl: impls.WebSocketImpl,
     onResume: (secret) => {
+      resume = secret; // kept here too, for a reconnect where storage is blocked
+      wait = RETRY_FIRST_MS; // this join worked
       try {
         storage?.setItem(resumeKey, secret);
       } catch {
@@ -338,8 +356,14 @@ export async function joinAsPhone({
       else if (message.type === "candidate" && pc) await pc.addIceCandidate(message.candidate);
       else if (message.type === "record-state" && RECORDING_STATES.includes(message.state)) onRecording?.(message.state);
     },
-    onClose: (code) => onState(CLOSE_STATES[code] ?? "closed"),
+    onClose: (code) => {
+      if (stopped || FINAL_CLOSES.has(code)) return onState(CLOSE_STATES[code] ?? "closed");
+      onState("reconnecting");
+      retry = setTimeout(() => (socket = connect()), wait);
+      wait = Math.min(wait * 2, RETRY_LONGEST_MS);
+    },
   });
+  let socket = connect();
   onState("waiting");
   return {
     stream,
@@ -363,6 +387,8 @@ export async function joinAsPhone({
       socket.send({ type: "record", on, overlay: on && overlay });
     },
     stop() {
+      stopped = true;
+      clearTimeout(retry);
       pc?.close();
       socket.close();
       stream.getTracks().forEach((track) => track.stop());
