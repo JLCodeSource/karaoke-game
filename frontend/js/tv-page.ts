@@ -61,8 +61,7 @@ const keeper = createPerformanceKeeper({
   backing: () => backingOf(frame.contentWindow),
   overlay: () => frame.contentDocument?.getElementById("roll") as HTMLCanvasElement | null, // the player's lyrics and score
   onState: (state) => {
-    $("tv-rec").hidden = state !== "on";
-    $("tv-rec").textContent = state === "on" ? "\u25CF Recording" : "";
+    say("tv-rec", state === "on" ? "\u25CF Recording" : null);
     pushRecordingState(frame.contentWindow, state); // the phone shows it too
   },
 });
@@ -75,11 +74,16 @@ installVideoSink(window, {
   record: (request) => keeper.request(request),
 });
 
+/** Show a line of text, or hide it (and empty it) with null. */
+function say(id: string, text: string | null): void {
+  $(id).hidden = text === null;
+  $(id).textContent = text ?? "";
+}
+
 /** A TV with no host signed in still keeps the night's board, as guests, but no account's score or video: say so. */
 async function showHostNotice(): Promise<void> {
   const host = await isHost().catch(() => false);
-  $("tv-no-host").hidden = host;
-  $("tv-no-host").textContent = host ? "" : "No host is signed in on this TV: scores count on tonight's board only, not on anyone's account, and nothing is filmed. A host signs in on this TV's account page.";
+  say("tv-no-host", host ? null : "No host is signed in on this TV: scores count on tonight's board only, not on anyone's account, and nothing is filmed. A host signs in on this TV's account page.");
 }
 
 function open(turn: Turn | null): void {
@@ -161,8 +165,7 @@ const screen: TvScreen = {
   },
   scoreboard: drawBoards,
   problem(text) {
-    $("tv-problem").hidden = text === null;
-    $("tv-problem").textContent = text ?? "";
+    say("tv-problem", text);
   },
 };
 
@@ -191,8 +194,7 @@ function showRemote(link: RemoteLink): void {
     const address = $<HTMLAnchorElement>(anchor);
     address.textContent = link.url;
     address.href = link.url;
-    $(note).textContent = link.https ? "" : HTTPS_NOTE;
-    $(note).hidden = link.https;
+    say(note, link.https ? null : HTTPS_NOTE);
   }
   showQr($("tv-idle-qr"), link.qrSvg);
 }
