@@ -2,7 +2,7 @@
 // QR code (read from the screen as a phone would), a passkey on Chrome's virtual authenticator, signing out and back in
 // each way, lock-out after failed sign-ins, and one browser's session staying out of another's. Ported from passkeys.mjs
 // and totp-qr.mjs.
-import { createHmac } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 import { policy } from "../static.mjs";
 import { expectQr } from "../qr.mjs";
@@ -116,9 +116,10 @@ for (const role of ["host", "phone"]) {
 }
 
 test("a name is locked out after ten wrong passwords, even for the right one", async ({ open, seed }) => {
-  // From its own address (as Caddy forwards a player's), so the lock on this address does not reach the other tests
+  // From an address of its own (as Caddy forwards a player's), so the lock on it reaches neither the other tests nor a
+  // second run against the same game: the lock lasts the limiter's window
   const { context, page } = await open("host", { allow: [...SIGNED_OUT, /^401 POST \/api\/v1\/sessions$/, /^429 POST \/api\/v1\/sessions$/, /status of 429/] });
-  await context.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.10" });
+  await context.setExtraHTTPHeaders({ "x-forwarded-for": `2001:db8::${randomBytes(2).toString("hex")}:${randomBytes(2).toString("hex")}` });
   await underPolicy(context);
   const account = await seed.account(context, "Locked Singer");
   await context.clearCookies();
