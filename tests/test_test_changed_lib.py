@@ -1,6 +1,7 @@
 """scripts/test-changed-lib.sh: which base a run diffs against, how a run is named, and when its checks may be skipped."""
 
 import os
+import re
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -11,6 +12,13 @@ from tests.git_support import without_git_env
 from tests.script_support import fake_on_path
 
 LIB = Path(__file__).resolve().parent.parent / "scripts" / "test-changed-lib.sh"
+
+
+@pytest.fixture(autouse=True)
+def private_fullcheck_lock(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run of the script in a test takes a lock of its own, never the real one: a full check holding that (the one that
+    runs these tests, or another worktree's) would make the test wait for it."""
+    monkeypatch.setenv("KARAOKE_FULLCHECK_LOCK", str(tmp_path_factory.mktemp("lock") / "fullcheck.lock"))
 
 
 @pytest.fixture(autouse=True)
@@ -69,13 +77,18 @@ def repo(tmp_path: Path) -> Path:
     return clone
 
 
+def cut_from_dev(repo: Path, changed_file: str = "notes_service/x.py") -> None:
+    """Check out `feat`, cut from dev, with one commit that changes CHANGED_FILE."""
+    git(repo, "checkout", "-qb", "feat", "origin/dev")
+    commit(repo, changed_file)
+
+
 def changed(repo: Path, base: str) -> list[str]:
     return git(repo, "diff", "--name-only", f"{base}...HEAD").splitlines()
 
 
 def test_a_branch_cut_from_dev_diffs_against_dev_so_only_its_own_file_counts(repo: Path) -> None:
-    git(repo, "checkout", "-qb", "feat", "origin/dev")
-    commit(repo, "notes_service/x.py")
+    cut_from_dev(repo)
     base = sh(repo, "pick_base").stdout.strip()
     assert base == "origin/dev"
     assert changed(repo, base) == ["notes_service/x.py"]
@@ -112,21 +125,111 @@ def test_a_run_name_is_a_valid_compose_project_name(repo: Path) -> None:
     assert all(c.isalnum() or c in "-_" for c in name)
 
 
-def test_a_recorded_pass_skips_the_checks_for_the_same_commit_and_level(repo: Path) -> None:
-    git(repo, "checkout", "-qb", "feat", "origin/dev")
-    commit(repo, "notes_service/x.py")
-    assert sh(repo, "passed_before quick").returncode != 0
-    sh(repo, "record_pass quick")
-    assert sh(repo, "passed_before quick").returncode == 0
-    assert sh(repo, "passed_before full").returncode != 0  # another level is not covered
+def stamps(repo: Path) -> list[Path]:
+    """The recorded passes, one file per tree, in the clone's common git dir."""
+    folder = repo / ".git" / "karaoke-fullcheck"
+    return sorted(folder.iterdir()) if folder.exists() else []
+
+
+def record(repo: Path, mode: str) -> None:
+    """Record a pass of the tree HEAD has now, as a run that started on it records it at its end."""
+    assert sh(repo, f'record_pass "{mode}" "$(head_tree)"').returncode == 0
+
+
+def passed(repo: Path, mode: str) -> bool:
+    return sh(repo, f'passed_before "{mode}"').returncode == 0
+
+
+def test_a_recorded_pass_skips_the_checks_for_the_same_tree_and_mode(repo: Path) -> None:
+    cut_from_dev(repo)
+    assert not passed(repo, "quick")
+    record(repo, "quick")
+    assert passed(repo, "quick")
+    assert not passed(repo, "e2e")  # a stronger mode is not covered by a weaker one
     commit(repo, "notes_service/y.py")
-    assert sh(repo, "passed_before quick").returncode != 0  # a new commit is not covered
+    assert not passed(repo, "quick")  # a new tree is not covered
+
+
+def test_a_new_commit_with_the_same_tree_is_covered(repo: Path) -> None:
+    """A merge that changes nothing (dev had not moved) has the tree the branch already passed."""
+    cut_from_dev(repo)
+    record(repo, "everything e2e")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "same tree, new commit")
+    assert passed(repo, "everything e2e")
+
+
+def test_a_pass_recorded_in_one_worktree_covers_the_same_tree_in_another(repo: Path, tmp_path: Path) -> None:
+    cut_from_dev(repo)
+    record(repo, "everything e2e")
+    review = tmp_path / "review"
+    git(repo, "worktree", "add", "-q", "--detach", str(review), "feat")
+    assert passed(review, "everything e2e")
+
+
+@pytest.mark.parametrize("asked", ["quick", "e2e", "everything", "everything e2e"])
+def test_a_pass_covers_a_mode_that_asks_for_no_more_than_it_ran(repo: Path, asked: str) -> None:
+    record(repo, "everything e2e")
+    assert passed(repo, asked)
+
+
+@pytest.mark.parametrize(("recorded", "asked"), [
+    ("everything e2e", "images e2e"),
+    ("e2e", "everything e2e"),
+    ("quick", "everything"),
+])  # fmt: skip
+def test_a_pass_never_covers_a_mode_that_asks_for_more(repo: Path, recorded: str, asked: str) -> None:
+    record(repo, recorded)
+    assert not passed(repo, asked)
+
+
+def test_a_pass_of_the_changed_areas_covers_only_the_same_base(repo: Path) -> None:
+    """Without `everything` a run tests what differs from its base: the same tree against another base is another test."""
+    record(repo, "base:aaa")
+    assert passed(repo, "base:aaa")
+    assert not passed(repo, "base:bbb")
+
+
+def test_a_pass_of_everything_covers_any_base(repo: Path) -> None:
+    record(repo, "everything e2e")
+    assert passed(repo, "base:bbb e2e")
+
+
+def test_a_quick_pass_is_not_reused_once_dev_has_moved(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    assert stubbed_run(repo, tmp_path)[0] == 0
+    assert stubbed_run(repo, tmp_path)[2] == []  # the same tree and base: skipped
+    origin = tmp_path / "origin"
+    git(origin, "checkout", "-q", "dev")
+    commit(origin, "notes_service/elsewhere.py")
+    git(repo, "fetch", "-q", "origin")
+    assert stubbed_run(repo, tmp_path)[2] != []
+
+
+def test_the_recorded_pass_is_printed_with_its_mode_and_commit(repo: Path) -> None:
+    record(repo, "everything e2e")
+    result = sh(repo, "passed_before quick")
+    assert "everything e2e" in result.stdout
+    assert git(repo, "rev-parse", "HEAD") in result.stdout
+
+
+def test_a_pass_is_not_recorded_when_the_tree_changed_during_the_run(repo: Path) -> None:
+    started_on = git(repo, "rev-parse", "HEAD^{tree}")
+    commit(repo, "notes_service/x.py")
+    sh(repo, f"record_pass quick {started_on}")
+    assert stamps(repo) == []
+    assert not passed(repo, "quick")
 
 
 def test_a_dirty_tree_never_counts_as_passed(repo: Path) -> None:
-    sh(repo, "record_pass quick")
+    record(repo, "quick")
     (repo / "README.txt").write_text("edited")
-    assert sh(repo, "passed_before quick").returncode != 0
+    assert not passed(repo, "quick")
+
+
+def test_a_dirty_tree_is_never_recorded(repo: Path) -> None:
+    (repo / "README.txt").write_text("edited")
+    sh(repo, 'record_pass quick "$(head_tree)"')
+    assert stamps(repo) == []
 
 
 def needs_e2e(repo: Path, *files: str) -> bool:
@@ -178,8 +281,8 @@ SCRIPTS = LIB.parent
 
 
 def clean_env(**env: str) -> dict[str, str]:
-    """The environment without TEST_EVERYTHING and BASE (a full pre-push run exports them) and git's GIT_DIR and kin."""
-    kept = {k: v for k, v in without_git_env().items() if k not in ("TEST_EVERYTHING", "BASE")}
+    """The environment without TEST_EVERYTHING, TEST_RERUN and BASE (a run by hand sets them) and git's GIT_DIR and kin."""
+    kept = {k: v for k, v in without_git_env().items() if k not in ("TEST_EVERYTHING", "TEST_RERUN", "BASE")}
     return {**kept, **env}
 
 
@@ -201,8 +304,7 @@ def plan(repo: Path, *args: str, **env: str) -> str:
 
 def branch_changing(repo: Path, changed_file: str) -> None:
     """Cut `feat` from dev with one changed file, and the real scripts installed."""
-    git(repo, "checkout", "-qb", "feat", "origin/dev")
-    commit(repo, changed_file)
+    cut_from_dev(repo, changed_file)
     install_scripts(repo)
 
 
@@ -288,18 +390,30 @@ def stub_tool(bin_dir: Path, name: str, body: str) -> None:
     stub.chmod(0o755)
 
 
+def logging_stubs(tmp_path: Path, names: tuple[str, ...], fail: str = "") -> tuple[Path, Path]:
+    """A fresh bin folder whose NAMES each append their command line to a fresh log (FAIL, when named, then exits 1).
+    Return the folder and the log."""
+    bin_dir, log = tmp_path / "stub-bin", tmp_path / "calls.log"
+    bin_dir.mkdir(exist_ok=True)
+    log.unlink(missing_ok=True)
+    for name in names:
+        stub_tool(bin_dir, name, f'echo "{name} $*" >> "{log}"' + ("; exit 1" if name == fail else ""))
+    return bin_dir, log
+
+
+def logged_calls(log: Path) -> list[str]:
+    return log.read_text().splitlines() if log.exists() else []
+
+
 def run_with_stubbed_tools(repo: Path, tmp_path: Path) -> list[str]:
     """Run the real script with uv, uvx and python3 replaced by stubs that only log their command line; return the log."""
-    bin_dir, log = tmp_path / "stub-bin", tmp_path / "calls.log"
-    bin_dir.mkdir()
-    for name in STUBS:
-        stub_tool(bin_dir, name, f'echo "{name} $*" >> "{log}"')
+    bin_dir, log = logging_stubs(tmp_path, STUBS)
     subprocess.run(
         ["bash", "scripts/test-changed.sh"],  # noqa: S607
         cwd=repo, capture_output=True, text=True, check=True,
         env=clean_env(PATH=path_with(bin_dir)),
     )  # fmt: skip
-    return log.read_text().splitlines()
+    return logged_calls(log)
 
 
 def root_pytest_calls(calls: list[str]) -> list[str]:
@@ -392,6 +506,81 @@ def test_a_failing_step_names_itself_even_when_the_tool_prints_nothing(repo: Pat
     assert "uvx" in result.stderr
 
 
+def clean_branch(repo: Path) -> None:
+    """`feat` changing only a workflow file (no service area, so the stubbed tools are all a run calls), with the real
+    scripts installed and kept out of `git status`: a recorded pass needs a clean tree."""
+    branch_changing(repo, ".github/workflows/x.yml")
+    (repo / ".git" / "info" / "exclude").write_text("/scripts/\n")
+
+
+def stubbed_run(repo: Path, tmp_path: Path, *args: str, fail: bool = False, **env: str) -> tuple[int, str, list[str]]:
+    """Run the real script with the STUBS logging their command lines (uvx failing when FAIL); return its exit code, its
+    output and the tools it called."""
+    bin_dir, log = logging_stubs(tmp_path, STUBS, fail="uvx" if fail else "")
+    result = subprocess.run(  # noqa: S603 -- arguments from the tests
+        ["bash", "scripts/test-changed.sh", *args],  # noqa: S607
+        cwd=repo, capture_output=True, text=True,
+        env=clean_env(PATH=path_with(bin_dir), **env),
+    )  # fmt: skip
+    return result.returncode, result.stdout + result.stderr, logged_calls(log)
+
+
+def test_pushing_a_tree_that_passed_the_full_check_runs_nothing_and_shows_the_pass(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    record(repo, "everything e2e")
+    status, output, calls = stubbed_run(repo, tmp_path)
+    assert (status, calls) == (0, [])
+    assert "already passed" in output
+    assert "everything e2e" in output
+    assert git(repo, "rev-parse", "HEAD^{tree}") in output
+
+
+def test_a_review_of_a_tree_that_already_passed_everything_runs_nothing(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    record(repo, "everything e2e")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "the reviewer's merge, changing nothing")
+    status, _, calls = stubbed_run(repo, tmp_path, "--e2e", TEST_EVERYTHING="1")
+    assert (status, calls) == (0, [])
+
+
+def test_testing_everything_reruns_a_tree_that_passed_only_the_quick_checks(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    record(repo, "quick")
+    _, _, calls = stubbed_run(repo, tmp_path, TEST_EVERYTHING="1")
+    assert calls != []
+
+
+def test_test_rerun_runs_a_tree_that_already_passed(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    record(repo, "everything e2e")
+    _, _, calls = stubbed_run(repo, tmp_path, TEST_RERUN="1")
+    assert calls != []
+
+
+def test_a_changed_tree_runs_the_checks_again(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    record(repo, "everything e2e")
+    commit(repo, ".github/workflows/y.yml")
+    _, _, calls = stubbed_run(repo, tmp_path)
+    assert calls != []
+
+
+def test_a_passing_run_is_recorded_and_the_next_run_of_its_tree_skips(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    status, _, calls = stubbed_run(repo, tmp_path)
+    assert (status, calls != []) == (0, True)
+    assert len(stamps(repo)) == 1
+    status, _, calls = stubbed_run(repo, tmp_path)
+    assert (status, calls) == (0, [])
+
+
+def test_a_failed_run_records_nothing(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    status, _, _ = stubbed_run(repo, tmp_path, fail=True)
+    assert status != 0
+    assert stamps(repo) == []
+
+
 SAMPLE_CONTAINER_FILES = ["ops/Caddyfile", "docker-compose.yml", "notes_service/Dockerfile", ".env.example"]
 
 
@@ -444,9 +633,10 @@ def test_ci_asks_the_script_whether_a_pull_request_into_dev_needs_e2e() -> None:
 
 
 FAKE_DOCKER = """#!/usr/bin/env bash
-# Records each call's arguments, one per line, then a blank line
+# Records each call's arguments, one per line, then a blank line; `volume ls` answers with what $LEFTOVER_VOLUMES names
 printf '%s\\n' "$@" >>"$DOCKER_LOG"
 echo >>"$DOCKER_LOG"
+if [ "$1 $2" = "volume ls" ] && [ -n "${LEFTOVER_VOLUMES:-}" ]; then printf '%s\\n' $LEFTOVER_VOLUMES; fi
 """
 
 
@@ -526,3 +716,206 @@ def test_a_node_containers_npm_home_names_the_run_that_owns_it(repo: Path, tmp_p
     (home,) = npm_homes(docker_log)
     namespace = "".join(c for c in os.readlink("/proc/self/ns/pid") if c.isdigit())
     assert Path(home.removeprefix("HOME=")).name.split(".")[:3] == ["karaoke-npm-home", result.stdout.strip(), namespace]
+
+
+# The browser workflow tests (frontend/e2e/specs, Playwright Test) run against the e2e stack through browser_e2e.
+OLD_NODE = "#!/usr/bin/env bash\necho 18\n"  # too old to run the harness on the host: the Playwright image runs it
+
+
+def smoke_playwright_version() -> str:
+    """The playwright version scripts/test-changed.sh installs for the smoke and night scripts."""
+    found = re.search(r"playwright@([0-9.]+)", (SCRIPTS / "test-changed.sh").read_text())
+    assert found is not None
+    return found.group(1)
+
+
+def browser_e2e_call(tmp_path: Path, docker_log: Path, **env: str) -> list[str]:
+    work = tmp_path / "frontend"
+    work.mkdir()
+    path = fake_on_path(docker_log.parent, "node", OLD_NODE)
+    path = fake_on_path(docker_log.parent, "docker", FAKE_DOCKER)
+    result = sh(tmp_path, f'browser_e2e "{work}"', PATH=path, DOCKER_LOG=str(docker_log), **env)
+    assert result.returncode == 0, result.stderr
+    (call,) = docker_calls(docker_log)
+    return call
+
+
+def test_the_browser_tests_run_in_the_playwright_image_of_the_smoke_scripts_version(tmp_path: Path, docker_log: Path) -> None:
+    """One playwright for every browser test: Playwright Test pinned to the exact version the smoke and night scripts use."""
+    call = browser_e2e_call(tmp_path, docker_log, E2E_API_URL="http://localhost:41234")
+    version = smoke_playwright_version()
+    assert f"mcr.microsoft.com/playwright:v{version}-jammy" in call
+    command = call[-1]
+    assert f"@playwright/test@{version}" in command
+    assert "playwright test -c e2e/playwright.config.mjs" in command
+
+
+def test_the_browser_tests_reach_the_stack_on_the_hosts_published_port(tmp_path: Path, docker_log: Path) -> None:
+    """The stack publishes karaoke-app on a localhost port, and localhost is the secure origin a microphone needs."""
+    call = browser_e2e_call(tmp_path, docker_log, E2E_API_URL="http://localhost:41234", KARAOKE_API_KEY="k")
+    assert option_values(call, "--network") == ["host"]
+    assert {"E2E_API_URL", "KARAOKE_API_KEY"} <= set(option_values(call, "-e"))
+
+
+def test_the_e2e_step_runs_the_browser_tests_on_its_stack() -> None:
+    """After the pipeline tests, on the same stack, before it is taken down."""
+    script = (SCRIPTS / "test-changed.sh").read_text()
+    step = script[script.index('section "e2e pipeline') : script.index('elif [ -n "$images" ]')]
+    assert step.index("pytest -m e2e tests/e2e") < step.index('browser_e2e "$PWD/frontend"')
+
+
+def leftovers(tmp_path: Path, docker_log: Path, volumes: str = "") -> subprocess.CompletedProcess[str]:
+    path = fake_on_path(docker_log.parent, "docker", FAKE_DOCKER)
+    return sh(tmp_path, "stack_leftovers karaoke-ci-1", PATH=path, DOCKER_LOG=str(docker_log), LEFTOVER_VOLUMES=volumes)
+
+
+def test_a_torn_down_stack_with_nothing_left_passes(tmp_path: Path, docker_log: Path) -> None:
+    result = leftovers(tmp_path, docker_log)
+    assert result.returncode == 0, result.stderr
+    filters = [option_values(call, "--filter") for call in docker_calls(docker_log)]
+    assert filters
+    assert all(f == ["label=com.docker.compose.project=karaoke-ci-1"] for f in filters)
+    assert {tuple(call[:2]) for call in docker_calls(docker_log)} >= {("ps", "-aq"), ("volume", "ls"), ("network", "ls")}
+
+
+def test_a_volume_the_teardown_left_fails_and_is_named(tmp_path: Path, docker_log: Path) -> None:
+    """The acceptance of the browser e2e: no containers or volumes outlive a run (a quiet `down -v` hid them)."""
+    result = leftovers(tmp_path, docker_log, volumes="karaoke-ci-1_music-e2e")
+    assert result.returncode == 1
+    assert "karaoke-ci-1_music-e2e" in result.stderr
+
+
+def test_the_run_checks_its_stack_is_gone_after_taking_it_down() -> None:
+    script = (SCRIPTS / "test-changed.sh").read_text()
+    cleanup = script[script.index("cleanup() {") : script.index("trap cleanup EXIT")]
+    assert cleanup.index("down -v --remove-orphans") < cleanup.index("stack_leftovers")
+
+
+@pytest.fixture
+def lock(tmp_path: Path) -> Path:
+    """The full-check lock file, private to the test (KARAOKE_FULLCHECK_LOCK)."""
+    return tmp_path / "fullcheck.lock"
+
+
+@pytest.fixture
+def lock_held(lock: Path, tmp_path: Path) -> Iterator[subprocess.Popen[bytes]]:
+    """Another run holding the lock until the test ends."""
+    ready = tmp_path / "holding"
+    holder = subprocess.Popen(["flock", str(lock), "sh", "-c", f'touch "{ready}"; sleep 60'])  # noqa: S603, S607
+    for _ in range(100):
+        if ready.exists():
+            break
+        subprocess.run(["sleep", "0.05"], check=True)  # noqa: S607
+    yield holder
+    holder.kill()
+    holder.wait()
+
+
+def take_lock(lock: Path, *, under: str = "", seconds: float = 3) -> subprocess.CompletedProcess[str] | None:
+    """Run take_fullcheck_lock (inside UNDER, a command prefix, when given) and say "took"; None if it was still waiting
+    after SECONDS."""
+    script = f'source "{LIB}"; take_fullcheck_lock; echo took'
+    try:
+        return subprocess.run(  # noqa: S603 -- arguments from the tests
+            [*under.split(), "bash", "-c", script],
+            capture_output=True, text=True, timeout=seconds,
+            env=clean_env(KARAOKE_FULLCHECK_LOCK=str(lock)),
+        )  # fmt: skip
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def test_the_full_check_lock_is_taken_at_once_when_free(lock: Path) -> None:
+    result = take_lock(lock)
+    assert result is not None
+    assert result.stdout.strip() == "took"
+
+
+@pytest.mark.usefixtures("lock_held")
+def test_the_full_check_lock_waits_while_another_run_holds_it(lock: Path) -> None:
+    assert take_lock(lock, seconds=1.5) is None
+
+
+def test_the_full_check_lock_is_not_taken_twice_under_a_caller_that_holds_it(lock: Path) -> None:
+    """Callers used to wrap the whole script in `flock` of this lock: until they all stop, that must not deadlock."""
+    result = take_lock(lock, under=f"flock {lock}")
+    assert result is not None
+    assert result.stdout.strip().endswith("took")
+
+
+LOCK_STUBS = (*STUBS, "docker", "npm", "node", "google-chrome")
+
+
+def run_while_locked(repo: Path, tmp_path: Path, lock: Path, seconds: float = 4) -> tuple[bool, list[str]]:
+    """Run the real script with every tool it calls stubbed to log its command line, while another run holds LOCK. Return
+    whether it finished within SECONDS, and the tools it called."""
+    bin_dir, log = logging_stubs(tmp_path, LOCK_STUBS)
+    run = subprocess.Popen(
+        ["bash", "scripts/test-changed.sh"],  # noqa: S607
+        cwd=repo, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+        env=clean_env(PATH=path_with(bin_dir), KARAOKE_FULLCHECK_LOCK=str(lock)),
+    )  # fmt: skip
+    try:
+        run.wait(timeout=seconds)
+        finished = True
+    except subprocess.TimeoutExpired:
+        os.killpg(run.pid, 9)
+        run.wait()
+        finished = False
+    return finished, logged_calls(log)
+
+
+def branch_changing_all(repo: Path, *changed_files: str) -> None:
+    cut_from_dev(repo, changed_files[0])
+    for name in changed_files[1:]:
+        commit(repo, name)
+    install_scripts(repo)
+
+
+@pytest.mark.usefixtures("lock_held")
+@pytest.mark.parametrize("changed_file", ["mcp_service/x.py", "frontend/src/x.ts", ".github/workflows/x.yml"])
+def test_sections_that_start_no_servers_run_while_another_run_holds_the_lock(
+    repo: Path, tmp_path: Path, lock: Path, changed_file: str
+) -> None:
+    branch_changing(repo, changed_file)
+    finished, calls = run_while_locked(repo, tmp_path, lock)
+    assert finished, calls
+    assert any(c.startswith("uvx ruff") for c in calls)
+
+
+@pytest.mark.usefixtures("lock_held")
+@pytest.mark.parametrize("changed_file", ["notes_service/x.py", "karaoke_app/x.py", "tests/test_new_thing.py"])
+def test_sections_that_start_servers_wait_for_the_lock_after_the_rest(
+    repo: Path, tmp_path: Path, lock: Path, changed_file: str
+) -> None:
+    """Lint, the MCP server's suite and the player run first, so a run waits only once the rest is done."""
+    branch_changing_all(repo, "mcp_service/x.py", "frontend/src/x.ts", changed_file)
+    finished, calls = run_while_locked(repo, tmp_path, lock)
+    assert not finished
+    assert any(c.startswith("uvx ruff") for c in calls)
+    assert any("pytest" in c for c in calls), "the MCP server's suite runs before the wait"
+    assert any(c.startswith(("npm", "docker run")) for c in calls), "the player runs before the wait"
+    assert not [c for c in calls if "docker run" in c and "karaoke-test" in c], "no test server starts before the lock"
+    assert not [c for c in calls if "pytest" in c and "mcp" not in c and "--cov" in c and "tests " in f"{c} "]
+
+
+SCRIPT = SCRIPTS / "test-changed.sh"
+
+
+def section_text(name: str) -> str:
+    """The script's text from `section "NAME` to the next section."""
+    text = SCRIPT.read_text()
+    start = text.index(f'section "{name}')
+    end = text.find("\n  section ", start + 1)
+    return text[start:end]
+
+
+@pytest.mark.parametrize("name", ["e2e pipeline", "root tests"])
+def test_the_sections_that_start_servers_or_stacks_take_the_lock(name: str) -> None:
+    assert "take_fullcheck_lock" in section_text(name)
+
+
+def test_the_test_servers_are_started_under_the_lock() -> None:
+    text = SCRIPT.read_text()
+    servers = text[text.index("servers() {") :]
+    assert "take_fullcheck_lock" in servers[: servers.index("\n}\n")]

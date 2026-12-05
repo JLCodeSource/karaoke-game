@@ -1,5 +1,6 @@
 // Recording the singer (MediaRecorder on any MediaStream: the phone's, from karaoke-9pd, or the browser's own) and
 // playing a saved take back together with the backing track.
+import { ensureOk } from "./errors.js";
 
 export interface TakeResult {
   blob: Blob;
@@ -19,10 +20,19 @@ export interface RecorderOptions {
   now?: () => number;
 }
 
-/** A saved take as the server lists it. */
+export type RecordingKind = "audio" | "video";
+
+/** A saved take as the server lists it (karaoke_app/recordings.py's RecordingInfo). */
 export interface Recording {
   recording_id: string;
-  [field: string]: unknown;
+  player_id: string;
+  song_id: string;
+  kind: RecordingKind;
+  content_type: string;
+  size: number;
+  /** Seconds since the epoch. */
+  created_at: number;
+  offset_ms: number;
 }
 
 type FetchOptions = { fetchImpl?: typeof fetch };
@@ -75,35 +85,45 @@ export function createRecorder(stream: MediaStream, { video = false, videoBitsPe
 
 const fetchDefault: typeof fetch = (input, init) => fetch(input, init);
 
-/** Throw the error the page shows when the server refused: "Could not save the recording (413)". */
-function ensureOk(res: Response, doing: "save" | "delete"): void {
-  if (!res.ok) throw new Error(`Could not ${doing} the recording (${res.status})`);
-}
 
 export async function uploadRecording(songId: string, blob: Blob, { video = false, offsetMs = 0, fetchImpl = fetchDefault }: { video?: boolean; offsetMs?: number } & FetchOptions = {}): Promise<Recording> {
-  const query = new URLSearchParams({ song_id: songId, kind: video ? "video" : "audio", offset_ms: String(offsetMs) });
+  const kind: RecordingKind = video ? "video" : "audio";
+  const query = new URLSearchParams({ song_id: songId, kind, offset_ms: String(offsetMs) });
   const res = await fetchImpl(`/api/v1/recordings?${query}`, {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": blob.type || "application/octet-stream" },
     body: blob,
   });
-  ensureOk(res, "save");
+  ensureOk(res, "save the recording");
   return (await res.json()) as Recording;
 }
 
-export async function myRecordings(songId: string | undefined, { fetchImpl = fetchDefault }: FetchOptions = {}): Promise<Recording[]> {
-  const query = songId ? `?song_id=${encodeURIComponent(songId)}` : "";
+export async function myRecordings(songId: string | undefined, { kind, fetchImpl = fetchDefault }: { kind?: RecordingKind } & FetchOptions = {}): Promise<Recording[]> {
+  const params = new URLSearchParams();
+  if (songId) params.set("song_id", songId);
+  if (kind) params.set("kind", kind);
+  const query = params.size ? `?${params}` : "";
   const res = await fetchImpl(`/api/v1/me/recordings${query}`, { credentials: "same-origin" });
   return res.ok ? ((await res.json()) as { recordings: Recording[] }).recordings : [];
 }
 
-export async function deleteRecording(id: string, { fetchImpl = fetchDefault }: FetchOptions = {}): Promise<void> {
-  const res = await fetchImpl(`/api/v1/recordings/${encodeURIComponent(id)}`, { method: "DELETE", credentials: "same-origin" });
-  ensureOk(res, "delete");
+/** A player for a recording: <video> or <audio> with the browser's controls, fetching only its length until played. */
+export function mediaPlayer(kind: RecordingKind, src: string): HTMLMediaElement {
+  const media = document.createElement(kind === "video" ? "video" : "audio");
+  media.setAttribute("controls", "");
+  media.setAttribute("preload", "metadata");
+  media.src = src;
+  return media;
 }
 
+/** Where one recording lives: GET plays it (Range works), DELETE removes it. Only its owner gets an answer. */
 export const recordingUrl = (id: string): string => `/api/v1/recordings/${encodeURIComponent(id)}`;
+
+export async function deleteRecording(id: string, { fetchImpl = fetchDefault }: FetchOptions = {}): Promise<void> {
+  const res = await fetchImpl(recordingUrl(id), { method: "DELETE", credentials: "same-origin" });
+  ensureOk(res, "delete the recording");
+}
 
 /**
  * Play a take with the backing: both start together, the take `offsetMs` after the backing began. `take` and

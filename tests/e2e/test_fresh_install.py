@@ -11,7 +11,6 @@ import os
 import re
 import secrets
 import shutil
-import socket
 import subprocess
 import time
 import uuid
@@ -22,6 +21,7 @@ import httpx
 import pytest
 
 from scripts.kafka_ready import kafka_answers
+from shared.testing.ports import free_ports
 
 pytestmark = pytest.mark.e2e
 
@@ -40,17 +40,6 @@ PORT_SETTINGS = [
 ]  # fmt: skip
 KEPT_ENVIRONMENT = ("PATH", "HOME", "DOCKER_HOST", "DOCKER_CONFIG", "XDG_RUNTIME_DIR", "USER", "LANG")
 STARTUP_SECONDS = 240
-
-
-def free_ports(count: int) -> list[int]:
-    sockets = [socket.socket() for _ in range(count)]
-    try:
-        for sock in sockets:
-            sock.bind(("127.0.0.1", 0))
-        return [int(sock.getsockname()[1]) for sock in sockets]
-    finally:
-        for sock in sockets:
-            sock.close()
 
 
 class Clone:

@@ -57,6 +57,8 @@ The coordinator fills in the task section below and starts the worker with it.
    - Merge the latest `origin/dev` into your branch. Never rebase: merge commits only.
    - Run the full checks: `pre-commit run --all-files && TEST_EVERYTHING=1 scripts/test-changed.sh`, with a private
      `TMPDIR` that you delete afterwards: `TMPDIR=$(mktemp -d); trap 'rm -rf "$TMPDIR"' EXIT`.
+     A pass is recorded for the tree, so the push afterwards (and the coordinator's review, if dev has not moved) prints
+     that pass and runs nothing. Say in the PR which commit the full check passed on.
    - Push (`scripts/push.sh`; the first push is `scripts/push.sh -u origin beads/<bead id>`), and open a PR into `dev` on the first push, with the bead id in the PR title (for
      example `docs: beads rules (pf-buc)`). Every later push updates that PR, so pushed work always has a
      PR.
@@ -68,6 +70,8 @@ The coordinator fills in the task section below and starts the worker with it.
      `scripts/test-changed.sh --plan` says `e2e=run` when it will (`docs/testing.md`).
    - Never wrap `scripts/test-changed.sh` in a manual `flock` of `/tmp/karaoke-gpu.lock`: it takes the lock itself,
      so wrapping it deadlocks.
+   - Don't wrap `scripts/test-changed.sh` or `scripts/push.sh` in `flock /tmp/karaoke-fullcheck.lock` either: the script
+     takes that lock itself, only around the sections that start test servers or compose stacks (`docs/testing.md`).
 5. **When blocked:** write down why, then stop.
    - Send the coordinator a message saying so. It answers every worker message, so wait for the reply: it may say
      how to carry on.

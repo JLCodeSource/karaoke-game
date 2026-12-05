@@ -91,16 +91,16 @@ const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 export const pitchName = (p: number): string => `${NAMES[((p % 12) + 12) % 12] ?? "?"}${Math.floor(p / 12) - 1}`;
 
 /** Colour of a note once it has been graded (see score.js); "pending" notes use the normal colours. */
-export const GRADE_COLORS: Record<Grade, string> = { perfect: "#34d399", good: "#a3e635", ok: "#facc15", miss: "#6b7280" };
+const GRADE_COLORS: Record<Grade, string> = { perfect: "#34d399", good: "#a3e635", ok: "#facc15", miss: "#6b7280" };
 
 /** Colours of the singer's trail (see trail.js): on target, close, off, and between notes. */
 export const TRAIL_COLORS: Record<string, string> & { free: string } = { hit: "#34d399", close: "#fbbf24", off: "#f87171", free: "#9ca3af" };
 
 /** Draw trail paths (from trail.js trailPath) as lines. */
 /** The ghost line (your best attempt) is drawn faint, under your live line. */
-export const GHOST_COLORS: Record<string, string> & { free?: string } = { ghost: "rgba(226, 232, 240, 0.35)" };
+const GHOST_COLORS: Record<string, string> & { free?: string } = { ghost: "rgba(226, 232, 240, 0.35)" };
 
-export function drawTrail(
+function drawTrail(
   ctx: CanvasRenderingContext2D,
   paths: readonly PathRun[],
   colors: Record<string, string> = TRAIL_COLORS,
