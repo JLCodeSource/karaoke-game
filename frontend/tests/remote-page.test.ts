@@ -156,6 +156,24 @@ test("a change anywhere redraws the queue; an empty queue says so and disables t
   assert.equal(page.el("remote-next").textContent, "Nobody is waiting");
 });
 
+test("with no songs at all, the search says none are added yet rather than that none match", async () => {
+  const library = songs.splice(0);
+  page.el("remote-search").value = "";
+  await page.el("remote-search").fire("input");
+  await timers.run();
+  await settle();
+  assert.equal(page.el("remote-results-empty").hidden, false);
+  assert.match(page.el("remote-results-empty").textContent, /^No songs yet\. Add songs on the computer/);
+  songs.push(...library);
+});
+
+// design audit R1: with nobody waiting, the big button is a dead button that still looks pressable
+test("with nobody waiting, the big button reads as a line of text, not a button", () => {
+  const css = readFileSync(new URL("../css/remote.css", import.meta.url), "utf8");
+  const rule = css.slice(css.indexOf("#remote-next:disabled {"), css.indexOf("}", css.indexOf("#remote-next:disabled {")));
+  for (const plain of ["background: none", "border-color: transparent", "box-shadow: none"]) assert.ok(rule.includes(plain), `the idle button keeps its ${plain.split(":")[0]}`);
+});
+
 test("trouble is shown on the page", async () => {
   queueStatus = 503;
   await queueChanged();

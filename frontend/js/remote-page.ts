@@ -62,8 +62,9 @@ const screen: RemoteScreen = {
     $("remote-queue-empty").hidden = waiting.length > 0;
     $("remote-queue").replaceChildren(...waiting.map(turnRow));
   },
-  results(songs) {
+  results(songs, empty) {
     $("remote-results-empty").hidden = songs.length > 0;
+    $("remote-results-empty").textContent = empty;
     $("remote-results").replaceChildren(...songs.map(songRow));
   },
   notice(text) {

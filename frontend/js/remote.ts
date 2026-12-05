@@ -39,7 +39,8 @@ export interface SongChoice {
 
 export interface RemoteScreen {
   show(view: RemoteView): void;
-  results(songs: SongChoice[]): void;
+  /** The songs found, and the line to show when there are none. */
+  results(songs: SongChoice[], empty: string): void;
   /** Good news for the person holding the phone (null clears it). */
   notice(text: string | null): void;
   problem(text: string | null): void;
@@ -117,7 +118,7 @@ export function createRemote({ queue, screen, listSongs, setTimer = (fn, ms) => 
       const choice = { q: text, sort: "title" };
       try {
         const songs = applyLibrary(await listSongs(libraryParams(choice)), choice).slice(0, RESULT_LIMIT);
-        screen.results(songs.map((song) => ({ song_id: song.song_id, ...describeSong(song) })));
+        screen.results(songs.map((song) => ({ song_id: song.song_id, ...describeSong(song) })), "No songs match.");
         screen.problem(null);
       } catch (err) {
         screen.problem(describeError(err));
