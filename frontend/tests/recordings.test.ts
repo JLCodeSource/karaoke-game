@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { aRecording, fetchStub, must, reply } from "./helpers.ts";
-import { createRecorder, deleteRecording, myRecordings, pickMimeType, playTogether, recordingUrl, uploadRecording } from "../js/recordings.js";
+import { createRecorder, deleteRecording, myRecordings, pickMimeType, playTogether, recordingUrl, uploadRecording, uploadTurnVideo } from "../js/recordings.js";
 
 class FakeRecorder {
   static isTypeSupported = (t: string): boolean => t === "audio/webm" || t === "video/mp4";
@@ -57,6 +57,18 @@ test("upload, list and delete use the signed-in cookie", async () => {
   assert.equal(recordingUrl("r1"), "/api/v1/recordings/r1");
   await assert.rejects(uploadRecording("s1", blob, { fetchImpl: fetchStub(() => reply({}, { status: 401 })) }), /401/);
   assert.deepEqual(await myRecordings(undefined, { fetchImpl: fetchStub(() => reply({}, { status: 500 })) }), []);
+});
+
+test("the TV sends a turn's video to the turn, not to whoever is signed in on it", async () => {
+  const calls: [string, RequestInit | undefined][] = [];
+  const ok = fetchStub((url, init) => (calls.push([url, init]), reply({ saved: true }, { status: 201 })));
+  const blob = new Blob(["x"], { type: "video/webm;codecs=vp8" });
+  await uploadTurnVideo("e 1", blob, { offsetMs: 40, fetchImpl: ok });
+  assert.equal(calls[0]?.[0], "/api/v1/queue/e%201/recording?offset_ms=40");
+  assert.equal(calls[0]?.[1]?.method, "POST");
+  assert.equal((calls[0]?.[1]?.headers as Record<string, string>)["Content-Type"], "video/webm;codecs=vp8");
+  assert.equal(calls[0]?.[1]?.body, blob);
+  await assert.rejects(uploadTurnVideo("e1", blob, { fetchImpl: fetchStub(() => reply({}, { status: 409 })) }), /409/);
 });
 
 class Media {

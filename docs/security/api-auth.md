@@ -89,6 +89,7 @@ Files: `api` = `karaoke_app/api.py`, and so on. "Gap" means a bead has been rais
 | GET | `/api/v1/me/performances` | performances_routes | session | |
 | DELETE | `/api/v1/me/performances`, `/{id}` | performances_routes | session + same-origin | owner only |
 | POST | `/api/v1/recordings` | recordings_routes | session + same-origin | |
+| POST | `/api/v1/queue/{entry_id}/recording` | recordings_routes | same-origin + rate limit | the TV's video of a sung turn, kept for the turn's account, never the caller's ([api.md](../api.md#whose-a-turns-result-is)); once per turn, within a day |
 | GET | `/api/v1/me/recordings` | recordings_routes | session | |
 | DELETE | `/api/v1/me/recordings` | recordings_routes | session + same-origin | all of the caller's |
 | GET | `/api/v1/recordings/{id}` | recordings_routes | session | owner only; another player's take is 404 |
@@ -146,7 +147,7 @@ requests don't use up an address's allowance. Limits reset when the app restarts
 |---|---|---|
 | `RATE_LIMIT_WINDOW_SECONDS` | 60 | the span every limit below counts over |
 | `RATE_LIMIT_QUEUE` | 120 | `POST /api/v1/queue`, `/queue/next`, `/queue/{id}/move` and `DELETE /api/v1/queue/{id}`, one allowance for all four |
-| `RATE_LIMIT_GUEST_SCORES` | 30 | `POST /api/v1/guest-performances` |
+| `RATE_LIMIT_GUEST_SCORES` | 30 | `POST /api/v1/guest-performances`, and each open turn route: `/queue/{id}/result`, `/queue/{id}/recording` |
 | `RATE_LIMIT_PHONE_ROOMS` | 60 | `POST /api/v1/phone/rooms` |
 | `RATE_LIMIT_SHARED_VIEWS` | 300 | `GET /api/v1/shared/{token}` and `/media`, one allowance for both |
 
