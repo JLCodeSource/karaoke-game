@@ -23,7 +23,6 @@ li .turn, li .song { flex: 1 1 6rem; min-width: 0; overflow-wrap: anywhere; }
 li.unplayable { color: var(--dim); }
 input[type=search], input[type=text] { width: 100%; min-height: var(--tap); padding: .4rem .8rem; border-radius: .7rem; border: 1px solid var(--line); background: var(--field); color: var(--ink); margin-bottom: .6rem; }
 label { display: flex; align-items: center; gap: .6rem; min-height: var(--tap); color: var(--dim); }
-input[type=checkbox] { width: 1.5rem; height: 1.5rem; }
 #remote-notice { color: var(--cool); margin: 0; }
 #remote-problem { color: var(--warn); margin: 0; }
 .empty { color: var(--dim); margin: 0; }
