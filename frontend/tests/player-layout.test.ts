@@ -88,9 +88,17 @@ test("Play is the biggest control under the song, the microphone next", () => {
   assert.match(css, /\.transport button \{[^}]*min-height: var\(--tap\)/);
 });
 
+/** The selector list of the first rule from `from` on that hides what it names with `hidden` ("display: none"). */
+function hiddenBy(from: string, hidden: string): string {
+  const at = css.indexOf(from);
+  assert.notEqual(at, -1, `player.css has no ${from}`);
+  const end = css.indexOf(`{ ${hidden}; }`, at);
+  assert.notEqual(end, -1, `nothing from ${from} on is hidden with ${hidden}`);
+  return css.slice(css.lastIndexOf("}", end) + 1, end);
+}
+
 test("on the TV's frame the drawers go with the control rows: nobody there opens one", () => {
-  const hidden = /([^{}]*)\{ display: none !important; \}/.exec(css.slice(css.indexOf("body.tv .site-header")))?.[1] ?? "";
-  assert.match(hidden, /body\.tv \.drawer\b/);
+  assert.match(hiddenBy("body.tv .site-header", "display: none !important"), /body\.tv \.drawer\b/);
 });
 
 /** The declarations of the rule whose selector list is exactly `selectors`. */
@@ -101,7 +109,7 @@ function rule(selectors: string): string {
 }
 
 test("while singing, what was set before the song steps out of the way", () => {
-  const away = /([^{}]*)\{ display: none; \}/.exec(css.slice(css.indexOf("body.singing")))?.[1] ?? "";
+  const away = hiddenBy("body.singing", "display: none");
   for (const part of ["#song-form", "#queue-box", "#song-list-box", ".drawer", "#word-timing"]) {
     assert.match(away, new RegExp(`body\\.singing ${part.replace(".", "\\.")}\\b`), `${part} still shows while singing`);
   }
@@ -118,14 +126,14 @@ test("mid-song, the singing reads at a glance: the judgement, the combo, the lin
 });
 
 // The results screen: what you scored first, how, then what next, then the detail and the boards
+const results = group('<section id="results"', "</section>");
+
 test("the results open with a title and the score, its badge right under it", () => {
-  const results = group('<section id="results"', "</section>");
   assert.match(results, /^<section id="results" hidden aria-labelledby="results-title">/);
   assert.deepEqual(ids(results).slice(0, 4), ["results", "results-title", "final-score", "result-badge"]);
 });
 
 test("Sing again comes before the per-line detail and the boards, where a thumb finds it", () => {
-  const results = group('<section id="results"', "</section>");
   const order = ["judgement-tally", "combo-result", "result-detail", "again", "saved", "line-breakdown", "board-box", "leaderboard"];
   const at = order.map((id) => results.indexOf(`id="${id}"`));
   assert.ok(at.every((i) => i >= 0), `missing: ${order.filter((_, n) => at[n] === -1).join(", ")}`);
