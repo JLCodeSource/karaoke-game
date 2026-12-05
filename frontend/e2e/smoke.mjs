@@ -11,6 +11,8 @@ p.on("pageerror", (e) => errs.push(`${at}: ${e.message}`)); p.on("console", (m) 
 p.on("response", (r) => r.status() >= 400 && errs.push(`${at}: ${r.status()} ${new URL(r.url()).pathname}`)); // say which file
 
 // Player in mock mode with a pretend singer: playback, lyrics and live scoring
+// every desktop page's header asks who is signed in (js/site-header.ts): a guest, until the account pages below
+await p.route("**/api/v1/me", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "null" }));
 await p.goto("http://localhost:8099/player.html?mock=1&fakemic=1");
 await p.waitForSelector("#player:not([hidden])");
 console.log("status:", await p.textContent("#status"));
@@ -61,7 +63,7 @@ await p.route("**/songs/mock", json({ title: "Tune", artist: "Band", vocal_audio
 await p.route("**/api/v1/songs/mock/melody", json({ original: [{ pitch: 60, start: 1, duration: 1 }, { pitch: 64, start: 2, duration: 1 }], edited: null }));
 
 at = "index"; // song entry page renders its form
-await p.goto("http://localhost:8099/index.html");
+await p.goto("http://localhost:8099/add.html");
 await p.waitForSelector("#song-form #audio");
 
 at = "music";

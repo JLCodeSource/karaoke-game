@@ -47,6 +47,8 @@ test("a real song is fetched, titled for the singer, and the pretend microphone 
   assert.equal(page.el("title").textContent, "Ann singing Invented Song - Nobody");
   assert.equal(page.el("check-notes").hidden, false);
   assert.equal(page.el("check-notes").href, "melody.html?id=s1");
+  assert.equal(page.el("compare").hidden, false);
+  assert.equal(page.el("compare").href, "lab.html?id=s1");
   assert.equal(page.el("status").textContent, "");
   assert.equal(page.el("account-link").textContent, "Ann P");
   assert.equal(page.el("account-link").title, "Signed in: sign out or switch");

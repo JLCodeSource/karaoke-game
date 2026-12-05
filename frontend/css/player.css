@@ -83,7 +83,7 @@ button, input, select { padding: 6px 14px; }
 body.tv { background: var(--bg); font-size: clamp(1.1rem, 3vh, 2.6rem); } /* 3vh: about 28 px even in the TV page's frame, which is shorter than the screen */
 body.tv .hint { font-size: 1em; }
 body.tv main { max-width: none; padding: 8px 24px; }
-body.tv h1, body.tv #song-form, body.tv #queue-box, body.tv #song-list-box, body.tv .controls:not(#phone-box), body.tv #practice,
+body.tv .site-header, body.tv h1, body.tv #song-form, body.tv #queue-box, body.tv #song-list-box, body.tv .controls:not(#phone-box), body.tv #practice,
 body.tv #word-timing, body.tv #lyrics-note, body.tv #lyrics-aligned, body.tv #lyrics-none, body.tv #score-box, body.tv #pitch-debug,
 body.tv #pitch-trace-note, body.tv #pitch-trace-download, body.tv #next-up, body.tv #again { display: none !important; }
 body.tv #cover { position: fixed; top: 16px; right: 24px; width: 14vh; height: 14vh; border-radius: 12px; box-shadow: 0 4px 24px var(--shadow); }
