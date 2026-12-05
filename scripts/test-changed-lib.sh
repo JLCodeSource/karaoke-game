@@ -87,13 +87,16 @@ on_error() {
   echo "test-changed: FAILED (exit $1) in section '${current:-start}': $2 (line $3)" >&2
 }
 
-# e2e_ports: export HOST_PORT_* (the host ports docker-compose.yml publishes) as free, distinct ports, and E2E_* (where tests/e2e
-# looks for the stack) to match. The e2e stack then runs beside the live one, whatever ports that holds.
+# e2e_ports: export HOST_PORT_*, HTTPS_PORT and HTTP_PORT (the host ports docker-compose.yml publishes) as free, distinct ports,
+# and E2E_* (where tests/e2e looks for the stack) to match. The e2e stack then runs beside the live one, whatever ports that holds.
 e2e_ports() {
   local names=(KAFKA SCHEMA PROXY ADMIN CONSOLE MINIO MINIO_CONSOLE SEPARATION NOTES API) ports i
   # Distinct, and below the kernel's ephemeral range so nothing takes them before docker binds them (shared/testing/ports.py)
-  mapfile -t ports < <(python3 -m shared.testing.ports "${#names[@]}")
+  mapfile -t ports < <(python3 -m shared.testing.ports "$((${#names[@]} + 2))")  # + Caddy's two
   for i in "${!names[@]}"; do export "HOST_PORT_${names[$i]}=${ports[$i]}"; done
+  # Caddy's (the https profile, in front of the MCP server): the last two
+  export HTTPS_PORT=${ports[${#names[@]}]} HTTP_PORT=${ports[$((${#names[@]} + 1))]}
+  export E2E_MCP_URL="https://localhost:$HTTPS_PORT/mcp"
   export E2E_API_URL="http://localhost:$HOST_PORT_API" E2E_BROKER="localhost:$HOST_PORT_KAFKA"
   export E2E_MINIO_ENDPOINT="localhost:$HOST_PORT_MINIO" E2E_SEPARATION_PORT=$HOST_PORT_SEPARATION E2E_NOTES_PORT=$HOST_PORT_NOTES
 }

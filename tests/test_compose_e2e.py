@@ -13,7 +13,10 @@ def test_the_e2e_stack_bind_mounts_no_data_folder_from_the_worktree() -> None:
 
     The certificate folder is the exception: the stack cannot start without one, so scripts/test-changed.sh always sets
     REDPANDA_TLS_DIR to a private temporary folder (and compose does not create a missing one)."""
-    env = environ_without(*HOST_FOLDER_SETTINGS) | {"REDPANDA_TLS_DIR": "/nonexistent/tls"}
+    env = environ_without(*HOST_FOLDER_SETTINGS, "CADDY_DATA_DIR") | {
+        "REDPANDA_TLS_DIR": "/nonexistent/tls",
+        "COMPOSE_PROFILES": "https,mcp",  # Caddy's data folder too: the e2e step starts it for the MCP server's test
+    }
     mounts = [
         (name, volume["source"])
         for name, service in e2e_config(env).items()
