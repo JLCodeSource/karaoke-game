@@ -42,13 +42,15 @@ KEPT_ENVIRONMENT = ("PATH", "HOME", "DOCKER_HOST", "DOCKER_CONFIG", "XDG_RUNTIME
 STARTUP_SECONDS = 240
 
 
+def docker_out(*args: str) -> str:
+    """The output of `docker ARGS`, which must succeed."""
+    return subprocess.run(["docker", *args], capture_output=True, text=True, check=True).stdout  # noqa: S603, S607
+
+
 def docker_subnets() -> list[str]:
     """The subnets docker's networks hold now (the live stack's, other runs'), which the scratch stack must not overlap."""
-    networks = subprocess.run(["docker", "network", "ls", "-q"], capture_output=True, text=True, check=True).stdout.split()  # noqa: S607
-    inspected = subprocess.run(  # noqa: S603 -- network ids from docker
-        ["docker", "network", "inspect", "--format", "{{range .IPAM.Config}}{{.Subnet}} {{end}}", *networks],  # noqa: S607
-        capture_output=True, text=True, check=True,
-    ).stdout  # fmt: skip
+    networks = docker_out("network", "ls", "-q").split()
+    inspected = docker_out("network", "inspect", "--format", "{{range .IPAM.Config}}{{.Subnet}} {{end}}", *networks)
     return [subnet for subnet in inspected.split() if "." in subnet]  # IPv4 only
 
 
