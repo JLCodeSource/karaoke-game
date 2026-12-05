@@ -88,6 +88,8 @@ test("a host moves and deletes notes and saves; a player is scored against the c
   expect((await versions(host.page, song)).edited).toBeNull();
 });
 
+// This test documents today's behaviour: a save replaces the corrections whole, with no check that the page was current.
+// When melody saves detect a stale page (bead karaoke-melody-save-conflict), flip it to expect the second host's conflict.
 test("two hosts save the same song's notes: the last save wins", async ({ open, seed }) => {
   test.setTimeout(20 * 60_000);
   const song = await seed.song("Notes Saved Twice", SONG);
