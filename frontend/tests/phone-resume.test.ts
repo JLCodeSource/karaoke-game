@@ -2,19 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { settle } from "./fake-dom.ts";
 import { fakeImpls, FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
+import { brokenStorage, memoryStorage } from "./helpers.ts";
 import { joinAsPhone, roomSocketUrl, type PhoneState } from "../js/phone.js";
 
 const mediaDevices = { getUserMedia: async () => fakeStream(["audio"]) } as unknown as MediaDevices;
-
-/** A page's session storage: the phone keeps its resume secret there, per room. */
-function memoryStorage(initial: Record<string, string> = {}) {
-  const items = new Map(Object.entries(initial));
-  return {
-    items,
-    getItem: (key: string) => items.get(key) ?? null,
-    setItem: (key: string, value: string) => void items.set(key, value),
-  };
-}
 
 async function join(storage: Parameters<typeof joinAsPhone>[0]["storage"], room = "r") {
   const states: PhoneState[] = [];
@@ -33,7 +24,7 @@ test("phone: the secret the server sends first is kept in the page's storage for
   assert.doesNotMatch(socket.url, /resume=/, "the first join has no secret to show");
   socket.receive({ type: "resume", secret: "s3cret" });
   await settle();
-  assert.equal(storage.items.get("phone-resume:r"), "s3cret");
+  assert.equal(storage.data.get("phone-resume:r"), "s3cret");
   assert.deepEqual(states, ["waiting"]);
   assert.equal(FakePc.all.length, 0, "a secret is not a reason to offer");
 });
@@ -46,15 +37,7 @@ test("phone: a stored secret is shown when joining again, for the same room only
 
 test("phone: storage that is missing or throws does not stop the phone joining", async () => {
   assert.doesNotMatch((await join(null)).socket.url, /resume=/);
-  const broken = {
-    getItem: () => {
-      throw new Error("blocked");
-    },
-    setItem: () => {
-      throw new Error("blocked");
-    },
-  };
-  const { socket, states } = await join(broken);
+  const { socket, states } = await join(brokenStorage);
   socket.receive({ type: "resume", secret: "s" });
   await settle();
   assert.deepEqual(states, ["waiting"]);
