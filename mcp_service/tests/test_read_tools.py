@@ -163,3 +163,34 @@ async def test_pipeline_status_counts_the_songs_in_each_processing_state(api: Fa
 
     assert result.structured_content == {"queued": 3, "processing": 1, "completed": 2, "failed": 1}
     assert all(request.url.params["limit"] == "1" for request in api.requests)  # only the counts are wanted
+
+
+ROOMS = {
+    "rooms": [
+        {
+            "room": "aB3dE5fG",
+            "age_seconds": 90,
+            "expires_in_seconds": 14310,
+            "player_connected": True,
+            "phone_connected": False,
+        }
+    ]
+}
+
+
+async def test_list_phone_rooms_is_the_apis_room_listing_with_the_key(api: FakeApi, mcp: FastMCPClient) -> None:
+    api.answer("/api/v1/phone/rooms", ROOMS)
+
+    result = await mcp.call_tool("list_phone_rooms", {})
+
+    assert result.structured_content == ROOMS
+    [request] = api.requests
+    assert request.method == "GET"
+    assert request.headers["X-API-Key"] == API_KEY
+
+
+async def test_list_phone_rooms_is_read_only(mcp: FastMCPClient) -> None:
+    [tool] = [tool for tool in await mcp.list_tools() if tool.name == "list_phone_rooms"]
+
+    assert tool.annotations is not None
+    assert tool.annotations.read_only_hint is True
