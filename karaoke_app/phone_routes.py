@@ -132,7 +132,7 @@ class Rooms:
         self._rooms: dict[str, Room] = {}
 
     def open(self, owner: str = "") -> Room:
-        self._rooms = {code: room for code, room in self._rooms.items() if room.alive()}
+        self._rooms = {room.code: room for room in self.open_rooms()}
         settings = get_settings()
         mine = [room for room in self._rooms.values() if room.owner == owner]
         if len(mine) >= settings.phone_max_rooms_per_address:  # its own oldest goes, so it cannot push out other guests' rooms
@@ -144,7 +144,7 @@ class Rooms:
         return room
 
     def _drop_oldest(self, rooms: list[Room]) -> None:
-        del self._rooms[min(rooms, key=lambda room: room.expires).code]
+        del self._rooms[min(rooms, key=lambda room: room.opened).code]
 
     def open_rooms(self) -> list[Room]:
         return [room for room in self._rooms.values() if room.alive()]
