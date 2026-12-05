@@ -75,6 +75,12 @@ async def host_only(
     return await _host_session(request, accounts, "Sign in as a host")
 
 
+async def host_if_any(request: Request, accounts: Annotated["Accounts | None", Depends(get_host_accounts)]) -> Actor | None:
+    """The host signed in on this browser with a second factor, or None: for routes open to all that do more for a host."""
+    host = await accounts.host_for(request.cookies.get(COOKIE)) if accounts is not None else None
+    return Actor(host.name, host.player_id) if host is not None else None
+
+
 def get_host_audit(request: Request) -> HostAudit | None:
     """The audit log, or None when the app runs without a database (then only the API key can pass the guard)."""
     return getattr(request.app.state, "host_audit", None)
