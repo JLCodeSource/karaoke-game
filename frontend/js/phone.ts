@@ -25,7 +25,7 @@ const RECORDING_STATES: readonly RecordingState[] = ["off", "on", "needs-account
 
 export type PeerState = "joined" | "left";
 export type LinkState = "waiting" | "connected" | "left";
-export type PhoneState = LinkState | "closed" | "refused" | "taken" | "released";
+export type PhoneState = LinkState | "closed" | "refused" | "taken" | "released" | "reconnecting";
 
 /** Where the phone page keeps its resume secret: `sessionStorage`, or a stand-in. */
 export type ResumeStorage = Pick<Storage, "getItem" | "setItem">;
