@@ -11,13 +11,11 @@ h1 small { font-size: 1rem; font-weight: 400; color: var(--dim); }
   transform: translateX(-50%) translateY(8px) scale(.9); transition: opacity .2s, transform .2s; }
 #note-flash.show { opacity: 1; transform: translateX(-50%); }
 .judgement-perfect { color: var(--judge-perfect); } .judgement-great { color: var(--judge-great); } .judgement-good { color: var(--judge-good); } .judgement-miss { color: var(--judge-miss); }
-@media (prefers-reduced-motion: reduce) { #note-flash, #note-flash.show { transition: none; transform: translateX(-50%); } }
 #fx { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
 #combo-flash { position: absolute; top: 10px; left: 14px; padding: 2px 12px; border-radius: 999px; font-weight: 800; font-size: 1.1rem;
   color: var(--warn); background: var(--overlay); border: 2px solid currentColor; pointer-events: none; opacity: 0;
   transform: scale(.9); transition: opacity .2s, transform .2s; }
 #combo-flash.show { opacity: 1; transform: none; }
-@media (prefers-reduced-motion: reduce) { #combo-flash, #combo-flash.show { transition: none; transform: none; } }
 #judgement-tally, #combo-result { margin: 4px 0; color: var(--dim); }
 .rating-Perfect { color: var(--rate-perfect); } .rating-Great { color: var(--rate-great); } .rating-OK { color: var(--rate-ok); } .rating-Missed { color: var(--rate-missed); }
 #line-breakdown { list-style: none; padding: 0; margin: 12px auto 0; max-width: 640px; text-align: left; }
@@ -36,6 +34,12 @@ h1 small { font-size: 1rem; font-weight: 400; color: var(--dim); }
 #lyrics { height: 160px; overflow-y: auto; text-align: center; padding: 8px; margin-top: 12px; background: var(--surface-2); border-radius: 8px; }
 .lyric-line { margin: 6px 0; font-size: 1.1rem; color: var(--lyric-unsung); transition: color .15s, font-size .15s; }
 .lyric-line.active { color: var(--ink); font-size: 1.5rem; font-weight: 700; }
+/* Reduced motion (after the rules it stills, so it wins): the flashes appear in place and the active lyric line changes at once. */
+@media (prefers-reduced-motion: reduce) {
+  #note-flash, #note-flash.show, #combo-flash, #combo-flash.show, #line-flash, #line-flash.show, .lyric-line { transition: none; }
+  #note-flash, #note-flash.show { transform: translateX(-50%); }
+  #combo-flash, #combo-flash.show, #line-flash, #line-flash.show { transform: none; }
+}
 .lyric-line.active .sung { color: var(--sung); }
 #cue { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 12px; min-height: 2.6rem; color: var(--dim); }
 #cue-count { font-size: 2.2rem; font-weight: 800; color: var(--warn); min-width: 1.5rem; text-align: center; }
@@ -76,7 +80,8 @@ button, input, select { padding: 6px 14px; }
 /* The join QR code has a viewBox and no size of its own (phone_routes.py): this gives it one, whole and square */
 #phone-qr svg { display: block; width: 180px; height: auto; aspect-ratio: 1; background: var(--paper); border-radius: 6px; shape-rendering: crispEdges; }
 /* On the TV page's frame (?tv=1, see tv.html): nobody touches this screen, so only the show remains, big */
-body.tv { background: var(--bg); }
+body.tv { background: var(--bg); font-size: clamp(1.1rem, 3vh, 2.6rem); } /* 3vh: about 28 px even in the TV page's frame, which is shorter than the screen */
+body.tv .hint { font-size: 1em; }
 body.tv main { max-width: none; padding: 8px 24px; }
 body.tv .site-header, body.tv h1, body.tv #song-form, body.tv #queue-box, body.tv #song-list-box, body.tv .controls:not(#phone-box), body.tv #practice,
 body.tv #word-timing, body.tv #lyrics-note, body.tv #lyrics-aligned, body.tv #lyrics-none, body.tv #score-box, body.tv #pitch-debug,

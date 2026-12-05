@@ -33,7 +33,7 @@ def test_a_client_with_the_token_lists_the_tools(http: TestClient) -> None:
     response = http.post("/mcp", json=LIST_TOOLS, headers=MCP_HEADERS | {"Authorization": f"Bearer {TOKEN}"})
     assert response.status_code == 200, response.text
     names = {tool["name"] for tool in response.json()["result"]["tools"]}
-    assert names == {"get_queue", "pipeline_status", "search_songs", "song_details", "song_status"}
+    assert names == {"get_queue", "list_phone_rooms", "pipeline_status", "search_songs", "song_details", "song_status"}
 
 
 def test_the_health_check_needs_no_token(http: TestClient) -> None:
