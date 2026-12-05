@@ -142,7 +142,7 @@ browser_e2e() {
       where=(--network "$E2E_NETWORK" -e E2E_API_URL=http://localhost:5000)
       run="node -e 'require(\"net\").createServer((c) => { const s = require(\"net\").connect(5000, \"karaoke-app\"); s.on(\"error\", () => c.destroy()); c.on(\"error\", () => s.destroy()); c.pipe(s).pipe(c); }).listen(5000)' & $run"
     fi
-    node_docker "${where[@]}" -e KARAOKE_API_KEY -e CI "mcr.microsoft.com/playwright:v$version-jammy" "$dir" bash -c "$run"
+    node_docker "${where[@]}" -e KARAOKE_API_KEY -e E2E_HOST_NAME -e E2E_HOST_PASSWORD -e E2E_HOST_TOTP -e CI "mcr.microsoft.com/playwright:v$version-jammy" "$dir" bash -c "$run"
   fi
 }
 
