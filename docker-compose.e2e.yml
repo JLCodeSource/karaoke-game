@@ -41,6 +41,7 @@ services:
       - --mode dev-container
       - --smp 1
       - --max-networking-io-control-blocks=1000
+      - --reactor-backend=epoll
       - --default-log-level=info
       - --set
       - redpanda.enable_sasl=true
