@@ -1,6 +1,6 @@
 // Piano-roll geometry (pure) and a canvas renderer.
 
-import type { Layer } from "./backdrop.js";
+import { drawBackdrop, type Layer } from "./backdrop.js";
 import type { Grade } from "./score.js";
 import type { Note } from "./types.js";
 
@@ -142,13 +142,14 @@ export function drawRoll(
   ctx: CanvasRenderingContext2D,
   notes: readonly Note[],
   t: number,
-  { width, height, colors = {}, range, grades, singer, trail, ghost, scene: _scene, ...opts }: RollOptions,
+  { width, height, colors = {}, range, grades, singer, trail, ghost, scene, ...opts }: RollOptions,
 ): void {
   const c: RollColors = { bg: "#111827", grid: "#1f2937", note: "#818cf8", active: "#f472b6", playhead: "#fbbf24", text: "#6b7280", singer: "#f9fafb", ...colors };
   const { lo, hi } = range ?? pitchRange(notes);
   const geom = { width, height, lo, hi, ...opts };
   ctx.fillStyle = c.bg;
   ctx.fillRect(0, 0, width, height);
+  if (scene) drawBackdrop(ctx, scene.layers, t, { width, pxPerSec: opts.pxPerSec ?? DEFAULTS.pxPerSec, still: scene.still });
   const rowH = height / (hi - lo + 1);
   ctx.font = "10px sans-serif";
   for (let p = lo; p <= hi; p++) {
