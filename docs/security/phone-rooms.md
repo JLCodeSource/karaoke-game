@@ -41,6 +41,11 @@ phone's `release` is ignored. The same singer's next turn joins without it, and 
 
 Close codes: 4400 bad message, 4401 wrong token, 4403 other site, 4404 no such room or ended, 4409 replaced,
 4410 released for the next singer, 4423 a phone is already in the room, 4429 too fast, 1009 too big.
+A browser sees a close code only on a socket that opened: an upgrade closed before it is accepted reaches the page as
+an HTTP 403 and code 1006. So the refusals the pages explain (4401, 4404 and 4423, in `frontend/js/phone.ts`) accept
+the upgrade and close it at once with the code, before the socket joins the room or anything is sent on it. The others
+(4403 other site, 4429 too fast) are refused at the upgrade. Accepting a wrong token's upgrade tells its sender that the
+room code exists; the code is only a name, the token (192 bits) is the secret, and joins are throttled per address.
 
 ## What a rogue client can do to a running song
 
@@ -58,7 +63,7 @@ A rogue **phone** is anyone who scanned the QR code (or saw the TV).
 - **A second phone taking over:** fixed. The first phone to join is sent a **resume secret** (192 bits, its first
   message, `{"type":"resume","secret":...}`). The phone page keeps it in `sessionStorage`, per room, and shows it
   (`&resume=`) when it joins again, so a reload or a dropped connection still gets back in. A phone that joins while
-  the first is live without that secret is closed with 4423 before it is accepted: the player is not told, the first
+  the first is live without that secret is closed with 4423 before it joins the room: the player is not told, the first
   phone is untouched, and the new phone's page says another phone is already connected. A phone that shows the secret
   replaces its own old connection (4409), which is how a reconnect gets in before the server notices the old one died.
   *What remains:* once the first phone has really gone (its connection closed, and no resume yet), a fresh scan is

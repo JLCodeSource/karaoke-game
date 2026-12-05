@@ -85,8 +85,10 @@ if (!join) {
     }
     showCamera();
   };
+  let session = 0; // counts the links started and stopped: a stopped link's late reports are not news
   /** Microphone, camera and screen lock off, saying why; `startAgain` offers Start microphone once more. */
   const finish = (message: string, startAgain: boolean): void => {
+    session++;
     link?.stop();
     heard("off");
     void wake.release();
@@ -107,8 +109,14 @@ if (!join) {
   };
   const start = async (): Promise<void> => {
     $("start-box").hidden = true;
+    const mine = ++session;
+    const current = (): boolean => mine === session;
     try {
-      link = await joinAsPhone({ ...join, onState: showState, onRecording: heard });
+      link = await joinAsPhone({
+        ...join,
+        onState: (state) => current() && showState(state),
+        onRecording: (state) => current() && heard(state),
+      });
     } catch (e) {
       say(`Could not use the microphone: ${describeError(e)}`, "failed");
       $("start-box").hidden = false;
