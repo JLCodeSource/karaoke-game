@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { SCENES, SCENE_TOKENS, drawBackdrop, sceneColors, sceneLayers, type Layer } from "../js/backdrop.js";
+import { SCENES, SCENE_TOKENS, drawBackdrop, loadScene, saveScene, sceneColors, sceneLayers, type Layer } from "../js/backdrop.js";
+import { memoryStorage, storageWith } from "./helpers.ts";
 
 const W = 800;
 const H = 260;
@@ -122,4 +123,25 @@ test("a scene is painted in the colours the page's tokens give", () => {
 test("a token the page cannot read falls back to the scene's own colour", () => {
   const colors = sceneColors(() => "  ");
   assert.ok(Object.values(colors).every((c) => /^#[0-9a-f]{6}$/i.test(c)));
+});
+
+test("the chosen scene is kept per browser; a scene that is gone means the plain roll", () => {
+  const storage = memoryStorage();
+  assert.equal(loadScene(storage), "none");
+  saveScene("hills", storage);
+  assert.equal(loadScene(storage), "hills");
+  assert.equal(loadScene(memoryStorage({ "karaoke.backdrop": "volcano" })), "none");
+});
+
+test("with storage blocked the plain roll is shown and a choice lasts only for the page", () => {
+  const blocked = storageWith({
+    getItem: () => {
+      throw new Error("SecurityError");
+    },
+    setItem: () => {
+      throw new Error("QuotaExceededError");
+    },
+  });
+  assert.equal(loadScene(blocked), "none");
+  assert.doesNotThrow(() => saveScene("stars", blocked));
 });
