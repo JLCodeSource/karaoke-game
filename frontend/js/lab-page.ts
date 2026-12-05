@@ -2,7 +2,7 @@
 import { byId as $ } from "./dom.js";
 import { describeError } from "./errors.js";
 import { DEFAULT_EXCERPT, blindCandidates, clampExcerpt, describeExcerpt, loopExcerpt, ratingBody, saveRating, songLength, stemUrl, type Candidate, type Excerpt, type LabSong, type Stem } from "./lab.js";
-import { describeSong, type SongSummary } from "./library.js";
+import { describeSong, songPage, type SongSummary } from "./library.js";
 import { describeOption, fetchStemOptions, switchStems } from "./stem-options.js";
 
 const songSelect = $<HTMLSelectElement>("song");
@@ -87,8 +87,8 @@ async function chooseSong(): Promise<void> {
   audio.load();
   $("song-links").hidden = !chosen;
   if (!chosen) return reset();
-  $<HTMLAnchorElement>("sing-link").href = `player.html?id=${encodeURIComponent(chosen.id)}`;
-  $<HTMLAnchorElement>("notes-link").href = `melody.html?id=${encodeURIComponent(chosen.id)}`;
+  $<HTMLAnchorElement>("sing-link").href = songPage("player", chosen.id);
+  $<HTMLAnchorElement>("notes-link").href = songPage("melody", chosen.id);
   const stems = await fetchStemOptions(chosen.id);
   if (!stems || stems.options.length < 2) {
     song = null;

@@ -2,6 +2,7 @@
 import { byId as $ } from "./dom.js";
 import { HOST_SESSION_REFUSED, hideKeyForHost, KEY_STORE, keyHeader } from "./host-key.js";
 import { analysePitch, createEditor, suspectNotes, type Editor, type PitchPoint } from "./melody-edit.js";
+import { songPage } from "./library.js";
 import { pitchName } from "./roll.js";
 import type { Note } from "./types.js";
 const params = new URLSearchParams(location.search);
@@ -214,8 +215,8 @@ async function init(): Promise<void> {
     $("status").textContent = "Open this page from a song (melody.html?id=...).";
     return;
   }
-  $<HTMLAnchorElement>("back").href = `player.html?id=${encodeURIComponent(songId ?? "")}`;
-  $<HTMLAnchorElement>("compare").href = `lab.html?id=${encodeURIComponent(songId)}`;
+  $<HTMLAnchorElement>("back").href = songPage("player", songId);
+  $<HTMLAnchorElement>("compare").href = songPage("lab", songId);
   $<HTMLInputElement>("api-key").value = sessionStorage.getItem(KEY_STORE) ?? "";
   const [song, versions] = await Promise.all([
     fetch(`/songs/${encodeURIComponent(songId)}`).then((r) => (r.ok ? (r.json() as Promise<SongInfo>) : Promise.reject(new Error(`song: ${r.status}`)))),
