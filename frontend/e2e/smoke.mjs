@@ -1,10 +1,7 @@
 import { chromium } from "playwright";
-import http from "node:http";
-import { serveFile } from "./static.mjs";
+import { listen, serveFile } from "./static.mjs";
 const root = new URL("..", import.meta.url).pathname;
-const srv = http.createServer((q, r) => serveFile(root, q.url, r)).listen(0, "127.0.0.1"); // a port the OS picks: runs at once never clash
-await new Promise((ok) => srv.once("listening", ok));
-const ORIGIN = `http://127.0.0.1:${srv.address().port}`;
+const { srv, origin: ORIGIN } = await listen((q, r) => serveFile(root, q.url, r));
 // PLAYWRIGHT_CHANNEL=chrome uses the installed Chrome instead of a downloaded browser (CI, scripts/test-changed.sh)
 const b = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: ["--autoplay-policy=no-user-gesture-required"] });
 const p = await b.newPage({ viewport: { width: 1000, height: 760 } });

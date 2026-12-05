@@ -2,10 +2,9 @@
 // the game server (the queue API with its event stream, a song library, invented songs with synthesised backing).
 // Needs playwright, like smoke.mjs: PLAYWRIGHT_CHANNEL=chrome node e2e/night.mjs
 import { chromium } from "playwright";
-import http from "node:http";
 import fs from "node:fs";
 import { expectQr } from "./qr.mjs";
-import { serveFile } from "./static.mjs";
+import { listen, serveFile } from "./static.mjs";
 import { until } from "./poll.mjs";
 import { sineWav } from "./harness/wav.mjs";
 const root = new URL("..", import.meta.url).pathname;
@@ -46,7 +45,7 @@ const notes = [62, 64, 66, 67, 66, 64, 62, 59].map((pitch, i) => ({ pitch, start
 const songJson = (id) => ({ song_id: id, title: titleOf(id), artist: "Nobody", melody_notes: notes, lyrics: notes.map((n, i) => ({ text: `la${i}`, start: n.start, duration: 0.5 })), vocal_audio_url: null });
 const LONG_SONG = "s1"; // the recording scenario needs time for the singer to join and agree after the song has begun
 const answer = (res, body, status = 200) => { res.writeHead(status, { "content-type": "application/json" }); res.end(body === null ? "" : JSON.stringify(body)); };
-const srv = http.createServer((q, res) => {
+const { srv, origin: ORIGIN } = await listen((q, res) => {
   const url = new URL(q.url, ORIGIN), p = url.pathname;
   if (p === "/api/v1/recordings" && q.method === "POST") { // binary body: not the JSON path below
     const parts = []; q.on("data", (c) => parts.push(c));
@@ -91,9 +90,7 @@ const srv = http.createServer((q, res) => {
     if (p.startsWith("/api/")) return answer(res, { detail: "not here" }, 404);
     serveFile(root, p, res);
   });
-}).listen(0, "127.0.0.1"); // a port the OS picks: runs at once never clash
-await new Promise((ok) => srv.once("listening", ok));
-const ORIGIN = `http://127.0.0.1:${srv.address().port}`;
+});
 
 const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: ["--autoplay-policy=no-user-gesture-required", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
 const errs = [];
