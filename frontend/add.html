@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Add a song</title>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/ui.css">
+  <link rel="stylesheet" href="css/add.css">
+</head>
+<body>
+<main>
+  <h1>Add a song</h1>
+  <p class="hint">Bring your own audio file. The game separates the vocals, finds the melody and builds the song.
+    Only use audio you have the right to use. <a href="player.html">Back to the player</a></p>
+  <form id="song-form">
+    <div id="api-key-box">
+      <label for="api-key">API key (the server's KARAOKE_API_KEY)</label>
+      <input id="api-key" type="password" autocomplete="off" required>
+    </div>
+    <label for="title">Title</label>
+    <input id="title" required maxlength="200">
+    <label for="artist">Artist (optional)</label>
+    <input id="artist" maxlength="200">
+    <label for="audio">Audio file (mp3, flac, wav, m4a, ogg)</label>
+    <input id="audio" type="file" accept=".mp3,.flac,.wav,.m4a,.ogg,audio/*" required>
+    <label for="lyrics">Lyrics (optional): lyrics.json, a list of {"text", "start", "duration"}</label>
+    <input id="lyrics" type="file" accept=".json,application/json">
+    <label for="quality">Separation quality</label>
+    <select id="quality">
+      <option value="high">High (slower, cleaner)</option>
+      <option value="fast">Fast (small model)</option>
+    </select>
+    <button id="submit" class="btn btn-primary" type="submit">Upload</button>
+  </form>
+  <div id="error" role="alert"></div>
+  <section id="progress" hidden>
+    <p id="upload-label">Uploading...</p>
+    <progress id="upload-bar" max="1" value="0"></progress>
+    <ul id="stages" class="stages"></ul>
+    <p id="done" hidden>Ready: <a id="play-link" href="#">sing it</a></p>
+  </section>
+</main>
+<script type="module" src="js/entry.js"></script>
+</body>
+</html>

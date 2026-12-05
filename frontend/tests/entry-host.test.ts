@@ -8,7 +8,7 @@ import { fetchStub, reply } from "./helpers.ts";
 const page = installPage(
   ENTRY_IDS,
 );
-page.el("api-key").setAttribute("required", ""); // as in index.html
+page.el("api-key").setAttribute("required", ""); // as in add.html
 const headers: Record<string, string>[] = [];
 
 class FakeXhr {
