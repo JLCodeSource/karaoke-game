@@ -7,6 +7,5 @@ button { margin: 16px 8px 0 0; }
 h2 { font-size: 1.1rem; margin-top: 28px; }
 code { word-break: break-all; }
 .warning { color: var(--warn-soft); }
-.danger { border-color: var(--danger); }
 label.check { display: flex; gap: 8px; align-items: flex-start; color: inherit; }
 label.check input { width: auto; margin-top: 4px; }
