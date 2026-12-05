@@ -15,6 +15,8 @@ export interface LyricsWorld {
   changes: [string, unknown][];
   /** The status the server answers a save with. */
   saveStatus: { value: number };
+  /** The status the server answers a revert with. */
+  revertStatus: { value: number };
 }
 
 /** The lyrics page's elements and a server holding ORIGINAL (and `edited`), for a host or not. */
@@ -22,6 +24,7 @@ export function lyricsWorld({ search = "?id=s", host = true, edited = null as un
   const page = installPage(LYRICS_IDS, { back: "a", save: "button", revert: "button" });
   const changes: [string, unknown][] = [];
   const saveStatus = { value: 200 };
+  const revertStatus = { value: 204 };
   let saved = edited;
   setGlobal("location", { search });
   setGlobal("fetch", async (url: string, init?: RequestInit) => {
@@ -31,12 +34,13 @@ export function lyricsWorld({ search = "?id=s", host = true, edited = null as un
     if (method === "GET") return reply({ original: ORIGINAL, edited: saved });
     changes.push([method, init?.body ? JSON.parse(String(init.body)) : null]);
     if (method === "DELETE") {
+      if (revertStatus.value !== 204) return reply({}, { status: revertStatus.value });
       saved = null;
       return new Response(null, { status: 204 });
     }
     return reply({}, { status: saveStatus.value });
   });
-  return { page, changes, saveStatus };
+  return { page, changes, saveStatus, revertStatus };
 }
 
 /** The page's rows of lines: each has a time input and a words input. */
