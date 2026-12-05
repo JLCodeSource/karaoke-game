@@ -58,3 +58,15 @@ def test_the_phone_pages_keep_clear_of_the_notch_and_home_bar(page: str, sheet: 
     css = (CSS / sheet).read_text()
     for side in ("left", "right", "bottom"):
         assert f"env(safe-area-inset-{side}" in css, f"{sheet} ignores the safe area on the {side}"
+
+
+def test_the_remote_says_what_fair_rotation_does() -> None:
+    # design audit R2: a bare "Fair rotation" box leaves a guest guessing; the line under it says what ticking it does
+    remote = PAGES["remote.html"]
+    box = re.search(r'<input id="remote-fair"[^>]*>', remote)
+    assert box, "remote.html has no fair rotation box"
+    described = re.search(r'aria-describedby="([^"]+)"', box.group(0))
+    assert described, "the fair rotation box is not described"
+    hint = re.search(r'id="' + described.group(1) + r'"[^>]*>([^<]+)<', remote)
+    assert hint, f"remote.html has no #{described.group(1)}"
+    assert re.search(r"before everyone", hint.group(1)), f"the hint does not say what fair rotation does: {hint.group(1)}"
