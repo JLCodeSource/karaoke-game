@@ -12,6 +12,7 @@ from collections.abc import Iterator
 
 import httpx
 import pytest
+from conftest import HOST_SESSION
 from fakes import FakeStorage
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -86,7 +87,6 @@ async def test_a_recording_id_that_is_not_lower_case_hex_never_reaches_storage(b
 HOST = "game.test"
 SONG = str(uuid.uuid4())
 PASSWORD = secrets.token_urlsafe(16)
-KEY = {"X-API-Key": "test-key-not-a-secret"}
 TRACES = "/api/v1/debug/pitch-traces"
 FIELDS = ["t", "source", "detector", "hz", "clarity", "rms", "voiced", "smoothed_hz", "shown_midi", "target_midi", "song_time"]
 
@@ -174,7 +174,7 @@ def test_a_singer_lists_reads_and_deletes_only_their_own_traces(singers: Singers
 
 def test_the_api_key_still_lists_every_trace(singers: Singers) -> None:
     ids = {upload_trace(singers.ann), upload_trace(singers.bob)}
-    listed = singers.ann.get(TRACES, headers=KEY).json()["traces"]
+    listed = singers.ann.get(TRACES, headers=HOST_SESSION).json()["traces"]
     assert {t["trace_id"] for t in listed} == ids
     assert {t["player_id"] for t in listed} != {None}, "each trace says whose it is"
     assert singers.ann.get(TRACES).status_code == 401
@@ -188,7 +188,7 @@ def test_a_singer_deletes_all_their_traces_and_only_theirs(singers: Singers) -> 
     assert (res.status_code, res.json()) == (200, {"deleted": 2})
     assert singers.ann.get("/api/v1/me/pitch-traces").json() == {"traces": []}
     assert [t["trace_id"] for t in singers.bob.get("/api/v1/me/pitch-traces").json()["traces"]] == [bob_trace]
-    assert json.loads(singers.ann.get(TRACES, headers=KEY).text)["traces"][0]["trace_id"] == bob_trace
+    assert json.loads(singers.ann.get(TRACES, headers=HOST_SESSION).text)["traces"][0]["trace_id"] == bob_trace
 
 
 def test_own_trace_routes_need_a_sign_in_and_the_same_origin(singers: Singers) -> None:

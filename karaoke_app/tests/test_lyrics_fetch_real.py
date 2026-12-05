@@ -8,7 +8,7 @@ import uuid
 
 import httpx
 import pytest
-from conftest import API_KEY
+from conftest import HOST_SESSION
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -145,7 +145,7 @@ def test_the_backfill_job_on_the_real_servers(
     app = importlib.import_module("main").app
     assert isinstance(app, FastAPI)
     app.dependency_overrides[deps.get_lookup_client] = lambda: httpx.AsyncClient(transport=httpx.MockTransport(handle))
-    headers = {"X-API-Key": API_KEY}
+    headers = HOST_SESSION
     try:
         with TestClient(app) as client:
             started = client.post("/api/v1/lyrics/backfill", headers=headers)

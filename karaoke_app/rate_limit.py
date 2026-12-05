@@ -69,6 +69,11 @@ def limit_by_address(bucket: str, limit_of: Callable[[Settings], int]) -> Callab
     return check
 
 
+def limited(bucket: str, limit_of: Callable[[Settings], int]) -> list[DependsParam]:
+    """The guard of an open read route that anyone may reach from anywhere (a shared link): the allowance alone."""
+    return [Depends(limit_by_address(bucket, limit_of))]
+
+
 def same_origin_and_limited(bucket: str, limit_of: Callable[[Settings], int]) -> list[DependsParam]:
     """The guards of an open write route: cross-site requests are refused first, so they don't use up the allowance."""
-    return [Depends(same_origin), Depends(limit_by_address(bucket, limit_of))]
+    return [Depends(same_origin), *limited(bucket, limit_of)]
