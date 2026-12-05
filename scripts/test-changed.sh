@@ -128,7 +128,7 @@ wait_for() {  # wait_for WHAT SECONDS COMMAND...
 
 servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so karaoke_app's tests use them too)
   [ -z "${servers_ready:-}" ] || return 0
-  take_fullcheck_lock
+  take_test_slot
   servers_ready=1
   if [ -n "${TEST_MINIO_ENDPOINT:-}" ] && [ -n "${TEST_REDPANDA_BROKERS:-}" ]; then return 0; fi
   local tag minio_port kafka_port registry_port
@@ -182,7 +182,7 @@ compose_name() { echo "${1//_/-}"; }  # karaoke_app -> karaoke-app (the compose 
 built=()
 
 # Sections that start no test servers or compose stacks come first and take no lock, so they run while another run holds it.
-# The rest take the full-check lock (take_fullcheck_lock) and hold it to the end of the run.
+# The rest take a test slot (take_test_slot) and hold it to the end of the run.
 # The MCP server is a client of the game's HTTP API: its tests run on a fake of that API, so it needs no test servers
 if wants mcp_service; then
   section mcp_service
@@ -245,7 +245,7 @@ fi
 # branch coverage of scripts/ like every other area. tests/e2e needs the compose stack, tests/shared and tests/utils run above.
 if root_wanted; then
   section "root tests (scripts/)"
-  take_fullcheck_lock  # tests/test_compose_* and tests/test_kafka_ready.py start containers
+  take_test_slot  # tests/test_compose_* and tests/test_kafka_ready.py start containers
   measure root
   uv run coverage run --source=scripts -m pytest -q tests --ignore=tests/e2e --ignore=tests/shared --ignore=tests/utils
   gate root . --include='scripts/*'
@@ -260,7 +260,7 @@ export POSTGRES_PASSWORD=e2e-postgres-password-not-a-secret
 
 if [ -n "$e2e" ] && pipeline_changed; then
   section "e2e pipeline (builds the images)"
-  take_fullcheck_lock
+  take_test_slot
   # The stack publishes host ports (8000, 9000, ...) that the live stack may hold, so it publishes free ones instead
   # (docker-compose.yml reads HOST_PORT_*). Runs in other worktrees still take turns, each on its own project.
   exec 8>/tmp/karaoke-e2e.lock
