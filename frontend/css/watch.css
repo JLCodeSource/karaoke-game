@@ -1,4 +1,3 @@
-body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--ink); }
 main { max-width: 900px; margin: 0 auto; padding: 20px; }
 h1 { font-size: 1.3rem; }
 video, audio { display: block; width: 100%; max-width: 100%; }
