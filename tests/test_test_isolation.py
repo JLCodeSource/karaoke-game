@@ -28,3 +28,19 @@ def offending(path: Path, *patterns: re.Pattern[str]) -> list[str]:
 @pytest.mark.parametrize("path", BROWSER_TESTS, ids=lambda p: p.name)
 def test_the_browser_tests_listen_on_a_port_the_os_picks(path: Path) -> None:
     assert offending(path, FIXED_LISTEN, LOCAL_ADDRESS) == []
+
+
+E2E_TESTS = sorted((ROOT / "tests" / "e2e").glob("*.py"))
+PORT_DEFAULT = re.compile(r"getenv\(\s*\"E2E_[A-Z_]+\",\s*\"[^\"]*\b\d{4,5}\b")
+
+
+@pytest.mark.parametrize("path", E2E_TESTS, ids=lambda p: p.name)
+def test_the_e2e_tests_never_fall_back_to_the_live_stacks_ports(path: Path) -> None:
+    """scripts/test-changed.sh hands the e2e tests their stack's ports (E2E_*); a default would reach the live stack."""
+    assert offending(path, LOCAL_ADDRESS, PORT_DEFAULT) == []
+
+
+def test_the_fresh_install_stack_takes_a_subnet_nothing_else_holds() -> None:
+    fresh_install = (ROOT / "tests" / "e2e" / "test_fresh_install.py").read_text()
+    assert "free_subnet(" in fresh_install
+    assert "randbelow" not in fresh_install

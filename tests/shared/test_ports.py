@@ -3,6 +3,7 @@ ephemeral range: a port the kernel hands out for port 0 is one it also gives out
 port-0 binds, so it can be taken between the pick and docker's bind (a full check once failed so, beside a program
 holding 1,500 ephemeral ports)."""
 
+import ipaddress
 import socket
 import subprocess
 import sys
@@ -101,3 +102,12 @@ def test_the_fresh_install_stack_takes_its_ports_from_here() -> None:
     fresh_install = (ROOT / "tests" / "e2e" / "test_fresh_install.py").read_text()
     assert "from shared.testing.ports import free_ports" in fresh_install
     assert "def free_ports" not in fresh_install
+
+
+def test_a_free_subnet_overlaps_none_taken_nor_dockers_own_pools() -> None:
+    taken = ["10.0.0.0/9", "10.200.0.0/16", "172.17.0.0/16"]
+    for _ in range(50):
+        subnet = ipaddress.IPv4Network(ports.free_subnet(taken))
+        assert subnet.prefixlen == 24
+        assert subnet.subnet_of(ipaddress.IPv4Network("10.0.0.0/8"))
+        assert not any(subnet.overlaps(ipaddress.ip_network(t)) for t in taken)

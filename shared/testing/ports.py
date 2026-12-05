@@ -65,3 +65,7 @@ def free_ports(count: int) -> list[int]:
 
 if __name__ == "__main__":
     print("\n".join(map(str, free_ports(int(sys.argv[1]) if len(sys.argv) > 1 else 1))))
+
+
+def free_subnet(taken: list[str]) -> str:
+    return taken[0]
