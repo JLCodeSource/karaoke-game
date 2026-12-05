@@ -144,6 +144,16 @@ export async function changeSong(id: string, change: "retry" | "remove", fetchIm
   ensureOk(res, change === "retry" ? "queue the song again" : "remove the song");
 }
 
+/** How far along the whole job is, 0 to 1: the upload's own share until the server answers, then the server's. Stub. */
+export function jobProgress(_status: SongStatus | null, uploaded: number): number {
+  return uploaded;
+}
+
+/** One step's line while it runs: how long so far and, for the separation, how long it usually takes. Stub. */
+export function stepLine(row: StageRow, _elapsedSeconds: number | null, _quality: string): string {
+  return `${row.label}: ${row.mark}`;
+}
+
 /** Poll /songs/{id}/status until completed or failed. `onUpdate(status)` runs after each poll. */
 export async function pollStatus(
   id: string,

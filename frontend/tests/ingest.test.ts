@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fetchStub, reply, must } from "./helpers.ts";
-import { buildManifest, buildForm, uploadSong, pollStatus, describeStages, explainStatus, errorMessage, hasAllowedExtension, listSongs } from "../js/ingest.js";
+import { buildManifest, buildForm, uploadSong, pollStatus, describeStages, explainStatus, jobProgress, stepLine, errorMessage, hasAllowedExtension, listSongs } from "../js/ingest.js";
 
 const file = (name: string, content = "x"): File => new File([content], name);
 
@@ -131,4 +131,24 @@ test("describeStages labels every stage in order", () => {
 test("listSongs reads the song list", async () => {
   const songs = await listSongs({ fetchImpl: fetchStub((url) => reply(url.endsWith("/api/v1/songs") ? [{ song_id: "a" }] : [], { status: url.endsWith("/api/v1/songs") ? 200 : 500 })) });
   assert.equal(songs[0]?.song_id, "a");
+});
+
+// design audit I2: the bar measured only the upload, so it read as finished while the song was minutes from ready
+test("the bar measures the whole job: the upload is its first twentieth, then the server's progress", () => {
+  assert.equal(jobProgress(null, 0.5), 0.025);
+  assert.equal(jobProgress(null, 1), 0.05);
+  assert.equal(jobProgress({ status: "processing", progress: 50 }, 1), 0.5);
+  assert.equal(jobProgress({ status: "completed", progress: 100 }, 1), 1);
+  assert.equal(jobProgress({ status: "processing" }, 1), 0.05, "no progress from the server: the upload is done");
+});
+
+test("a running step says how long so far, and the separation how long it usually takes at that quality", () => {
+  const [, separation, melody] = describeStages({ status: "processing", stages: { upload: "complete", separation: "processing", melody: "processing" } });
+  assert.ok(separation && melody);
+  assert.equal(stepLine(separation, 65, "fast"), "Separating vocals: working, 1:05 so far (usually about 8 s per minute of song)");
+  assert.equal(stepLine(separation, 3, "high"), "Separating vocals: working, 0:03 so far (usually about 27 s per minute of song)");
+  assert.equal(stepLine(melody, 12, "high"), "Finding the notes: working, 0:12 so far");
+  assert.equal(stepLine(separation, null, "high"), "Separating vocals: working (usually about 27 s per minute of song)");
+  const [upload] = describeStages({ status: "processing", stages: { upload: "complete" } });
+  assert.equal(upload && stepLine(upload, 9, "high"), "Uploaded: done", "a finished step says only that");
 });
