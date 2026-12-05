@@ -1,6 +1,6 @@
 # End-to-end tests
 
-Two tests drive the real stack with synthesised audio (`shared/utils/synth_clip.py`, six plucked-string notes):
+These tests drive the real stack with synthesised audio (`shared/utils/synth_clip.py`, six plucked-string notes):
 
 * `test_pipeline.py` talks to the services directly. It uploads a clip to MinIO where the ingest endpoint would
   have put it, publishes a `split` command (`params.quality="fast"`) on `audio-commands`, and checks the events
@@ -9,6 +9,10 @@ Two tests drive the real stack with synthesised audio (`shared/utils/synth_clip.
 * `test_ingest_api.py` goes through the public API: it uploads a song package to `POST /api/v1/songs` (and checks
   that a request without the API key is refused), waits for `/songs/{id}/status` to say `completed`, then reads
   the song and its audio back the way the player does.
+* `test_mcp_http.py` reaches the MCP server the way an AI assistant does: through Caddy (the `https` profile) at
+  `https://localhost:HTTPS_PORT/mcp`, into `mcp-service` (the `mcp` profile). It checks that a request without
+  `KARAOKE_MCP_TOKEN` is refused, then lists the tools and calls `search_songs` with it.
+  `scripts/test-changed.sh` turns both profiles on for the e2e run.
 
 ```bash
 export MINIO_ROOT_USER=e2e MINIO_ROOT_PASSWORD=e2e-password MINIO_ENDPOINT=minio:9000 \

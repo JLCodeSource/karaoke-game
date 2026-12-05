@@ -13,6 +13,7 @@ from tests.compose_support import ROOT, stack_environment
 
 FILES = ["docker-compose.yml", "docker-compose.e2e.yml"]
 LOOPBACK = "127.0.0.1"
+PROFILES = ["--profile", "https", "--profile", "mcp"]  # every optional service: Caddy and the MCP server
 # (service, container port): what the home LAN may reach, and why. Everything else publishes on 127.0.0.1 only.
 LAN_ALLOWED = {
     ("karaoke-app", 5000): "the API and the player: phones on the LAN open the game here",
@@ -24,12 +25,12 @@ Services = dict[str, dict[str, object]]
 
 
 def compose_services(*, interpolate: bool = True, files: Sequence[str] = ()) -> Services:
-    """Every service of ``files`` (default FILES: the base file plus the e2e override), with the https profile on (so
-    caddy is included)."""
+    """Every service of ``files`` (default FILES: the base file plus the e2e override), with the https and mcp profiles on (so
+    caddy and the MCP server are included)."""
     flag_files = [arg for name in files or FILES for arg in ("-f", name)]
     flags = [] if interpolate else ["--no-interpolate"]
     result = subprocess.run(  # noqa: S603
-        ["docker", "compose", *flag_files, "--profile", "https", "config", "--format", "json", *flags],  # noqa: S607
+        ["docker", "compose", *flag_files, *PROFILES, "config", "--format", "json", *flags],  # noqa: S607
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -61,7 +62,13 @@ def test_every_lan_allow_list_entry_has_a_reason() -> None:
 
 SECRET_NAME = re.compile(r"PASSWORD|SECRET|API_KEY|ACCESS_KEY|TOKEN", re.IGNORECASE)
 REFERENCE = re.compile(r"\$\{(?P<name>\w+)(?P<modifier>[^}]*)\}")
-DOCKERFILES = ["karaoke_app/Dockerfile", "separation_service/Dockerfile", "notes_service/Dockerfile"]
+# Every image we build: each one is held to the tests below, and to the image lists (tests/test_image_lists.py)
+DOCKERFILES = sorted(str(path.relative_to(ROOT)) for path in ROOT.glob("*/Dockerfile"))
+
+
+def service_of(dockerfile: str) -> str:
+    """The compose service an image is built for: karaoke_app/Dockerfile -> karaoke-app."""
+    return Path(dockerfile).parent.name.replace("_", "-")
 
 
 def environment_of(service: dict[str, object]) -> dict[str, str]:
@@ -98,7 +105,7 @@ def test_images_carry_no_secret_build_arguments_or_variables() -> None:
             for line in final_stage.splitlines()
             if re.match(r"\s*(ARG|ENV)\s+\w*(PASSWORD|SECRET|KEY|TOKEN)", line, re.IGNORECASE)
         )
-        build_args = compose_services()[Path(path).parent.name.replace("_", "-")]["build"]
+        build_args = compose_services()[service_of(path)]["build"]
         assert isinstance(build_args, dict)
         problems.extend(f"compose passes {arg} to {path}" for arg in build_args.get("args", {}) if SECRET_NAME.search(arg))
     assert problems == []
@@ -114,7 +121,7 @@ def test_env_example_lists_every_variable_compose_requires(tmp_path: Path) -> No
     )
     files = [arg for name in FILES for arg in ("-f", name)]
     result = subprocess.run(  # noqa: S603
-        ["docker", "compose", *files, "--env-file", str(env_file), "--profile", "https", "config", "--quiet"],  # noqa: S607
+        ["docker", "compose", *files, "--env-file", str(env_file), *PROFILES, "config", "--quiet"],  # noqa: S607
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -136,7 +143,7 @@ def writable_mounts(service: dict[str, object]) -> list[str]:
     return volumes + tmpfs
 
 
-OWN_SERVICES = ["karaoke-app", "separation-service", "notes-service"]
+OWN_SERVICES = [service_of(path) for path in DOCKERFILES]  # the services we build ourselves
 
 
 def final_stage(path: str) -> list[str]:
@@ -198,7 +205,7 @@ def locked_packages(path: str) -> set[str]:
 
 def assert_set_inside_a_writable_mount(dockerfile: str, variable: str) -> None:
     """The variable (from the image's ENV or the compose service's environment) names a path under a writable mount."""
-    service = compose_services()[Path(dockerfile).parent.name.replace("_", "-")]
+    service = compose_services()[service_of(dockerfile)]
     value = (image_environment(dockerfile) | environment_of(service)).get(variable)
     assert value, f"{dockerfile}: {variable} is not set, so the library writes beside its own files"
     assert any(value.startswith(mount.rstrip("/") + "/") for mount in writable_mounts(service)), value

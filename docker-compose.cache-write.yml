@@ -11,3 +11,6 @@ services:
   karaoke-app:
     build:
       cache_to: ["type=gha,mode=max,scope=karaoke-app"]
+  mcp-service:
+    build:
+      cache_to: ["type=gha,mode=max,scope=mcp-service"]

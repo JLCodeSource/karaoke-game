@@ -34,5 +34,5 @@ exclude = ["^\\.venv/"]
 
 [[tool.mypy.overrides]]
 # Tests say what they handle: no Any (use the real types, or object for data of unknown shape)
-module = ["tests.*", "conftest", "fake_api", "test_main", "test_actions", "test_read_tools", "test_resources"]  # every test module (mypy matches only exact names or a trailing .*)
+module = ["tests.*", "conftest", "fake_api", "test_main", "test_actions", "test_read_tools", "test_resources", "test_http"]  # every test module (mypy matches only exact names or a trailing .*)
 disallow_any_explicit = true
