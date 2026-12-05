@@ -14,6 +14,7 @@ To connect an assistant, see [Quick start](#quick-start).
 | `song_status` | `GET /songs/{id}/status` | Where the song is in processing, stage by stage |
 | `get_queue` | `GET /api/v1/queue` | The shared singing queue: the current turn and the waiting turns |
 | `pipeline_status` | `GET /api/v1/songs?status=...` | How many songs are queued, processing, completed and failed |
+| `list_phone_rooms` | `GET /api/v1/phone/rooms` | The open phone rooms: code, age, time left, and whether the player and a phone are connected. Never a token or resume secret |
 
 Failures come back as short tool errors (song not found, still processing, key refused, API unreachable) without the
 API's internal URL or messages.
