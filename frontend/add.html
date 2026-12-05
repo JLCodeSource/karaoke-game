@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Add a song</title>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/ui.css">
+  <link rel="stylesheet" href="css/add.css">
+</head>
+<body>
+<header class="site-header">
+  <a class="site-name" href="./">Karaoke</a>
+  <nav aria-label="Main"><a href="player.html">Sing</a><a href="tv.html">Tonight</a><a href="add.html" aria-current="page">Add a song</a><a href="music.html">Your music</a><a href="recordings.html">Recordings</a><a href="account.html">Account</a></nav>
+  <span id="site-who" class="site-who" hidden></span>
+</header>
+<main>
+  <h1>Add a song</h1>
+  <p class="hint">Bring your own audio file. The game separates the vocals, finds the melody and builds the song.
+    Only use audio you have the right to use.</p>
+  <form id="song-form">
+    <div id="api-key-box">
+      <label class="field" for="api-key">API key (the server's KARAOKE_API_KEY)</label>
+      <input id="api-key" type="password" autocomplete="off" required>
+    </div>
+    <label class="field" for="title">Title</label>
+    <input id="title" required maxlength="200">
+    <label class="field" for="artist">Artist (optional)</label>
+    <input id="artist" maxlength="200">
+    <label class="field" for="audio">Audio file (mp3, flac, wav, m4a, ogg)</label>
+    <input id="audio" type="file" accept=".mp3,.flac,.wav,.m4a,.ogg,audio/*" required>
+    <label class="field" for="lyrics">Lyrics (optional): lyrics.json, a list of {"text", "start", "duration"}</label>
+    <input id="lyrics" type="file" accept=".json,application/json">
+    <label class="field" for="quality">Separation quality</label>
+    <select id="quality">
+      <option value="high">High (slower, cleaner)</option>
+      <option value="fast">Fast (small model)</option>
+    </select>
+    <button id="submit" class="btn btn-primary" type="submit">Upload</button>
+  </form>
+  <div id="error" role="alert"></div>
+  <section id="progress" hidden>
+    <p id="upload-label">Uploading...</p>
+    <progress id="upload-bar" max="1" value="0"></progress>
+    <ul id="stages" class="stages"></ul>
+    <p id="done" hidden>Ready: <a id="play-link" href="#">sing it</a></p>
+  </section>
+</main>
+<script type="module" src="js/entry.js"></script>
+<script type="module" src="js/site-header.js"></script>
+</body>
+</html>
