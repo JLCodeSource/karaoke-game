@@ -116,3 +116,19 @@ test("mid-song, the singing reads at a glance: the judgement, the combo, the lin
   assert.match(rule("body.singing #pitch"), /font-size: 1\.6rem/);
   assert.match(rule("body.singing #score-box"), /color: var\(--ink\)/);
 });
+
+// The results screen: what you scored first, how, then what next, then the detail and the boards
+test("the results open with a title and the score, its badge right under it", () => {
+  const results = group('<section id="results"', "</section>");
+  assert.match(results, /^<section id="results" hidden aria-labelledby="results-title">/);
+  assert.deepEqual(ids(results).slice(0, 4), ["results", "results-title", "final-score", "result-badge"]);
+});
+
+test("Sing again comes before the per-line detail and the boards, where a thumb finds it", () => {
+  const results = group('<section id="results"', "</section>");
+  const order = ["judgement-tally", "combo-result", "result-detail", "again", "saved", "line-breakdown", "board-box", "leaderboard"];
+  const at = order.map((id) => results.indexOf(`id="${id}"`));
+  assert.ok(at.every((i) => i >= 0), `missing: ${order.filter((_, n) => at[n] === -1).join(", ")}`);
+  assert.deepEqual(at, [...at].sort((a, b) => a - b), "the results run in the wrong order");
+  assert.match(rule("#again"), /min-height: var\(--tap\)/);
+});

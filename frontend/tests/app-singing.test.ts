@@ -44,3 +44,9 @@ test("the end of the song unmarks it, for the results", async () => {
   await settle();
   assert.equal(singing(), false);
 });
+
+test("at the end the results come into view, with Sing again ready for Enter", async () => {
+  assert.equal(page.el("results").hidden, false, "the previous test ended the song");
+  assert.deepEqual(page.el("results").scrolled, [{ behavior: "smooth", block: "start" }]);
+  assert.equal(page.el("again").focused, 1);
+});
