@@ -65,14 +65,14 @@ class NotYourTurnError(PermissionError):
 
 def _turn(entry: QueueEntry, song: Song) -> Turn:
     return Turn(
-        str(entry.entry_id),
-        str(entry.song_id),
-        song.doc.title,
-        song.doc.artist,
-        list(entry.singers),
-        entry.status,
-        entry.added_by,
-        entry.player_id is not None,
+        entry_id=str(entry.entry_id),
+        song_id=str(entry.song_id),
+        title=song.doc.title,
+        artist=song.doc.artist,
+        singers=list(entry.singers),
+        status=entry.status,
+        added_by=entry.added_by,
+        has_account=entry.player_id is not None,
     )
 
 
