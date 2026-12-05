@@ -1,4 +1,5 @@
 // The song entry page (add.html): upload a song package and follow its processing.
+import { describeError } from "./errors.js";
 import { byId as $, say } from "./dom.js";
 import { hideKeyForHost } from "./host-key.js";
 import { buildForm, buildManifest, describeStages, jobProgress, pollStatus, stepLine, uploadSong, type SongStatus } from "./ingest.js";
@@ -62,7 +63,7 @@ $("song-form").onsubmit = async (event) => {
       say("next-step", NEXT_STEP);
     }
   } catch (e) {
-    $("error").textContent = e instanceof Error ? e.message : String(e);
+    $("error").textContent = describeError(e);
   } finally {
     submit.disabled = false;
   }
