@@ -1,4 +1,4 @@
-// One setting kept in localStorage-like storage: a number, or text. Storage can be missing or throw (private browsing,
+// One setting kept in localStorage-like storage: a number, text, or a yes/no flag. Storage can be missing or throw (private browsing,
 // blocked), and then the value only lasts for the page, so every read and write is guarded here, once.
 
 import type { KeyValueStorage } from "./types.js";
@@ -42,3 +42,10 @@ export function writeText(key: string, value: string, storage: KeyValueStorage |
     // storage unavailable: the value only lasts for this page
   }
 }
+
+/** A yes/no kept as "1" or "0"; storage that is missing or blocked just means the default. */
+export function readFlag(key: string, fallback: boolean, storage: KeyValueStorage | undefined): boolean {
+  const raw = readText(key, storage);
+  return raw == null ? fallback : raw === "1";
+}
+export const writeFlag = (key: string, on: boolean, storage: KeyValueStorage | undefined): void => writeText(key, on ? "1" : "0", storage);
