@@ -71,10 +71,15 @@ export function pitchRange(notes: readonly Note[], pad = DEFAULTS.padPitches): {
 }
 
 /** Notes overlapping the window visible at time t. */
-export function visibleNotes(notes: readonly Note[], t: number, width: number, { pxPerSec = DEFAULTS.pxPerSec, playheadFrac = DEFAULTS.playheadFrac }: ViewOptions = {}): Note[] {
+export function visibleNotes(notes: readonly Note[], t: number, width: number, view: ViewOptions = {}): Note[] {
+  return notes.filter(onScreen(t, width, view));
+}
+
+/** Whether a note overlaps the window visible at time t. */
+function onScreen(t: number, width: number, { pxPerSec = DEFAULTS.pxPerSec, playheadFrac = DEFAULTS.playheadFrac }: ViewOptions): (n: Note) => boolean {
   const tStart = t - (width * playheadFrac) / pxPerSec;
   const tEnd = t + (width * (1 - playheadFrac)) / pxPerSec;
-  return notes.filter((n) => n.start + n.duration >= tStart && n.start <= tEnd);
+  return (n) => n.start + n.duration >= tStart && n.start <= tEnd;
 }
 
 /** Pixel rectangle of a note at time t. Higher pitch => smaller y. */
@@ -161,19 +166,21 @@ export function drawRoll(
       ctx.fillText(pitchName(p), 4, y + rowH - 2);
     }
   }
-  for (const n of visibleNotes(notes, t, width, opts)) {
+  // one pass with each note's index (its grade's place), not a search for every note on screen
+  const visible = onScreen(t, width, opts);
+  notes.forEach((n, i) => {
+    if (!visible(n)) return;
     const r = noteRect(n, t, geom);
-    const grade = grades?.[notes.indexOf(n)];
+    const grade = grades?.[i];
     ctx.fillStyle = grade && grade !== "pending" ? GRADE_COLORS[grade] : n.start <= t && t < n.start + n.duration ? c.active : c.note;
     ctx.fillRect(r.x, r.y, r.w, r.h);
-  }
+  });
   if (ghost) drawTrail(ctx, ghost, GHOST_COLORS, null);
   if (trail) drawTrail(ctx, trail);
   const px = width * (opts.playheadFrac ?? DEFAULTS.playheadFrac);
   ctx.fillStyle = c.playhead;
   ctx.fillRect(px - 1, 0, 2, height);
   if (singer && singer.midi !== null && Number.isFinite(singer.midi)) {
-    const rowH = height / (hi - lo + 1);
     const y = height - (singer.midi - lo + 0.5) * rowH; // fractional pitch: the dot slides between rows
     ctx.fillStyle = c.singer;
     ctx.beginPath();
