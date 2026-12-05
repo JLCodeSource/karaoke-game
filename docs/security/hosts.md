@@ -74,7 +74,7 @@ the upload and the import; correcting notes and word timing need a host. Code: `
 
 | Page | What a host no longer pastes the key for |
 | --- | --- |
-| Add a song (`index.html`) | the upload (the field is also no longer `required`) |
+| Add a song (`add.html`) | the upload (the field is also no longer `required`) |
 | Your music (`music.html`) | importing songs |
 | Player (`player.html`) | "Get word timing" |
 | Check the notes (`melody.html`) | saving and reverting note corrections |

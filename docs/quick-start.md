@@ -87,7 +87,7 @@ docker compose ps                 # everything "Up", postgres "healthy"
 curl http://localhost:8000/health # {"status":"ok","service":"karaoke-app"}
 ```
 
-Open <http://localhost:8000/index.html>. Without any songs, <http://localhost:8000/player.html?mock=1> plays a
+Open <http://localhost:8000/> (the home page). Without any songs, <http://localhost:8000/player.html?mock=1> plays a
 built-in demo tune, which is a quick way to check your browser, speakers and microphone permission.
 
 The first song downloads the separation model into the separator's cache, so it is slow once.
@@ -118,7 +118,7 @@ everything else a host manages, takes a host ([security/hosts.md](security/hosts
 turn on an authenticator app or a passkey on the account page, then run
 `docker compose exec karaoke-app /app/.venv/bin/python -m host_cli grant <your name>` ([security/hosts.md](security/hosts.md)).
 
-**In the browser:** open <http://localhost:8000/index.html>, paste the key (a signed-in host is not asked for it), choose an audio file (mp3, flac, wav, m4a
+**In the browser:** open <http://localhost:8000/add.html>, paste the key (a signed-in host is not asked for it), choose an audio file (mp3, flac, wav, m4a
 or ogg), give it a title and, if you have them, a `lyrics.json` ([format](../README.md#lyrics-format)), and upload. The
 page shows each stage (separating, finding the notes) as it finishes. Then open the player, pick the song and sing.
 

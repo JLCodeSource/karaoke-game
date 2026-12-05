@@ -5,7 +5,7 @@ import { whoAmI, type Player } from "./account.js";
 import { describeDifficulty, stars } from "./difficulty.js";
 import { listSongs } from "./ingest.js";
 import { wordTimingOutcome } from "./word-timing.js";
-import { SORTS, applyLibrary, coverUrl, debounce, describeSong, libraryParams, type SongSummary } from "./library.js";
+import { SORTS, applyLibrary, coverUrl, debounce, describeSong, libraryParams, songPage, type SongSummary } from "./library.js";
 import { createReporter, installBackingHook } from "./tv-bridge.js";
 import { createQueueClient, describeQueueError, inOrder, describeTurn, mayChange, nextWaiting, parseSingers, turnUrl } from "./queue.js";
 
@@ -160,8 +160,10 @@ function setup(song: Song): void {
   showCover($<HTMLImageElement>("cover"), song.coverUrl);
   audio.src = song.audioUrl;
   if (!useMock) {
-    $<HTMLAnchorElement>("check-notes").href = `melody.html?id=${encodeURIComponent(song.id)}`;
+    $<HTMLAnchorElement>("check-notes").href = songPage("melody", song.id);
     $<HTMLAnchorElement>("check-notes").hidden = false;
+    $<HTMLAnchorElement>("compare").href = songPage("lab", song.id);
+    $<HTMLAnchorElement>("compare").hidden = false;
   }
   const guideAudio = song.vocalUrl ? $<HTMLAudioElement>("guide-audio") : null;
   if (guideAudio && song.vocalUrl) guideAudio.src = song.vocalUrl;

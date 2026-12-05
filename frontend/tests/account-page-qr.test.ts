@@ -23,6 +23,11 @@ setGlobal("fetch", async (url: string, init?: RequestInit) => {
 await import("../js/account-page.js");
 await settle(5);
 
+test("signed in, the page is titled for the account, not Sign in (design audit C1)", () => {
+  assert.equal(page.el("heading").textContent, "Your account");
+  assert.equal((page.document as { title?: string }).title, "Your account");
+});
+
 test("the authenticator QR code is shown as an svg node", async () => {
   await page.el("totp-start").fire("click");
   assert.equal(page.el("totp-qr").children.length, 1);
