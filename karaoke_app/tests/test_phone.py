@@ -6,6 +6,7 @@ import socket
 from collections.abc import Iterator
 from contextlib import contextmanager
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -41,6 +42,9 @@ from settings import (
     DEFAULT_PHONE_ROOM_HOURS,
     get_settings,
 )
+
+if TYPE_CHECKING:
+    from fastapi import WebSocket
 
 PEER = "/api/v1/phone/rooms/{}/ws?role={}&token={}"
 
@@ -359,6 +363,52 @@ def test_a_busy_address_never_pushes_out_another_guests_room(monkeypatch: pytest
     assert rooms.get(guest.code) is guest
     live = [room for room in busy if rooms.get(room.code) is not None]
     assert live == busy[-DEFAULT_PHONE_MAX_ROOMS_PER_ADDRESS:], "the newest rooms stay, the oldest of that address went first"
+
+
+def _night(monkeypatch: pytest.MonkeyPatch, owners: list[str]) -> tuple[Rooms, Room, list[Room]]:
+    """The TV's room, opened first and in use all night, then newer rooms (one per owner) that nobody uses."""
+    clock = Clock(monkeypatch)
+    rooms = Rooms()
+    tv = rooms.open(owners[0])
+    others = []
+    for owner in owners[1:]:
+        clock.now += 1
+        tv.touch()  # the TV's room keeps being used
+        others.append(rooms.open(owner))
+    clock.now += 1
+    tv.touch()
+    return rooms, tv, others
+
+
+def test_an_address_over_its_quota_keeps_its_busy_room_and_loses_the_stalest(monkeypatch: pytest.MonkeyPatch) -> None:
+    rooms, tv, idle = _night(monkeypatch, ["addr:192.0.2.7"] * DEFAULT_PHONE_MAX_ROOMS_PER_ADDRESS)
+    rooms.open("addr:192.0.2.7")
+    assert rooms.get(tv.code) is tv, "the TV's busy night room was evicted"
+    assert rooms.get(idle[0].code) is None, "the stalest room goes"
+
+
+def test_a_full_table_keeps_the_busy_room_and_loses_the_stalest(monkeypatch: pytest.MonkeyPatch) -> None:
+    owners = [f"addr:192.0.2.{number}" for number in range(DEFAULT_PHONE_MAX_ROOMS)]
+    rooms, tv, idle = _night(monkeypatch, owners)
+    rooms.open("addr:192.0.2.250")
+    assert rooms.get(tv.code) is tv, "the TV's busy night room was evicted"
+    assert rooms.get(idle[0].code) is None, "the stalest room goes"
+
+
+def test_a_connected_room_is_evicted_last_however_long_since_it_was_touched(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Clock(monkeypatch)
+    rooms = Rooms()
+    connected = rooms.open("addr:192.0.2.7")
+    connected.sockets["player"] = cast("WebSocket", object())  # the TV is in it, quietly
+    idle = []
+    for _ in range(DEFAULT_PHONE_MAX_ROOMS_PER_ADDRESS - 1):
+        clock.now += 1
+        idle.append(rooms.open("addr:192.0.2.7"))
+        idle[-1].touch()
+    clock.now += 1
+    rooms.open("addr:192.0.2.7")
+    assert rooms.get(connected.code) is connected, "a room with someone in it was evicted"
+    assert rooms.get(idle[0].code) is None
 
 
 def test_the_quota_counts_the_address_that_opened_the_room(client: TestClient) -> None:
