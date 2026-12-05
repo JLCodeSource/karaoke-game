@@ -722,9 +722,9 @@ def test_a_node_containers_npm_home_names_the_run_that_owns_it(repo: Path, tmp_p
 OLD_NODE = "#!/usr/bin/env bash\necho 18\n"  # too old to run the harness on the host: the Playwright image runs it
 
 
-def smoke_playwright_version() -> str:
-    """The playwright version scripts/test-changed.sh installs for the smoke and night scripts."""
-    found = re.search(r"playwright@([0-9.]+)", (SCRIPTS / "test-changed.sh").read_text())
+def pinned_playwright_version() -> str:
+    """The playwright version scripts/test-changed-lib.sh pins for the browser tests."""
+    found = re.search(r"^PLAYWRIGHT_VERSION=([0-9.]+)$", (SCRIPTS / "test-changed-lib.sh").read_text(), re.MULTILINE)
     assert found is not None
     return found.group(1)
 
@@ -740,10 +740,10 @@ def browser_e2e_call(tmp_path: Path, docker_log: Path, **env: str) -> list[str]:
     return call
 
 
-def test_the_browser_tests_run_in_the_playwright_image_of_the_smoke_scripts_version(tmp_path: Path, docker_log: Path) -> None:
-    """One playwright for every browser test: Playwright Test pinned to the exact version the smoke and night scripts use."""
+def test_the_browser_tests_run_in_the_playwright_image_of_the_pinned_version(tmp_path: Path, docker_log: Path) -> None:
+    """One playwright for every browser test: Playwright Test and its image are the pinned PLAYWRIGHT_VERSION."""
     call = browser_e2e_call(tmp_path, docker_log, E2E_API_URL="http://localhost:41234")
-    version = smoke_playwright_version()
+    version = pinned_playwright_version()
     assert f"mcr.microsoft.com/playwright:v{version}-jammy" in call
     command = call[-1]
     assert f"@playwright/test@{version}" in command

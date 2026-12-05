@@ -79,13 +79,13 @@ live in stylesheets, so there is no `unsafe-inline` anywhere. What is looser tha
 | Directive | Allowed | Why |
 | --- | --- | --- |
 | `script-src` | `blob:` | The vendored key shifter (Signalsmith Stretch) builds its audio worklet from a Blob URL. |
-| `script-src` | `'wasm-unsafe-eval'` | The shifter's WebAssembly. Without it the shifter stalls silently, so the smoke test asks it for its latency. |
+| `script-src` | `'wasm-unsafe-eval'` | The shifter's WebAssembly. Without it the shifter stalls silently, so the solo-singing browser spec asks it for its latency. |
 | `media-src` | `blob:` | Mock mode and the lab play audio from a Blob URL. |
 
 WebAudio, the microphone's `AudioWorklet` (a file on the same origin), WebRTC (a peer connection is not governed by
-`connect-src`), the queue's `EventSource` and the phone's same-origin WebSocket all run under it: `smoke.mjs` serves every
-page under the policy in `frontend/e2e/csp.txt`, and `tests/test_caddyfile.py` keeps that copy equal to the Caddyfile's;
-the browser specs in `frontend/e2e/specs` run the TV, remote and phones on the real stack, under the app's own copy. Old browsers that do not let `'self'` cover a WebSocket (Safari before 15) would need `ws:` added.
+`connect-src`), the queue's `EventSource` and the phone's same-origin WebSocket all run under it: the browser specs in
+`frontend/e2e/specs` run the player, TV, remote, phones and the other pages on the real stack, under the app's own copy
+of the policy (`karaoke_app/security_headers.py`, kept equal to the Caddyfile's). Old browsers that do not let `'self'` cover a WebSocket (Safari before 15) would need `ws:` added.
 The plain-HTTP port (the app itself, without Caddy) sends no policy yet: see the follow-ups.
 The microphone and camera must stay allowed, so there is no `Permissions-Policy`.
 
