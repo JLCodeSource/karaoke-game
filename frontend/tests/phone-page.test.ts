@@ -354,7 +354,8 @@ test("Stop still says Stopped. when the stopped link's socket reports that it cl
   await settle();
   FakePc.last.connect();
   await page.el("stop").fire("click");
-  socket.onclose?.({ code: 1005 }); // a real socket reports the close it was asked for, after the page moved on
+  await settle(); // the socket reports the close Stop asked for, after the page moved on
+  assert.equal(socket.closed, true);
   assert.equal(page.el("status").textContent, "Stopped.");
   assert.equal(page.el("start-box").hidden, false, "it offers to start again");
 });
