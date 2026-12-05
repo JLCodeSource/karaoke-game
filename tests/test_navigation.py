@@ -44,3 +44,48 @@ def test_the_upload_form_lives_on_the_add_page(element_id: str) -> None:
 
 def test_the_add_page_runs_the_upload_script() -> None:
     assert '<script type="module" src="js/entry.js"></script>' in PAGES.get("add.html", "")
+
+
+# The desktop pages, which share one header; the TV, remote, phone and share-link pages are screens of their own.
+DESKTOP_PAGES = [
+    "index.html",
+    "add.html",
+    "player.html",
+    "music.html",
+    "melody.html",
+    "lab.html",
+    "recordings.html",
+    "account.html",
+]
+NAV = ["player.html", "tv.html", "add.html", "music.html", "recordings.html", "account.html"]
+
+
+def _header(html: str) -> str:
+    match = re.search(r'<header class="site-header">(.*?)</header>', html, re.S)
+    assert match, "no site header"
+    return match.group(1)
+
+
+@pytest.mark.parametrize("name", DESKTOP_PAGES)
+def test_each_desktop_page_opens_with_the_shared_header(name: str) -> None:
+    html = PAGES[name]
+    assert html.split("<body", 1)[1].split(">", 1)[1].lstrip().startswith('<header class="site-header">'), (
+        f"{name} does not start its body with the site header"
+    )
+    header = _header(html)
+    assert re.search(r'<a class="site-name" href="\./"', header), f"{name}: the header's name does not lead home"
+    nav = re.search(r'<nav aria-label="Main">(.*?)</nav>', header, re.S)
+    assert nav, f"{name}: the header has no main nav"
+    assert _links(nav.group(1)) == NAV, f"{name}: the nav links {_links(nav.group(1))}, want {NAV}"
+
+
+@pytest.mark.parametrize("name", DESKTOP_PAGES)
+def test_the_header_marks_the_page_you_are_on(name: str) -> None:
+    current = re.findall(r'<a[^>]*href="([^"]+)"[^>]*aria-current="page"', _header(PAGES[name]))
+    want = ["./"] if name == "index.html" else [name] if name in NAV else []
+    assert current == want, f"{name}: aria-current on {current}, want {want}"
+
+
+@pytest.mark.parametrize("name", DESKTOP_PAGES)
+def test_no_page_has_its_own_back_to_the_player_link(name: str) -> None:
+    assert not re.search(r">\s*(Back to|To) the player\s*<", PAGES[name]), f"{name} still has its own player link"
