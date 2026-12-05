@@ -608,18 +608,21 @@ function setup(song: Song): void {
     return audio.play();
   };
   $("play").onclick = togglePlay;
+  /** Show whether the song is playing: the Play button's label, and the mark player.css reads to put the singing first. */
+  const showPlaying = (playing: boolean): void => {
+    $("play").textContent = playing ? "Pause" : "Play";
+    document.body.classList.toggle("singing", playing);
+  };
   audio.addEventListener("play", () => {
-    $("play").textContent = "Pause";
-    document.body.classList.add("singing"); // player.css puts the singing first, the set-up out of the way
+    showPlaying(true);
     takes.begin(audio.currentTime); // a phone's stream is recorded from the start of a run
   });
   audio.addEventListener("pause", () => {
-    $("play").textContent = "Play";
-    document.body.classList.remove("singing");
+    showPlaying(false);
     void trace.finish().then(showTrace); // a trace is one stretch of playing: stopping uploads it
   });
   audio.addEventListener("ended", () => {
-    document.body.classList.remove("singing");
+    showPlaying(false); // a browser pauses at the end too; this holds whichever comes first
     const loop = practice.loop();
     if (loop) {
       transport.seek(playFrom(loop)); // the loop ran to the end of the song: go round again
