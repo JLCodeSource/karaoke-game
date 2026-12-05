@@ -128,11 +128,11 @@ reap_test_servers() {
 }
 
 # browser_e2e FRONTEND_DIR: the browser workflow tests (frontend/e2e/specs, Playwright Test) against the stack at E2E_API_URL.
-# Playwright Test is the version the smoke scripts use (scripts/test-changed.sh), installed for the run only. The installed
+# Playwright Test is PLAYWRIGHT_VERSION, installed for the run only (the hand-run scripts in frontend/e2e use the same). The installed
 # Chrome on a host with Node 24 (CI), against E2E_API_URL; else the Playwright image.
+PLAYWRIGHT_VERSION=1.49.1
 browser_e2e() {
-  local dir=$1 version run
-  version=$(grep -oE 'playwright@[0-9.]+' "$(dirname "${BASH_SOURCE[0]}")/test-changed.sh" | head -1 | cut -d@ -f2)
+  local dir=$1 version=$PLAYWRIGHT_VERSION run
   run="npm ci --silent && npm i --no-save --no-package-lock @playwright/test@$version >/dev/null 2>&1 && npx playwright test -c e2e/playwright.config.mjs"
   if command -v google-chrome >/dev/null && command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 24 ]; then
     (cd "$dir" && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 PLAYWRIGHT_CHANNEL=chrome bash -c "$run")

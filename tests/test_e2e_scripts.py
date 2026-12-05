@@ -2,7 +2,7 @@
 
 Playwright's ``waitForFunction`` compiles its predicate with eval, so ``passkeys.mjs`` polls ``evaluate`` instead. It
 talks to a live game, which has no policy of its own (Caddy adds it in production), so the script applies the policy to
-the pages it loads, as ``static.mjs`` does for smoke.
+the pages it loads, with the policy ``static.mjs`` reads from ``csp.txt``.
 """
 
 import re
