@@ -146,19 +146,20 @@
       <span>Next up: <strong id="next-up-text"></strong></span>
       <button id="next-up-go">Start</button>
     </div>
-    <div id="results" hidden>
-      <div>Final score</div>
+    <!-- the results, top down: what you scored, how, what next, then the detail and the boards -->
+    <section id="results" hidden aria-labelledby="results-title">
+      <h2 id="results-title">Your score</h2>
       <div id="final-score">0</div>
-      <div id="result-detail"></div>
+      <div id="result-badge"></div>
       <div id="judgement-tally"></div>
       <div id="combo-result"></div>
-      <p id="saved"></p>
-      <div id="board-box" hidden><div>Best on this song</div><ol id="board"></ol></div>
-      <ol id="line-breakdown" aria-label="Score for each line"></ol>
-      <div id="result-badge"></div>
-      <ol id="leaderboard" aria-label="Best scores for this song"></ol>
+      <div id="result-detail"></div>
       <p><button id="again">Sing again</button></p>
-    </div>
+      <p id="saved"></p>
+      <ol id="line-breakdown" aria-label="Score for each line"></ol>
+      <div id="board-box" hidden><div>Best on this song</div><ol id="board"></ol></div>
+      <ol id="leaderboard" aria-label="Best scores for this song"></ol>
+    </section>
     <div id="phone-box" class="controls" hidden>
       <span id="phone-qr"></span>
       <span><span id="phone-status" class="hint"></span><br><a id="phone-link" class="small"></a></span>
