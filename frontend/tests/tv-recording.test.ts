@@ -191,8 +191,8 @@ test("with no host signed in on the TV nothing is recorded, even on a turn with 
   assert.equal(await b.keeper.request({ on: true, overlay: false }), "needs-host");
   await b.keeper.playing();
   assert.equal(b.composed.length, 0);
-  assert.equal(await b.keeper.ended(), false);
   assert.deepEqual(b.states, ["needs-host"]);
+  assert.equal(await b.keeper.ended(), false);
 });
 
 test("the singer agrees, the song starts, the video is made, and it is saved for the turn at the end", async () => {
