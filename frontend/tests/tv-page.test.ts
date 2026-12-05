@@ -81,21 +81,24 @@ test("the queue is on screen: who sings, the song, and what is up next", () => {
   assert.equal(page.el("tv-upnext-empty").hidden, true, "with turns waiting, no 'nobody waiting' line");
 });
 
+/** The remote's QR code (the server's 33-module svg) is shown in the element with this id. */
+function assertRemoteQr(id: string): void {
+  const qr = page.el(id);
+  assert.equal(qr.children.length, 1, `${id} holds one code`);
+  assert.equal(qr.children[0]?.tagName, "svg");
+  assert.equal(qr.children[0]?.attributes["viewBox"], "0 0 33 33");
+}
+
 test("a phone is told where to find the remote: a QR code and the address, on the page and on the start screen", () => {
   for (const [link, qr] of [["tv-remote-link", "tv-qr"], ["tv-start-link", "tv-start-qr"]] as const) {
     assert.equal(page.el(link).textContent, "http://192.0.2.20:8080/remote.html");
     assert.equal(page.el(link).href, "http://192.0.2.20:8080/remote.html");
-    assert.equal(page.el(qr).children.length, 1);
-    assert.equal(page.el(qr).children[0]?.tagName, "svg");
-    assert.equal(page.el(qr).children[0]?.attributes["viewBox"], "0 0 33 33");
+    assertRemoteQr(qr);
   }
 });
 
 test("the idle screen carries the remote's code too, large in the middle of the screen, for the room to scan (design audit T4)", () => {
-  const qr = page.el("tv-idle-qr");
-  assert.equal(qr.children.length, 1);
-  assert.equal(qr.children[0]?.tagName, "svg");
-  assert.equal(qr.children[0]?.attributes["viewBox"], "0 0 33 33");
+  assertRemoteQr("tv-idle-qr");
 });
 
 test("without https the TV says phones need it for the microphone and camera, and still offers the plain link", () => {
