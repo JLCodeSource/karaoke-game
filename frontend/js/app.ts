@@ -19,7 +19,7 @@ import { createRecorder, ghostRuns, loadGhost, saveIfBest } from "./ghost.js";
 import { COMBO_SHOW_AT, comboOf, formatCombo, formatComboResult, type ComboResult } from "./combo.js";
 import { SCENES, loadScene, saveScene, sceneColors, sceneMaker, type SceneId } from "./backdrop.js";
 import { createEffects, loadEffects, loadEffectsSound, saveEffects, saveEffectsSound } from "./effects.js";
-import { prefersReducedMotion } from "./motion.js";
+import { LOW_MOTION_FRAME_MS, loadLowMotion, prefersReducedMotion, saveLowMotion } from "./motion.js";
 import { JUDGEMENT_LABELS, createJudgementTracker, formatTally, judgementsUpTo, tallyJudgements, type Judgement, type Tally } from "./judgement.js";
 import { breakdown, createLineJudge, type LineRow } from "./line-score.js";
 import { SPEEDS, createPractice, describeLoop, loopFor, playFrom, type PassResult } from "./practice.js";
@@ -293,13 +293,21 @@ function setup(song: Song): void {
   effectsBox.checked = loadEffects();
   soundBox.checked = loadEffectsSound();
   effectsBox.onchange = () => saveEffects(effectsBox.checked);
+  // Low motion: fewer, larger steps (see motion.ts); the system's own request for less motion stills the same things
+  const lowMotionBox = $<HTMLInputElement>("low-motion");
+  lowMotionBox.checked = loadLowMotion();
+  lowMotionBox.onchange = () => {
+    saveLowMotion(lowMotionBox.checked);
+    render(songTime());
+  };
+  const lessMotion = (): boolean => lowMotionBox.checked || prefersReducedMotion();
   soundBox.onchange = () => saveEffectsSound(soundBox.checked);
   let fxAudio: AudioContext | undefined; // made at the first chime, long after the player's first click
   const effects = createEffects({
     ctx: fxCtx,
     size: () => dims,
     wanted: () => effectsBox.checked,
-    reducedMotion: () => prefersReducedMotion(),
+    reducedMotion: lessMotion,
     sound: () => soundBox.checked,
     audio: () => (typeof AudioContext === "undefined" ? undefined : (fxAudio ??= new AudioContext())),
     scale: tvMode ? TV_EFFECTS_SCALE : 1,
@@ -311,7 +319,7 @@ function setup(song: Song): void {
   for (const { id, label } of SCENES) backdropBox.append(new Option(label, id));
   backdropBox.value = loadScene();
   const sceneFor = sceneMaker(sceneColors((token) => (typeof getComputedStyle === "function" ? getComputedStyle(document.documentElement).getPropertyValue(token) : "")));
-  const scene = () => sceneFor(backdropBox.value as SceneId, dims.width, dims.height, prefersReducedMotion);
+  const scene = () => sceneFor(backdropBox.value as SceneId, dims.width, dims.height, lessMotion);
   backdropBox.onchange = () => {
     saveScene(backdropBox.value);
     render(songTime());
@@ -369,7 +377,9 @@ function setup(song: Song): void {
     }
   };
   window.addEventListener("resize", () => { dims = size(); render(songTime()); });
-  const transport = createTransport(audio, (t) => render(t - heardDelay(shiftDelay, mixer?.context, audioDelay)));
+  const transport = createTransport(audio, (t) => render(t - heardDelay(shiftDelay, mixer?.context, audioDelay)), {
+    gapMs: () => (lowMotionBox.checked ? LOW_MOTION_FRAME_MS : 0),
+  });
 
   let levelSink: ((frame: Frame) => void) | null = null; // set while calibrating: receives every frame's level
   const onFrame = (frame: Frame): void => {
