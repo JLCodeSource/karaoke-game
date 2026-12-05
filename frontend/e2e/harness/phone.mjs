@@ -18,3 +18,12 @@ export async function openPhoneBox(page, song) {
 
 /** The join link names the LAN address phones use; a test's phones reach the stack where the test does, by its path. */
 export const joinPath = (joinUrl) => `${new URL(joinUrl).pathname}${new URL(joinUrl).hash}`;
+
+/** Join the room from `phone` (a page) with the TV's join link and start its microphone; wait until the phone and
+ * the player (`player`, the TV's song frame or page) both say it is connected. */
+export async function joinPhone(phone, player, joinUrl) {
+  await phone.goto(joinPath(joinUrl));
+  await phone.locator("#start-mic").tap();
+  await expect(phone.locator("#status")).toHaveText(/^Connected/);
+  await expect(player.locator("#phone-status")).toHaveText("Phone connected.");
+}

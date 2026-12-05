@@ -50,9 +50,9 @@ cache); only the release check, which runs audio through the real containers, ca
 
 ## The browser tests run under the page policy
 
-`frontend/e2e/smoke.mjs` and `night.mjs` serve the pages with the Content-Security-Policy in `frontend/e2e/csp.txt`
-(`tests/test_caddyfile.py` keeps it equal to `ops/Caddyfile`), so a script, style or socket the policy forbids is a console
-error that fails them. `passkeys.mjs` drives a running game with a database (`GAME_URL`, default `http://localhost:8000`)
+`frontend/e2e/smoke.mjs` serves the pages with the Content-Security-Policy in `frontend/e2e/csp.txt`
+(`tests/test_caddyfile.py` keeps it equal to `ops/Caddyfile`), and the specs in `frontend/e2e/specs` get it from the app
+itself, so a script, style or socket the policy forbids is a console error that fails them. `passkeys.mjs` drives a running game with a database (`GAME_URL`, default `http://localhost:8000`)
 and adds the same policy to each response itself, because Caddy, which sends it in production, is not in front of that game.
 The policy forbids eval, so these scripts wait by polling `evaluate` (`frontend/e2e/poll.mjs`), not `waitForFunction`.
 
@@ -79,6 +79,8 @@ The fixtures (`frontend/e2e/harness/fixtures.mjs`):
 - The microphone is Chrome's fake device playing a synthesised tune (`harness/wav.mjs`), never a recording.
 - `harness/player.mjs`: `openPlayer(page, song)`, and `sing(page)`, which sings the open song through once and returns
   what the results panel and the live view showed.
+- `harness/phone.mjs`: `openPhoneBox(page, song)` opens the player's phone room; `joinPhone(phone, player, joinUrl)` joins it from a phone and starts its microphone; `joinPath(joinUrl)` is the join link's path.
+- `harness/queue.mjs`: `queueSong(page, title, singers)` from a remote page, and `clearQueue(request)` as a host.
 
 `specs/your-music.spec.mjs` needs two services of the e2e overlay (`docker-compose.e2e.yml`): `music-stub`
 (`tests/e2e/music_stub.py`) writes a music folder of synthesised tracks and answers as LRCLIB, MusicBrainz and the Cover
