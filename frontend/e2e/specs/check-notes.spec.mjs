@@ -29,17 +29,26 @@ async function clickNote(page, note, notes) {
   });
 }
 
-/** From the page, as its own requests are sent: drop any corrections left by an earlier run on the same stack. */
+/** From the page, as its own requests are sent: drop the song's corrections. */
 const revert = (page, song) => page.evaluate(async (song) => (await fetch(`/api/v1/songs/${song}/melody`, { method: "DELETE" })).status, song);
+
+/** A signed-in host in a new browser with the melody page open on `song`; `fresh` first drops corrections left by an
+ * earlier run on the same stack. */
+async function hostOn(open, seed, song, { fresh = false } = {}) {
+  const host = await open("host");
+  await seed.host(host.context);
+  if (fresh) {
+    await host.page.goto("/melody.html");
+    expect(await revert(host.page, song)).toBe(204);
+  }
+  await openNotes(host.page, song);
+  return host;
+}
 
 test("a host moves and deletes notes and saves; a player is scored against the corrected notes", async ({ open, seed }) => {
   test.setTimeout(20 * 60_000); // the song may go through separation on the CPU first
   const song = await seed.song("Notes To Correct", SONG);
-  const host = await open("host");
-  await seed.host(host.context);
-  await host.page.goto("/melody.html");
-  expect(await revert(host.page, song)).toBe(204);
-  await openNotes(host.page, song);
+  const host = await hostOn(open, seed, song, { fresh: true });
   const { original, edited } = await versions(host.page, song);
   expect(edited).toBeNull();
   expect(original.length, "the pipeline found the song's notes").toBeGreaterThanOrEqual(6);
@@ -82,13 +91,8 @@ test("a host moves and deletes notes and saves; a player is scored against the c
 test("two hosts save the same song's notes: the last save wins", async ({ open, seed }) => {
   test.setTimeout(20 * 60_000);
   const song = await seed.song("Notes Saved Twice", SONG);
-  const first = await open("host"), second = await open("host");
-  await seed.host(first.context);
-  await seed.host(second.context);
-  await first.page.goto("/melody.html");
-  expect(await revert(first.page, song)).toBe(204);
-  await openNotes(first.page, song);
-  await openNotes(second.page, song);
+  const first = await hostOn(open, seed, song, { fresh: true });
+  const second = await hostOn(open, seed, song);
   const { original } = await versions(first.page, song);
 
   // the first host deletes the first note and saves
