@@ -47,6 +47,13 @@ async def compute_status(store: SongStore, song_id: str) -> SongStatus | None:
         overall = "queued"
     done = sum(stages[name] == "complete" for name in required)
     progress = 100 if overall == "completed" else 5 + 45 * done  # upload is 5, each pipeline stage is worth 45
+    options: dict[str, StageState] = dict(recorded.get("options", {}))
+    options.update(dict.fromkeys(await store.stem_options(song_id), "complete"))
     return SongStatus(
-        song_id=song_id, status=overall, progress=progress, stages=stages, error=error if overall == "failed" else None
+        song_id=song_id,
+        status=overall,
+        progress=progress,
+        stages=stages,
+        error=error if overall == "failed" else None,
+        options=options,
     )
