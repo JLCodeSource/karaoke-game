@@ -96,6 +96,20 @@ export function sceneLayers(id, width, height, colors = FALLBACK) {
             return [];
     }
 }
+/**
+ * The scene to paint for a choice and stage size, or null for the plain roll. Layers are made once per scene and
+ * size, so a frame costs only the rect fills; `still` is asked only when there is a scene.
+ */
+export function sceneMaker(colors) {
+    let made = null;
+    return (id, width, height, still) => {
+        if (id === "none")
+            return null;
+        if (made?.id !== id || made.width !== width || made.height !== height)
+            made = { id, width, height, layers: sceneLayers(id, width, height, colors) };
+        return { layers: made.layers, still: still() };
+    };
+}
 /** Paint the layers at song time `t`: each moved left by its share of the notes' travel, wrapping round the stage. */
 export function drawBackdrop(ctx, layers, t, { width, pxPerSec, still }) {
     for (const layer of layers) {

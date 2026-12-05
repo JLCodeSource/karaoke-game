@@ -137,6 +137,25 @@ export function sceneLayers(id: SceneId, width: number, height: number, colors: 
   }
 }
 
+/** What drawRoll paints behind the notes (roll.ts RollOptions.scene). */
+export interface Scene {
+  layers: readonly Layer[];
+  still: boolean;
+}
+
+/**
+ * The scene to paint for a choice and stage size, or null for the plain roll. Layers are made once per scene and
+ * size, so a frame costs only the rect fills; `still` is asked only when there is a scene.
+ */
+export function sceneMaker(colors: SceneColors): (id: SceneId, width: number, height: number, still: () => boolean) => Scene | null {
+  let made: { id: SceneId; width: number; height: number; layers: Layer[] } | null = null;
+  return (id, width, height, still) => {
+    if (id === "none") return null;
+    if (made?.id !== id || made.width !== width || made.height !== height) made = { id, width, height, layers: sceneLayers(id, width, height, colors) };
+    return { layers: made.layers, still: still() };
+  };
+}
+
 /** Paint the layers at song time `t`: each moved left by its share of the notes' travel, wrapping round the stage. */
 export function drawBackdrop(ctx: FillContext, layers: readonly Layer[], t: number, { width, pxPerSec, still }: { width: number; pxPerSec: number; still: boolean }): void {
   for (const layer of layers) {
