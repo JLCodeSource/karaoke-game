@@ -171,7 +171,8 @@ test("with no songs at all, the search says none are added yet rather than that 
 test("with nobody waiting, the big button reads as a line of text, not a button", () => {
   const css = readFileSync(new URL("../css/remote.css", import.meta.url), "utf8");
   const rule = css.slice(css.indexOf("#remote-next:disabled {"), css.indexOf("}", css.indexOf("#remote-next:disabled {")));
-  for (const plain of ["background: none", "border-color: transparent", "box-shadow: none"]) assert.ok(rule.includes(plain), `the idle button keeps its ${plain.split(":")[0]}`);
+  // the page's own background, not none: the line stays fixed over the lists as they scroll under it
+  for (const plain of ["background: var(--bg)", "border-color: transparent", "box-shadow: none"]) assert.ok(rule.includes(plain), `the idle button keeps its ${plain.split(":")[0]}`);
 });
 
 test("trouble is shown on the page", async () => {
