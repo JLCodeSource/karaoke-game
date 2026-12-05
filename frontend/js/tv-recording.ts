@@ -175,6 +175,8 @@ export interface KeptTurn {
 }
 
 export interface PerformanceKeeperOptions {
+  /** Whether a host is signed in on this TV: the server keeps a turn's video only from a host's TV. */
+  hostOnTv: () => Promise<boolean>;
   /** The song's sound, when the player can offer it. */
   backing: () => MediaStream | null;
   /** The player's lyrics and score, as an image. */
@@ -199,7 +201,7 @@ export interface PerformanceKeeper {
   state(): ConsentState;
 }
 
-export function createPerformanceKeeper({ backing, overlay, onState, compose = createPerformanceRecorder, upload = uploadTurnVideo }: PerformanceKeeperOptions): PerformanceKeeper {
+export function createPerformanceKeeper({ hostOnTv, backing, overlay, onState, compose = createPerformanceRecorder, upload = uploadTurnVideo }: PerformanceKeeperOptions): PerformanceKeeper {
   let current: KeptTurn | null = null;
   let stream: MediaStream | null = null;
   let consent: RecordingRequest | null = null;
@@ -243,6 +245,9 @@ export function createPerformanceKeeper({ backing, overlay, onState, compose = c
     async request(request) {
       if (!request.on) {
         abandon();
+      } else if (!(await hostOnTv())) {
+        consent = null;
+        set("needs-host");
       } else if (current?.has_account) {
         consent = request;
         set("on");
