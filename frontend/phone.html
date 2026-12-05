@@ -30,8 +30,12 @@
 <div id="level" hidden><div></div></div>
 <video id="preview" muted playsinline hidden></video>
 <p id="wake-note" hidden></p>
-<!-- plays only where the Wake Lock API is missing: a moving video keeps the screen on -->
-<video id="wake-video" src="wake.mp4" muted loop playsinline></video>
+<!-- plays only where the Wake Lock API is missing: a moving video keeps the screen on. H.264 for the phones that lack
+     the API; VP8 for browsers without H.264 -->
+<video id="wake-video" muted loop playsinline>
+  <source src="wake.mp4" type="video/mp4">
+  <source src="wake.webm" type="video/webm">
+</video>
 <p><button id="stop" hidden>Stop</button></p>
 <script type="module" src="js/phone-page.js"></script>
 </body>

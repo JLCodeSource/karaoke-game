@@ -22,6 +22,7 @@ where they came from.
 | Path | What it is and how it was made |
 |---|---|
 | `frontend/wake.mp4` | A 2-second, 16 × 16, all-black, silent H.264 video (about 1.5 KB). The phone page plays it, hidden and looping, so a phone browser without the Wake Lock API keeps its screen on. It is synthetic: no source footage. How to regenerate it is below. |
+| `frontend/wake.webm` | The same video as `wake.mp4` in VP8 (WebM, about 0.5 KB), for browsers that cannot play H.264. Synthetic, like it. How to regenerate it is below. |
 | `docs/img/player-mock.png` | A screenshot of the player's built-in demo mode (`player.html?mock=1`), which plays an invented tune and invented words from `frontend/js/mock.ts`. No real song or lyrics appear. The text is drawn with the screenshotting browser's own system font; no font file is distributed. |
 | `frontend/e2e/remote-qr.svg` | A test fixture: the QR code the TV shows for a made-up remote address, rendered by [segno](https://github.com/heuer/segno) (BSD-3-Clause, a dependency of `karaoke_app`). The output of a QR generator isn't covered by the generator's licence. |
 | Test audio | Never committed. `shared/utils/synth_clip.py` synthesises the clips the tests use. |
@@ -38,6 +39,17 @@ ffmpeg -y -f lavfi -i color=c=black:s=16x16:r=1:d=2 -an -c:v libx264 -pix_fmt yu
 Check it: `ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,nb_frames -of csv=p=0 frontend/wake.mp4`
 prints one `video` stream, `h264`, 16 × 16, 2 frames, and no audio stream. (Run on 2026-12-02, this command produced
 a file of the same size, 1571 bytes, with the same stream properties as the committed one.)
+
+### Regenerating `frontend/wake.webm`
+
+Needs `ffmpeg` with libvpx. Run from the repository root:
+
+```bash
+ffmpeg -y -f lavfi -i color=c=black:s=16x16:r=1:d=2 -an -c:v libvpx -b:v 8k -auto-alt-ref 0 frontend/wake.webm
+```
+
+Check it: `ffprobe -v error -count_frames -show_entries stream=codec_type,codec_name,width,height,nb_read_frames -of csv=p=0 frontend/wake.webm`
+prints one stream, `vp8`, `video`, 16 × 16, 2 frames, and no audio stream. (Run on 2026-12-05, it made a file of 561 bytes.)
 
 ## Downloaded when you run the game (not in the repository)
 
