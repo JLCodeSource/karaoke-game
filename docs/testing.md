@@ -77,6 +77,8 @@ The fixtures (`frontend/e2e/harness/fixtures.mjs`):
 - `seed.song(title, notes)`: a synthesised song (voice only: a synthesised backing bleeds into the vocal stem) uploaded through the API and processed by the pipeline, once per run per title.
 - `seed.account(context)`: a new account, signed in in that context.
 - The microphone is Chrome's fake device playing a synthesised tune (`harness/wav.mjs`), never a recording.
+- `harness/player.mjs`: `openPlayer(page, song)`, and `sing(page)`, which sings the open song through once and returns
+  what the results panel and the live view showed.
 
 A failed test keeps its trace, screenshots and video in `frontend/e2e-results/artifacts`
 (`npx playwright show-trace <trace.zip>`). Against a stack you started yourself:

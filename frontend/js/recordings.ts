@@ -86,17 +86,22 @@ export function createRecorder(stream: MediaStream, { video = false, videoBitsPe
 const fetchDefault: typeof fetch = (input, init) => fetch(input, init);
 
 
+/** Send a take as the request body, with its type (codecs and all) so it plays back the way it was made. */
+function postMedia(url: string, blob: Blob, fetchImpl: typeof fetch): Promise<Response> {
+  return fetchImpl(url, { method: "POST", credentials: "same-origin", headers: { "Content-Type": blob.type || "application/octet-stream" }, body: blob });
+}
+
 export async function uploadRecording(songId: string, blob: Blob, { video = false, offsetMs = 0, fetchImpl = fetchDefault }: { video?: boolean; offsetMs?: number } & FetchOptions = {}): Promise<Recording> {
   const kind: RecordingKind = video ? "video" : "audio";
   const query = new URLSearchParams({ song_id: songId, kind, offset_ms: String(offsetMs) });
-  const res = await fetchImpl(`/api/v1/recordings?${query}`, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": blob.type || "application/octet-stream" },
-    body: blob,
-  });
+  const res = await postMedia(`/api/v1/recordings?${query}`, blob, fetchImpl);
   ensureOk(res, "save the recording");
   return (await res.json()) as Recording;
+}
+
+/** The TV's video of a sung turn: the server keeps it for the turn's account, whoever is signed in on the TV. */
+export async function uploadTurnVideo(entryId: string, blob: Blob, { offsetMs = 0, fetchImpl = fetchDefault }: { offsetMs?: number } & FetchOptions = {}): Promise<void> {
+  ensureOk(await postMedia(`/api/v1/queue/${encodeURIComponent(entryId)}/recording?offset_ms=${offsetMs}`, blob, fetchImpl), "save the video");
 }
 
 export async function myRecordings(songId: string | undefined, { kind, fetchImpl = fetchDefault }: { kind?: RecordingKind } & FetchOptions = {}): Promise<Recording[]> {
