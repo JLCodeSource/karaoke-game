@@ -28,7 +28,7 @@ from shared.schemas.song_package import SONG_ID_PATTERN
 from shares import ShareStore
 
 router = APIRouter()
-StoreDep = Annotated[RecordingStore, Depends(get_recordings)]
+RecordingsDep = Annotated[RecordingStore, Depends(get_recordings)]
 SharesDep = Annotated[ShareStore, Depends(get_shares)]
 MEDIA_TYPES = ("audio/", "video/")
 
@@ -48,7 +48,7 @@ class RequestSource:
 async def upload(
     request: Request,
     player: PlayerDep,
-    store: StoreDep,
+    store: RecordingsDep,
     song_id: Annotated[str, Query(pattern=SONG_ID_PATTERN)],
     kind: Annotated[str, Query(pattern="^(audio|video)$")] = "audio",
     offset_ms: Annotated[int, Query(ge=0, le=3_600_000)] = 0,
@@ -76,7 +76,7 @@ async def upload(
 async def keep_turn_video(
     entry_id: str,
     request: Request,
-    store: StoreDep,
+    store: RecordingsDep,
     performances: PerformancesDep,
     offset_ms: Annotated[int, Query(ge=0, le=3_600_000)] = 0,
 ) -> dict[str, bool]:
@@ -107,7 +107,7 @@ async def keep_turn_video(
 @router.get("/api/v1/me/recordings")
 async def mine(
     player: PlayerDep,
-    store: StoreDep,
+    store: RecordingsDep,
     song_id: Annotated[str | None, Query(pattern=SONG_ID_PATTERN)] = None,
     kind: Annotated[str | None, Query(pattern="^(audio|video)$")] = None,
 ) -> dict[str, list[RecordingInfo]]:
@@ -115,7 +115,7 @@ async def mine(
 
 
 @router.get("/api/v1/recordings/{recording_id}")
-async def play(recording_id: str, request: Request, player: PlayerDep, store: StoreDep) -> Response:
+async def play(recording_id: str, request: Request, player: PlayerDep, store: RecordingsDep) -> Response:
     info = await owned(store, player.player_id, recording_id)
     return ranged_response(request, await store.get_media(str(player.player_id), recording_id), info.content_type)
 
@@ -123,7 +123,7 @@ async def play(recording_id: str, request: Request, player: PlayerDep, store: St
 @router.delete(
     "/api/v1/recordings/{recording_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)]
 )
-async def remove(recording_id: str, player: PlayerDep, store: StoreDep, shares: SharesDep) -> Response:
+async def remove(recording_id: str, player: PlayerDep, store: RecordingsDep, shares: SharesDep) -> Response:
     if not await store.delete(str(player.player_id), recording_id):
         raise _not_found()
     await shares.revoke_all(str(player.player_id), recording_id)
@@ -131,7 +131,7 @@ async def remove(recording_id: str, player: PlayerDep, store: StoreDep, shares: 
 
 
 @router.delete("/api/v1/me/recordings", dependencies=[Depends(same_origin)])
-async def remove_all_mine(player: PlayerDep, store: StoreDep) -> dict[str, int]:
+async def remove_all_mine(player: PlayerDep, store: RecordingsDep) -> dict[str, int]:
     return {"deleted": await store.delete_all(str(player.player_id))}
 
 
