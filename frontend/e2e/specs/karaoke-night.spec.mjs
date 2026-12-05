@@ -5,6 +5,7 @@
 // the night ends with the ranking on the idle TV.
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 import { held, oneNote } from "../harness/wav.mjs";
+import { clearQueue } from "../harness/queue.mjs";
 
 const ROOMS = "/api/v1/phone/rooms";
 // One-note songs, and phones whose microphone holds that note: a phone that joins at any moment is in tune. Cat's is 16 s,
@@ -19,16 +20,6 @@ async function queue(page, title, singer) {
 }
 
 const upNext = (tv) => tv.locator("#tv-upnext li");
-
-/** The night starts from an empty queue (the stack is shared by the run's tests): the host clears it. */
-async function clearQueue(request) {
-  for (;;) {
-    const { turns } = await (await request.get("/api/v1/queue")).json();
-    if (turns.length === 0) return;
-    for (const turn of turns.filter((t) => t.status !== "singing")) expect((await request.delete(`/api/v1/queue/${turn.entry_id}`)).status()).toBe(204);
-    if (turns.some((t) => t.status === "singing")) await request.post("/api/v1/queue/next");
-  }
-}
 
 /** Join the TV's phone room from `phone` with the join link, start its microphone; wait until both ends say so. */
 async function joinAndSing(phone, tv, joinUrl) {

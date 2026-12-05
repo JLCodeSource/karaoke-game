@@ -50,9 +50,9 @@ cache); only the release check, which runs audio through the real containers, ca
 
 ## The browser tests run under the page policy
 
-`frontend/e2e/smoke.mjs` and `night.mjs` serve the pages with the Content-Security-Policy in `frontend/e2e/csp.txt`
-(`tests/test_caddyfile.py` keeps it equal to `ops/Caddyfile`), so a script, style or socket the policy forbids is a console
-error that fails them. `passkeys.mjs` drives a running game with a database (`GAME_URL`, default `http://localhost:8000`)
+`frontend/e2e/smoke.mjs` serves the pages with the Content-Security-Policy in `frontend/e2e/csp.txt`
+(`tests/test_caddyfile.py` keeps it equal to `ops/Caddyfile`), and the specs in `frontend/e2e/specs` get it from the app
+itself, so a script, style or socket the policy forbids is a console error that fails them. `passkeys.mjs` drives a running game with a database (`GAME_URL`, default `http://localhost:8000`)
 and adds the same policy to each response itself, because Caddy, which sends it in production, is not in front of that game.
 The policy forbids eval, so these scripts wait by polling `evaluate` (`frontend/e2e/poll.mjs`), not `waitForFunction`.
 
