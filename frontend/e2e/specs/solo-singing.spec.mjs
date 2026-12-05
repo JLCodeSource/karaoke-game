@@ -32,6 +32,8 @@ async function sing(page, song) {
     comboShown ||= /\bshow\b/.test((await page.locator("#combo-flash").getAttribute("class")) ?? "");
     await page.waitForTimeout(100);
   }
+  // the save is answered after the panel shows: wait for its message rather than read it at once
+  await expect(page.locator("#saved")).not.toHaveText("");
   return {
     liveScore, comboShown,
     final: parseInt(await page.locator("#final-score").textContent(), 10),
