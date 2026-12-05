@@ -7,9 +7,6 @@ On the way to making the repository public, every route, container and connectio
 **Read "Redeploy from 0.1.0" below before you upgrade**: the stack won't start without a new `.env` value, and the
 API key loses most of its powers.
 
-<!-- PRs merged into dev after this file was written: filled in when the release set is final. -->
-* _Still landing for this release: to be listed._
-
 ### Hosts and accounts
 
 * A **host role** on player accounts. A host is a player who signed in with an authenticator code or a passkey and was
@@ -49,12 +46,18 @@ API key loses most of its powers.
 * The player has a clearer visual hierarchy while you sing, and parallax scenes behind the notes.
 * A **Low motion** setting, with lighter frames for remote desktops.
 * A content security policy on every page, `style-src 'self'` included.
+* Feedback, empty and error states:
+  * an empty library says so
+  * a failed song offers Try again, and Remove for hosts
+  * the add page follows the whole job
+* Accessibility work toward WCAG 2.2 AA.
 
 ### Video recordings and sharing
 
 * A recordings page to list, play and delete your own takes.
 * Share a recording by a private link, with a cap on views per address.
 * A turn's video belongs to the singer's account, not the TV's.
+* Deleting a recording revokes its share links, and deleting an account revokes all of the player's links.
 
 ### Separation options and the lab
 
@@ -118,6 +121,8 @@ API key loses most of its powers.
   * the listening lab
   * passkeys under the CSP
   * the old `night.mjs`, ported and retired
+  * a sweep of every page
+* The old smoke and night scripts are retired: the Playwright suite is the end-to-end check.
 * `scripts/test-changed.sh`:
   * records a tree that passed and skips running it again
   * takes the full-check lock only around its server sections
