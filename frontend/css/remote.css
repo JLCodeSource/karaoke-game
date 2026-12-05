@@ -1,23 +1,29 @@
 body { font-size: 1.05rem; }
-main { max-width: 34rem; margin: 0 auto; padding: 1rem; display: grid; gap: 1rem; }
+/* the page reaches the screen's edges (viewport-fit=cover): its content keeps clear of the notch, and of Next at the bottom */
+main { max-width: 34rem; margin: 0 auto; display: grid; gap: 1rem;
+  padding: 1rem max(1rem, env(safe-area-inset-right)) calc(6.5rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); }
 h1 { margin: 0; font-size: 1.1rem; letter-spacing: .2em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
 h2 { margin: 0 0 .6rem; font-size: .9rem; letter-spacing: .18em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
 section { background: var(--surface); border-radius: 1rem; padding: 1rem; }
 #remote-who { font-size: 1.8rem; font-weight: 800; color: var(--accent); line-height: 1.1; min-height: 1.1em; }
 #remote-song { color: var(--ink); margin-bottom: .8rem; min-height: 1.3em; }
-button { min-height: 3rem; min-width: 3rem; padding: .4rem 1rem; border-radius: .7rem; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); }
+button { min-height: var(--tap); min-width: var(--tap); padding: .4rem 1rem; border-radius: .7rem; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); }
 button:disabled { opacity: .35; }
-#remote-next { width: 100%; min-height: 4rem; font-size: 1.3rem; font-weight: 800; }
+/* Next singer: the host's main action, fixed at the bottom where the thumb is, above the home bar */
+#remote-next { position: fixed; z-index: 2; left: max(1rem, env(safe-area-inset-left)); right: max(1rem, env(safe-area-inset-right));
+  bottom: calc(.75rem + env(safe-area-inset-bottom)); max-width: 32rem; margin: 0 auto; min-height: 4rem; font-size: 1.3rem; font-weight: 800;
+  box-shadow: 0 4px 24px var(--shadow); }
 #remote-next.confirming { background: var(--warn); }
-#remote-next:disabled { background: var(--surface-3); color: var(--ink); }
+#remote-next:disabled { background: var(--surface-3); color: var(--dim); opacity: 1; }
 ol, ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
 li { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
 #remote-queue li { flex-wrap: nowrap; }
 li .turn, li .song { flex: 1 1 6rem; min-width: 0; overflow-wrap: anywhere; }
 li.unplayable { color: var(--dim); }
-input[type=search], input[type=text] { width: 100%; min-height: 3rem; padding: .4rem .8rem; border-radius: .7rem; border: 1px solid var(--line); background: var(--field); color: var(--ink); margin-bottom: .6rem; }
-label { display: flex; align-items: center; gap: .6rem; min-height: 3rem; color: var(--dim); }
+input[type=search], input[type=text] { width: 100%; min-height: var(--tap); padding: .4rem .8rem; border-radius: .7rem; border: 1px solid var(--line); background: var(--field); color: var(--ink); margin-bottom: .6rem; }
+label { display: flex; align-items: center; gap: .6rem; min-height: var(--tap); color: var(--dim); }
 input[type=checkbox] { width: 1.5rem; height: 1.5rem; }
 #remote-notice { color: var(--cool); margin: 0; }
 #remote-problem { color: var(--warn); margin: 0; }
 .empty { color: var(--dim); margin: 0; }
+#remote-fair-hint { margin: -.4rem 0 .6rem 2.1rem; font-size: .9rem; }
