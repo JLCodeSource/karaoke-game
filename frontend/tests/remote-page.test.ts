@@ -125,6 +125,16 @@ test("Skip asks for a second tap while someone sings, then moves on", async () =
   assert.equal(next.textContent, "Skip to the next turn");
 });
 
+test("asking for the second tap marks the big button, and keeps it the page's primary button", async () => {
+  const next = page.el("remote-next");
+  next.className = "btn btn-primary"; // as remote.html declares it
+  await next.fire("click");
+  const asking = next.className;
+  await next.fire("click"); // both taps before any assert, so the queue moves on as the next tests expect
+  assert.deepEqual(asking.split(" ").sort(), ["btn", "btn-primary", "confirming"], "the confirm step keeps the button's own look");
+  assert.equal(next.className, "btn btn-primary");
+});
+
 test("a guest's phone has no buttons on a turn someone else queued; a host's phone has them on every turn", async () => {
   const theirs = { entry_id: "d", song_id: "s-d", title: "Song d", artist: null, singers: ["Dan"], status: "waiting", mine: false };
   const redraw = async (next: typeof queue) => {
