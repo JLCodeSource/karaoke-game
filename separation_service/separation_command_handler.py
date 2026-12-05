@@ -1,5 +1,6 @@
 import asyncio
 
+from run_order import RunOrder
 from shared.config import AUDIO_COMMANDS_TOPIC, SEPARATED_EVENTS_TOPIC, SOURCE_BUCKET
 from shared.interfaces.base_consumer import BaseConsumer
 from shared.interfaces.base_producer import BaseProducer
@@ -47,6 +48,7 @@ class SeparationCommandHandler:
             max_concurrent,
         )
         self._semaphore = asyncio.Semaphore(self.max_concurrent)
+        self.run_order = RunOrder()
 
     @staticmethod
     def _event(command: AudioProcessingCommand, status: SeparatedEventStatus, error: str | None = None) -> SeparatedEvent:
@@ -108,6 +110,9 @@ class SeparationCommandHandler:
         pending_event = self._event(command, SeparatedEventStatus.PENDING)
         await self._emit_message(self.event_topic, pending_event)
 
+        if _run_of(command)[1]:  # a later run waits in the run order, never in a slot a first run needs
+            await self.process_command(command)
+            return
         async with self._semaphore:
             logger.debug("Acquired semaphore for command: %s", command.request_id)
             await self.process_command(command)
@@ -257,7 +262,8 @@ class SeparationCommandHandler:
             audio_path = f"minio://{self.source_bucket}/{source_key}"
 
             # Perform audio separation
-            separated_parts = await self.separator.separate_audio(command.song_id, audio_path, quality)
+            async with self.run_order.turn(later=later):
+                separated_parts = await self.separator.separate_audio(command.song_id, audio_path, quality)
 
             # Emit complete event
             complete_event = self._event(command, SeparatedEventStatus.COMPLETE)
