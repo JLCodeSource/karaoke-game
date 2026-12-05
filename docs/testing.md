@@ -79,6 +79,7 @@ The fixtures (`frontend/e2e/harness/fixtures.mjs`):
 - The microphone is Chrome's fake device playing a synthesised tune (`harness/wav.mjs`), never a recording.
 - `harness/player.mjs`: `openPlayer(page, song)`, and `sing(page)`, which sings the open song through once and returns
   what the results panel and the live view showed.
+- `harness/phone.mjs`: `joinPhone(phone, player, joinUrl)`, a phone joining the TV's room and starting its microphone.
 
 A failed test keeps its trace, screenshots and video in `frontend/e2e-results/artifacts`
 (`npx playwright show-trace <trace.zip>`). Against a stack you started yourself:

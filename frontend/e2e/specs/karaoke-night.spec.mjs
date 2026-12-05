@@ -6,6 +6,7 @@
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 import { held, oneNote } from "../harness/wav.mjs";
 import { clearQueue } from "../harness/queue.mjs";
+import { joinPhone } from "../harness/phone.mjs";
 
 const ROOMS = "/api/v1/phone/rooms";
 // One-note songs, and phones whose microphone holds that note: a phone that joins at any moment is in tune. Cat's is 16 s,
@@ -20,15 +21,6 @@ async function queue(page, title, singer) {
 }
 
 const upNext = (tv) => tv.locator("#tv-upnext li");
-
-/** Join the TV's phone room from `phone` with the join link, start its microphone; wait until both ends say so. */
-async function joinAndSing(phone, tv, joinUrl) {
-  const link = new URL(joinUrl);
-  await phone.goto(`${link.pathname}${link.hash}`);
-  await phone.locator("#start-mic").tap();
-  await expect(phone.locator("#status")).toHaveText(/^Connected/);
-  await expect(tv.frameLocator("#tv-frame").locator("#phone-status")).toHaveText("Phone connected.");
-}
 
 test("a karaoke night: the TV, the host's remote and three phones", async ({ open, seed }) => {
   test.setTimeout(30 * 60_000); // three songs through separation on the first run
@@ -78,7 +70,7 @@ test("a karaoke night: the TV, the host's remote and three phones", async ({ ope
   await expect(tv.page.locator("#tv-who")).toHaveText("Ann");
   await expect.poll(() => roomsOpened.length, { message: "the TV opens the night's phone room" }).toBe(1);
   const { join_url: joinUrl } = await roomsOpened[0].json();
-  await joinAndSing(ann.page, tv.page, joinUrl);
+  await joinPhone(ann.page, tv.page.frameLocator("#tv-frame"), joinUrl);
   await expect.poll(async () => Number(await tv.page.locator("#tv-score").textContent()), { message: "Ann's live score", timeout: 15_000 }).toBeGreaterThan(20);
   await expect(tv.page.locator("#tv-score-label")).toHaveText("Final score", { timeout: 30_000 });
 
@@ -90,7 +82,7 @@ test("a karaoke night: the TV, the host's remote and three phones", async ({ ope
   // room; it drops and comes back
   await expect(tv.page.locator("#tv-who")).toHaveText(catAccount.name, { timeout: 15_000 });
   await expect(ann.page.locator("#status")).toHaveText(/next singer/, { timeout: 15_000 });
-  await joinAndSing(cat.page, tv.page, joinUrl);
+  await joinPhone(cat.page, tv.page.frameLocator("#tv-frame"), joinUrl);
   await cat.page.reload(); // the phone drops (a reload): one tap, and its resume secret takes it back in
   await cat.page.locator("#start-mic").tap();
   await expect(cat.page.locator("#status")).toHaveText(/^Connected/, { timeout: 15_000 });
@@ -102,7 +94,7 @@ test("a karaoke night: the TV, the host's remote and three phones", async ({ ope
   await remote.page.locator("#remote-next").click();
   await expect(tv.page.locator("#tv-who")).toHaveText(bobAccount.name);
   await expect(remote.page.locator("#remote-who"), "the remote says who is singing").toHaveText(bobAccount.name);
-  await joinAndSing(bob.page, tv.page, joinUrl);
+  await joinPhone(bob.page, tv.page.frameLocator("#tv-frame"), joinUrl);
   await expect(tv.page.locator("#tv-score-label")).toHaveText("Final score", { timeout: 30_000 });
   expect(roomsOpened, "one phone room for the whole night").toHaveLength(1);
 
