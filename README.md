@@ -48,7 +48,7 @@ printf 'DATA_UID=%s\nDATA_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
 docker compose up -d --build
 ```
 
-Open <http://localhost:8000/index.html>, enter the API key (`KARAOKE_API_KEY`), choose an audio file you have the right
+Open <http://localhost:8000/add.html>, enter the API key (`KARAOKE_API_KEY`), choose an audio file you have the right
 to use, give it a title (and optionally a `lyrics.json`), and upload. The page shows each stage as it finishes; then
 open the player and sing. Without a backend, <http://localhost:8000/player.html?mock=1> plays a built-in demo tune.
 
