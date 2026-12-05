@@ -15,14 +15,23 @@ export const SCENES: readonly { id: SceneId; label: string }[] = [
 
 const SCENE_KEY = "karaoke.backdrop";
 
-/** The scene the player chose last time; the plain roll when none was chosen or the scene is gone. */
+/** The scene the player chose last time; the plain roll when none was chosen, storage is blocked or the scene is gone. */
 export function loadScene(storage: KeyValueStorage | undefined = globalThis.localStorage): SceneId {
-  const saved = storage?.getItem(SCENE_KEY);
+  let saved: string | null | undefined = null;
+  try {
+    saved = storage?.getItem(SCENE_KEY);
+  } catch {
+    // storage blocked: the plain roll
+  }
   return SCENES.find((s) => s.id === saved)?.id ?? "none";
 }
 
 export function saveScene(id: string, storage: KeyValueStorage | undefined = globalThis.localStorage): void {
-  storage?.setItem(SCENE_KEY, id);
+  try {
+    storage?.setItem(SCENE_KEY, id);
+  } catch {
+    // storage unavailable: the choice only lasts for this page
+  }
 }
 
 /** A rectangle of a layer, in the layer's own tile: one stage wide, repeated. */
