@@ -12,6 +12,14 @@ export function say(id: string, text: string | null): void {
   byId(id).textContent = text ?? "";
 }
 
+/** A small tag of text (class "badge"): a song's "lyrics", a host's "Host". */
+export function makeBadge(text: string): HTMLSpanElement {
+  const el = document.createElement("span");
+  el.className = "badge";
+  el.textContent = text;
+  return el;
+}
+
 /** A button with its text, its spoken name and what a press does. */
 export function makeButton(text: string, label: string, onclick: () => unknown, disabled = false): HTMLButtonElement {
   const el = document.createElement("button");
