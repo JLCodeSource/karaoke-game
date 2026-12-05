@@ -17,7 +17,7 @@ import { createTrail, trailPath } from "./trail.js";
 import { createTraceSession, toTraceFrame, traceDownload, traceRequested, type TraceOutcome, type TraceSource } from "./pitch-trace.js";
 import { createRecorder, ghostRuns, loadGhost, saveIfBest } from "./ghost.js";
 import { COMBO_SHOW_AT, comboOf, formatCombo, formatComboResult, type ComboResult } from "./combo.js";
-import { SCENES, loadScene, saveScene, sceneColors, sceneLayers, type Layer, type SceneId } from "./backdrop.js";
+import { SCENES, loadScene, saveScene, sceneColors, sceneMaker, type SceneId } from "./backdrop.js";
 import { createEffects, loadEffects, prefersReducedMotion, loadEffectsSound, saveEffects, saveEffectsSound } from "./effects.js";
 import { JUDGEMENT_LABELS, createJudgementTracker, formatTally, judgementsUpTo, tallyJudgements, type Judgement, type Tally } from "./judgement.js";
 import { breakdown, createLineJudge, type LineRow } from "./line-score.js";
@@ -305,18 +305,12 @@ function setup(song: Song): void {
   });
   let lastFxMs = performance.now();
   let dims = size();
-  // A parallax scene behind the notes (see backdrop.ts): its layers are made once per scene and stage size
+  // A parallax scene behind the notes (see backdrop.ts)
   const backdropBox = $<HTMLSelectElement>("backdrop");
   for (const { id, label } of SCENES) backdropBox.append(new Option(label, id));
   backdropBox.value = loadScene();
-  const sceneTones = sceneColors((token) => (typeof getComputedStyle === "function" ? getComputedStyle(document.documentElement).getPropertyValue(token) : ""));
-  let made: { id: string; width: number; height: number; layers: Layer[] } | null = null;
-  const scene = (): { layers: readonly Layer[]; still: boolean } | null => {
-    const id = backdropBox.value as SceneId;
-    if (id === "none") return null;
-    if (!made || made.id !== id || made.width !== dims.width || made.height !== dims.height) made = { id, ...dims, layers: sceneLayers(id, dims.width, dims.height, sceneTones) };
-    return { layers: made.layers, still: prefersReducedMotion() };
-  };
+  const sceneFor = sceneMaker(sceneColors((token) => (typeof getComputedStyle === "function" ? getComputedStyle(document.documentElement).getPropertyValue(token) : "")));
+  const scene = () => sceneFor(backdropBox.value as SceneId, dims.width, dims.height, prefersReducedMotion);
   backdropBox.onchange = () => {
     saveScene(backdropBox.value);
     render(songTime());

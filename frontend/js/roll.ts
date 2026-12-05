@@ -1,6 +1,6 @@
 // Piano-roll geometry (pure) and a canvas renderer.
 
-import { drawBackdrop, type Layer } from "./backdrop.js";
+import { drawBackdrop, type Scene } from "./backdrop.js";
 import type { Grade } from "./score.js";
 import type { Note } from "./types.js";
 
@@ -52,7 +52,7 @@ export interface RollOptions extends ViewOptions {
   ghost?: readonly PathRun[] | null;
   padPitches?: number;
   /** A parallax scene behind the notes (backdrop.ts), held still for reduced motion. */
-  scene?: { layers: readonly Layer[]; still: boolean } | null;
+  scene?: Scene | null;
 }
 
 /** Pitch range [lo, hi] covering all notes, padded; sensible default when empty. */
