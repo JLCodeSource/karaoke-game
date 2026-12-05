@@ -10,7 +10,7 @@ let nextText = "";
 let confirming = false;
 const showNext = (): void => {
   $("remote-next").textContent = confirming ? SKIP_TEXT : nextText;
-  $("remote-next").className = confirming ? "confirming" : "";
+  $("remote-next").classList.toggle("confirming", confirming);
 };
 
 const screen: RemoteScreen = {

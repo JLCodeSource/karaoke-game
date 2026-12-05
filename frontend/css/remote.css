@@ -26,3 +26,4 @@ input[type=checkbox] { width: 1.5rem; height: 1.5rem; }
 #remote-notice { color: var(--cool); margin: 0; }
 #remote-problem { color: var(--warn); margin: 0; }
 .empty { color: var(--dim); margin: 0; }
+#remote-fair-hint { margin: -.4rem 0 .6rem 2.1rem; font-size: .9rem; }
