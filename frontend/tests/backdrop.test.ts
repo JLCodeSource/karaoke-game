@@ -78,13 +78,14 @@ test("a frame of any scene costs a bounded number of plain rect fills", () => {
   for (const { id } of SCENES) assert.ok(drawn(sceneLayers(id, W, H), 7.3).length <= 160, `${id} draws cheaply`);
 });
 
-/** The dark theme's value of a colour token in tokens.css (the roll is dark in both themes). */
-function darkToken(name: string): string | undefined {
+/** The dark theme's colour tokens in tokens.css (the roll is dark in both themes), read once. */
+const DARK_TOKENS: ReadonlyMap<string, string> = (() => {
   const css = readFileSync(new URL("../css/tokens.css", import.meta.url), "utf8");
   const start = css.indexOf(":root");
   const root = css.slice(start, css.indexOf("}", start));
-  return new RegExp(`${name}:\\s*(#[0-9a-f]{6})\\b`, "i").exec(root)?.[1];
-}
+  return new Map([...root.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6})\b/gi)].map(([, name, value]) => [name!, value!]));
+})();
+const darkToken = (name: string): string | undefined => DARK_TOKENS.get(name);
 
 /** WCAG contrast ratio of two #rrggbb colours. */
 function contrast(a: string, b: string): number {
