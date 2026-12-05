@@ -77,7 +77,6 @@ test("the host finds what their music lacks, imports the chosen songs, and a pla
   await expect(ready.locator("td").nth(5)).toHaveText(done);
   await expect(found.locator("td").nth(5)).toHaveText(done);
   await expect(page.locator("#status")).toHaveText(/^2 (imported|already there)$/);
-  const fresh = (await page.locator("#status").textContent()) === "2 imported";
 
   // a player in another browser sees them go through processing, then sings the one whose lyrics were looked up
   const player = await open("host", { mic: held() });
@@ -87,16 +86,10 @@ test("the host finds what their music lacks, imports the chosen songs, and a pla
   const cover = await player.context.request.get(`/api/v1/songs/${song}/cover`);
   expect(cover.status(), "the cover the lookup found came with it").toBe(200);
 
-  // An import separates with the "high" model, whose vocals keep nothing of a synthesised tone (no notes); the host has
-  // it separated again with "fast", as the add page lets an upload choose, and the notes are found
+  // An import separates with its fastest option first ("fast"), whose vocals keep the synthesised tone, so the notes
+  // are there without separating again; the slower options run later and leave the song's notes as they are
   const melody = async () => (await (await player.context.request.get(`/data/melody/${song}`)).json()).length;
-  if (fresh) expect(await melody(), "the high model's vocals of a synthesised tone").toBe(0);
-  const again = await page.evaluate(async (song) => {
-    const res = await fetch(`/api/v1/songs/${song}/reprocess`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ quality: "fast" }) });
-    return res.status;
-  }, song);
-  expect(again).toBe(202);
-  await expect.poll(melody, { message: "the notes of the fast separation", timeout: 10 * 60_000, intervals: [3_000] }).toBeGreaterThan(0);
+  expect(await melody(), "the notes of the import's fast separation").toBeGreaterThan(0);
 
   await player.page.goto(`/player.html?id=${song}`);
   await expect(player.page.locator("#player")).toBeVisible();
