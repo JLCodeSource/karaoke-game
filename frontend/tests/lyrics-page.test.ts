@@ -6,7 +6,7 @@ import { settle } from "./fake-dom.ts";
 import { LYRICS_IDS, ORIGINAL, lyricsWorld, rows, timeOf, wordsOf } from "./fake-lyrics.ts";
 import { missingIds } from "./helpers.ts";
 
-const { page, changes, saveStatus } = lyricsWorld();
+const { page, changes, saveStatus, revertStatus } = lyricsWorld();
 await import("../js/lyrics-page.js");
 await settle(10);
 
@@ -73,6 +73,21 @@ test("a refused save says why", async () => {
     assert.equal(page.el("status").textContent, said);
   }
   saveStatus.value = 200;
+});
+
+test("a refused revert says why and keeps the corrected lines on the page", async () => {
+  for (const [status, said] of [
+    [401, "Sign in again as a host to revert."],
+    [500, "Could not revert (500)."],
+  ] as const) {
+    revertStatus.value = status;
+    await page.el("revert").fire("click");
+    await settle(10);
+    assert.equal(page.el("status").textContent, said);
+    assert.equal(wordsOf(rows(page)[0]).value, "La la la");
+    assert.equal(page.el("revert").hidden, false);
+  }
+  revertStatus.value = 204;
 });
 
 test("reverting goes back to the song's own lines", async () => {
