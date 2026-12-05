@@ -26,7 +26,7 @@ import { createLyricsView } from "./lyrics-view.js";
 import { cueAt, type Cue as CountdownCue } from "./countdown.js";
 import { createTransport, heardDelay } from "./transport.js";
 import { formatAudioDelay, loadAudioDelay, saveAudioDelay, stepAudioDelay } from "./audio-delay.js";
-import { createScorer, midiName, type Summary } from "./score.js";
+import { createScorer, formatCounts, midiName, type Summary } from "./score.js";
 import { startMic, playClicks, type MicHandle } from "./mic.js";
 import { setupPhoneBox } from "./phone-box.js";
 import { createTakeKeeper } from "./recordings.js";
@@ -544,7 +544,7 @@ function setup(song: Song): void {
     $("final-score").textContent = String(r.score);
     $("judgement-tally").textContent = formatTally(judgements);
     $("combo-result").textContent = formatComboResult(combo);
-    $("result-detail").textContent = `${r.counts.perfect} perfect, ${r.counts.good} good, ${r.counts.ok} ok, ${r.counts.miss} missed - longest streak ${r.bestStreak}`;
+    $("result-detail").textContent = formatCounts(r);
     const kept = saveIfBest(song.id, recorder.points(), r.score);
     if (kept.saved) {
       ghost = loadGhost(song.id);
@@ -553,6 +553,10 @@ function setup(song: Song): void {
     }
     renderBreakdown(breakdown(song.lines, song.notes, scorer));
     $("results").hidden = false;
+    if (!tvMode) { // on the TV nobody presses anything, and its frame shows the results where they are
+      $("results").scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
+      $("again").focus(); // Enter sings again
+    }
     if (!useMock && !tvMode && singerVoiced()) { // nothing sung: nothing to keep; on the TV, its page keeps it
       if (signedIn) saveAndShowBoard(song.id, r, judgements, combo);
       else saveAsGuest(song.id, r, judgements, combo);
@@ -619,15 +623,21 @@ function setup(song: Song): void {
     return audio.play();
   };
   $("play").onclick = togglePlay;
+  /** Show whether the song is playing: the Play button's label, and the mark player.css reads to put the singing first. */
+  const showPlaying = (playing: boolean): void => {
+    $("play").textContent = playing ? "Pause" : "Play";
+    document.body.classList.toggle("singing", playing);
+  };
   audio.addEventListener("play", () => {
-    $("play").textContent = "Pause";
+    showPlaying(true);
     takes.begin(audio.currentTime); // a phone's stream is recorded from the start of a run
   });
   audio.addEventListener("pause", () => {
-    $("play").textContent = "Play";
+    showPlaying(false);
     void trace.finish().then(showTrace); // a trace is one stretch of playing: stopping uploads it
   });
   audio.addEventListener("ended", () => {
+    showPlaying(false); // a browser pauses at the end too; this holds whichever comes first
     const loop = practice.loop();
     if (loop) {
       transport.seek(playFrom(loop)); // the loop ran to the end of the song: go round again
