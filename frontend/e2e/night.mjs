@@ -4,7 +4,7 @@
 import { chromium } from "playwright";
 import http from "node:http";
 import fs from "node:fs";
-import { expectQr } from "./qr.mjs";
+import { expectQr } from "./harness/qr.mjs";
 import { serveFile } from "./static.mjs";
 import { until } from "./poll.mjs";
 import { sineWav } from "./harness/wav.mjs";
