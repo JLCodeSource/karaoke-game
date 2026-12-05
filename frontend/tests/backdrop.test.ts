@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SCENES, drawBackdrop, sceneLayers, type Layer } from "../js/backdrop.js";
+import { readFileSync } from "node:fs";
+import { SCENES, SCENE_TOKENS, drawBackdrop, sceneColors, sceneLayers, type Layer } from "../js/backdrop.js";
 
 const W = 800;
 const H = 260;
@@ -75,4 +76,49 @@ test("held still (reduced motion), the scene stays where it starts", () => {
 
 test("a frame of any scene costs a bounded number of plain rect fills", () => {
   for (const { id } of SCENES) assert.ok(drawn(sceneLayers(id, W, H), 7.3).length <= 160, `${id} draws cheaply`);
+});
+
+/** The dark theme's value of a colour token in tokens.css (the roll is dark in both themes). */
+function darkToken(name: string): string | undefined {
+  const css = readFileSync(new URL("../css/tokens.css", import.meta.url), "utf8");
+  const start = css.indexOf(":root");
+  const root = css.slice(start, css.indexOf("}", start));
+  return new RegExp(`${name}:\\s*(#[0-9a-f]{6})\\b`, "i").exec(root)?.[1];
+}
+
+/** WCAG contrast ratio of two #rrggbb colours. */
+function contrast(a: string, b: string): number {
+  const luminance = (hex: string): number => {
+    const [r, g, bl] = [1, 3, 5].map((i) => {
+      const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!;
+  };
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi! + 0.05) / (lo! + 0.05);
+}
+
+test("the scene colours are design tokens, and the notes stand out against every one", () => {
+  const names = Object.values(SCENE_TOKENS);
+  assert.ok(names.length >= 2);
+  for (const name of names) {
+    const value = darkToken(name);
+    assert.ok(value, `tokens.css defines ${name}`);
+    for (const mark of ["--note", "--note-selected"]) {
+      const ratio = contrast(darkToken(mark)!, value);
+      assert.ok(ratio >= 3, `${mark} on ${name}: ${ratio.toFixed(2)}:1, needs 3:1`);
+    }
+  }
+});
+
+test("a scene is painted in the colours the page's tokens give", () => {
+  const colors = sceneColors((name) => `colour of ${name}`);
+  const painted = new Set(SCENES.flatMap(({ id }) => sceneLayers(id, W, H, colors).map((l) => l.color)));
+  assert.deepEqual([...painted].sort(), Object.values(SCENE_TOKENS).map((name) => `colour of ${name}`).sort());
+});
+
+test("a token the page cannot read falls back to the scene's own colour", () => {
+  const colors = sceneColors(() => "  ");
+  assert.ok(Object.values(colors).every((c) => /^#[0-9a-f]{6}$/i.test(c)));
 });
