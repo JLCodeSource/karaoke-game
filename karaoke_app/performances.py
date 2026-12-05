@@ -167,11 +167,14 @@ class Performances:
             session.add(row)
         return str(row.performance_id), token
 
-    async def record_turn(self, entry_id: str, score: int, details: dict[str, Any]) -> list[SavedSinger]:
+    async def record_turn(
+        self, entry_id: str, score: int, details: dict[str, Any], *, on_accounts: bool = True
+    ) -> list[SavedSinger]:
         """The result of a turn the TV played, for each of its singers.
 
         Only the player who joined the turn signed in (``QueueEntry.player_id``) gets it on their account; every other
-        name is a guest's, so a screen that isn't signed in can never put a score on anyone else's account.
+        name is a guest's, so a screen that isn't signed in can never put a score on anyone else's account. Without
+        ``on_accounts`` (no host signed in on the TV) every singer is a guest.
         """
         saved: list[SavedSinger] = []
         async with self.sessions() as session, session.begin():
@@ -179,7 +182,7 @@ class Performances:
             if entry.scored_at is not None:
                 raise TurnNotOpenError(entry_id)
             entry.scored_at = func.now()
-            joined = await session.get(Player, entry.player_id) if entry.player_id else None
+            joined = await session.get(Player, entry.player_id) if entry.player_id and on_accounts else None
             for name in entry.singers:
                 owner = joined if joined and name.casefold() == joined.name.casefold() else None
                 session.add(
