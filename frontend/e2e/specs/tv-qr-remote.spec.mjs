@@ -2,7 +2,7 @@
 // screen, square, not cropped), big enough to scan across a room, and read as the address the TV prints under it; the
 // remote must fit a phone: no sideways scroll, every button big enough for a thumb.
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
-import { expectQr } from "../qr.mjs";
+import { expectQr } from "../harness/qr.mjs";
 import { oneNote } from "../harness/wav.mjs";
 
 /** Check the QR code in `selector` on `page` reads as `expected` and is at least `minWidth` px wide. */
