@@ -25,7 +25,7 @@ import { createLyricsView } from "./lyrics-view.js";
 import { cueAt, type Cue as CountdownCue } from "./countdown.js";
 import { createTransport, heardDelay } from "./transport.js";
 import { formatAudioDelay, loadAudioDelay, saveAudioDelay, stepAudioDelay } from "./audio-delay.js";
-import { createScorer, midiName, type Summary } from "./score.js";
+import { createScorer, formatCounts, midiName, type Summary } from "./score.js";
 import { startMic, playClicks, type MicHandle } from "./mic.js";
 import { setupPhoneBox } from "./phone-box.js";
 import { createTakeKeeper } from "./recordings.js";
@@ -533,7 +533,7 @@ function setup(song: Song): void {
     $("final-score").textContent = String(r.score);
     $("judgement-tally").textContent = formatTally(judgements);
     $("combo-result").textContent = formatComboResult(combo);
-    $("result-detail").textContent = `${r.counts.perfect} perfect, ${r.counts.good} good, ${r.counts.ok} ok, ${r.counts.miss} missed - longest streak ${r.bestStreak}`;
+    $("result-detail").textContent = formatCounts(r);
     const kept = saveIfBest(song.id, recorder.points(), r.score);
     if (kept.saved) {
       ghost = loadGhost(song.id);
