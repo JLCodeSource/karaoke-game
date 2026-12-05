@@ -12,6 +12,7 @@ from shared.config import MELODY_EVENTS_TOPIC, SEPARATED_EVENTS_TOPIC, SOURCE_BU
 from shared.json_types import JSONObject
 from shared.schemas.separated_event import SeparatedEvent, SeparatedEventStatus
 from shared.schemas.song_package import SongManifest
+from shared.separation_options import stem_key
 from shared.utils.redpanda import Message, message_payload, message_with
 from status import compute_status
 from store import SongStore
@@ -164,3 +165,48 @@ async def test_an_event_for_a_song_that_vanished_leaves_the_catalog_alone(
     monkeypatch.setattr("tracker.compute_status", gone)
     assert await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "status": "processing"}, catalog)
     assert catalog.songs[song_id].status == "queued"
+
+
+async def _options(store: SongStore, song_id: str) -> object:
+    status = await compute_status(store, song_id)
+    assert status is not None
+    return status.model_dump().get("options")
+
+
+@pytest.mark.asyncio
+async def test_a_later_run_is_recorded_for_its_option_and_leaves_the_song_alone(store: SongStore, song_id: str) -> None:
+    catalog = FakeCatalog()
+    await add(store, song_id)
+    await catalog.add(song_id, SongDoc(title="t"))
+    later: JSONObject = {"song_id": song_id, "option": "melband", "later": True}
+    await record_event(store, SEPARATED_EVENTS_TOPIC, {**later, "status": "processing"}, catalog)
+    await record_event(store, SEPARATED_EVENTS_TOPIC, {**later, "status": "error", "error": "out of memory"}, catalog)
+
+    status = await compute_status(store, song_id)
+    assert status is not None
+    assert (status.stages["separation"], status.status, status.error) == ("pending", "queued", None)
+    assert catalog.songs[song_id].status != "failed"
+    assert await _options(store, song_id) == {"melband": "error"}
+
+
+@pytest.mark.asyncio
+async def test_the_first_run_is_recorded_for_its_option_too(store: SongStore, song_id: str) -> None:
+    await add(store, song_id)
+    await record_event(store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "option": "fast", "status": "processing"})
+
+    status = await compute_status(store, song_id)
+    assert status is not None
+    assert status.stages["separation"] == "processing"
+    assert await _options(store, song_id) == {"fast": "processing"}
+
+
+@pytest.mark.asyncio
+async def test_an_option_whose_stems_are_stored_is_complete(store: SongStore, storage: FakeStorage, song_id: str) -> None:
+    await add(store, song_id)
+    await record_event(
+        store, SEPARATED_EVENTS_TOPIC, {"song_id": song_id, "option": "high", "later": True, "status": "processing"}
+    )
+    for bucket, part in ((store.settings.vocals_bucket, "vocals"), (store.settings.accompaniment_bucket, "accompaniment")):
+        await storage.put_bytes(bucket, stem_key(song_id, "high", part), b"mp3", content_type="audio/mpeg")
+
+    assert await _options(store, song_id) == {"high": "complete"}
