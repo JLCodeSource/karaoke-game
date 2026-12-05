@@ -62,6 +62,15 @@ img#cover { float: right; width: 56px; height: 56px; object-fit: cover; border-r
 #next-up { margin: 10px 0; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); }
 #pitch-debug { font: .8rem ui-monospace, monospace; color: var(--judge-miss); }
 .controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+/* the controls by weight (design audit P3): Play biggest, the microphone next, both thumb-sized; the timing and the rest
+   wait in drawers, shut until opened */
+.transport button { min-height: var(--tap); }
+.transport #play { font-size: 1.5rem; font-weight: 700; padding: .5rem 2.4rem; }
+.transport #mic { font-size: 1.2rem; }
+.transport #time { color: var(--dim); font-variant-numeric: tabular-nums; }
+.drawer { margin: 8px 0; }
+.drawer > summary { display: inline-flex; align-items: center; min-height: var(--tap); cursor: pointer; color: var(--dim); }
+.drawer > .controls { margin-top: 4px; }
 #score-box { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline; margin: 8px 0; color: var(--dim); }
 #score { font-size: 2.2rem; font-weight: 700; color: var(--score); }
 #results { background: var(--surface-2); border-radius: 8px; padding: 16px; text-align: center; margin-top: 12px; }
@@ -85,7 +94,7 @@ body.tv .hint { font-size: 1em; }
 body.tv main { max-width: none; padding: 8px 24px; }
 body.tv .site-header, body.tv h1, body.tv #song-form, body.tv #queue-box, body.tv #song-list-box, body.tv .controls:not(#phone-box), body.tv #practice,
 body.tv #word-timing, body.tv #lyrics-note, body.tv #lyrics-aligned, body.tv #lyrics-none, body.tv #score-box, body.tv #pitch-debug,
-body.tv #pitch-trace-note, body.tv #pitch-trace-download, body.tv #next-up, body.tv #again { display: none !important; }
+body.tv #pitch-trace-note, body.tv #pitch-trace-download, body.tv #next-up, body.tv #again, body.tv .drawer { display: none !important; }
 body.tv #cover { position: fixed; top: 16px; right: 24px; width: 14vh; height: 14vh; border-radius: 12px; box-shadow: 0 4px 24px var(--shadow); }
 body.tv #roll { height: 36vh; }
 body.tv #lyrics { height: 30vh; }
