@@ -154,6 +154,31 @@ function sessionStorageOrNull(): ResumeStorage | null {
   }
 }
 
+/** A room's resume secret: read from `storage` once, and kept there and in memory (for a reconnect where storage is
+ * blocked) whenever the server sends one. A browser that blocks storage still joins; a reload just cannot resume. */
+function resumeSecret(storage: ResumeStorage | null, room: string): { value: string | undefined; keep(secret: string): void } {
+  const key = `phone-resume:${room}`;
+  let value: string | undefined;
+  try {
+    value = storage?.getItem(key) ?? undefined;
+  } catch {
+    value = undefined; // storage blocked
+  }
+  return {
+    get value() {
+      return value;
+    },
+    keep(secret) {
+      value = secret;
+      try {
+        storage?.setItem(key, secret);
+      } catch {
+        // storage blocked: the secret lasts only as long as this page
+      }
+    },
+  };
+}
+
 /** A socket that tells `onPeer("joined"|"left")` and `onMessage(object)`; `send(object)`; `close()`. */
 function openSocket(url: string, { onPeer, onMessage, onResume, onClose, WebSocketImpl = WebSocket }: SocketHandlers): { send(object: unknown): void; close(): void } {
   const socket = new WebSocketImpl(url);
@@ -324,27 +349,16 @@ export async function joinAsPhone({
     cameraSender = null;
     return true;
   };
-  const resumeKey = `phone-resume:${room}`;
-  let resume: string | undefined;
-  try {
-    resume = storage?.getItem(resumeKey) ?? undefined;
-  } catch {
-    resume = undefined; // storage blocked
-  }
+  const resume = resumeSecret(storage, room);
   let stopped = false;
   let wait = RETRY_FIRST_MS;
   let retry: ReturnType<typeof setTimeout> | undefined;
   /** The room's socket; a dropped one is opened again after a wait, showing the resume secret. */
-  const connect = () => openSocket(roomSocketUrl(origin, room, "phone", token, resume), {
+  const connect = () => openSocket(roomSocketUrl(origin, room, "phone", token, resume.value), {
     WebSocketImpl: impls.WebSocketImpl,
     onResume: (secret) => {
-      resume = secret; // kept here too, for a reconnect where storage is blocked
+      resume.keep(secret);
       wait = RETRY_FIRST_MS; // this join worked
-      try {
-        storage?.setItem(resumeKey, secret);
-      } catch {
-        // storage blocked: the secret only lasts as long as this connection
-      }
     },
     onPeer: (state) => {
       onRecording?.("off"); // a player that comes or goes knows nothing of an earlier say-so: every performance starts unrecorded
