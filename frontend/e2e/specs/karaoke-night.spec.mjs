@@ -5,20 +5,13 @@
 // the night ends with the ranking on the idle TV.
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 import { held, oneNote } from "../harness/wav.mjs";
-import { clearQueue } from "../harness/queue.mjs";
+import { clearQueue, queueSong } from "../harness/queue.mjs";
 import { joinPhone } from "../harness/phone.mjs";
 
 const ROOMS = "/api/v1/phone/rooms";
 // One-note songs, and phones whose microphone holds that note: a phone that joins at any moment is in tune. Cat's is 16 s,
 // so her phone can drop, rejoin and be skipped before it ends.
 const ONE_NOTE = oneNote(), ONE_NOTE_LONG = oneNote(24), IN_TUNE = held();
-
-/** Queue `title` from a phone's remote page, sung by `singer`. */
-async function queue(page, title, singer) {
-  await page.locator("#remote-singers").fill(singer);
-  await page.locator(`#remote-results li:has-text("${title}") button:has-text("Add")`).click();
-  await expect(page.locator("#remote-notice")).toContainText(title);
-}
 
 const upNext = (tv) => tv.locator("#tv-upnext li");
 
@@ -49,9 +42,9 @@ test("a karaoke night: the TV, the host's remote and three phones", async ({ ope
   const bobAccount = await seed.account(bob.context, "Bob"), catAccount = await seed.account(cat.context, "Cat");
   for (const phone of [ann, bob, cat]) await phone.page.goto(remotePath);
 
-  await queue(ann.page, titles[0], "Ann");
-  await queue(bob.page, titles[1], bobAccount.name);
-  await queue(cat.page, titles[2], catAccount.name);
+  await queueSong(ann.page, titles[0], "Ann");
+  await queueSong(bob.page, titles[1], bobAccount.name);
+  await queueSong(cat.page, titles[2], catAccount.name);
   await expect(upNext(tv.page)).toHaveText([/^Ann/, new RegExp(`^${bobAccount.name}`), new RegExp(`^${catAccount.name}`)]);
 
   // --- queue rules: a guest changes only their own turn; the host changes anyone's
