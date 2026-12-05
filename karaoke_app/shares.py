@@ -86,6 +86,11 @@ class ShareStore:
                 return True
         return False
 
+    async def revoke_all(self, player_id: str, recording_id: str | None = None) -> int:
+        """Remove the player's shares (of one recording, when given); how many were removed."""
+        del player_id, recording_id  # stub: nothing removed yet
+        return 0
+
     async def _put(self, hashed: str, share: ShareInfo) -> None:
         await self.storage.put_bytes(
             self.bucket, self.key(hashed), share.model_dump_json().encode(), content_type="application/json"
