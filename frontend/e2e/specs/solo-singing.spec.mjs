@@ -2,12 +2,11 @@
 // lyrics move, the live score, judgements and combo react to the singing, the key change works under the page policy, and
 // both results reach the song's leaderboard and the player's history. Ported from smoke.mjs's player checks.
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
+import { held, oneNote, ONE_PITCH } from "../harness/wav.mjs";
 
 // A song sung on one pitch, so a microphone that starts at any moment is in tune (or off key) on every note
-const PITCH = 62;
-const SONG = Array.from({ length: 8 }, (_, i) => ({ pitch: PITCH, start: 1 + i * 0.6, duration: 0.5 }));
-const held = (pitch) => [{ pitch, start: 0, duration: 9 }]; // the fake microphone loops this
-const IN_TUNE = held(PITCH), OFF_KEY = held(PITCH + 6); // a tritone off: no octave error makes it right
+const SONG = oneNote();
+const IN_TUNE = held(), OFF_KEY = held(ONE_PITCH + 6); // a tritone off: no octave error makes it right
 
 /** Sign `context` in as `account` (made by seed.account in another browser). */
 async function signIn(context, account) {

@@ -4,14 +4,12 @@
 // microphone; scores show, the night's ranking shows between songs; a phone drops and comes back; the host skips a turn;
 // the night ends with the ranking on the idle TV.
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
+import { held, oneNote } from "../harness/wav.mjs";
 
 const ROOMS = "/api/v1/phone/rooms";
-// Songs sung on one pitch, and phones whose fake microphone holds it: a phone that joins at any moment is in tune
-const PITCH = 62;
-const ONE_NOTE = Array.from({ length: 8 }, (_, i) => ({ pitch: PITCH, start: 1 + i * 0.6, duration: 0.5 }));
-const ONE_NOTE_LONG = Array.from({ length: 24 }, (_, i) => ({ pitch: PITCH, start: 1 + i * 0.6, duration: 0.5 })); // 16 s: Cat's
-// phone drops and rejoins, and the host skips her, all before her song ends
-const IN_TUNE = [{ pitch: PITCH, start: 0, duration: 9 }];
+// One-note songs, and phones whose microphone holds that note: a phone that joins at any moment is in tune. Cat's is 16 s,
+// so her phone can drop, rejoin and be skipped before it ends.
+const ONE_NOTE = oneNote(), ONE_NOTE_LONG = oneNote(24), IN_TUNE = held();
 
 /** Queue `title` from a phone's remote page, sung by `singer`. */
 async function queue(page, title, singer) {
