@@ -8,6 +8,8 @@ for the phone side, settings for the limits) are done: see below.
 A room joins the TV's player page and a guest's phone. `POST /api/v1/phone/rooms` opens one; the phone then opens
 `WS /api/v1/phone/rooms/{code}/ws?role=player|phone&token=...[&resume=...][&release=1]`. The server only relays: signalling text (JSON) both ways,
 and audio chunks (binary, the fallback when WebRTC cannot connect) from the phone to the player.
+`GET /api/v1/phone/rooms` lists the live rooms for a host or the API key: code, age, time left and which sides are
+connected, never a token or the resume secret.
 The player works the singer's pitch out from the audio it receives; **no message carries a pitch**.
 
 On the TV page (`tv.html`) one room serves the whole night: the first turn's player opens it and hands it to the page,
