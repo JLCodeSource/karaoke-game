@@ -11,8 +11,9 @@ export type SignalMessage =
   | { type: "record-state"; state: RecordingState }; // player -> phone: where it stands
 
 /** Where recording the performance stands, as the singer's phone shows it: not recorded ("off"), recorded ("on"), or asked
- * for but impossible because the turn has no account to keep it ("needs-account"). */
-export type RecordingState = "off" | "on" | "needs-account";
+ * for but impossible because the turn has no account to keep it ("needs-account") or no host is signed in on the TV
+ * ("needs-host"). */
+export type RecordingState = "off" | "on" | "needs-account" | "needs-host";
 
 /** What the singer's phone asks of the TV: the performance on video, with or without the lyrics and score. */
 export interface RecordingRequest {
@@ -20,7 +21,7 @@ export interface RecordingRequest {
   overlay: boolean;
 }
 
-const RECORDING_STATES: readonly RecordingState[] = ["off", "on", "needs-account"];
+const RECORDING_STATES: readonly RecordingState[] = ["off", "on", "needs-account", "needs-host"];
 
 export type PeerState = "joined" | "left";
 export type LinkState = "waiting" | "connected" | "left";

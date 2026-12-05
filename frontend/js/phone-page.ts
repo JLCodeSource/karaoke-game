@@ -4,6 +4,12 @@ import { describeError } from "./errors.js";
 import { createWakeLock } from "./wake-lock.js";
 import { joinAsPhone, parseJoinHash, type CameraFacing, type PhoneSession, type PhoneState, type RecordingState } from "./phone.js";
 
+/** Why nothing is being recorded, as the TV answered the singer's request. */
+const RECORD_NOTES: Partial<Record<RecordingState, string>> = {
+  "needs-account": "Nothing is being recorded: a video is kept only when you queue the song yourself, signed in, with your own name among its singers.",
+  "needs-host": "Nothing is being recorded: a host must be signed in on the TV to keep a video.",
+};
+
 const MESSAGES: Record<PhoneState, string> = {
   waiting: "Connecting to the player...",
   connected: "Connected: your voice is going to the player. Keep this page open.",
@@ -38,7 +44,7 @@ if (!join) {
       $(id).textContent = visible ? text : "";
     };
     show("record-badge", asked === "on", "\u25CF Recording this performance: your camera, your voice and the song are being kept for your account.");
-    show("record-note", asked === "needs-account", "Nothing is being recorded: a video is kept only when you queue the song yourself, signed in, with your own name among its singers.");
+    show("record-note", asked === "needs-account" || asked === "needs-host", RECORD_NOTES[asked] ?? "");
   };
   const heard = (state: RecordingState): void => {
     asked = state;
