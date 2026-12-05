@@ -16,6 +16,7 @@ Requests that change something are refused when their Origin is another site.
 import time
 from collections import deque
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Annotated
 
 import segno
@@ -25,13 +26,14 @@ from pydantic import BaseModel, Field
 from client_guards import address_key as address_key  # re-exported: other routes import these from here
 from client_guards import over_https, refuse_too_many_requests
 from client_guards import same_origin as same_origin
-from deps import get_pitch_traces, get_recordings
+from deps import get_pitch_traces, get_recordings, get_shares
 from error_handlers import refusal
 from performances import Performances
 from pitch_traces import PitchTraceStore
 from players import SESSION_DAYS, Accounts, BadInputError, NameTakenError, PlayerInfo
 from rate_limit import same_origin_and_limited
 from recordings import RecordingStore
+from shares import ShareStore
 
 router = APIRouter()
 COOKIE = "karaoke_session"
@@ -289,13 +291,38 @@ def _performances(request: Request) -> Performances:
     return performances
 
 
-async def erase_account(
-    player: PlayerInfo, accounts: Accounts, recordings: RecordingStore, traces: PitchTraceStore, performances: Performances
-) -> Response:
+@dataclass(frozen=True)
+class PlayerData:
+    """Every store that keeps something of a player's besides the account itself."""
+
+    recordings: RecordingStore
+    shares: ShareStore
+    traces: PitchTraceStore
+    performances: Performances
+
+    async def erase(self, player_id: str) -> None:
+        """Remove all of it: the recordings first, then their share links, the traces and the scores."""
+        await self.recordings.delete_all(player_id)
+        await self.shares.revoke_all(player_id)
+        await self.traces.delete_all_for(player_id)
+        await self.performances.delete_all(player_id)
+
+
+def player_data(
+    recordings: Annotated[RecordingStore, Depends(get_recordings)],
+    shares: Annotated[ShareStore, Depends(get_shares)],
+    traces: Annotated[PitchTraceStore, Depends(get_pitch_traces)],
+    performances: Annotated[Performances, Depends(_performances)],
+) -> PlayerData:
+    return PlayerData(recordings, shares, traces, performances)
+
+
+PlayerDataDep = Annotated[PlayerData, Depends(player_data)]
+
+
+async def erase_account(player: PlayerInfo, accounts: Accounts, data: PlayerData) -> Response:
     """Remove everything of the player's, the account last, so a store that fails leaves them able to try again."""
-    await recordings.delete_all(player.player_id)
-    await traces.delete_all_for(player.player_id)
-    await performances.delete_all(player.player_id)
+    await data.erase(player.player_id)
     await accounts.delete_account(player.player_id)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     response.delete_cookie(COOKIE, path="/")
@@ -308,9 +335,7 @@ async def delete_account(
     request: Request,
     player: PlayerDep,
     accounts: AccountsDep,
-    recordings: Annotated[RecordingStore, Depends(get_recordings)],
-    traces: Annotated[PitchTraceStore, Depends(get_pitch_traces)],
-    performances: Annotated[Performances, Depends(_performances)],
+    data: PlayerDataDep,
 ) -> Response:
     """Delete the signed-in player and all of their data, once they prove it is them with their password again.
 
@@ -324,4 +349,4 @@ async def delete_account(
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Wrong password")
     await require_authenticator_code(accounts, player.player_id, body.code, keys, status.HTTP_403_FORBIDDEN)
     limiter.succeeded(keys[0])
-    return await erase_account(player, accounts, recordings, traces, performances)
+    return await erase_account(player, accounts, data)

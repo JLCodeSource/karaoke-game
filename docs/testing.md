@@ -16,7 +16,7 @@ real servers (one MinIO, one Redpanda, and karaoke_app's own Postgres).
 - **The full-check lock.** Runs take turns on `/tmp/karaoke-fullcheck.lock` (`KARAOKE_FULLCHECK_LOCK` overrides it) only
   for what starts test servers or compose stacks: the service suites and shared tests (from their first `servers` call,
   after their types), the root tests (some start containers) and the e2e pipeline with its browser tests. Lint, the MCP
-  server's suite and the player's unit and smoke tests take no lock and run first, so they go ahead while another run
+  server's suite and the player's unit tests take no lock and run first, so they go ahead while another run
   holds it; a run that must wait prints `test-changed: waiting for <lock>`. Once taken, the lock is held to the end of the
   run. Callers don't wrap the script, or `scripts/push.sh`, in `flock` of this lock any more: the script takes it itself.
   A caller that still does is detected (its `flock` holds the lock for this run) and does not deadlock.
@@ -50,14 +50,14 @@ cache); only the release check, which runs audio through the real containers, ca
 
 ## The browser tests run under the page policy
 
-`frontend/e2e/smoke.mjs` serves the pages with the Content-Security-Policy in `frontend/e2e/csp.txt`
-(`tests/test_caddyfile.py` keeps it equal to `ops/Caddyfile`), and the specs in `frontend/e2e/specs` get it from the app
-itself, so a script, style or socket the policy forbids is a console error that fails them. `passkeys.mjs` drives a running game with a database (`GAME_URL`, default `http://localhost:8000`)
-and adds the same policy to each response itself, because Caddy, which sends it in production, is not in front of that game.
+The specs in `frontend/e2e/specs` get the Content-Security-Policy from the app itself, so a script, style or socket the
+policy forbids is a console error that fails them. `passkeys.mjs` drives a running game with a database (`GAME_URL`, default `http://localhost:8000`)
+and adds the policy in `frontend/e2e/csp.txt` (`tests/test_caddyfile.py` keeps it equal to `ops/Caddyfile`) to each
+response itself, because Caddy, which sends it in production, is not in front of that game.
 The policy forbids eval, so these scripts wait by polling `evaluate` (`frontend/e2e/poll.mjs`), not `waitForFunction`.
 
 ```bash
-cd frontend && npm run build && node e2e/passkeys.mjs   # with playwright installed, as for smoke.mjs
+cd frontend && npm run build && node e2e/passkeys.mjs   # with playwright@1.49.1 (PLAYWRIGHT_VERSION) installed
 ```
 
 ## Workflow tests: several browsers against the real stack
@@ -66,7 +66,7 @@ cd frontend && npm run build && node e2e/passkeys.mjs   # with playwright instal
 of `scripts/test-changed.sh` runs them (`browser_e2e`) after the pipeline tests, on the same stack, in its own compose project
 and subnet, with the browsers inside the stack's own network (`E2E_NETWORK`; localhost:5000 is forwarded to karaoke-app,
 so the pages keep a secure origin for the microphone, and Chrome never sees other runs' networks come and go); the stack is taken down with `down -v --remove-orphans` and the run fails if any of its containers, volumes or
-networks are left (`stack_leftovers`). `@playwright/test` is pinned to the version the smoke scripts use.
+networks are left (`stack_leftovers`). `@playwright/test` is pinned to `PLAYWRIGHT_VERSION` in `scripts/test-changed-lib.sh`.
 
 The fixtures (`frontend/e2e/harness/fixtures.mjs`):
 

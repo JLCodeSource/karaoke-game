@@ -1,5 +1,5 @@
 // The phone remote's page (remote.html). Wiring only: remote.ts decides, this draws.
-import { byId as $, makeButton } from "./dom.js";
+import { byId as $, makeBadge, makeButton, say } from "./dom.js";
 import { listSongs } from "./ingest.js";
 import { debounce } from "./library.js";
 import { createQueueClient, describeTurn, describeSingers } from "./queue.js";
@@ -41,12 +41,7 @@ function turnRow({ turn, canUp, canDown, canChange }: WaitingRow): HTMLLIElement
 /** A song in the search results, its badges, and an Add button when it is ready to sing. */
 function songRow(song: SongChoice): HTMLLIElement {
   const li = row("song", song.label);
-  for (const text of song.badges) {
-    const badge = document.createElement("span");
-    badge.className = "badge";
-    badge.textContent = text;
-    li.append(badge);
-  }
+  li.append(...song.badges.map(makeBadge));
   if (song.playable) li.append(makeButton("Add", `Add ${song.label}`, () => void remote.add(song, $<HTMLInputElement>("remote-singers").value, $<HTMLInputElement>("remote-fair").checked)));
   else li.className = "unplayable";
   return li;
@@ -62,18 +57,12 @@ const screen: RemoteScreen = {
     $("remote-queue-empty").hidden = waiting.length > 0;
     $("remote-queue").replaceChildren(...waiting.map(turnRow));
   },
-  results(songs) {
-    $("remote-results-empty").hidden = songs.length > 0;
+  results(songs, empty) {
+    say("remote-results-empty", songs.length ? null : empty);
     $("remote-results").replaceChildren(...songs.map(songRow));
   },
-  notice(text) {
-    $("remote-notice").hidden = text === null;
-    $("remote-notice").textContent = text ?? "";
-  },
-  problem(text) {
-    $("remote-problem").hidden = text === null;
-    $("remote-problem").textContent = text ?? "";
-  },
+  notice: (text) => say("remote-notice", text),
+  problem: (text) => say("remote-problem", text),
   confirming(on) {
     confirming = on;
     showNext();
