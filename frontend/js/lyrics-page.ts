@@ -20,23 +20,24 @@ const songId = new URLSearchParams(location.search).get("id");
 const linesUrl = `/api/v1/songs/${encodeURIComponent(songId ?? "")}/lyric-lines`;
 let host = false;
 
-/** One row per line: its start time and its words, editable only by a host. The duration rides along unseen. */
+/** A field of a line's row: editable only by a host. */
+function field(className: string, value: string, label: string): HTMLInputElement {
+  const input = document.createElement("input");
+  input.className = className;
+  input.value = value;
+  input.setAttribute("aria-label", label);
+  input.disabled = !host;
+  return input;
+}
+
+/** One row per line: its start time and its words. The duration rides along unseen. */
 function show(lines: Line[]): void {
   $("lines").replaceChildren(
     ...lines.map((line) => {
       const row = document.createElement("div");
       row.className = "lyric-row";
       row.dataset.duration = String(line.duration);
-      const start = document.createElement("input");
-      start.className = "line-start";
-      start.value = String(line.start);
-      start.setAttribute("aria-label", "Starts at (seconds)");
-      const text = document.createElement("input");
-      text.className = "line-text";
-      text.value = line.text;
-      text.setAttribute("aria-label", "Words");
-      start.disabled = text.disabled = !host;
-      row.append(start, text);
+      row.append(field("line-start", String(line.start), "Starts at (seconds)"), field("line-text", line.text, "Words"));
       return row;
     }),
   );
