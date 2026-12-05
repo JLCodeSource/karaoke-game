@@ -208,6 +208,7 @@ class SongStore:
             (s.lyrics_bucket, f"{song_id}.json"),
             (s.lyrics_bucket, self.words_key(song_id)),
             (s.lyrics_bucket, self.plain_key(song_id)),
+            (s.lyrics_bucket, self.edited_lyrics_key(song_id)),
             *self._derived(song_id, keep_stems=False),
             *self._stems_of(song_id, (*option_names(), SUPPLIED_OPTION)),
         ]
@@ -395,6 +396,12 @@ class SongStore:
         await self.storage.put_bytes(
             self.settings.lyrics_bucket, self.edited_lyrics_key(song_id), lyrics_json(lines), content_type="application/json"
         )
+
+    async def delete_edited_lyrics(self, song_id: str) -> None:
+        """Drop a host's corrected lines: the song's own lyrics are used again."""
+        key = self.edited_lyrics_key(song_id)
+        if await self.storage.object_exists(self.settings.lyrics_bucket, key):
+            await self.storage.delete_object(self.settings.lyrics_bucket, key)
 
     async def _stem_option(self, song_id: str, option: str | None) -> str | None:
         """``option``, or the song's active one (None: the stems with the plain keys)."""
