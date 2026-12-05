@@ -48,3 +48,13 @@ def test_the_player_lists_small_buttons_are_at_least_24_px() -> None:
     rule = _rule((CSS / "player.css").read_text(), "#queue-list button, #song-list button")
     assert _sizes(rule, "min-height") == TARGET, rule
     assert _sizes(rule, "min-width") == TARGET, rule
+
+
+def test_the_melody_legend_tells_its_marks_apart_by_shape_not_only_colour() -> None:
+    """Design audit N2, WCAG 1.4.1: note, suspect, selected and vocal were four colour squares."""
+    css = (CSS / "melody.css").read_text()
+    shapes = {}
+    for mark in ("note", "suspect", "selected", "vocal"):
+        rule = _rule(css, f".swatch-{mark}")
+        shapes[mark] = re.sub(r"background(?:-color)?\s*:[^;]+;?", "", rule).strip()
+    assert len(set(shapes.values())) == len(shapes), f"marks told apart only by colour: {shapes}"
