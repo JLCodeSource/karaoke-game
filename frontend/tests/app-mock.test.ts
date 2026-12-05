@@ -28,6 +28,7 @@ test("mock mode loads the invented song without a backend", () => {
   assert.equal(page.el("player").hidden, false);
   assert.equal(page.el("title").textContent, "Mock song (dev data)");
   assert.equal(page.el("check-notes").hidden, true, "the melody check link needs a real song");
+  assert.equal(page.el("compare").hidden, true, "so does the listening lab link");
   assert.equal(page.el("word-timing").hidden, true);
   assert.equal(page.el("lyrics-note").hidden, true, "the mock lyrics are timed");
   assert.equal(page.el("lyrics-aligned").hidden, true);
