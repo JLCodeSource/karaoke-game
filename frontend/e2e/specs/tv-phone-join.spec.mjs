@@ -1,11 +1,10 @@
 // The example multi-device test: the player on the TV opens a phone room, a phone joins it from the join link and sings
 // into it with the fake microphone, and both screens say they are connected.
-import { test, expect } from "../harness/fixtures.mjs";
+import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 
 test("a phone joins the TV's player and its microphone reaches it", async ({ open, seed }) => {
   const song = await seed.song("Harness Test Tune");
-  // signed out: the player asks who is signed in, and is told nobody is
-  const tv = await open("tv", { allow: [/^401 GET \/api\/v1\/me$/, /status of 401/] });
+  const tv = await open("tv", { allow: SIGNED_OUT });
   const phone = await open("phone");
 
   await tv.page.goto(`/player.html?id=${song}`);

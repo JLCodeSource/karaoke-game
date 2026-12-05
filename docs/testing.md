@@ -64,15 +64,17 @@ cd frontend && npm run build && node e2e/passkeys.mjs   # with playwright instal
 
 `frontend/e2e/specs/*.spec.mjs` are Playwright Test tests against a real compose stack, one test per workflow. The e2e step
 of `scripts/test-changed.sh` runs them (`browser_e2e`) after the pipeline tests, on the same stack, in its own compose project
-and subnet; the stack is taken down with `down -v --remove-orphans` and the run fails if any of its containers, volumes or
+and subnet, with the browsers inside the stack's own network (`E2E_NETWORK`; localhost:5000 is forwarded to karaoke-app,
+so the pages keep a secure origin for the microphone, and Chrome never sees other runs' networks come and go); the stack is taken down with `down -v --remove-orphans` and the run fails if any of its containers, volumes or
 networks are left (`stack_leftovers`). `@playwright/test` is pinned to the version the smoke scripts use.
 
 The fixtures (`frontend/e2e/harness/fixtures.mjs`):
 
 - `open(role, { allow })`: a browser context and page for a `tv` (1920x1080), `phone` or `remote` (mobile, touch) or
   `host` (desktop). Every page fails the test on a console error, an uncaught error, a CSP violation or a 4xx/5xx response,
-  unless a regexp in `allow` matches it.
-- `seed.song(title)`: a synthesised song uploaded through the API and processed by the pipeline, once per run per title.
+  unless a regexp in `allow` matches it (`SIGNED_OUT` allows a signed-out page's 401 on `/api/v1/me`). `mic` (notes) gives
+  the device a browser whose fake microphone sings those notes, for in-tune and off-key takes.
+- `seed.song(title, notes)`: a synthesised song (voice only: a synthesised backing bleeds into the vocal stem) uploaded through the API and processed by the pipeline, once per run per title.
 - `seed.account(context)`: a new account, signed in in that context.
 - The microphone is Chrome's fake device playing a synthesised tune (`harness/wav.mjs`), never a recording.
 
