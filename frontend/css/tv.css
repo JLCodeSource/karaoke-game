@@ -30,7 +30,7 @@ main { position: relative; border-radius: 1.2vw; overflow: hidden; background: v
 aside { display: flex; flex-direction: column; gap: 1.2vw; min-height: 0; }
 .card { background: var(--surface); border-radius: 1.2vw; padding: 1.2vw 1.6vw; }
 .card h2 { margin: 0 0 .6vw; font-size: clamp(1rem, 1.5vw, 1.8rem); letter-spacing: .2em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
-#tv-score { font-size: clamp(4rem, 10vw, 13rem); font-weight: 800; line-height: 1; color: var(--cool); font-variant-numeric: tabular-nums; }
+#tv-score { font-size: clamp(3rem, min(10vw, 12vh), 13rem); font-weight: 800; line-height: 1; color: var(--cool); font-variant-numeric: tabular-nums; }
 #tv-upnext { margin: 0; padding-left: 1.6em; font-size: clamp(1.1rem, 2vw, 2.6rem); line-height: 1.35; }
 #tv-upnext li { margin-bottom: .5vw; }
 #tv-more { color: var(--dim); font-size: clamp(1rem, 1.6vw, 2rem); margin: .4vw 0 0; }
@@ -53,5 +53,4 @@ aside { display: flex; flex-direction: column; gap: 1.2vw; min-height: 0; }
 aside > .card { flex: none; }
 aside > .card:has(#tv-upnext) { flex: 0 1 auto; min-height: 0; overflow: hidden; }
 #tv-root:has(#tv-frame:not([hidden])) :is(#tv-remote-link, #tv-remote-note, .card:has(#tv-video-mode) h2) { display: none; }
-#tv-score { font-size: clamp(3rem, min(10vw, 12vh), 13rem); }
 #tv-root:has(#tv-frame:not([hidden])) .join .qr { width: clamp(9rem, min(15vw, 24vh), 20rem); }
