@@ -24,9 +24,22 @@ async function tvWithRoom(open, seed, { allow = [] } = {}) {
   return { tv, room, path: joinPath(room.join_url) };
 }
 
-/** A phone with the join link open, its microphone started from a tap. */
-async function phoneOn(open, path, options) {
+/** In a page, before its own scripts: keep each WebSocket it opens in `window.openSockets`. */
+function keepSockets() {
+  const Socket = window.WebSocket;
+  window.openSockets = [];
+  window.WebSocket = class extends Socket {
+    constructor(...args) {
+      super(...args);
+      window.openSockets.push(this);
+    }
+  };
+}
+
+/** A phone with the join link open, its microphone started from a tap; `init` runs in its pages before theirs. */
+async function phoneOn(open, path, { init, ...options } = {}) {
   const phone = await open("phone", options);
+  if (init) await phone.context.addInitScript(init);
   await phone.page.goto(path);
   await phone.page.locator("#start-mic").tap();
   return phone;
@@ -59,10 +72,7 @@ test("a phone joins from the TV's QR code, and the TV shows it waiting, connecte
 
 test("a phone browser without the Wake Lock API keeps its screen on with a hidden video", async ({ open, seed }) => {
   const { tv, path } = await tvWithRoom(open, seed);
-  const phone = await open("phone");
-  await phone.context.addInitScript(() => delete Navigator.prototype.wakeLock); // as an older phone browser has none
-  await phone.page.goto(path);
-  await phone.page.locator("#start-mic").tap();
+  const phone = await phoneOn(open, path, { init: () => delete Navigator.prototype.wakeLock }); // as an older phone browser has none
   await expect(phone.page.locator("#status")).toHaveText(PHONE.connected);
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
   await expect(phone.page.locator("#wake-note")).toHaveText(/^This browser cannot lock the screen, so the page is playing a video you cannot see/);
@@ -138,21 +148,9 @@ test("one phone per room: a second is turned away, the first resumes after a rel
 
 test("the phone's connection drops: both screens say so, and after a reload the phone's voice reaches the TV again", async ({ open, seed }) => {
   const { tv, path } = await tvWithRoom(open, seed);
-  const phone = await open("phone");
   // Playwright's offline mode leaves open sockets and WebRTC alone, so the drop also closes the page's socket to the
-  // server, as a lost network does
-  await phone.context.addInitScript(() => {
-    const Socket = window.WebSocket;
-    window.openSockets = [];
-    window.WebSocket = class extends Socket {
-      constructor(...args) {
-        super(...args);
-        window.openSockets.push(this);
-      }
-    };
-  });
-  await phone.page.goto(path);
-  await phone.page.locator("#start-mic").tap();
+  // server, as a lost network does: the page's sockets are kept where the test can reach them
+  const phone = await phoneOn(open, path, { init: keepSockets });
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
 
   await phone.context.setOffline(true);
