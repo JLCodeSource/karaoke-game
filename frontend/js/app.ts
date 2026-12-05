@@ -325,6 +325,20 @@ function setup(song: Song): void {
     render(songTime());
   };
   const practice = createPractice(scorer, song.notes, song.lines);
+  /** What the singer adds to the roll at song time t: grades, their pitch trail, the best attempt's line and the dot. */
+  const rollOverlay = (t: number) => {
+    if (!mic) return {};
+    const behind = (dims.width * ROLL.playheadFrac) / ROLL.pxPerSec; // seconds visible left of the playhead
+    const ahead = (dims.width - dims.width * ROLL.playheadFrac) / ROLL.pxPerSec;
+    const newest = trail.last();
+    return {
+      grades: scorer.grades(t),
+      trail: trailPath(trail.runs(t - behind, t), t, { ...dims, ...range }),
+      ghost: ghost && $<HTMLInputElement>("ghost").checked ? trailPath(ghostRuns(ghost.points, t - behind, t + ahead), t, { ...dims, ...range }) : undefined,
+      // the dot shows the pitch in the same octave as the line, once there is a line
+      singer: { midi: newest && newest.midi !== null && singerMidi !== null ? newest.midi : singerMidi },
+    };
+  };
   const render = (t: number): void => {
     if (!audio.paused) {
       const lap = practice.tick(t);
@@ -334,22 +348,7 @@ function setup(song: Song): void {
         return;
       }
     }
-    let overlay = {};
-    if (mic) {
-      const behind = (dims.width * ROLL.playheadFrac) / ROLL.pxPerSec; // seconds visible left of the playhead
-      const newest = trail.last();
-      overlay = {
-        grades: scorer.grades(t),
-        trail: trailPath(trail.runs(t - behind, t), t, { ...dims, ...range }),
-        ghost:
-          ghost && $<HTMLInputElement>("ghost").checked
-            ? trailPath(ghostRuns(ghost.points, t - behind, t + (dims.width - dims.width * ROLL.playheadFrac) / ROLL.pxPerSec), t, { ...dims, ...range })
-            : undefined,
-        // the dot shows the pitch in the same octave as the line, once there is a line
-        singer: { midi: newest && newest.midi !== null && singerMidi !== null ? newest.midi : singerMidi },
-      };
-    }
-    drawRoll(ctx, song.notes, t, { ...dims, range, ...overlay, scene: scene() });
+    drawRoll(ctx, song.notes, t, { ...dims, range, ...rollOverlay(t), scene: scene() });
     view.update(lyricTime(t, song.lyricOffset + nudge));
     showCue(song.lyricsTimed ? cueAt(song.lines, lyricTime(t, song.lyricOffset + nudge)) : null);
     setText($("time"), `${t.toFixed(1)}s`);
