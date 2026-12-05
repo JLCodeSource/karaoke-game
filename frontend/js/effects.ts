@@ -115,8 +115,9 @@ export const loadEffectsSound = (storage: KeyValueStorage | undefined = globalTh
 export const saveEffectsSound = (on: boolean, storage: KeyValueStorage | undefined = globalThis.localStorage): void => writeFlag(EFFECTS_SOUND_KEY, on, storage);
 
 /** Low motion: the player's own setting for fewer, larger steps (a slow link such as a remote desktop). */
-export const loadLowMotion = (_storage: KeyValueStorage | undefined = globalThis.localStorage): boolean => false;
-export const saveLowMotion = (_on: boolean, _storage: KeyValueStorage | undefined = globalThis.localStorage): void => {};
+const LOW_MOTION_KEY = "karaoke.low-motion";
+export const loadLowMotion = (storage: KeyValueStorage | undefined = globalThis.localStorage): boolean => readFlag(LOW_MOTION_KEY, false, storage);
+export const saveLowMotion = (on: boolean, storage: KeyValueStorage | undefined = globalThis.localStorage): void => writeFlag(LOW_MOTION_KEY, on, storage);
 
 /** The system-wide request for less motion (a page setting of the operating system or browser). */
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
