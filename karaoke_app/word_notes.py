@@ -30,7 +30,7 @@ class WordNotes(BaseModel):
 
 class LyricNotes(BaseModel):
     song_id: str
-    source: Literal["aligned", "lrclib", "ultrastar"]  # whose word timing the words carry
+    source: Literal["aligned", "lrclib", "file", "ultrastar"]  # whose word timing the words carry
     words: list[WordNotes]
 
 

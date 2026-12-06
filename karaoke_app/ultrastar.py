@@ -19,8 +19,10 @@ import re
 from dataclasses import dataclass, field
 from itertools import groupby
 
+from lookups import TimedLine, TimedWord
+from lyric_formats import aligned_lines
 from models import MelodyNote
-from shared.schemas.lyric_alignment import AlignedLine, WordTimedLyrics
+from shared.schemas.lyric_alignment import WordTimedLyrics
 from shared.schemas.song_package import LyricItem
 
 MAX_BYTES = 1_000_000
@@ -83,7 +85,7 @@ class UltraStarSong:
     duet: bool
     notes: list[UltraStarNote] = field(default_factory=list)
 
-    def _lines(self) -> list[AlignedLine]:
+    def _lines(self) -> list[TimedLine]:
         """Every sung line of every part, in time order, with the words its syllables make."""
         lines = []
         for _, group in groupby(self.notes, key=lambda n: (n.part, n.line)):
@@ -96,7 +98,7 @@ class UltraStarSong:
         return [LyricItem(text=line.text, start=line.start, duration=line.duration) for line in self._lines()]
 
     def word_lyrics(self) -> WordTimedLyrics:
-        return WordTimedLyrics(lines=self._lines(), source="ultrastar")
+        return WordTimedLyrics(lines=aligned_lines(self._lines()), source="ultrastar")
 
     def melody(self) -> list[MelodyNote]:
         return [_melody_note(n) for n in sorted(self.notes, key=lambda n: n.start)]
@@ -108,7 +110,7 @@ def _melody_note(n: UltraStarNote) -> MelodyNote:
     )
 
 
-def _line_of(notes: list[UltraStarNote]) -> AlignedLine | None:
+def _line_of(notes: list[UltraStarNote]) -> TimedLine | None:
     """One line from its notes: a syllable that starts or follows a space begins a word, a ``~`` holds the last one."""
     words: list[tuple[str, float, float]] = []  # text, start, end
     edge = True  # the next syllable begins a word
@@ -128,11 +130,11 @@ def _line_of(notes: list[UltraStarNote]) -> AlignedLine | None:
     if not words:
         return None
     start = round(words[0][1], 3)
-    return AlignedLine(
+    return TimedLine(
         text=" ".join(text for text, _, _ in words),
         start=start,
         duration=round(max(end for _, _, end in words) - words[0][1], 3),
-        words=[LyricItem(text=text, start=round(s, 3), duration=round(e - s, 3)) for text, s, e in words],
+        words=tuple(TimedWord(text=text, start=round(s, 3), duration=round(e - s, 3)) for text, s, e in words),
     )
 
 

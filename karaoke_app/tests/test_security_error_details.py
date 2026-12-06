@@ -11,6 +11,7 @@ from helpers import add_song
 from test_ingest import URL, files
 
 import api
+import lyric_formats
 import main
 import processing
 from lyric_alignment import AlignError
@@ -84,7 +85,7 @@ def test_a_lyrics_file_that_cannot_be_read_does_not_pass_the_error_text_on(
     def refuse(_: bytes) -> None:
         raise LyricsError(INTERNAL)
 
-    monkeypatch.setattr(api, "parse_lyrics", refuse)
+    monkeypatch.setattr(lyric_formats, "parse_lyrics", refuse)
     response = client.post(URL, files=files(lyrics=("lyrics.json", lyrics_json)), headers=HEADERS)
     assert response.status_code == 422
     assert_nothing_leaks(response.text, logged)
