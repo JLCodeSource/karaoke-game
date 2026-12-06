@@ -52,6 +52,7 @@ from deps import get_backfill_jobs, get_catalog, get_lookup_client, get_publishe
 from error_handlers import refusal
 from lookups import find_lyrics
 from lyric_alignment import AlignError, align_song
+from lyric_formats import LyricFormatError, file_word_timing, parse_lyrics_file
 from lyrics_fetch import (
     BackfillSummary,
     LyricsOutcome,
@@ -79,17 +80,16 @@ from ranged import ranged_response
 from settings import Settings, get_settings
 from shared.json_types import JSONObject
 from shared.schemas.audio_command import AudioProcessingCommandType
+from shared.schemas.lyric_alignment import WordTimedLyrics
 from shared.schemas.lyrics_event import LyricsEvent, LyricsEventStatus
 from shared.schemas.song_package import (
     AUDIO_EXTENSIONS,
     SONG_ID_PATTERN,
     STEM_EXTENSION,
     LyricItem,
-    LyricsError,
     SeparationQuality,
     SongManifest,
     audio_extension,
-    parse_lyrics,
 )
 from shared.separation_options import SUPPLIED_OPTION, option_names
 from status import compute_status
@@ -197,6 +197,7 @@ class Package:
     stems: tuple[bytes, bytes] | None
     cover: bytes | None = None  # a PNG, JPEG or WebP image: set when the song is imported from the music folder
     plain_lyrics: list[str] | None = None  # untimed lines, when there are no timed ones (an import)
+    word_lyrics: WordTimedLyrics | None = None  # word timing from a lyrics file (enhanced LRC, TTML, ASS/SSA)
 
 
 async def _read_stems(vocals: UploadFile | None, accompaniment: UploadFile | None, limit: int) -> tuple[bytes, bytes] | None:
@@ -237,12 +238,14 @@ async def _read_package(
     audio_bytes = await _read_limited(audio, settings.max_upload_bytes, "audio")
     await check_content(audio_bytes, ext, "audio")
 
-    parsed_lyrics = None
+    parsed_lyrics = word_lyrics = None
     if lyrics is not None:
         try:
-            parsed_lyrics = parse_lyrics(await _read_limited(lyrics, settings.max_lyrics_bytes, "lyrics"))
-        except LyricsError as err:
-            raise refusal(422, "The lyrics could not be read", err, "song upload lyrics") from err
+            read = parse_lyrics_file(lyrics.filename, await _read_limited(lyrics, settings.max_lyrics_bytes, "lyrics"))
+        except LyricFormatError as err:
+            raise refusal(422, f"The lyrics could not be read: {err}", err, "song upload lyrics") from err
+        parsed_lyrics = list(read.lines)
+        word_lyrics = file_word_timing(read)
 
     stems = await _read_stems(vocals, accompaniment, settings.max_upload_bytes)
     cover_bytes = None
@@ -250,7 +253,7 @@ async def _read_package(
         cover_bytes = usable_cover(await _read_limited(cover, settings.max_cover_bytes, "cover"))
         if cover_bytes is None:
             raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "cover must be a PNG, JPEG or WebP image")
-    return Package(parsed_manifest, ext, audio_bytes, parsed_lyrics, stems, cover_bytes)
+    return Package(parsed_manifest, ext, audio_bytes, parsed_lyrics, stems, cover_bytes, word_lyrics=word_lyrics)
 
 
 async def _record(
@@ -357,6 +360,8 @@ async def ingest_package(
         await store.put_cover(song_id, package.cover)
     if package.plain_lyrics:
         await store.put_plain_lyrics(song_id, package.plain_lyrics)
+    if package.word_lyrics is not None:
+        await store.put_word_lyrics(song_id, package.word_lyrics)
     if catalog is not None:
         known_id = await _record(catalog, store, song_id, stored.audio_key, package, source_ref)
         if known_id is not None:
@@ -536,14 +541,18 @@ async def get_lyric_notes(song_id: str, store: Store, catalog: Cat) -> LyricNote
     """Each timed word with the melody notes it overlaps and a syllable per note (derived, never stored)."""
     await known_song(song_id, store)
     aligned = await store.get_aligned_lyrics(song_id)
-    timed = aligned or await store.get_word_lyrics(song_id)
+    given = None if aligned else await store.get_word_lyrics(song_id)
+    timed = aligned or given
     if timed is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Song has no word timing yet")
     notes = await store.get_melody(song_id)
     if notes is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Song has no notes yet")
     words = map_words_to_notes(timed, [MelodyNote(**note) for note in notes], await _lyric_offset(catalog, song_id))
-    return LyricNotes(song_id=song_id, source="aligned" if aligned else "lrclib", words=words)
+    source: Literal["aligned", "lrclib", "file"] = "aligned"
+    if given is not None:
+        source = "file" if given.source == "file" else "lrclib"
+    return LyricNotes(song_id=song_id, source=source, words=words)
 
 
 async def _catalog_doc(catalog: Catalog | None, song_id: str) -> SongDoc | None:
