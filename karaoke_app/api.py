@@ -279,7 +279,9 @@ async def _record(
         has_lyrics=package.lyrics is not None or bool(package.plain_lyrics),
         has_cover=package.cover is not None,
         files=files,
-        processing=processing.versions(m.quality, stems_supplied=package.stems is not None),
+        processing=processing.versions(
+            m.quality, stems_supplied=package.stems is not None, melody_supplied=package.melody is not None
+        ),
     )
     try:
         await catalog.add(song_id, doc, source_ref=source_ref)

@@ -19,7 +19,7 @@ from shared.separation_options import SEPARATION_OPTIONS, SUPPLIED_OPTION, stem_
 from shared.utils.logger import logger
 from store import SongStore
 
-SUPPLIED = "supplied"  # the separation "version" of stems that came with the upload
+SUPPLIED = "supplied"  # the "version" of stems, or of notes, that came with the upload
 
 
 def separating_option(stored: StoredSong) -> str:
@@ -28,10 +28,10 @@ def separating_option(stored: StoredSong) -> str:
     return active if active in SEPARATION_OPTIONS else stored.manifest.quality
 
 
-def versions(quality: str, *, stems_supplied: bool) -> dict[str, str]:
+def versions(quality: str, *, stems_supplied: bool, melody_supplied: bool = False) -> dict[str, str]:
     """What a song queued now will be made with."""
     separation = SUPPLIED if stems_supplied else f"{SEPARATION_VERSION}/{quality}"
-    return {"separation": separation, "melody": MELODY_VERSION}
+    return {"separation": separation, "melody": SUPPLIED if melody_supplied else MELODY_VERSION}
 
 
 async def queue(
@@ -147,7 +147,7 @@ async def reprocess_outdated(
         separation_old = made.get("separation") not in (SUPPLIED, None) and not str(made["separation"]).startswith(
             f"{SEPARATION_VERSION}/"
         )
-        melody_old = made.get("melody") != MELODY_VERSION
+        melody_old = made.get("melody") not in (SUPPLIED, MELODY_VERSION)
         if not (separation_old or melody_old):
             continue
         try:
