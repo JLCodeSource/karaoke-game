@@ -44,8 +44,11 @@ async def queue(
     stems_supplied: bool,
     active_option: str | None = None,
     later: bool = False,
+    skip_melody: bool = False,
 ) -> AudioProcessingCommandType:
     """Publish the command for a stored song: split it, or only extract notes from the stems it has.
+
+    ``skip_melody`` is for a song that came with its notes: the split then makes no notes after the stems.
 
     The notes are made from the vocals of ``active_option`` (a name of the registry or "supplied"), whichever
     separation produced them. ``later`` marks a split of one of the song's other options, run when time allows.
@@ -54,6 +57,8 @@ async def queue(
     params: dict[str, str | float | int | bool] = {"source_key": audio_key, "quality": quality}
     if later:
         params["later"] = True
+    if skip_melody:
+        params["skip_melody"] = True
     if stems_supplied:
         params["audio_path"] = f"minio://{settings.vocals_bucket}/{stem_key(song_id, active_option, 'vocals')}"
     command = AudioProcessingCommand(song_id=song_id, command=command_type, params=params, request_id=f"req-{song_id}")
