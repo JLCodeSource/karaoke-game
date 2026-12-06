@@ -24,11 +24,11 @@ from api import (
     Package,
     Pub,
     Store,
-    _read_limited,
     audio_ext_or_415,
     check_content,
     existing_song,
     ingest_package,
+    read_limited,
 )
 from auth import require_host_or_key
 from cover_backfill import usable_cover
@@ -112,14 +112,14 @@ async def _folder(
     archive: UploadFile | None, txt: UploadFile | None, audio: UploadFile | None, cover: UploadFile | None, settings: Settings
 ) -> Folder:
     if archive is not None:
-        return await asyncio.to_thread(unpack, await _read_limited(archive, settings.max_upload_bytes, "archive"), settings)
+        return await asyncio.to_thread(unpack, await read_limited(archive, settings.max_upload_bytes, "archive"), settings)
     if txt is None or audio is None:
         _refuse("send an archive, or a txt together with its audio")
     return Folder(
-        txt=await _read_limited(txt, settings.max_lyrics_bytes, "txt"),
-        audio=await _read_limited(audio, settings.max_upload_bytes, "audio"),
+        txt=await read_limited(txt, settings.max_lyrics_bytes, "txt"),
+        audio=await read_limited(audio, settings.max_upload_bytes, "audio"),
         audio_name=audio.filename or "",
-        cover=await _read_limited(cover, settings.max_cover_bytes, "cover") if cover is not None else None,
+        cover=await read_limited(cover, settings.max_cover_bytes, "cover") if cover is not None else None,
     )
 
 
