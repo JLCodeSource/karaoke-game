@@ -38,7 +38,7 @@ async function playable(page, title) {
         badges.add((await listed.textContent()).trim());
         return listed.locator("a").count();
       },
-      { message: `${title} becomes playable`, timeout: 15 * 60_000, intervals: [5_000] },
+      { message: `${title} becomes playable`, timeout: 7 * 60_000, intervals: [5_000] },
     )
     .toBe(1);
   await expect(listed, "it came with its lyrics").toContainText("lyrics");
@@ -47,7 +47,7 @@ async function playable(page, title) {
 }
 
 test("the host finds what their music lacks, imports the chosen songs, and a player sings one", async ({ open, seed }) => {
-  test.setTimeout(25 * 60_000); // two songs through separation on the CPU
+  test.setTimeout(15 * 60_000); // two songs through separation on the CPU
   const { page } = await openMusic(open, seed);
   await expect(page.locator("#status")).toHaveText("3 files");
   for (const path of [NOT_AUDIO, ESCAPE]) await expect(fileRow(page, path), `${path} is not listed`).toHaveCount(0);

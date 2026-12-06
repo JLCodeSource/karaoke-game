@@ -27,7 +27,7 @@ async function lettersOf(page) {
 }
 
 test("the lab plays two separations blind and switches at the same spot; the player plays the one chosen", async ({ open, seed }) => {
-  test.setTimeout(20 * 60_000); // the song may go through separation on the CPU twice
+  test.setTimeout(12 * 60_000); // the song may go through separation on the CPU twice
   const song = await seed.song("Separated Twice", oneNote());
 
   // the song gets a second separation option, "high", besides the "fast" it was uploaded with; "high" becomes active
