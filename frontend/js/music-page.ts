@@ -3,20 +3,30 @@ import { describeError } from "./errors.js";
 import { hideKeyForHost, KEY_STORE } from "./host-key.js";
 import { byId as $ } from "./dom.js";
 import {
+  addFolder,
   artUrl,
+  browseFolders,
   describeFile,
   enrichFile,
+  folderLabel,
   formatDuration,
   foundLyricsLabel,
   importLabel,
   importSongs,
   importSummary,
+  listFolders,
   listMusic,
   lyricsLabel,
   needsLookup,
+  removeFolder,
+  scanLabel,
+  scanStatus,
+  startScan,
   KeyRefusedError,
+  type Browsing,
   type ImportResult,
   type MusicFile,
+  type MusicFolder,
 } from "./music.js";
 
 /** The cells of a row that the page changes after drawing it. */
@@ -206,6 +216,124 @@ async function refresh(): Promise<void> {
   }
 }
 
+// Folders ---------------------------------------------------------------------------------------------------------------
+
+const SCAN_POLL_MS = 1000;
+let folderList: MusicFolder[] = [];
+let browsing: Browsing | null = null;
+const folderStatus = (text: string): void => void ($("folder-status").textContent = text);
+
+/** One folder: what it holds in words, and (for a host) buttons to scan it again or forget it. */
+function folderRow(folder: MusicFolder): HTMLElement {
+  const li = make("li");
+  li.append(make("span", "", folderLabel(folder)));
+  if (host) {
+    const rescan = make("button", "", "Rescan");
+    rescan.title = "Look through this folder again for new, changed and removed files";
+    rescan.onclick = () => void beginScan(folder.folder_id);
+    const remove = make("button", "", "Remove");
+    remove.title = "Forget this folder and its list of files; your files are not touched";
+    remove.onclick = () => void forgetFolder(folder);
+    li.append(rescan, remove);
+  }
+  return li;
+}
+
+function drawFolders(): void {
+  $("folder-list").replaceChildren(...folderList.map(folderRow));
+  $("folder-tools").hidden = !host;
+}
+
+async function loadFolders(): Promise<void> {
+  try {
+    folderList = (await listFolders()).folders ?? [];
+    drawFolders();
+  } catch (err) {
+    folderStatus(describeError(err));
+  }
+}
+
+async function forgetFolder(folder: MusicFolder): Promise<void> {
+  try {
+    await removeFolder(folder.folder_id);
+  } catch (err) {
+    folderStatus(describeError(err));
+    return;
+  }
+  folderStatus(`Removed ${folder.label}; your files are not touched.`);
+  await Promise.all([loadFolders(), refresh()]);
+}
+
+/** Show a scan's progress, check on it again soon while it runs, and show what it found when it is done. */
+function followScan(job: Awaited<ReturnType<typeof startScan>>): void {
+  folderStatus(scanLabel(job));
+  if (job.state === "running") {
+    setTimeout(() => void pollScan(job.job_id), SCAN_POLL_MS);
+    return;
+  }
+  void loadFolders();
+  void refresh();
+}
+
+async function pollScan(jobId: string): Promise<void> {
+  try {
+    followScan(await scanStatus(jobId));
+  } catch (err) {
+    folderStatus(describeError(err));
+  }
+}
+
+async function beginScan(folderId?: number): Promise<void> {
+  try {
+    followScan(await startScan(folderId));
+  } catch (err) {
+    folderStatus(describeError(err));
+  }
+}
+
+async function browseTo(path?: string): Promise<void> {
+  try {
+    browsing = await browseFolders(path);
+  } catch (err) {
+    folderStatus(describeError(err));
+    return;
+  }
+  const here = browsing;
+  $("browse-path").textContent = here.path;
+  $("browse-up").hidden = here.parent === null;
+  $("browse-list").replaceChildren(
+    ...here.folders.map((sub) => {
+      const li = make("li");
+      const open = make("button", "", sub.name);
+      open.onclick = () => void browseTo(sub.path);
+      li.append(open);
+      return li;
+    }),
+  );
+}
+
+async function addBrowsed(): Promise<void> {
+  if (!browsing) return;
+  try {
+    const added = await addFolder(browsing.path);
+    $("browser").hidden = true;
+    folderStatus(`Added ${added.label}.`);
+    await beginScan(added.folder_id);
+  } catch (err) {
+    folderStatus(describeError(err));
+  }
+}
+
+$("browser").hidden = true;
+$("add-folder").onclick = () => {
+  $("browser").hidden = false;
+  void browseTo();
+};
+$("browse-up").onclick = () => void (browsing?.parent != null && browseTo(browsing.parent === "." ? undefined : browsing.parent));
+$("browse-add").onclick = () => void addBrowsed();
+$("browse-close").onclick = () => void ($("browser").hidden = true);
+$("rescan-all").onclick = () => void beginScan();
+
 let timer: ReturnType<typeof setTimeout> | undefined;
 $("filter").addEventListener("input", () => {
   clearTimeout(timer);
@@ -219,4 +347,8 @@ $<HTMLInputElement>("select-all").onchange = () => {
   showChosen();
 };
 void refresh();
-void hideKeyForHost($("import-key")).then((yes) => (host = yes));
+void loadFolders();
+void hideKeyForHost($("import-key")).then((yes) => {
+  host = yes;
+  drawFolders();
+});
