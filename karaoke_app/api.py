@@ -122,7 +122,7 @@ def audio_ext_or_415(filename: str | None) -> str:
     return ext
 
 
-async def _read_limited(upload: UploadFile, limit: int, name: str) -> bytes:
+async def read_limited(upload: UploadFile, limit: int, name: str) -> bytes:
     data = await upload.read(limit + 1)
     check_size(len(data), limit, name)
     if not data:
@@ -213,7 +213,7 @@ async def _read_stems(vocals: UploadFile | None, accompaniment: UploadFile | Non
         or audio_extension(accompaniment.filename, (STEM_EXTENSION,)) is None
     ):
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "stems must be mp3 files")
-    stems = (await _read_limited(vocals, limit, "vocals"), await _read_limited(accompaniment, limit, "accompaniment"))
+    stems = (await read_limited(vocals, limit, "vocals"), await read_limited(accompaniment, limit, "accompaniment"))
     for name, data in zip(("vocals", "accompaniment"), stems, strict=True):
         await check_content(data, STEM_EXTENSION, name)
     return stems
@@ -231,26 +231,26 @@ async def _read_package(
     """Read and check every part of an upload; HTTP errors for anything wrong."""
     try:
         parsed_manifest = SongManifest.model_validate_json(
-            await _read_limited(manifest, settings.max_manifest_bytes, "manifest")
+            await read_limited(manifest, settings.max_manifest_bytes, "manifest")
         )
     except ValidationError as err:
         raise HTTPException(422, json.loads(err.json())) from err
 
     ext = audio_ext_or_415(audio.filename)
-    audio_bytes = await _read_limited(audio, settings.max_upload_bytes, "audio")
+    audio_bytes = await read_limited(audio, settings.max_upload_bytes, "audio")
     await check_content(audio_bytes, ext, "audio")
 
     parsed_lyrics = None
     if lyrics is not None:
         try:
-            parsed_lyrics = parse_lyrics(await _read_limited(lyrics, settings.max_lyrics_bytes, "lyrics"))
+            parsed_lyrics = parse_lyrics(await read_limited(lyrics, settings.max_lyrics_bytes, "lyrics"))
         except LyricsError as err:
             raise refusal(422, "The lyrics could not be read", err, "song upload lyrics") from err
 
     stems = await _read_stems(vocals, accompaniment, settings.max_upload_bytes)
     cover_bytes = None
     if cover is not None:
-        cover_bytes = usable_cover(await _read_limited(cover, settings.max_cover_bytes, "cover"))
+        cover_bytes = usable_cover(await read_limited(cover, settings.max_cover_bytes, "cover"))
         if cover_bytes is None:
             raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "cover must be a PNG, JPEG or WebP image")
     return Package(parsed_manifest, ext, audio_bytes, parsed_lyrics, stems, cover_bytes)
