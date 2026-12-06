@@ -124,7 +124,7 @@ class StemSeparator:
 
         except Exception as err:  # any failure becomes this service's own error, with its cause attached
             logger.exception("Error separating audio for %s", song_id)
-            msg = f"Failed to separate audio for song {song_id}: {err}"
+            msg = f"Failed to separate audio for song {song_id} ({type(err).__name__})"
             raise StemSeparationError(msg) from err
         else:
             logger.info("Separated audio for %s into %d parts", song_id, len(result))
@@ -159,11 +159,11 @@ class StemSeparator:
                 await self.minio_client.download_file(bucket, key, temp_path)
                 logger.info("Fetched %d bytes of audio from MinIO", os.path.getsize(temp_path))
                 return temp_path
-            msg = f"Invalid MinIO path format: {audio_path}"
+            msg = "Invalid MinIO path format"
             raise ValueError(msg)
         # Assume it's already a local path
         if not os.path.exists(audio_path):
-            msg = f"Audio file not found: {audio_path}"
+            msg = "Audio file not found"
             raise FileNotFoundError(msg)
         return audio_path
 

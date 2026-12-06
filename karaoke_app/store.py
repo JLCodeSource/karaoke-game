@@ -284,8 +284,8 @@ class SongStore:
             try:
                 if await self.storage.object_exists(bucket, key):
                     await self.storage.delete_object(bucket, key)
-            except (MinioException, urllib3.exceptions.HTTPError):  # best effort: the rest are still removed
-                logger.warning("could not remove %s/%s", bucket, key, exc_info=True)
+            except (MinioException, urllib3.exceptions.HTTPError) as err:  # best effort: the rest are still removed
+                logger.warning("could not remove an object from %s (%s)", bucket, type(err).__name__)
 
     # reads ----------------------------------------------------------------------------------------------------
     async def get_song(self, song_id: str) -> StoredSong | None:

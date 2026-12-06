@@ -73,6 +73,11 @@ The services and the shared helpers log ids (song, request, job, user), counts, 
   pydantic's validation text, which repeats the rejected input (an invalid command logs the topic and the number of
   invalid fields).
 
+A lookup log names the host of the service, the status or the error class (`lookup at lrclib.net failed (ConnectError)`),
+never the URL (its query holds the title and artist). A failed object removal names the bucket and the error class. A
+separation error says what failed and the error class (`Failed to separate audio for song <id> (RuntimeError)`), not the
+text of the cause or a path; the cause stays attached to the exception for the traceback in the log.
+
 Tracebacks are unchanged (they carry paths of the code, redacted for secrets). Tests use the shared logger's capture,
 the `logged` fixture of `shared/testing/logs.py`: `tests/shared/test_logs_hold_no_paths.py`,
 `separation_service/tests/test_logs_hold_no_paths.py`, `notes_service/tests/test_logs_hold_no_paths.py`.
@@ -88,6 +93,3 @@ and `frontend/e2e/csp.txt` and fails if the app's copy differs.
 ## Not fixed here
 
 - `separation_service/separation_engine.py` still logs the model cache directory and, on failure, the audio path.
-- `karaoke_app/lookups.py` logs the URL of an outbound lookup (it carries a song title), and `store.py` the key of an
-  object it could not remove.
-- A stem separation error's message embeds the audio path in the exception text the service raises.
