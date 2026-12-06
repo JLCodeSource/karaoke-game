@@ -329,7 +329,14 @@ $("add-folder").onclick = () => {
   $("browser").hidden = false;
   void browseTo();
 };
-$("browse-up").onclick = () => void (browsing?.parent != null && browseTo(browsing.parent === "." ? undefined : browsing.parent));
+/** Go up one folder; the music root is browsed with no path. */
+function browseUp(): void {
+  const parent = browsing?.parent;
+  if (parent === null || parent === undefined) return;
+  void browseTo(parent === "." ? undefined : parent);
+}
+
+$("browse-up").onclick = browseUp;
 $("browse-add").onclick = () => void addBrowsed();
 $("browse-close").onclick = () => void ($("browser").hidden = true);
 $("rescan-all").onclick = () => void beginScan();
