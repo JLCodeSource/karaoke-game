@@ -140,3 +140,26 @@ async def test_a_message_that_is_not_a_command_is_not_dumped(
     assert "audio-commands" in said
     assert_hides(said, "private-words")
     await asyncio.sleep(0)
+
+
+def test_the_engine_logs_neither_the_model_directory_nor_the_audio_path(
+    tmp_path: Path,
+    logged: list[logging.LogRecord],  # noqa: F811 - the fixture, imported by name
+) -> None:
+    from unittest.mock import MagicMock
+
+    from separation_engine import SeparationEngine, SeparationError
+
+    models = tmp_path / "model-cache-folder"
+    audio = tmp_path / PRIVATE
+    audio.write_bytes(b"x")
+    engine = SeparationEngine(model_dir=str(models))
+    separator = MagicMock()
+    separator.separate.side_effect = RuntimeError("boom")
+    with patch("separation_engine.Separator", return_value=separator), pytest.raises(SeparationError):
+        engine.separate(str(audio), str(tmp_path / "out"))
+    said = text_of(logged)
+    assert "Loading separation model" in said
+    assert "Separation failed" in said
+    assert "RuntimeError" in said
+    assert_hides(said, PRIVATE, "model-cache-folder", str(tmp_path))
