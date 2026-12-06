@@ -6,6 +6,7 @@ A scan replaces what it read and keeps what the game learned about a file since 
 
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import PurePosixPath
 from typing import Literal
 
 from sqlalchemy import (
@@ -101,6 +102,12 @@ class IndexedFile:
     art_from: str | None
     pitch_found: bool | None
     song_id: str | None
+    folder_path: str  # the folder's path, relative to the music root
+
+    @property
+    def root_path(self) -> str:
+        """The file's path relative to the music root (what the path-based routes take)."""
+        return (PurePosixPath(self.folder_path) / self.path).as_posix()
 
 
 @dataclass(frozen=True)
@@ -122,7 +129,7 @@ def _folder_info(row: MusicFolder, file_count: int) -> FolderInfo:
     )
 
 
-def _indexed(row: MusicFileRow) -> IndexedFile:
+def _indexed(row: MusicFileRow, folder_path: str) -> IndexedFile:
     return IndexedFile(
         file_id=row.file_id,
         folder_id=row.folder_id,
@@ -137,6 +144,7 @@ def _indexed(row: MusicFileRow) -> IndexedFile:
         art_from=row.art_from,
         pitch_found=row.pitch_found,
         song_id=row.song_id,
+        folder_path=folder_path,
     )
 
 
@@ -271,13 +279,20 @@ class MusicLibrary:
             func.lower(MusicFileRow.path),
             MusicFileRow.file_id,
         )
-        page = select(MusicFileRow).where(*where).order_by(*order).limit(min(limit, MAX_PAGE_SIZE)).offset(offset)
+        page = (
+            select(MusicFileRow, MusicFolder.path)
+            .join(MusicFolder, MusicFolder.folder_id == MusicFileRow.folder_id)
+            .where(*where)
+            .order_by(*order)
+            .limit(min(limit, MAX_PAGE_SIZE))
+            .offset(offset)
+        )
         async with self.sessions() as session:
             total = (await session.execute(select(func.count()).select_from(MusicFileRow).where(*where))).scalar_one()
-            return FilePage(total, [_indexed(row) for row in (await session.execute(page)).scalars()])
+            return FilePage(total, [_indexed(row, folder) for row, folder in (await session.execute(page)).all()])
 
-    async def files(self, ids: list[int]) -> list[tuple[IndexedFile, str]]:
-        """The indexed files with these ids, each with the path of its folder (relative to the music root)."""
+    async def files(self, ids: list[int]) -> list[IndexedFile]:
+        """The indexed files with these ids."""
         query = (
             select(MusicFileRow, MusicFolder.path)
             .join(MusicFolder, MusicFolder.folder_id == MusicFileRow.folder_id)
@@ -285,7 +300,7 @@ class MusicLibrary:
             .order_by(MusicFileRow.file_id)
         )
         async with self.sessions() as session:
-            return [(_indexed(row), folder) for row, folder in (await session.execute(query)).all()]
+            return [_indexed(row, folder) for row, folder in (await session.execute(query)).all()]
 
     async def mark_imported(self, file_id: int, song_id: str) -> None:
         async with self.sessions() as session, session.begin():

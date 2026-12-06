@@ -111,7 +111,7 @@ def test_add_list_and_remove_a_folder_without_touching_the_files(api: TestClient
     assert api.post(FOLDERS, json={"path": "Jazz"}).status_code == 409
     renamed = api.post(FOLDERS, json={"path": "Invented Band", "label": "Mine"}).json()
     assert renamed["label"] == "Mine"
-    assert api.get(FOLDERS).json() == {"configured": True, "folders": [renamed, folder]}
+    assert api.get(FOLDERS).json() == {"configured": True, "folders": [folder, renamed]}, "sorted by label"
     scan(api)
     assert api.delete(f"{FOLDERS}/{folder['folder_id']}").status_code == 204
     assert api.delete(f"{FOLDERS}/{folder['folder_id']}").status_code == 404
@@ -219,8 +219,8 @@ def test_a_scan_that_was_running_when_the_app_stopped_is_marked_failed_on_start(
         try:
             async with engine.begin() as conn:
                 await conn.execute(
-                    text("INSERT INTO music_folders (path, label, added_by, scan_status) VALUES (:p, :p, 'x', :s)"),
-                    {"p": "Jazz", "s": "scanning"},
+                    text("INSERT INTO music_folders (path, label, added_by, scan_status) VALUES (:p, :l, 'x', :s)"),
+                    {"p": "Jazz", "l": "Jazz", "s": "scanning"},
                 )
         finally:
             await engine.dispose()
