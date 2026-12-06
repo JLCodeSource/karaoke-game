@@ -17,7 +17,7 @@ from xml.etree.ElementTree import Element, ParseError
 from defusedxml import DefusedXmlException
 from defusedxml.ElementTree import fromstring as safe_fromstring
 
-from lookups import LAST_LINE, MIN_DURATION, TimedLine, TimedWord, parse_lrc
+from lookups import MIN_DURATION, TimedLine, TimedWord
 from shared.schemas.song_package import LyricItem, LyricsError, parse_lyrics
 
 MAX_BYTES = 1024 * 1024  # a file over this is refused (the upload caps are at least this big)
@@ -51,6 +51,7 @@ _JSON_START = re.compile(r"^\s*[\[{]\s*[\[{\"\]}]")
 _ASS_SECTION = re.compile(r"^\s*\[(?:script info|events|v4\+? styles)\]", re.IGNORECASE | re.MULTILINE)
 _WORD_TAG = re.compile(r"<(\d+):(\d+(?:\.\d+)?)>")
 _LRC_STAMP = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\]")
+LAST_LINE = 4.0  # seconds: the last LRC line has no next stamp to end at
 _EXTENSIONS = {".lrc": "lrc", ".ttml": "ttml", ".xml": "ttml", ".dfxp": "ttml", ".ass": "ass", ".ssa": "ass", ".json": "json"}
 
 
@@ -166,6 +167,21 @@ def _assemble(entries: list[_Entry]) -> ParsedLyrics:
         end = entry.end if entry.end is not None else following
         lines.append(LyricItem(text=entry.text, start=entry.start, duration=max(MIN_DURATION, round(end - entry.start, 3))))
     return ParsedLyrics(tuple(lines), _word_lines(lines, [entry.pieces for entry in ordered]))
+
+
+def parse_lrc(text: str) -> tuple[LyricItem, ...]:
+    """Timed lines of LRC text (``[mm:ss.xx]words``), each lasting until the next starts; none if it has no stamps."""
+    stamped: list[tuple[float, str]] = []  # an empty line is an end marker: it stops the line before it
+    for raw in text.splitlines():
+        words = _LRC_STAMP.sub("", raw).strip()
+        stamped.extend((int(minutes) * 60 + float(seconds), words) for minutes, seconds in _LRC_STAMP.findall(raw))
+    stamped.sort(key=lambda pair: pair[0])
+    lines: list[LyricItem] = []
+    for i, (start, words) in enumerate(stamped):
+        if words:
+            end = stamped[i + 1][0] if i + 1 < len(stamped) else start + LAST_LINE
+            lines.append(LyricItem(text=words, start=start, duration=max(MIN_DURATION, round(end - start, 3))))
+    return tuple(lines)
 
 
 def _lrc(text: str) -> ParsedLyrics:
