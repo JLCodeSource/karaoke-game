@@ -83,7 +83,7 @@ section() {  # section NAME: ends the previous section (printing its time) and s
   if [ -n "${current:-}" ]; then echo "-- $current took $((SECONDS - section_start))s"; fi
   current=$1
   section_start=$SECONDS
-  [ -z "$1" ] || echo "== $1"
+  [ -z "$1" ] || echo "== [$(date -u +%H:%M:%S)] $1"
 }
 
 # A killed run (kill -9, OOM) never reaches its EXIT trap: remove the test servers it left before starting new ones
@@ -107,7 +107,21 @@ started=() stack_up=''
 covdir=$(mktemp -d)  # each suite's coverage report, read by the gate at the end
 gate_areas=()
 tls_dirs=()
+# On a failed or killed run, print what the stack was doing before cleanup removes it: CI's "Logs on failure" step comes
+# after this script has torn the stack down.
+stack_evidence() {
+  echo "== [$(date -u +%H:%M:%S)] stack state at the failure ($project)" >&2
+  "${COMPOSE[@]}" ps -a >&2 || true
+  local service
+  for service in $("${COMPOSE[@]}" config --services 2>/dev/null); do
+    echo "-- $service (last 300 lines)" >&2
+    "${COMPOSE[@]}" logs --no-color --timestamps --tail 300 "$service" >&2 || true
+  done
+}
+trap 'exit 143' TERM INT  # a cancelled job's signal still runs the EXIT trap below
 cleanup() {
+  local status=$?
+  if [ "$status" -ne 0 ] && [ -n "$stack_up" ]; then stack_evidence; fi
   rm -rf "$covdir" "${tls_dirs[@]}"
   remove_test_servers "${started[@]}" >/dev/null 2>&1 || true
   if [ -n "$stack_up" ]; then
@@ -268,7 +282,7 @@ if [ -n "$e2e" ] && pipeline_changed; then
   export REDPANDA_TLS_DIR=$e2e_tls
   # Caddy and the MCP server too (tests/e2e/test_mcp_http.py). Exported, so the clean-up's `down -v` takes them as well
   export COMPOSE_PROFILES=https,mcp
-  "${COMPOSE[@]}" up -d --build redpanda minio separation-service notes-service karaoke-app caddy mcp-service
+  timeout 2400 "${COMPOSE[@]}" up -d --build redpanda minio separation-service notes-service karaoke-app caddy mcp-service
   redpanda_healthy() { "${COMPOSE[@]}" exec -T redpanda rpk cluster health | grep -q 'Healthy:.*true'; }
   # The API's /health says nothing about the broker, and Docker accepts on the published Kafka port before Redpanda
   # listens (or when it died at startup): pytest bootstraps from that port, so wait for it. A stack that never gets
@@ -276,7 +290,9 @@ if [ -n "$e2e" ] && pipeline_changed; then
   {
     wait_for Redpanda 120 redpanda_healthy &&
       wait_for "the Kafka listener on $E2E_BROKER" 60 env REDPANDA_TLS_CA="$e2e_tls/ca.pem" python3 scripts/kafka_ready.py "$E2E_BROKER" &&
-      wait_for "the API" 120 curl -sf "$E2E_API_URL/health"
+      wait_for "the API (karaoke-app)" 120 curl -sf "$E2E_API_URL/health" &&
+      wait_for "MinIO" 60 curl -sf "http://$E2E_MINIO_ENDPOINT/minio/health/live" &&
+      wait_for "Caddy on port $HTTPS_PORT" 60 curl -sk -o /dev/null "https://localhost:$HTTPS_PORT/"
   } || {
     "${COMPOSE[@]}" ps -a >&2 || true
     "${COMPOSE[@]}" logs --tail 40 redpanda >&2 || true
