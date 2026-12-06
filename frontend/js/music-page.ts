@@ -146,7 +146,7 @@ function showImported(tr: FileRow, result: ImportResult): void {
 /** Import one song; a missing or refused key is thrown (KeyRefusedError), any other trouble is that song's result. */
 async function importOne(file: MusicFile, apiKey: string): Promise<ImportResult> {
   try {
-    return (await importSongs([file.path], { apiKey, host }))[0] ?? { path: file.path, status: "failed", reason: "The server gave no answer" };
+    return (await importSongs([Number(file.file_id)], { apiKey, host }))[0] ?? { path: file.path, status: "failed", reason: "The server gave no answer" };
   } catch (err) {
     if (err instanceof KeyRefusedError) throw err; // every other song would meet the same answer
     return { path: file.path, status: "failed", reason: describeError(err) };
