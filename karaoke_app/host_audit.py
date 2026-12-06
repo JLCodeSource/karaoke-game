@@ -80,28 +80,24 @@ class HostAudit:
             rows = (await session.execute(query)).scalars()
             return [LoggedAction(r.at, r.actor, r.action, r.target) for r in rows]
 
+    @staticmethod
+    async def _delete_older(session: AsyncSession, grant_actions: tuple[str, ...], days: float, *, grants: bool) -> int:
+        """Delete the grant/revoke rows (or all the others) older than ``days``; how many went."""
+        kind = HostAction.action.in_(grant_actions) if grants else HostAction.action.not_in(grant_actions)
+        result = await session.execute(delete(HostAction).where(kind, HostAction.at < func.now() - timedelta(days=days)))
+        return int(result.rowcount or 0)  # type: ignore[attr-defined]
+
     async def prune(self, *, route_days: float, grant_days: float) -> int:
         """Delete route-change rows older than ``route_days`` and grant/revoke rows older than ``grant_days``.
 
         Returns the number deleted. A keep time of 0 (or less) keeps that kind of row for ever.
         """
         removed = 0
-        now = func.now()
         async with self.sessions() as session, session.begin():
             if grant_days > 0:
-                result = await session.execute(
-                    delete(HostAction).where(
-                        HostAction.action.in_(GRANT_ACTIONS), HostAction.at < now - timedelta(days=grant_days)
-                    )
-                )
-                removed += int(result.rowcount or 0)  # type: ignore[attr-defined]
+                removed += await self._delete_older(session, GRANT_ACTIONS, grant_days, grants=True)
             if route_days > 0:
-                result = await session.execute(
-                    delete(HostAction).where(
-                        HostAction.action.not_in(GRANT_ACTIONS), HostAction.at < now - timedelta(days=route_days)
-                    )
-                )
-                removed += int(result.rowcount or 0)  # type: ignore[attr-defined]
+                removed += await self._delete_older(session, GRANT_ACTIONS, route_days, grants=False)
         return removed
 
 
