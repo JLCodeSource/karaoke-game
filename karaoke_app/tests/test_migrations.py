@@ -8,7 +8,7 @@ this file.
 import asyncio
 import shutil
 import uuid
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import TypedDict
 
@@ -48,14 +48,23 @@ def _plain(url: str) -> str:
 
 
 def _run(url: str, sql: str) -> None:
-    async def go() -> None:
+    async def go(conn: asyncpg.Connection) -> None:
+        await conn.execute(sql)
+
+    _connected(url, go)
+
+
+def _connected[T](url: str, work: Callable[[asyncpg.Connection], Awaitable[T]]) -> T:
+    """What ``work`` gives back, run on a connection to the database that is closed afterwards."""
+
+    async def go() -> T:
         conn = await asyncpg.connect(_plain(url))
         try:
-            await conn.execute(sql)
+            return await work(conn)
         finally:
             await conn.close()
 
-    asyncio.run(go())
+    return asyncio.run(go())
 
 
 def read_schema(url: str) -> Schema:
@@ -201,14 +210,10 @@ def test_a_new_migration_with_an_empty_downgrade_fails(fresh_database: str, tmp_
 
 
 def _fetch(url: str, sql: str) -> list[tuple[object, ...]]:
-    async def go() -> list[tuple[object, ...]]:
-        conn = await asyncpg.connect(_plain(url))
-        try:
-            return [tuple(r) for r in await conn.fetch(sql)]
-        finally:
-            await conn.close()
+    async def go(conn: asyncpg.Connection) -> list[tuple[object, ...]]:
+        return [tuple(r) for r in await conn.fetch(sql)]
 
-    return asyncio.run(go())
+    return _connected(url, go)
 
 
 def _folder_and_file(url: str) -> None:
