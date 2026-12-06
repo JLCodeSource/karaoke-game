@@ -6,11 +6,12 @@ import logging
 import os
 import tempfile
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from separation_command_handler import SeparationCommandHandler
+from separation_engine import SeparationEngine, SeparationError
 from separation_event_producer import SeparationEventProducer
 from shared.interfaces.base_consumer import BaseConsumer
 from shared.interfaces.base_producer import BaseProducer
@@ -146,10 +147,6 @@ def test_the_engine_logs_neither_the_model_directory_nor_the_audio_path(
     tmp_path: Path,
     logged: list[logging.LogRecord],  # noqa: F811 - the fixture, imported by name
 ) -> None:
-    from unittest.mock import MagicMock
-
-    from separation_engine import SeparationEngine, SeparationError
-
     models = tmp_path / "model-cache-folder"
     audio = tmp_path / PRIVATE
     audio.write_bytes(b"x")
