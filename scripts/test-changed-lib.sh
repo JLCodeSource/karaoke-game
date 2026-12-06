@@ -133,7 +133,10 @@ reap_test_servers() {
 PLAYWRIGHT_VERSION=1.49.1
 browser_e2e() {
   local dir=$1 version=$PLAYWRIGHT_VERSION run
-  run="npm ci --silent && npm i --no-save --no-package-lock @playwright/test@$version >/dev/null 2>&1 && npx playwright test -c e2e/playwright.config.mjs"
+  # Each step is bounded and says where it is: a hung install or browser start must fail, not sit silent. The suite's own
+  # limits (e2e/playwright.config.mjs: per test, globalTimeout 45 minutes) are inside the 50 minutes given to the run.
+  local stamp='echo "[$(date -u +%H:%M:%S)] e2e browsers:' # one line: the tests read the command's last line
+  run="$stamp npm ci\" && timeout 600 npm ci --silent && $stamp installing @playwright/test@$version\" && timeout 300 npm i --no-save --no-package-lock @playwright/test@$version --loglevel=error && $stamp starting Playwright against \${E2E_API_URL:-?}\" && timeout -k 30 3000 npx playwright test -c e2e/playwright.config.mjs"
   if command -v google-chrome >/dev/null && command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 24 ]; then
     (cd "$dir" && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 PLAYWRIGHT_CHANNEL=chrome bash -c "$run")
   else
