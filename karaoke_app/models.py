@@ -13,6 +13,11 @@ class MelodyNote(BaseModel):
     pitch: int  # MIDI pitch
     start: float
     duration: float
+    # set by an UltraStar import (detected notes carry none of them)
+    part: int = 1  # the duet part that sings it
+    golden: bool = False
+    freestyle: bool = False  # sung freely: the pitch is not scored
+    rap: bool = False
 
 
 class EditedNote(MelodyNote):
