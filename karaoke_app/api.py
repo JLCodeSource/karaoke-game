@@ -52,6 +52,7 @@ from deps import get_backfill_jobs, get_catalog, get_lookup_client, get_publishe
 from error_handlers import refusal
 from lookups import find_lyrics
 from lyric_alignment import AlignError, align_song
+from lyric_formats import LyricFormatError, file_word_timing, parse_lyrics_file
 from lyrics_fetch import (
     BackfillSummary,
     LyricsOutcome,
@@ -86,11 +87,9 @@ from shared.schemas.song_package import (
     SONG_ID_PATTERN,
     STEM_EXTENSION,
     LyricItem,
-    LyricsError,
     SeparationQuality,
     SongManifest,
     audio_extension,
-    parse_lyrics,
 )
 from shared.separation_options import SUPPLIED_OPTION, option_names
 from status import compute_status
@@ -198,7 +197,7 @@ class Package:
     stems: tuple[bytes, bytes] | None
     cover: bytes | None = None  # a PNG, JPEG or WebP image: set when the song is imported from the music folder
     plain_lyrics: list[str] | None = None  # untimed lines, when there are no timed ones (an import)
-    word_lyrics: WordTimedLyrics | None = None  # word timing that came with the lyrics (an UltraStar import)
+    word_lyrics: WordTimedLyrics | None = None  # word timing from a lyrics file or an UltraStar import
     melody: list[MelodyNote] | None = None  # notes that came with the song: no pitch detection (an UltraStar import)
 
 
@@ -240,12 +239,14 @@ async def _read_package(
     audio_bytes = await read_limited(audio, settings.max_upload_bytes, "audio")
     await check_content(audio_bytes, ext, "audio")
 
-    parsed_lyrics = None
+    parsed_lyrics = word_lyrics = None
     if lyrics is not None:
         try:
-            parsed_lyrics = parse_lyrics(await read_limited(lyrics, settings.max_lyrics_bytes, "lyrics"))
-        except LyricsError as err:
-            raise refusal(422, "The lyrics could not be read", err, "song upload lyrics") from err
+            read = parse_lyrics_file(lyrics.filename, await read_limited(lyrics, settings.max_lyrics_bytes, "lyrics"))
+        except LyricFormatError as err:
+            raise refusal(422, f"The lyrics could not be read: {err}", err, "song upload lyrics") from err
+        parsed_lyrics = list(read.lines)
+        word_lyrics = file_word_timing(read)
 
     stems = await _read_stems(vocals, accompaniment, settings.max_upload_bytes)
     cover_bytes = None
@@ -253,7 +254,7 @@ async def _read_package(
         cover_bytes = usable_cover(await read_limited(cover, settings.max_cover_bytes, "cover"))
         if cover_bytes is None:
             raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "cover must be a PNG, JPEG or WebP image")
-    return Package(parsed_manifest, ext, audio_bytes, parsed_lyrics, stems, cover_bytes)
+    return Package(parsed_manifest, ext, audio_bytes, parsed_lyrics, stems, cover_bytes, word_lyrics=word_lyrics)
 
 
 async def _record(
@@ -551,16 +552,17 @@ async def get_lyric_notes(song_id: str, store: Store, catalog: Cat) -> LyricNote
     """Each timed word with the melody notes it overlaps and a syllable per note (derived, never stored)."""
     await known_song(song_id, store)
     aligned = await store.get_aligned_lyrics(song_id)
-    timed = aligned or await store.get_word_lyrics(song_id)
+    given = None if aligned else await store.get_word_lyrics(song_id)
+    timed = aligned or given
     if timed is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Song has no word timing yet")
     notes = await store.get_melody(song_id)
     if notes is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Song has no notes yet")
     words = map_words_to_notes(timed, [MelodyNote(**note) for note in notes], await _lyric_offset(catalog, song_id))
-    source: Literal["aligned", "lrclib", "ultrastar"] = "aligned" if aligned else "lrclib"
-    if isinstance(timed, WordTimedLyrics) and timed.source == "ultrastar":
-        source = "ultrastar"
+    source: Literal["aligned", "lrclib", "file", "ultrastar"] = "aligned"
+    if given is not None:
+        source = "file" if given.source == "file" else "ultrastar" if given.source == "ultrastar" else "lrclib"
     return LyricNotes(song_id=song_id, source=source, words=words)
 
 
