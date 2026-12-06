@@ -171,7 +171,7 @@ def test_an_encoding_name_that_is_not_known_is_not_looked_up() -> None:
         b"#TITLE:T\n#BPM:120\n#GAP:abc\n: 0 4 0 a\nE\n",
         b"#TITLE:T\n#BPM:120\n: x 4 0 a\nE\n",
         b"#TITLE:T\n#BPM:120\n: 0 4\nE\n",
-        b"#TITLE:T\n#BPM:120\n: 0 4 0 a b\nE\n:\n",
+        b"#TITLE:T\n#BPM:120\n: 0 4 0 a b\n:\nE\n",  # a note line with no numbers
         b"#TITLE:T\n#BPM:120\n: -5 4 0 a\nE\n",  # starts before the audio
         b"#TITLE:T\n#BPM:120\n: 0 -4 0 a\nE\n",
         b"#TITLE:T\n#BPM:120\n: 0 4 500 a\nE\n",  # not a pitch a voice sings
