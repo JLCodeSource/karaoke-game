@@ -84,7 +84,7 @@ def test_a_txt_with_its_audio_becomes_a_song_with_its_lyrics_timing_and_notes(
     assert words["source"] == "ultrastar"
     assert [w["text"] for w in words["lines"][0]["words"]] == ["La", "la", "lay"]
     notes = json.loads(storage.objects[(MELODY_BUCKET, f"{song_id}.json")])
-    assert [(n["pitch"], n["start"], n["golden"], n["freestyle"]) for n in notes] == [
+    assert [(n["pitch"], n["start"], n.get("golden", False), n.get("freestyle", False)) for n in notes] == [
         (60, 1.0, False, False),
         (62, 1.5, False, False),
         (64, 2.0, True, False),

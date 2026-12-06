@@ -2,7 +2,7 @@
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, StringConstraints, model_serializer
 
 from shared.schemas.song_package import LyricItem, SeparationQuality
 
@@ -13,11 +13,19 @@ class MelodyNote(BaseModel):
     pitch: int  # MIDI pitch
     start: float
     duration: float
-    # set by an UltraStar import (detected notes carry none of them)
+    # set by an UltraStar import; a note that has none of them is served as detected notes always were
     part: int = 1  # the duet part that sings it
     golden: bool = False
     freestyle: bool = False  # sung freely: the pitch is not scored
     rap: bool = False
+
+    @model_serializer(mode="wrap")
+    def _without_defaults(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        for name in ("part", "golden", "freestyle", "rap"):
+            if data.get(name) == type(self).model_fields[name].default:
+                del data[name]
+        return data
 
 
 class EditedNote(MelodyNote):
