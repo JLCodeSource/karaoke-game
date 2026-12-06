@@ -9,6 +9,7 @@ carries its schema's id in the ``schema-id`` header.
 
 import json
 import os
+import ssl
 
 import httpx
 from pydantic import BaseModel
@@ -44,6 +45,11 @@ def basic_auth() -> httpx.BasicAuth | None:
     """The registry's HTTP basic login: the broker's own (REDPANDA_SASL_USER and REDPANDA_SASL_PASSWORD), or none."""
     user, password = os.getenv("REDPANDA_SASL_USER"), os.getenv("REDPANDA_SASL_PASSWORD")
     return httpx.BasicAuth(user, password) if user and password else None
+
+
+def tls_verify() -> ssl.SSLContext | bool:
+    """How a client checks the registry's certificate."""
+    raise NotImplementedError
 
 
 class SchemaRegistry:
