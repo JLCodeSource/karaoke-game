@@ -67,6 +67,15 @@ def _inside_or_400(root: Path, relative: str) -> Path:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, NOT_INSIDE) from err
 
 
+def _existing_folder(root: Path | None, relative: str) -> tuple[Path, Path]:
+    """(the music root, the folder ``relative`` names inside it): 404 without a root or such a folder, 400 outside the root."""
+    base = _need_root(root).resolve()
+    directory = _inside_or_400(base, relative)
+    if not directory.is_dir():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such folder")
+    return base, directory
+
+
 class FolderOut(BaseModel):
     folder_id: int
     path: str
@@ -127,10 +136,7 @@ def _subfolders(base: Path, directory: Path) -> list[Path]:
 @router.get("/api/v1/music/browse", dependencies=[Depends(require_host)])
 async def browse(root: Root, path: Annotated[str, Query(min_length=1, max_length=1000)] = ".") -> Browsing:
     """The subfolders of a folder under the music root, so a host can pick one to add."""
-    base = _need_root(root).resolve()
-    directory = _inside_or_400(base, path)
-    if not directory.is_dir():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such folder")
+    base, directory = _existing_folder(root, path)
     try:
         children = _subfolders(base, directory)
     except PermissionError as err:
@@ -152,10 +158,7 @@ class AddFolder(BaseModel):
 async def add_folder(
     body: AddFolder, root: Root, library: Library, actor: Annotated[Actor, Depends(require_host)]
 ) -> FolderOut:
-    base = _need_root(root).resolve()
-    directory = _inside_or_400(base, body.path)
-    if not directory.is_dir():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such folder")
+    base, directory = _existing_folder(root, body.path)
     relative = directory.relative_to(base).as_posix()
     label = body.label or (directory.name if directory != base else "Music")
     try:
