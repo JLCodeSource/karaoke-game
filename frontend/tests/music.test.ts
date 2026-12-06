@@ -190,7 +190,7 @@ const job = (over: Partial<ScanJob> = {}): ScanJob => ({
 /** What each call of a recording fetch was: [url, method, body]. */
 function recorder(answer: Response | (() => Response)): { calls: unknown[]; fetchImpl: typeof fetch } {
   const calls: unknown[] = [];
-  const fetchImpl = fetchStub((url, init) => (calls.push([url, init?.method ?? "GET", init?.body ? JSON.parse(String(init.body)) : undefined]), typeof answer === "function" ? answer() : answer.clone()));
+  const fetchImpl = fetchStub((url, init) => (calls.push([url, init?.method ?? "GET", init?.body ? JSON.parse(String(init.body)) : undefined]), typeof answer === "function" ? answer() : answer));
   return { calls, fetchImpl };
 }
 
