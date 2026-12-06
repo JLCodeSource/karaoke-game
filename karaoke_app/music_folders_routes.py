@@ -281,6 +281,7 @@ class FileOut(BaseModel):
 
 
 class FileListing(BaseModel):
+    configured: bool  # a music root is mounted and the catalog database is there
     total: int
     page: int
     page_size: int
@@ -289,6 +290,7 @@ class FileListing(BaseModel):
 
 @router.get("/api/v1/music/files")
 async def list_files(
+    root: Root,
     library: Library,
     *,
     folder_id: int | None = None,
@@ -299,12 +301,14 @@ async def list_files(
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 50,
 ) -> FileListing:
     """Indexed files by artist, album and path; every word of ``q`` must appear in the title, artist, album or path."""
-    if library is None:
-        return FileListing(total=0, page=page, page_size=page_size, files=[])
+    if root is None or library is None:
+        return FileListing(configured=False, total=0, page=page, page_size=page_size, files=[])
     found = await library.search(
         folder_id=folder_id, q=q, imported=imported, has_lyrics=has_lyrics, limit=page_size, offset=(page - 1) * page_size
     )
-    return FileListing(total=found.total, page=page, page_size=page_size, files=[FileOut.of(f) for f in found.files])
+    return FileListing(
+        configured=True, total=found.total, page=page, page_size=page_size, files=[FileOut.of(f) for f in found.files]
+    )
 
 
 class ImportFiles(BaseModel):
