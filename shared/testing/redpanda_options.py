@@ -26,19 +26,25 @@ def broker_options(kafka_port: int, registry_port: int, proxy_port: int, user: s
     # Each Redpanda reserves ~11,000 of the kernel's 65,536 async I/O slots; capped, a run beside others still starts.
     # Left to itself it sizes its memory from the host's RAM (an idle test broker took ~3.6 GiB); 512M idles near 100 MiB.
     limits = ["--max-networking-io-control-blocks=1000", "--memory=512M", "--reserve-memory=0M"]
-    tls = {"name": LISTENER, "enabled": True, "cert_file": "/tls/broker.pem", "key_file": "/tls/broker.key"}
+    tls = {
+        "name": LISTENER,
+        "enabled": True,
+        "cert_file": "/tls/broker.pem",
+        "key_file": "/tls/broker.key",
+        "require_client_auth": False,
+    }
     admin_tls = {key: value for key, value in tls.items() if key != "name"}
     http = {"name": LISTENER, "address": "0.0.0.0", "authentication_method": "http_basic"}  # noqa: S104 - in a container
     settings: dict[str, str] = {
         "redpanda.enable_sasl": "true",
         "redpanda.superusers": f"['{user}']",
         "redpanda.admin_api_require_auth": "true",
-        "redpanda.kafka_api_tls": _json([{**tls, "require_client_auth": False}]),
+        "redpanda.kafka_api_tls": _json([tls]),
         "schema_registry.schema_registry_api": _json([{**http, "port": registry_port}]),
         "pandaproxy.pandaproxy_api": _json([{**http, "port": proxy_port}]),
-        "schema_registry.schema_registry_api_tls": _json([{**tls, "require_client_auth": False}]),
-        "pandaproxy.pandaproxy_api_tls": _json([{**tls, "require_client_auth": False}]),
-        "redpanda.admin_api_tls": _json([{**admin_tls, "require_client_auth": False}]),  # the admin listener has no name
+        "schema_registry.schema_registry_api_tls": _json([tls]),
+        "pandaproxy.pandaproxy_api_tls": _json([tls]),
+        "redpanda.admin_api_tls": _json([admin_tls]),  # the admin listener has no name
     }
     broker_tls = _json({"enabled": True, "truststore_file": "/tls/ca.pem", "require_client_auth": False})
     for client in ("schema_registry_client", "pandaproxy_client"):  # the registry and proxy are Kafka clients of it
