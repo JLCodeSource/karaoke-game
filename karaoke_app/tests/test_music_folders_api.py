@@ -158,7 +158,7 @@ def test_files_are_listed_with_filters_and_pages(api: TestClient) -> None:
         return [f["title"] for f in api.get("/api/v1/music/files", params=params).json()["files"]]
 
     everything = api.get("/api/v1/music/files").json()
-    assert (everything["total"], everything["page"], everything["page_size"]) == (3, 1, 50)
+    assert (everything["configured"], everything["total"], everything["page"], everything["page_size"]) == (True, 3, 1, 50)
     assert titles() == ["Glass Harbour", "Quiet Orbit", "Paper Lanterns"]
     assert titles(q="night choir") == ["Quiet Orbit"]
     assert titles(has_lyrics="true") == ["Glass Harbour", "Quiet Orbit"]
@@ -235,5 +235,6 @@ def test_without_a_music_root_there_are_no_folders(database: str, monkeypatch: p
     del database
     monkeypatch.delenv("MUSIC_ROOT", raising=False)
     assert client.get(FOLDERS).json() == {"configured": False, "folders": []}
+    assert client.get("/api/v1/music/files").json()["configured"] is False
     assert client.get("/api/v1/music/files").json()["total"] == 0
     assert client.get("/api/v1/music/browse", headers=HOST_SESSION).status_code == 404
