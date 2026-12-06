@@ -140,3 +140,37 @@ async def test_a_message_that_is_not_a_command_is_not_dumped(
     assert "audio-commands" in said
     assert_hides(said, "private-words")
     await asyncio.sleep(0)
+
+
+def test_separation_error_text_holds_no_path_or_cause_text(tmp_path: Path) -> None:
+    from separation_engine import SeparationEngine, SeparationError
+
+    engine = SeparationEngine(model_dir=str(tmp_path))
+    audio = tmp_path / PRIVATE
+    with pytest.raises(FileNotFoundError) as missing:
+        engine.separate(str(audio), str(tmp_path / "out"))
+    assert PRIVATE not in str(missing.value)
+    audio.write_bytes(b"x")
+    separator = AsyncMock()
+    separator.separate.side_effect = RuntimeError(f"cannot read {audio}")
+    with patch("separation_engine.Separator", return_value=separator), pytest.raises(SeparationError) as failed:
+        engine.separate(str(audio), str(tmp_path / "out"))
+    assert PRIVATE not in str(failed.value)
+    assert "RuntimeError" in str(failed.value)
+
+
+@pytest.mark.asyncio
+async def test_stem_separation_error_text_holds_no_path(stem_separator: StemSeparator, tmp_path: Path) -> None:
+    from stem_separator import StemSeparationError
+
+    with (
+        patch.object(stem_separator, "get_local_audio_path", side_effect=OSError(f"cannot open {tmp_path / PRIVATE}")),
+        pytest.raises(StemSeparationError) as failed,
+    ):
+        await stem_separator.separate_audio(SONG, "minio://b/k.mp3")
+    assert SONG in str(failed.value)
+    assert PRIVATE not in str(failed.value)
+    assert "OSError" in str(failed.value)
+    with pytest.raises(FileNotFoundError) as missing:
+        await stem_separator.get_local_audio_path(str(tmp_path / PRIVATE))
+    assert PRIVATE not in str(missing.value)
