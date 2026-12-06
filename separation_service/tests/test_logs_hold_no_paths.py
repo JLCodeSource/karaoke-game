@@ -11,13 +11,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from separation_command_handler import SeparationCommandHandler
+from separation_engine import SeparationEngine, SeparationError
 from separation_event_producer import SeparationEventProducer
 from shared.interfaces.base_consumer import BaseConsumer
 from shared.interfaces.base_producer import BaseProducer
 from shared.schemas.separated_event import SeparatedEvent, SeparatedEventStatus
 from shared.testing.logs import logged, text_of  # noqa: F401 - logged is a fixture, found by name
 from shared.utils.redpanda import RedpandaClient, message_with
-from stem_separator import StemSeparator
+from stem_separator import StemSeparationError, StemSeparator
 
 PRIVATE = "private-folder-name"
 SONG = "tune-one"
@@ -143,8 +144,6 @@ async def test_a_message_that_is_not_a_command_is_not_dumped(
 
 
 def test_separation_error_text_holds_no_path_or_cause_text(tmp_path: Path) -> None:
-    from separation_engine import SeparationEngine, SeparationError
-
     engine = SeparationEngine(model_dir=str(tmp_path))
     audio = tmp_path / PRIVATE
     with pytest.raises(FileNotFoundError) as missing:
@@ -161,8 +160,6 @@ def test_separation_error_text_holds_no_path_or_cause_text(tmp_path: Path) -> No
 
 @pytest.mark.asyncio
 async def test_stem_separation_error_text_holds_no_path(stem_separator: StemSeparator, tmp_path: Path) -> None:
-    from stem_separator import StemSeparationError
-
     with (
         patch.object(stem_separator, "get_local_audio_path", side_effect=OSError(f"cannot open {tmp_path / PRIVATE}")),
         pytest.raises(StemSeparationError) as failed,
