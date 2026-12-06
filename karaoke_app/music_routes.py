@@ -37,7 +37,8 @@ from catalog import Catalog
 from cover_backfill import usable_cover
 from deps import get_lookup_client
 from enrich import Enricher, Enrichment
-from lookups import parse_lrc, plain_lines
+from lookups import plain_lines
+from lyric_formats import parse_lrc
 from music_scan import MusicFile, MusicScanner, OutsideFolderError, inside
 from players_routes import same_origin
 from publisher import Publisher
