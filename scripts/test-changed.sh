@@ -160,13 +160,13 @@ servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so kar
     "${broker_args[@]}" >/dev/null
   started+=("karaoke-test-redpanda-$tag")
   wait_for MinIO 90 curl -sf "http://127.0.0.1:$minio_port/minio/health/live"
-  wait_for Redpanda 90 sh -c "docker exec karaoke-test-redpanda-$tag rpk cluster health | grep -q 'Healthy:.*true'"
-  wait_for "the schema registry" 90 curl -sf -u "$TEST_REDPANDA_SASL_USER:$TEST_REDPANDA_SASL_PASSWORD" \
-    "http://127.0.0.1:$registry_port/subjects"
-  export TEST_REDPANDA_TLS_CA=$tls_dir/ca.pem TEST_REDPANDA_PROXY_URL=http://127.0.0.1:$proxy_port
-  export TEST_REDPANDA_ADMIN_URL=http://127.0.0.1:$admin_port
+  wait_for Redpanda 90 sh -c "docker exec karaoke-test-redpanda-$tag rpk cluster health -X admin.tls.enabled=true -X admin.tls.ca=/tls/ca.pem | grep -q 'Healthy:.*true'"
+  wait_for "the schema registry" 90 curl -sf --cacert "$tls_dir/ca.pem" -u "$TEST_REDPANDA_SASL_USER:$TEST_REDPANDA_SASL_PASSWORD" \
+    "https://127.0.0.1:$registry_port/subjects"
+  export TEST_REDPANDA_TLS_CA=$tls_dir/ca.pem TEST_REDPANDA_PROXY_URL=https://127.0.0.1:$proxy_port
+  export TEST_REDPANDA_ADMIN_URL=https://127.0.0.1:$admin_port
   export TEST_MINIO_ENDPOINT=127.0.0.1:$minio_port TEST_REDPANDA_BROKERS=127.0.0.1:$kafka_port
-  export TEST_SCHEMA_REGISTRY_URL=http://127.0.0.1:$registry_port
+  export TEST_SCHEMA_REGISTRY_URL=https://127.0.0.1:$registry_port
 }
 
 # measure AREA: the coverage.py data of the commands that follow go to AREA's file. gate AREA DIR [ARGS...]: the coverage
@@ -269,7 +269,7 @@ if [ -n "$e2e" ] && pipeline_changed; then
   # Caddy and the MCP server too (tests/e2e/test_mcp_http.py). Exported, so the clean-up's `down -v` takes them as well
   export COMPOSE_PROFILES=https,mcp
   "${COMPOSE[@]}" up -d --build redpanda minio separation-service notes-service karaoke-app caddy mcp-service
-  redpanda_healthy() { "${COMPOSE[@]}" exec -T redpanda rpk cluster health | grep -q 'Healthy:.*true'; }
+  redpanda_healthy() { "${COMPOSE[@]}" exec -T redpanda rpk cluster health -X admin.tls.enabled=true -X admin.tls.ca=/tls/ca.pem | grep -q 'Healthy:.*true'; }
   # The API's /health says nothing about the broker, and Docker accepts on the published Kafka port before Redpanda
   # listens (or when it died at startup): pytest bootstraps from that port, so wait for it. A stack that never gets
   # there prints what it was doing, as the failure is usually in Redpanda's own log.
