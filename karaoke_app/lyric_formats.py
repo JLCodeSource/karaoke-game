@@ -18,7 +18,8 @@ from defusedxml import DefusedXmlException
 from defusedxml.ElementTree import fromstring as safe_fromstring
 
 from lookups import MIN_DURATION, TimedLine, TimedWord
-from shared.schemas.song_package import LyricItem, LyricsError, parse_lyrics
+from shared.schemas.lyric_alignment import AlignedLine, WordTimedLyrics
+from shared.schemas.song_package import LyricItem, parse_lyrics
 
 MAX_BYTES = 1024 * 1024  # a file over this is refused (the upload caps are at least this big)
 MAX_LINES = 20_000
@@ -230,7 +231,7 @@ def _ttml_time(value: str) -> float:
         return parts[0] * 3600 + parts[1] * 60 + parts[2] + (float(f"0.{fraction}") if fraction else 0.0)
     if offset := _OFFSET.match(value):
         return float(offset.group(1)) * _UNITS[offset.group(2)]
-    msg = f"a TTML time is not one I can read: {value[:40]!r}"
+    msg = "a TTML time is not one I can read"
     raise LyricFormatError(msg)
 
 
@@ -267,7 +268,7 @@ def _ttml(text: str) -> ParsedLyrics:
         msg = "the XML has a DOCTYPE or entities, which are not allowed"
         raise LyricFormatError(msg) from err
     except (ParseError, ValueError) as err:
-        msg = f"the file is not valid XML: {str(err)[:80]}"
+        msg = "the file is not valid XML"
         raise LyricFormatError(msg) from err
     entries: list[_Entry] = []
     for paragraph in root.iter():
@@ -295,7 +296,7 @@ _ASS_DRAWING = re.compile(r"\\p(\d+)")
 def _ass_time(value: str) -> float:
     match = _ASS_TIME.match(value.strip())
     if match is None:
-        msg = f"an ASS time is not one I can read: {value.strip()[:40]!r}"
+        msg = "an ASS time is not one I can read"
         raise LyricFormatError(msg)
     hours, minutes, seconds, fraction = match.groups()
     return int(hours) * 3600 + int(minutes) * 60 + int(seconds) + (float(f"0.{fraction}") if fraction else 0.0)
@@ -364,8 +365,9 @@ def _ass(text: str) -> ParsedLyrics:
 def _json(data: bytes) -> ParsedLyrics:
     try:
         return ParsedLyrics(tuple(parse_lyrics(data)), ())
-    except LyricsError as err:
-        raise LyricFormatError(str(err)) from err
+    except ValueError as err:  # LyricsError, a JSON error, or bytes that are not text: its text stays in the log
+        msg = "the lyrics are not a valid lyrics.json"
+        raise LyricFormatError(msg) from err
 
 
 def _checked(parsed: ParsedLyrics) -> ParsedLyrics:
@@ -404,3 +406,19 @@ def parse_lyrics_file(filename: str | None, data: bytes) -> ParsedLyrics:
     except ValueError as err:
         msg = "the file has a value that is not valid"
         raise LyricFormatError(msg) from err
+
+
+def file_word_timing(parsed: ParsedLyrics) -> WordTimedLyrics | None:
+    """The word timing of a file as the stored shape, tagged as the file's own (None when it times lines only)."""
+    if not parsed.word_lines:
+        return None
+    lines = [
+        AlignedLine(
+            text=line.text,
+            start=line.start,
+            duration=line.duration,
+            words=[LyricItem(text=w.text, start=w.start, duration=w.duration) for w in line.words],
+        )
+        for line in parsed.word_lines
+    ]
+    return WordTimedLyrics(lines=lines, source="file")
