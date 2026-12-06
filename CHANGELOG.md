@@ -101,6 +101,7 @@ API key loses most of its powers.
   * dependency and image audits
   * static and secret scans in CI
   * Node on the LTS image
+  * filelock 4.3.3, for the moderate advisory where ReadWriteLock could remove unrelated empty folders
 * **Removed code:** dead code that vulture and knip found.
 * **New docs:** SECURITY.md, a quick start and third-party notices.
 
@@ -134,6 +135,8 @@ API key loses most of its powers.
   * cap the test Redpanda's memory
 * Host route tests use deterministic authenticator codes.
 * A pinned duplication scan, and a report of complexity hot spots.
+* CI's full job prints each browser test as it runs, fails fast with the stack's logs if one hangs, and uploads the
+  Playwright traces. The leftover wasm-pitch prototype workflow is gone.
 
 ### Redeploy from 0.1.0
 
