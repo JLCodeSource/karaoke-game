@@ -6,7 +6,7 @@ import logging
 import os
 import tempfile
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -151,7 +151,7 @@ def test_separation_error_text_holds_no_path_or_cause_text(tmp_path: Path) -> No
         engine.separate(str(audio), str(tmp_path / "out"))
     assert PRIVATE not in str(missing.value)
     audio.write_bytes(b"x")
-    separator = AsyncMock()
+    separator = MagicMock()
     separator.separate.side_effect = RuntimeError(f"cannot read {audio}")
     with patch("separation_engine.Separator", return_value=separator), pytest.raises(SeparationError) as failed:
         engine.separate(str(audio), str(tmp_path / "out"))

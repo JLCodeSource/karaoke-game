@@ -344,7 +344,7 @@ class SeparationEngine:
             SeparationError: For any separation failure.
         """
         if not os.path.exists(audio_path):
-            msg = f"Audio file not found: {audio_path}"
+            msg = "Audio file not found"
             raise FileNotFoundError(msg)
 
         option = self._option_for(quality)
@@ -368,7 +368,7 @@ class SeparationEngine:
                 self._record(quality, option, time.perf_counter() - started, audio_length(audio_path), other_gpu_processes)
         except Exception as err:
             logger.exception("Separation failed for %s", audio_path)
-            msg = f"Failed to separate audio: {err}"
+            msg = f"Failed to separate audio ({type(err).__name__})"
             raise SeparationError(msg) from err
 
         extension = OUTPUT_FORMAT.lower()
@@ -376,6 +376,6 @@ class SeparationEngine:
         accompaniment = Path(output_dir) / f"{ACCOMPANIMENT_NAME}.{extension}"
         for expected in (vocals, accompaniment):
             if not expected.exists():
-                msg = f"Expected output not found after separation: {expected}"
+                msg = f"Expected output not found after separation: {expected.name}"
                 raise SeparationError(msg)
         return str(vocals), str(accompaniment)
