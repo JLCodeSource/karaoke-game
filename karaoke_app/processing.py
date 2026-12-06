@@ -137,17 +137,21 @@ async def activate(
     return await reprocess(song_id, store, publisher, settings, catalog, melody_only=True)
 
 
+def _outdated(made: dict[str, str]) -> tuple[bool, bool]:
+    """Whether a song's separation, and its notes, were made by an older version than the current one."""
+    separation_old = made.get("separation") not in (SUPPLIED, None) and not str(made["separation"]).startswith(
+        f"{SEPARATION_VERSION}/"
+    )
+    return separation_old, made.get("melody") not in (SUPPLIED, MELODY_VERSION)
+
+
 async def reprocess_outdated(
     store: SongStore, publisher: Publisher, settings: Settings, catalog: CatalogStore
 ) -> list[Reprocessed]:
     """Queue again every song whose separation or melody was made by an older version than the current one."""
     done = []
     for song in await catalog.all_songs():
-        made = song.doc.processing
-        separation_old = made.get("separation") not in (SUPPLIED, None) and not str(made["separation"]).startswith(
-            f"{SEPARATION_VERSION}/"
-        )
-        melody_old = made.get("melody") not in (SUPPLIED, MELODY_VERSION)
+        separation_old, melody_old = _outdated(song.doc.processing)
         if not (separation_old or melody_old):
             continue
         try:
