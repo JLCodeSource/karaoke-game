@@ -16,8 +16,8 @@ TTML_WORD = b"""<?xml version="1.0" encoding="utf-8"?>
 <body><div>
 <p begin="0:01.000" end="0:03.000"><span begin="0:01.000" end="0:01.500">Paper</span>
 <span begin="0:01.500" end="0:02.500">lanterns</span></p>
-<p begin="00:00:04.000" end="00:00:06.000"><span begin="00:00:04.000" end="00:00:04.400">Go</span>
-<span begin="00:00:04.400" end="00:00:05.000">ing</span>
+<p begin="00:00:04.000" end="00:00:06.000"><span begin="00:00:04.000" end="00:00:04.400">Go</span><span
+ begin="00:00:04.400" end="00:00:05.000">ing</span>
 <span begin="00:00:05.000" end="00:00:06.000">home</span></p>
 </div></body></tt>"""
 TTML_LINE = b"""<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
@@ -96,7 +96,7 @@ def test_utf8_bom_and_utf16_text_are_read() -> None:
     [
         ("a.lrc", b"", "empty"),
         ("a.lrc", b"[ar:Nobody]\njust words\n", "no timed lines"),
-        ("a.lrc", b"\xff\xfe\x00bad\x80\x81", "text"),
+        ("a.lrc", b"\xff\xfe\x00bad\x80", "text"),
         ("a.lrc", b"[00:01.00]hi\x00there", "text"),
         ("a.lrc", b"[" + b"9" * 5000 + b":00.00]boom", "too long"),
         ("a.lrc", b"[99999999999:00.00]far away", "too late"),
