@@ -135,11 +135,8 @@ browser_e2e() {
   local dir=$1 version=$PLAYWRIGHT_VERSION run
   # Each step is bounded and says where it is: a hung install or browser start must fail, not sit silent. The suite's own
   # limits (e2e/playwright.config.mjs: per test, globalTimeout 45 minutes) are inside the 50 minutes given to the run.
-  run="echo \"[\$(date -u +%H:%M:%S)] e2e browsers: npm ci\" && timeout 600 npm ci --silent &&
-    echo \"[\$(date -u +%H:%M:%S)] e2e browsers: installing @playwright/test@$version\" &&
-    timeout 300 npm i --no-save --no-package-lock @playwright/test@$version --loglevel=error &&
-    echo \"[\$(date -u +%H:%M:%S)] e2e browsers: starting Playwright against \${E2E_API_URL:-?}\" &&
-    timeout -k 30 3000 npx playwright test -c e2e/playwright.config.mjs"
+  local stamp='echo "[$(date -u +%H:%M:%S)] e2e browsers:' # one line: the tests read the command's last line
+  run="$stamp npm ci\" && timeout 600 npm ci --silent && $stamp installing @playwright/test@$version\" && timeout 300 npm i --no-save --no-package-lock @playwright/test@$version --loglevel=error && $stamp starting Playwright against \${E2E_API_URL:-?}\" && timeout -k 30 3000 npx playwright test -c e2e/playwright.config.mjs"
   if command -v google-chrome >/dev/null && command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 24 ]; then
     (cd "$dir" && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 PLAYWRIGHT_CHANNEL=chrome bash -c "$run")
   else
