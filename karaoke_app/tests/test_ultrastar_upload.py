@@ -20,6 +20,7 @@ from shared.config import (
     LYRICS_EVENTS_TOPIC,
     MELODY_BUCKET,
     SEPARATED_EVENTS_TOPIC,
+    SEPARATION_VERSION,
     SOURCE_BUCKET,
     VOCALS_BUCKET,
 )
@@ -126,6 +127,16 @@ def test_a_zip_of_a_song_folder_is_read_for_the_txt_the_audio_and_the_cover(
 def test_a_zip_with_one_audio_file_uses_it_whatever_the_header_calls_it(client: TestClient, auth: dict[str, str]) -> None:
     folder = zipped({"a.txt": TXT.replace("tune.wav", "gone.wav").encode(), "b.wav": WAV})
     assert post(client, {"archive": ("folder.zip", folder)}, auth).status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_the_catalog_records_that_the_notes_came_with_the_song(client: TestClient, auth: dict[str, str]) -> None:
+    catalog = FakeCatalog()
+    use_catalog(client, catalog)
+    song_id = post(client, pair(), auth, quality="fast").json()["song_id"]
+    known = await catalog.get(song_id)
+    assert known is not None
+    assert known.doc.processing == {"separation": f"{SEPARATION_VERSION}/fast", "melody": "supplied"}
 
 
 def test_the_same_source_ref_gives_the_same_song(client: TestClient, auth: dict[str, str]) -> None:
