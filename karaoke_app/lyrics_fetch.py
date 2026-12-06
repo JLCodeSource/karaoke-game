@@ -8,8 +8,9 @@ from typing import Literal
 import httpx
 
 from catalog import CatalogStore, Song
-from lookups import LyricsFound, RateLimiter, find_lyrics, parse_lrc, plain_lines
+from lookups import LyricsFound, RateLimiter, find_lyrics, plain_lines
 from lyric_alignment import AlignError, align_song
+from lyric_formats import parse_lrc
 from processing import NotFoundError
 from shared.schemas.lyric_alignment import AlignedLine, WordTimedLyrics
 from shared.schemas.song_package import LyricItem
