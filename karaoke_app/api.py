@@ -541,14 +541,18 @@ async def get_lyric_notes(song_id: str, store: Store, catalog: Cat) -> LyricNote
     """Each timed word with the melody notes it overlaps and a syllable per note (derived, never stored)."""
     await known_song(song_id, store)
     aligned = await store.get_aligned_lyrics(song_id)
-    timed = aligned or await store.get_word_lyrics(song_id)
+    given = None if aligned else await store.get_word_lyrics(song_id)
+    timed = aligned or given
     if timed is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Song has no word timing yet")
     notes = await store.get_melody(song_id)
     if notes is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Song has no notes yet")
     words = map_words_to_notes(timed, [MelodyNote(**note) for note in notes], await _lyric_offset(catalog, song_id))
-    return LyricNotes(song_id=song_id, source="aligned" if aligned else "lrclib", words=words)
+    source: Literal["aligned", "lrclib", "file"] = "aligned"
+    if given is not None:
+        source = "file" if given.source == "file" else "lrclib"
+    return LyricNotes(song_id=song_id, source=source, words=words)
 
 
 async def _catalog_doc(catalog: Catalog | None, song_id: str) -> SongDoc | None:
