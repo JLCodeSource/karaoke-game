@@ -1,7 +1,8 @@
 #!/bin/sh
-# One-off: make the certificate for Redpanda's Kafka listener, and the private CA every client trusts it by.
+# One-off: make the certificate for Redpanda's Kafka listener and HTTP APIs, and the private CA every client trusts it by.
 #
-# The broker's Kafka API is TLS (so the SCRAM login is not sent in the clear). This writes, into one folder:
+# The broker's Kafka API, schema registry, HTTP proxy and admin API are all TLS with this one certificate (so neither the
+# SCRAM login nor the HTTP basic login is sent in the clear). This writes, into one folder:
 #   ca.pem       the CA's certificate: public; the app, the services, the console and the tests trust exactly this
 #   broker.pem   the broker's certificate, signed by that CA, for redpanda, localhost and 127.0.0.1
 #   broker.key   the broker's private key

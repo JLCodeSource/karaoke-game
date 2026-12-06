@@ -11,7 +11,7 @@ TEST_REDPANDA_BROKERS  host:port[,host:port]
 TEST_SCHEMA_REGISTRY_URL  http://host:port (the same Redpanda's schema registry)
 TEST_REDPANDA_SASL_USER, TEST_REDPANDA_SASL_PASSWORD  its login (the registry, proxy and admin API take it as basic auth)
 TEST_REDPANDA_TLS_CA   the PEM file of the CA that signed its Kafka listener's certificate
-TEST_REDPANDA_PROXY_URL, TEST_REDPANDA_ADMIN_URL  http://host:port of its HTTP proxy and admin API
+TEST_REDPANDA_PROXY_URL, TEST_REDPANDA_ADMIN_URL  https://host:port of its HTTP proxy and admin API
 TEST_DATABASE_URL      postgresql+asyncpg://user:password@host:port/postgres (karaoke_app/tests/pg.py)
 =====================  ==========================================================================
 
@@ -30,6 +30,7 @@ import json
 import os
 import secrets
 import shutil
+import ssl
 import subprocess
 import tempfile
 import time
@@ -286,11 +287,11 @@ def _redpanda_server() -> Iterator[RedpandaServer]:
         registry_port, proxy_port, admin_port = free_port(), free_port(), free_port()
         server = RedpandaServer(
             f"127.0.0.1:{port}",
-            f"http://127.0.0.1:{registry_port}",
+            f"https://127.0.0.1:{registry_port}",
             REDPANDA_USER,
             password,
-            f"http://127.0.0.1:{proxy_port}",
-            f"http://127.0.0.1:{admin_port}",
+            f"https://127.0.0.1:{proxy_port}",
+            f"https://127.0.0.1:{admin_port}",
             ca_file,
         )
 
@@ -304,7 +305,15 @@ def _redpanda_server() -> Iterator[RedpandaServer]:
                 admin.list_topics()
             finally:
                 admin.close()
-            return httpx.get(f"{server.registry_url}/subjects", auth=(REDPANDA_USER, password), timeout=2).status_code == 200
+            return (
+                httpx.get(
+                    f"{server.registry_url}/subjects",
+                    auth=(REDPANDA_USER, password),
+                    timeout=2,
+                    verify=ssl.create_default_context(cafile=ca_file),
+                ).status_code
+                == 200
+            )
 
         args = [f"-p=127.0.0.1:{n}:{n}" for n in (port, registry_port, proxy_port)] + [f"-p=127.0.0.1:{admin_port}:9644"]
         args += [f"-v={tls_dir}:/tls:ro", "-e", f"RP_BOOTSTRAP_USER={REDPANDA_USER}:{password}"]

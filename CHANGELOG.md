@@ -1,5 +1,16 @@
 # Release notes
 
+## Unreleased
+
+### Redeploy: TLS on Redpanda's HTTP APIs
+
+* The schema registry, HTTP proxy and admin API of Redpanda now speak HTTPS only, with the certificate you already have
+  from `ops/redpanda-tls.sh` (nothing to regenerate). **If your `.env` sets `SCHEMA_REGISTRY_URL`, change it to
+  `https://redpanda:8081`** (or delete the line: the default is right). `docker compose up -d` recreates the broker and the
+  services; Redpanda's data is a tmpfs, so as on every recreation topics and anything queued are lost.
+* Tools of yours on `localhost` ports 18081 (registry), 18082 (proxy) and 19644 (admin) now need `https://`,
+  `--cacert ./data/redpanda-tls/ca.pem` and the login. The ports are unchanged and still `127.0.0.1` only.
+
 ## 0.2.0 (2026-12-05)
 
 A karaoke night is now something you run from the TV, with phones as microphones, hosts who manage it and a scoreboard.

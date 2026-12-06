@@ -1,5 +1,6 @@
-"""The options a test Redpanda is started with, the same as the game's: SCRAM login, TLS on the Kafka listener, HTTP basic
-auth on the schema registry and proxy, auth on the admin API. Standard library only: scripts/test-changed.sh runs it with
+"""The options a test Redpanda is started with, the same as the game's: SCRAM login, TLS on the Kafka listener and on the
+schema registry, proxy and admin API, HTTP basic auth on the registry and proxy, auth on the admin API. Standard library
+only: scripts/test-changed.sh runs it with
 the system python3 (scripts/redpanda_test_args.py), and shared/testing/servers.py uses it for the pytest-started broker.
 """
 
@@ -26,6 +27,7 @@ def broker_options(kafka_port: int, registry_port: int, proxy_port: int, user: s
     # Left to itself it sizes its memory from the host's RAM (an idle test broker took ~3.6 GiB); 512M idles near 100 MiB.
     limits = ["--max-networking-io-control-blocks=1000", "--memory=512M", "--reserve-memory=0M"]
     tls = {"name": LISTENER, "enabled": True, "cert_file": "/tls/broker.pem", "key_file": "/tls/broker.key"}
+    admin_tls = {key: value for key, value in tls.items() if key != "name"}
     http = {"name": LISTENER, "address": "0.0.0.0", "authentication_method": "http_basic"}  # noqa: S104 - in a container
     settings: dict[str, str] = {
         "redpanda.enable_sasl": "true",
@@ -34,6 +36,9 @@ def broker_options(kafka_port: int, registry_port: int, proxy_port: int, user: s
         "redpanda.kafka_api_tls": _json([{**tls, "require_client_auth": False}]),
         "schema_registry.schema_registry_api": _json([{**http, "port": registry_port}]),
         "pandaproxy.pandaproxy_api": _json([{**http, "port": proxy_port}]),
+        "schema_registry.schema_registry_api_tls": _json([{**tls, "require_client_auth": False}]),
+        "pandaproxy.pandaproxy_api_tls": _json([{**tls, "require_client_auth": False}]),
+        "redpanda.admin_api_tls": _json([{**admin_tls, "require_client_auth": False}]),  # the admin listener has no name
     }
     broker_tls = _json({"enabled": True, "truststore_file": "/tls/ca.pem", "require_client_auth": False})
     for client in ("schema_registry_client", "pandaproxy_client"):  # the registry and proxy are Kafka clients of it

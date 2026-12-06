@@ -57,7 +57,7 @@ services:
       - redpanda.enable_sasl=true
       - --set
       - redpanda.superusers=['${REDPANDA_SASL_USER:?set REDPANDA_SASL_USER in .env}']
-      # TLS on the Kafka API (certificate from ops/redpanda-tls.sh), a login on the schema registry and HTTP proxy (the
+      # TLS on the Kafka API and on the registry, proxy and admin API (one certificate, from ops/redpanda-tls.sh), a login on the schema registry and HTTP proxy (the
       # SCRAM user, as HTTP basic auth) and on the admin API. The registry and proxy are Kafka clients of this broker too:
       # they need the CA and the login to reach it. The registry and proxy listeners are --set here, not the --*-addr flags,
       # because only --set can name an authentication method.
@@ -69,6 +69,12 @@ services:
       - 'schema_registry.schema_registry_api=[{"name":"internal","address":"0.0.0.0","port":8081,"authentication_method":"http_basic"},{"name":"external","address":"0.0.0.0","port":${HOST_PORT_SCHEMA:-18081},"authentication_method":"http_basic"}]'
       - --set
       - 'pandaproxy.pandaproxy_api=[{"name":"internal","address":"0.0.0.0","port":8082,"authentication_method":"http_basic"},{"name":"external","address":"0.0.0.0","port":${HOST_PORT_PROXY:-18082},"authentication_method":"http_basic"}]'
+      - --set
+      - 'schema_registry.schema_registry_api_tls=[{"name":"internal","enabled":true,"cert_file":"/tls/broker.pem","key_file":"/tls/broker.key","require_client_auth":false},{"name":"external","enabled":true,"cert_file":"/tls/broker.pem","key_file":"/tls/broker.key","require_client_auth":false}]'
+      - --set
+      - 'pandaproxy.pandaproxy_api_tls=[{"name":"internal","enabled":true,"cert_file":"/tls/broker.pem","key_file":"/tls/broker.key","require_client_auth":false},{"name":"external","enabled":true,"cert_file":"/tls/broker.pem","key_file":"/tls/broker.key","require_client_auth":false}]'
+      - --set
+      - 'redpanda.admin_api_tls=[{"enabled":true,"cert_file":"/tls/broker.pem","key_file":"/tls/broker.key","require_client_auth":false}]'
       - --set
       - 'pandaproxy.advertised_pandaproxy_api=[{"name":"internal","address":"redpanda","port":8082},{"name":"external","address":"localhost","port":${HOST_PORT_PROXY:-18082}}]'
       - --set
@@ -99,7 +105,7 @@ services:
         ACCEL: cpu
     environment:
       - REDPANDA_BROKERS=redpanda:9092
-      - SCHEMA_REGISTRY_URL=http://redpanda:8081
+      - SCHEMA_REGISTRY_URL=https://redpanda:8081
       - FORCE_CPU_MODE=true
     deploy: !reset null
 
@@ -108,7 +114,7 @@ services:
       args: *no-unit-tests
     environment:
       - REDPANDA_BROKERS=redpanda:9092
-      - SCHEMA_REGISTRY_URL=http://redpanda:8081
+      - SCHEMA_REGISTRY_URL=https://redpanda:8081
 
   # The base file bind-mounts these from ./data, which docker creates as root when missing and then blocks
   # `git worktree remove`. Named volumes leave nothing in the worktree.
@@ -129,7 +135,7 @@ services:
       args: *no-unit-tests
     environment:
       - REDPANDA_BROKERS=redpanda:9092
-      - SCHEMA_REGISTRY_URL=http://redpanda:8081
+      - SCHEMA_REGISTRY_URL=https://redpanda:8081
       # Online lookups trust only the stub's CA: they reach music-stub, and nothing on the internet would be accepted
       - SSL_CERT_FILE=/lookup-tls/ca.pem
     depends_on:
