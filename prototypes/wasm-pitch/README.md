@@ -16,7 +16,7 @@ noise, E2 to A5). There was no real singing to test on, so treat the conclusions
 | `test.mjs` | 11 tests: wasm against the JS detector, silence and noise, bad arguments (run by CI) |
 | `web/pitch-worklet.js`, `web/run.js` | An AudioWorklet that detects pitch itself (ring buffer, optional decimation, JS or wasm) and a page that renders the melody through each configuration |
 | `web/swiftf0.js`, `swiftf0_lookahead.py`, `swiftf0.sh` | SwiftF0 live: ONNX Runtime Web in the browser and the same experiment in Python |
-| `../../.github/workflows/wasm-pitch.yml` | Builds and tests on changes to the spike or `pitch.js` (not yet run on GitHub) |
+| (no CI workflow) | Removed in 0.2.0: the app runs the TypeScript port in `frontend/services/pitch-worklet.ts`, so this spike is kept as the reference it cites |
 
 ## Findings
 
