@@ -102,6 +102,15 @@ def _lrc_of(synced: list[tuple[str, int]]) -> str:
     return "\n".join(f"[{ms // 60000:02d}:{ms % 60000 / 1000:05.2f}]{text.strip()}" for text, ms in synced)
 
 
+def _open_audio(path: Path) -> mutagen.FileType | None:
+    """The file as mutagen reads it; None if it is not audio mutagen can read."""
+    try:
+        audio: mutagen.FileType | None = mutagen.File(path)
+    except (mutagen.MutagenError, OSError):
+        return None
+    return audio
+
+
 def _read_tags(audio: mutagen.FileType) -> dict[str, Any]:
     """title/artist/album, lyrics text or kind, and embedded art bytes, whatever the tag format."""
     tags = audio.tags
@@ -229,10 +238,7 @@ class MusicScanner:
 
     def _read(self, path: Path, relative: str, size: int, base: Path) -> MusicFile | None:
         self.reads += 1
-        try:
-            audio = mutagen.File(path)
-        except (mutagen.MutagenError, OSError):  # not audio mutagen can read
-            return None
+        audio = _open_audio(path)
         if audio is None:
             return None
         tags = _read_tags(audio)
@@ -306,10 +312,7 @@ class MusicScanner:
             return None
         if text := _sidecar_text(path, self.root.resolve()):
             return text
-        try:
-            audio = mutagen.File(path)
-        except (mutagen.MutagenError, OSError):  # not audio mutagen can read
-            return None
+        audio = _open_audio(path)
         embedded: str | None = _read_tags(audio)["lyrics_text"] if audio is not None else None
         return embedded or None
 
@@ -318,10 +321,7 @@ class MusicScanner:
         path = self._audio_file(relative)
         if path is None:
             return None
-        try:
-            audio = mutagen.File(path)
-        except (mutagen.MutagenError, OSError):  # not audio mutagen can read
-            audio = None
+        audio = _open_audio(path)
         if audio is not None:
             embedded: tuple[bytes, str] | None = _read_tags(audio)["art"]
             if embedded:
