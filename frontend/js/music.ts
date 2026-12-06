@@ -83,13 +83,10 @@ export class KeyRefusedError extends Error {}
 
 /** POST a JSON body to the music API and read its JSON answer; the server's own reason when it refuses. */
 async function postJson<T>(path: string, body: unknown, failure: string, { base = "", fetchImpl = defaultFetch, apiKey, host }: FetchOptions): Promise<T> {
-  const headers = { "Content-Type": "application/json", ...keyHeader(apiKey) };
-  const res = await fetchImpl(`${base}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+  const res = await sendJson("POST", path, body, failure, { base, fetchImpl }, [401], keyHeader(apiKey));
   if (res.status === 401 && apiKey) throw new KeyRefusedError("That API key was not accepted.");
   if (res.status === 401 && host) throw new KeyRefusedError(HOST_SESSION_REFUSED);
-  if (!res.ok) {
-    throw new Error((await responseDetail(res)) ?? `${failure} (${res.status})`);
-  }
+  if (!res.ok) throw new Error((await responseDetail(res)) ?? `${failure} (${res.status})`); // a 401 with neither key nor host session
   return (await res.json()) as T;
 }
 
@@ -165,10 +162,10 @@ export interface ScanJob {
   error?: string | null;
 }
 
-/** One request to a folder route (a host's session carries it); the server's own reason when it refuses. */
-async function folderRequest(method: string, path: string, body: unknown, failure: string, { base = "", fetchImpl = defaultFetch }: FetchOptions, accept: number[] = []): Promise<Response> {
-  const init: RequestInit = { method };
-  if (body !== undefined) Object.assign(init, { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+/** One request to the music API; the server's own reason when it refuses, except for the statuses in ``accept``. */
+async function sendJson(method: string, path: string, body: unknown, failure: string, { base = "", fetchImpl = defaultFetch }: FetchOptions, accept: number[] = [], headers: Record<string, string> = {}): Promise<Response> {
+  const init: RequestInit = { method, headers };
+  if (body !== undefined) Object.assign(init, { headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
   const res = await fetchImpl(`${base}${path}`, init);
   if (!res.ok && !accept.includes(res.status)) throw new Error((await responseDetail(res)) ?? `${failure} (${res.status})`);
   return res;
@@ -177,24 +174,24 @@ async function folderRequest(method: string, path: string, body: unknown, failur
 const json = async <T>(res: Response): Promise<T> => (await res.json()) as T;
 
 export const listFolders = async (options: FetchOptions = {}): Promise<{ configured: boolean; folders: MusicFolder[] }> =>
-  json(await folderRequest("GET", "/api/v1/music/folders", undefined, "Could not read the folders", options));
+  json(await sendJson("GET", "/api/v1/music/folders", undefined, "Could not read the folders", options));
 
 export const browseFolders = async (path?: string, options: FetchOptions = {}): Promise<Browsing> =>
-  json(await folderRequest("GET", `/api/v1/music/browse${path === undefined ? "" : `?${new URLSearchParams({ path })}`}`, undefined, "Could not browse", options));
+  json(await sendJson("GET", `/api/v1/music/browse${path === undefined ? "" : `?${new URLSearchParams({ path })}`}`, undefined, "Could not browse", options));
 
 export const addFolder = async (path: string, label?: string, options: FetchOptions = {}): Promise<MusicFolder> =>
-  json(await folderRequest("POST", "/api/v1/music/folders", label ? { path, label } : { path }, "Could not add the folder", options));
+  json(await sendJson("POST", "/api/v1/music/folders", label ? { path, label } : { path }, "Could not add the folder", options));
 
 export const removeFolder = async (id: number, options: FetchOptions = {}): Promise<void> => {
-  await folderRequest("DELETE", `/api/v1/music/folders/${id}`, undefined, "Could not remove the folder", options);
+  await sendJson("DELETE", `/api/v1/music/folders/${id}`, undefined, "Could not remove the folder", options);
 };
 
 /** Start a scan of one folder (or all); when one is already running, that job. */
 export const startScan = async (folderId?: number, options: FetchOptions = {}): Promise<ScanJob> =>
-  json(await folderRequest("POST", "/api/v1/music/scan", folderId === undefined ? {} : { folder_id: folderId }, "Could not start the scan", options, [409]));
+  json(await sendJson("POST", "/api/v1/music/scan", folderId === undefined ? {} : { folder_id: folderId }, "Could not start the scan", options, [409]));
 
 export const scanStatus = async (jobId: string, options: FetchOptions = {}): Promise<ScanJob> =>
-  json(await folderRequest("GET", `/api/v1/music/scan/${encodeURIComponent(jobId)}`, undefined, "Could not read the scan", options));
+  json(await sendJson("GET", `/api/v1/music/scan/${encodeURIComponent(jobId)}`, undefined, "Could not read the scan", options));
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 
