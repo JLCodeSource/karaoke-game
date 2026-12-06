@@ -432,7 +432,7 @@ def test_the_root_tests_run_under_coverage_and_reach_the_gate(repo: Path, tmp_pa
 
 
 def test_a_branch_that_leaves_the_root_tests_alone_does_not_run_them(repo: Path, tmp_path: Path) -> None:
-    branch_changing(repo, ".github/workflows/wasm-pitch.yml")
+    branch_changing(repo, "prototypes/wasm-pitch/bench.mjs")
     calls = run_with_stubbed_tools(repo, tmp_path)
     assert root_pytest_calls(calls) == []
     assert not [c for c in calls if "root=coveragepy:" in c]
