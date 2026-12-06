@@ -101,7 +101,7 @@ export interface ImportResult {
 
 /** Import songs from the music folder (an upload: it needs the game's API key, or a signed-in host's session).
  * Nothing is sent without one of them. */
-export async function importSongs(paths: string[], options: FetchOptions = {}): Promise<ImportResult[]> {
+export async function importSongs(paths: readonly (string | number)[], options: FetchOptions = {}): Promise<ImportResult[]> {
   const apiKey = options.apiKey?.trim();
   if (!apiKey && !options.host) throw new KeyRefusedError("Enter the game's API key to import songs.");
   options = { ...options, apiKey };
@@ -129,3 +129,44 @@ export function importSummary(results: readonly ImportResult[]): string {
     .map(([n, words]) => `${n} ${words}`);
   return parts.length ? parts.join(", ") : "Nothing imported";
 }
+
+/** A folder the host added, as GET /api/v1/music/folders lists it. */
+export interface MusicFolder {
+  folder_id: number;
+  path: string;
+  label: string;
+  added_by: string;
+  created_at: string;
+  last_scan_at: string | null;
+  scan_status: "never" | "scanning" | "done" | "failed";
+  file_count: number;
+}
+
+/** The subfolders of a folder under the music root (GET /api/v1/music/browse). */
+export interface Browsing {
+  path: string;
+  parent: string | null;
+  folders: { name: string; path: string }[];
+}
+
+/** A background scan (POST /api/v1/music/scan, GET /api/v1/music/scan/{id}). */
+export interface ScanJob {
+  job_id: string;
+  state: "running" | "done" | "failed";
+  total: number;
+  processed: number;
+  counts: { added: number; updated: number; unchanged: number; removed: number };
+  error?: string | null;
+}
+
+const notYet = (): never => {
+  throw new Error("not implemented");
+};
+export const listFolders = (_options: FetchOptions = {}): Promise<{ configured: boolean; folders: MusicFolder[] }> => notYet();
+export const browseFolders = (_path?: string, _options: FetchOptions = {}): Promise<Browsing> => notYet();
+export const addFolder = (_path: string, _label?: string, _options: FetchOptions = {}): Promise<MusicFolder> => notYet();
+export const removeFolder = (_id: number, _options: FetchOptions = {}): Promise<void> => notYet();
+export const startScan = (_folderId?: number, _options: FetchOptions = {}): Promise<ScanJob> => notYet();
+export const scanStatus = (_jobId: string, _options: FetchOptions = {}): Promise<ScanJob> => notYet();
+export const scanLabel = (_job: ScanJob): string => notYet();
+export const folderLabel = (_folder: MusicFolder): string => notYet();
