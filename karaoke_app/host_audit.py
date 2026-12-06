@@ -9,10 +9,10 @@ import asyncio
 import contextlib
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import Request
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, func, select
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, delete, func, select
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapped, mapped_column
@@ -22,6 +22,7 @@ from players import MAX_NAME, Accounts, PlayerInfo
 from shared.utils.logger import logger
 
 MAX_LISTED = 500
+GRANT_ACTIONS = ("grant host", "revoke host")  # kept longer than the route changes
 
 
 class HostAction(Base):
@@ -80,8 +81,28 @@ class HostAudit:
             return [LoggedAction(r.at, r.actor, r.action, r.target) for r in rows]
 
     async def prune(self, *, route_days: float, grant_days: float) -> int:
-        """Delete the rows older than the keep times; the number deleted."""
-        raise NotImplementedError
+        """Delete route-change rows older than ``route_days`` and grant/revoke rows older than ``grant_days``.
+
+        Returns the number deleted. A keep time of 0 (or less) keeps that kind of row for ever.
+        """
+        removed = 0
+        now = func.now()
+        async with self.sessions() as session, session.begin():
+            if grant_days > 0:
+                result = await session.execute(
+                    delete(HostAction).where(
+                        HostAction.action.in_(GRANT_ACTIONS), HostAction.at < now - timedelta(days=grant_days)
+                    )
+                )
+                removed += int(result.rowcount or 0)  # type: ignore[attr-defined]
+            if route_days > 0:
+                result = await session.execute(
+                    delete(HostAction).where(
+                        HostAction.action.not_in(GRANT_ACTIONS), HostAction.at < now - timedelta(days=route_days)
+                    )
+                )
+                removed += int(result.rowcount or 0)  # type: ignore[attr-defined]
+        return removed
 
 
 class HostAuditPruner:

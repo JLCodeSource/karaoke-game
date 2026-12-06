@@ -64,6 +64,11 @@ line makes a new one. The API key no longer can (`401`).
 - The actor's name is copied into the row, so the log reads right after a rename. When a host deletes their account the
   player id is cleared (`ON DELETE SET NULL`) and the name stays.
 - Nothing in a row is secret: no key, cookie or request body is stored.
+- **Retention.** The app trims the log when it starts and then once a day (`HostAuditPruner`, a background task like the
+  status tracker; a failed round is logged and tried again the next day). Route-change rows older than
+  `HOST_AUDIT_KEEP_DAYS` (default 180) go; `grant host` and `revoke host` rows are kept longer, until they are older than
+  `HOST_AUDIT_KEEP_GRANTS_DAYS` (default 720). A value of 0 keeps that kind of row for ever. Both are optional entries in
+  `.env`. Tests: `karaoke_app/tests/test_host_audit_prune.py`.
 
 ## The pages: no pasted key for a host
 
