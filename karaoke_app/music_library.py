@@ -35,6 +35,7 @@ from music_scan import MusicFile
 
 ScanStatus = Literal["never", "scanning", "done", "failed"]
 MAX_PAGE_SIZE = 200
+UPSERT_BATCH = 500
 
 
 class FolderExistsError(ValueError):
@@ -231,10 +232,10 @@ class MusicLibrary:
     ) -> None:
         """Store what a scan read, mark what it saw again, and drop what went, all or nothing."""
         async with self.sessions() as session, session.begin():
-            for file, mtime_ns in changed:
-                values = _values(folder_id, file, mtime_ns)
-                stmt = insert(MusicFileRow).values(**values)
-                changes = {k: v for k, v in values.items() if k not in ("folder_id", "path")}
+            for start in range(0, len(changed), UPSERT_BATCH):  # one statement for many rows: a big folder is thousands
+                rows = [_values(folder_id, file, mtime_ns) for file, mtime_ns in changed[start : start + UPSERT_BATCH]]
+                stmt = insert(MusicFileRow).values(rows)
+                changes = {k: stmt.excluded[k] for k in rows[0] if k not in ("folder_id", "path")}
                 await session.execute(
                     stmt.on_conflict_do_update(
                         constraint="uq_music_files_folder_path", set_={**changes, "seen_at": func.now()}
