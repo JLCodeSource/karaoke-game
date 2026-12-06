@@ -198,11 +198,12 @@ class _Reader:
             msg = f"a syllable is longer than {MAX_SYLLABLE} characters"
             raise UltraStarError(msg)
         beat = _beats(start, "note start") + self.offsets[self.part]
-        long = max(1, _beats(length, "note length"))  # a note of no length still sounds for a beat
+        beats = _beats(length, "note length")
         midi = C4 + _beats(pitch, "pitch")
-        if beat < 0 or _beats(length, "note length") < 0 or not 0 <= midi <= 127:
+        if beat < 0 or beats < 0 or not 0 <= midi <= 127:
             msg = "a note starts before the audio, has a negative length or sits outside the piano's range"
             raise UltraStarError(msg)
+        long = max(1, beats)  # a note of no length still sounds for a beat
         if self.seconds(beat + long) > MAX_SECONDS:
             msg = f"the song is longer than {MAX_SECONDS // 3600} hours"
             raise UltraStarError(msg)
