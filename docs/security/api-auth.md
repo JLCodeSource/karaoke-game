@@ -70,6 +70,11 @@ Files: `api` = `karaoke_app/api.py`, and so on. "Gap" means a bead has been rais
 | GET | `/api/v1/music` | music_routes | open | the music folder browser (lists file names) |
 | GET | `/api/v1/music/art`, `/api/v1/music/found-art` | music_routes | open | cover art |
 | POST | `/api/v1/music/enrich` | music_routes | open | **gap**: no same-origin guard and triggers outbound lookups |
+| GET | `/api/v1/music/folders`, `/api/v1/music/files` | music_folders_routes | open | the folders and their indexed files (names only) |
+| GET | `/api/v1/music/browse` | music_folders_routes | host | subfolders of the mounted root; every path resolved with `music_scan.inside` |
+| POST, DELETE | `/api/v1/music/folders`, `/api/v1/music/folders/{id}` | music_folders_routes | host | add (inside the root only) and forget a folder; audited |
+| POST, GET | `/api/v1/music/scan`, `/api/v1/music/scan/{job_id}` | music_folders_routes | host | background scans, read-only |
+| POST | `/api/v1/music/files/import` | music_folders_routes | host-or-key | import by indexed file id through the same path as `/music/import` |
 | POST | `/api/v1/music/import` | music_routes | host-or-key | the MCP server calls it with the key; puts chosen files of the music folder in the catalog and queues separation, so it needs the key like an upload; reads only paths inside the folder (`music_scan.inside`) |
 | GET | `/api/v1/hosts`, `/api/v1/host-actions` | hosts_routes | host | the hosts, and the audit log ([hosts.md](hosts.md)) |
 | POST | `/api/v1/hosts` | hosts_routes | host | grant the role; the first host is made with `host_cli` |
