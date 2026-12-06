@@ -382,14 +382,19 @@ def _checked(parsed: ParsedLyrics) -> ParsedLyrics:
     return parsed
 
 
+def _is_json(filename: str | None, data: bytes) -> bool:
+    """A lyrics.json by its first characters, or by a .json name when the content is not XML or an LRC tag."""
+    if _JSON_START.match(data[:64].decode("utf-8", "ignore").lstrip("\ufeff")):
+        return True
+    return PurePosixPath(filename or "").suffix.lower() == ".json" and not data.lstrip().startswith((b"<", b"["))
+
+
 def parse_lyrics_file(filename: str | None, data: bytes) -> ParsedLyrics:
     """Lines (and word timing, when the file has it) of a lyric file; ``LyricFormatError`` says why when it cannot be read.
 
     The format comes from the content (an XML root, an ASS section, JSON, LRC stamps) and, failing that, the extension.
     """
-    if _JSON_START.match(data[:64].decode("utf-8", "ignore").lstrip("\ufeff")) or (
-        PurePosixPath(filename or "").suffix.lower() == ".json" and not data.lstrip().startswith((b"<", b"["))
-    ):
+    if _is_json(filename, data):
         return _json(data)
     text = _decode(data)
     kind = _kind(filename, text)
