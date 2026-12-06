@@ -9,7 +9,7 @@ with no DOCTYPE allowed, so entities never expand. Syllables written without a s
 """
 
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from xml.etree.ElementTree import Element, ParseError
@@ -408,17 +408,19 @@ def parse_lyrics_file(filename: str | None, data: bytes) -> ParsedLyrics:
         raise LyricFormatError(msg) from err
 
 
-def file_word_timing(parsed: ParsedLyrics) -> WordTimedLyrics | None:
-    """The word timing of a file as the stored shape, tagged as the file's own (None when it times lines only)."""
-    if not parsed.word_lines:
-        return None
-    lines = [
+def aligned_lines(lines: Iterable[TimedLine]) -> list[AlignedLine]:
+    """Word-timed lines as the stored shape."""
+    return [
         AlignedLine(
             text=line.text,
             start=line.start,
             duration=line.duration,
             words=[LyricItem(text=w.text, start=w.start, duration=w.duration) for w in line.words],
         )
-        for line in parsed.word_lines
+        for line in lines
     ]
-    return WordTimedLyrics(lines=lines, source="file")
+
+
+def file_word_timing(parsed: ParsedLyrics) -> WordTimedLyrics | None:
+    """The word timing of a file as the stored shape, tagged as the file's own (None when it times lines only)."""
+    return WordTimedLyrics(lines=aligned_lines(parsed.word_lines), source="file") if parsed.word_lines else None
