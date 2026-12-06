@@ -262,9 +262,10 @@ class SeparationCommandHandler:
         """Say the split is complete and, for a first run, have notes_service make the notes from its vocals.
 
         A later run makes no notes: its vocals are not the active option's, and the first run made them already.
+        A split with ``skip_melody`` makes none either: its song came with its notes (an UltraStar import).
         """
         await self._emit_message(self.event_topic, self._event(command, SeparatedEventStatus.COMPLETE))
-        if not later:
+        if not later and not (command.params or {}).get("skip_melody"):
             melody_command = self._create_extract_melody_command(
                 song_id=command.song_id,
                 user_id=command.user_id,
