@@ -195,7 +195,7 @@ services:
     depends_on:
       <<: *after-init
     # The song catalog. Data lives in a host folder like MinIO's (docs/storage.md).
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       - POSTGRES_USER=${POSTGRES_USER:-karaoke}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -211,7 +211,7 @@ services:
   postgres-backup:
     <<: *unprivileged
     # Nightly pg_dump of the catalog into BACKUP_DATA_DIR (ops/pg-backup.sh; restoring: docs/storage.md).
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     entrypoint: ["/bin/sh", "/ops/pg-backup.sh"]
     environment:
       - PGHOST=postgres
