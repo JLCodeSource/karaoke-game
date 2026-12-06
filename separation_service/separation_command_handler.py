@@ -12,9 +12,13 @@ from shared.utils.redpanda import Message, command_from_message
 from stem_separator import StemSeparator
 
 
+def _params(command: AudioProcessingCommand) -> dict[str, str | float | int | bool]:
+    return command.params or {}
+
+
 def _run_of(command: AudioProcessingCommand) -> tuple[str, bool]:
     """The option a split runs ("high" unless params name one) and whether it is a later run of the song."""
-    params = command.params or {}
+    params = _params(command)
     return str(params.get("quality") or DEFAULT_OPTION), bool(params.get("later"))
 
 
@@ -244,7 +248,7 @@ class SeparationCommandHandler:
 
             # The ingest endpoint names the stored audio in params.source_key (any supported format);
             # without it the song is expected at <source_bucket>/<song_id>.mp3
-            source_key = str((command.params or {}).get("source_key") or f"{command.song_id}.mp3")
+            source_key = str(_params(command).get("source_key") or f"{command.song_id}.mp3")
             audio_path = f"minio://{self.source_bucket}/{source_key}"
 
             async with self.run_order.turn(later=later):
@@ -265,7 +269,7 @@ class SeparationCommandHandler:
         A split with ``skip_melody`` makes none either: its song came with its notes (an UltraStar import).
         """
         await self._emit_message(self.event_topic, self._event(command, SeparatedEventStatus.COMPLETE))
-        if not later and not (command.params or {}).get("skip_melody"):
+        if not later and not _params(command).get("skip_melody"):
             melody_command = self._create_extract_melody_command(
                 song_id=command.song_id,
                 user_id=command.user_id,
