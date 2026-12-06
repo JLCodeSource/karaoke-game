@@ -175,6 +175,7 @@ INVENTORY = {
     ("GET", "/status"): "open",
     ("GET", "/ready"): "open",
     ("POST", "/api/v1/songs"): "host-or-key+same-origin",
+    ("POST", "/api/v1/songs/ultrastar"): "host-or-key+same-origin",
     ("GET", "/api/v1/songs"): "open",
     ("GET", "/songs/{song_id}/status"): "open",
     ("GET", "/songs/{song_id}"): "open",
