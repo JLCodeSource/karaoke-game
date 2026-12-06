@@ -1,5 +1,8 @@
 """scripts/test-changed.sh starts its test Redpanda and e2e stack as the game runs: TLS and a login on every API."""
 
+import itertools
+import json
+import re
 import subprocess
 import sys
 
@@ -39,9 +42,35 @@ def test_the_throwaway_test_servers_tell_the_suites_about_the_ca_and_the_http_ap
         assert name in servers
 
 
-def test_the_throwaway_test_servers_wait_for_the_registry_with_its_login() -> None:
-    wait = next(line for line in servers_function().splitlines() if 'wait_for "the schema registry"' in line)
+def test_the_throwaway_test_servers_wait_for_the_registry_with_its_login_over_https() -> None:
+    servers = servers_function()
+    wait = next(line for line in servers.splitlines() if 'wait_for "the schema registry"' in line)
     assert "-u " in wait
+    assert "--cacert" in wait
+    assert "https://127.0.0.1:$registry_port" in servers
+    assert "http://127.0.0.1:$registry_port" not in servers
+    for name in ("TEST_REDPANDA_PROXY_URL", "TEST_REDPANDA_ADMIN_URL", "TEST_SCHEMA_REGISTRY_URL"):
+        assert re.search(rf"{name}=https://127\.0\.0\.1:", servers)
+
+
+def test_every_http_api_of_a_test_broker_is_tls() -> None:
+    options = broker_options(1001, 1002, 1003, "me", "pw")
+    settings = dict(item.split("=", 1) for flag, item in itertools.pairwise(options) if flag == "--set")
+    for key in ("schema_registry.schema_registry_api_tls", "pandaproxy.pandaproxy_api_tls"):
+        (entry,) = json.loads(settings[key])
+        assert (entry["name"], entry["enabled"]) == ("main", True)
+        assert (entry["cert_file"], entry["key_file"]) == ("/tls/broker.pem", "/tls/broker.key")
+    (admin,) = json.loads(settings["redpanda.admin_api_tls"])  # the admin API's listener has no name
+    assert admin["enabled"] is True
+    assert "name" not in admin
+
+
+def test_the_scripts_ask_rpk_for_the_cluster_health_over_tls() -> None:
+    """The admin API is TLS now: rpk inside the container needs the CA (the folder is mounted at /tls)."""
+    script = SCRIPT.read_text()
+    for line in (line for line in script.splitlines() if "rpk cluster health" in line):
+        assert "-X admin.tls.enabled=true" in line
+        assert "-X admin.tls.ca=/tls/ca.pem" in line
 
 
 def test_the_e2e_step_makes_a_certificate_folder_before_it_starts_the_stack() -> None:
