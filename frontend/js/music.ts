@@ -32,6 +32,7 @@ export interface MusicListing {
 }
 
 type FetchOptions = { base?: string; fetchImpl?: typeof fetch; apiKey?: string; host?: boolean };
+const PAGE_SIZE = 200;
 const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
 /** 3:07 for 187.4 seconds; "" when unknown. */
@@ -53,11 +54,15 @@ export const artUrl = (file: Pick<MusicFile, "art_from" | "path">, base = ""): s
 /** One line for a file: "Artist - Title" or just the title. */
 export const describeFile = (file: Pick<MusicFile, "artist" | "title">): string => (file.artist ? `${file.artist} - ${file.title}` : file.title);
 
+/** The indexed files (GET /api/v1/music/files), each named by its path in the music root: what the art and lookup routes take. */
 export async function listMusic(q = "", { base = "", fetchImpl = defaultFetch }: FetchOptions = {}): Promise<MusicListing> {
-  const params = q.trim() ? `?${new URLSearchParams({ q: q.trim() })}` : "";
-  const res = await fetchImpl(`${base}/api/v1/music${params}`);
+  const params = new URLSearchParams();
+  if (q.trim()) params.set("q", q.trim());
+  params.set("page_size", String(PAGE_SIZE));
+  const res = await fetchImpl(`${base}/api/v1/music/files?${params}`);
   if (!res.ok) throw new Error(`Could not read the music folder (${res.status})`);
-  return (await res.json()) as MusicListing;
+  const listing = (await res.json()) as MusicListing;
+  return { ...listing, files: listing.files.map((f) => ({ ...f, path: String(f.root_path ?? f.path), lyrics_from: (f.lyrics_source ?? f.lyrics_from) as string | null | undefined })) };
 }
 
 /** Whether the internet could add something: timed lyrics, or a cover. */
@@ -91,21 +96,22 @@ async function postJson<T>(path: string, body: unknown, failure: string, { base 
 export const enrichFile = (path: string, options: FetchOptions = {}): Promise<EnrichResult> =>
   postJson("/api/v1/music/enrich", { path }, "Lookup failed", options);
 
-/** What an import (POST /api/v1/music/import) did with one path. */
+/** What an import (POST /api/v1/music/files/import) did with one indexed file. */
 export interface ImportResult {
+  file_id?: number;
   path: string;
   status: "imported" | "already_there" | "failed";
   song_id?: string | null;
   reason?: string | null;
 }
 
-/** Import songs from the music folder (an upload: it needs the game's API key, or a signed-in host's session).
+/** Import indexed files by id (an upload: it needs the game's API key, or a signed-in host's session).
  * Nothing is sent without one of them. */
-export async function importSongs(paths: readonly (string | number)[], options: FetchOptions = {}): Promise<ImportResult[]> {
+export async function importSongs(ids: readonly number[], options: FetchOptions = {}): Promise<ImportResult[]> {
   const apiKey = options.apiKey?.trim();
   if (!apiKey && !options.host) throw new KeyRefusedError("Enter the game's API key to import songs.");
   options = { ...options, apiKey };
-  return (await postJson<{ results: ImportResult[] }>("/api/v1/music/import", { paths }, "Import failed", options)).results;
+  return (await postJson<{ results: ImportResult[] }>("/api/v1/music/files/import", { ids }, "Import failed", options)).results;
 }
 
 /** What happened to one song, in words. */
@@ -159,14 +165,52 @@ export interface ScanJob {
   error?: string | null;
 }
 
-const notYet = (): never => {
-  throw new Error("not implemented");
+/** One request to a folder route (a host's session carries it); the server's own reason when it refuses. */
+async function folderRequest(method: string, path: string, body: unknown, failure: string, { base = "", fetchImpl = defaultFetch }: FetchOptions, accept: number[] = []): Promise<Response> {
+  const init: RequestInit = { method };
+  if (body !== undefined) Object.assign(init, { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const res = await fetchImpl(`${base}${path}`, init);
+  if (!res.ok && !accept.includes(res.status)) throw new Error((await responseDetail(res)) ?? `${failure} (${res.status})`);
+  return res;
+}
+
+const json = async <T>(res: Response): Promise<T> => (await res.json()) as T;
+
+export const listFolders = async (options: FetchOptions = {}): Promise<{ configured: boolean; folders: MusicFolder[] }> =>
+  json(await folderRequest("GET", "/api/v1/music/folders", undefined, "Could not read the folders", options));
+
+export const browseFolders = async (path?: string, options: FetchOptions = {}): Promise<Browsing> =>
+  json(await folderRequest("GET", `/api/v1/music/browse${path === undefined ? "" : `?${new URLSearchParams({ path })}`}`, undefined, "Could not browse", options));
+
+export const addFolder = async (path: string, label?: string, options: FetchOptions = {}): Promise<MusicFolder> =>
+  json(await folderRequest("POST", "/api/v1/music/folders", label ? { path, label } : { path }, "Could not add the folder", options));
+
+export const removeFolder = async (id: number, options: FetchOptions = {}): Promise<void> => {
+  await folderRequest("DELETE", `/api/v1/music/folders/${id}`, undefined, "Could not remove the folder", options);
 };
-export const listFolders = (_options: FetchOptions = {}): Promise<{ configured: boolean; folders: MusicFolder[] }> => notYet();
-export const browseFolders = (_path?: string, _options: FetchOptions = {}): Promise<Browsing> => notYet();
-export const addFolder = (_path: string, _label?: string, _options: FetchOptions = {}): Promise<MusicFolder> => notYet();
-export const removeFolder = (_id: number, _options: FetchOptions = {}): Promise<void> => notYet();
-export const startScan = (_folderId?: number, _options: FetchOptions = {}): Promise<ScanJob> => notYet();
-export const scanStatus = (_jobId: string, _options: FetchOptions = {}): Promise<ScanJob> => notYet();
-export const scanLabel = (_job: ScanJob): string => notYet();
-export const folderLabel = (_folder: MusicFolder): string => notYet();
+
+/** Start a scan of one folder (or all); when one is already running, that job. */
+export const startScan = async (folderId?: number, options: FetchOptions = {}): Promise<ScanJob> =>
+  json(await folderRequest("POST", "/api/v1/music/scan", folderId === undefined ? {} : { folder_id: folderId }, "Could not start the scan", options, [409]));
+
+export const scanStatus = async (jobId: string, options: FetchOptions = {}): Promise<ScanJob> =>
+  json(await folderRequest("GET", `/api/v1/music/scan/${encodeURIComponent(jobId)}`, undefined, "Could not read the scan", options));
+
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** A scan in words: its progress while it runs, what it did when it is done. */
+export function scanLabel(job: ScanJob): string {
+  if (job.state === "failed") return `Scan failed: ${job.error ?? "unknown error"}`;
+  if (job.state === "running") return job.total ? `Scanning: ${job.processed} of ${job.total} files…` : "Scanning…";
+  const { added, updated, removed, unchanged } = job.counts;
+  const changes = [added && `${added} new`, updated && `${updated} changed`, removed && `${removed} gone`].filter(Boolean);
+  return `Scan finished: ${changes.length ? changes.join(", ") : "nothing new"}, ${unchanged} unchanged`;
+}
+
+/** A folder in one line: its name and what the index holds for it. */
+export function folderLabel(folder: MusicFolder): string {
+  if (folder.scan_status === "never") return `${folder.label}: not scanned yet`;
+  if (folder.scan_status === "scanning") return `${folder.label}: scanning…`;
+  if (folder.scan_status === "failed") return `${folder.label}: the last scan failed (${plural(folder.file_count, "file")} from before)`;
+  return `${folder.label}: ${plural(folder.file_count, "file")}`;
+}
