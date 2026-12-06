@@ -24,6 +24,9 @@ from hosts_routes import router as hosts_router
 from lyric_lines_routes import router as lyric_lines_router
 from lyrics_fetch import BackfillSummary
 from lyrics_jobs import BackfillJobs
+from music_folders_routes import router as music_folders_router
+from music_index import ScanCounts
+from music_library import MusicLibrary
 from music_routes import router as music_router
 from passkeys_routes import router as passkeys_router
 from performances import Performances
@@ -89,6 +92,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.catalog = None
     app.state.backfill_jobs = BackfillJobs(BackfillSummary)
     app.state.cover_jobs = BackfillJobs(CoverSummary)
+    app.state.music_jobs = BackfillJobs(ScanCounts)
+    app.state.music_library = None
     app.state.queue = None
     app.state.accounts = None
     app.state.host_audit = None
@@ -104,6 +109,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.host_audit = HostAudit(make_sessions(engine))
         app.state.performances = Performances(make_sessions(engine))
         app.state.ratings = Ratings(make_sessions(engine))
+        app.state.music_library = MusicLibrary(make_sessions(engine))
+        await app.state.music_library.reset_interrupted_scans()  # a scan the last run did not finish
         logger.info("Song catalog ready")
         await catch_up(app.state.catalog)
     else:
@@ -122,6 +129,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     finally:
         await app.state.backfill_jobs.stop()
         await app.state.cover_jobs.stop()
+        await app.state.music_jobs.stop()
         if tracker:
             await tracker.stop()
         await shutdown_publisher()
@@ -150,6 +158,7 @@ def make_app(*, api_docs: bool) -> FastAPI:
     DefaultEndpoints(service_name="karaoke-app").register_endpoints(app)
     app.include_router(api_router)
     app.include_router(music_router)
+    app.include_router(music_folders_router)
     app.include_router(lyric_lines_router)
     app.include_router(cover_router)
     app.include_router(queue_router)
