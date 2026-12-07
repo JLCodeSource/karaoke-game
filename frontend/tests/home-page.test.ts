@@ -14,9 +14,9 @@ const songs = [
   { song_id: "s2", title: "Beta", status: "processing", has_lyrics: false },
 ];
 const files = [
-  { file_id: 1, path: "a.mp3", root_path: "m/a.mp3", title: "Alpha", artist: "Ann", lyrics: "synced", pitch_found: true, song_id: "s1" },
-  { file_id: 2, path: "b.mp3", root_path: "m/b.mp3", title: "Gamma", lyrics: null, pitch_found: false, song_id: null },
-  { file_id: 3, path: "c.mp3", root_path: "m/c.mp3", title: "Delta", lyrics: "plain", pitch_found: null, song_id: null },
+  { file_id: 1, path: "a.mp3", root_path: "m/a.mp3", title: "Alpha", artist: "Ann", lyrics: "synced", has_pitch: true, song_id: "s1" },
+  { file_id: 2, path: "b.mp3", root_path: "m/b.mp3", title: "Gamma", lyrics: null, has_pitch: false, song_id: null },
+  { file_id: 3, path: "c.mp3", root_path: "m/c.mp3", title: "Delta", lyrics: "plain", has_pitch: null, song_id: null },
 ];
 let calls: { url: string; init?: RequestInit }[] = [];
 let statuses: Record<string, string> = {};
