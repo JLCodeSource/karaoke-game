@@ -4,7 +4,7 @@ import { describeError } from "./errors.js";
 import { byId as $, coverImage, make } from "./dom.js";
 import { filterItems, mergeLibrary } from "./home-library.js";
 import { hideKeyForHost, KEY_STORE } from "./host-key.js";
-import { pollStatus, listSongs } from "./ingest.js";
+import { pollStatus, listAllSongs } from "./ingest.js";
 import { debounce, libraryParams, songPage } from "./library.js";
 import { importLabel, importOneSong, importSummary, KeyRefusedError, listAllMusic, lookupLyrics, runLookup, } from "./music.js";
 /** What a row says while its file has not been sent yet, or is being sent. */
@@ -107,7 +107,7 @@ async function refresh() {
     $("status").textContent = "Reading the library…";
     try {
         const [songs, music] = await Promise.all([
-            listSongs({ params: libraryParams({ q }) }),
+            listAllSongs({ params: libraryParams({ q }) }),
             listAllMusic(q).catch(() => ({ configured: true, total: 0, files: [] })), // the catalog still lists
         ]);
         if (ask !== latest)

@@ -4,7 +4,7 @@ import { describeError } from "./errors.js";
 import { byId as $, coverImage, make } from "./dom.js";
 import { filterItems, mergeLibrary, type LibraryItem, type Where } from "./home-library.js";
 import { hideKeyForHost, KEY_STORE } from "./host-key.js";
-import { pollStatus, listSongs, type SongStatus } from "./ingest.js";
+import { pollStatus, listAllSongs, type SongStatus } from "./ingest.js";
 import { debounce, libraryParams, songPage } from "./library.js";
 import {
   importLabel,
@@ -128,7 +128,7 @@ async function refresh(): Promise<void> {
   $("status").textContent = "Reading the library…";
   try {
     const [songs, music] = await Promise.all([
-      listSongs({ params: libraryParams({ q }) }),
+      listAllSongs({ params: libraryParams({ q }) }),
       listAllMusic(q).catch(() => ({ configured: true, total: 0, files: [] as MusicFile[] })), // the catalog still lists
     ]);
     if (ask !== latest) return; // a newer search has started
