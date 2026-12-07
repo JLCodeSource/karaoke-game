@@ -8,6 +8,12 @@ import { test, expect } from "../harness/fixtures.mjs";
 const NOTHING = /Nothing Online/; // "Lookups/E2E Lookup - Nothing Online.wav": nothing in its tags, no lyrics
 const READY = /One Note Ready/; // "Ready/E2E Synth - One Note Ready.wav": a timed .lrc beside it
 
+/** axe finds nothing wrong with the page as drawn. */
+async function expectNoAxeProblems(page) {
+  const found = await new AxeBuilder({ page }).analyze();
+  expect(found.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), "accessibility problems").toEqual([]);
+}
+
 test("the site opens on the song library: search, filters, and adding a folder file to the game", async ({ open, seed }) => {
   test.setTimeout(25 * 60_000); // one song through separation on the CPU
   const host = await open("host");
@@ -49,8 +55,7 @@ test("the site opens on the song library: search, filters, and adding a folder f
   await page.getByLabel("Has lyrics").uncheck();
 
   // axe, with the list drawn
-  const found = await new AxeBuilder({ page }).analyze();
-  expect(found.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), "accessibility problems").toEqual([]);
+  await expectNoAxeProblems(page);
 
   // keyboard: a file is chosen with the space bar, and the button then says how many
   const row = rows.filter({ hasText: NOTHING });
@@ -104,6 +109,5 @@ test("a host finds lyrics online from the library page (the lookup is stubbed: n
   await find.click();
   await expect(page.locator("#lookup-status")).toHaveText("Online lookups are switched off (ENRICH_ONLINE=0)");
 
-  const found = await new AxeBuilder({ page }).analyze();
-  expect(found.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), "accessibility problems").toEqual([]);
+  await expectNoAxeProblems(page);
 });
