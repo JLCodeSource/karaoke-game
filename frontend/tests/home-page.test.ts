@@ -7,6 +7,7 @@ import { memoryStorage, must, reply } from "./helpers.ts";
 const page = installHomePage();
 setGlobal("sessionStorage", memoryStorage({ apiKey: "k-1" }));
 const timers = manualTimers();
+for (const id of ["has-lyrics", "has-pitch", "select-all"]) page.el(id).checked = false; // a real checkbox starts unticked; the fake's starts ticked
 
 const songs = [
   { song_id: "s1", title: "Alpha", artist: "Ann", status: "completed", has_lyrics: true },
