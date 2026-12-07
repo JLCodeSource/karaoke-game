@@ -75,6 +75,11 @@ async def by_title(library: MusicLibrary) -> dict[str, IndexedFile]:
     return {f.title: f for f in (await library.search()).files}
 
 
+def assert_no_song_details(caplog: pytest.LogCaptureFixture) -> None:
+    for secret in ("lanterns", "Lanterns", "harbour", "Harbour", "Invented", "wav"):
+        assert secret not in caplog.text
+
+
 @pytest.mark.asyncio
 async def test_a_file_with_no_timed_lyrics_gets_them_from_lrclib(indexed: MusicLibrary) -> None:
     internet = FakeLrclib()
@@ -125,8 +130,7 @@ async def test_lookups_log_no_paths_or_song_details(indexed: MusicLibrary, caplo
     caplog.set_level(logging.DEBUG)
     await look_up_lyrics(indexed, FakeLrclib().client, RateLimiter(0))
     assert caplog.records, "a lookup says something"
-    for secret in ("lanterns", "Lanterns", "harbour", "Harbour", "Invented", "wav"):
-        assert secret not in caplog.text
+    assert_no_song_details(caplog)
 
 
 @pytest.mark.asyncio
@@ -180,5 +184,4 @@ async def test_failures_log_only_counts(indexed: MusicLibrary, caplog: pytest.Lo
     caplog.set_level(logging.DEBUG)
     await look_up_lyrics(indexed, FakeLrclib(outage=True).client, RateLimiter(0))
     assert "failed" in caplog.text
-    for secret in ("lanterns", "Lanterns", "harbour", "Harbour", "Invented", "wav"):
-        assert secret not in caplog.text
+    assert_no_song_details(caplog)
