@@ -35,11 +35,8 @@ def _timing_of(path: Path, source: str, data: bytes) -> SidecarTiming | None:
     try:
         if source == ULTRASTAR_SOURCE:
             song = parse_ultrastar(data)
-            return (
-                SidecarTiming(source, has_word_timing=bool(song.lyric_lines()), has_pitch=bool(song.notes))
-                if song.lyric_lines()
-                else None
-            )
+            has_lines = bool(song.lyric_lines())
+            return SidecarTiming(source, has_word_timing=True, has_pitch=bool(song.notes)) if has_lines else None
         parsed = parse_lyrics_file(path.name, data)
     except (UltraStarError, LyricFormatError):
         return None
