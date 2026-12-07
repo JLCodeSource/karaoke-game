@@ -43,7 +43,7 @@ function songItem(song: SongSummary): LibraryItem {
   };
 }
 
-const pitchOf = (file: MusicFile): boolean | null => (typeof file.pitch_found === "boolean" ? file.pitch_found : null);
+const pitchOf = (file: MusicFile): boolean | null => (typeof file.has_pitch === "boolean" ? file.has_pitch : null);
 
 /** Put a folder file on an item: it is in the folders, and brings its pitch, lyrics and (without a cover) its art. */
 function addFile(item: LibraryItem, file: MusicFile): void {
