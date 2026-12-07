@@ -258,10 +258,8 @@ export interface LookupTotals {
 
 /** Ask LRCLIB about one batch of folder files that lack timed lyrics (a host's request; the server answers 503 when online lookups are off). */
 export const lookupLyrics = (scope: { folderId?: number; limit?: number }, options: FetchOptions = {}): Promise<LookupBatch> => {
-  const body: { folder_id?: number; limit?: number } = {};
-  if (scope.folderId !== undefined) body.folder_id = scope.folderId;
-  if (scope.limit !== undefined) body.limit = scope.limit;
-  return postJson("/api/v1/music/lookup", body, "Lyrics lookup failed", options);
+  // JSON leaves out what is undefined: no folder means every folder, no limit the server's own
+  return postJson("/api/v1/music/lookup", { folder_id: scope.folderId, limit: scope.limit }, "Lyrics lookup failed", options);
 };
 
 /** Ask batch after batch, adding up the answers, until nothing remains, Stop is pressed, a batch fails everywhere or checks nothing. */
