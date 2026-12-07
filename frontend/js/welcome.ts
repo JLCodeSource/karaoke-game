@@ -4,7 +4,7 @@ import { isHost } from "./account.js";
 import { byId as $, make } from "./dom.js";
 import { describeError } from "./errors.js";
 import { firstRunStep, getFirstRun, type Step } from "./first-run.js";
-import { addFolder, browseFolders, scanLabel, scanStatus, startScan, type ScanJob } from "./music.js";
+import { addFolder, browseFolders, SCAN_POLL_MS, scanLabel, scanStatus, startScan, type ScanJob } from "./music.js";
 
 /** The guide's stages in order: the host account, the music, the songs, singing. */
 const STAGES = ["host", "music", "songs", "sing"] as const;
@@ -17,7 +17,6 @@ const AT: Record<Step, { stage: number; panel: string }> = {
   songs: { stage: 2, panel: "songs-go" },
 };
 const PANELS = ["host-new", "host-signin", "music-mount", "music-pick", "songs-go"];
-const SCAN_POLL_MS = 1000;
 const EMPTY =
   "The music folder has no folders in it. If your music should be here, check that MUSIC_HOST_ROOT in .env points at it " +
   "and restart the game; otherwise you can still add the whole music folder.";

@@ -19,6 +19,7 @@ import {
   lyricsLabel,
   needsLookup,
   removeFolder,
+  SCAN_POLL_MS,
   scanLabel,
   scanStatus,
   startScan,
@@ -190,7 +191,6 @@ async function refresh(): Promise<void> {
 
 // Folders ---------------------------------------------------------------------------------------------------------------
 
-const SCAN_POLL_MS = 1000;
 let folderList: MusicFolder[] = [];
 let browsing: Browsing | null = null;
 const folderStatus = (text: string): void => void ($("folder-status").textContent = text);

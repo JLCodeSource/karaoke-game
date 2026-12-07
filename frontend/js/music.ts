@@ -216,6 +216,9 @@ export const removeFolder = async (id: number, options: FetchOptions = {}): Prom
 export const startScan = async (folderId?: number, options: FetchOptions = {}): Promise<ScanJob> =>
   json(await sendJson("POST", "/api/v1/music/scan", folderId === undefined ? {} : { folder_id: folderId }, "Could not start the scan", options, [409]));
 
+/** How long a page waits between two looks at a running scan. */
+export const SCAN_POLL_MS = 1000;
+
 export const scanStatus = async (jobId: string, options: FetchOptions = {}): Promise<ScanJob> =>
   json(await sendJson("GET", `/api/v1/music/scan/${encodeURIComponent(jobId)}`, undefined, "Could not read the scan", options));
 
