@@ -48,6 +48,8 @@ class MusicFile:
     lyrics_from: str | None  # "lrc file" or "embedded"
     art_from: str | None  # "embedded" or "folder"
     size: int
+    has_word_timing: bool = False
+    has_pitch: bool = False
 
 
 @dataclass(frozen=True)
