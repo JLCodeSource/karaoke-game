@@ -258,10 +258,12 @@ class FileOut(BaseModel):
     artist: str | None
     album: str | None
     duration: float | None
+    has_lyrics: bool
+    has_word_timing: bool
+    has_pitch: bool
     lyrics: str | None  # "synced", "plain" or None
     lyrics_source: str | None
     art_from: str | None
-    pitch_found: bool | None
     song_id: str | None
 
     @classmethod
@@ -275,10 +277,12 @@ class FileOut(BaseModel):
             artist=file.artist,
             album=file.album,
             duration=file.duration,
+            has_lyrics=file.lyrics_found,
+            has_word_timing=file.has_word_timing,
+            has_pitch=file.has_pitch,
             lyrics=file.lyrics_kind,
             lyrics_source=file.lyrics_source,
             art_from=file.art_from,
-            pitch_found=file.pitch_found,
             song_id=file.song_id,
         )
 
@@ -300,6 +304,8 @@ async def list_files(
     q: Annotated[str | None, Query(max_length=200)] = None,
     imported: bool | None = None,
     has_lyrics: bool | None = None,
+    has_word_timing: bool | None = None,
+    has_pitch: bool | None = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 50,
 ) -> FileListing:
@@ -307,7 +313,14 @@ async def list_files(
     if root is None or library is None:
         return FileListing(configured=False, total=0, page=page, page_size=page_size, files=[])
     found = await library.search(
-        folder_id=folder_id, q=q, imported=imported, has_lyrics=has_lyrics, limit=page_size, offset=(page - 1) * page_size
+        folder_id=folder_id,
+        q=q,
+        imported=imported,
+        has_lyrics=has_lyrics,
+        has_word_timing=has_word_timing,
+        has_pitch=has_pitch,
+        limit=page_size,
+        offset=(page - 1) * page_size,
     )
     return FileListing(
         configured=True, total=found.total, page=page, page_size=page_size, files=[FileOut.of(f) for f in found.files]

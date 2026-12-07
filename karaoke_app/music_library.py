@@ -106,6 +106,14 @@ class IndexedFile:
     folder_path: str  # the folder's path, relative to the music root
 
     @property
+    def has_word_timing(self) -> bool:  # stub: not stored yet
+        return False
+
+    @property
+    def has_pitch(self) -> bool:  # stub: not stored yet
+        return False
+
+    @property
     def root_path(self) -> str:
         """The file's path relative to the music root (what the path-based routes take)."""
         return (PurePosixPath(self.folder_path) / self.path).as_posix()
@@ -259,6 +267,8 @@ class MusicLibrary:
         q: str | None = None,
         imported: bool | None = None,
         has_lyrics: bool | None = None,
+        has_word_timing: bool | None = None,  # noqa: ARG002 stub: the filters arrive with the stored columns
+        has_pitch: bool | None = None,  # noqa: ARG002
         limit: int = 50,
         offset: int = 0,
     ) -> FilePage:
