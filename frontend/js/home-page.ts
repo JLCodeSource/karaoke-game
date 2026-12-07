@@ -6,7 +6,18 @@ import { filterItems, mergeLibrary, type LibraryItem, type Where } from "./home-
 import { hideKeyForHost, KEY_STORE } from "./host-key.js";
 import { pollStatus, listSongs, type SongStatus } from "./ingest.js";
 import { debounce, libraryParams, songPage } from "./library.js";
-import { importLabel, importOneSong, importSummary, KeyRefusedError, listAllMusic, type ImportResult, type MusicFile } from "./music.js";
+import {
+  importLabel,
+  importOneSong,
+  importSummary,
+  KeyRefusedError,
+  listAllMusic,
+  lookupLyrics,
+  runLookup,
+  type ImportResult,
+  type LookupTotals,
+  type MusicFile,
+} from "./music.js";
 
 /** A table row that remembers the item it shows and its checkbox. */
 type ItemRow = HTMLTableRowElement & { item: LibraryItem; pick: HTMLInputElement | null; state: HTMLElement; where: HTMLElement };
@@ -193,10 +204,52 @@ function settle(tr: ItemRow, result: ImportResult): void {
   });
 }
 
+/** Files asked about in one lookup request: each waits its turn at LRCLIB's pace, so a short batch keeps Stop quick. */
+const LOOKUP_BATCH = 20;
+
+/** The running totals, or the run's last word. */
+function lookupWords(totals: LookupTotals): string {
+  const failed = totals.failed ? `, ${totals.failed} failed` : "";
+  const sums = `Checked ${totals.checked}, found ${totals.found}${failed}${totals.remaining ? `, ${totals.remaining} left` : ""}.`;
+  if (totals.ended === "stopped") return `Stopped. ${sums}`;
+  if (totals.ended === "failures") return `Stopped: LRCLIB could not be asked about ${totals.failed} files. ${sums}`;
+  if (totals.ended === "stalled") return `Stopped: nothing more could be checked. ${sums}`;
+  return `Done. ${sums}`;
+}
+
+let stopLookup = false;
+/** Ask LRCLIB for lyrics until nothing is left or Stop is pressed, then read the folder files again so the badges update. */
+async function findLyrics(): Promise<void> {
+  const find = $<HTMLButtonElement>("find-lyrics");
+  const stop = $("stop-lookup");
+  const say = (words: string): void => void ($("lookup-status").textContent = words);
+  stopLookup = false;
+  find.disabled = true;
+  stop.hidden = false;
+  say("Asking LRCLIB…");
+  try {
+    const totals = await runLookup(() => lookupLyrics({ limit: LOOKUP_BATCH }, { host: true }), {
+      stopped: () => stopLookup,
+      onProgress: (so) => say(`Checked ${so.checked}, found ${so.found}${so.failed ? `, ${so.failed} failed` : ""}, ${so.remaining} left…`),
+    });
+    say(lookupWords(totals));
+  } catch (err) {
+    say(describeError(err)); // including "Online lookups are switched off (ENRICH_ONLINE=0)"
+  }
+  find.disabled = false;
+  stop.hidden = true;
+  await refresh(); // files that got lyrics now count for the filter and show their badge
+}
+
 const search = debounce(() => void refresh(), 250);
 $("search").addEventListener("input", search);
 for (const id of ["where", "has-lyrics", "has-pitch"]) $(id).addEventListener("change", draw);
 $<HTMLInputElement>("import-key").value = sessionStorage.getItem(KEY_STORE) ?? "";
+$("find-lyrics").onclick = () => void findLyrics();
+$("stop-lookup").onclick = () => {
+  stopLookup = true;
+  $("lookup-status").textContent = "Stopping after this batch…";
+};
 $("process-selected").onclick = () => void processChosen();
 $<HTMLInputElement>("select-all").onchange = () => {
   const all = $<HTMLInputElement>("select-all").checked;
@@ -209,4 +262,7 @@ $<HTMLInputElement>("select-all").onchange = () => {
   showChosen();
 };
 void refresh();
-void hideKeyForHost($("import-key")).then((yes) => (host = yes));
+void hideKeyForHost($("import-key")).then((yes) => {
+  host = yes;
+  $("lookup-bar").hidden = !yes; // looking lyrics up is the host's
+});
