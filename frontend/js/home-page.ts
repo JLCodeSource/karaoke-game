@@ -11,6 +11,8 @@ import { importLabel, importOneSong, importSummary, KeyRefusedError, listMusic, 
 /** A table row that remembers the item it shows and its checkbox. */
 type ItemRow = HTMLTableRowElement & { item: LibraryItem; pick: HTMLInputElement | null; state: HTMLElement; where: HTMLElement };
 
+/** What a row says while its file has not been sent yet, or is being sent. */
+const PENDING = new Set(["Waiting…", "Adding…"]);
 const STATE_WORDS: Record<string, string> = { queued: "waiting", processing: "being prepared", failed: "Failed to prepare" };
 
 let items: LibraryItem[] = [];
@@ -123,12 +125,6 @@ async function refresh(): Promise<void> {
   }
 }
 
-/** The status of a song being prepared, shown on its row as it changes. */
-function follow(tr: ItemRow, status: SongStatus): void {
-  tr.item.status = status.status;
-  drawState(tr);
-}
-
 /** Send the chosen files into processing one at a time, so each row's result shows as it comes. */
 async function processChosen(): Promise<void> {
   const rows = pickedRows();
@@ -148,7 +144,7 @@ async function processChosen(): Promise<void> {
       settle(tr, result);
     }
   } catch (err) {
-    for (const tr of rows) if (notes.get(tr.item.key) === "Waiting…" || notes.get(tr.item.key) === "Adding…") notes.delete(tr.item.key);
+    for (const tr of rows) if (PENDING.has(notes.get(tr.item.key) ?? "")) notes.delete(tr.item.key); // not tried: back to chosen
     rows.forEach(drawState);
     working = false; // a refused key: the rest stay chosen for another try
     showChosen();
@@ -181,7 +177,12 @@ function settle(tr: ItemRow, result: ImportResult): void {
   item.inGame = true;
   item.status = "queued";
   drawState(tr);
-  void pollStatus(result.song_id, { onUpdate: (status) => follow(tr, status) }).catch((err: unknown) => {
+  void pollStatus(result.song_id, {
+    onUpdate: (status) => {
+      item.status = status.status;
+      drawState(tr);
+    },
+  }).catch((err: unknown) => {
     notes.set(item.key, `Could not check: ${describeError(err)}`);
     drawState(tr);
   });
