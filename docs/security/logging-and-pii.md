@@ -75,7 +75,7 @@ The services and the shared helpers log ids (song, request, job, user), counts, 
 
 Tracebacks are unchanged (they carry paths of the code, redacted for secrets). Tests use the shared logger's capture,
 the `logged` fixture of `shared/testing/logs.py`: `tests/shared/test_logs_hold_no_paths.py`,
-`separation_service/tests/test_logs_hold_no_paths.py`, `notes_service/tests/test_logs_hold_no_paths.py`.
+`separation_service/tests/test_logs_hold_no_paths.py` (the engine logs the model name, the error class and the quality, never the model directory or the audio path), `notes_service/tests/test_logs_hold_no_paths.py`.
 
 ## The policy from the app
 
@@ -87,7 +87,6 @@ and `frontend/e2e/csp.txt` and fails if the app's copy differs.
 
 ## Not fixed here
 
-- `separation_service/separation_engine.py` still logs the model cache directory and, on failure, the audio path.
 - `karaoke_app/lookups.py` logs the URL of an outbound lookup (it carries a song title), and `store.py` the key of an
   object it could not remove.
 - A stem separation error's message embeds the audio path in the exception text the service raises.
