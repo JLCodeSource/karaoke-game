@@ -189,7 +189,8 @@ jobs:
     needs: fast
     if: needs.fast.outputs.full == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # A hang fails well inside this: the browser suite stops at 45 minutes (frontend/e2e/playwright.config.mjs) and says which test
+    timeout-minutes: 90
     steps:
       - name: Free disk space
         run: |
@@ -240,11 +241,26 @@ jobs:
           KARAOKE_BUILD_CACHE: read
         run: scripts/test-changed.sh --images --e2e
 
+      # Also when the job is cancelled or times out. test-changed.sh prints each compose stack's state and logs itself
+      # before it takes the stack down; this is what is still running or left (its project is karaoke-ci-<run>).
       - name: Logs on failure
-        if: failure()
+        if: failure() || cancelled()
         run: |
+          date -u
           docker ps -a || true
-          docker compose -p karaoke-ci -f docker-compose.yml -f docker-compose.e2e.yml logs --no-color --timestamps || true
+          for c in $(docker ps -aq); do
+            echo "== $(docker inspect -f '{{.Name}} {{.State.Status}}' "$c")"
+            docker logs --timestamps --tail 300 "$c" 2>&1 || true
+          done
+
+      - name: Upload Playwright traces, screenshots and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-results
+          path: frontend/e2e-results/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # A cache written in a pull request can't be read by the next one, so main writes it: after each batch merges, the
   # changed services' images are built (mostly from the cache) and their layers saved for the next dev -> main run.
