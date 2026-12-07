@@ -19,6 +19,11 @@ def _links(html: str) -> list[str]:
     return re.findall(r'<a[^>]*\bhref="([^"#?]+)', html)
 
 
+def _main_links(html: str) -> list[str]:
+    """The links in the page's <main>, not its header."""
+    return _links(html.split("<main", 1)[-1])
+
+
 def test_the_home_page_is_the_song_library() -> None:
     home = PAGES["index.html"]
     assert "<title>Karaoke</title>" in home
@@ -26,7 +31,7 @@ def test_the_home_page_is_the_song_library() -> None:
     assert '<script type="module" src="js/home-page.js"></script>' in home
     for element_id in LIBRARY_IDS:
         assert f'id="{element_id}"' in home, f"the library has no #{element_id}"
-    links = _links(home.split("<main", 1)[-1])
+    links = _main_links(home)
     for href in LIBRARY_LINKS:
         assert href in links, f"the library has no link to {href}"
 
@@ -120,7 +125,7 @@ def test_the_library_points_at_the_first_run_guide() -> None:
     assert 'id="first-run"' in home
     assert 'id="first-run-text"' in home
     assert '<script type="module" src="js/first-run-banner-page.js"></script>' in home
-    assert "welcome.html" in _links(home.split("<main", 1)[-1])
+    assert "welcome.html" in _main_links(home)
 
 
 def test_the_first_run_guide_has_every_element_its_script_draws() -> None:
@@ -135,7 +140,7 @@ def test_the_first_run_guide_names_the_setting_and_leads_on() -> None:
     for word in ["MUSIC_HOST_ROOT", "restart", "host_cli grant"]:
         assert word in guide, f"the guide never says {word}"
     for href in ["account.html", "./", "player.html", "music.html"]:
-        assert href in _links(guide.split("<main", 1)[-1]), f"the guide has no link to {href}"
+        assert href in _main_links(guide), f"the guide has no link to {href}"
 
 
 def test_the_not_found_page_leads_back_into_the_app() -> None:
