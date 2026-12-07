@@ -23,7 +23,7 @@
     <p>No music folder is mounted, so only the songs already in the game are listed. Put
       <code>MUSIC_HOST_ROOT=/path/to/your/music</code> in <code>.env</code> and restart the game to add your own.</p>
   </div>
-  <form class="bar" role="search" onsubmit="return false">
+  <div class="bar" role="search">
     <label>Search <input id="search" type="search" placeholder="Title, artist, album or path" autocomplete="off"></label>
     <label>Show
       <select id="where">
@@ -33,7 +33,7 @@
       </select></label>
     <label><input id="has-lyrics" type="checkbox"> Has lyrics</label>
     <label><input id="has-pitch" type="checkbox"> Has pitch</label>
-  </form>
+  </div>
   <div class="bar">
     <input id="import-key" type="password" placeholder="API key" aria-label="API key" autocomplete="off" title="The game's API key: adding songs needs it, like uploading a song does">
     <button id="process-selected" class="btn btn-primary" disabled title="Separate the voice from the music and find the notes of the chosen files">Add selected to the game</button>
