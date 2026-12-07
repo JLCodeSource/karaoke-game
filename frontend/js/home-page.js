@@ -6,7 +6,7 @@ import { filterItems, mergeLibrary } from "./home-library.js";
 import { hideKeyForHost, KEY_STORE } from "./host-key.js";
 import { pollStatus, listSongs } from "./ingest.js";
 import { debounce, libraryParams, songPage } from "./library.js";
-import { importLabel, importSongs, importSummary, KeyRefusedError, listMusic } from "./music.js";
+import { importLabel, importOneSong, importSummary, KeyRefusedError, listMusic } from "./music.js";
 const STATE_WORDS = { queued: "waiting", processing: "being prepared", failed: "Failed to prepare" };
 let items = [];
 /** What a row says that the catalog does not: waiting, adding, or why it could not be added. */
@@ -121,19 +121,6 @@ function follow(tr, status) {
     tr.item.status = status.status;
     drawState(tr);
 }
-/** Add one file to the game: a refused key is thrown (every other file would meet it too), any other trouble is its result. */
-async function addOne(tr, apiKey) {
-    const { item } = tr;
-    try {
-        const [result] = await importSongs([Number(item.fileId)], { apiKey, host });
-        return result ?? { path: item.title, status: "failed", reason: "The server gave no answer" };
-    }
-    catch (err) {
-        if (err instanceof KeyRefusedError)
-            throw err;
-        return { path: item.title, status: "failed", reason: describeError(err) };
-    }
-}
 /** Send the chosen files into processing one at a time, so each row's result shows as it comes. */
 async function processChosen() {
     const rows = pickedRows();
@@ -149,7 +136,7 @@ async function processChosen() {
             notes.set(tr.item.key, "Adding…");
             drawState(tr);
             $("status").textContent = `Adding ${i + 1} of ${rows.length}…`;
-            const result = await addOne(tr, apiKey);
+            const result = await importOneSong(Number(tr.item.fileId), tr.item.title, { apiKey, host });
             results.push(result);
             settle(tr, result);
         }

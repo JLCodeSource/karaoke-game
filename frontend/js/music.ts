@@ -1,6 +1,6 @@
 // Your music folder (pure helpers and a fetch wrapper; music-page.js draws the page).
 
-import { responseDetail } from "./errors.js";
+import { describeError, responseDetail } from "./errors.js";
 import { HOST_SESSION_REFUSED, keyHeader } from "./host-key.js";
 
 /** One file of the music folder, as GET /api/v1/music lists it. */
@@ -109,6 +109,17 @@ export async function importSongs(ids: readonly number[], options: FetchOptions 
   if (!apiKey && !options.host) throw new KeyRefusedError("Enter the game's API key to import songs.");
   options = { ...options, apiKey };
   return (await postJson<{ results: ImportResult[] }>("/api/v1/music/files/import", { ids }, "Import failed", options)).results;
+}
+
+/** Import one indexed file. A missing or refused key is thrown (KeyRefusedError: every other file would meet the same
+ * answer); any other trouble is that file's own failed result, named by `path`. */
+export async function importOneSong(id: number, path: string, options: FetchOptions = {}): Promise<ImportResult> {
+  try {
+    return (await importSongs([id], options))[0] ?? { path, status: "failed", reason: "The server gave no answer" };
+  } catch (err) {
+    if (err instanceof KeyRefusedError) throw err;
+    return { path, status: "failed", reason: describeError(err) };
+  }
 }
 
 /** What happened to one song, in words. */

@@ -6,7 +6,7 @@ import { filterItems, mergeLibrary, type LibraryItem, type Where } from "./home-
 import { hideKeyForHost, KEY_STORE } from "./host-key.js";
 import { pollStatus, listSongs, type SongStatus } from "./ingest.js";
 import { debounce, libraryParams, songPage } from "./library.js";
-import { importLabel, importSongs, importSummary, KeyRefusedError, listMusic, type ImportResult, type MusicFile } from "./music.js";
+import { importLabel, importOneSong, importSummary, KeyRefusedError, listMusic, type ImportResult, type MusicFile } from "./music.js";
 
 /** A table row that remembers the item it shows and its checkbox. */
 type ItemRow = HTMLTableRowElement & { item: LibraryItem; pick: HTMLInputElement | null; state: HTMLElement; where: HTMLElement };
@@ -129,18 +129,6 @@ function follow(tr: ItemRow, status: SongStatus): void {
   drawState(tr);
 }
 
-/** Add one file to the game: a refused key is thrown (every other file would meet it too), any other trouble is its result. */
-async function addOne(tr: ItemRow, apiKey: string): Promise<ImportResult> {
-  const { item } = tr;
-  try {
-    const [result] = await importSongs([Number(item.fileId)], { apiKey, host });
-    return result ?? { path: item.title, status: "failed", reason: "The server gave no answer" };
-  } catch (err) {
-    if (err instanceof KeyRefusedError) throw err;
-    return { path: item.title, status: "failed", reason: describeError(err) };
-  }
-}
-
 /** Send the chosen files into processing one at a time, so each row's result shows as it comes. */
 async function processChosen(): Promise<void> {
   const rows = pickedRows();
@@ -155,7 +143,7 @@ async function processChosen(): Promise<void> {
       notes.set(tr.item.key, "Adding…");
       drawState(tr);
       $("status").textContent = `Adding ${i + 1} of ${rows.length}…`;
-      const result = await addOne(tr, apiKey);
+      const result = await importOneSong(Number(tr.item.fileId), tr.item.title, { apiKey, host });
       results.push(result);
       settle(tr, result);
     }
