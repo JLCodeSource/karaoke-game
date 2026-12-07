@@ -6,6 +6,7 @@
 * ``DELETE /api/v1/music/folders/{id}``    forget a folder and its index; the files stay (host)
 * ``POST /api/v1/music/scan``              ``{folder_id?}``: scan one folder or all in the background (host)
 * ``GET /api/v1/music/scan/{job_id}``      how far a scan has got (host)
+* ``POST /api/v1/music/lookup``           ``{folder_id?, limit?}``: ask LRCLIB for timed lyrics of files that lack them (host)
 * ``GET /api/v1/music/files``              the indexed files, paged, with search and filters
 * ``POST /api/v1/music/files/import``      ``{ids}``: import chosen indexed files (host or key)
 
@@ -19,17 +20,20 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints
 
 from api import Cat, Config, Pub, Store
 from auth import require_host, require_host_or_key
-from deps import get_music_jobs, get_music_library
+from deps import get_lookup_client, get_music_jobs, get_music_library
 from host_audit import Actor
+from lookups import RateLimiter
 from lyrics_jobs import BackfillJob, BackfillJobs, BackfillRunning, JobState, Progress
 from music_index import ScanCounts, scan_all, scan_folder
 from music_library import MAX_PAGE_SIZE, FolderExistsError, FolderInfo, IndexedFile, MusicLibrary, ScanStatus
+from music_lrclib import LookupCounts, look_up_lyrics
 from music_routes import MAX_IMPORT, NOT_INSIDE, ImportResult, Scanner, import_one
 from music_scan import OutsideFolderError, inside
 from settings import Settings, get_settings
@@ -247,6 +251,40 @@ async def scan_status(job_id: str, jobs: Jobs) -> ScanStatusOut:
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such scan")
     return ScanStatusOut.of(job)
+
+
+MAX_LOOKUP = 100  # files in one lookup request: each waits its turn at LRCLIB's pace
+_lrclib_limiter = RateLimiter(1.1)  # one limiter for every request: LRCLIB is asked about one file a second at most
+LookupClient = Annotated[httpx.AsyncClient, Depends(get_lookup_client)]
+
+
+class LookupRequest(BaseModel):
+    folder_id: int | None = None  # None: every folder
+    limit: Annotated[int, Field(ge=1, le=MAX_LOOKUP)] = 20
+
+
+class LookupResult(BaseModel):
+    checked: int
+    found: int
+    remaining: int  # files still waiting for a lookup: call again
+
+    @classmethod
+    def of(cls, counts: LookupCounts) -> "LookupResult":
+        return cls(checked=counts.checked, found=counts.found, remaining=counts.remaining)
+
+
+@router.post("/api/v1/music/lookup", dependencies=[Depends(require_host)])
+async def lookup_lyrics(
+    body: LookupRequest, library: Library, client: LookupClient, settings: Annotated[Settings, Depends(get_settings)]
+) -> LookupResult:
+    """Ask LRCLIB for timed lyrics of files that have none; ENRICH_ONLINE=0 stops it."""
+    index = _need_library(library)
+    if not settings.enrich_online:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Online lookups are switched off (ENRICH_ONLINE=0)")
+    if body.folder_id is not None and await index.folder(body.folder_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such folder")
+    counts = await look_up_lyrics(index, client, _lrclib_limiter, folder_id=body.folder_id, limit=body.limit)
+    return LookupResult.of(counts)
 
 
 class FileOut(BaseModel):
