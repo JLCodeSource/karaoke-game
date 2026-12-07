@@ -28,7 +28,7 @@ A host's session opens every managing route. The API key opens only the routes s
 
 | Guard | Routes | Who |
 | --- | --- | --- |
-| `host-or-key` (`auth.host_or_key`, with the audit log `auth.require_host_or_key`) | `POST /api/v1/songs`, `POST /api/v1/songs/{id}/reprocess`, `POST /api/v1/reprocess`, `PUT /api/v1/songs/{id}/stems/active`, `POST /api/v1/music/import` | a host, or the key: the batch runner, ingest with curl, the MCP server |
+| `host-or-key` (`auth.host_or_key`, with the audit log `auth.require_host_or_key`) | `POST /api/v1/songs`, `POST /api/v1/songs/{id}/reprocess`, `POST /api/v1/reprocess`, `PUT /api/v1/songs/{id}/stems/active`, `POST /api/v1/music/import`, `POST /api/v1/music/files/import` | a host, or the key: the batch runner, ingest with curl, the MCP server |
 | `host` (`auth.host_only`, with the audit log `auth.require_host`) | every other managing route: deleting a song, note and lyric corrections, word timing, the lyrics and cover backfills, the debug pitch traces, the hosts routes and the audit log | a host only; the key alone is `401` |
 
 - **On the scripts' routes, a key that is sent is always checked**, so a wrong key is refused (401) even from a host's

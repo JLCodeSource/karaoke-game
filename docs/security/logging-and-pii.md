@@ -80,7 +80,7 @@ text of the cause or a path; the cause stays attached to the exception for the t
 
 Tracebacks are unchanged (they carry paths of the code, redacted for secrets). Tests use the shared logger's capture,
 the `logged` fixture of `shared/testing/logs.py`: `tests/shared/test_logs_hold_no_paths.py`,
-`separation_service/tests/test_logs_hold_no_paths.py`, `notes_service/tests/test_logs_hold_no_paths.py`.
+`separation_service/tests/test_logs_hold_no_paths.py` (the engine logs the model name, the error class and the quality, never the model directory or the audio path), `notes_service/tests/test_logs_hold_no_paths.py`.
 
 ## The policy from the app
 
@@ -89,7 +89,3 @@ adds the same `Content-Security-Policy` and `X-Frame-Options: SAMEORIGIN` to eve
 included (the outermost middleware). Caddy sets the same two headers and replaces them. The app cannot read
 `ops/Caddyfile` at run time (it is not in the image), so `karaoke_app/tests/test_security_csp.py` reads the Caddyfile
 and `frontend/e2e/csp.txt` and fails if the app's copy differs.
-
-## Not fixed here
-
-- `separation_service/separation_engine.py` still logs the model cache directory and, on failure, the audio path.
