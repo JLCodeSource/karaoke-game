@@ -38,12 +38,13 @@ from api import (
     read_limited,
 )
 from auth import require_host, require_host_or_key
+from catalog import Catalog
 from cover_backfill import usable_cover
 from models import IngestResponse, MelodyNote
 from rate_limit import limited
 from settings import Settings
 from shared.schemas.lyric_alignment import TimedLyrics
-from shared.schemas.song_package import AUDIO_EXTENSIONS, SongManifest
+from shared.schemas.song_package import AUDIO_EXTENSIONS, SongManifest, StoredSong
 from store import SongStore
 from ultrastar import UltraStarError, UltraStarSong, export_ultrastar, parse_ultrastar, timed_from_lines
 
@@ -256,29 +257,21 @@ async def _timed_lyrics(store: SongStore, song_id: str) -> TimedLyrics | None:
     return timed_from_lines(lines) if lines else None
 
 
-@router.get(
-    "/api/v1/songs/{song_id}/ultrastar",
-    dependencies=[Depends(require_host), *export_limit],
-    response_class=StreamingResponse,
-    responses={200: {"content": {"application/zip": {}}, "description": "the song as an UltraStar folder, zipped"}},
-)
-async def export_ultrastar_zip(song_id: str, store: Store, catalog: Cat) -> StreamingResponse:
-    """The song as an UltraStar (format 1.0.0) zip: its ``.txt`` with notes and word timing, its audio and its cover."""
-    await known_song(song_id, store)
-    stored = await store.get_song(song_id)
-    timed = await _timed_lyrics(store, song_id)
-    melody = await store.get_melody(song_id)
-    if stored is None or timed is None or melody is None:
+async def _export_files(store: SongStore, catalog: Catalog | None, song: StoredSong) -> list[tuple[str, bytes, int]]:
+    """The zip's members (name, data, compression): the song file, the audio, and the cover when there is one."""
+    timed = await _timed_lyrics(store, song.song_id)
+    melody = await store.get_melody(song.song_id)
+    if timed is None or melody is None:
         _refuse("The song has no lyrics or no notes to export yet", status.HTTP_409_CONFLICT)
-    known = await catalog.get(song_id) if catalog is not None else None
-    audio = await store.storage.get_object(store.settings.source_bucket, stored.audio_key)
-    art = await store.get_cover(song_id)
-    stem = file_stem(stored.manifest.artist, stored.manifest.title)
-    audio_name = stem + PurePosixPath(stored.audio_key).suffix.lower()
+    known = await catalog.get(song.song_id) if catalog is not None else None
+    audio = await store.storage.get_object(store.settings.source_bucket, song.audio_key)
+    art = await store.get_cover(song.song_id)
+    stem = file_stem(song.manifest.artist, song.manifest.title)
+    audio_name = stem + PurePosixPath(song.audio_key).suffix.lower()
     cover_name = stem + _COVER_EXTENSIONS[art[1]] if art else None
     txt = export_ultrastar(
-        title=stored.manifest.title,
-        artist=stored.manifest.artist,
+        title=song.manifest.title,
+        artist=song.manifest.artist,
         audio=audio_name,
         cover=cover_name,
         lyrics=timed,
@@ -288,6 +281,23 @@ async def export_ultrastar_zip(song_id: str, store: Store, catalog: Cat) -> Stre
     files = [(stem + ".txt", txt.encode(), zipfile.ZIP_DEFLATED), (audio_name, audio, zipfile.ZIP_STORED)]
     if art and cover_name:
         files.append((cover_name, art[0], zipfile.ZIP_STORED))
+    return files
+
+
+@router.get(
+    "/api/v1/songs/{song_id}/ultrastar",
+    dependencies=[Depends(require_host), *export_limit],
+    response_class=StreamingResponse,
+    responses={200: {"content": {"application/zip": {}}, "description": "the song as an UltraStar folder, zipped"}},
+)
+async def export_ultrastar_zip(song_id: str, store: Store, catalog: Cat) -> StreamingResponse:
+    """The song as an UltraStar (format 1.0.0) zip: its ``.txt`` with notes and word timing, its audio and its cover."""
+    await known_song(song_id, store)
+    song = await store.get_song(song_id)
+    if song is None:  # removed since the check above
+        _refuse("Song not found", status.HTTP_404_NOT_FOUND)
+    files = await _export_files(store, catalog, song)
+    stem = file_stem(song.manifest.artist, song.manifest.title)
     return StreamingResponse(
         zip_stream(files), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{stem}.zip"'}
     )
