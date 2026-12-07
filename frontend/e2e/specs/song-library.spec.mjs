@@ -67,3 +67,43 @@ test("the site opens on the song library: search, filters, and adding a folder f
   await page.goto(`/${href}`);
   await expect(page.locator("#player")).toBeVisible();
 });
+
+test("a host finds lyrics online from the library page (the lookup is stubbed: no real LRCLIB calls)", async ({ open, seed }) => {
+  const host = await open("host");
+  const { page } = host;
+  await seed.host(host.context);
+  await page.goto("/music.html");
+  await page.locator("#rescan-all").click();
+  await expect(page.locator("#folder-status")).toHaveText(/^Scan finished: /, { timeout: 60_000 });
+
+  const asked = [];
+  const answers = [
+    { checked: 20, found: 3, remaining: 5 },
+    { checked: 5, found: 1, failed: 1, remaining: 0 },
+  ];
+  await page.route("**/api/v1/music/lookup", (route) => {
+    asked.push(route.request().postDataJSON());
+    return route.fulfill({ json: answers[asked.length - 1] });
+  });
+  await page.goto("/");
+  await expect(page.locator("#library-table")).toBeVisible();
+
+  // keyboard: the button is reached with Tab order and pressed with Enter
+  const find = page.getByRole("button", { name: "Find lyrics online" });
+  await find.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#lookup-status")).toHaveText("Done. Checked 25, found 4, 1 failed.");
+  expect(asked).toEqual([{ limit: 20 }, { limit: 20 }]);
+  await expect(find).toBeEnabled();
+
+  // online lookups switched off: a plain message
+  await page.unroute("**/api/v1/music/lookup");
+  await page.route("**/api/v1/music/lookup", (route) =>
+    route.fulfill({ status: 503, json: { detail: "Online lookups are switched off (ENRICH_ONLINE=0)" } }),
+  );
+  await find.click();
+  await expect(page.locator("#lookup-status")).toHaveText("Online lookups are switched off (ENRICH_ONLINE=0)");
+
+  const found = await new AxeBuilder({ page }).analyze();
+  expect(found.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), "accessibility problems").toEqual([]);
+});
