@@ -71,7 +71,9 @@ class MusicFileRow(Base):
     lyrics_kind: Mapped[str | None] = mapped_column(String(8))
     lyrics_source: Mapped[str | None] = mapped_column(String(16))
     art_from: Mapped[str | None] = mapped_column(String(16))
-    pitch_found: Mapped[bool | None] = mapped_column(Boolean)
+    has_word_timing: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    has_pitch: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    lrclib_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     song_id: Mapped[str | None] = mapped_column(UUID(as_uuid=False), ForeignKey("songs.song_id", ondelete="SET NULL"))
     seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -101,17 +103,10 @@ class IndexedFile:
     lyrics_kind: str | None
     lyrics_source: str | None
     art_from: str | None
-    pitch_found: bool | None
+    has_word_timing: bool
+    has_pitch: bool
     song_id: str | None
     folder_path: str  # the folder's path, relative to the music root
-
-    @property
-    def has_word_timing(self) -> bool:  # stub: not stored yet
-        return False
-
-    @property
-    def has_pitch(self) -> bool:  # stub: not stored yet
-        return False
 
     @property
     def root_path(self) -> str:
@@ -151,7 +146,8 @@ def _indexed(row: MusicFileRow, folder_path: str) -> IndexedFile:
         lyrics_kind=row.lyrics_kind,
         lyrics_source=row.lyrics_source,
         art_from=row.art_from,
-        pitch_found=row.pitch_found,
+        has_word_timing=row.has_word_timing,
+        has_pitch=row.has_pitch,
         song_id=row.song_id,
         folder_path=folder_path,
     )
@@ -171,6 +167,8 @@ def _values(folder_id: int, file: MusicFile, mtime_ns: int) -> dict[str, object]
         "lyrics_kind": file.lyrics,
         "lyrics_source": file.lyrics_from,
         "art_from": file.art_from,
+        "has_word_timing": file.has_word_timing,
+        "has_pitch": file.has_pitch,
     }
 
 
@@ -267,8 +265,8 @@ class MusicLibrary:
         q: str | None = None,
         imported: bool | None = None,
         has_lyrics: bool | None = None,
-        has_word_timing: bool | None = None,  # noqa: ARG002 stub: the filters arrive with the stored columns
-        has_pitch: bool | None = None,  # noqa: ARG002
+        has_word_timing: bool | None = None,
+        has_pitch: bool | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> FilePage:
@@ -284,6 +282,10 @@ class MusicLibrary:
             where.append(MusicFileRow.song_id.is_not(None) if imported else MusicFileRow.song_id.is_(None))
         if has_lyrics is not None:
             where.append(MusicFileRow.lyrics_found.is_(has_lyrics))
+        if has_word_timing is not None:
+            where.append(MusicFileRow.has_word_timing.is_(has_word_timing))
+        if has_pitch is not None:
+            where.append(MusicFileRow.has_pitch.is_(has_pitch))
         order = (
             func.lower(func.coalesce(MusicFileRow.artist, "")),
             func.lower(func.coalesce(MusicFileRow.album, "")),
