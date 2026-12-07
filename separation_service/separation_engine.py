@@ -227,7 +227,7 @@ class SeparationEngine:
         model_filename = option.model
         # Only one model is kept in memory; switching quality reloads (the 4 GB GPU can't hold both).
         if self._separator is None or self._loaded_filename != model_filename or self._loaded_option != option:
-            logger.info("Loading separation model %s (models cached in %s)", model_filename, self.model_dir)
+            logger.info("Loading separation model %s", model_filename)
             device, gpu_name = torch_device()
             logger.info("Separation device: %s%s", device, f" ({gpu_name})" if gpu_name else "")
             if device == "cpu" and not get_settings().force_cpu:
@@ -367,7 +367,7 @@ class SeparationEngine:
                 self._mix_accompaniment(option, Path(output_dir))
                 self._record(quality, option, time.perf_counter() - started, audio_length(audio_path), other_gpu_processes)
         except Exception as err:
-            logger.exception("Separation failed for %s", audio_path)
+            logger.exception("Separation failed (%s, quality %s)", type(err).__name__, quality)
             msg = f"Failed to separate audio ({type(err).__name__})"
             raise SeparationError(msg) from err
 

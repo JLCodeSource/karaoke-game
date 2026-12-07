@@ -9,7 +9,8 @@ Everything the game keeps lives in host folders, not Docker named volumes, so `d
 | `MINIO_DATA_DIR` | `$KARAOKE_DATA_DIR/minio` | audio, stems, lyrics, melody, recordings, pitch traces (MinIO) |
 | `POSTGRES_DATA_DIR` | `$KARAOKE_DATA_DIR/postgres` | the song catalog, singing queue, players and scores (Postgres) |
 | `BACKUP_DATA_DIR` | `$KARAOKE_DATA_DIR/backups` | nightly dumps of the Postgres database |
-| `MUSIC_DIR` | `$KARAOKE_DATA_DIR/music` | your own music, mounted **read-only** for the "Your music" page |
+| `MUSIC_HOST_ROOT` | `$MUSIC_DIR`, else `$KARAOKE_DATA_DIR/music` | the one host folder the library can see, mounted **read-only** at `/music`; see [Your music folders](#your-music-folders) |
+| `MUSIC_DIR` | `$KARAOKE_DATA_DIR/music` | the older name for the same setting; it still works when `MUSIC_HOST_ROOT` is empty |
 | `CADDY_DATA_DIR` | `$KARAOKE_DATA_DIR/caddy` | Caddy's certificates and certificate authority (only with the `https` profile, [https.md](https.md)) |
 
 What is in MinIO and what is in Postgres is listed in [data-model.md](data-model.md). Recordings (`karaoke-recordings` bucket, private, one object pair per take) live in the same MinIO. For a ZFS host give
@@ -18,6 +19,23 @@ MinIO there; deleting a take through the API removes its objects.
 
 Empty values in `.env` mean "use the default". Redpanda's topics are deliberately kept in RAM: they only carry
 events, and the stored data is the source of truth.
+
+## Your music folders
+
+The "Your music" page keeps a list of folders, and each is scanned for songs. The containers can only see what is
+mounted, so compose mounts **one** host folder, the music root, read-only at `/music` inside the app. The page's
+"Add folder" browses subfolders of that root, and only those can be added.
+
+- **Nothing changes for an existing install.** With `MUSIC_HOST_ROOT` empty, the mount is `MUSIC_DIR` as before, and that
+  folder becomes the first folder in the list when the database is upgraded.
+- **To reach more of the machine**, set `MUSIC_HOST_ROOT` in `.env` to a bigger folder and restart: your home folder
+  (`MUSIC_HOST_ROOT=/home/you`), a mounted drive (`MUSIC_HOST_ROOT=/mnt/music`), or a whole disk. Then pick the folders
+  that hold music in the page. With a chosen root nothing is registered or scanned until you add folders.
+- **Read-only, always.** The mount is `:ro` and the app never writes into it: scanning, importing and the lyric lookups
+  only read. A symlink that points outside the root is not followed, and a path with `..` or an absolute path is refused.
+- **Permissions:** the app runs as an unprivileged user (10001), so it can read only what that user can: give it read
+  access (`chmod -R o+rX` on the music, or a group) rather than running anything as root.
+- Removing a folder from the list forgets its index only. Songs already imported stay in the game.
 
 ## Recommended layout on ZFS
 

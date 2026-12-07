@@ -16,13 +16,28 @@
 </header>
 <main>
   <h1>Your music</h1>
-  <p class="hint">The songs in your music folder and what they already have. Nothing here changes your files:
+  <p class="hint">The songs in your music folders and what they already have. Nothing here changes your files:
     importing copies the songs you choose into the game, with their lyrics and cover art, ready to sing.</p>
   <p class="hint">Want to compare how songs separate? <a href="lab.html">Open the listening lab</a></p>
   <div id="not-set" hidden>
-    <p>No music folder is set. Put <code>MUSIC_DIR=/path/to/your/music</code> in <code>.env</code> and restart the
-      game; the folder is mounted read-only.</p>
+    <p>No music folder is mounted. Put <code>MUSIC_HOST_ROOT=/path/to/your/music</code> in <code>.env</code> and restart
+      the game; it is mounted read-only, and a host then picks folders inside it here.</p>
   </div>
+  <section id="folders" aria-labelledby="folders-title">
+    <h2 id="folders-title">Folders</h2>
+    <ul id="folder-list"></ul>
+    <div id="folder-tools" hidden>
+      <button id="add-folder" title="Choose a folder of your music to add to the list">Add a folder</button>
+      <button id="rescan-all" title="Look through every folder again for new, changed and removed files">Rescan all</button>
+    </div>
+    <p id="folder-status" aria-live="polite"></p>
+    <div id="browser" hidden>
+      <p>Choose a folder: <code id="browse-path"></code> <button id="browse-up" hidden>Up</button></p>
+      <ul id="browse-list"></ul>
+      <button id="browse-add">Add this folder</button>
+      <button id="browse-close">Cancel</button>
+    </div>
+  </section>
   <div class="bar">
     <input id="filter" type="search" placeholder="Search title, artist, album or path" aria-label="Search your music">
     <button id="find-all" hidden title="Look up timed lyrics and covers for every listed song that lacks them">Find all missing</button>
