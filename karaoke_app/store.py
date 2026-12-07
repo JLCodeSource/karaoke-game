@@ -356,6 +356,12 @@ class SongStore:
         """Where a host's correction is kept, beside the original (notes in the melody bucket, lines in the lyrics one)."""
         return f"{song_id}.edited.json"
 
+    async def put_melody(self, song_id: str, notes: list[dict[str, Any]]) -> None:
+        """Store the song's notes as the notes service would have: for a song that came with them."""
+        await self.storage.put_bytes(
+            self.settings.melody_bucket, f"{song_id}.json", json.dumps(notes).encode(), content_type="application/json"
+        )
+
     async def get_melody(self, song_id: str, *, edited: bool = True) -> list[dict[str, Any]] | None:
         """The song's notes: the corrected copy when there is one (unless ``edited`` is False), else as extracted."""
         if edited and (corrected := await self.get_edited_melody(song_id)) is not None:

@@ -50,6 +50,7 @@ from shares_routes import router as shares_router
 from singing_queue import SingingQueue
 from store import SongStore
 from tracker import StatusTracker
+from ultrastar_routes import router as ultrastar_router
 
 
 def _frontend_dir() -> Path | None:
@@ -158,6 +159,7 @@ def make_app(*, api_docs: bool) -> FastAPI:
     DefaultEndpoints(service_name="karaoke-app").register_endpoints(app)
     app.include_router(api_router)
     app.include_router(music_router)
+    app.include_router(ultrastar_router)
     app.include_router(music_folders_router)
     app.include_router(lyric_lines_router)
     app.include_router(cover_router)
