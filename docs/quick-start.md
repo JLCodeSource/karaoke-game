@@ -58,7 +58,7 @@ first.
 - The folders belong to `DATA_UID` afterwards, so reading them by hand needs `sudo`. To keep them yours instead, put
   your own ids in `.env` before the first start: `DATA_UID=$(id -u)` and `DATA_GID=$(id -g)`.
 - Your music folder (`data/music` by default) is mounted read-only and is not touched: put songs in it as you like.
-  If Docker created it, it is root's: `sudo cp` into it, or set `MUSIC_DIR` in `.env` to a folder of yours.
+  If Docker created it, it is root's: `sudo cp` into it, or set `MUSIC_HOST_ROOT` (or the older `MUSIC_DIR`) in `.env` to a folder of yours; the "Your music" page picks folders inside it ([storage.md](storage.md#your-music-folders)).
 
 Where the data lives, and how to move it, is in [storage.md](storage.md).
 

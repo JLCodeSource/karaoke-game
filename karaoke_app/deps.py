@@ -11,6 +11,8 @@ from catalog import Catalog
 from cover_backfill import CoverSummary
 from lyrics_fetch import BackfillSummary
 from lyrics_jobs import BackfillJobs
+from music_index import ScanCounts
+from music_library import MusicLibrary
 from pitch_traces import PitchTraceStore
 from publisher import Publisher, RedpandaPublisher
 from recordings import RecordingStore
@@ -68,6 +70,17 @@ def get_backfill_jobs(request: Request) -> BackfillJobs[BackfillSummary]:
 def get_cover_jobs(request: Request) -> BackfillJobs[CoverSummary]:
     """The cover backfill jobs of this app (in memory: one process runs them)."""
     jobs: BackfillJobs[CoverSummary] = request.app.state.cover_jobs
+    return jobs
+
+
+def get_music_library(request: Request) -> MusicLibrary | None:
+    """The music index, or None when the app runs without a database."""
+    return getattr(request.app.state, "music_library", None)
+
+
+def get_music_jobs(request: Request) -> BackfillJobs[ScanCounts]:
+    """The music scans of this app (in memory: one process runs them)."""
+    jobs: BackfillJobs[ScanCounts] = request.app.state.music_jobs
     return jobs
 
 

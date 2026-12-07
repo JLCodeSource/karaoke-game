@@ -311,11 +311,19 @@ A take is kept in the private `karaoke-recordings` bucket, readable only by its 
 
 ## Your music folder
 
-When `MUSIC_ROOT` is set (compose mounts `MUSIC_DIR` there, read-only), the "Your music" page uses these (open).
+When `MUSIC_ROOT` is set (compose mounts `MUSIC_HOST_ROOT`, else `MUSIC_DIR`, there, read-only), the "Your music" page uses these. Hosts add folders under the root; their files are indexed in Postgres (`music_folders`, `music_files`).
 
 | Route | Does |
 |---|---|
 | `GET /api/v1/music?q=` | `{configured, total, files: [{path, title, artist, album, duration, lyrics, lyrics_from, art_from}]}`, up to 2000 matches; `configured: false` without a folder |
+| `GET /api/v1/music/folders` | `{configured, folders: [{folder_id, path, label, added_by, created_at, last_scan_at, scan_status, file_count}]}`; `path` is relative to the music root (`.` is the root itself) and `scan_status` is `never`, `scanning`, `done` or `failed` |
+| `GET /api/v1/music/browse?path=` (host) | `{path, parent, folders: [{name, path}]}`: the visible subfolders under the root (default `.`); `400` for `..`, an absolute path or a link out of the root, `404` for a missing folder |
+| `POST /api/v1/music/folders` (host) | `{path, label?}`: adds a folder of the root (`201`; `400` outside the root, `404` not a folder, `409` already added) |
+| `DELETE /api/v1/music/folders/{id}` (host) | forgets the folder and its index (`204`); the files are never touched |
+| `POST /api/v1/music/scan` (host) | `{folder_id?}`: scans one folder or all in the background (`202`, `{job_id, state, total, processed, counts}`; `409` with the running job when one is). Incremental on size and mtime; files that went are dropped; a folder that cannot be read keeps its index and is marked `failed` |
+| `GET /api/v1/music/scan/{job_id}` (host) | the job: `state` `running`, `done` or `failed`, files `processed` of `total`, `counts` `{added, updated, unchanged, removed}` |
+| `GET /api/v1/music/files?folder_id=&q=&imported=&has_lyrics=&page=&page_size=` | `{configured, total, page, page_size, files: [{file_id, folder_id, path, root_path, title, artist, album, duration, lyrics, lyrics_source, art_from, pitch_found, song_id}]}` from the index; `root_path` is what the art and enrich routes take |
+| `POST /api/v1/music/files/import` (host or API key, same-origin) | `{ids: [1 to 50 file ids]}`: the paths import below, by indexed file; answers `{results: [{file_id, path, status, song_id, reason}]}` and remembers the song on the file (`imported=true` lists it) |
 | `GET /api/v1/music/art?path=` | the file's cover art (`404` if none, `400` for a path outside the folder) |
 | `POST /api/v1/music/enrich` | `{path}`: looks up timed lyrics on LRCLIB and cover art on the Cover Art Archive, answers `{path, looked_for, lyrics, art}`; `503` when `ENRICH_ONLINE=0` |
 | `GET /api/v1/music/found-art?path=` | the cover art `enrich` found |
