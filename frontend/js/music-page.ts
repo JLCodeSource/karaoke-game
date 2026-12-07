@@ -1,7 +1,7 @@
 // The "Your music" page: what is in the music folder and what each file already has.
 import { describeError } from "./errors.js";
 import { hideKeyForHost, KEY_STORE } from "./host-key.js";
-import { byId as $ } from "./dom.js";
+import { byId as $, coverImage, make } from "./dom.js";
 import {
   addFolder,
   artUrl,
@@ -39,24 +39,6 @@ interface RowCells {
 
 /** A table row that remembers the file it shows, its cells and the checkbox that chooses it. */
 type FileRow = HTMLTableRowElement & { file: MusicFile; pick: HTMLInputElement; parts: RowCells };
-
-/** A small cover image: decoration (the song is named beside it), fetched only when it scrolls into view. */
-function coverImage(src: string, title = ""): HTMLImageElement {
-  const img = document.createElement("img");
-  img.src = src;
-  img.alt = "";
-  img.loading = "lazy";
-  if (title) img.title = title;
-  return img;
-}
-
-/** A new element with a class and text, either left out when empty. */
-function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  if (className) el.className = className;
-  if (text) el.textContent = text;
-  return el;
-}
 
 function row(file: MusicFile): FileRow {
   const pick = document.createElement("input");
