@@ -76,7 +76,8 @@ The services and the shared helpers log ids (song, request, job, user), counts, 
 A lookup log names the host of the service, the status or the error class (`lookup at lrclib.net failed (ConnectError)`),
 never the URL (its query holds the title and artist). A failed object removal names the bucket and the error class. A
 separation error says what failed and the error class (`Failed to separate audio for song <id> (RuntimeError)`), not the
-text of the cause or a path; the cause stays attached to the exception for the traceback in the log.
+text of the cause or a path; the cause stays attached to the exception. A failure is logged at ERROR with the error class only; its traceback (whose
+text can hold a path) is logged at DEBUG, which the services do not enable.
 
 Tracebacks are unchanged (they carry paths of the code, redacted for secrets). Tests use the shared logger's capture,
 the `logged` fixture of `shared/testing/logs.py`: `tests/shared/test_logs_hold_no_paths.py`,

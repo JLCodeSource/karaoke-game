@@ -11,7 +11,7 @@ import tempfile
 import urllib3
 from minio.error import MinioException
 
-from separation_engine import SeparationEngine, SeparationError
+from separation_engine import SeparationEngine, SeparationError, log_failure
 from settings import get_settings
 from shared.separation_options import get_option
 from shared.utils.logger import logger
@@ -123,7 +123,7 @@ class StemSeparator:
             await self.cleanup_temp_files([local_audio_path, vocal_path, accompaniment_path])
 
         except Exception as err:  # any failure becomes this service's own error, with its cause attached
-            logger.exception("Error separating audio for %s", song_id)
+            log_failure(f"Error separating audio for {song_id}", err)
             msg = f"Failed to separate audio for song {song_id} ({type(err).__name__})"
             raise StemSeparationError(msg) from err
         else:
