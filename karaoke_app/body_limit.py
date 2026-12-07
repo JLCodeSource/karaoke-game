@@ -17,11 +17,24 @@ MIB = 1024 * 1024
 DEFAULT_CAP = 1 * MIB  # JSON bodies and anything not listed below
 # manifest (64 KiB), lyrics (1 MiB) and framing beside the three audio parts; the cover is added on top
 SONG_UPLOAD_EXTRA = 2 * MIB
+ULTRASTAR_FRAMING = 64 * 1024  # the form's small fields and the multipart framing
 MELODY_CAP = 4 * MIB  # PUT melody: up to 20,000 notes of JSON
+
+
+def _song_cap(s: Settings) -> int:
+    """Three audio parts (audio, vocals, accompaniment), the manifest and lyrics with their framing, and a cover."""
+    return 3 * s.max_upload_bytes + SONG_UPLOAD_EXTRA + s.max_cover_bytes
+
+
+def _ultrastar_cap(s: Settings) -> int:
+    """One audio file or one zip (each up to max_upload_bytes), the txt (under 1 MiB), the optional cover, the framing."""
+    return s.max_upload_bytes + MIB + s.max_cover_bytes + ULTRASTAR_FRAMING
+
 
 # Each route with a cap of its own: method, path pattern (matched whole), and its cap from the settings.
 _CAPS: tuple[tuple[str, re.Pattern[str], Callable[[Settings], int]], ...] = (
-    ("POST", re.compile(r"/api/v1/songs"), lambda s: 3 * s.max_upload_bytes + SONG_UPLOAD_EXTRA + s.max_cover_bytes),
+    ("POST", re.compile(r"/api/v1/songs"), _song_cap),
+    ("POST", re.compile(r"/api/v1/songs/ultrastar"), _ultrastar_cap),
     ("POST", re.compile(r"/api/v1/recordings|/api/v1/queue/[^/]+/recording"), lambda s: s.max_upload_bytes),
     ("POST", re.compile(r"/api/v1/debug/pitch-traces"), lambda s: s.pitch_trace_max_bytes),
     ("PUT", re.compile(r"/api/v1/songs/[^/]+/melody"), lambda _: MELODY_CAP),

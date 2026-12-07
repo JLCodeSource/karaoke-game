@@ -6,18 +6,19 @@ import logging
 import os
 import tempfile
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from separation_command_handler import SeparationCommandHandler
+from separation_engine import SeparationEngine, SeparationError
 from separation_event_producer import SeparationEventProducer
 from shared.interfaces.base_consumer import BaseConsumer
 from shared.interfaces.base_producer import BaseProducer
 from shared.schemas.separated_event import SeparatedEvent, SeparatedEventStatus
 from shared.testing.logs import logged, text_of  # noqa: F401 - logged is a fixture, found by name
 from shared.utils.redpanda import RedpandaClient, message_with
-from stem_separator import StemSeparator
+from stem_separator import StemSeparationError, StemSeparator
 
 PRIVATE = "private-folder-name"
 SONG = "tune-one"
@@ -140,3 +141,92 @@ async def test_a_message_that_is_not_a_command_is_not_dumped(
     assert "audio-commands" in said
     assert_hides(said, "private-words")
     await asyncio.sleep(0)
+
+
+def test_the_engine_logs_neither_the_model_directory_nor_the_audio_path(
+    tmp_path: Path,
+    logged: list[logging.LogRecord],  # noqa: F811 - the fixture, imported by name
+) -> None:
+    models = tmp_path / "model-cache-folder"
+    audio = tmp_path / PRIVATE
+    audio.write_bytes(b"x")
+    engine = SeparationEngine(model_dir=str(models))
+    separator = MagicMock()
+    separator.separate.side_effect = RuntimeError("boom")
+    with patch("separation_engine.Separator", return_value=separator), pytest.raises(SeparationError):
+        engine.separate(str(audio), str(tmp_path / "out"))
+    said = text_of(logged)
+    assert "Loading separation model" in said
+    assert "Separation failed" in said
+    assert "RuntimeError" in said
+    assert_hides(said, PRIVATE, "model-cache-folder", str(tmp_path))
+
+
+def test_separation_error_text_holds_no_path_or_cause_text(tmp_path: Path) -> None:
+    engine = SeparationEngine(model_dir=str(tmp_path))
+    audio = tmp_path / PRIVATE
+    with pytest.raises(FileNotFoundError) as missing:
+        engine.separate(str(audio), str(tmp_path / "out"))
+    assert PRIVATE not in str(missing.value)
+    audio.write_bytes(b"x")
+    separator = MagicMock()
+    separator.separate.side_effect = RuntimeError(f"cannot read {audio}")
+    with patch("separation_engine.Separator", return_value=separator), pytest.raises(SeparationError) as failed:
+        engine.separate(str(audio), str(tmp_path / "out"))
+    assert PRIVATE not in str(failed.value)
+    assert "RuntimeError" in str(failed.value)
+
+
+@pytest.mark.asyncio
+async def test_stem_separation_error_text_holds_no_path(stem_separator: StemSeparator, tmp_path: Path) -> None:
+    with (
+        patch.object(stem_separator, "get_local_audio_path", side_effect=OSError(f"cannot open {tmp_path / PRIVATE}")),
+        pytest.raises(StemSeparationError) as failed,
+    ):
+        await stem_separator.separate_audio(SONG, "minio://b/k.mp3")
+    assert SONG in str(failed.value)
+    assert PRIVATE not in str(failed.value)
+    assert "OSError" in str(failed.value)
+    with pytest.raises(FileNotFoundError) as missing:
+        await stem_separator.get_local_audio_path(str(tmp_path / PRIVATE))
+    assert PRIVATE not in str(missing.value)
+
+
+def _info_and_up_hold_no_traceback(records: list[logging.LogRecord]) -> None:
+    for record in records:
+        if record.levelno >= logging.INFO:
+            assert record.exc_info is None, f"{record.getMessage()!r} carries a traceback above debug level"
+
+
+def test_a_failed_separation_logs_no_traceback_above_debug(
+    tmp_path: Path,
+    logged: list[logging.LogRecord],  # noqa: F811 - the fixture, imported by name
+) -> None:
+    audio = tmp_path / PRIVATE
+    audio.write_bytes(b"x")
+    separator = MagicMock()
+    separator.separate.side_effect = RuntimeError(f"cannot read {audio}")
+    with patch("separation_engine.Separator", return_value=separator), pytest.raises(SeparationError):
+        SeparationEngine(model_dir=str(tmp_path)).separate(str(audio), str(tmp_path / "out"))
+    _info_and_up_hold_no_traceback(logged)
+    assert_hides(text_of(logged), PRIVATE)
+    assert any(r.levelno == logging.DEBUG and r.exc_info for r in logged), "the traceback is still there at debug level"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_stem_separation_logs_no_traceback_above_debug(
+    stem_separator: StemSeparator,
+    tmp_path: Path,
+    logged: list[logging.LogRecord],  # noqa: F811 - the fixture, imported by name
+) -> None:
+    with (
+        patch.object(stem_separator, "get_local_audio_path", side_effect=OSError(f"cannot open {tmp_path / PRIVATE}")),
+        pytest.raises(StemSeparationError),
+    ):
+        await stem_separator.separate_audio(SONG, "minio://b/k.mp3")
+    _info_and_up_hold_no_traceback(logged)
+    said = text_of(logged)
+    assert SONG in said
+    assert "OSError" in said
+    assert_hides(said, PRIVATE)
+    assert any(r.levelno == logging.DEBUG and r.exc_info for r in logged)

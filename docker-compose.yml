@@ -326,6 +326,8 @@ services:
       - TRUSTED_PROXIES=${TRUSTED_PROXIES:-${COMPOSE_SUBNET:-10.201.164.0/24}}  # who X-Forwarded-For is believed from
       # Upload caps (docs/security/uploads-and-paths.md). Raising MAX_UPLOAD_MB or MAX_COVER_BYTES also needs Caddy's max_size raised.
       - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-100}
+      - HOST_AUDIT_KEEP_DAYS=${HOST_AUDIT_KEEP_DAYS:-180}  # host audit log retention (docs/security/hosts.md); 0 keeps all
+      - HOST_AUDIT_KEEP_GRANTS_DAYS=${HOST_AUDIT_KEEP_GRANTS_DAYS:-720}
       - MAX_MANIFEST_BYTES=${MAX_MANIFEST_BYTES:-65536}
       - MAX_LYRICS_BYTES=${MAX_LYRICS_BYTES:-1048576}
       - MAX_SIDECAR_BYTES=${MAX_SIDECAR_BYTES:-1048576}
@@ -334,6 +336,7 @@ services:
       - API_DOCS=${API_DOCS:-0}  # 1: serve /docs, /redoc and /openapi.json (development only)
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-karaoke}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-karaoke}
       - MUSIC_ROOT=/music
+      - MUSIC_AUTO_ADD=${MUSIC_HOST_ROOT:+0}  # a chosen host root is not scanned until the host picks folders in it
       - ENRICH_ONLINE=${ENRICH_ONLINE:-1}  # 0: never look up lyrics or covers online
       - IMPORT_SEPARATION_OPTIONS=${IMPORT_SEPARATION_OPTIONS:-fast,melband,high,bsr368}  # an import's options, fastest first
       - ENRICH_USER_AGENT=${ENRICH_USER_AGENT:-}
@@ -342,8 +345,9 @@ services:
       - KARAOKE_HTTPS=${KARAOKE_HTTPS:-}
       - HTTPS_PORT=${HTTPS_PORT:-8443}
     volumes:
-      # Your music folder, read-only: the "Your music" page lists it. Set MUSIC_DIR in .env; see docs/storage.md.
-      - ${MUSIC_DIR:-${KARAOKE_DATA_DIR:-./data}/music}:/music:ro
+      # One host folder, read-only, at /music: the library page picks folders inside it. MUSIC_HOST_ROOT in .env (a whole
+      # drive or home folder is fine); MUSIC_DIR, the older name, still works. See docs/storage.md.
+      - ${MUSIC_HOST_ROOT:-${MUSIC_DIR:-${KARAOKE_DATA_DIR:-./data}/music}}:/music:ro
       - *redpanda-ca
     depends_on:
       <<: *after-init

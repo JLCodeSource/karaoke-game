@@ -5,7 +5,7 @@ import re
 from shared.testing.redpanda_options import broker_options
 from tests.compose_support import ROOT, e2e_config, e2e_volumes, environ_without
 
-HOST_FOLDER_SETTINGS = ("MUSIC_DIR", "KARAOKE_DATA_DIR", "MINIO_DATA_DIR", "POSTGRES_DATA_DIR")
+HOST_FOLDER_SETTINGS = ("MUSIC_DIR", "MUSIC_HOST_ROOT", "KARAOKE_DATA_DIR", "MINIO_DATA_DIR", "POSTGRES_DATA_DIR")
 
 
 def test_the_e2e_stack_bind_mounts_no_data_folder_from_the_worktree() -> None:

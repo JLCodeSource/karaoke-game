@@ -25,7 +25,7 @@ serves the static player from `frontend/`, and keeps the shared singing queue, p
 
 Configuration (environment): `KARAOKE_API_KEY` (required to enable ingest), `DATABASE_URL` (Postgres; without it the
 catalog, queue, accounts and scores are off), `MAX_UPLOAD_MB` (default 100), `CORS_ORIGINS`, `FRONTEND_DIR`,
-`MUSIC_ROOT`, `ENRICH_ONLINE`, `ENRICH_USER_AGENT`, `KARAOKE_HOST`, `KARAOKE_HTTPS`, `HTTPS_PORT`, `PITCH_TRACE_MAX_BYTES`,
+`MUSIC_ROOT`, `MUSIC_AUTO_ADD`, `ENRICH_ONLINE`, `ENRICH_USER_AGENT`, `KARAOKE_HOST`, `KARAOKE_HTTPS`, `HTTPS_PORT`, `PITCH_TRACE_MAX_BYTES`,
 `MINIO_*`, `REDPANDA_BROKERS`, and `MINIO_<NAME>_BUCKET` / `AUDIO_COMMAND_TOPIC` / `LYRICS_EVENT_TOPIC` overrides (defaults in
 `shared/config.py`). Startup chores can be switched off with `KARAOKE_DISABLE_BACKFILL=1`, `KARAOKE_DISABLE_REQUEUE=1`
 and `KARAOKE_DISABLE_TRACKER=1`. Pending Alembic migrations (`migrations/`) run when the app starts.
