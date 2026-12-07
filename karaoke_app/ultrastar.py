@@ -159,6 +159,11 @@ def _decode(data: bytes) -> str:
         raise UltraStarError(msg) from err
 
 
+def beat_seconds(bpm: float) -> float:
+    """How long one beat lasts: the file's BPM counts quarter beats."""
+    return 60 / (bpm * 4)
+
+
 def _number(value: str | None, name: str, *, low: float, high: float) -> float:
     try:
         number = float((value or "0").replace(",", "."))
@@ -273,7 +278,7 @@ def parse_ultrastar(data: bytes, *, max_bytes: int = MAX_BYTES, max_notes: int =
         raise UltraStarError(msg)
     gap = _number(tags.get("GAP"), "GAP", low=-MAX_GAP_MS, high=MAX_GAP_MS)
     reader = _Reader(
-        beat_seconds=60 / (bpm * 4), gap=gap / 1000, relative=tags.get("RELATIVE", "").upper() == "YES", max_notes=max_notes
+        beat_seconds=beat_seconds(bpm), gap=gap / 1000, relative=tags.get("RELATIVE", "").upper() == "YES", max_notes=max_notes
     )
     for line in body:
         _read_line(reader, line)
@@ -386,7 +391,7 @@ def _entries(words: list[WordNotes], notes: Sequence[MelodyNote]) -> list[_Entry
 
 def _part_lines(entries: list[_Entry], gap: float) -> list[str]:
     """The note lines of one part, with a ``-`` line where its lyric line changes."""
-    beat = 60 / (EXPORT_BPM * 4)
+    beat = beat_seconds(EXPORT_BPM)
     out: list[str] = []
     previous: int | None = None
     last_end = 0

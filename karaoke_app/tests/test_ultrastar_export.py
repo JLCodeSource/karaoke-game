@@ -1,6 +1,6 @@
 """Writing a song as an UltraStar file, and reading it back with the importer. Invented words and tunes."""
 
-from ultrastar import export_ultrastar, parse_ultrastar
+from ultrastar import EXPORT_BPM, beat_seconds, export_ultrastar, parse_ultrastar
 
 SONG = """#VERSION:1.0.0
 #TITLE:Test Tune
@@ -16,7 +16,7 @@ SONG = """#VERSION:1.0.0
 F 20 4 0  ho
 E
 """
-BEAT = 60 / (300 * 4)  # the exporter's beat: 50 ms
+BEAT = beat_seconds(EXPORT_BPM)
 
 
 def exported() -> str:
