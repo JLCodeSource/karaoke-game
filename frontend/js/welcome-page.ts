@@ -1,1 +1,3 @@
-// The guide page (welcome.html) runs the guide.
+import { showGuide } from "./welcome.js";
+
+void showGuide();
