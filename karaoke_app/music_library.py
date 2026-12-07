@@ -5,7 +5,7 @@ A scan replaces what it read and keeps what the game learned about a file since 
 """
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import PurePosixPath
 from typing import Literal
 
@@ -31,11 +31,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapped, mapped_column
 
 from catalog import Base
+from lookups import LyricsFound
 from music_scan import MusicFile
 
 ScanStatus = Literal["never", "scanning", "done", "failed"]
 MAX_PAGE_SIZE = 200
 UPSERT_BATCH = 500
+LOOKUP_AGAIN_AFTER = timedelta(days=7)  # LRCLIB is asked about a file without timed lyrics this seldom
 
 
 class FolderExistsError(ValueError):
@@ -169,6 +171,7 @@ def _values(folder_id: int, file: MusicFile, mtime_ns: int) -> dict[str, object]
         "art_from": file.art_from,
         "has_word_timing": file.has_word_timing,
         "has_pitch": file.has_pitch,
+        "lrclib_checked_at": None,  # a changed file is looked up afresh
     }
 
 
@@ -318,3 +321,37 @@ class MusicLibrary:
     async def mark_imported(self, file_id: int, song_id: str) -> None:
         async with self.sessions() as session, session.begin():
             await session.execute(update(MusicFileRow).where(MusicFileRow.file_id == file_id).values(song_id=song_id))
+
+    async def due_for_lookup(self, folder_id: int | None, limit: int) -> tuple[list[IndexedFile], int]:
+        """Up to ``limit`` files with no timed lyrics that LRCLIB has not been asked about lately, and how many there are."""
+        where = [
+            MusicFileRow.lyrics_kind.is_distinct_from("synced"),
+            (MusicFileRow.lrclib_checked_at.is_(None)) | (MusicFileRow.lrclib_checked_at < func.now() - LOOKUP_AGAIN_AFTER),
+        ]
+        if folder_id is not None:
+            where.append(MusicFileRow.folder_id == folder_id)
+        query = (
+            select(MusicFileRow, MusicFolder.path)
+            .join(MusicFolder, MusicFolder.folder_id == MusicFileRow.folder_id)
+            .where(*where)
+            .order_by(MusicFileRow.file_id)
+            .limit(limit)
+        )
+        async with self.sessions() as session:
+            total = (await session.execute(select(func.count()).select_from(MusicFileRow).where(*where))).scalar_one()
+            return [_indexed(row, folder) for row, folder in (await session.execute(query)).all()], total
+
+    async def record_lookup(self, file_id: int, lyrics: LyricsFound | None) -> int:
+        """Remember that LRCLIB was asked about the file; 1 if its timed lyrics (and word timing) were kept, else 0."""
+        values: dict[str, object] = {"lrclib_checked_at": func.now()}
+        timed = lyrics is not None and lyrics.kind == "synced"
+        if lyrics is not None and timed:
+            values |= {
+                "lyrics_found": True,
+                "lyrics_kind": "synced",
+                "lyrics_source": "lrclib",
+                "has_word_timing": bool(lyrics.word_lines),
+            }
+        async with self.sessions() as session, session.begin():
+            await session.execute(update(MusicFileRow).where(MusicFileRow.file_id == file_id).values(**values))
+        return int(timed)
