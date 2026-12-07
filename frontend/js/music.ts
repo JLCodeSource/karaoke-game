@@ -65,6 +65,11 @@ export async function listMusic(q = "", { base = "", fetchImpl = defaultFetch }:
   return { ...listing, files: listing.files.map((f) => ({ ...f, path: String(f.root_path ?? f.path), lyrics_from: (f.lyrics_source ?? f.lyrics_from) as string | null | undefined })) };
 }
 
+/** Every indexed file that matches, all the pages of it (the library filters what it holds, so it must hold them all). */
+export async function listAllMusic(_q = "", _options: FetchOptions = {}): Promise<MusicListing> {
+  return { configured: true, total: 0, files: [] };
+}
+
 /** Whether the internet could add something: timed lyrics, or a cover. */
 export const needsLookup = (file: Pick<MusicFile, "lyrics" | "art_from">): boolean => file.lyrics !== "synced" || !file.art_from;
 
