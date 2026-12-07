@@ -121,7 +121,7 @@ def audio_ext_or_415(filename: str | None) -> str:
     return ext
 
 
-async def _read_limited(upload: UploadFile, limit: int, name: str) -> bytes:
+async def read_limited(upload: UploadFile, limit: int, name: str) -> bytes:
     data = await upload.read(limit + 1)
     check_size(len(data), limit, name)
     if not data:
@@ -197,7 +197,8 @@ class Package:
     stems: tuple[bytes, bytes] | None
     cover: bytes | None = None  # a PNG, JPEG or WebP image: set when the song is imported from the music folder
     plain_lyrics: list[str] | None = None  # untimed lines, when there are no timed ones (an import)
-    word_lyrics: WordTimedLyrics | None = None  # word timing from a lyrics file (enhanced LRC, TTML, ASS/SSA)
+    word_lyrics: WordTimedLyrics | None = None  # word timing from a lyrics file or an UltraStar import
+    melody: list[MelodyNote] | None = None  # notes that came with the song: no pitch detection (an UltraStar import)
 
 
 async def _read_stems(vocals: UploadFile | None, accompaniment: UploadFile | None, limit: int) -> tuple[bytes, bytes] | None:
@@ -211,7 +212,7 @@ async def _read_stems(vocals: UploadFile | None, accompaniment: UploadFile | Non
         or audio_extension(accompaniment.filename, (STEM_EXTENSION,)) is None
     ):
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "stems must be mp3 files")
-    stems = (await _read_limited(vocals, limit, "vocals"), await _read_limited(accompaniment, limit, "accompaniment"))
+    stems = (await read_limited(vocals, limit, "vocals"), await read_limited(accompaniment, limit, "accompaniment"))
     for name, data in zip(("vocals", "accompaniment"), stems, strict=True):
         await check_content(data, STEM_EXTENSION, name)
     return stems
@@ -229,19 +230,19 @@ async def _read_package(
     """Read and check every part of an upload; HTTP errors for anything wrong."""
     try:
         parsed_manifest = SongManifest.model_validate_json(
-            await _read_limited(manifest, settings.max_manifest_bytes, "manifest")
+            await read_limited(manifest, settings.max_manifest_bytes, "manifest")
         )
     except ValidationError as err:
         raise HTTPException(422, json.loads(err.json())) from err
 
     ext = audio_ext_or_415(audio.filename)
-    audio_bytes = await _read_limited(audio, settings.max_upload_bytes, "audio")
+    audio_bytes = await read_limited(audio, settings.max_upload_bytes, "audio")
     await check_content(audio_bytes, ext, "audio")
 
     parsed_lyrics = word_lyrics = None
     if lyrics is not None:
         try:
-            read = parse_lyrics_file(lyrics.filename, await _read_limited(lyrics, settings.max_lyrics_bytes, "lyrics"))
+            read = parse_lyrics_file(lyrics.filename, await read_limited(lyrics, settings.max_lyrics_bytes, "lyrics"))
         except LyricFormatError as err:
             raise refusal(422, f"The lyrics could not be read: {err}", err, "song upload lyrics") from err
         parsed_lyrics = list(read.lines)
@@ -250,7 +251,7 @@ async def _read_package(
     stems = await _read_stems(vocals, accompaniment, settings.max_upload_bytes)
     cover_bytes = None
     if cover is not None:
-        cover_bytes = usable_cover(await _read_limited(cover, settings.max_cover_bytes, "cover"))
+        cover_bytes = usable_cover(await read_limited(cover, settings.max_cover_bytes, "cover"))
         if cover_bytes is None:
             raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "cover must be a PNG, JPEG or WebP image")
     return Package(parsed_manifest, ext, audio_bytes, parsed_lyrics, stems, cover_bytes, word_lyrics=word_lyrics)
@@ -279,7 +280,9 @@ async def _record(
         has_lyrics=package.lyrics is not None or bool(package.plain_lyrics),
         has_cover=package.cover is not None,
         files=files,
-        processing=processing.versions(m.quality, stems_supplied=package.stems is not None),
+        processing=processing.versions(
+            m.quality, stems_supplied=package.stems is not None, melody_supplied=package.melody is not None
+        ),
     )
     try:
         await catalog.add(song_id, doc, source_ref=source_ref)
@@ -337,6 +340,18 @@ class Ingested:
     created: bool  # False when the song was already in the catalog (same source_ref)
 
 
+async def _store_extras(store: SongStore, song_id: str, package: Package) -> None:
+    """Store what a package carries beyond the song itself: cover art, untimed lyrics, word timing and notes."""
+    if package.cover is not None:
+        await store.put_cover(song_id, package.cover)
+    if package.plain_lyrics:
+        await store.put_plain_lyrics(song_id, package.plain_lyrics)
+    if package.word_lyrics is not None:
+        await store.put_word_lyrics(song_id, package.word_lyrics)
+    if package.melody is not None:
+        await store.put_melody(song_id, [note.model_dump() for note in package.melody])
+
+
 async def ingest_package(
     package: Package,
     source_ref: str | None,
@@ -356,12 +371,7 @@ async def ingest_package(
     parsed_manifest, parsed_lyrics, stems = package.manifest, package.lyrics, package.stems
     song_id = str(uuid.uuid4())
     stored = await store.put_song(song_id, parsed_manifest, package.audio, package.ext, lyrics=parsed_lyrics, stems=stems)
-    if package.cover is not None:
-        await store.put_cover(song_id, package.cover)
-    if package.plain_lyrics:
-        await store.put_plain_lyrics(song_id, package.plain_lyrics)
-    if package.word_lyrics is not None:
-        await store.put_word_lyrics(song_id, package.word_lyrics)
+    await _store_extras(store, song_id, package)
     if catalog is not None:
         known_id = await _record(catalog, store, song_id, stored.audio_key, package, source_ref)
         if known_id is not None:
@@ -376,6 +386,7 @@ async def ingest_package(
             quality=parsed_manifest.quality,
             stems_supplied=stems is not None,
             active_option=stored.active_option,
+            skip_melody=package.melody is not None,
         )
         if parsed_lyrics is not None:
             event = LyricsEvent(
@@ -549,9 +560,9 @@ async def get_lyric_notes(song_id: str, store: Store, catalog: Cat) -> LyricNote
     if notes is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Song has no notes yet")
     words = map_words_to_notes(timed, [MelodyNote(**note) for note in notes], await _lyric_offset(catalog, song_id))
-    source: Literal["aligned", "lrclib", "file"] = "aligned"
+    source: Literal["aligned", "lrclib", "file", "ultrastar"] = "aligned"
     if given is not None:
-        source = "file" if given.source == "file" else "lrclib"
+        source = "file" if given.source == "file" else "ultrastar" if given.source == "ultrastar" else "lrclib"
     return LyricNotes(song_id=song_id, source=source, words=words)
 
 
