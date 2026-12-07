@@ -23,7 +23,7 @@ from itertools import groupby
 from lookups import TimedLine, TimedWord
 from lyric_formats import aligned_lines
 from models import MelodyNote
-from shared.schemas.lyric_alignment import TimedLyrics, WordTimedLyrics
+from shared.schemas.lyric_alignment import AlignedLine, TimedLyrics, WordTimedLyrics
 from shared.schemas.song_package import LyricItem
 from word_notes import WordNotes, map_words_to_notes
 
@@ -312,6 +312,19 @@ def _read_line(reader: _Reader, line: str) -> None:
     elif line.startswith(("P", "-", ":", "*")) or _UNKNOWN_NOTE.match(line):
         msg = f"a line is not a note, a break or a part: {line[:20]!r}"
         raise UltraStarError(msg)
+
+
+def timed_from_lines(lines: Sequence[LyricItem]) -> TimedLyrics:
+    """Lyric lines with no word timing, their words spread evenly over each line (for a song that has none better)."""
+    timed = []
+    for line in lines:
+        texts = line.text.split()
+        if not texts or line.duration <= 0:
+            continue
+        step = line.duration / len(texts)
+        words = [LyricItem(text=t, start=line.start + i * step, duration=step) for i, t in enumerate(texts)]
+        timed.append(AlignedLine(text=" ".join(texts), start=line.start, duration=line.duration, words=words))
+    return TimedLyrics(lines=timed)
 
 
 def _note_kind(note: MelodyNote) -> str:
