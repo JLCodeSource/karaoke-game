@@ -9,9 +9,9 @@ const songs: SongSummary[] = [
   { song_id: "s2", title: "Beta", status: "processing", has_lyrics: false },
 ];
 const files: MusicFile[] = [
-  { file_id: 1, path: "a.mp3", root_path: "m/a.mp3", title: "Alpha", artist: "Ann", lyrics: "synced", pitch_found: true, song_id: "s1" },
-  { file_id: 2, path: "b.mp3", root_path: "m/b.mp3", title: "Gamma", lyrics: null, pitch_found: false, song_id: null, art_from: "tag" },
-  { file_id: 3, path: "c.mp3", root_path: "m/c.mp3", title: "Delta", lyrics: "plain", song_id: null },
+  { file_id: 1, path: "m/a.mp3", title: "Alpha", artist: "Ann", lyrics: "synced", pitch_found: true, song_id: "s1" },
+  { file_id: 2, path: "m/b.mp3", title: "Gamma", lyrics: null, pitch_found: false, song_id: null, art_from: "tag" },
+  { file_id: 3, path: "m/c.mp3", title: "Delta", lyrics: "plain", song_id: null },
 ];
 
 test("catalog songs come first and an imported file joins its song instead of repeating it", () => {
