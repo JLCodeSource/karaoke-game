@@ -16,12 +16,15 @@ from shared.utils.logger import logger
 
 logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO line for each request carries the song's artist and title
 
+MAX_CONSECUTIVE_FAILURES = 3  # failed requests in a row that end a run: LRCLIB looks down, so stop asking
+
 
 @dataclass(frozen=True)
 class LookupCounts:
     checked: int = 0
     found: int = 0
     remaining: int = 0
+    failed: int = 0
 
 
 async def look_up_lyrics(
