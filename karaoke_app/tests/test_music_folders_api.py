@@ -6,13 +6,16 @@ import time
 from functools import partial
 from pathlib import Path
 
+import httpx
 import pytest
 from audio_fixtures import synth_wav
 from conftest import HOST_SESSION
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from music_files import make_flac, make_wav
 from sqlalchemy import text
 
+import deps
 from db import make_engine
 
 FOLDERS = "/api/v1/music/folders"
@@ -254,3 +257,43 @@ def test_without_a_music_root_there_are_no_folders(database: str, monkeypatch: p
     assert client.get("/api/v1/music/files").json()["configured"] is False
     assert client.get("/api/v1/music/files").json()["total"] == 0
     assert client.get("/api/v1/music/browse", headers=HOST_SESSION).status_code == 404
+
+
+def lrclib_has_timed_lyrics_for_lanterns(api: TestClient) -> list[str]:
+    """Give the app a fake LRCLIB that times Paper Lanterns and knows no one else; the titles it is asked, in order."""
+    asked: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        title = request.url.params["track_name"]
+        asked.append(title)
+        record = {"trackName": title, "artistName": "x", "duration": 1.0, "syncedLyrics": "[00:00.50]paper"}
+        return httpx.Response(200, json=[record] if title == "Paper Lanterns" else [])
+
+    assert isinstance(api.app, FastAPI)
+    api.app.dependency_overrides[deps.get_lookup_client] = lambda: httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    return asked
+
+
+def test_a_lookup_adds_timed_lyrics_from_lrclib_to_files_that_lack_them(api: TestClient) -> None:
+    asked = lrclib_has_timed_lyrics_for_lanterns(api)
+    api.post(FOLDERS, json={"path": "."})
+    scan(api)
+    done = api.post("/api/v1/music/lookup", json={})
+    assert done.status_code == 200
+    assert done.json() == {"checked": 1, "found": 1, "remaining": 0}
+    assert asked == ["Paper Lanterns"], "the tagged files are not asked about"
+    [lanterns] = api.get("/api/v1/music/files", params={"q": "lanterns"}).json()["files"]
+    assert (lanterns["has_lyrics"], lanterns["lyrics"], lanterns["lyrics_source"]) == (True, "synced", "lrclib")
+
+
+def test_a_lookup_is_off_when_online_lookups_are_switched_off(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = lrclib_has_timed_lyrics_for_lanterns(api)
+    monkeypatch.setenv("ENRICH_ONLINE", "0")
+    api.post(FOLDERS, json={"path": "."})
+    scan(api)
+    assert api.post("/api/v1/music/lookup", json={}).status_code == 503
+    assert asked == []
+
+
+def test_a_lookup_of_an_unknown_folder_is_refused(api: TestClient) -> None:
+    assert api.post("/api/v1/music/lookup", json={"folder_id": 424242}).status_code == 404
