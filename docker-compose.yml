@@ -314,6 +314,8 @@ services:
       - TRUSTED_PROXIES=${TRUSTED_PROXIES:-${COMPOSE_SUBNET:-10.201.164.0/24}}  # who X-Forwarded-For is believed from
       # Upload caps (docs/security/uploads-and-paths.md). Raising MAX_UPLOAD_MB or MAX_COVER_BYTES also needs Caddy's max_size raised.
       - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-100}
+      - HOST_AUDIT_KEEP_DAYS=${HOST_AUDIT_KEEP_DAYS:-180}  # host audit log retention (docs/security/hosts.md); 0 keeps all
+      - HOST_AUDIT_KEEP_GRANTS_DAYS=${HOST_AUDIT_KEEP_GRANTS_DAYS:-720}
       - MAX_MANIFEST_BYTES=${MAX_MANIFEST_BYTES:-65536}
       - MAX_LYRICS_BYTES=${MAX_LYRICS_BYTES:-1048576}
       - MAX_SIDECAR_BYTES=${MAX_SIDECAR_BYTES:-1048576}

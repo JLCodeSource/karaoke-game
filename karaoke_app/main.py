@@ -19,7 +19,7 @@ from db import make_engine, make_sessions, upgrade
 from deps import get_publisher, shutdown_publisher
 from difficulty import rate_unrated
 from error_handlers import register as register_error_handlers
-from host_audit import HostAudit
+from host_audit import HostAudit, HostAuditPruner
 from hosts_routes import router as hosts_router
 from lyric_lines_routes import router as lyric_lines_router
 from lyrics_fetch import BackfillSummary
@@ -90,6 +90,7 @@ async def catch_up(catalog: Catalog) -> None:
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = None
+    audit_pruner = None
     app.state.catalog = None
     app.state.backfill_jobs = BackfillJobs(BackfillSummary)
     app.state.cover_jobs = BackfillJobs(CoverSummary)
@@ -108,6 +109,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.queue = SingingQueue(make_sessions(engine))
         app.state.accounts = Accounts(make_sessions(engine))
         app.state.host_audit = HostAudit(make_sessions(engine))
+        audit_pruner = HostAuditPruner(
+            app.state.host_audit,
+            route_days=get_settings().host_audit_keep_days,
+            grant_days=get_settings().host_audit_keep_grants_days,
+        )
+        audit_pruner.start()  # trims the host audit log now and then once a day (docs/security/hosts.md)
         app.state.performances = Performances(make_sessions(engine))
         app.state.ratings = Ratings(make_sessions(engine))
         app.state.music_library = MusicLibrary(make_sessions(engine))
@@ -130,6 +137,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     finally:
         await app.state.backfill_jobs.stop()
         await app.state.cover_jobs.stop()
+        if audit_pruner:
+            await audit_pruner.stop()
         await app.state.music_jobs.stop()
         if tracker:
             await tracker.stop()
