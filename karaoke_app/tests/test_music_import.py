@@ -304,3 +304,43 @@ def test_an_unknown_import_option_stops_the_settings(monkeypatch: pytest.MonkeyP
     monkeypatch.setenv("IMPORT_SEPARATION_OPTIONS", "fast,warp9")
     with pytest.raises(ValueError, match="warp9"):
         get_settings()
+
+
+ULTRASTAR_SIDECAR = "#TITLE:Paper Lanterns\n#BPM:120\n#GAP:1000\n: 0 4 0 Pa\n: 4 4 2 per\n- 8\n: 12 4 4 lan\nE\n"
+TTML_SIDECAR = (
+    '<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="1s" end="3s">'
+    '<span begin="1s" end="1.5s">Paper</span><span begin="1.5s" end="2.5s"> lanterns</span></p></div></body></tt>'
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("catalog")
+async def test_an_ultrastar_file_beside_the_song_gives_words_and_notes_and_skips_pitch_detection(
+    client: TestClient, music: Path, store: SongStore, publisher: FakePublisher
+) -> None:
+    (music / LANTERNS).with_suffix(".txt").write_text(ULTRASTAR_SIDECAR)
+    song_id = client.post(URL, json={"paths": [LANTERNS]}).json()["results"][0]["song_id"]
+    assert [i.start for i in await store.get_lyrics(song_id)] == [1.0, 2.5]
+    words = await store.get_word_lyrics(song_id)
+    assert words is not None
+    assert words.source == "ultrastar"
+    melody = await store.get_melody(song_id)
+    assert melody is not None
+    assert [note["pitch"] for note in melody] == [48, 50, 52]
+    [first] = _first_runs(publisher)
+    assert _param(first, "skip_melody") is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("catalog")
+async def test_word_timed_lyrics_beside_the_song_are_kept_as_the_files_own(
+    client: TestClient, music: Path, store: SongStore, publisher: FakePublisher
+) -> None:
+    (music / LANTERNS).with_suffix(".ttml").write_text(TTML_SIDECAR)
+    song_id = client.post(URL, json={"paths": [LANTERNS]}).json()["results"][0]["song_id"]
+    words = await store.get_word_lyrics(song_id)
+    assert words is not None
+    assert (words.source, [w.text for w in words.word_items()]) == ("file", ["Paper", " lanterns"])
+    assert not await store.get_melody(song_id)
+    [first] = _first_runs(publisher)
+    assert _param(first, "skip_melody") is False
