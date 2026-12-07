@@ -2,7 +2,7 @@
 
 import { ensureOk } from "./errors.js";
 import type { SongSummary } from "./library.js";
-import { fetchAllPages, type Page } from "./paging.js";
+import { fetchAllPages, PAGE_SIZE, type Page } from "./paging.js";
 
 export interface ManifestInput {
   title?: unknown;
@@ -206,13 +206,11 @@ export async function listSongs({ base = "", fetchImpl = fetch, params = null }:
   return (await res.json()) as SongSummary[];
 }
 
-const SONG_PAGE_SIZE = 200;
-
 /** One page of the catalog and how many songs match in all (X-Total-Count; without it, the page is all there is). */
 async function listSongsPage(page: number, { base = "", fetchImpl = fetch, params = null }: { base?: string; fetchImpl?: typeof fetch; params?: URLSearchParams | string | null }): Promise<Page<SongSummary>> {
   const query = new URLSearchParams(params ?? "");
-  query.set("limit", String(SONG_PAGE_SIZE));
-  query.set("offset", String((page - 1) * SONG_PAGE_SIZE));
+  query.set("limit", String(PAGE_SIZE));
+  query.set("offset", String((page - 1) * PAGE_SIZE));
   const res = await fetchImpl(`${base}/api/v1/songs?${query}`);
   if (!res.ok) throw new Error(`Could not list songs (${res.status}).`);
   const items = (await res.json()) as SongSummary[];

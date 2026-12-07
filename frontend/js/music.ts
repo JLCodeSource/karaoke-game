@@ -2,7 +2,7 @@
 
 import { describeError, responseDetail } from "./errors.js";
 import { HOST_SESSION_REFUSED, keyHeader } from "./host-key.js";
-import { fetchAllPages } from "./paging.js";
+import { fetchAllPages, PAGE_SIZE } from "./paging.js";
 
 /** One file of the music folder, as GET /api/v1/music lists it. */
 export interface MusicFile {
@@ -33,7 +33,6 @@ export interface MusicListing {
 }
 
 type FetchOptions = { base?: string; fetchImpl?: typeof fetch; apiKey?: string; host?: boolean };
-const PAGE_SIZE = 200;
 const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
 /** 3:07 for 187.4 seconds; "" when unknown. */

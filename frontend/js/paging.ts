@@ -6,6 +6,9 @@ export interface Page<T> {
   total: number;
 }
 
+/** Items asked for per page (the most the API allows). */
+export const PAGE_SIZE = 200;
+
 /** A stop for a runaway listing: 50 pages of 200 is 10 000 items. */
 export const MAX_PAGES = 50;
 
