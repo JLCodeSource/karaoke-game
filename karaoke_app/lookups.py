@@ -10,7 +10,6 @@ only, capped redirects, size and time. Any network trouble simply means nothing 
 """
 
 import asyncio
-import contextlib
 import os
 import re
 import time
@@ -176,30 +175,46 @@ def _host(url: str) -> str:
     return urlsplit(url).hostname or "?"
 
 
-async def _get_json(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> JSONValue:
-    """The JSON answer, or None. A 429 (LRCLIB) or 503 (MusicBrainz) is tried once more after the Retry-After wait,
-    unless it asks for longer than ``MAX_RETRY_WAIT``: then the lookup gives up rather than come back early."""
+class LookupFailedError(Exception):
+    """The request itself failed (timeout, connection error, 429, 5xx): LRCLIB's answer is unknown, not "no match"."""
+
+
+async def _get_json_or_fail(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> JSONValue:
+    """The JSON answer; None when the server says there is nothing (404), ``LookupFailedError`` when the request failed.
+    A 429 (LRCLIB) or 503 (MusicBrainz) is tried once more after the Retry-After wait, unless it asks for longer than
+    ``MAX_RETRY_WAIT``: then the lookup gives up rather than come back early."""
     host = _host(url)
     for attempt in (1, 2):
         try:
             response = await safe_get(client, url, params)
         except httpx.HTTPError as err:
             logger.info("lookup at %s failed (%s)", host, type(err).__name__)
-            return None
+            raise LookupFailedError from err
         if response.status_code not in (429, 503) or attempt == 2:
             break
         wait = _retry_after(response)
         if wait > MAX_RETRY_WAIT:
             logger.info("lookup at %s: asked to wait %.0f s, giving up", host, wait)
-            return None
+            raise LookupFailedError
         await asyncio.sleep(wait)
+    if response.status_code == 404:
+        return None
     if response.status_code != 200:
         logger.info("lookup at %s answered %s", host, response.status_code)
-        return None
-    with contextlib.suppress(ValueError):
+        raise LookupFailedError
+    try:
         data: JSONValue = response.json()
-        return data
-    return None
+    except ValueError as err:
+        raise LookupFailedError from err
+    return data
+
+
+async def _get_json(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> JSONValue:
+    """The JSON answer, or None for no answer of any kind."""
+    try:
+        return await _get_json_or_fail(client, url, params)
+    except LookupFailedError:
+        return None
 
 
 def _objects(value: JSONValue) -> list[JSONObject]:
@@ -260,23 +275,22 @@ def plain_lines(text: str) -> list[str]:
     return [line for raw in text.splitlines() if (line := _ANY_TAG.sub("", raw).strip())]
 
 
-class LookupFailedError(Exception):
-    """The request itself failed (timeout, connection error, 429, 5xx): LRCLIB's answer is unknown, not "no match"."""
+async def find_lyrics(client: httpx.AsyncClient, artist: str | None, title: str, duration: float | None) -> LyricsFound | None:
+    """The best LRCLIB record for a song: timed if one fits its length, else plain, else None (also if the request failed)."""
+    try:
+        return await find_lyrics_or_fail(client, artist, title, duration)
+    except LookupFailedError:
+        return None
 
 
 async def find_lyrics_or_fail(
     client: httpx.AsyncClient, artist: str | None, title: str, duration: float | None
 ) -> LyricsFound | None:
     """Like ``find_lyrics``, but a failed request raises ``LookupFailedError`` instead of looking like a miss."""
-    return await find_lyrics(client, artist, title, duration)
-
-
-async def find_lyrics(client: httpx.AsyncClient, artist: str | None, title: str, duration: float | None) -> LyricsFound | None:
-    """The best LRCLIB record for a song: timed if one fits its length, else plain, else None."""
     params = {"track_name": title}
     if artist:
         params["artist_name"] = artist
-    records = await _get_json(client, LRCLIB_URL, params)
+    records = await _get_json_or_fail(client, LRCLIB_URL, params)
     if not isinstance(records, list):
         return None
 
