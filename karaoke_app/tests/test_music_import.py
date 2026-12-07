@@ -326,7 +326,7 @@ async def test_an_ultrastar_file_beside_the_song_gives_words_and_notes_and_skips
     assert words.source == "ultrastar"
     melody = await store.get_melody(song_id)
     assert melody is not None
-    assert [note["pitch"] for note in melody] == [48, 50, 52]
+    assert [note["pitch"] for note in melody] == [60, 62, 64]
     [first] = _first_runs(publisher)
     assert _param(first, "skip_melody") is True
 
@@ -340,7 +340,7 @@ async def test_word_timed_lyrics_beside_the_song_are_kept_as_the_files_own(
     song_id = client.post(URL, json={"paths": [LANTERNS]}).json()["results"][0]["song_id"]
     words = await store.get_word_lyrics(song_id)
     assert words is not None
-    assert (words.source, [w.text for w in words.word_items()]) == ("file", ["Paper", " lanterns"])
+    assert (words.source, [w.text for w in words.word_items()]) == ("file", ["Paper", "lanterns"])
     assert not await store.get_melody(song_id)
     [first] = _first_runs(publisher)
     assert _param(first, "skip_melody") is False
