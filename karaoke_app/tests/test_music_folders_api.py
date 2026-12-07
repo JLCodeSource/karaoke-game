@@ -3,6 +3,7 @@
 import asyncio
 import importlib
 import time
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -56,6 +57,10 @@ def api(root: Path, database: str, client: TestClient) -> TestClient:
 
 def names(body: dict[str, list[dict[str, str]]]) -> list[str]:
     return [folder["name"] for folder in body["folders"]]
+
+
+def listed_titles(api: TestClient, **params: str | int) -> list[str]:
+    return [f["title"] for f in api.get("/api/v1/music/files", params=params).json()["files"]]
 
 
 def scan(api: TestClient, **body: int) -> dict[str, object]:
@@ -153,9 +158,7 @@ def test_the_scan_never_follows_a_link_out_of_the_root(api: TestClient, root: Pa
 def test_files_are_listed_with_filters_and_pages(api: TestClient) -> None:
     api.post(FOLDERS, json={"path": "."})
     scan(api)
-
-    def titles(**params: str | int) -> list[str]:
-        return [f["title"] for f in api.get("/api/v1/music/files", params=params).json()["files"]]
+    titles = partial(listed_titles, api)
 
     everything = api.get("/api/v1/music/files").json()
     assert (everything["configured"], everything["total"], everything["page"], everything["page_size"]) == (True, 3, 1, 50)
@@ -181,9 +184,7 @@ def test_files_say_what_timing_they_have_and_can_be_filtered_by_it(api: TestClie
     (root / "Jazz" / "harbour.txt").write_text("#TITLE:Glass Harbour\n#BPM:120\n: 0 4 0 Glass\n: 4 4 2 har\nE\n")
     api.post(FOLDERS, json={"path": "."})
     scan(api)
-
-    def titles(**params: str) -> list[str]:
-        return [f["title"] for f in api.get("/api/v1/music/files", params=params).json()["files"]]
+    titles = partial(listed_titles, api)
 
     [harbour] = api.get("/api/v1/music/files", params={"q": "harbour"}).json()["files"]
     assert (harbour["lyrics"], harbour["lyrics_source"]) == ("synced", "ultrastar file")
