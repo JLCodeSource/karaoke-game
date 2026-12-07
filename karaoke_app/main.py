@@ -19,6 +19,7 @@ from db import make_engine, make_sessions, upgrade
 from deps import get_publisher, shutdown_publisher
 from difficulty import rate_unrated
 from error_handlers import register as register_error_handlers
+from first_run_routes import router as first_run_router
 from host_audit import HostAudit, HostAuditPruner
 from hosts_routes import router as hosts_router
 from lyric_lines_routes import router as lyric_lines_router
@@ -170,6 +171,7 @@ def make_app(*, api_docs: bool) -> FastAPI:
     app.include_router(music_router)
     app.include_router(ultrastar_router)
     app.include_router(music_folders_router)
+    app.include_router(first_run_router)
     app.include_router(lyric_lines_router)
     app.include_router(cover_router)
     app.include_router(queue_router)
