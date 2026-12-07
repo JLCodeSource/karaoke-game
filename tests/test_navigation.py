@@ -1,7 +1,7 @@
 """One way around the app (design audit X1): a home page, a shared header, links between a song's pages, a 404 page.
 
-The server serves ``index.html`` at ``/``, so that is the home. It leads to the five things people come to do. The
-upload form that used to live there is ``add.html``.
+The server serves ``index.html`` at ``/``, so that is the home: the song library. The upload form that used to live
+there is ``add.html``.
 """
 
 import re
@@ -10,29 +10,25 @@ import pytest
 
 from tests.frontend_support import PAGES
 
-# Where the home page leads, by the page each card opens.
-HOME_DESTINATIONS = {
-    "player.html": "Sing now",
-    "tv.html": "Start a night",
-    "add.html": "Add a song",
-    "music.html": "Your music",
-    "account.html": "Account",
-}
+# What the home page, the song library, has: the controls its script reads, and where else songs come from.
+LIBRARY_IDS = ["search", "where", "has-lyrics", "has-pitch", "library-rows", "process-selected", "select-all", "status"]
+LIBRARY_LINKS = ["add.html", "music.html"]  # uploading and managing the music folders stay one click away
 
 
 def _links(html: str) -> list[str]:
     return re.findall(r'<a[^>]*\bhref="([^"#?]+)', html)
 
 
-def test_the_home_page_leads_to_each_main_task() -> None:
+def test_the_home_page_is_the_song_library() -> None:
     home = PAGES["index.html"]
     assert "<title>Karaoke</title>" in home
+    assert "<h1>Song library</h1>" in home
+    assert '<script type="module" src="js/home-page.js"></script>' in home
+    for element_id in LIBRARY_IDS:
+        assert f'id="{element_id}"' in home, f"the library has no #{element_id}"
     links = _links(home.split("<main", 1)[-1])
-    for href, words in HOME_DESTINATIONS.items():
-        assert href in links, f"the home page has no link to {href}"
-        assert re.search(r'<a[^>]*href="' + re.escape(href) + r'"[^>]*>[^<]*<strong>' + re.escape(words), home), (
-            f"the {href} card is not headed {words!r}"
-        )
+    for href in LIBRARY_LINKS:
+        assert href in links, f"the library has no link to {href}"
 
 
 @pytest.mark.parametrize("element_id", ["song-form", "api-key", "title", "audio", "submit"])
@@ -58,7 +54,7 @@ DESKTOP_PAGES = [
     "recordings.html",
     "account.html",
 ]
-NAV = ["player.html", "tv.html", "add.html", "music.html", "recordings.html", "account.html"]
+NAV = ["./", "player.html", "tv.html", "add.html", "recordings.html", "account.html"]
 
 
 def _header(html: str) -> str:

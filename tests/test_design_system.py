@@ -141,6 +141,7 @@ PRIMARY = {
     "melody.html": "save",
     "lyrics.html": "save",
     "music.html": "import-selected",
+    "index.html": "process-selected",
     "lab.html": "save",
     "phone.html": "start-mic",
     "tv.html": "tv-start",
