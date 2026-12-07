@@ -137,19 +137,17 @@ browser_e2e() {
   # limits (e2e/playwright.config.mjs: per test, globalTimeout 45 minutes) are inside the 50 minutes given to the run.
   local stamp='echo "[$(date -u +%H:%M:%S)] e2e browsers:' # one line: the tests read the command's last line
   run="$stamp npm ci\" && timeout 600 npm ci --silent && $stamp installing @playwright/test@$version\" && timeout 300 npm i --no-save --no-package-lock @playwright/test@$version --loglevel=error && $stamp starting Playwright against \${E2E_API_URL:-?}\" && timeout -k 30 3000 npx playwright test -c e2e/playwright.config.mjs"
-  if command -v google-chrome >/dev/null && command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 24 ]; then
-    (cd "$dir" && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 PLAYWRIGHT_CHANNEL=chrome bash -c "$run")
-  else
-    # In the stack's own network (E2E_NETWORK) when named: on the host network Chrome sees every other run's Docker
-    # networks come and go, and fails pages with net::ERR_NETWORK_CHANGED. There, localhost:5000 is forwarded to
-    # karaoke-app, so the pages keep localhost's secure origin, which the microphone needs.
-    local where=(--network host -e E2E_API_URL)
-    if [ -n "${E2E_NETWORK:-}" ]; then
-      where=(--network "$E2E_NETWORK" -e E2E_API_URL=http://localhost:5000)
-      run="node -e 'require(\"net\").createServer((c) => { const s = require(\"net\").connect(5000, \"karaoke-app\"); s.on(\"error\", () => c.destroy()); c.on(\"error\", () => s.destroy()); c.pipe(s).pipe(c); }).listen(5000)' & $run"
-    fi
-    node_docker "${where[@]}" -e KARAOKE_API_KEY -e E2E_HOST_NAME -e E2E_HOST_PASSWORD -e E2E_HOST_TOTP -e CI "mcr.microsoft.com/playwright:v$version-jammy" "$dir" bash -c "$run"
+  # Always in the pinned Playwright image, the path every passing run takes. GitHub's runner has Node 24 and Chrome, and
+  # Playwright run there on the host printed nothing for 50 minutes (karaoke-ci-browsers-in-image).
+  # In the stack's own network (E2E_NETWORK) when named: on the host network Chrome sees every other run's Docker
+  # networks come and go, and fails pages with net::ERR_NETWORK_CHANGED. There, localhost:5000 is forwarded to
+  # karaoke-app, so the pages keep localhost's secure origin, which the microphone needs.
+  local where=(--network host -e E2E_API_URL)
+  if [ -n "${E2E_NETWORK:-}" ]; then
+    where=(--network "$E2E_NETWORK" -e E2E_API_URL=http://localhost:5000)
+    run="node -e 'require(\"net\").createServer((c) => { const s = require(\"net\").connect(5000, \"karaoke-app\"); s.on(\"error\", () => c.destroy()); c.on(\"error\", () => s.destroy()); c.pipe(s).pipe(c); }).listen(5000)' & $run"
   fi
+  node_docker "${where[@]}" -e KARAOKE_API_KEY -e E2E_HOST_NAME -e E2E_HOST_PASSWORD -e E2E_HOST_TOTP -e CI "mcr.microsoft.com/playwright:v$version-jammy" "$dir" bash -c "$run"
 }
 
 # stack_leftovers PROJECT: fail, naming them, when containers, volumes or networks of compose project PROJECT remain.
