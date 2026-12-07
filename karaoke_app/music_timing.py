@@ -8,7 +8,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from lyric_formats import LyricFormatError, parse_lyrics_file
+from lyric_formats import LyricFormatError, file_word_timing, parse_lyrics_file
+from models import MelodyNote
+from shared.schemas.lyric_alignment import WordTimedLyrics
+from shared.schemas.song_package import LyricItem
 from ultrastar import UltraStarError, parse_ultrastar
 
 ULTRASTAR_SOURCE = "ultrastar file"
@@ -25,28 +28,39 @@ ReadSidecar = Callable[[Path], bytes | None]  # a sidecar's bytes: None when it 
 
 
 @dataclass(frozen=True)
-class SidecarTiming:
+class Sidecar:
+    """What a sidecar carries: timed lines, and word timing and melody notes when it has them."""
+
     source: str
-    has_word_timing: bool
-    has_pitch: bool
+    lines: list[LyricItem]
+    word_lyrics: WordTimedLyrics | None = None
+    melody: list[MelodyNote] | None = None
+
+    @property
+    def has_word_timing(self) -> bool:
+        return self.word_lyrics is not None
+
+    @property
+    def has_pitch(self) -> bool:
+        return self.melody is not None
 
 
-def _timing_of(path: Path, source: str, data: bytes) -> SidecarTiming | None:
+def _read(path: Path, source: str, data: bytes) -> Sidecar | None:
     try:
         if source == ULTRASTAR_SOURCE:
             song = parse_ultrastar(data)
-            has_lines = bool(song.lyric_lines())
-            return SidecarTiming(source, has_word_timing=True, has_pitch=bool(song.notes)) if has_lines else None
+            lines = song.lyric_lines()
+            return Sidecar(source, lines, song.word_lyrics(), song.melody() or None) if lines else None
         parsed = parse_lyrics_file(path.name, data)
     except (UltraStarError, LyricFormatError):
         return None
-    return SidecarTiming(source, has_word_timing=bool(parsed.word_lines), has_pitch=False) if parsed.lines else None
+    return Sidecar(source, list(parsed.lines), file_word_timing(parsed)) if parsed.lines else None
 
 
-def sidecar_timing(song: Path, read: ReadSidecar) -> SidecarTiming | None:
-    """The timing the first readable sidecar of ``song`` carries; None when there is none."""
+def read_sidecar(song: Path, read: ReadSidecar) -> Sidecar | None:
+    """The first readable sidecar of ``song`` with what it carries; None when there is none."""
     for suffix, source in SIDECARS:
         sidecar = song.with_suffix(suffix)
-        if (data := read(sidecar)) is not None and (found := _timing_of(sidecar, source, data)) is not None:
+        if (data := read(sidecar)) is not None and (found := _read(sidecar, source, data)) is not None:
             return found
     return None
