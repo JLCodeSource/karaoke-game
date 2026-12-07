@@ -1,6 +1,6 @@
 // Your music folder (pure helpers and a fetch wrapper; music-page.js draws the page).
 
-import { responseDetail } from "./errors.js";
+import { describeError, responseDetail } from "./errors.js";
 import { HOST_SESSION_REFUSED, keyHeader } from "./host-key.js";
 
 /** One file of the music folder, as GET /api/v1/music lists it. */
@@ -33,6 +33,8 @@ export interface MusicListing {
 
 type FetchOptions = { base?: string; fetchImpl?: typeof fetch; apiKey?: string; host?: boolean };
 const PAGE_SIZE = 200;
+/** A stop for a runaway listing: 50 pages is 10 000 files. */
+const MAX_PAGES = 50;
 const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
 /** 3:07 for 187.4 seconds; "" when unknown. */
@@ -55,14 +57,27 @@ export const artUrl = (file: Pick<MusicFile, "art_from" | "path">, base = ""): s
 export const describeFile = (file: Pick<MusicFile, "artist" | "title">): string => (file.artist ? `${file.artist} - ${file.title}` : file.title);
 
 /** The indexed files (GET /api/v1/music/files), each named by its path in the music root: what the art and lookup routes take. */
-export async function listMusic(q = "", { base = "", fetchImpl = defaultFetch }: FetchOptions = {}): Promise<MusicListing> {
+export async function listMusic(q = "", { base = "", fetchImpl = defaultFetch }: FetchOptions = {}, page = 1): Promise<MusicListing> {
   const params = new URLSearchParams();
   if (q.trim()) params.set("q", q.trim());
   params.set("page_size", String(PAGE_SIZE));
+  if (page > 1) params.set("page", String(page));
   const res = await fetchImpl(`${base}/api/v1/music/files?${params}`);
   if (!res.ok) throw new Error(`Could not read the music folder (${res.status})`);
   const listing = (await res.json()) as MusicListing;
   return { ...listing, files: listing.files.map((f) => ({ ...f, path: String(f.root_path ?? f.path), lyrics_from: (f.lyrics_source ?? f.lyrics_from) as string | null | undefined })) };
+}
+
+/** Every indexed file that matches, all the pages of it (the library filters what it holds, so it must hold them all). */
+export async function listAllMusic(q = "", options: FetchOptions = {}): Promise<MusicListing> {
+  const first = await listMusic(q, options);
+  const files = [...first.files];
+  for (let page = 2; files.length < first.total && page <= MAX_PAGES; page++) {
+    const more = await listMusic(q, options, page);
+    if (!more.files.length) break; // the index shrank under us: what we have is all there is
+    files.push(...more.files);
+  }
+  return { ...first, files };
 }
 
 /** Whether the internet could add something: timed lyrics, or a cover. */
@@ -109,6 +124,17 @@ export async function importSongs(ids: readonly number[], options: FetchOptions 
   if (!apiKey && !options.host) throw new KeyRefusedError("Enter the game's API key to import songs.");
   options = { ...options, apiKey };
   return (await postJson<{ results: ImportResult[] }>("/api/v1/music/files/import", { ids }, "Import failed", options)).results;
+}
+
+/** Import one indexed file. A missing or refused key is thrown (KeyRefusedError: every other file would meet the same
+ * answer); any other trouble is that file's own failed result, named by `path`. */
+export async function importOneSong(id: number, path: string, options: FetchOptions = {}): Promise<ImportResult> {
+  try {
+    return (await importSongs([id], options))[0] ?? { path, status: "failed", reason: "The server gave no answer" };
+  } catch (err) {
+    if (err instanceof KeyRefusedError) throw err;
+    return { path, status: "failed", reason: describeError(err) };
+  }
 }
 
 /** What happened to one song, in words. */
