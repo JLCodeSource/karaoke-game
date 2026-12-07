@@ -1,7 +1,7 @@
 // The "Your music" page: what is in the music folder and what each file already has.
 import { describeError } from "./errors.js";
 import { hideKeyForHost, KEY_STORE } from "./host-key.js";
-import { byId as $ } from "./dom.js";
+import { byId as $, coverImage, make } from "./dom.js";
 import {
   addFolder,
   artUrl,
@@ -12,7 +12,7 @@ import {
   formatDuration,
   foundLyricsLabel,
   importLabel,
-  importSongs,
+  importOneSong,
   importSummary,
   listFolders,
   listMusic,
@@ -39,24 +39,6 @@ interface RowCells {
 
 /** A table row that remembers the file it shows, its cells and the checkbox that chooses it. */
 type FileRow = HTMLTableRowElement & { file: MusicFile; pick: HTMLInputElement; parts: RowCells };
-
-/** A small cover image: decoration (the song is named beside it), fetched only when it scrolls into view. */
-function coverImage(src: string, title = ""): HTMLImageElement {
-  const img = document.createElement("img");
-  img.src = src;
-  img.alt = "";
-  img.loading = "lazy";
-  if (title) img.title = title;
-  return img;
-}
-
-/** A new element with a class and text, either left out when empty. */
-function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  if (className) el.className = className;
-  if (text) el.textContent = text;
-  return el;
-}
 
 function row(file: MusicFile): FileRow {
   const pick = document.createElement("input");
@@ -153,16 +135,6 @@ function showImported(tr: FileRow, result: ImportResult): void {
   tr.pick.checked = false;
 }
 
-/** Import one song; a missing or refused key is thrown (KeyRefusedError), any other trouble is that song's result. */
-async function importOne(file: MusicFile, apiKey: string): Promise<ImportResult> {
-  try {
-    return (await importSongs([Number(file.file_id)], { apiKey, host }))[0] ?? { path: file.path, status: "failed", reason: "The server gave no answer" };
-  } catch (err) {
-    if (err instanceof KeyRefusedError) throw err; // every other song would meet the same answer
-    return { path: file.path, status: "failed", reason: describeError(err) };
-  }
-}
-
 /** Import the chosen songs one at a time, so each one's result shows as it comes. */
 async function importChosen(): Promise<void> {
   const chosen = importable().filter((tr) => tr.pick.checked);
@@ -173,7 +145,7 @@ async function importChosen(): Promise<void> {
   try {
     for (const [i, tr] of chosen.entries()) {
       $("status").textContent = `Importing ${i + 1} of ${chosen.length}…`;
-      const result = await importOne(tr.file, apiKey);
+      const result = await importOneSong(Number(tr.file.file_id), tr.file.path, { apiKey, host });
       results.push(result);
       showImported(tr, result);
     }

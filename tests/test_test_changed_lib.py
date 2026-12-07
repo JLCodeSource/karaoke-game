@@ -747,6 +747,7 @@ def test_the_browser_tests_run_in_the_playwright_image_of_the_pinned_version(tmp
     assert f"mcr.microsoft.com/playwright:v{version}-jammy" in call
     command = call[-1]
     assert f"@playwright/test@{version}" in command
+    assert "@axe-core/playwright@4.10.1" in command  # the accessibility checks in the browser tests
     assert "playwright test -c e2e/playwright.config.mjs" in command
 
 
