@@ -11,6 +11,8 @@ DEFAULT_MAX_UPLOAD_MB = 100
 DEFAULT_PITCH_TRACE_MAX_BYTES = 2 * 1024 * 1024  # two minutes of 100 frames a second is about 1 MB
 DEFAULT_MAX_COUNT = 200  # pitch traces kept; saving another drops the oldest
 DEFAULT_MAX_AGE_DAYS = 7.0  # pitch traces older than this are dropped
+DEFAULT_HOST_AUDIT_KEEP_DAYS = 180.0  # route changes in the host audit log are kept this long (0 = forever)
+DEFAULT_HOST_AUDIT_KEEP_GRANTS_DAYS = 720.0  # grant and revoke rows are kept longer (0 = forever)
 DEFAULT_MAX_MANIFEST_BYTES = 64 * 1024  # a song upload's manifest
 DEFAULT_MAX_LYRICS_BYTES = 1024 * 1024  # a song upload's lyrics
 DEFAULT_MAX_SIDECAR_BYTES = 1024 * 1024  # a .lrc file beside a song
@@ -60,6 +62,8 @@ class Settings:
     pitch_trace_max_count: int  # how many pitch traces are kept (the oldest go first)
     pitch_trace_max_age_days: float  # how long a pitch trace is kept
     cors_origins: list[str]
+    host_audit_keep_days: float  # HOST_AUDIT_KEEP_DAYS
+    host_audit_keep_grants_days: float  # HOST_AUDIT_KEEP_GRANTS_DAYS
     database_url: str | None
     music_root: str | None  # the music folder as the app sees it (docker-compose mounts MUSIC_DIR there)
     karaoke_host: str | None  # the name or LAN address phones use (KARAOKE_HOST); None or loopback: find it
@@ -128,6 +132,8 @@ def get_settings() -> Settings:
         pitch_trace_max_bytes=_int_env("PITCH_TRACE_MAX_BYTES", DEFAULT_PITCH_TRACE_MAX_BYTES),
         pitch_trace_max_count=_int_env("PITCH_TRACE_MAX_COUNT", DEFAULT_MAX_COUNT),
         pitch_trace_max_age_days=_float_env("PITCH_TRACE_MAX_AGE_DAYS", DEFAULT_MAX_AGE_DAYS),
+        host_audit_keep_days=_float_env("HOST_AUDIT_KEEP_DAYS", DEFAULT_HOST_AUDIT_KEEP_DAYS),
+        host_audit_keep_grants_days=_float_env("HOST_AUDIT_KEEP_GRANTS_DAYS", DEFAULT_HOST_AUDIT_KEEP_GRANTS_DAYS),
         database_url=os.getenv("DATABASE_URL") or None,
         music_root=os.getenv("MUSIC_ROOT") or None,
         trusted_proxies=[p.strip() for p in os.getenv("TRUSTED_PROXIES", DEFAULT_TRUSTED_PROXIES).split(",") if p.strip()],
