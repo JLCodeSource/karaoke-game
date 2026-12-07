@@ -53,6 +53,7 @@ DESKTOP_PAGES = [
     "lab.html",
     "recordings.html",
     "account.html",
+    "welcome.html",
 ]
 NAV = ["./", "player.html", "tv.html", "add.html", "recordings.html", "account.html"]
 
@@ -93,6 +94,48 @@ def test_the_header_has_a_place_for_who_is_signed_in(name: str) -> None:
     html = PAGES[name]
     assert '<span id="site-who" class="site-who" hidden></span>' in _header(html), f"{name}: no signed-in slot"
     assert '<script type="module" src="js/site-header.js"></script>' in html, f"{name} does not load the header"
+
+
+GUIDE_IDS = [
+    "guide-status",
+    "step-host",
+    "step-music",
+    "step-songs",
+    "step-sing",
+    "host-new",
+    "host-signin",
+    "music-mount",
+    "music-pick",
+    "songs-go",
+    "pick-list",
+    "pick-all",
+    "pick-empty",
+    "pick-status",
+    "songs-note",
+]
+
+
+def test_the_library_points_at_the_first_run_guide() -> None:
+    home = PAGES["index.html"]
+    assert 'id="first-run"' in home
+    assert 'id="first-run-text"' in home
+    assert '<script type="module" src="js/first-run-banner-page.js"></script>' in home
+    assert "welcome.html" in _links(home.split("<main", 1)[-1])
+
+
+def test_the_first_run_guide_has_every_element_its_script_draws() -> None:
+    guide = PAGES["welcome.html"]
+    assert '<script type="module" src="js/welcome-page.js"></script>' in guide
+    for element_id in GUIDE_IDS:
+        assert f'id="{element_id}"' in guide, f"the guide has no #{element_id}"
+
+
+def test_the_first_run_guide_names_the_setting_and_leads_on() -> None:
+    guide = PAGES["welcome.html"]
+    for word in ["MUSIC_HOST_ROOT", "restart", "host_cli grant"]:
+        assert word in guide, f"the guide never says {word}"
+    for href in ["account.html", "./", "player.html", "music.html"]:
+        assert href in _links(guide.split("<main", 1)[-1]), f"the guide has no link to {href}"
 
 
 def test_the_not_found_page_leads_back_into_the_app() -> None:
