@@ -311,7 +311,7 @@ A take is kept in the private `karaoke-recordings` bucket, readable only by its 
 
 ## Your music folder
 
-When `MUSIC_ROOT` is set (compose mounts `MUSIC_HOST_ROOT`, else `MUSIC_DIR`, there, read-only), the "Your music" page uses these. Hosts add folders under the root; their files are indexed in Postgres (`music_folders`, `music_files`).
+When `MUSIC_ROOT` is set (compose mounts `MUSIC_HOST_ROOT`, else `MUSIC_DIR`, there, read-only), the song library (the home page) and the "Your music" page (folders and lookups) use these. Hosts add folders under the root; their files are indexed in Postgres (`music_folders`, `music_files`).
 
 | Route | Does |
 |---|---|
