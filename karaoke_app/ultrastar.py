@@ -25,6 +25,7 @@ from lyric_formats import aligned_lines
 from models import MelodyNote
 from shared.schemas.lyric_alignment import TimedLyrics, WordTimedLyrics
 from shared.schemas.song_package import LyricItem
+from word_notes import WordNotes, map_words_to_notes
 
 MAX_BYTES = 1_000_000
 MAX_NOTES = 20_000  # what a melody correction may hold, too
@@ -35,6 +36,7 @@ MAX_SECONDS = 4 * 3600  # the longest song a manifest allows
 MAX_SYLLABLE = 200
 MAX_TAG = 500
 C4 = 60  # MIDI number of pitch 0
+EXPORT_BPM = 300.0  # an exported beat lasts 50 ms: fine enough that times survive the round trip
 
 # the encodings a header may name (anything else is not looked up)
 _ENCODINGS = {
@@ -307,6 +309,32 @@ def _read_line(reader: _Reader, line: str) -> None:
         raise UltraStarError(msg)
 
 
+def _note_kind(note: MelodyNote) -> str:
+    """The UltraStar letter of a note: ``:`` normal, ``*`` golden, ``F`` freestyle, ``R`` rap, ``G`` golden rap."""
+    if note.freestyle:
+        return "F"
+    if note.rap:
+        return "G" if note.golden else "R"
+    return "*" if note.golden else ":"
+
+
+def _syllable_text(piece: str, *, first: bool) -> str:
+    """What the file holds for a syllable: ``~`` for a held note, a leading space on a word that follows another."""
+    if not piece:
+        return "~"
+    return f" {piece}" if first else piece
+
+
+def _header_value(value: str) -> str:
+    return " ".join(value.split())
+
+
+def _export_header(title: str, artist: str | None, audio: str, cover: str | None, gap_ms: int) -> list[str]:
+    tags = [("VERSION", "1.0.0"), ("TITLE", title), ("ARTIST", artist), ("AUDIO", audio), ("COVER", cover)]
+    lines = [f"#{name}:{_header_value(value)}" for name, value in tags if value]
+    return [*lines, f"#BPM:{EXPORT_BPM:g}", f"#GAP:{gap_ms}"]
+
+
 def export_ultrastar(
     *,
     title: str,
@@ -317,6 +345,57 @@ def export_ultrastar(
     notes: Sequence[MelodyNote],
     offset: float = 0.0,
 ) -> str:
-    """The song as an UltraStar file (stub: written by the next commit)."""
-    del title, artist, audio, cover, lyrics, notes, offset
-    return ""
+    """The song as an UltraStar 1.0.0 file: each timed word carries the notes it overlaps (one syllable per note, ``~``
+    for a held one); a word with no note is sung freely. Notes that overlap no word are left out, and so are golden
+    flags the notes do not carry. Beats are 50 ms (BPM 300), so times come back within one beat."""
+    entries = _entries(map_words_to_notes(lyrics, notes, offset), notes)
+    gap_ms = max(0, round(min((e.start for e in entries), default=0.0) * 1000))
+    out = _export_header(title, artist, audio, cover, gap_ms)
+    parts = sorted({e.part for e in entries})
+    for part in parts:
+        if len(parts) > 1:
+            out.append(f"P{part}")
+        out += _part_lines([e for e in entries if e.part == part], gap_ms / 1000)
+    return "\n".join([*out, "E", ""])
+
+
+@dataclass(frozen=True)
+class _Entry:
+    part: int
+    line: int  # the lyric line it belongs to
+    start: float
+    duration: float
+    kind: str
+    pitch: int  # MIDI
+    text: str
+
+
+def _entries(words: list[WordNotes], notes: Sequence[MelodyNote]) -> list[_Entry]:
+    entries = []
+    for word in words:
+        if not word.notes:  # no melody under the word: sing it freely, at the pitch of C4
+            text = _syllable_text(word.text, first=True)
+            entries.append(_Entry(1, word.line, word.start, word.duration, "F", C4, text))
+            continue
+        for index, syllable in zip(word.notes, word.syllables, strict=True):
+            note = notes[index]
+            text = _syllable_text(syllable.text, first=index == word.notes[0])
+            entries.append(_Entry(note.part, word.line, note.start, note.duration, _note_kind(note), note.pitch, text))
+    return entries
+
+
+def _part_lines(entries: list[_Entry], gap: float) -> list[str]:
+    """The note lines of one part, with a ``-`` line where its lyric line changes."""
+    beat = 60 / (EXPORT_BPM * 4)
+    out: list[str] = []
+    previous: int | None = None
+    last_end = 0
+    for entry in sorted(entries, key=lambda e: (e.line, e.start)):
+        start = max(0, round((entry.start - gap) / beat))
+        if previous is not None and entry.line != previous:
+            out.append(f"- {last_end}")
+        text = entry.text.lstrip() if previous != entry.line else entry.text  # a line's first word needs no space
+        length = max(1, round(entry.duration / beat))
+        out.append(f"{entry.kind} {start} {length} {entry.pitch - C4} {text}")
+        previous, last_end = entry.line, start + length
+    return out
