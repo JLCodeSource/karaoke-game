@@ -2,6 +2,7 @@
 
 import { describeError, responseDetail } from "./errors.js";
 import { HOST_SESSION_REFUSED, keyHeader } from "./host-key.js";
+import { fetchAllPages } from "./paging.js";
 
 /** One file of the music folder, as GET /api/v1/music lists it. */
 export interface MusicFile {
@@ -33,8 +34,6 @@ export interface MusicListing {
 
 type FetchOptions = { base?: string; fetchImpl?: typeof fetch; apiKey?: string; host?: boolean };
 const PAGE_SIZE = 200;
-/** A stop for a runaway listing: 50 pages is 10 000 files. */
-const MAX_PAGES = 50;
 const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
 /** 3:07 for 187.4 seconds; "" when unknown. */
@@ -70,14 +69,13 @@ export async function listMusic(q = "", { base = "", fetchImpl = defaultFetch }:
 
 /** Every indexed file that matches, all the pages of it (the library filters what it holds, so it must hold them all). */
 export async function listAllMusic(q = "", options: FetchOptions = {}): Promise<MusicListing> {
-  const first = await listMusic(q, options);
-  const files = [...first.files];
-  for (let page = 2; files.length < first.total && page <= MAX_PAGES; page++) {
-    const more = await listMusic(q, options, page);
-    if (!more.files.length) break; // the index shrank under us: what we have is all there is
-    files.push(...more.files);
-  }
-  return { ...first, files };
+  let first: MusicListing | undefined;
+  const { items } = await fetchAllPages(async (page) => {
+    const listing = await listMusic(q, options, page);
+    first ??= listing;
+    return { items: listing.files, total: listing.total };
+  });
+  return { ...first!, files: items };
 }
 
 /** Whether the internet could add something: timed lyrics, or a cover. */
