@@ -94,6 +94,7 @@ KEY_ROUTES = [
     ("POST", "/api/v1/reprocess"),
     ("PUT", f"/api/v1/songs/{SONG}/stems/active"),
     ("POST", "/api/v1/music/import"),
+    ("POST", "/api/v1/music/files/import"),
     ("GET", "/api/v1/phone/rooms"),
 ]
 # Every other managing route: a host's session only. The API key does not open them.
@@ -120,6 +121,11 @@ HOST_ROUTES = [
     ("POST", "/api/v1/hosts"),
     ("DELETE", f"/api/v1/hosts/{SONG}"),
     ("GET", "/api/v1/host-actions"),
+    ("GET", "/api/v1/music/browse"),
+    ("POST", "/api/v1/music/folders"),
+    ("DELETE", "/api/v1/music/folders/1"),
+    ("POST", "/api/v1/music/scan"),
+    ("GET", "/api/v1/music/scan/abc"),
 ]
 SESSION_ROUTES = [
     ("POST", "/api/v1/ratings"),
@@ -211,6 +217,14 @@ INVENTORY = {
     ("POST", "/api/v1/music/enrich"): "same-origin",
     ("GET", "/api/v1/music/found-art"): "open",
     ("POST", "/api/v1/music/import"): "host-or-key+same-origin",
+    ("GET", "/api/v1/music/folders"): "open",
+    ("POST", "/api/v1/music/folders"): "host+same-origin",
+    ("DELETE", "/api/v1/music/folders/{folder_id}"): "host+same-origin",
+    ("GET", "/api/v1/music/browse"): "host+same-origin",
+    ("POST", "/api/v1/music/scan"): "host+same-origin",
+    ("GET", "/api/v1/music/scan/{job_id}"): "host+same-origin",
+    ("GET", "/api/v1/music/files"): "open",
+    ("POST", "/api/v1/music/files/import"): "host-or-key+same-origin",
     ("GET", "/api/v1/songs/{song_id}/cover"): "open",
     ("POST", "/api/v1/me/passkeys/options"): "session+same-origin",
     ("POST", "/api/v1/me/passkeys"): "session+same-origin",

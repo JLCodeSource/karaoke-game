@@ -8,7 +8,7 @@ this file.
 import asyncio
 import shutil
 import uuid
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import TypedDict
 
@@ -40,6 +40,7 @@ MIGRATION_TABLES["0007"] = MIGRATION_TABLES["0006"]  # the host role is a column
 MIGRATION_TABLES["0008"] = MIGRATION_TABLES["0007"] | {"host_actions"}
 MIGRATION_TABLES["0009"] = MIGRATION_TABLES["0008"]  # who joined a turn, and when it was scored: columns on queue_entries
 MIGRATION_TABLES["0010"] = MIGRATION_TABLES["0009"]  # who added a queue turn is a column on queue_entries
+MIGRATION_TABLES["0011"] = MIGRATION_TABLES["0010"] | {"music_folders", "music_files"}
 
 
 def _plain(url: str) -> str:
@@ -47,14 +48,23 @@ def _plain(url: str) -> str:
 
 
 def _run(url: str, sql: str) -> None:
-    async def go() -> None:
+    async def go(conn: asyncpg.Connection) -> None:
+        await conn.execute(sql)
+
+    _connected(url, go)
+
+
+def _connected[T](url: str, work: Callable[[asyncpg.Connection], Awaitable[T]]) -> T:
+    """What ``work`` gives back, run on a connection to the database that is closed afterwards."""
+
+    async def go() -> T:
         conn = await asyncpg.connect(_plain(url))
         try:
-            await conn.execute(sql)
+            return await work(conn)
         finally:
             await conn.close()
 
-    asyncio.run(go())
+    return asyncio.run(go())
 
 
 def read_schema(url: str) -> Schema:
@@ -197,3 +207,58 @@ def test_a_new_migration_with_an_empty_downgrade_fails(fresh_database: str, tmp_
     up, down = walk(fresh_database, config)
     assert [*reversed(up[:-1])] != down
     assert "extras" in tables(down[0])  # the table the new migration made is still there after "undoing" it
+
+
+def _fetch(url: str, sql: str) -> list[tuple[object, ...]]:
+    async def go(conn: asyncpg.Connection) -> list[tuple[object, ...]]:
+        return [tuple(r) for r in await conn.fetch(sql)]
+
+    return _connected(url, go)
+
+
+def _folder_and_file(url: str) -> None:
+    _run(url, "INSERT INTO music_folders (path, label, added_by) VALUES ('rock', 'Rock', 'tester')")
+    _run(
+        url,
+        "INSERT INTO music_files (folder_id, path, size, mtime_ns, title) "
+        "SELECT folder_id, 'a.flac', 1, 2, 'A' FROM music_folders",
+    )
+
+
+def test_a_file_is_unique_in_its_folder_and_goes_with_the_folder(fresh_database: str) -> None:
+    command.upgrade(alembic_config(fresh_database), "head")
+    _folder_and_file(fresh_database)
+    with pytest.raises(asyncpg.UniqueViolationError):
+        _folder_and_file(fresh_database)  # the same folder path and the same file again
+    _run(fresh_database, "DELETE FROM music_folders")
+    assert _fetch(fresh_database, "SELECT count(*) FROM music_files") == [(0,)]
+
+
+def test_deleting_a_song_leaves_its_file_in_the_index_as_not_imported(fresh_database: str) -> None:
+    command.upgrade(alembic_config(fresh_database), "head")
+    _folder_and_file(fresh_database)
+    _run(
+        fresh_database,
+        "INSERT INTO songs (song_id, status, doc) "
+        "VALUES ('00000000-0000-0000-0000-000000000001', 'completed', '{\"title\": \"A\"}')",
+    )
+    _run(fresh_database, "UPDATE music_files SET song_id = '00000000-0000-0000-0000-000000000001'")
+    _run(fresh_database, "DELETE FROM songs")
+    assert _fetch(fresh_database, "SELECT song_id FROM music_files") == [(None,)]
+
+
+@pytest.mark.parametrize(
+    ("env", "expected"),
+    [
+        ({"MUSIC_ROOT": "/music"}, [(".", "Music", "setup")]),
+        ({"MUSIC_ROOT": "/music", "MUSIC_AUTO_ADD": "0"}, []),
+        ({}, []),
+    ],
+)
+def test_the_mounted_music_folder_becomes_the_first_folder(
+    fresh_database: str, monkeypatch: pytest.MonkeyPatch, env: dict[str, str], expected: list[tuple[str, ...]]
+) -> None:
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    command.upgrade(alembic_config(fresh_database), "head")
+    assert _fetch(fresh_database, "SELECT path, label, added_by FROM music_folders") == expected
