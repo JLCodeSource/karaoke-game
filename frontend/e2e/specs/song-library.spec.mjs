@@ -14,6 +14,12 @@ async function expectNoAxeProblems(page) {
   expect(found.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), "accessibility problems").toEqual([]);
 }
 
+/** On the music folders page: scan every folder and wait until the scan has finished. */
+async function rescanAll(page) {
+  await page.locator("#rescan-all").click();
+  await expect(page.locator("#folder-status")).toHaveText(/^Scan finished: /, { timeout: 60_000 });
+}
+
 test("the site opens on the song library: search, filters, and adding a folder file to the game", async ({ open, seed }) => {
   test.setTimeout(25 * 60_000); // one song through separation on the CPU
   const host = await open("host");
@@ -26,8 +32,7 @@ test("the site opens on the song library: search, filters, and adding a folder f
   await expect(page.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "page");
   await page.getByRole("link", { name: "manage your music folders" }).click();
   await expect(page).toHaveURL(/\/music\.html$/);
-  await page.locator("#rescan-all").click();
-  await expect(page.locator("#folder-status")).toHaveText(/^Scan finished: /, { timeout: 60_000 });
+  await rescanAll(page);
 
   // landing: the folder's files are listed, each said to be in your folders
   await page.goto("/");
@@ -78,8 +83,7 @@ test("a host finds lyrics online from the library page (the lookup is stubbed: n
   const { page } = host;
   await seed.host(host.context);
   await page.goto("/music.html");
-  await page.locator("#rescan-all").click();
-  await expect(page.locator("#folder-status")).toHaveText(/^Scan finished: /, { timeout: 60_000 });
+  await rescanAll(page);
 
   const asked = [];
   const answers = [
