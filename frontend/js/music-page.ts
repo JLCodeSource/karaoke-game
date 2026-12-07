@@ -12,7 +12,7 @@ import {
   formatDuration,
   foundLyricsLabel,
   importLabel,
-  importSongs,
+  importOneSong,
   importSummary,
   listFolders,
   listMusic,
@@ -135,16 +135,6 @@ function showImported(tr: FileRow, result: ImportResult): void {
   tr.pick.checked = false;
 }
 
-/** Import one song; a missing or refused key is thrown (KeyRefusedError), any other trouble is that song's result. */
-async function importOne(file: MusicFile, apiKey: string): Promise<ImportResult> {
-  try {
-    return (await importSongs([Number(file.file_id)], { apiKey, host }))[0] ?? { path: file.path, status: "failed", reason: "The server gave no answer" };
-  } catch (err) {
-    if (err instanceof KeyRefusedError) throw err; // every other song would meet the same answer
-    return { path: file.path, status: "failed", reason: describeError(err) };
-  }
-}
-
 /** Import the chosen songs one at a time, so each one's result shows as it comes. */
 async function importChosen(): Promise<void> {
   const chosen = importable().filter((tr) => tr.pick.checked);
@@ -155,7 +145,7 @@ async function importChosen(): Promise<void> {
   try {
     for (const [i, tr] of chosen.entries()) {
       $("status").textContent = `Importing ${i + 1} of ${chosen.length}…`;
-      const result = await importOne(tr.file, apiKey);
+      const result = await importOneSong(Number(tr.file.file_id), tr.file.path, { apiKey, host });
       results.push(result);
       showImported(tr, result);
     }
