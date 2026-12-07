@@ -750,6 +750,28 @@ def test_the_browser_tests_run_in_the_playwright_image_of_the_pinned_version(tmp
     assert "playwright test -c e2e/playwright.config.mjs" in command
 
 
+NEW_NODE = "#!/usr/bin/env bash\necho 24\n"  # new enough for the host path that CI's runner used to take
+SUCCEEDS = "#!/usr/bin/env bash\nexit 0\n"
+
+
+def test_the_browser_tests_run_in_the_image_even_where_the_host_has_chrome_and_a_new_node(
+    tmp_path: Path, docker_log: Path
+) -> None:
+    """GitHub's runner has Node 24 and Chrome, so the browser tests ran there on the host: a path no local run takes
+    (no Node on the host), and in CI it printed nothing for 50 minutes, not even the test count. The image is the
+    path every passing run used, so it is the only one."""
+    work = tmp_path / "frontend"
+    work.mkdir()
+    path = fake_on_path(docker_log.parent, "node", NEW_NODE)
+    for tool in ("google-chrome", "npm", "npx"):
+        path = fake_on_path(docker_log.parent, tool, SUCCEEDS)
+    path = fake_on_path(docker_log.parent, "docker", FAKE_DOCKER)
+    result = sh(tmp_path, f'browser_e2e "{work}"', PATH=path, DOCKER_LOG=str(docker_log), E2E_API_URL="http://localhost:41234")
+    assert result.returncode == 0, result.stderr
+    calls = docker_calls(docker_log)
+    assert [c for c in calls if f"mcr.microsoft.com/playwright:v{pinned_playwright_version()}-jammy" in c], calls
+
+
 def test_the_browser_tests_reach_the_stack_on_the_hosts_published_port(tmp_path: Path, docker_log: Path) -> None:
     """The stack publishes karaoke-app on a localhost port, and localhost is the secure origin a microphone needs."""
     call = browser_e2e_call(tmp_path, docker_log, E2E_API_URL="http://localhost:41234", KARAOKE_API_KEY="k")
@@ -861,7 +883,7 @@ def test_the_full_check_lock_is_not_taken_twice_under_a_caller_that_holds_it(loc
     assert result.stdout.strip().endswith("took")
 
 
-LOCK_STUBS = (*STUBS, "docker", "npm", "node", "google-chrome")
+LOCK_STUBS = (*STUBS, "docker", "npm", "node")  # the browser tests only run in the image now: no host Chrome to stub
 
 
 def run_while_locked(repo: Path, tmp_path: Path, lock: Path, seconds: float = 4) -> tuple[bool, list[str]]:
