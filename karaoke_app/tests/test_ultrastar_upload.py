@@ -7,7 +7,7 @@ import zipfile
 
 import httpx2
 import pytest
-from audio_fixtures import WAV
+from audio_fixtures import MP3, WAV
 from conftest import API_KEY
 from fakes import FakeCatalog, FakePublisher, FakeStorage
 from fastapi.testclient import TestClient
@@ -208,3 +208,23 @@ async def test_a_finished_separation_does_not_align_a_song_whose_words_came_time
 
     assert await store.get_aligned_lyrics(song_id) is None
     assert (await store.get_word_lyrics(song_id)) is not None
+
+
+def test_audio_past_the_default_body_cap_is_accepted_through_the_real_app(
+    client: TestClient, auth: dict[str, str], storage: FakeStorage
+) -> None:
+    """The body-size middleware sits in front of the route: a real song is bigger than its 1 MiB default."""
+    audio = MP3 + bytes(3 * 1024 * 1024)  # MP3 frames then silence: still audio, and well within MAX_UPLOAD_MB
+    response = post(client, {"txt": ("song.txt", TXT.encode()), "audio": ("tune.mp3", audio)}, auth)
+    assert response.status_code == 201, response.text
+    assert storage.objects[(SOURCE_BUCKET, f"{response.json()['song_id']}.mp3")] == audio
+
+
+def test_a_zip_past_the_default_body_cap_is_accepted_through_the_real_app(client: TestClient, auth: dict[str, str]) -> None:
+    # stored, not deflated, so the silence does not shrink and the body really is past the cap
+    stored = io.BytesIO()
+    with zipfile.ZipFile(stored, "w", zipfile.ZIP_STORED) as archive:
+        archive.writestr("song.txt", TXT.encode())
+        archive.writestr("tune.wav", WAV + bytes(2 * 1024 * 1024))
+    assert len(stored.getvalue()) > 1024 * 1024
+    assert post(client, {"archive": ("folder.zip", stored.getvalue())}, auth).status_code == 201
