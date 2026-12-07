@@ -8,6 +8,18 @@ import { test, expect } from "../harness/fixtures.mjs";
 const NOTHING = /Nothing Online/; // "Lookups/E2E Lookup - Nothing Online.wav": nothing in its tags, no lyrics
 const READY = /One Note Ready/; // "Ready/E2E Synth - One Note Ready.wav": a timed .lrc beside it
 
+/** axe finds nothing wrong with the page as drawn. */
+async function expectNoAxeProblems(page) {
+  const found = await new AxeBuilder({ page }).analyze();
+  expect(found.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), "accessibility problems").toEqual([]);
+}
+
+/** On the music folders page: scan every folder and wait until the scan has finished. */
+async function rescanAll(page) {
+  await page.locator("#rescan-all").click();
+  await expect(page.locator("#folder-status")).toHaveText(/^Scan finished: /, { timeout: 60_000 });
+}
+
 test("the site opens on the song library: search, filters, and adding a folder file to the game", async ({ open, seed }) => {
   test.setTimeout(25 * 60_000); // one song through separation on the CPU
   const host = await open("host");
@@ -20,8 +32,7 @@ test("the site opens on the song library: search, filters, and adding a folder f
   await expect(page.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "page");
   await page.getByRole("link", { name: "manage your music folders" }).click();
   await expect(page).toHaveURL(/\/music\.html$/);
-  await page.locator("#rescan-all").click();
-  await expect(page.locator("#folder-status")).toHaveText(/^Scan finished: /, { timeout: 60_000 });
+  await rescanAll(page);
 
   // landing: the folder's files are listed, each said to be in your folders
   await page.goto("/");
@@ -49,8 +60,7 @@ test("the site opens on the song library: search, filters, and adding a folder f
   await page.getByLabel("Has lyrics").uncheck();
 
   // axe, with the list drawn
-  const found = await new AxeBuilder({ page }).analyze();
-  expect(found.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), "accessibility problems").toEqual([]);
+  await expectNoAxeProblems(page);
 
   // keyboard: a file is chosen with the space bar, and the button then says how many
   const row = rows.filter({ hasText: NOTHING });
@@ -66,4 +76,42 @@ test("the site opens on the song library: search, filters, and adding a folder f
   const href = await row.getByRole("link", { name: "Ready to sing" }).getAttribute("href");
   await page.goto(`/${href}`);
   await expect(page.locator("#player")).toBeVisible();
+});
+
+test("a host finds lyrics online from the library page (the lookup is stubbed: no real LRCLIB calls)", async ({ open, seed }) => {
+  const host = await open("host", { allow: [/^503 POST \/api\/v1\/music\/lookup/, /Failed to load resource.*503/] }); // the stubbed "switched off" answer
+  const { page } = host;
+  await seed.host(host.context);
+  await page.goto("/music.html");
+  await rescanAll(page);
+
+  const asked = [];
+  const answers = [
+    { checked: 20, found: 3, remaining: 5 },
+    { checked: 5, found: 1, failed: 1, remaining: 0 },
+  ];
+  await page.route("**/api/v1/music/lookup", (route) => {
+    asked.push(route.request().postDataJSON());
+    return route.fulfill({ json: answers[asked.length - 1] });
+  });
+  await page.goto("/");
+  await expect(page.locator("#library-table")).toBeVisible();
+
+  // keyboard: the button is reached with Tab order and pressed with Enter
+  const find = page.getByRole("button", { name: "Find lyrics online" });
+  await find.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#lookup-status")).toHaveText("Done. Checked 25, found 4, 1 failed.");
+  expect(asked).toEqual([{ limit: 20 }, { limit: 20 }]);
+  await expect(find).toBeEnabled();
+
+  // online lookups switched off: a plain message
+  await page.unroute("**/api/v1/music/lookup");
+  await page.route("**/api/v1/music/lookup", (route) =>
+    route.fulfill({ status: 503, json: { detail: "Online lookups are switched off (ENRICH_ONLINE=0)" } }),
+  );
+  await find.click();
+  await expect(page.locator("#lookup-status")).toHaveText("Online lookups are switched off (ENRICH_ONLINE=0)");
+
+  await expectNoAxeProblems(page);
 });

@@ -237,3 +237,47 @@ export function folderLabel(folder: MusicFolder): string {
   if (folder.scan_status === "failed") return `${folder.label}: the last scan failed (${plural(folder.file_count, "file")} from before)`;
   return `${folder.label}: ${plural(folder.file_count, "file")}`;
 }
+
+/** What one lookup request (POST /api/v1/music/lookup) did: files asked about, files that got lyrics, files still waiting. */
+export interface LookupBatch {
+  checked: number;
+  found: number;
+  remaining: number;
+  /** Files LRCLIB could not be asked about (a failure, not "no lyrics"); absent from older servers. */
+  failed?: number;
+}
+
+export interface LookupTotals {
+  checked: number;
+  found: number;
+  failed: number;
+  remaining: number;
+  /** done: nothing remains; stopped: the host pressed Stop; failures: a batch failed and found nothing; stalled: a batch checked nothing. */
+  ended: "done" | "stopped" | "failures" | "stalled";
+}
+
+/** Ask LRCLIB about one batch of folder files that lack timed lyrics (a host's request; the server answers 503 when online lookups are off). */
+export const lookupLyrics = (scope: { folderId?: number; limit?: number }, options: FetchOptions = {}): Promise<LookupBatch> => {
+  // JSON leaves out what is undefined: no folder means every folder, no limit the server's own
+  return postJson("/api/v1/music/lookup", { folder_id: scope.folderId, limit: scope.limit }, "Lyrics lookup failed", options);
+};
+
+/** Ask batch after batch, adding up the answers, until nothing remains, Stop is pressed, a batch fails everywhere or checks nothing. */
+export async function runLookup(
+  next: () => Promise<LookupBatch>,
+  { stopped = () => false, onProgress }: { stopped?: () => boolean; onProgress?: (totals: LookupTotals) => void } = {},
+): Promise<LookupTotals> {
+  const totals: LookupTotals = { checked: 0, found: 0, failed: 0, remaining: 0, ended: "done" };
+  for (;;) {
+    const batch = await next();
+    const failed = batch.failed ?? 0;
+    totals.checked += batch.checked;
+    totals.found += batch.found;
+    totals.failed += failed;
+    totals.remaining = batch.remaining;
+    onProgress?.({ ...totals });
+    if (batch.remaining === 0) return totals;
+    const ended = stopped() ? "stopped" : failed > 0 && batch.found === 0 ? "failures" : batch.checked === 0 ? "stalled" : null;
+    if (ended) return { ...totals, ended };
+  }
+}

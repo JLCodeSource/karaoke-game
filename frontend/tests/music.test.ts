@@ -15,6 +15,10 @@ import {
   importSummary,
   KeyRefusedError,
   listFolders,
+  lookupLyrics,
+  runLookup,
+  type LookupBatch,
+  type LookupTotals,
   listMusic,
   lyricsLabel,
   needsLookup,
@@ -253,4 +257,57 @@ test("a folder in words: where it is, how many files and when it was scanned", (
   assert.equal(folderLabel(folder({ scan_status: "done", file_count: 12 })), "Jazz: 12 files");
   assert.equal(folderLabel(folder({ scan_status: "failed", file_count: 12 })), "Jazz: the last scan failed (12 files from before)");
   assert.equal(folderLabel(folder({ path: ".", label: "Music", scan_status: "done", file_count: 2 })), "Music: 2 files");
+});
+
+const batches = (...replies: Array<LookupBatch | Error>) => {
+  const queue = [...replies];
+  return async (): Promise<LookupBatch> => {
+    const next = queue.shift();
+    if (!next) throw new Error("asked for more batches than expected");
+    if (next instanceof Error) throw next;
+    return next;
+  };
+};
+
+test("a lookup run asks batch after batch until nothing remains, adding up the totals", async () => {
+  const seen: LookupTotals[] = [];
+  const run = await runLookup(batches({ checked: 20, found: 5, remaining: 30 }, { checked: 20, found: 8, remaining: 10 }, { checked: 10, found: 1, remaining: 0 }), {
+    onProgress: (totals) => seen.push(totals),
+  });
+  assert.deepEqual(run, { checked: 50, found: 14, failed: 0, remaining: 0, ended: "done" });
+  assert.deepEqual(seen.map((t) => [t.checked, t.found, t.remaining]), [[20, 5, 30], [40, 13, 10], [50, 14, 0]]);
+});
+
+test("pressing Stop ends the run after the batch in flight", async () => {
+  let stop = false;
+  const run = await runLookup(batches({ checked: 20, found: 2, remaining: 40 }), {
+    stopped: () => stop,
+    onProgress: () => {
+      stop = true;
+    },
+  });
+  assert.deepEqual(run, { checked: 20, found: 2, failed: 0, remaining: 40, ended: "stopped" });
+});
+
+test("a run keeps count of failed files and stops when a batch failed and found nothing", async () => {
+  const ok = await runLookup(batches({ checked: 20, found: 3, failed: 2, remaining: 10 }, { checked: 10, found: 1, failed: 0, remaining: 0 }));
+  assert.deepEqual(ok, { checked: 30, found: 4, failed: 2, remaining: 0, ended: "done" });
+  const bad = await runLookup(batches({ checked: 20, found: 3, remaining: 30 }, { checked: 20, found: 0, failed: 20, remaining: 10 }));
+  assert.deepEqual(bad, { checked: 40, found: 3, failed: 20, remaining: 10, ended: "failures" });
+});
+
+test("a run stops when a batch checks nothing, so it cannot loop for ever", async () => {
+  const run = await runLookup(batches({ checked: 0, found: 0, remaining: 5 }));
+  assert.equal(run.ended, "stalled");
+});
+
+test("lookupLyrics posts the folder and limit, and passes the server's refusal on (the lookup is switched off)", async () => {
+  const calls: unknown[] = [];
+  const ok = fetchStub((url, init) => (calls.push([url, init?.method, JSON.parse(String(init?.body))]), reply({ checked: 1, found: 1, remaining: 0 })));
+  assert.deepEqual(await lookupLyrics({ folderId: 3, limit: 20 }, { host: true, fetchImpl: ok }), { checked: 1, found: 1, remaining: 0 });
+  assert.deepEqual(calls, [["/api/v1/music/lookup", "POST", { folder_id: 3, limit: 20 }]]);
+  await lookupLyrics({}, { host: true, fetchImpl: ok });
+  assert.deepEqual(calls[1], ["/api/v1/music/lookup", "POST", {}]);
+  const off = fetchStub(() => reply({ detail: "Online lookups are switched off (ENRICH_ONLINE=0)" }, { status: 503 }));
+  await assert.rejects(lookupLyrics({}, { host: true, fetchImpl: off }), /switched off/);
 });
