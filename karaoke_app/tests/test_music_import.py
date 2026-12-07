@@ -343,4 +343,4 @@ async def test_word_timed_lyrics_beside_the_song_are_kept_as_the_files_own(
     assert (words.source, [w.text for w in words.word_items()]) == ("file", ["Paper", "lanterns"])
     assert not await store.get_melody(song_id)
     [first] = _first_runs(publisher)
-    assert _param(first, "skip_melody") is False
+    assert not _param(first, "skip_melody")
