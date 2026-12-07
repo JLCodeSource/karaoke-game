@@ -2,6 +2,7 @@
 
 import { ensureOk } from "./errors.js";
 import type { SongSummary } from "./library.js";
+import { fetchAllPages, type Page } from "./paging.js";
 
 export interface ManifestInput {
   title?: unknown;
@@ -205,8 +206,20 @@ export async function listSongs({ base = "", fetchImpl = fetch, params = null }:
   return (await res.json()) as SongSummary[];
 }
 
+const SONG_PAGE_SIZE = 200;
+
+/** One page of the catalog and how many songs match in all (X-Total-Count; without it, the page is all there is). */
+async function listSongsPage(page: number, { base = "", fetchImpl = fetch, params = null }: { base?: string; fetchImpl?: typeof fetch; params?: URLSearchParams | string | null }): Promise<Page<SongSummary>> {
+  const query = new URLSearchParams(params ?? "");
+  query.set("limit", String(SONG_PAGE_SIZE));
+  query.set("offset", String((page - 1) * SONG_PAGE_SIZE));
+  const res = await fetchImpl(`${base}/api/v1/songs?${query}`);
+  if (!res.ok) throw new Error(`Could not list songs (${res.status}).`);
+  const items = (await res.json()) as SongSummary[];
+  return { items, total: Number(res.headers.get("X-Total-Count") ?? items.length) };
+}
+
 /** Every catalog song that matches `params`, all the pages of it (the library filters what it holds, so it must hold them all). */
 export async function listAllSongs(options: { base?: string; fetchImpl?: typeof fetch; params?: URLSearchParams | string | null } = {}): Promise<SongSummary[]> {
-  void options;
-  return [];
+  return (await fetchAllPages((page) => listSongsPage(page, options))).items;
 }
