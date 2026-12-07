@@ -91,6 +91,13 @@ async function revert(): Promise<void> {
   $("status").textContent = "Back to the song's own lyrics.";
 }
 
+/** The link to the song's UltraStar zip: a host's, like every change to the song. */
+function offerExport(id: string): void {
+  const link = $<HTMLAnchorElement>("export");
+  link.href = `/api/v1/songs/${encodeURIComponent(id)}/ultrastar`;
+  link.hidden = !host;
+}
+
 async function init(): Promise<void> {
   if (!songId) {
     $<HTMLButtonElement>("save").disabled = true;
@@ -108,9 +115,7 @@ async function init(): Promise<void> {
   show(versions.edited ?? versions.original);
   $<HTMLButtonElement>("save").disabled = !host;
   $("revert").hidden = !host || versions.edited === null;
-  const exportLink = $<HTMLAnchorElement>("export");
-  exportLink.href = `/api/v1/songs/${encodeURIComponent(songId)}/ultrastar`;
-  exportLink.hidden = !host;
+  offerExport(songId);
   $("status").textContent = host
     ? `${$("lines").children.length} lines. Change a line's words or time, then save.`
     : "Only a host can change the lyrics: sign in as a host on the Account page.";
