@@ -241,6 +241,11 @@ async def _package_of(file: MusicFile, audio: bytes, scanner: MusicScanner, opti
         duration=file.duration or None,
         quality=option,
     )
+    sidecar = await asyncio.to_thread(scanner.sidecar, file.path)
+    if sidecar:  # timing the file came with: UltraStar words and notes skip alignment and pitch detection
+        return Package(
+            manifest, ext, audio, sidecar.lines, None, cover, word_lyrics=sidecar.word_lyrics, melody=sidecar.melody
+        )
     timed, plain = _lyrics_of(await asyncio.to_thread(scanner.lyrics_text, file.path), found)
     return Package(manifest, ext, audio, timed, None, cover, plain)
 
