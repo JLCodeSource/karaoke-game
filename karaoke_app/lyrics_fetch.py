@@ -96,6 +96,9 @@ async def align_if_possible(store: SongStore, song_id: str) -> bool:
     """Align the song's lyrics to its vocal stem if it has both (a lookup before separation is aligned when that ends)."""
     if not await store.has_vocals(song_id):
         return False
+    known = await store.get_word_lyrics(song_id)
+    if known is not None and known.source == "ultrastar":
+        return False  # the file timed every word already
     try:
         await align_song(store, song_id)
     except AlignError as err:
