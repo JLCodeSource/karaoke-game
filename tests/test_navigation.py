@@ -108,3 +108,9 @@ def test_the_not_found_page_leads_back_into_the_app() -> None:
         "/player.html",
         "/music.html",
     ]
+
+
+@pytest.mark.parametrize("name", sorted(PAGES))
+def test_no_page_has_an_inline_event_handler(name: str) -> None:
+    """The page policy (frontend/e2e/csp.txt) has no 'unsafe-inline' scripts: an onclick="..." attribute is blocked."""
+    assert not re.search(r"<[^>]+\son[a-z]+\s*=", PAGES[name]), f"{name} has an inline event handler"
