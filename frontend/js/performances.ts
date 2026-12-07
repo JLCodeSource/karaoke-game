@@ -5,6 +5,10 @@ import type { KeyValueStorage } from "./types.js";
 type FetchOptions = { fetchImpl?: typeof fetch };
 const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
+/** A same-origin JSON POST, with the cookie. */
+const postJson = (fetchImpl: typeof fetch, url: string, body: object): Promise<Response> =>
+  fetchImpl(url, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
 /** What the server answers when a result is saved. */
 export interface SavedResult {
   rank: number;
@@ -24,14 +28,23 @@ export interface GuestResult {
 }
 
 export async function saveResult(songId: string, score: number, details: object = {}, { fetchImpl = defaultFetch }: FetchOptions = {}): Promise<SavedResult> {
-  const res = await fetchImpl("/api/v1/performances", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ song_id: songId, score, details }),
-  });
+  const res = await postJson(fetchImpl, "/api/v1/performances", { song_id: songId, score, details });
   if (!res.ok) throw new Error(`Could not save the score (${res.status})`);
   return (await res.json()) as SavedResult;
+}
+
+/** Whose a turn's result became: a player's account, or a guest's name. */
+export interface SavedSinger {
+  name: string;
+  player: boolean;
+}
+
+/** The TV's save of the turn it played: the server keeps it for the turn's singers. */
+export async function saveTurnResult(entryId: string, score: number, details: object, options: FetchOptions = {}): Promise<SavedSinger[]> {
+  const { fetchImpl = defaultFetch } = options;
+  const res = await postJson(fetchImpl, `/api/v1/queue/${encodeURIComponent(entryId)}/result`, { score, details });
+  if (!res.ok) throw new Error(`Could not save the score (${res.status})`);
+  return ((await res.json()) as { saved: SavedSinger[] }).saved;
 }
 
 export async function songBoard(songId: string, { limit = 5, fetchImpl = defaultFetch }: FetchOptions & { limit?: number } = {}): Promise<LeaderboardEntry[]> {
@@ -66,12 +79,7 @@ export async function saveGuestResult(
 ): Promise<GuestResult> {
   const store = guestStore(storage);
   const claim = store?.getItem(GUEST_KEY) ?? undefined;
-  const res = await fetchImpl("/api/v1/guest-performances", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, song_id: songId, score, details, claim_token: claim }),
-  });
+  const res = await postJson(fetchImpl, "/api/v1/guest-performances", { name, song_id: songId, score, details, claim_token: claim });
   if (!res.ok) throw new Error(`Could not save the score (${res.status})`);
   const saved = (await res.json()) as GuestResult;
   store?.setItem(GUEST_KEY, saved.claim_token);
@@ -83,12 +91,7 @@ export async function claimGuestScores({ fetchImpl = defaultFetch, storage }: Fe
   const store = guestStore(storage);
   const token = store?.getItem(GUEST_KEY);
   if (!token) return 0;
-  const res = await fetchImpl("/api/v1/me/claim", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ claim_token: token }),
-  });
+  const res = await postJson(fetchImpl, "/api/v1/me/claim", { claim_token: token });
   if (!res.ok) return 0;
   store?.removeItem(GUEST_KEY);
   return ((await res.json()) as { claimed: number }).claimed;

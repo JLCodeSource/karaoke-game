@@ -10,7 +10,7 @@ from sqlalchemy import text
 
 from catalog import Catalog, SongDoc, SongStatus
 from db import make_engine, make_sessions
-from singing_queue import SingingQueue, SongNotReadyError, UnknownSongError
+from singing_queue import NotYourTurnError, SingingQueue, SongNotReadyError, UnknownSongError
 
 pytestmark = pytest.mark.asyncio
 
@@ -108,3 +108,35 @@ async def test_changes_wake_anyone_waiting(queue: tuple[SingingQueue, Catalog]) 
     await q.add(song, ["Ann"])
     assert await asyncio.wait_for(waiter, 1) == seen + 1
     assert await q.wait_for_change(q.version, within=0.01) == q.version, "times out quietly"
+
+
+async def test_a_turn_remembers_who_added_it(queue: tuple[SingingQueue, Catalog]) -> None:
+    q, catalog = queue
+    song = await _song(catalog, "Paper Lanterns")
+    await q.add(song, ["Ann"], added_by="guest:one")
+    await q.add(song, ["Bob"])
+    assert [t.added_by for t in await q.turns()] == ["guest:one", None]
+
+
+async def test_a_guest_moves_and_removes_only_the_turns_they_added(queue: tuple[SingingQueue, Catalog]) -> None:
+    q, catalog = queue
+    song = await _song(catalog, "Paper Lanterns")
+    mine = await q.add(song, ["Ann"], added_by="guest:one")
+    theirs = await q.add(song, ["Bob"], added_by="guest:two")
+    with pytest.raises(NotYourTurnError):
+        await q.move(theirs.entry_id, -1, owner="guest:one")
+    with pytest.raises(NotYourTurnError):
+        await q.remove(theirs.entry_id, owner="guest:one")
+    assert [t.singers for t in await q.turns()] == [["Ann"], ["Bob"]]
+    assert await q.move(mine.entry_id, 1, owner="guest:one")
+    assert await q.remove(mine.entry_id, owner="guest:one")
+    assert [t.singers for t in await q.turns()] == [["Bob"]]
+
+
+async def test_a_turn_nobody_owns_is_managed_by_hosts_only(queue: tuple[SingingQueue, Catalog]) -> None:
+    q, catalog = queue
+    song = await _song(catalog, "Paper Lanterns")
+    old = await q.add(song, ["Ann"])  # queued before turns had owners
+    with pytest.raises(NotYourTurnError):
+        await q.remove(old.entry_id, owner="guest:one")
+    assert await q.remove(old.entry_id)  # no owner given: a host

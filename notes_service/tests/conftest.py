@@ -7,7 +7,6 @@ Notes service test files, following pytest best practices.
 
 import asyncio
 import contextlib
-import tempfile
 import time
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
@@ -134,21 +133,6 @@ async def redpanda_client() -> AsyncGenerator[RedpandaClient, None]:
             logger.warning("Failed to disconnect Redpanda client: %s", e)
 
 
-@pytest.fixture
-def temp_mp3_file() -> Generator[Path, None, None]:
-    """Create a temporary MP3 file for testing."""
-    with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as temp_file:
-        temp_path = Path(temp_file.name)
-        # Write some dummy MP3 content
-        temp_path.write_bytes(b"dummy mp3 content")
-
-    yield temp_path
-
-    # Cleanup
-    if temp_path.exists():
-        temp_path.unlink()
-
-
 @pytest_asyncio.fixture
 async def melody_extractor(minio_client: MinioClient, melody_bucket: str) -> MelodyExtractor:
     """Real MelodyExtractor for testing."""
@@ -196,56 +180,6 @@ async def command_handler(
         command_topic=command_topic,
         max_concurrent=2,
     )
-
-
-# Environment variable fixtures for configuration testing
-@pytest.fixture
-def env_melody_bucket() -> str:
-    """Environment variable for melody bucket."""
-    return "env-melody-bucket"
-
-
-@pytest.fixture
-def env_vocal_bucket() -> str:
-    """Environment variable for vocal bucket."""
-    return "env-vocal-bucket"
-
-
-@pytest.fixture
-def env_event_topic() -> str:
-    """Environment variable for event topic."""
-    return "env-melody-events"
-
-
-@pytest.fixture
-def env_command_topic() -> str:
-    """Environment variable for command topic."""
-    return "env-audio-commands"
-
-
-@pytest.fixture
-def env_max_concurrent() -> str:
-    """Environment variable for max concurrent operations."""
-    return "5"
-
-
-# Combined environment fixture
-@pytest.fixture
-def notes_env_vars(
-    env_melody_bucket: str,
-    env_vocal_bucket: str,
-    env_event_topic: str,
-    env_command_topic: str,
-    env_max_concurrent: str,
-) -> dict[str, str]:
-    """All Notes environment variables."""
-    return {
-        "MELODY_BUCKET": env_melody_bucket,
-        "VOCAL_BUCKET": env_vocal_bucket,
-        "MELODY_EVENT_TOPIC": env_event_topic,
-        "AUDIO_COMMAND_TOPIC": env_command_topic,
-        "MAX_CONCURRENT_MELODY_EXTRACTIONS": env_max_concurrent,
-    }
 
 
 # Async test utilities

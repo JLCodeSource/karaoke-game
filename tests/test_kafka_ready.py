@@ -1,13 +1,17 @@
 """scripts/kafka_ready.py: a broker counts as ready when it answers a Kafka ApiVersions request on its port."""
 
 import socket
+import ssl
 import struct
+import subprocess
 import threading
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import pytest
 
 from scripts.kafka_ready import kafka_answers, main
+from tests.compose_support import ROOT
 
 API_VERSIONS = 18
 NO_ERROR = 0
@@ -25,7 +29,7 @@ def broker() -> Iterator[Callable[[Callable[[bytes], bytes | None]], int]]:
     """Start a server on a new port whose HANDLER maps each request to its answer (None: just close); returns the port."""
     listeners: list[socket.socket] = []
 
-    def serve(handler: Callable[[bytes], bytes | None]) -> int:
+    def serve(handler: Callable[[bytes], bytes | None], tls: ssl.SSLContext | None = None) -> int:
         listener = socket.socket()
         listener.bind(("127.0.0.1", 0))
         listener.listen()
@@ -38,11 +42,15 @@ def broker() -> Iterator[Callable[[Callable[[bytes], bytes | None]], int]]:
                 except OSError:
                     return
                 with conn:
-                    size = struct.unpack(">i", conn.recv(4))[0]
-                    request = conn.recv(size)
-                    answer = handler(struct.pack(">i", size) + request)
-                    if answer is not None:
-                        conn.sendall(answer)
+                    try:
+                        with tls.wrap_socket(conn, server_side=True) if tls else conn as stream:
+                            size = struct.unpack(">i", stream.recv(4))[0]
+                            request = stream.recv(size)
+                            answer = handler(struct.pack(">i", size) + request)
+                            if answer is not None:
+                                stream.sendall(answer)
+                    except (ssl.SSLError, OSError, struct.error):  # a client that fails the handshake or sends junk
+                        continue
 
         threading.Thread(target=loop, daemon=True).start()
         return int(listener.getsockname()[1])
@@ -100,3 +108,45 @@ def test_the_command_exits_0_for_a_ready_broker_and_1_otherwise(
 ) -> None:
     assert main(["kafka_ready.py", f"127.0.0.1:{broker(reply)}"]) == 0
     assert main(["kafka_ready.py", f"127.0.0.1:{broker(lambda _request: None)}"]) == 1
+
+
+# TLS: the broker's Kafka listener is TLS, so the probe trusts the stack's CA (REDPANDA_TLS_CA) -------------------------
+
+
+def make_certificate(folder: Path) -> None:
+    """ca.pem, broker.pem and broker.key in FOLDER, from the one-off script."""
+    subprocess.run([str(ROOT / "ops" / "redpanda-tls.sh"), str(folder)], check=True, capture_output=True)  # noqa: S603
+
+
+@pytest.fixture
+def tls_broker(tmp_path: Path, broker: Callable[..., int]) -> tuple[int, str]:
+    """A broker that answers ApiVersions inside TLS, with a certificate from ops/redpanda-tls.sh; (port, its CA file)."""
+    make_certificate(tmp_path)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(tmp_path / "broker.pem", tmp_path / "broker.key")
+    return broker(reply, tls=context), str(tmp_path / "ca.pem")
+
+
+def test_a_tls_broker_is_ready_when_its_ca_is_trusted(tls_broker: tuple[int, str]) -> None:
+    port, ca_file = tls_broker
+    assert kafka_answers("127.0.0.1", port, ca_file=ca_file)
+
+
+def test_a_tls_broker_is_not_ready_to_a_plain_probe(tls_broker: tuple[int, str]) -> None:
+    assert not kafka_answers("127.0.0.1", tls_broker[0])
+
+
+def test_a_tls_broker_whose_certificate_is_signed_by_another_ca_is_not_ready(
+    tls_broker: tuple[int, str], tmp_path: Path
+) -> None:
+    other = tmp_path / "other"
+    make_certificate(other)
+    assert not kafka_answers("127.0.0.1", tls_broker[0], ca_file=str(other / "ca.pem"))
+
+
+def test_the_command_reads_the_ca_from_the_environment(tls_broker: tuple[int, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    port, ca_file = tls_broker
+    monkeypatch.delenv("REDPANDA_TLS_CA", raising=False)
+    assert main(["kafka_ready.py", f"127.0.0.1:{port}"]) == 1
+    monkeypatch.setenv("REDPANDA_TLS_CA", ca_file)
+    assert main(["kafka_ready.py", f"127.0.0.1:{port}"]) == 0

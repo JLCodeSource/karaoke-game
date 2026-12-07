@@ -28,7 +28,7 @@ from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessing
 from shared.schemas.song_package import LyricItem, SongManifest
 from shared.testing.servers import MinioServer
 from shared.utils.minio import MinioClient
-from shared.utils.redpanda import RedpandaClient, message_payload, message_with
+from shared.utils.redpanda import RedpandaClient, kafka_auth_settings, message_payload, message_with
 from store import SongStore
 from tracker import StatusTracker
 
@@ -45,7 +45,11 @@ async def eventually(check: Callable[[], Awaitable[bool]], seconds: float = 30.0
 
 def consume(brokers: str, topic: str, count: int, seconds: float = 20.0) -> list[JSONObject]:
     consumer = KafkaConsumer(
-        topic, bootstrap_servers=brokers.split(","), auto_offset_reset="earliest", group_id=f"t-{uuid.uuid4().hex[:8]}"
+        topic,
+        bootstrap_servers=brokers.split(","),
+        auto_offset_reset="earliest",
+        group_id=f"t-{uuid.uuid4().hex[:8]}",
+        **kafka_auth_settings(),
     )
     try:
         got: list[JSONObject] = []
@@ -160,7 +164,7 @@ async def test_the_tracker_follows_a_song_to_completed(
         await minio_storage.put_bytes(s.vocals_bucket, store.vocals_key(song_id), b"vox")
         await minio_storage.put_bytes(s.accompaniment_bucket, store.accompaniment_key(song_id), b"band")
         await minio_storage.put_bytes(s.melody_bucket, f"{song_id}.json", json.dumps(NOTES).encode())
-        producer = KafkaProducer(bootstrap_servers=redpanda.split(","))
+        producer = KafkaProducer(bootstrap_servers=redpanda.split(","), **kafka_auth_settings())
         for topic in (separated, melody):
             envelope = {"content": json.dumps({"song_id": song_id, "status": "complete"})}
             producer.send(topic, json.dumps(envelope).encode())
@@ -245,6 +249,33 @@ async def test_recordings_in_a_real_bucket(minio_storage: MinioClient) -> None:
     assert await store.delete("ann", info.recording_id)
     assert await store.list_for("ann") == []
     assert len(await store.list_for("bob")) == 1
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_share_links_in_a_real_bucket_beside_the_recordings(minio_storage: MinioClient) -> None:
+    import hashlib
+
+    from recordings import RecordingStore
+    from shares import ShareStore
+    from store import list_names
+
+    bucket = get_settings().recordings_bucket
+    shares = ShareStore(minio_storage, bucket)
+    assert await shares.list_for("ann") == [], "no bucket yet is no shares"
+    share, token = await shares.create("ann", "a" * 32, expires_in=60)
+    names = [n for n in await list_names(minio_storage, bucket) if n]
+    assert names == [f"share.{hashlib.sha256(token.encode()).hexdigest()}.json"]
+    assert token.encode() not in await minio_storage.get_object(bucket, names[0])
+    assert await shares.find(token) == share
+    assert await RecordingStore(minio_storage, bucket, 1000).list_for("ann") == [], "a share is not a recording"
+    assert await shares.revoke("ann", share.share_id)
+    assert await shares.find(token) is None
+    _, kept = await shares.create("bob", "a" * 32)
+    _, gone = await shares.create("ann", "a" * 32)
+    assert await shares.revoke_all("ann") == 1
+    assert await shares.find(gone) is None
+    assert await shares.find(kept) is not None
 
 
 @pytest.mark.integration

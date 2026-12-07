@@ -1,6 +1,6 @@
 // The listening lab: blind A/B of separation options on one excerpt of a library song. Pure helpers; lab-page.ts wires them.
 import { describeError, responseDetail } from "./errors.js";
-import { stemUrls } from "./stem-options.js";
+import { describeOption, stemUrls } from "./stem-options.js";
 
 export type Stem = "vocals" | "backing";
 
@@ -36,6 +36,26 @@ export type Saved = { ok: true } | { ok: false; message: string };
 /** What the lab plays until the user picks another start and length: a minute from 0:45, past most intros. */
 export const DEFAULT_EXCERPT: Excerpt = { start: 45, duration: 60 };
 const MIN_SECONDS = 1;
+
+/** States of an option that is not stored yet but may still come (GET /songs/{id}/status `options`). */
+const COMING = new Set(["pending", "processing"]);
+
+/** "A", "A and B", "A, B and C". */
+const inWords = (names: readonly string[]): string => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+
+/**
+ * Why a song with fewer than two options cannot be compared yet, and what to do instead: wait for the options still
+ * being separated, or choose a song imported from the music folder (those are separated several ways).
+ */
+export function oneOptionNote(ready: readonly string[], states: Readonly<Record<string, string>> | null): string {
+  const have = ready[0] ? describeOption(ready[0]) : "none";
+  const coming = Object.entries(states ?? {}).filter(([option, state]) => COMING.has(state) && !ready.includes(option));
+  if (coming.length) {
+    const one = coming.length === 1;
+    return `Only ${have} is ready so far. ${inWords(coming.map(([option]) => describeOption(option)))} ${one ? "is" : "are"} still being separated: come back when ${one ? "it is" : "they are"} done.`;
+  }
+  return `This song has one separation, ${have}, so there is nothing to compare. Songs imported from Your music are separated several ways: choose one of those.`;
+}
 
 /** The options under letters in a random order, so the listener cannot tell which is which. */
 export function blindCandidates(options: readonly string[], random: () => number = Math.random): Candidate[] {

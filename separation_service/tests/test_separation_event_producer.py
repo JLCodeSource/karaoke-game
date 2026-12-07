@@ -187,7 +187,7 @@ class TestSeparationEventProducer:
         assert result is True
 
     @pytest.mark.asyncio
-    async def test_delete_topic_nonexistent(self, redpanda_client: RedpandaClient) -> None:
+    async def test_delete_topic_nonexistent(self, redpanda_client: RedpandaClient, missing_topic: str) -> None:
         """Test deleting non-existent topic."""
         from shared.utils.redpanda import TopicError
 
@@ -195,7 +195,7 @@ class TestSeparationEventProducer:
 
         # Should raise TopicError when trying to delete non-existent topic
         with pytest.raises(TopicError, match="Topic deletion failed"):
-            await producer.delete_topic("nonexistent-topic")
+            await producer.delete_topic(missing_topic)
 
     @pytest.mark.asyncio
     async def test_topic_exists_true(self, redpanda_client: RedpandaClient, test_topic: str) -> None:

@@ -25,7 +25,7 @@ const HITS = ["perfect", "great", "good"] as const;
 export const JUDGEMENT_LABELS: Readonly<Record<Judgement, string>> = { perfect: "Perfect", great: "Great", good: "Good", miss: "Miss" };
 
 /** The most a judgement tolerates of the mean pitch error, as a fraction of the scorer's tolerance. */
-export const PITCH_WINDOWS: Readonly<Record<Exclude<Judgement, "miss">, number>> = {
+const PITCH_WINDOWS: Readonly<Record<Exclude<Judgement, "miss">, number>> = {
   perfect: 0.25, // a quarter of the tolerance: a quarter of a semitone at the default
   great: 0.5,
   good: 1, // the tolerance itself

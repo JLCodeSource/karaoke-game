@@ -8,7 +8,7 @@ import subprocess
 
 import pytest
 
-from tests.compose_support import ROOT, SECRETS, e2e_config, environ_without
+from tests.compose_support import ROOT, e2e_config, environ_without, stack_environment
 
 LIB = ROOT / "scripts" / "test-changed-lib.sh"
 LIVE_PORTS = {
@@ -20,10 +20,6 @@ LIVE_PORTS = {
     "karaoke-app": {8000},
 }  # fmt: skip
 # caddy is a profile service, already moved by HTTPS_PORT and HTTP_PORT
-
-
-def env_without_ports(**extra: str) -> dict[str, str]:
-    return environ_without("HOST_PORT_") | SECRETS | extra
 
 
 def compose_config(**env: str) -> dict[str, dict[str, object]]:
@@ -44,7 +40,7 @@ def published(services: dict[str, dict[str, object]]) -> dict[str, set[int]]:
 def sh(script: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603
         ["bash", "-c", f'source "{LIB}"; {script}'],  # noqa: S607
-        cwd=ROOT, capture_output=True, text=True, env=env_without_ports(), check=True,
+        cwd=ROOT, capture_output=True, text=True, env=stack_environment(), check=True,
     )  # fmt: skip
 
 
@@ -71,7 +67,7 @@ def test_redpanda_listens_on_and_advertises_the_moved_ports() -> None:
 
 
 def test_e2e_ports_picks_free_distinct_ports_and_points_the_tests_at_them() -> None:
-    out = sh('e2e_ports; env | grep -E "^(HOST_PORT_|E2E_)" | sort').stdout
+    out = sh('e2e_ports; env | grep -E "^(HOST_PORT_|E2E_|HTTPS?_PORT=)" | sort').stdout
     env = dict(line.split("=", 1) for line in out.splitlines())
     host = {k: int(v) for k, v in env.items() if k.startswith("HOST_PORT_")}
     assert len(host) == 10
@@ -83,6 +79,11 @@ def test_e2e_ports_picks_free_distinct_ports_and_points_the_tests_at_them() -> N
     assert env["E2E_MINIO_ENDPOINT"] == f"localhost:{host['HOST_PORT_MINIO']}"
     assert env["E2E_SEPARATION_PORT"] == str(host["HOST_PORT_SEPARATION"])
     assert env["E2E_NOTES_PORT"] == str(host["HOST_PORT_NOTES"])
+    # Caddy's two ports (the https profile), for the MCP server's test: free, and none of the others
+    caddy = {int(env["HTTPS_PORT"]), int(env["HTTP_PORT"])}
+    assert len(caddy) == 2
+    assert not caddy & (taken | set(host.values()))
+    assert env["E2E_MCP_URL"] == f"https://localhost:{env['HTTPS_PORT']}/mcp"
 
 
 def e2e_step() -> str:
@@ -117,3 +118,16 @@ def test_the_e2e_step_waits_for_the_external_kafka_listener_before_the_tests_sta
     wait = step.index("kafka_ready.py")
     assert '"$E2E_BROKER"' in step[wait : wait + 80]
     assert wait < step.index("pytest -m e2e")
+
+
+def test_the_e2e_step_starts_caddy_and_the_mcp_server_and_takes_them_down_again() -> None:
+    """COMPOSE_PROFILES, exported before `up`, also reaches the clean-up's `down -v`: a profile service left out of it
+    would outlive the run."""
+    step = e2e_step()
+    match = re.search(r"^\s*export COMPOSE_PROFILES=(\S+)$", step, re.MULTILINE)
+    assert match, "the e2e step does not export COMPOSE_PROFILES"
+    assert set(match[1].split(",")) == {"https", "mcp"}
+    up = step.index('"${COMPOSE[@]}" up')
+    assert match.start() < up
+    assert "caddy" in step[up : step.index("\n", up)]
+    assert "mcp-service" in step[up : step.index("\n", up)]

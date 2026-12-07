@@ -1,0 +1,11 @@
+main { max-width: 420px; margin: 0 auto; padding: 20px; }
+h1 { font-size: 1.5rem; }
+input { width: 100%; }
+button { margin: 16px 8px 0 0; }
+#error { color: var(--danger); min-height: 1.4em; }
+#totp-qr svg { display: block; width: min(240px, 100%); height: auto; aspect-ratio: 1; background: var(--paper); border-radius: 6px; }
+h2 { font-size: 1.1rem; margin-top: 28px; }
+code { word-break: break-all; }
+.warning { color: var(--warn-soft); }
+label.check { display: flex; gap: 8px; align-items: flex-start; color: inherit; }
+label.check input { width: auto; margin-top: 4px; }

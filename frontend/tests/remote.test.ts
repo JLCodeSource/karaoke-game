@@ -12,6 +12,18 @@ test("the remote shows the singing turn and each waiting turn with the moves it 
   assert.deepEqual(view.waiting.map((w) => [w.turn.entry_id, w.canUp, w.canDown]), [["b", false, true], ["c", true, true], ["d", true, false]]);
 });
 
+test("a guest may change only the turns this browser queued; a host may change any", () => {
+  const turns = [turn("a", "singing"), turn("b", "waiting"), { ...turn("c", "waiting"), mine: true }];
+  assert.deepEqual(remoteView(turns).waiting.map((w) => [w.turn.entry_id, w.canChange]), [["b", false], ["c", true]]);
+  assert.deepEqual(remoteView(turns, true).waiting.map((w) => [w.turn.entry_id, w.canChange]), [["b", true], ["c", true]]);
+});
+
+test("the remote takes the queue's word that this browser is a host's", async () => {
+  const { remote, views } = setup([turn("b", "waiting")], [], { host: true });
+  await remote.refresh();
+  assert.deepEqual(views.at(-1)?.waiting.map((w) => w.canChange), [true]);
+});
+
 test("the big button: skip while someone sings, start when nobody does, nothing when nobody waits", () => {
   assert.deepEqual(remoteView([turn("a", "singing"), turn("b", "waiting")]).next, { text: "Skip to the next turn", disabled: false });
   assert.deepEqual(remoteView([turn("a", "singing")]).next, { text: "Finish this turn", disabled: false });
@@ -20,7 +32,7 @@ test("the big button: skip while someone sings, start when nobody does, nothing 
 });
 
 /** A queue and a song library the test changes by hand, and a screen that records what it was told. */
-function setup(initial: Turn[] = [], songs: SongSummary[] = []) {
+function setup(initial: Turn[] = [], songs: SongSummary[] = [], { host = false } = {}) {
   let turns = initial;
   let fail: Error | null = null;
   const calls: unknown[][] = [];
@@ -28,7 +40,7 @@ function setup(initial: Turn[] = [], songs: SongSummary[] = []) {
   const queue = {
     list: async () => {
       if (fail) throw fail;
-      return { version: 1, turns };
+      return { version: 1, turns, host };
     },
     add: async (...args: unknown[]) => (calls.push(["add", ...args]), (fail ? Promise.reject(fail) : null)),
     move: async (...args: unknown[]) => (calls.push(["move", ...args]), fail ? Promise.reject(fail) : null),
@@ -38,12 +50,13 @@ function setup(initial: Turn[] = [], songs: SongSummary[] = []) {
   } as unknown as QueueClient;
   const views: RemoteView[] = [];
   const shownResults: SongChoice[][] = [];
+  const emptyLines: string[] = [];
   const notices: (string | null)[] = [];
   const problems: (string | null)[] = [];
   const confirms: boolean[] = [];
   const screen: RemoteScreen = {
     show: (v) => void views.push(v),
-    results: (r) => void shownResults.push(r),
+    results: (r, empty) => void (shownResults.push(r), emptyLines.push(empty)),
     notice: (t) => void notices.push(t),
     problem: (t) => void problems.push(t),
     confirming: (on) => void confirms.push(on),
@@ -69,6 +82,7 @@ function setup(initial: Turn[] = [], songs: SongSummary[] = []) {
     calls,
     views,
     shownResults,
+    emptyLines,
     notices,
     problems,
     confirms,
@@ -124,6 +138,15 @@ test("a search lists at most a screenful, and an empty search lists the library"
   await t.remote.search("");
   assert.equal(t.asked[0], "sort=title");
   assert.equal(t.shownResults[0]?.length, RESULT_LIMIT);
+});
+
+// design audit R1: in an empty library "No songs match." reads as a failed search, and gives no way on
+test("an empty library says there are no songs yet and where to add them; an empty search says what was searched", async () => {
+  const t = setup([], []);
+  await t.remote.search("");
+  assert.equal(t.emptyLines.at(-1), "No songs yet. Add songs on the computer, from Add a song or Your music.");
+  await t.remote.search("  zebra ");
+  assert.equal(t.emptyLines.at(-1), 'No songs match "zebra".');
 });
 
 test("a search that fails says so", async () => {

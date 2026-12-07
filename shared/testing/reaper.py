@@ -1,0 +1,140 @@
+"""Removes the test servers a run left behind, with their volumes.
+
+    python3 -m shared.testing.reaper [--max-age-hours N]
+
+A run that is killed before its teardown (OOM kill, kill -9, a closed session) leaves its servers running. Every test server
+carries the ``karaoke-test`` label, and the ones started by shared/testing/servers.py and scripts/test-changed.sh name their
+owner: ``karaoke-test.pid`` and ``karaoke-test.pidns`` (the process and its pid namespace). A container is removed when
+
+- its owner is dead, judged only when the owner's pid namespace is this process's own (elsewhere the pid means nothing), or
+- it is older than the age limit (12 hours by default), whatever its owner: a hung run, a reused pid, no owner labels.
+
+It also removes the npm homes that scripts/test-changed-lib.sh's node_docker leaves when its run is killed
+(``karaoke-npm-home.<pid>.<pid namespace inode>.<random>`` in TMPDIR or /tmp), by the same two rules.
+
+Only containers with the ``karaoke-test`` label are ever touched, so the game's compose stack is safe. They are removed with
+``docker rm -f -v``, which takes their anonymous volumes; no volume is removed by itself, so named volumes are safe too.
+
+scripts/test-changed.sh runs it first, servers.py at the start of every pytest session, and the weekly user timer in
+ops/systemd/ runs it on its own. Standard library only: the system python3 runs it.
+"""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+LABEL = "karaoke-test"
+OWNER_PID = f"{LABEL}.pid"
+OWNER_PIDNS = f"{LABEL}.pidns"
+MAX_AGE = timedelta(hours=12)
+NPM_HOME = "karaoke-npm-home"
+
+
+def owner_labels() -> dict[str, str]:
+    """This process and its pid namespace, as the owner labels of a test server it starts."""
+    return {OWNER_PID: str(os.getpid()), OWNER_PIDNS: _pid_namespace()}
+
+
+def _pid_namespace() -> str:
+    return os.readlink("/proc/self/ns/pid")
+
+
+def reap(max_age: timedelta = MAX_AGE) -> list[str]:
+    """Remove the abandoned test servers; return their names. Without a running docker there is nothing to do."""
+    docker = shutil.which("docker")
+    if docker is None:
+        return []
+    listed = _run(docker, "ps", "-a", "-q", "--filter", f"label={LABEL}")
+    ids = listed.stdout.split() if listed.returncode == 0 else []
+    if not ids:
+        return []
+    # A container that --rm removed since the listing makes inspect fail, but the others are still printed
+    containers = json.loads(_run(docker, "inspect", *ids).stdout or "[]")
+    doomed = [container for container in containers if _abandoned(container, max_age)]
+    if doomed:
+        _run(docker, "rm", "-f", "-v", *(container["Id"] for container in doomed))
+    return [container["Name"].lstrip("/") for container in doomed]
+
+
+def npm_home_folders() -> list[Path]:
+    """Where node_docker makes its npm homes: TMPDIR (mktemp -t), and /tmp for runs without it or from before it."""
+    return list(dict.fromkeys([Path(tempfile.gettempdir()), Path("/tmp")]))  # noqa: S108 - looked in, not written to
+
+
+def reap_npm_homes(max_age: timedelta = MAX_AGE, folders: list[Path] | None = None) -> list[str]:
+    """Remove the abandoned npm homes in ``folders`` (default: npm_home_folders()); return their paths."""
+    reaped = []
+    for folder in npm_home_folders() if folders is None else folders:
+        for home in sorted(folder.glob(f"{NPM_HOME}.*")):
+            if not home.is_dir() or home.is_symlink() or not _npm_home_abandoned(home, max_age):
+                continue
+            try:
+                shutil.rmtree(home)
+            except OSError:  # another user's, or a file we may not delete: leave it to its owner
+                continue
+            reaped.append(str(home))
+    return reaped
+
+
+def _npm_home_abandoned(home: Path, max_age: timedelta) -> bool:
+    parts = home.name.split(".")  # karaoke-npm-home.<pid>.<pid namespace inode>.<random>; older homes have no owner
+    owner = (parts[1], parts[2]) if len(parts) == 4 else (None, None)
+    return _too_old(datetime.fromtimestamp(home.stat().st_mtime, UTC), max_age) or _owner_dead(*owner)
+
+
+def _run(docker: str, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([docker, *args], capture_output=True, text=True, check=False)  # noqa: S603 - our own args
+
+
+def _abandoned(container: dict[str, object], max_age: timedelta) -> bool:
+    config = container["Config"]
+    labels = (config.get("Labels") if isinstance(config, dict) else None) or {}
+    if LABEL not in labels:
+        return False
+    created = datetime.fromisoformat(str(container["Created"]))
+    return _too_old(created, max_age) or _owner_dead(labels.get(OWNER_PID), labels.get(OWNER_PIDNS))
+
+
+def _too_old(created: datetime, max_age: timedelta) -> bool:
+    return datetime.now(UTC) - created > max_age
+
+
+def _owner_dead(pid: str | None, pidns: str | None) -> bool:
+    """Whether the owning process is gone. Judged only in this process's own pid namespace, which a label gives as
+    ``pid:[<inode>]`` and an npm home's name as the bare inode; elsewhere a pid means nothing, so it counts as alive."""
+    if not pid or not pid.isdigit() or not pidns or _inode(pidns) != _inode(_pid_namespace()):
+        return False
+    return not _alive(int(pid))
+
+
+def _inode(pidns: str) -> str:
+    return "".join(c for c in pidns if c.isdigit())
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:  # it exists, as another user's process
+        return True
+    return True
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Remove the test servers and npm homes whose run died or that are too old.")
+    parser.add_argument("--max-age-hours", type=float, default=MAX_AGE.total_seconds() / 3600)
+    options = parser.parse_args(argv)
+    max_age = timedelta(hours=options.max_age_hours)
+    for name in [*reap(max_age), *reap_npm_homes(max_age)]:
+        print(f"reaped {name}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

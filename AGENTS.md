@@ -7,25 +7,30 @@ contract in `docs/worker-prompt.md`. `CLAUDE.md` only imports this file, because
 
 This project tracks work in **beads** (`bd`), not GitHub issues. Run `bd prime` for the workflow.
 
-- `bd ready` lists unblocked work. `bd create "Title" -t task -p 2 -l project:karaoke-game` adds an issue, and
-  `bd close <id>` completes one.
-- **Beads live in the shared beads database at `~/beads`, shared by several projects.** `bd` is a wrapper
-  (`~/.local/bin/bd`) that runs the beads CLI in Docker against that database.
+- `bd ready` lists unblocked work. `bd create "Title" -t task -p 2` adds an issue, and `bd close <id>` completes one.
+- **This project has its own beads database.** It holds karaoke-game's beads only and syncs to this
+  repository's own `refs/dolt/data` (a Dolt ref, not a branch: a plain `git clone` doesn't fetch it). `bd` is a wrapper (`~/.local/bin/bd`) that runs the beads CLI in Docker and picks
+  the database from the repo you run it in, so from this repo or any of its worktrees it always reaches this
+  project's database.
   - **Run `bd` outside the Bash sandbox** (`dangerouslyDisableSandbox: true`), because Docker is unavailable inside it.
     The same goes for any other command that needs Docker.
-  - **Filter to this project** with `--label project:karaoke-game` (for example `bd ready --label project:karaoke-game`
-    or `bd list --label project:karaoke-game`).
-  - **Add `-l project:karaoke-game` on every `bd create`**, so the new bead belongs to this project.
+  - No label filter is needed. Older beads carry `project:karaoke-game`; new beads don't need it.
+  - Cross-project process rules are tracked privately by the maintainer. Nothing to do about them here.
   - **Give new beads a readable id**, not a random one.
     - Form: `karaoke-<slug>`, where the slug says what the work is, for example `karaoke-security-api-auth` or
       `karaoke-night-tv-mode`. Children share their parent's slug as a prefix.
-    - Create it with `bd create "Title" --id karaoke-<slug> --force -t task -p 2 -l project:karaoke-game`.
-      The database prefix is `pf-`, so `--force` is needed.
+    - Create it with `bd create "Title" --id karaoke-<slug> -t task -p 2`. The database prefix is `karaoke`.
     - `--id` can't be combined with `--parent`. Create the bead first, then run `bd update <id> --parent <parent id>`.
     - `bd rename <old id> <new id>` fixes a bead made with a random id, and updates references in other beads.
-    - Old ids stay as they are, because commits and PR titles cite them.
+    - Old ids (including `pf-*` ones) stay as they are, because commits and PR titles cite them.
     - The branch is still `beads/<bead id>`, and the PR title still carries the id.
-  - This repo tracks only beads' settings: `.beads/config.yaml`, `metadata.json`, `README.md` and `.gitignore`.
+  - **Bead text is public.** The repository is public, and so is its beads database. Never put private paths, real
+    LAN addresses, hostnames, e-mail addresses, other private projects or tooling, sourcing details or real song
+    titles in a bead's title, description, notes, comments or close reason. Use invented examples and documentation
+    addresses (`192.0.2.x`), and say "kept privately" for anything that has to stay private. Beads are never edited out of
+    history afterwards, so get it right when you write it.
+  - The database lives outside the working tree (in `refs/dolt/data`). This repo tracks only beads' settings: `.beads/config.yaml`,
+    `metadata.json`, `README.md` and `.gitignore`.
   - Never commit issue data, and never open a beads-only PR. `.beads/issues.jsonl` is a local export only (ignored by
     git).
 - **Every session syncs its own beads.** Coordinator and workers alike:
@@ -102,7 +107,12 @@ refactor.
 
   - `TEST_EVERYTHING=1` runs every service's suite and the player's tests, not just the ones the branch changed.
   - The pre-push hook runs `scripts/test-changed.sh` once `pre-commit install` has set it up.
+  - A tree that already passed is not run again: `scripts/test-changed.sh` records each pass by git tree and mode,
+    and a later run of the same tree in a mode it covers (the push, a review) prints that pass and runs nothing.
+    `TEST_RERUN=1` runs it anyway. `docs/testing.md` has the rules.
   - GPU tests take `/tmp/karaoke-gpu.lock`, so a run may wait for another job.
+  - Test servers and compose stacks take `/tmp/karaoke-fullcheck.lock` inside the script, so a run may wait there too.
+    Don't wrap the script or `scripts/push.sh` in `flock` of it.
 - **Types:** `mypy --strict` must pass in every service and in `utils/`, `prototypes/`, `scripts/`, `tests/e2e/` and `tests/test_coverage_gate.py`.
   - Per service: `make types-<service>`, with settings in each `pyproject.toml`. Repo scripts: `uv run mypy` from the
     repo root, with settings in the root `pyproject.toml`.
@@ -142,7 +152,7 @@ refactor.
     (`--no-track`, so a bare push can't go to `dev`), and push the first time with
     `scripts/push.sh -u origin beads/<bead id>`.
   - Its PR targets `dev`. Dependabot's PRs target `dev` too.
-  - **Put the bead id in every PR title**, for example `docs: shared beads rules (pf-buc)`.
+  - **Put the bead id in every PR title**, for example `docs: beads rules (pf-buc)`.
 - **Every push has a PR.** Open the PR into `dev` on the branch's first push. Later pushes update that PR.
   - Work never sits on a pushed branch without a PR.
   - The worker never merges its own PR: the coordinator integrates it.
@@ -199,7 +209,8 @@ refactor.
      on the branch yourself before merging (tests stay green; same commit rules). If it is too large for this PR, raise
      its own bead and send the cycle back for a smaller real refactor, so no merged cycle ends without one.
   5. **Checks:** merge the latest `dev` into the branch and run the full checks yourself on that merged result. Don't
-     take the worker's word for it.
+     take the worker's word for it. If the merge left the tree the worker's full check passed (dev had not moved), the
+     script's own record of that pass covers it and the run prints it instead of running again.
   6. **Merge:** merge with a merge commit, delete the branch, and move on to the next PR.
      - If the review sent it back, reopen its bead.
 - **Answer every worker message.** A worker that reports `blocked`, asks a question or sends a report is waiting on

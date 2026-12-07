@@ -1,17 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { settle } from "./fake-dom.ts";
-import { FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
+import { fakeImpls, FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
 import { fetchStub, reply } from "./helpers.ts";
 import { delayFromStats, joinAsPhone, openPhoneLink, type LinkState, type PhoneState } from "../js/phone.js";
 
-const impls = { WebSocketImpl: FakeSocket as unknown as typeof WebSocket, RTCPeerConnectionImpl: FakePc as unknown as typeof RTCPeerConnection };
 const room = fetchStub(() => reply({ room: "r", player_token: "t", join_url: "https://x/phone.html#room=r&token=p", qr_svg: "<svg/>" }));
 
 async function player() {
   const states: LinkState[] = [];
   const streams: unknown[] = [];
-  const link = await openPhoneLink({ ...impls, fetchImpl: room, origin: "https://x", onState: (s) => states.push(s), onStream: (s) => streams.push(s) });
+  const link = await openPhoneLink({ ...fakeImpls, fetchImpl: room, origin: "https://x", onState: (s) => states.push(s), onStream: (s) => streams.push(s) });
   const socket = FakeSocket.last;
   const offer = async () => {
     socket.receive({ type: "offer", description: { type: "offer", sdp: "o" } });
@@ -74,7 +73,7 @@ async function phone() {
   const states: PhoneState[] = [];
   const stream = fakeStream(["audio"]);
   const wanted: unknown[] = [];
-  const session = await joinAsPhone({ ...impls, room: "r", token: "t", origin: "http://x", onState: (s) => states.push(s), mediaDevices: { getUserMedia: async (c: unknown) => (wanted.push(c), stream) } as unknown as MediaDevices });
+  const session = await joinAsPhone({ ...fakeImpls, room: "r", token: "t", origin: "http://x", onState: (s) => states.push(s), mediaDevices: { getUserMedia: async (c: unknown) => (wanted.push(c), stream) } as unknown as MediaDevices });
   return { session, states, stream, wanted, socket: FakeSocket.last };
 }
 
@@ -117,11 +116,12 @@ test("phone: an answer or candidate before it has offered is ignored; the offer 
   assert.equal(FakePc.all.at(-1)?.remote, null);
 });
 
-test("phone: a closed socket is 'refused' for the server's expiry codes and 'closed' otherwise", async () => {
-  for (const [code, state] of [[4401, "refused"], [4404, "refused"], [1006, "closed"]] as const) {
-    const { states, socket } = await phone();
+test("phone: a closed socket is 'refused' for the server's expiry codes, 'closed' for its other codes, and a dropped one reconnects", async () => {
+  for (const [code, state] of [[4401, "refused"], [4404, "refused"], [4409, "closed"], [1006, "reconnecting"]] as const) {
+    const { states, socket, session } = await phone();
     socket.onclose?.({ code });
     assert.equal(states.at(-1), state);
+    session.stop(); // no attempt left waiting
   }
 });
 

@@ -5,6 +5,8 @@ duet is in the round of its busiest singer; open turns, for anyone, count as one
 the last waiting turn in its own round or an earlier one, so nobody gets a second turn before everyone has had one.
 """
 
+import hmac
+
 MAX_SINGERS = 4
 MAX_NAME = 24
 OPEN = "\0open"  # the singer key for turns open to anyone
@@ -47,3 +49,8 @@ def fair_index(waiting: list[list[str]], singers: list[str]) -> int:
         if r <= mine:
             index = i + 1
     return index
+
+
+def same_owner(added_by: str | None, owner: str | None) -> bool:
+    """Whether a turn was queued by this owner, compared in constant time; a turn with no owner is nobody's."""
+    return added_by is not None and owner is not None and hmac.compare_digest(added_by.encode(), owner.encode())

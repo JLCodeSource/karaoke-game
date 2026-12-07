@@ -45,10 +45,11 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import IntegrityError
 
 import processing
-from auth import require_api_key
+from auth import require_host, require_host_or_key
 from catalog import MAX_PAGE_SIZE, Catalog, SongDoc, Sort, StoredFile
 from cover_backfill import usable_cover
 from deps import get_backfill_jobs, get_catalog, get_lookup_client, get_publisher, get_store
+from error_handlers import refusal
 from lookups import find_lyrics
 from lyric_alignment import AlignError, align_song
 from lyrics_fetch import (
@@ -73,7 +74,6 @@ from models import (
     SongSummary,
     StemOptions,
 )
-from music_scan import MAX_COVER_BYTES
 from publisher import Publisher
 from ranged import ranged_response
 from settings import Settings, get_settings
@@ -105,9 +105,7 @@ Cat = Annotated[Catalog | None, Depends(get_catalog)]
 Lookup = Annotated[httpx.AsyncClient, Depends(get_lookup_client)]
 Jobs = Annotated[BackfillJobs[BackfillSummary], Depends(get_backfill_jobs)]
 SOURCE_REF_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,199}$"
-MAX_MANIFEST_BYTES = 64 * 1024
-MAX_AUDIO_SECONDS = 30 * 60  # what the header may declare: decoders size their buffers from it
-MAX_LYRICS_BYTES = 1024 * 1024  # the audio caps are MAX_UPLOAD_MB (settings)
+QUEUE_FAILED = "Could not queue processing"  # said to the caller; the cause goes to the log
 
 
 def check_size(size: int, limit: int, name: str) -> None:
@@ -158,10 +156,9 @@ async def check_content(data: bytes, ext: str, name: str) -> None:
     length = await asyncio.to_thread(_audio_length, data, ext)
     if length is None:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"{name} is not readable {ext[1:]} audio")
-    if length > MAX_AUDIO_SECONDS:
-        raise HTTPException(
-            status.HTTP_413_CONTENT_TOO_LARGE, f"{name} is longer than the {MAX_AUDIO_SECONDS // 60} minute limit"
-        )
+    cap = get_settings().max_audio_seconds  # what the header may declare: decoders size their buffers from it
+    if length > cap:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, f"{name} is longer than the {cap // 60} minute limit")
 
 
 def _stored_file(key: str, data: bytes) -> StoredFile:
@@ -226,29 +223,31 @@ async def _read_package(
     vocals: UploadFile | None,
     accompaniment: UploadFile | None,
     cover: UploadFile | None,
-    limit: int,
+    settings: Settings,
 ) -> Package:
     """Read and check every part of an upload; HTTP errors for anything wrong."""
     try:
-        parsed_manifest = SongManifest.model_validate_json(await _read_limited(manifest, MAX_MANIFEST_BYTES, "manifest"))
+        parsed_manifest = SongManifest.model_validate_json(
+            await _read_limited(manifest, settings.max_manifest_bytes, "manifest")
+        )
     except ValidationError as err:
         raise HTTPException(422, json.loads(err.json())) from err
 
     ext = audio_ext_or_415(audio.filename)
-    audio_bytes = await _read_limited(audio, limit, "audio")
+    audio_bytes = await _read_limited(audio, settings.max_upload_bytes, "audio")
     await check_content(audio_bytes, ext, "audio")
 
     parsed_lyrics = None
     if lyrics is not None:
         try:
-            parsed_lyrics = parse_lyrics(await _read_limited(lyrics, MAX_LYRICS_BYTES, "lyrics"))
+            parsed_lyrics = parse_lyrics(await _read_limited(lyrics, settings.max_lyrics_bytes, "lyrics"))
         except LyricsError as err:
-            raise HTTPException(422, str(err)) from err
+            raise refusal(422, "The lyrics could not be read", err, "song upload lyrics") from err
 
-    stems = await _read_stems(vocals, accompaniment, limit)
+    stems = await _read_stems(vocals, accompaniment, settings.max_upload_bytes)
     cover_bytes = None
     if cover is not None:
-        cover_bytes = usable_cover(await _read_limited(cover, MAX_COVER_BYTES, "cover"))
+        cover_bytes = usable_cover(await _read_limited(cover, settings.max_cover_bytes, "cover"))
         if cover_bytes is None:
             raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "cover must be a PNG, JPEG or WebP image")
     return Package(parsed_manifest, ext, audio_bytes, parsed_lyrics, stems, cover_bytes)
@@ -290,7 +289,7 @@ async def _record(
     return None
 
 
-@router.post("/api/v1/songs", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_api_key)])
+@router.post("/api/v1/songs", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_host_or_key)])
 async def ingest_song(
     manifest: Annotated[UploadFile, File(description="manifest.json")],
     audio: Annotated[UploadFile, File(description="the song audio (mp3, flac, wav, m4a or ogg)")],
@@ -320,7 +319,7 @@ async def ingest_song(
     if known is not None:
         response.status_code = status.HTTP_200_OK
         return known
-    package = await _read_package(manifest, audio, lyrics, vocals, accompaniment, cover, settings.max_upload_bytes)
+    package = await _read_package(manifest, audio, lyrics, vocals, accompaniment, cover, settings)
     ingested = await ingest_package(
         package, source_ref, store=store, publisher=publisher, settings=settings, catalog=catalog, lookup=(background, client)
     )
@@ -385,7 +384,7 @@ async def ingest_package(
         await store.delete_song(song_id)
         if catalog is not None:
             await catalog.delete(song_id)
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"Could not queue processing: {err}") from err
+        raise refusal(status.HTTP_503_SERVICE_UNAVAILABLE, QUEUE_FAILED, err, f"song upload {song_id}") from err
 
     if parsed_lyrics is None and settings.enrich_online and lookup is not None:  # look the song up on LRCLIB after answering
         background, client = lookup
@@ -466,6 +465,33 @@ async def get_song_status(song_id: str, store: Store) -> SongStatus:
     return current
 
 
+@dataclass(frozen=True)
+class SungLyrics:
+    """The lyrics the player gets: lines, untimed lines, word times, and where they came from."""
+
+    lines: list[LyricItem]
+    plain: list[str]
+    words: list[LyricItem] | None
+    aligned: bool  # the word times are an alignment to the vocal stem
+    edited: bool  # the lines are a host's correction
+
+
+async def _sung_lyrics(store: SongStore, song_id: str, *, aligned: bool) -> SungLyrics:
+    """A host's corrected lines first (word timing made for the old text is dropped); else the alignment, LRCLIB's
+    word timing (unless ``aligned`` is False), the stored lines, or the untimed lines, in that order."""
+    corrected = await store.get_edited_lyrics(song_id)
+    if corrected is not None:
+        return SungLyrics(lines=corrected, plain=[], words=None, aligned=False, edited=True)
+    alignment = await store.get_aligned_lyrics(song_id) if aligned else None
+    timed = alignment or (await store.get_word_lyrics(song_id) if aligned else None)
+    if timed is not None:
+        words = timed.word_items()
+        return SungLyrics(lines=timed.line_items(), plain=[], words=words, aligned=alignment is not None, edited=False)
+    lines = await store.get_lyrics(song_id)
+    plain = [] if lines else await store.get_plain_lyrics(song_id)
+    return SungLyrics(lines=lines, plain=plain, words=None, aligned=False, edited=False)
+
+
 @router.get("/songs/{song_id}")
 async def get_song(
     song_id: str,
@@ -482,26 +508,24 @@ async def get_song(
     notes = edited if edited is not None else await store.get_melody(song_id)
     if notes is None or not await store.has_accompaniment(song_id):
         raise HTTPException(status.HTTP_409_CONFLICT, "Song data not ready")
-    alignment = await store.get_aligned_lyrics(song_id) if aligned else None
-    timed = alignment or (await store.get_word_lyrics(song_id) if aligned else None)  # the alignment, else LRCLIB's words
+    sung = await _sung_lyrics(store, song_id, aligned=aligned)
     doc = await _catalog_doc(catalog, song_id)
     lookup = _lyrics_lookup_of(doc)
-    plain = [] if timed else await store.get_plain_lyrics(song_id)
-    lyrics = timed.line_items() if timed else await store.get_lyrics(song_id)
     return SongData(
         song_id=song_id,
         title=song.manifest.title,
         artist=song.manifest.artist,
-        lyrics=lyrics,
-        plain_lyrics=plain if not lyrics else [],
+        lyrics=sung.lines,
+        plain_lyrics=sung.plain,
         lyrics_status=str(lookup["status"]) if lookup and lookup.get("status") else None,
         lyrics_reason=str(lookup["reason"]) if lookup and lookup.get("reason") else None,
-        lyrics_aligned=alignment is not None,
-        lyric_words=timed.word_items() if timed else None,
+        lyrics_aligned=sung.aligned,
+        lyric_words=sung.words,
         melody_notes=[MelodyNote(**note) for note in notes],
         audio_url=f"/data/accompaniment/{song_id}",
         vocal_audio_url=f"/data/vocals/{song_id}" if await store.has_vocals(song_id) else None,
         melody_edited=edited is not None,
+        lyrics_edited=sung.edited,
         lyric_offset=doc.lyric_offset if doc is not None else 0.0,
         cover_url=f"/api/v1/songs/{song_id}/cover" if doc is not None and doc.has_cover else None,
     )
@@ -510,7 +534,7 @@ async def get_song(
 @router.get("/songs/{song_id}/lyric-notes")
 async def get_lyric_notes(song_id: str, store: Store, catalog: Cat) -> LyricNotes:
     """Each timed word with the melody notes it overlaps and a syllable per note (derived, never stored)."""
-    await _known_song(song_id, store)
+    await known_song(song_id, store)
     aligned = await store.get_aligned_lyrics(song_id)
     timed = aligned or await store.get_word_lyrics(song_id)
     if timed is None:
@@ -545,19 +569,21 @@ class AlignmentSummary(BaseModel):
     lines: int
 
 
-@router.post("/api/v1/songs/{song_id}/align-lyrics", dependencies=[Depends(require_api_key)])
+@router.post("/api/v1/songs/{song_id}/align-lyrics", dependencies=[Depends(require_host)])
 async def align_lyrics(song_id: str, store: Store) -> AlignmentSummary:
     """Align the lyrics to the vocal stem and store the result beside them (the original lyrics are kept)."""
-    await _known_song(song_id, store)
+    await known_song(song_id, store)
     try:
         result = await align_song(store, song_id)
     except AlignError as err:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
+        raise refusal(
+            status.HTTP_409_CONFLICT, "The lyrics could not be aligned to the vocal stem", err, f"align of {song_id}"
+        ) from err
     return AlignmentSummary(offset=result.offset, confidence=result.confidence, lines=len(result.lines))
 
 
 @router.delete(
-    "/api/v1/songs/{song_id}/align-lyrics", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_api_key)]
+    "/api/v1/songs/{song_id}/align-lyrics", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_host)]
 )
 async def discard_alignment(song_id: str, store: Store) -> None:
     """Drop the alignment; the song's original lyrics are used again."""
@@ -576,7 +602,7 @@ class WordTimingSummary(BaseModel):
     words: int
 
 
-@router.post("/api/v1/songs/{song_id}/lrclib-words", dependencies=[Depends(require_api_key)])
+@router.post("/api/v1/songs/{song_id}/lrclib-words", dependencies=[Depends(require_host)])
 async def fetch_word_timing(
     song_id: str, store: Store, catalog: Cat, settings: Annotated[Settings, Depends(get_settings)], client: Lookup
 ) -> WordTimingSummary:
@@ -619,7 +645,7 @@ class BackfillStatus(BaseModel):
     "/api/v1/lyrics/backfill",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=BackfillStatus,
-    dependencies=[Depends(require_api_key)],
+    dependencies=[Depends(require_host)],
     responses={409: {"description": "a backfill is already running; its job_id is in the body"}},
 )
 async def backfill_all_lyrics(
@@ -651,7 +677,7 @@ async def backfill_all_lyrics(
     return BackfillStatus.of(job)
 
 
-@router.get("/api/v1/lyrics/backfill/{job_id}", dependencies=[Depends(require_api_key)])
+@router.get("/api/v1/lyrics/backfill/{job_id}", dependencies=[Depends(require_host)])
 async def backfill_status(job_id: str, jobs: Jobs) -> BackfillStatus:
     """How far a lyrics backfill has got (state, songs done of the total, and the counts so far or at the end)."""
     job = jobs.get(job_id)
@@ -660,7 +686,7 @@ async def backfill_status(job_id: str, jobs: Jobs) -> BackfillStatus:
     return BackfillStatus.of(job)
 
 
-@router.post("/api/v1/songs/{song_id}/lyrics", dependencies=[Depends(require_api_key)])
+@router.post("/api/v1/songs/{song_id}/lyrics", dependencies=[Depends(require_host)])
 async def fetch_song_lyrics(song_id: str, store: Store, catalog: Cat, settings: Config, client: Lookup) -> LyricsOutcome:
     """Look the song up on LRCLIB if it has no lyrics yet (safe to repeat: a song with lyrics is left alone)."""
     song_id = _song_id(song_id)
@@ -672,7 +698,7 @@ async def fetch_song_lyrics(song_id: str, store: Store, catalog: Cat, settings: 
 
 
 @router.delete(
-    "/api/v1/songs/{song_id}/lrclib-words", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_api_key)]
+    "/api/v1/songs/{song_id}/lrclib-words", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_host)]
 )
 async def discard_word_timing(song_id: str, store: Store) -> None:
     await store.delete_word_lyrics(_song_id(song_id))
@@ -685,7 +711,7 @@ class LyricOffset(BaseModel):
     seconds: float = Field(ge=-MAX_LYRIC_OFFSET, le=MAX_LYRIC_OFFSET)
 
 
-@router.put("/api/v1/songs/{song_id}/lyric-offset", dependencies=[Depends(require_api_key)])
+@router.put("/api/v1/songs/{song_id}/lyric-offset", dependencies=[Depends(require_host)])
 async def set_lyric_offset(song_id: str, body: LyricOffset, catalog: Cat) -> LyricOffset:
     """Store how many seconds to shift a song's lyrics by (positive: later). Needs the catalog."""
     song_id = _song_id(song_id)
@@ -696,7 +722,8 @@ async def set_lyric_offset(song_id: str, body: LyricOffset, catalog: Cat) -> Lyr
     return LyricOffset(seconds=round(body.seconds, 3))
 
 
-async def _known_song(song_id: str, store: SongStore) -> str:
+async def known_song(song_id: str, store: SongStore) -> str:
+    """``song_id`` when it names a stored song; any other id is a 404 (and never reaches an object key)."""
     if await store.get_song(_song_id(song_id)) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
     return song_id
@@ -705,7 +732,7 @@ async def _known_song(song_id: str, store: SongStore) -> str:
 @router.get("/api/v1/songs/{song_id}/melody")
 async def get_melody_versions(song_id: str, store: Store) -> MelodyVersions:
     """The notes as extracted, and the corrected copy if there is one: what the melody check page edits."""
-    await _known_song(song_id, store)
+    await known_song(song_id, store)
     original = await store.get_melody(song_id, edited=False)
     if original is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Song data not ready")
@@ -715,21 +742,19 @@ async def get_melody_versions(song_id: str, store: Store) -> MelodyVersions:
     )
 
 
-@router.put("/api/v1/songs/{song_id}/melody", dependencies=[Depends(require_api_key)])
+@router.put("/api/v1/songs/{song_id}/melody", dependencies=[Depends(require_host)])
 async def put_melody(song_id: str, body: MelodyEdit, store: Store) -> dict[str, int]:
     """Save corrected notes; the player uses them from now on. The extracted notes are kept."""
-    await _known_song(song_id, store)
+    await known_song(song_id, store)
     notes = sorted((n.model_dump() for n in body.notes), key=lambda n: (n["start"], n["pitch"]))
     await store.put_edited_melody(song_id, notes)
     return {"notes": len(notes)}
 
 
-@router.delete(
-    "/api/v1/songs/{song_id}/melody", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_api_key)]
-)
+@router.delete("/api/v1/songs/{song_id}/melody", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_host)])
 async def revert_melody(song_id: str, store: Store) -> Response:
     """Drop the corrections: the player goes back to the extracted notes."""
-    await _known_song(song_id, store)
+    await known_song(song_id, store)
     await store.delete_edited_melody(song_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -800,7 +825,7 @@ async def get_stem_options(song_id: str, store: Store) -> StemOptions:
 
 
 @router.put(
-    "/api/v1/songs/{song_id}/stems/active", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_api_key)]
+    "/api/v1/songs/{song_id}/stems/active", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_host_or_key)]
 )
 async def choose_stems(
     song_id: str, body: ChooseStems, store: Store, publisher: Pub, settings: Config, catalog: Cat
@@ -812,9 +837,11 @@ async def choose_stems(
     except processing.NotFoundError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found") from err
     except processing.NoStemsError as err:
-        raise HTTPException(status.HTTP_409_CONFLICT, f"The song has no stems made with {body.option!r}") from err
+        raise refusal(
+            status.HTTP_409_CONFLICT, "The song has no stems made with that option", err, f"stems choice of {song_id}"
+        ) from err
     except Exception as err:  # the broker is away
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"Could not queue processing: {err}") from err
+        raise refusal(status.HTTP_503_SERVICE_UNAVAILABLE, QUEUE_FAILED, err, f"stems choice of {song_id}") from err
     return IngestResponse(song_id=song_id, status="queued", command="extract_melody", status_url=f"/songs/{song_id}/status")
 
 
@@ -824,7 +851,7 @@ class ReprocessRequest(BaseModel):
 
 
 @router.post(
-    "/api/v1/songs/{song_id}/reprocess", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_api_key)]
+    "/api/v1/songs/{song_id}/reprocess", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_host_or_key)]
 )
 async def reprocess_song(
     song_id: str, store: Store, publisher: Pub, settings: Config, catalog: Cat, body: ReprocessRequest | None = None
@@ -839,7 +866,7 @@ async def reprocess_song(
     except processing.NotFoundError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found") from err
     except Exception as err:  # the broker is away: nothing was queued
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"Could not queue processing: {err}") from err
+        raise refusal(status.HTTP_503_SERVICE_UNAVAILABLE, QUEUE_FAILED, err, f"reprocess of {song_id}") from err
     return IngestResponse(
         song_id=song_id,
         status="queued",
@@ -848,7 +875,7 @@ async def reprocess_song(
     )
 
 
-@router.post("/api/v1/reprocess", dependencies=[Depends(require_api_key)])
+@router.post("/api/v1/reprocess", dependencies=[Depends(require_host_or_key)])
 async def reprocess_outdated(store: Store, publisher: Pub, settings: Config, catalog: Cat) -> dict[str, list[str]]:
     """Process again every song made by an older separation or melody version (needs the catalog)."""
     if catalog is None:
@@ -857,7 +884,7 @@ async def reprocess_outdated(store: Store, publisher: Pub, settings: Config, cat
     return {"queued": [item.song_id for item in done]}
 
 
-@router.delete("/api/v1/songs/{song_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_api_key)])
+@router.delete("/api/v1/songs/{song_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_host)])
 async def delete_song(song_id: str, store: Store, catalog: Cat) -> Response:
     """Delete a song: its original, lyrics, stems, notes and catalog entry."""
     song_id = _song_id(song_id)

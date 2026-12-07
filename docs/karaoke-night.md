@@ -18,14 +18,17 @@ One screen shows the night, and phones run it. Nobody needs to touch the TV afte
    screen. Open it by the laptop's LAN address, not `localhost`, so the address shown for the remote works for
    phones too (see [phones and HTTPS](https.md#the-phone-link-and-qr-code): `KARAOKE_HOST`
    in `.env` sets it).
-3. Press **Start the night** once. Browsers will not let a page make sound until someone has pressed something.
+3. Sign in on the TV as a host (the account page, with the authenticator code or a passkey; the session lasts 30
+   days). Only then do signed-in singers' scores reach their accounts and performance videos get kept. Without a host
+   the night still runs and the night's board counts everyone, as guests, and the TV says so.
+4. Press **Start the night** once. Browsers will not let a page make sound until someone has pressed something.
    To have no press at all, start Chrome with `--autoplay-policy=no-user-gesture-required` (for example
    `google-chrome --kiosk --autoplay-policy=no-user-gesture-required http://<laptop address>:8000/tv.html`); the
    page then starts by itself.
-4. Phones on the same Wi-Fi scan the QR code the TV shows (on its side panel, and on the **Start the night** screen) or
+5. Phones on the same Wi-Fi scan the QR code the TV shows (on its side panel, and on the **Start the night** screen) or
    type the address under it (`http://<laptop address>:8000/remote.html`). The remote
    uses no microphone, so plain HTTP is fine.
-5. Add songs. Press the big button on the remote (**Start the first turn**) to begin; after that the TV carries on
+6. Add songs. Press the big button on the remote (**Start the first turn**) to begin; after that the TV carries on
    by itself. While a song is playing the big button says **Skip to the next turn** and needs a second tap, so a
    press in a pocket cannot cut a song short.
 
@@ -42,7 +45,7 @@ does: `KARAOKE_HOST` (else the address the TV was opened by, else the laptop's L
 `HTTPS_PORT` only when `KARAOKE_HTTPS` is on, that is, when the Caddy `https` profile runs (see [https.md](https.md)).
 Without it the TV shows the plain address, and says that phones need HTTPS to use the microphone and camera; the plain
 link still opens the remote. The QR code is an SVG the server makes with segno, so the page has no QR code of its own.
-With Caddy running, `http://<laptop address>:8180/` (`HTTP_PORT`) redirects to `https://<laptop address>:8443/`
+With Caddy running, `http://<laptop address>:8088/` (`HTTP_PORT`, default 8088) redirects to `https://<laptop address>:8443/`
 (`HTTPS_PORT`), keeping the port.
 
 ## The singer's camera on the TV

@@ -73,28 +73,32 @@ async def test_confirming_without_a_pending_secret_or_with_a_wrong_code_fails(ac
 async def test_setting_up_totp_again_replaces_the_one_that_is_on(accounts: Accounts) -> None:
     player = await accounts.register("Ann", PASSWORD)
     now = time.time()
+    accounts.clock = lambda: now
     old, _ = await accounts.start_totp(player.player_id, "Ann")
-    assert await accounts.confirm_totp(player.player_id, pyotp.TOTP(old).at(now), now)
+    assert await accounts.confirm_totp(player.player_id, pyotp.TOTP(old).at(now))
     new, _ = await accounts.start_totp(player.player_id, "Ann")
     later = now + 60
-    assert await accounts.confirm_totp(player.player_id, pyotp.TOTP(new).at(later), later)
-    assert not await accounts.check_totp(player.player_id, pyotp.TOTP(old).at(later + 60), later + 60)
-    assert await accounts.check_totp(player.player_id, pyotp.TOTP(new).at(later + 60), later + 60)
+    accounts.clock = lambda: later
+    assert await accounts.confirm_totp(player.player_id, pyotp.TOTP(new).at(later))
+    accounts.clock = lambda: later + 60
+    assert not await accounts.check_totp(player.player_id, pyotp.TOTP(old).at(later + 60))
+    assert await accounts.check_totp(player.player_id, pyotp.TOTP(new).at(later + 60))
 
 
 async def test_a_wrong_or_missing_code_is_refused_and_a_used_code_is_not_accepted_twice(accounts: Accounts) -> None:
     player = await accounts.register("Ann", PASSWORD)
     now = time.time()
+    accounts.clock = lambda: now
     secret, _ = await accounts.start_totp(player.player_id, "Ann")
-    assert not await accounts.check_totp(player.player_id, pyotp.TOTP(secret).at(now), now), "not on yet"
-    assert await accounts.confirm_totp(player.player_id, pyotp.TOTP(secret).at(now), now)
-    assert not await accounts.check_totp(player.player_id, None, now)
+    assert not await accounts.check_totp(player.player_id, pyotp.TOTP(secret).at(now)), "not on yet"
+    assert await accounts.confirm_totp(player.player_id, pyotp.TOTP(secret).at(now))
+    assert not await accounts.check_totp(player.player_id, None)
     nearby = {pyotp.TOTP(secret).at(now + drift) for drift in (-30, 0, 30)}
     wrong = next(code for code in ("000000", "111111") if code not in nearby)
-    assert not await accounts.check_totp(player.player_id, wrong, now)
+    assert not await accounts.check_totp(player.player_id, wrong)
     reused = pyotp.TOTP(secret).at(now)
-    assert not await accounts.check_totp(player.player_id, reused, now), "used for the confirmation"
-    assert not await accounts.remove_totp(player.player_id, "nonsense", now)
+    assert not await accounts.check_totp(player.player_id, reused), "used for the confirmation"
+    assert not await accounts.remove_totp(player.player_id, "nonsense")
     assert await accounts.totp_state(player.player_id) == "on"
 
 

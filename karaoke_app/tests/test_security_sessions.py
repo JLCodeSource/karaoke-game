@@ -47,8 +47,7 @@ def api(database_url: str, song_id: str, monkeypatch: pytest.MonkeyPatch) -> Ite
     del song_id  # seeded (and the tables emptied) before the app starts
     monkeypatch.setenv("DATABASE_URL", database_url)
     limiter = LoginLimiter(limit=3)
-    for module in ("players_routes", "passkeys_routes"):  # passkeys_routes imported the limiter by name
-        monkeypatch.setattr(importlib.import_module(module), "limiter", limiter)
+    monkeypatch.setattr(importlib.import_module("players_routes"), "limiter", limiter)
     with TestClient(importlib.import_module("main").app, base_url=f"http://{HOST}") as client:
         yield client
 

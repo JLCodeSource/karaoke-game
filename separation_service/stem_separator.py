@@ -127,7 +127,7 @@ class StemSeparator:
             msg = f"Failed to separate audio for song {song_id}: {err}"
             raise StemSeparationError(msg) from err
         else:
-            logger.info("Successfully separated audio for %s: %s", song_id, result)
+            logger.info("Separated audio for %s into %d parts", song_id, len(result))
             return result
 
     async def upload_kept_stems(self, song_id: str, directory: str, option: str) -> dict[str, str]:
@@ -157,7 +157,7 @@ class StemSeparator:
                     temp_path = temp_file.name
 
                 await self.minio_client.download_file(bucket, key, temp_path)
-                logger.info("Fetched audio from MinIO: %s to %s", audio_path, temp_path)
+                logger.info("Fetched %d bytes of audio from MinIO", os.path.getsize(temp_path))
                 return temp_path
             msg = f"Invalid MinIO path format: {audio_path}"
             raise ValueError(msg)
@@ -169,7 +169,7 @@ class StemSeparator:
 
     async def perform_separation(self, song_id: str, audio_path: str, temp_dir: str, quality: str = "fast") -> tuple[str, str]:
         """Perform the actual audio separation."""
-        logger.info("Performing separation on %s for song_id: %s", audio_path, song_id)
+        logger.info("Performing separation for song_id: %s", song_id)
 
         if self.separator is None:
             self.separator = SeparationEngine()
@@ -185,7 +185,7 @@ class StemSeparator:
             accompaniment_temp_path = accompaniment_temp.name
         os.replace(accompaniment_file, accompaniment_temp_path)
 
-        logger.info("Separation complete. Vocal: %s, Accompaniment: %s", vocal_temp_path, accompaniment_temp_path)
+        logger.info("Separation complete")
         return vocal_temp_path, accompaniment_temp_path
 
     async def upload_separated_part(
@@ -206,7 +206,7 @@ class StemSeparator:
             },
         )
         minio_path = f"minio://{bucket}/{object_key}"
-        logger.info("Uploaded %s for %s to %s", part_type, song_id, minio_path)
+        logger.info("Uploaded %s for %s", part_type, song_id)
         return minio_path
 
     async def cleanup_temp_files(self, file_paths: list[str]) -> None:
@@ -215,9 +215,9 @@ class StemSeparator:
             try:
                 if os.path.exists(path):
                     os.unlink(path)
-                    logger.debug("Cleaned up temporary file: %s", path)
+                    logger.debug("Cleaned up a temporary file")
             except OSError as e:
-                logger.warning("Failed to clean up %s: %s", path, e)
+                logger.warning("Failed to clean up a temporary file (%s)", type(e).__name__)
 
 
 class StemSeparationError(SeparationError):

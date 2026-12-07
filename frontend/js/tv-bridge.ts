@@ -1,7 +1,7 @@
 // The TV page (tv.html) runs the existing player (player.html?tv=1) in a frame and hears from it here: the player
 // reports its live score and when the song has ended, as window messages to the page that frames it.
 
-import type { RecordingRequest, RecordingState } from "./phone.js";
+import type { PhoneRoom, RecordingRequest, RecordingState } from "./phone.js";
 import { turnUrl, type Turn } from "./queue.js";
 
 export const REPORT_SOURCE = "karaoke-player";
@@ -11,6 +11,8 @@ export interface PlayerReport {
   source: typeof REPORT_SOURCE;
   type: "score" | "ended";
   score: number;
+  /** With "ended": what to keep of the result (none when nothing was sung). */
+  details?: object;
 }
 
 /** Where reports go: a window (the frame's parent). */
@@ -20,14 +22,14 @@ export interface MessageTarget {
 
 export interface Reporter {
   score(value: number): void;
-  ended(value: number): void;
+  ended(value: number, details?: object | null): void;
 }
 
 /** The player's side: sends reports to `target`, or nowhere when the player is not on a TV. */
 export function createReporter(target: MessageTarget | null, origin: string): Reporter {
   let lastScore: number | null = null;
-  const send = (type: PlayerReport["type"], score: number): void => {
-    const report: PlayerReport = { source: REPORT_SOURCE, type, score };
+  const send = (type: PlayerReport["type"], score: number, details?: object | null): void => {
+    const report: PlayerReport = details ? { source: REPORT_SOURCE, type, score, details } : { source: REPORT_SOURCE, type, score };
     target?.postMessage(report, origin);
   };
   return {
@@ -36,16 +38,17 @@ export function createReporter(target: MessageTarget | null, origin: string): Re
       lastScore = value;
       send("score", value);
     },
-    ended: (value) => send("ended", value),
+    ended: (value, details) => send("ended", value, details),
   };
 }
 
 /** The TV page's side: a report from a message's data, or null for anything else. */
 export function parseReport(data: unknown): PlayerReport | null {
   if (typeof data !== "object" || data === null) return null;
-  const { source, type, score } = data as Record<string, unknown>;
+  const { source, type, score, details } = data as Record<string, unknown>;
   if (source !== REPORT_SOURCE || (type !== "score" && type !== "ended")) return null;
-  return typeof score === "number" && Number.isFinite(score) ? { source, type, score } : null;
+  if (typeof score !== "number" || !Number.isFinite(score)) return null;
+  return typeof details === "object" && details !== null && !Array.isArray(details) ? { source, type, score, details } : { source, type, score };
 }
 
 /** The player's address for a turn on the TV: the turn's own link, in TV mode. */
@@ -54,6 +57,16 @@ export function tvPlayerUrl(turn: Pick<Turn, "song_id" | "singers">, { debug = n
   params.set("tv", "1");
   if (fakemic) params.set("fakemic", "1");
   return `player.html?${params}`;
+}
+
+/** Put `value` on `target` (a window) under `name`, for the other page (TV or player, same origin) to call. */
+function offer(target: object, name: string, value: unknown): void {
+  (target as Record<string, unknown>)[name] = value;
+}
+
+/** The TV page that frames a TV player (`?tv=1`), or null for any other player: where the player's hooks reach. */
+function tvParent(search: string, parent: object | null): object | null {
+  return new URLSearchParams(search).has("tv") ? parent : null;
 }
 
 /** What the TV page offers the player in its frame: somewhere to put the singer's video. */
@@ -66,7 +79,7 @@ export interface VideoSink {
 export const VIDEO_SINK = "karaokeTvVideo";
 
 export function installVideoSink(target: object, sink: VideoSink): void {
-  (target as Record<string, unknown>)[VIDEO_SINK] = sink;
+  offer(target, VIDEO_SINK, sink);
 }
 
 /**
@@ -75,10 +88,11 @@ export function installVideoSink(target: object, sink: VideoSink): void {
  * the (same-origin) player calls it. A page without a sink, or one that refuses, never reaches the song.
  */
 export function tvVideoPublisher(search: string, parent: object | null): ((stream: MediaStream | null) => void) | undefined {
-  if (!new URLSearchParams(search).has("tv") || parent === null) return undefined;
+  const tv = tvParent(search, parent);
+  if (tv === null) return undefined;
   return (stream) => {
     try {
-      (parent as { [VIDEO_SINK]?: VideoSink })[VIDEO_SINK]?.show(stream);
+      (tv as { [VIDEO_SINK]?: VideoSink })[VIDEO_SINK]?.show(stream);
     } catch {
       /* the TV page is not there, or not ours: the singer is heard all the same */
     }
@@ -90,7 +104,7 @@ export const BACKING_HOOK = "karaokeBacking";
 
 /** The player's side: lets the TV page ask for the song's sound (a stream), given the player's mixer (once it exists). */
 export function installBackingHook(target: object, mixer: () => { tap?(): MediaStream | null } | null): void {
-  (target as Record<string, unknown>)[BACKING_HOOK] = (): MediaStream | null => mixer()?.tap?.() ?? null;
+  offer(target, BACKING_HOOK, (): MediaStream | null => mixer()?.tap?.() ?? null);
 }
 
 /** The TV page's side: the song's sound from the player in `frame`, or null when it cannot be had. */
@@ -107,10 +121,11 @@ export function backingOf(frame: object | null): MediaStream | null {
  * that answers where recording stands. A TV page that cannot, or fails, answers "off": nothing is being recorded.
  */
 export function tvRecordingRequester(search: string, parent: object | null): ((request: RecordingRequest) => Promise<RecordingState>) | undefined {
-  if (!new URLSearchParams(search).has("tv") || parent === null) return undefined;
+  const tv = tvParent(search, parent);
+  if (tv === null) return undefined;
   return async (request) => {
     try {
-      return (await (parent as { [VIDEO_SINK]?: VideoSink })[VIDEO_SINK]?.record?.(request)) ?? "off";
+      return (await (tv as { [VIDEO_SINK]?: VideoSink })[VIDEO_SINK]?.record?.(request)) ?? "off";
     } catch {
       return "off"; // the TV page is not there, or not ours, or it failed: nothing is being recorded
     }
@@ -121,7 +136,7 @@ export function tvRecordingRequester(search: string, parent: object | null): ((r
 export const RECORDING_STATE_HOOK = "karaokeRecordingState";
 
 export function installRecordingStateHook(target: object, send: (state: RecordingState) => void): void {
-  (target as Record<string, unknown>)[RECORDING_STATE_HOOK] = send;
+  offer(target, RECORDING_STATE_HOOK, send);
 }
 
 /** The TV page's side: tell the player in `frame` where recording stands, for it to pass on to the phone. */
@@ -131,4 +146,62 @@ export function pushRecordingState(frame: object | null, state: RecordingState):
   } catch {
     /* the player is gone or failed: the phone keeps showing what it last knew */
   }
+}
+
+/** What the TV page offers the player in its frame: the night's phone room, so every turn's player joins the same one. */
+export interface RoomKeeper {
+  get(): PhoneRoom | null;
+  set(room: PhoneRoom | null): void;
+  handover(): boolean;
+}
+
+const PHONE_ROOM = "karaokeTvPhoneRoom";
+
+/** The TV page's own hold on the keeper: it says who sings each turn. */
+export interface NightRooms {
+  turn(singers: readonly string[] | null | undefined): void;
+}
+
+/**
+ * The TV page's side: keep the night's phone room on `target` (its window) for every turn's player. When a turn's singers
+ * are not the last turn's, its player is told once (`handover()`) to release the last singer's phone.
+ */
+export function installRoomKeeper(target: object): NightRooms {
+  let kept: PhoneRoom | null = null;
+  let singers: string | null = null;
+  let handover = false;
+  const keeper: RoomKeeper = {
+    get: () => kept,
+    set(room) {
+      kept = room;
+    },
+    handover() {
+      const now = handover;
+      handover = false;
+      return now;
+    },
+  };
+  offer(target, PHONE_ROOM, keeper);
+  return {
+    turn(next) {
+      const key = JSON.stringify(next ?? []);
+      handover = singers !== null && key !== singers;
+      singers = key;
+    },
+  };
+}
+
+/**
+ * The player's way to the TV page's room keeper: only for a TV player (`?tv=1`) in a frame, like `tvVideoPublisher`.
+ * A page without one keeps nothing: each player then opens its own room, as a player outside the TV does.
+ */
+export function tvRoomKeeper(search: string, parent: object | null): RoomKeeper | undefined {
+  const tv = tvParent(search, parent);
+  if (tv === null) return undefined;
+  const keeper = (): RoomKeeper | undefined => (tv as { [PHONE_ROOM]?: RoomKeeper })[PHONE_ROOM];
+  return {
+    get: () => keeper()?.get() ?? null,
+    set: (room) => keeper()?.set(room),
+    handover: () => keeper()?.handover() ?? false,
+  };
 }

@@ -2,19 +2,21 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { FakeElement, installPage, manualTimers, setGlobal, settle } from "./fake-dom.ts";
-import { fetchStub, reply } from "./helpers.ts";
+import { fetchStub, missingIds, reply } from "./helpers.ts";
 
 const ids = ["remote-who", "remote-song", "remote-next", "remote-queue", "remote-queue-empty", "remote-form", "remote-search", "remote-singers", "remote-fair", "remote-results", "remote-results-empty", "remote-notice", "remote-problem"];
 const page = installPage(ids, { "remote-next": "button", "remote-queue": "ol", "remote-results": "ul", "remote-search": "input", "remote-singers": "input", "remote-fair": "input" });
 for (const id of ["remote-notice", "remote-problem", "remote-results-empty"]) page.el(id).hidden = true;
 const timers = manualTimers();
 
-let queue = {
+type QueueTurn = { entry_id: string; song_id: string; title: string; artist: null; singers: string[]; status: string; mine?: boolean };
+let queue: { version: number; turns: QueueTurn[]; host?: boolean } = {
   version: 1,
   turns: [
     { entry_id: "a", song_id: "s-a", title: "Song a", artist: null, singers: ["Ann"], status: "singing" },
-    { entry_id: "b", song_id: "s-b", title: "Song b", artist: null, singers: [], status: "waiting" },
-    { entry_id: "c", song_id: "s-c", title: "Song c", artist: null, singers: ["Cat"], status: "waiting" },
+    // this phone queued both waiting turns: the server marks them mine, so their buttons show
+    { entry_id: "b", song_id: "s-b", title: "Song b", artist: null, singers: [], status: "waiting", mine: true },
+    { entry_id: "c", song_id: "s-c", title: "Song c", artist: null, singers: ["Cat"], status: "waiting", mine: true },
   ],
 };
 const songs = [
@@ -51,10 +53,15 @@ await import("../js/remote-page.js");
 await settle();
 const writes = () => requests.filter((r) => r.method !== "GET");
 const buttonsOf = (li: FakeElement) => li.querySelectorAll("button");
+/** The server says the queue changed: the page asks for it again and redraws. */
+const queueChanged = async () => {
+  FakeSource.last.listeners["queue"]?.();
+  await settle();
+};
 
 test("the page declares every element the script uses", () => {
   const html = readFileSync(new URL("../remote.html", import.meta.url), "utf8");
-  for (const id of ids) assert.match(html, new RegExp(`id="${id}"`), id);
+  assert.deepEqual(missingIds(html, ids), []);
   assert.match(html, /name="viewport"/, "it is made for a phone");
 });
 
@@ -118,10 +125,30 @@ test("Skip asks for a second tap while someone sings, then moves on", async () =
   assert.equal(next.textContent, "Skip to the next turn");
 });
 
+test("asking for the second tap marks the big button, and keeps it the page's primary button", async () => {
+  const next = page.el("remote-next");
+  next.className = "btn btn-primary"; // as remote.html declares it
+  await next.fire("click");
+  const asking = next.className;
+  await next.fire("click"); // both taps before any assert, so the queue moves on as the next tests expect
+  assert.deepEqual(asking.split(" ").sort(), ["btn", "btn-primary", "confirming"], "the confirm step keeps the button's own look");
+  assert.equal(next.className, "btn btn-primary");
+});
+
+test("a guest's phone has no buttons on a turn someone else queued; a host's phone has them on every turn", async () => {
+  const theirs = { entry_id: "d", song_id: "s-d", title: "Song d", artist: null, singers: ["Dan"], status: "waiting", mine: false };
+  const redraw = async (next: typeof queue) => {
+    queue = next;
+    await queueChanged();
+    return page.el("remote-queue").children[0] as FakeElement;
+  };
+  assert.equal(buttonsOf(await redraw({ version: 3, turns: [theirs] })).length, 0);
+  assert.deepEqual(buttonsOf(await redraw({ version: 4, turns: [theirs], host: true })).map((b) => b.textContent), ["↑", "↓", "✕"]);
+});
+
 test("a change anywhere redraws the queue; an empty queue says so and disables the big button", async () => {
   queue = { version: 2, turns: [] };
-  FakeSource.last.listeners["queue"]?.();
-  await settle();
+  await queueChanged();
   assert.equal(page.el("remote-queue").children.length, 0);
   assert.equal(page.el("remote-queue-empty").hidden, false);
   assert.equal(page.el("remote-who").textContent, "");
@@ -129,10 +156,28 @@ test("a change anywhere redraws the queue; an empty queue says so and disables t
   assert.equal(page.el("remote-next").textContent, "Nobody is waiting");
 });
 
+test("with no songs at all, the search says none are added yet rather than that none match", async () => {
+  const library = songs.splice(0);
+  page.el("remote-search").value = "";
+  await page.el("remote-search").fire("input");
+  await timers.run();
+  await settle();
+  assert.equal(page.el("remote-results-empty").hidden, false);
+  assert.match(page.el("remote-results-empty").textContent, /^No songs yet\. Add songs on the computer/);
+  songs.push(...library);
+});
+
+// design audit R1: with nobody waiting, the big button is a dead button that still looks pressable
+test("with nobody waiting, the big button reads as a line of text, not a button", () => {
+  const css = readFileSync(new URL("../css/remote.css", import.meta.url), "utf8");
+  const rule = css.slice(css.indexOf("#remote-next:disabled {"), css.indexOf("}", css.indexOf("#remote-next:disabled {")));
+  // the page's own background, not none: the line stays fixed over the lists as they scroll under it
+  for (const plain of ["background: var(--bg)", "border-color: transparent", "box-shadow: none"]) assert.ok(rule.includes(plain), `the idle button keeps its ${plain.split(":")[0]}`);
+});
+
 test("trouble is shown on the page", async () => {
   queueStatus = 503;
-  FakeSource.last.listeners["queue"]?.();
-  await settle();
+  await queueChanged();
   assert.equal(page.el("remote-problem").hidden, false);
   assert.match(page.el("remote-problem").textContent, /catalog database/);
 });

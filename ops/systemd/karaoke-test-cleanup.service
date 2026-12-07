@@ -1,0 +1,13 @@
+# Weekly clean-up after the test runs (docs/testing.md, "Test servers leave nothing behind"). Started by
+# karaoke-test-cleanup.timer. Touches only what carries the karaoke-test label: never the game's compose stack, named
+# volumes, images or the build cache. The install command replaces @REPO@ with the checkout's path.
+[Unit]
+Description=Remove abandoned karaoke test servers and their dangling volumes
+
+[Service]
+Type=oneshot
+WorkingDirectory=@REPO@
+# Test servers whose run died, or older than 12 hours, with their anonymous volumes (shared/testing/reaper.py)
+ExecStart=python3 -m shared.testing.reaper
+# Dangling volumes labelled karaoke-test; without --all, so a named volume is never pruned
+ExecStart=docker volume prune --force --filter label=karaoke-test

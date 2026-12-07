@@ -9,16 +9,25 @@ export interface Transport {
 export interface TransportOptions {
   raf?: (callback: FrameRequestCallback) => number;
   caf?: (handle: number) => void;
+  /** The clock frames are paced by, in ms. */
+  now?: () => number;
+  /** The least time between published frames, in ms (0: every frame). */
+  gapMs?: () => number;
 }
 
 export function createTransport(
   audio: HTMLMediaElement,
   onTick: (time: number) => void,
-  { raf = requestAnimationFrame, caf = cancelAnimationFrame }: TransportOptions = {},
+  { raf = requestAnimationFrame, caf = cancelAnimationFrame, now = () => performance.now(), gapMs = () => 0 }: TransportOptions = {},
 ): Transport {
   let id: number | null = null;
+  let lastMs = -Infinity;
   const tick = () => {
-    onTick(audio.currentTime);
+    const ms = now();
+    if (ms - lastMs >= gapMs()) {
+      lastMs = ms;
+      onTick(audio.currentTime);
+    }
     id = raf(tick);
   };
   const start = () => { if (id === null) id = raf(tick); };

@@ -11,8 +11,14 @@ from kafka import KafkaConsumer, KafkaProducer
 from pydantic import BaseModel
 
 from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessingCommandType
-from shared.utils.redpanda import RedpandaClient, SchemaError, SchemaValidationError, message_payload
-from shared.utils.schema_registry import SCHEMA_ID_HEADER, SchemaRegistry, SchemaRegistryError, subject_for
+from shared.utils.redpanda import (
+    RedpandaClient,
+    SchemaError,
+    SchemaValidationError,
+    kafka_auth_settings,
+    message_payload,
+)
+from shared.utils.schema_registry import SCHEMA_ID_HEADER, SchemaRegistry, SchemaRegistryError, basic_auth, subject_for
 
 
 class Ping(BaseModel):
@@ -30,7 +36,7 @@ class PingRetyped(BaseModel):
 
 
 def subjects(registry_url: str) -> list[str]:
-    listed: list[str] = httpx.get(f"{registry_url}/subjects", timeout=5).json()
+    listed: list[str] = httpx.get(f"{registry_url}/subjects", auth=basic_auth(), timeout=5).json()
     return listed
 
 
@@ -79,7 +85,13 @@ async def test_refuses_an_invalid_message_on_produce(
         with pytest.raises(SchemaValidationError):
             await rp.send_message(topic, bad, key="s1")
     await rp.disconnect()
-    consumer = KafkaConsumer(topic, bootstrap_servers=[redpanda], auto_offset_reset="earliest", consumer_timeout_ms=3000)
+    consumer = KafkaConsumer(
+        topic,
+        bootstrap_servers=[redpanda],
+        auto_offset_reset="earliest",
+        consumer_timeout_ms=3000,
+        **kafka_auth_settings(),
+    )
     assert list(consumer) == []  # nothing reached the topic
     consumer.close()
 
@@ -90,7 +102,9 @@ async def test_drops_an_invalid_record_on_consume(
 ) -> None:
     topic = new_topic("audio-commands")
     # A producer that does not check (or is a version behind) puts a bad record between two good ones
-    raw = KafkaProducer(bootstrap_servers=[redpanda], value_serializer=lambda v: json.dumps(v).encode())
+    raw = KafkaProducer(
+        bootstrap_servers=[redpanda], value_serializer=lambda v: json.dumps(v).encode(), **kafka_auth_settings()
+    )
     for content in (command(), '{"song_id": "s2", "command": "dance"}', json.dumps({"x": 1}), command()):
         raw.send(topic, {"content": content, "timestamp": 0, "client_id": "raw"}).get(timeout=10)
     raw.send(topic, {"no": "envelope"}).get(timeout=10)

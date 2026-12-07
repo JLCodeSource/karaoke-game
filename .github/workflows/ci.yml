@@ -10,8 +10,12 @@ name: CI
 #         which, and why), and by hand: ONE job running
 #         scripts/test-changed.sh --images --e2e, the same script as the pre-push hook. One MinIO and one Redpanda
 #         for every suite, each changed service's types and tests, its image (or the whole pipeline on the compose
-#         stack, which builds the images, when the pipeline changed), and the player's browser smoke test in the
-#         runner's own Chrome. Runs once per batch of features.
+#         stack, which builds the images, when the pipeline changed, with the browser workflow tests in the
+#         runner's own Chrome). Runs once per batch of features.
+#
+# Security scans (docs/security/static-scans.md): the fast level runs the secret scan of the new commits (gitleaks) and
+# semgrep's small ruleset, both seconds; ruff's S rules (bandit) are part of Lint. The full level adds what is slower
+# or only worth doing per batch: the dependency audits (pip-audit, npm audit) and the secret scan of the whole history.
 #
 # Beads, Markdown and docs alone run nothing. A newer push cancels the run it replaces.
 
@@ -66,7 +70,7 @@ jobs:
             everything=true
           fi
           services=()
-          for s in karaoke_app separation_service notes_service; do
+          for s in karaoke_app separation_service notes_service mcp_service; do
             if [ "$everything" = true ] || echo "$files" | grep -q "^$s/"; then services+=("\"$s\""); fi
           done
           frontend=false
@@ -109,6 +113,32 @@ jobs:
           uvx ruff@0.12.9 check .
           uvx ruff@0.12.9 format --check .
 
+      # Both tools run from their images, pinned by digest, so CI and a developer's machine run the same version.
+      - name: Secret scan of the new commits (gitleaks)
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT" in
+            pull_request) range="origin/$BASE..HEAD" ;;
+            push) git cat-file -e "$BEFORE^{commit}" 2>/dev/null && range="$BEFORE..HEAD" || range="-n 20 HEAD" ;;
+            *) range="-n 20 HEAD" ;;
+          esac
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --log-opts="$range" --redact --no-banner --exit-code 1
+
+      - name: Static scan (semgrep, .semgrep/rules.yml)
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src semgrep/semgrep@sha256:6e1b04340e60e910fbb4ddbf3c857ab0918f064417ad5ac530014ccb3cf8c8f1 \
+            semgrep scan --config .semgrep/rules.yml --metrics=off --disable-version-check --error \
+            $(git ls-files '*.py' '*.ts' '*.js' ':!:frontend/vendor')
+
+      # Report only (docs/quality/duplication.md): the totals are for reading, never a gate. The runner's own Node.
+      - name: Duplication report (jscpd, never fails)
+        continue-on-error: true
+        run: scripts/quality/duplication.sh
+
       - name: Repo scripts types (mypy --strict on utils, prototypes, tests/e2e)
         run: uv run mypy
 
@@ -123,6 +153,8 @@ jobs:
           MINIO_SECRET_KEY: ci-password
           MINIO_ENDPOINT: minio:9000
           REDPANDA_BROKERS: redpanda:9092
+          REDPANDA_SASL_USER: ci-user
+          REDPANDA_SASL_PASSWORD: ci-password
           KARAOKE_API_KEY: ci
           POSTGRES_PASSWORD: ci-password
 
@@ -157,7 +189,8 @@ jobs:
     needs: fast
     if: needs.fast.outputs.full == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # A hang fails well inside this: the browser suite stops at 45 minutes (frontend/e2e/playwright.config.mjs) and says which test
+    timeout-minutes: 90
     steps:
       - name: Free disk space
         run: |
@@ -177,6 +210,22 @@ jobs:
         with:
           node-version: 24
 
+      # Per batch, not per pull request: known vulnerabilities in what we ship, and a secret anywhere in the history.
+      # Fails fast, before the slow sections. docs/security/dependencies.md says what to do with a finding.
+      - name: Dependency audit (pip-audit on every uv.lock, npm audit on the player)
+        run: |
+          for dir in . karaoke_app notes_service separation_service mcp_service; do
+            echo "== $dir"
+            (cd "$dir" && uv export --frozen --no-hashes --no-emit-project -o "$RUNNER_TEMP/requirements.txt" >/dev/null \
+              && uvx pip-audit -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip)
+          done
+          (cd frontend && npm ci --ignore-scripts && npm audit --audit-level=moderate)
+
+      - name: Secret scan of the whole history (gitleaks)
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --redact --no-banner --exit-code 1
+
       - name: System packages
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
 
@@ -192,11 +241,26 @@ jobs:
           KARAOKE_BUILD_CACHE: read
         run: scripts/test-changed.sh --images --e2e
 
+      # Also when the job is cancelled or times out. test-changed.sh prints each compose stack's state and logs itself
+      # before it takes the stack down; this is what is still running or left (its project is karaoke-ci-<run>).
       - name: Logs on failure
-        if: failure()
+        if: failure() || cancelled()
         run: |
+          date -u
           docker ps -a || true
-          docker compose -p karaoke-ci -f docker-compose.yml -f docker-compose.e2e.yml logs --no-color --timestamps || true
+          for c in $(docker ps -aq); do
+            echo "== $(docker inspect -f '{{.Name}} {{.State.Status}}' "$c")"
+            docker logs --timestamps --tail 300 "$c" 2>&1 || true
+          done
+
+      - name: Upload Playwright traces, screenshots and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-results
+          path: frontend/e2e-results/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # A cache written in a pull request can't be read by the next one, so main writes it: after each batch merges, the
   # changed services' images are built (mostly from the cache) and their layers saved for the next dev -> main run.
@@ -224,6 +288,8 @@ jobs:
           MINIO_SECRET_KEY: ci-password
           MINIO_ENDPOINT: minio:9000
           REDPANDA_BROKERS: redpanda:9092
+          REDPANDA_SASL_USER: ci-user
+          REDPANDA_SASL_PASSWORD: ci-password
           KARAOKE_API_KEY: ci
           POSTGRES_PASSWORD: ci-password
         run: |

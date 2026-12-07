@@ -1,6 +1,6 @@
 [project]
 name = "karaoke-app"
-version = "0.1.0"
+version = "0.2.0"
 description = "HTTP API of the karaoke game: song ingest, status and data for the player"
 readme = "README.md"
 requires-python = ">=3.13"

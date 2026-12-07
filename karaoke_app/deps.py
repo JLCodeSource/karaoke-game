@@ -16,6 +16,7 @@ from publisher import Publisher, RedpandaPublisher
 from recordings import RecordingStore
 from settings import Settings, get_settings
 from shared.utils.minio import MinioClient
+from shares import ShareStore
 from singing_queue import SingingQueue
 from store import SongStore
 
@@ -72,6 +73,11 @@ def get_cover_jobs(request: Request) -> BackfillJobs[CoverSummary]:
 
 def get_recordings(settings: Annotated[Settings, Depends(get_settings)]) -> RecordingStore:
     return RecordingStore(MinioClient(), settings.recordings_bucket, settings.max_upload_bytes)
+
+
+def get_shares(settings: Annotated[Settings, Depends(get_settings)]) -> ShareStore:
+    """Share links live beside the recordings they open (karaoke-video-share-link)."""
+    return ShareStore(MinioClient(), settings.recordings_bucket)
 
 
 def get_pitch_traces(settings: Annotated[Settings, Depends(get_settings)]) -> PitchTraceStore:

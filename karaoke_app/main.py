@@ -18,6 +18,10 @@ from cover_routes import router as cover_router
 from db import make_engine, make_sessions, upgrade
 from deps import get_publisher, shutdown_publisher
 from difficulty import rate_unrated
+from error_handlers import register as register_error_handlers
+from host_audit import HostAudit
+from hosts_routes import router as hosts_router
+from lyric_lines_routes import router as lyric_lines_router
 from lyrics_fetch import BackfillSummary
 from lyrics_jobs import BackfillJobs
 from music_routes import router as music_router
@@ -33,11 +37,13 @@ from queue_routes import router as queue_router
 from ratings import Ratings
 from ratings_routes import router as ratings_router
 from recordings_routes import router as recordings_router
+from security_headers import SecurityHeadersMiddleware
 from settings import get_settings
 from shared.utils.endpoints import DefaultEndpoints
-from shared.utils.logger import logger
+from shared.utils.logger import logger, redact_uvicorn_logs
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import RedpandaClient
+from shares_routes import router as shares_router
 from singing_queue import SingingQueue
 from store import SongStore
 from tracker import StatusTracker
@@ -85,6 +91,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.cover_jobs = BackfillJobs(CoverSummary)
     app.state.queue = None
     app.state.accounts = None
+    app.state.host_audit = None
     app.state.performances = None
     app.state.ratings = None
     url = get_settings().database_url
@@ -94,6 +101,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.catalog = Catalog(make_sessions(engine))
         app.state.queue = SingingQueue(make_sessions(engine))
         app.state.accounts = Accounts(make_sessions(engine))
+        app.state.host_audit = HostAudit(make_sessions(engine))
         app.state.performances = Performances(make_sessions(engine))
         app.state.ratings = Ratings(make_sessions(engine))
         logger.info("Song catalog ready")
@@ -136,17 +144,23 @@ def make_app(*, api_docs: bool) -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["*"],
     )
+    app.add_middleware(SecurityHeadersMiddleware)  # outermost, so a 413 or a CORS answer carries the policy too
+    redact_uvicorn_logs()  # uvicorn logs every request URL, and the phone WebSocket's carries its token
+    register_error_handlers(app)
     DefaultEndpoints(service_name="karaoke-app").register_endpoints(app)
     app.include_router(api_router)
     app.include_router(music_router)
+    app.include_router(lyric_lines_router)
     app.include_router(cover_router)
     app.include_router(queue_router)
     app.include_router(ratings_router)
     app.include_router(players_router)
+    app.include_router(hosts_router)
     app.include_router(passkeys_router)
     app.include_router(performances_router)
     app.include_router(pitch_traces_router)
     app.include_router(recordings_router)
+    app.include_router(shares_router)
     app.include_router(phone_router)
     frontend = _frontend_dir()
     if frontend is not None:

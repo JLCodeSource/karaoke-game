@@ -81,5 +81,5 @@ bd.db
 # Config files (metadata.json, config.yaml) are tracked by git by default
 # since no pattern above ignores them.
 
-# The issue export: beads are shared through the karaoke-beads repo (bd dolt push), not committed with code
+# The issue export: beads are shared through this repo's refs/dolt/data (bd sync), not committed with code
 issues.jsonl

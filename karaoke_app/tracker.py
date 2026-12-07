@@ -41,12 +41,16 @@ async def record_event(
     if await store.get_song(song_id) is None:
         return False  # not a song of this game instance
     recorded = await read_recorded(store, song_id)
-    recorded["stages"][stage] = state
-    recorded["error"] = event.get("error") if state == "error" else recorded.get("error")
+    option, later = event.get("option"), event.get("later") is True
+    if stage == "separation" and isinstance(option, str):
+        recorded.setdefault("options", {})[option] = state
+    if not later:  # a later option's run leaves the song's own stage, status and error alone
+        recorded["stages"][stage] = state
+        recorded["error"] = event.get("error") if state == "error" else recorded.get("error")
     await store.storage.put_bytes(
         store.settings.source_bucket, store.status_key(song_id), json.dumps(recorded).encode(), content_type="application/json"
     )
-    if stage == "separation" and state == "complete":
+    if stage == "separation" and state == "complete" and not later:
         await align_if_possible(store, song_id)  # lyrics that were there before the vocal stem existed
     if catalog is not None:
         current = await compute_status(store, song_id)

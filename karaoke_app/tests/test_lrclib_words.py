@@ -7,7 +7,7 @@ from collections.abc import Callable
 import httpx
 import pytest
 import pytest_asyncio
-from conftest import API_KEY
+from conftest import AUTH
 from fakes import FakeCatalog, FakeStorage
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -22,7 +22,7 @@ from shared.schemas.lyric_alignment import AlignedLine, WordTimedLyrics
 from shared.schemas.song_package import LyricItem
 from store import SongStore
 
-HEADERS = {"X-API-Key": API_KEY}
+HEADERS = AUTH  # the key for the scripts' routes, a host for the rest
 
 # LRCLIB's lyricsfile: lines[].words[] with start_ms only; invented words
 LYRICSFILE = """version: '1.0'

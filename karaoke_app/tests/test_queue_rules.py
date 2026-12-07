@@ -1,8 +1,10 @@
 """The queue's pure rules: tidy singer names, and where a turn goes with fair rotation."""
 
+import hmac
+
 import pytest
 
-from queue_rules import MAX_SINGERS, clean_singers, fair_index, rounds
+from queue_rules import MAX_SINGERS, clean_singers, fair_index, rounds, same_owner
 
 A, B, C = ["Ann"], ["Bob"], ["Cat"]
 
@@ -40,3 +42,19 @@ def test_open_turns_take_turns_among_themselves() -> None:
 )
 def test_fair_index(waiting: list[list[str]], new: list[str], expected: int) -> None:
     assert fair_index(waiting, new) == expected
+
+
+def test_a_turns_owner_is_compared_in_constant_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    compared: list[tuple[bytes, bytes]] = []
+    real = hmac.compare_digest
+
+    def spy(a: bytes, b: bytes) -> bool:
+        compared.append((a, b))
+        return real(a, b)
+
+    monkeypatch.setattr(hmac, "compare_digest", spy)
+    assert same_owner("guest:abc", "guest:abc")
+    assert not same_owner("guest:abc", "guest:abd")
+    assert not same_owner(None, "guest:abc")  # a turn from before owners: nobody's
+    assert not same_owner("guest:abc", None)
+    assert compared == [(b"guest:abc", b"guest:abc"), (b"guest:abc", b"guest:abd")]

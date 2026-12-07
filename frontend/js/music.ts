@@ -1,6 +1,7 @@
 // Your music folder (pure helpers and a fetch wrapper; music-page.js draws the page).
 
 import { responseDetail } from "./errors.js";
+import { HOST_SESSION_REFUSED, keyHeader } from "./host-key.js";
 
 /** One file of the music folder, as GET /api/v1/music lists it. */
 export interface MusicFile {
@@ -30,7 +31,7 @@ export interface MusicListing {
   files: MusicFile[];
 }
 
-type FetchOptions = { base?: string; fetchImpl?: typeof fetch; apiKey?: string };
+type FetchOptions = { base?: string; fetchImpl?: typeof fetch; apiKey?: string; host?: boolean };
 const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
 /** 3:07 for 187.4 seconds; "" when unknown. */
@@ -76,11 +77,11 @@ export function foundLyricsLabel(result: EnrichResult | null | undefined): strin
 export class KeyRefusedError extends Error {}
 
 /** POST a JSON body to the music API and read its JSON answer; the server's own reason when it refuses. */
-async function postJson<T>(path: string, body: unknown, failure: string, { base = "", fetchImpl = defaultFetch, apiKey }: FetchOptions): Promise<T> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (apiKey) headers["X-API-Key"] = apiKey;
+async function postJson<T>(path: string, body: unknown, failure: string, { base = "", fetchImpl = defaultFetch, apiKey, host }: FetchOptions): Promise<T> {
+  const headers = { "Content-Type": "application/json", ...keyHeader(apiKey) };
   const res = await fetchImpl(`${base}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
   if (res.status === 401 && apiKey) throw new KeyRefusedError("That API key was not accepted.");
+  if (res.status === 401 && host) throw new KeyRefusedError(HOST_SESSION_REFUSED);
   if (!res.ok) {
     throw new Error((await responseDetail(res)) ?? `${failure} (${res.status})`);
   }
@@ -98,10 +99,11 @@ export interface ImportResult {
   reason?: string | null;
 }
 
-/** Import songs from the music folder (an upload: it needs the game's API key). Nothing is sent without a key. */
+/** Import songs from the music folder (an upload: it needs the game's API key, or a signed-in host's session).
+ * Nothing is sent without one of them. */
 export async function importSongs(paths: string[], options: FetchOptions = {}): Promise<ImportResult[]> {
   const apiKey = options.apiKey?.trim();
-  if (!apiKey) throw new KeyRefusedError("Enter the game's API key to import songs.");
+  if (!apiKey && !options.host) throw new KeyRefusedError("Enter the game's API key to import songs.");
   options = { ...options, apiKey };
   return (await postJson<{ results: ImportResult[] }>("/api/v1/music/import", { paths }, "Import failed", options)).results;
 }

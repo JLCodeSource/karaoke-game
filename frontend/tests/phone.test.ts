@@ -4,7 +4,7 @@ import { fetchStub, reply } from "./helpers.ts";
 import { delayFromStats, joinAsPhone, openPhoneLink, parseJoinHash, roomSocketUrl, type LinkState, type PhoneState, type StatsReport } from "../js/phone.js";
 
 test("socket URLs follow the page's scheme and carry the role and token", () => {
-  assert.equal(roomSocketUrl("https://192.168.1.5:8443", "abc", "phone", "t k"), "wss://192.168.1.5:8443/api/v1/phone/rooms/abc/ws?role=phone&token=t+k");
+  assert.equal(roomSocketUrl("https://192.0.2.5:8443", "abc", "phone", "t k"), "wss://192.0.2.5:8443/api/v1/phone/rooms/abc/ws?role=phone&token=t+k");
   assert.equal(roomSocketUrl("http://localhost:5000", "abc", "player", "t"), "ws://localhost:5000/api/v1/phone/rooms/abc/ws?role=player&token=t");
 });
 

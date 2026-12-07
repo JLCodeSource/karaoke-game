@@ -10,7 +10,7 @@ import uuid
 import httpx
 import pytest
 from audio_fixtures import WAV
-from conftest import API_KEY
+from conftest import AUTH
 from fakes import FakeCatalog, FakeStorage
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -27,7 +27,7 @@ from shared.schemas.song_package import LyricItem, SongManifest
 from store import SongStore
 from tracker import record_event
 
-HEADERS = {"X-API-Key": API_KEY}
+HEADERS = AUTH  # the key for the scripts' routes, a host for the rest
 
 
 def use_lrclib(client: TestClient, records: list[dict[str, object]]) -> list[httpx.Request]:
@@ -255,5 +255,5 @@ def test_a_backfill_that_blows_up_ends_as_failed_and_frees_the_slot(
 
     monkeypatch.setattr("api.backfill_lyrics", boom)
     body = run_backfill(client)
-    assert (body["state"], body["error"]) == ("failed", "RuntimeError: catalog went away")
+    assert (body["state"], body["error"]) == ("failed", "The job failed; the server log says why")
     assert client.post(BACKFILL, headers=HEADERS).status_code == 202

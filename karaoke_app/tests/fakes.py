@@ -135,3 +135,13 @@ class FakeCatalog:
 
     async def songs_with_status(self, *statuses: str) -> list[Song]:
         return [s for s in self.songs.values() if s.status in statuses]
+
+
+class FakeClock:
+    """A clock a test sets by hand: pass it where code takes ``clock=`` and move ``now`` on."""
+
+    def __init__(self, now: float = 1000.0) -> None:
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now

@@ -15,7 +15,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import ValidationError
 
-from auth import require_api_key
+from auth import require_host
 from deps import get_pitch_traces
 from pitch_traces import PitchTrace, PitchTraceStore, TraceInfo
 from players_routes import PlayerDep, same_origin
@@ -46,12 +46,12 @@ async def upload(request: Request, store: StoreDep, player: PlayerDep) -> TraceI
     return await store.save(body, trace, str(player.player_id))
 
 
-@router.get(BASE, dependencies=[Depends(require_api_key)])
+@router.get(BASE, dependencies=[Depends(require_host)])
 async def list_traces(store: StoreDep) -> dict[str, list[TraceInfo]]:
     return {"traces": await store.list()}
 
 
-@router.get(BASE + "/{trace_id}", dependencies=[Depends(require_api_key)])
+@router.get(BASE + "/{trace_id}", dependencies=[Depends(require_host)])
 async def fetch(trace_id: str, store: StoreDep) -> Response:
     body = await store.get(trace_id)
     if body is None:
@@ -59,7 +59,7 @@ async def fetch(trace_id: str, store: StoreDep) -> Response:
     return Response(body, media_type="application/json")
 
 
-@router.delete(BASE + "/{trace_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_api_key)])
+@router.delete(BASE + "/{trace_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_host)])
 async def remove(trace_id: str, store: StoreDep) -> Response:
     if not await store.delete(trace_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Pitch trace not found")

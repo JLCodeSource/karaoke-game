@@ -16,10 +16,10 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlencode
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
+import processing
 from api import (
     Cat,
     Config,
@@ -32,9 +32,10 @@ from api import (
     existing_song,
     ingest_package,
 )
-from auth import require_api_key
+from auth import require_host_or_key
 from catalog import Catalog
 from cover_backfill import usable_cover
+from deps import get_lookup_client
 from enrich import Enricher, Enrichment
 from lookups import parse_lrc, plain_lines
 from music_scan import MusicFile, MusicScanner, OutsideFolderError, inside
@@ -151,7 +152,7 @@ class EnrichResult(BaseModel):
 def _enricher(scanner: MusicScanner) -> Enricher:
     key = str(scanner.root)
     if key not in _enrichers:
-        _enrichers[key] = Enricher(scanner, httpx.AsyncClient(follow_redirects=True))
+        _enrichers[key] = Enricher(scanner, get_lookup_client())  # the one outbound client, built without redirects (deps.py)
     return _enrichers[key]
 
 
@@ -226,7 +227,7 @@ def _lyrics_of(text: str | None, found: Enrichment | None) -> tuple[list[LyricIt
     return None, (plain_lines(online.text) or None) if online else None
 
 
-async def _package_of(file: MusicFile, audio: bytes, scanner: MusicScanner) -> Package:
+async def _package_of(file: MusicFile, audio: bytes, scanner: MusicScanner, option: str) -> Package:
     """The checked package for one music file's audio; HTTPException (the upload's own checks) if not acceptable."""
     ext = audio_ext_or_415(file.path)
     await check_content(audio, ext, "audio")
@@ -234,7 +235,10 @@ async def _package_of(file: MusicFile, audio: bytes, scanner: MusicScanner) -> P
     art = await asyncio.to_thread(scanner.art, file.path)
     cover = usable_cover(art[0] if art else found.art.data if found and found.art else None)
     manifest = SongManifest(
-        title=file.title[:200], artist=file.artist[:200] if file.artist else None, duration=file.duration or None
+        title=file.title[:200],
+        artist=file.artist[:200] if file.artist else None,
+        duration=file.duration or None,
+        quality=option,
     )
     timed, plain = _lyrics_of(await asyncio.to_thread(scanner.lyrics_text, file.path), found)
     return Package(manifest, ext, audio, timed, None, cover, plain)
@@ -260,7 +264,7 @@ async def _import_one(
         if known is not None:
             return ImportResult(path=path, status="already_there", song_id=known.song_id)
         ingested = await ingest_package(
-            await _package_of(file, audio, scanner),
+            await _package_of(file, audio, scanner, settings.first_import_option),
             source_ref,
             store=store,
             publisher=publisher,
@@ -274,10 +278,22 @@ async def _import_one(
     song_id = ingested.response.song_id
     if not ingested.created:  # another import of the same file got there first
         return ImportResult(path=path, status="already_there", song_id=song_id)
+    await _queue_later_options(song_id, store, publisher, settings)
     return ImportResult(path=path, status="imported", song_id=song_id)
 
 
-@router.post("/api/v1/music/import", dependencies=[Depends(same_origin), Depends(require_api_key)])
+async def _queue_later_options(song_id: str, store: SongStore, publisher: Publisher, settings: Settings) -> None:
+    """Queue the import's other options after its first, fastest first: they run when no first run is waiting."""
+    stored = await store.get_song(song_id)
+    if stored is None:  # removed in the meantime
+        return
+    for option in settings.later_import_options:
+        await processing.queue(
+            publisher, settings, song_id, stored.audio_key, quality=option, stems_supplied=False, later=True
+        )
+
+
+@router.post("/api/v1/music/import", dependencies=[Depends(require_host_or_key)])  # a host or the key, from this site
 async def import_songs(
     body: ImportRequest, scanner: Scanner, store: Store, publisher: Pub, settings: Config, catalog: Cat
 ) -> ImportResults:

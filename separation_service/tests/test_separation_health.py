@@ -94,15 +94,18 @@ def test_a_failing_command_loop_is_retried_with_cleanup(monkeypatch: pytest.Monk
     assert len(cleanups) == 3  # after each of the two failures, and at shutdown
 
 
+PUBLIC_KEYS = {"status", "service"}
+
+
 @pytest.mark.usefixtures("cuda_present")
-def test_health_reports_the_cuda_device(client: TestClient, gpu_name: str) -> None:
-    body = client.get("/health").json()
-    assert body["status"] == "ok"
-    assert (body["device"], body["cuda_available"], body["gpu_name"]) == ("cuda", "true", gpu_name)
+def test_public_health_hides_the_gpu(client: TestClient, gpu_name: str) -> None:
+    response = client.get("/health")
+    assert response.json() == {"status": "ok", "service": "separation-service"}
+    assert gpu_name not in response.text
 
 
 @pytest.mark.usefixtures("cuda_absent")
-def test_health_reports_the_cpu_when_cuda_is_missing(client: TestClient) -> None:
+def test_public_health_has_only_the_allowed_keys_on_the_cpu(client: TestClient) -> None:
     body = client.get("/health").json()
     assert body["status"] == "ok"  # still healthy: the service works, only slowly
-    assert (body["device"], body["cuda_available"], body["gpu_name"]) == ("cpu", "false", "")
+    assert set(body) == PUBLIC_KEYS

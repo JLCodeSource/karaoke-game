@@ -151,6 +151,11 @@ export class FakeElement {
     for (let el: FakeElement | null = this; el; el = el.parent) if (matchesSimple(el, selector)) return el;
     return null;
   }
+  /** Take this element out of its parent, as the DOM's `remove()` does. */
+  remove(): void {
+    if (this.parent) this.parent.nodes = this.parent.nodes.filter((n) => n !== this);
+    this.parent = null;
+  }
   replaceChildren(...nodes: (FakeElement | string)[]): void {
     this.nodes = [];
     this.append(...nodes);
@@ -309,6 +314,7 @@ export function installPage(ids: readonly string[], tags: Record<string, string>
     show: () => fire("visible"),
   };
   Object.assign(globalThis, { document });
+  setGlobal("DOMParser", FakeDOMParser);
   return {
     el(id) {
       const el = byId.get(id);
@@ -357,5 +363,45 @@ export class FakeOption extends FakeElement {
     super("option");
     this.textContent = text;
     this.value = value;
+  }
+}
+
+/** An element a parsed SVG document gives: like a `FakeElement`, plus the attribute reads the QR helper uses. */
+export class FakeSvgElement extends FakeElement {
+  localName: string;
+  /** What an XML parser gives: the element's own `xmlns`, else its parent's, else none (so not an SVG element in a page). */
+  namespaceURI: string | null = null;
+  constructor(name: string) {
+    super(name);
+    this.localName = name;
+    this.tagName = name; // an XML document keeps the name's case
+  }
+  getAttributeNames(): string[] {
+    return Object.keys(this.attributes);
+  }
+  getAttribute(name: string): string | null {
+    return this.attributes[name] ?? null;
+  }
+}
+
+/** `DOMParser` for `image/svg+xml`, for the simple markup the tests use: tags, attributes in quotes, text. */
+export class FakeDOMParser {
+  parseFromString(markup: string): { documentElement: FakeSvgElement } {
+    const root = new FakeSvgElement("parsererror");
+    const open: FakeElement[] = [root];
+    for (const [, closing, name = "", attrs = "", selfClosing] of markup.matchAll(/<(\/?)([\w:-]+)([^>]*?)(\/?)>/g)) {
+      const top = open[open.length - 1] as FakeElement;
+      if (closing) {
+        open.pop();
+        continue;
+      }
+      const el = new FakeSvgElement(name);
+      for (const [, attr = "", quoted = ""] of attrs.matchAll(/([\w:-]+)\s*=\s*["']([^"']*)["']/g)) el.attributes[attr] = quoted;
+      el.namespaceURI = el.attributes["xmlns"] ?? (top as FakeSvgElement).namespaceURI;
+      top.append(el);
+      if (!selfClosing) open.push(el);
+    }
+    const broken = open.length > 1 || markup.replace(/<[^>]*>/g, "").includes("<"); // an unclosed tag, as XML sees it
+    return { documentElement: (!broken && (root.children[0] as FakeSvgElement | undefined)) || root };
   }
 }

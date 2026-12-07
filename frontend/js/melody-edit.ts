@@ -28,7 +28,7 @@ const SUSPECT_SHARE = 0.6; // ...for this share of the note's voiced frames make
 
 // A separated vocal is breathier and more reverberant than a close microphone: the microphone's clarity threshold
 // (0.15) found a pitch in 1 frame in 10 of a sung passage; 0.3 finds 4 in 10 there.
-export const STEM_DETECT: Partial<PitchOptions> = { threshold: 0.3, minRms: 0.005 };
+const STEM_DETECT: Partial<PitchOptions> = { threshold: 0.3, minRms: 0.005 };
 
 const copy = (notes: readonly Note[]): Note[] => notes.map((n) => ({ ...n }));
 

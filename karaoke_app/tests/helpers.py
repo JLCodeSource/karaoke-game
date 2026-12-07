@@ -35,3 +35,9 @@ def use_catalog(client: TestClient, catalog: FakeCatalog) -> None:
     app = client.app
     assert isinstance(app, FastAPI)
     app.dependency_overrides[deps.get_catalog] = lambda: catalog
+
+
+def padded_json(document: object, size: int) -> bytes:
+    """``document`` as JSON followed by spaces, exactly ``size`` bytes long."""
+    body = json.dumps(document).encode()
+    return body + b" " * (size - len(body))

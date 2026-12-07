@@ -2,7 +2,7 @@
 // The backing track's <audio> stays the clock; the guide follows it (play, pause, seek, rate) and is nudged back
 // whenever it drifts. Its level is the mixer's business (mix.js); here it is only switched on or off.
 
-export const DRIFT_SECONDS = 0.08; // more than this apart and the guide is moved back into step
+const DRIFT_SECONDS = 0.08; // more than this apart and the guide is moved back into step
 
 export function needsResync(clockTime: number, guideTime: number, tolerance = DRIFT_SECONDS): boolean {
   return Math.abs(clockTime - guideTime) > tolerance;

@@ -16,7 +16,7 @@ from fastapi.routing import APIRoute, APIWebSocketRoute
 from fastapi.testclient import TestClient
 
 import main
-from auth import require_api_key
+from auth import host_only, host_or_key, require_api_key
 from deps import get_pitch_traces, get_recordings
 from pitch_traces import PitchTraceStore
 from players import PlayerInfo
@@ -61,7 +61,7 @@ def test_the_key_is_compared_in_constant_time(client: TestClient, monkeypatch: p
         return constant_time(given, expected)
 
     monkeypatch.setattr(hmac, "compare_digest", spy)  # auth.py looks it up on each call
-    assert client.delete(f"/api/v1/songs/{SONG}", headers={"X-API-Key": WRONG_KEY}).status_code == 401
+    assert client.post("/api/v1/reprocess", headers={"X-API-Key": WRONG_KEY}).status_code == 401
     assert compared == [(WRONG_KEY.encode(), API_KEY.encode())]
 
 
@@ -86,22 +86,40 @@ def test_the_key_never_reaches_the_logs_or_a_response(
 
 
 # Destructive or private routes and the protection each must have. Each is called with no key and no session.
+# The scripts' routes: the batch runner (ingest, reprocess, choosing stems) and the MCP server (import, the phone
+# rooms). The API key opens these, and so does a host's session.
 KEY_ROUTES = [
     ("POST", "/api/v1/songs"),
-    ("DELETE", f"/api/v1/songs/{SONG}"),
     ("POST", f"/api/v1/songs/{SONG}/reprocess"),
     ("POST", "/api/v1/reprocess"),
     ("PUT", f"/api/v1/songs/{SONG}/stems/active"),
+    ("POST", "/api/v1/music/import"),
+    ("GET", "/api/v1/phone/rooms"),
+]
+# Every other managing route: a host's session only. The API key does not open them.
+HOST_ROUTES = [
+    ("DELETE", f"/api/v1/songs/{SONG}"),
     ("PUT", f"/api/v1/songs/{SONG}/melody"),
     ("DELETE", f"/api/v1/songs/{SONG}/melody"),
+    ("PUT", f"/api/v1/songs/{SONG}/lyric-lines"),
+    ("DELETE", f"/api/v1/songs/{SONG}/lyric-lines"),
     ("PUT", f"/api/v1/songs/{SONG}/lyric-offset"),
+    ("POST", f"/api/v1/songs/{SONG}/align-lyrics"),
     ("DELETE", f"/api/v1/songs/{SONG}/align-lyrics"),
+    ("POST", f"/api/v1/songs/{SONG}/lrclib-words"),
     ("DELETE", f"/api/v1/songs/{SONG}/lrclib-words"),
+    ("POST", f"/api/v1/songs/{SONG}/lyrics"),
     ("POST", "/api/v1/lyrics/backfill"),
+    ("GET", "/api/v1/lyrics/backfill/abc"),
     ("POST", "/api/v1/covers/backfill"),
+    ("GET", "/api/v1/covers/backfill/abc"),
     ("GET", "/api/v1/debug/pitch-traces"),
     ("GET", "/api/v1/debug/pitch-traces/abc"),
     ("DELETE", "/api/v1/debug/pitch-traces/abc"),
+    ("GET", "/api/v1/hosts"),
+    ("POST", "/api/v1/hosts"),
+    ("DELETE", f"/api/v1/hosts/{SONG}"),
+    ("GET", "/api/v1/host-actions"),
 ]
 SESSION_ROUTES = [
     ("POST", "/api/v1/ratings"),
@@ -111,6 +129,9 @@ SESSION_ROUTES = [
     ("GET", "/api/v1/me/recordings"),
     ("GET", "/api/v1/recordings/abc"),
     ("DELETE", "/api/v1/recordings/abc"),
+    ("POST", "/api/v1/recordings/abc/shares"),
+    ("GET", "/api/v1/recordings/abc/shares"),
+    ("DELETE", "/api/v1/shares/abc"),
     ("POST", "/api/v1/performances"),
     ("POST", "/api/v1/me/claim"),
     ("GET", "/api/v1/me/performances"),
@@ -130,6 +151,13 @@ def test_key_routes_refuse_a_request_without_the_key(client: TestClient, method:
     assert client.request(method, path, headers={"X-API-Key": WRONG_KEY}).status_code == 401
 
 
+@pytest.mark.parametrize(("method", "path"), HOST_ROUTES)
+def test_host_routes_refuse_the_api_key(client: TestClient, method: str, path: str) -> None:
+    """Only the scripts' routes take the key (karaoke-security-api-key-scope): here it is no better than nothing."""
+    assert client.request(method, path).status_code == 401
+    assert client.request(method, path, headers={"X-API-Key": API_KEY}).status_code == 401
+
+
 @pytest.mark.parametrize(("method", "path"), SESSION_ROUTES)
 def test_session_routes_refuse_a_request_without_a_session(stranger: TestClient, method: str, path: str) -> None:
     assert stranger.request(method, path).status_code == 401
@@ -138,45 +166,50 @@ def test_session_routes_refuse_a_request_without_a_session(stranger: TestClient,
 
 
 # Every route and the protection its dependencies give it (docs/security/api-auth.md says why each open one is open).
-# "key": X-API-Key; "session": a signed-in player's cookie; "same-origin": refused when sent from another site's page.
+# "key": X-API-Key; "host-or-key": the key or a host's session (docs/security/hosts.md), for the scripts' routes only;
+# "host": a host's session alone, for every other managing route; "session": a signed-in
+# player's cookie; "same-origin": refused when sent from another site's page.
 INVENTORY = {
     ("GET", "/health"): "open",
     ("GET", "/metrics"): "open",
     ("GET", "/status"): "open",
     ("GET", "/ready"): "open",
-    ("POST", "/api/v1/songs"): "key",
+    ("POST", "/api/v1/songs"): "host-or-key+same-origin",
     ("GET", "/api/v1/songs"): "open",
     ("GET", "/songs/{song_id}/status"): "open",
     ("GET", "/songs/{song_id}"): "open",
     ("GET", "/songs/{song_id}/lyric-notes"): "open",
-    ("POST", "/api/v1/songs/{song_id}/align-lyrics"): "key",
-    ("DELETE", "/api/v1/songs/{song_id}/align-lyrics"): "key",
-    ("POST", "/api/v1/songs/{song_id}/lrclib-words"): "key",
-    ("POST", "/api/v1/lyrics/backfill"): "key",
-    ("GET", "/api/v1/lyrics/backfill/{job_id}"): "key",
-    ("POST", "/api/v1/covers/backfill"): "key",
-    ("GET", "/api/v1/covers/backfill/{job_id}"): "key",
-    ("POST", "/api/v1/songs/{song_id}/lyrics"): "key",
-    ("DELETE", "/api/v1/songs/{song_id}/lrclib-words"): "key",
-    ("PUT", "/api/v1/songs/{song_id}/lyric-offset"): "key",
+    ("POST", "/api/v1/songs/{song_id}/align-lyrics"): "host+same-origin",
+    ("DELETE", "/api/v1/songs/{song_id}/align-lyrics"): "host+same-origin",
+    ("POST", "/api/v1/songs/{song_id}/lrclib-words"): "host+same-origin",
+    ("POST", "/api/v1/lyrics/backfill"): "host+same-origin",
+    ("GET", "/api/v1/lyrics/backfill/{job_id}"): "host+same-origin",
+    ("POST", "/api/v1/covers/backfill"): "host+same-origin",
+    ("GET", "/api/v1/covers/backfill/{job_id}"): "host+same-origin",
+    ("POST", "/api/v1/songs/{song_id}/lyrics"): "host+same-origin",
+    ("DELETE", "/api/v1/songs/{song_id}/lrclib-words"): "host+same-origin",
+    ("PUT", "/api/v1/songs/{song_id}/lyric-offset"): "host+same-origin",
     ("GET", "/api/v1/songs/{song_id}/melody"): "open",
-    ("PUT", "/api/v1/songs/{song_id}/melody"): "key",
-    ("DELETE", "/api/v1/songs/{song_id}/melody"): "key",
+    ("PUT", "/api/v1/songs/{song_id}/melody"): "host+same-origin",
+    ("DELETE", "/api/v1/songs/{song_id}/melody"): "host+same-origin",
+    ("GET", "/api/v1/songs/{song_id}/lyric-lines"): "open",
+    ("PUT", "/api/v1/songs/{song_id}/lyric-lines"): "host+same-origin",
+    ("DELETE", "/api/v1/songs/{song_id}/lyric-lines"): "host+same-origin",
     ("GET", "/data/lyrics/{song_id}"): "open",
     ("GET", "/data/melody/{song_id}"): "open",
     ("GET", "/data/accompaniment/{song_id}"): "open",
     ("GET", "/data/vocals/{song_id}"): "open",
     ("GET", "/data/stems/{song_id}/{option}/{stem}"): "open",
     ("GET", "/api/v1/songs/{song_id}/stems"): "open",
-    ("PUT", "/api/v1/songs/{song_id}/stems/active"): "key",
-    ("POST", "/api/v1/songs/{song_id}/reprocess"): "key",
-    ("POST", "/api/v1/reprocess"): "key",
-    ("DELETE", "/api/v1/songs/{song_id}"): "key",
+    ("PUT", "/api/v1/songs/{song_id}/stems/active"): "host-or-key+same-origin",
+    ("POST", "/api/v1/songs/{song_id}/reprocess"): "host-or-key+same-origin",
+    ("POST", "/api/v1/reprocess"): "host-or-key+same-origin",
+    ("DELETE", "/api/v1/songs/{song_id}"): "host+same-origin",
     ("GET", "/api/v1/music"): "open",
     ("GET", "/api/v1/music/art"): "open",
     ("POST", "/api/v1/music/enrich"): "same-origin",
     ("GET", "/api/v1/music/found-art"): "open",
-    ("POST", "/api/v1/music/import"): "key+same-origin",
+    ("POST", "/api/v1/music/import"): "host-or-key+same-origin",
     ("GET", "/api/v1/songs/{song_id}/cover"): "open",
     ("POST", "/api/v1/me/passkeys/options"): "session+same-origin",
     ("POST", "/api/v1/me/passkeys"): "session+same-origin",
@@ -186,18 +219,22 @@ INVENTORY = {
     ("POST", "/api/v1/passkeys/sign-in"): "same-origin",
     ("POST", "/api/v1/performances"): "session+same-origin",
     ("POST", "/api/v1/guest-performances"): "same-origin",
+    ("POST", "/api/v1/queue/{entry_id}/result"): "same-origin",  # open; only a host's TV reaches accounts; see the route
+    ("POST", "/api/v1/queue/{entry_id}/recording"): "host+same-origin",  # a host's TV; kept for the turn's account
     ("POST", "/api/v1/me/claim"): "session+same-origin",
     ("GET", "/api/v1/songs/{song_id}/leaderboard"): "open",
+    ("GET", "/api/v1/scoreboard/night"): "open",  # the TV is not signed in: it shows the room the night's scores
     ("GET", "/api/v1/me/performances"): "session",
     ("DELETE", "/api/v1/me/performances"): "session+same-origin",
     ("DELETE", "/api/v1/me/performances/{performance_id}"): "session+same-origin",
     ("GET", "/api/v1/phone/remote"): "open",  # the TV is not signed in: it only learns the address phones use
     ("POST", "/api/v1/phone/rooms"): "open",  # karaoke-security-phone-rooms-websocket
+    ("GET", "/api/v1/phone/rooms"): "host-or-key+same-origin",  # the open rooms, never their tokens (the MCP server)
     ("WS", "/api/v1/phone/rooms/{code}/ws"): "open",  # the room's token is checked in the handler
     ("POST", "/api/v1/debug/pitch-traces"): "session+same-origin",
-    ("GET", "/api/v1/debug/pitch-traces"): "key",
-    ("GET", "/api/v1/debug/pitch-traces/{trace_id}"): "key",
-    ("DELETE", "/api/v1/debug/pitch-traces/{trace_id}"): "key",
+    ("GET", "/api/v1/debug/pitch-traces"): "host+same-origin",
+    ("GET", "/api/v1/debug/pitch-traces/{trace_id}"): "host+same-origin",
+    ("DELETE", "/api/v1/debug/pitch-traces/{trace_id}"): "host+same-origin",
     ("GET", "/api/v1/me/pitch-traces"): "session",
     ("GET", "/api/v1/me/pitch-traces/{trace_id}"): "session",
     ("DELETE", "/api/v1/me/pitch-traces"): "session+same-origin",
@@ -209,6 +246,10 @@ INVENTORY = {
     ("DELETE", "/api/v1/me"): "session+same-origin",
     ("POST", "/api/v1/me/delete/options"): "session+same-origin",
     ("POST", "/api/v1/me/delete/passkey"): "session+same-origin",
+    ("GET", "/api/v1/hosts"): "host+same-origin",
+    ("POST", "/api/v1/hosts"): "host+same-origin",
+    ("DELETE", "/api/v1/hosts/{player_id}"): "host+same-origin",
+    ("GET", "/api/v1/host-actions"): "host+same-origin",
     ("GET", "/api/v1/me/totp"): "session",
     ("POST", "/api/v1/me/totp"): "session+same-origin",
     ("POST", "/api/v1/me/totp/confirm"): "session+same-origin",
@@ -226,8 +267,19 @@ INVENTORY = {
     ("DELETE", "/api/v1/me/recordings"): "session+same-origin",
     ("GET", "/api/v1/recordings/{recording_id}"): "session",
     ("DELETE", "/api/v1/recordings/{recording_id}"): "session+same-origin",
+    ("POST", "/api/v1/recordings/{recording_id}/shares"): "session+same-origin",
+    ("GET", "/api/v1/recordings/{recording_id}/shares"): "session",
+    ("DELETE", "/api/v1/shares/{share_id}"): "session+same-origin",
+    ("GET", "/api/v1/shared/{token}"): "open",  # the token is the key; rate-limited (docs/security/recording-share-links.md)
+    ("GET", "/api/v1/shared/{token}/media"): "open",  # likewise
 }
-GUARDS = ((require_api_key, "key"), (current_player, "session"), (same_origin, "same-origin"))
+GUARDS = (
+    (require_api_key, "key"),
+    (host_or_key, "host-or-key"),
+    (host_only, "host"),
+    (current_player, "session"),
+    (same_origin, "same-origin"),
+)
 
 
 def _calls(dependant: Dependant) -> set[object]:

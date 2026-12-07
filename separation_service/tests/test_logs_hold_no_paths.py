@@ -1,0 +1,142 @@
+"""The separation service logs ids, sizes and kinds: never a file path, a bucket key or a whole message."""
+# ruff: noqa: SLF001 - a message handler's private step is where the log line is
+
+import asyncio
+import logging
+import os
+import tempfile
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+from separation_command_handler import SeparationCommandHandler
+from separation_event_producer import SeparationEventProducer
+from shared.interfaces.base_consumer import BaseConsumer
+from shared.interfaces.base_producer import BaseProducer
+from shared.schemas.separated_event import SeparatedEvent, SeparatedEventStatus
+from shared.testing.logs import logged, text_of  # noqa: F401 - logged is a fixture, found by name
+from shared.utils.redpanda import RedpandaClient, message_with
+from stem_separator import StemSeparator
+
+PRIVATE = "private-folder-name"
+SONG = "tune-one"
+
+
+def assert_hides(said: str, *hidden: str) -> None:
+    for text in hidden:
+        assert text not in said, f"the log says {text!r}"
+
+
+@pytest.mark.asyncio
+async def test_an_upload_logs_the_part_not_the_path_or_key(
+    stem_separator: StemSeparator,
+    tmp_path: Path,
+    logged: list[logging.LogRecord],  # noqa: F811 - the fixture, imported by name
+) -> None:
+    part = tmp_path / PRIVATE
+    part.write_bytes(b"audio")
+    with patch.object(stem_separator.minio_client, "upload_file", return_value=None):
+        await stem_separator.upload_separated_part(SONG, str(part), stem_separator.vocal_bucket, "vocals")
+    said = text_of(logged)
+    assert "vocals" in said
+    assert SONG in said
+    assert_hides(said, PRIVATE, str(tmp_path), "minio://", stem_separator.vocal_bucket, f"{SONG}_vocals.mp3")
+
+
+@pytest.mark.asyncio
+async def test_a_fetch_from_storage_logs_a_size_not_where_it_went(
+    stem_separator: StemSeparator,
+    logged: list[logging.LogRecord],  # noqa: F811 - the fixture, imported by name
+) -> None:
+    async def download(_bucket: str, _key: str, path: str) -> None:
+        Path(path).write_bytes(b"x" * 321)
+
+    with patch.object(stem_separator.minio_client, "download_file", side_effect=download):
+        temp_path = await stem_separator.get_local_audio_path(f"minio://source-bucket/{SONG}.mp3")
+    os.unlink(temp_path)
+    said = text_of(logged)
+    assert "321" in said
+    assert_hides(said, temp_path, tempfile.gettempdir(), "source-bucket", f"{SONG}.mp3")
+
+
+@pytest.mark.asyncio
+async def test_clean_up_logs_no_path_when_it_works_or_fails(
+    stem_separator: StemSeparator,
+    tmp_path: Path,
+    logged: list[logging.LogRecord],  # noqa: F811 - the fixture, imported by name
+) -> None:
+    gone = tmp_path / PRIVATE
+    gone.write_bytes(b"x")
+    stuck = tmp_path / "stuck-folder-name"
+    stuck.mkdir()
+    with patch("stem_separator.os.unlink", side_effect=[None, OSError(f"cannot remove {stuck}")]):
+        await stem_separator.cleanup_temp_files([str(gone), str(stuck)])
+    said = text_of(logged)
+    assert_hides(said, PRIVATE, "stuck-folder-name", str(tmp_path))
+
+
+@pytest.mark.asyncio
+async def test_a_finished_separation_logs_how_many_parts_not_where_they_are(
+    stem_separator: StemSeparator,
+    tmp_path: Path,
+    logged: list[logging.LogRecord],  # noqa: F811 - the fixture, imported by name
+) -> None:
+    with (
+        patch.object(stem_separator, "get_local_audio_path", return_value=str(tmp_path / PRIVATE)),
+        patch.object(stem_separator, "perform_separation", return_value=(str(tmp_path / "v.wav"), str(tmp_path / "a.wav"))),
+        patch.object(
+            stem_separator, "upload_separated_part", side_effect=["minio://vocal-bucket/k1", "minio://acc-bucket/k2"]
+        ),
+        patch.object(stem_separator, "cleanup_temp_files"),
+    ):
+        await stem_separator.separate_audio(SONG, "minio://source-bucket/in.mp3")
+    said = text_of(logged)
+    assert SONG in said
+    assert_hides(said, PRIVATE, str(tmp_path), "minio://", "vocal-bucket", "acc-bucket", "source-bucket")
+
+
+@pytest.mark.asyncio
+async def test_a_sent_event_logs_its_size_not_its_body(
+    logged: list[logging.LogRecord],  # noqa: F811 - the fixture, imported by name
+) -> None:
+    client = AsyncMock(spec=RedpandaClient)
+    producer = SeparationEventProducer(client=client, topic="events")
+    event = SeparatedEvent(song_id=SONG, user_id="someone-private", status=SeparatedEventStatus.COMPLETE, request_id="req-1")
+    assert await producer.send(event=event) is True
+    said = text_of(logged)
+    assert "events" in said
+    assert_hides(said, "someone-private", "request_id", "{")
+
+
+@pytest.mark.asyncio
+async def test_an_emitted_message_is_logged_by_kind_and_topic_only(
+    logged: list[logging.LogRecord],  # noqa: F811 - the fixture, imported by name
+) -> None:
+    producer = AsyncMock(spec=BaseProducer)
+    handler = SeparationCommandHandler(
+        producer=producer, consumer=AsyncMock(spec=BaseConsumer), vocal_bucket="vocals-b", accompaniment_bucket="accomp-b"
+    )
+    event = SeparatedEvent(song_id=SONG, user_id="someone-private", status=SeparatedEventStatus.COMPLETE, request_id="req-1")
+    await handler._emit_message("events", event)
+    said = text_of(logged)
+    assert "SeparatedEvent" in said
+    assert_hides(said, "someone-private", "request_id")
+
+
+@pytest.mark.asyncio
+async def test_a_message_that_is_not_a_command_is_not_dumped(
+    logged: list[logging.LogRecord],  # noqa: F811 - the fixture, imported by name
+) -> None:
+    handler = SeparationCommandHandler(
+        producer=AsyncMock(spec=BaseProducer),
+        consumer=AsyncMock(spec=BaseConsumer),
+        vocal_bucket="vocals-b",
+        accompaniment_bucket="accomp-b",
+    )
+    message = message_with({"content": "not json {private-words"}, topic="audio-commands")
+    await handler._process_single_message(message, set())
+    said = text_of(logged)
+    assert "audio-commands" in said
+    assert_hides(said, "private-words")
+    await asyncio.sleep(0)

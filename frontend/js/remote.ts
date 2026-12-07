@@ -3,7 +3,7 @@
 
 import { describeError } from "./errors.js";
 import { applyLibrary, describeSong, libraryParams, type SongSummary } from "./library.js";
-import { describeQueueError, describeSingers, inOrder, parseSingers, type QueueClient, type Turn } from "./queue.js";
+import { describeQueueError, describeSingers, inOrder, mayChange, parseSingers, type QueueClient, type Turn } from "./queue.js";
 
 /** How many songs the search lists at most (a phone screen is small). */
 export const RESULT_LIMIT = 30;
@@ -14,6 +14,8 @@ export interface WaitingRow {
   turn: Turn;
   canUp: boolean;
   canDown: boolean;
+  /** Earlier/Later/Remove are allowed: this browser queued it, or the viewer is a host. */
+  canChange: boolean;
 }
 
 export interface NextButton {
@@ -37,7 +39,8 @@ export interface SongChoice {
 
 export interface RemoteScreen {
   show(view: RemoteView): void;
-  results(songs: SongChoice[]): void;
+  /** The songs found, and the line to show when there are none. */
+  results(songs: SongChoice[], empty: string): void;
   /** Good news for the person holding the phone (null clears it). */
   notice(text: string | null): void;
   problem(text: string | null): void;
@@ -63,7 +66,13 @@ export interface RemoteOptions {
   clearTimer?: (handle: unknown) => void;
 }
 
-export function remoteView(turns: readonly Turn[]): RemoteView {
+/** What the search shows when it finds nothing: with nothing typed, the library itself is empty. */
+export function noResults(text: string): string {
+  const q = text.trim();
+  return q ? `No songs match "${q}".` : "No songs yet. Add songs on the computer, from Add a song or Your music.";
+}
+
+export function remoteView(turns: readonly Turn[], host = false): RemoteView {
   const now = turns.find((t) => t.status === "singing") ?? null;
   const waiting = turns.filter((t) => t.status === "waiting");
   const next: NextButton = !waiting.length
@@ -71,7 +80,7 @@ export function remoteView(turns: readonly Turn[]): RemoteView {
       ? { text: "Finish this turn", disabled: false }
       : { text: "Nobody is waiting", disabled: true }
     : { text: now ? "Skip to the next turn" : "Start the first turn", disabled: false };
-  return { now, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1 })), next };
+  return { now, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1, canChange: mayChange(turn, host) })), next };
 }
 
 export function createRemote({ queue, screen, listSongs, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h as ReturnType<typeof setTimeout>) }: RemoteOptions): Remote {
@@ -95,7 +104,8 @@ export function createRemote({ queue, screen, listSongs, setTimer = (fn, ms) => 
   };
   const refresh = async (): Promise<void> => {
     try {
-      view = remoteView((await queue.list()).turns);
+      const snapshot = await queue.list();
+      view = remoteView(snapshot.turns, snapshot.host === true);
     } catch (err) {
       screen.problem(describeQueueError(err));
       return;
@@ -114,7 +124,7 @@ export function createRemote({ queue, screen, listSongs, setTimer = (fn, ms) => 
       const choice = { q: text, sort: "title" };
       try {
         const songs = applyLibrary(await listSongs(libraryParams(choice)), choice).slice(0, RESULT_LIMIT);
-        screen.results(songs.map((song) => ({ song_id: song.song_id, ...describeSong(song) })));
+        screen.results(songs.map((song) => ({ song_id: song.song_id, ...describeSong(song) })), noResults(text));
         screen.problem(null);
       } catch (err) {
         screen.problem(describeError(err));

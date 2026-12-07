@@ -1,8 +1,9 @@
 // The player's "Use phone" box: shows the QR code, and hands the phone's stream to `onStream(stream, link)`.
 import { byId as $ } from "./dom.js";
+import { showQr } from "./qr-svg.js";
 import { describeError } from "./errors.js";
-import { installRecordingStateHook, tvRecordingRequester, tvVideoPublisher } from "./tv-bridge.js";
-import { openPhoneLink, type LinkState, type PhoneLink, type RecordingRequest, type RecordingState } from "./phone.js";
+import { installRecordingStateHook, tvRecordingRequester, tvRoomKeeper, tvVideoPublisher, type RoomKeeper } from "./tv-bridge.js";
+import { CLOSE_NO_ROOM, openPhoneLink, type LinkState, type PhoneLink, type RecordingRequest, type RecordingState } from "./phone.js";
 
 const STATES: Record<LinkState, string> = {
   waiting: "Scan with your phone's camera, then tap Start microphone.",
@@ -10,15 +11,13 @@ const STATES: Record<LinkState, string> = {
   left: "Phone disconnected. Scan again to reconnect.",
 };
 
-/** Where a player framed by the TV page (tv.html) sends the phone's video; nothing for any other player. */
-const framingTvPage = (): PhoneBoxOptions["publishVideo"] =>
-  typeof window === "undefined" ? undefined : tvVideoPublisher(location.search, window.parent !== window ? window.parent : null);
-
-/** Where a player framed by the TV page sends the singer's request to record; nothing for any other player. */
-const framingTvRecorder = (): PhoneBoxOptions["requestRecording"] =>
-  typeof window === "undefined" ? undefined : tvRecordingRequester(location.search, window.parent !== window ? window.parent : null);
+/** `hook(search, parent)` for this page's player: one of tv-bridge's ways to the TV page that frames it, if any. */
+const fromFramingTv = <T>(hook: (search: string, parent: object | null) => T | undefined): T | undefined =>
+  typeof window === "undefined" ? undefined : hook(location.search, window.parent !== window ? window.parent : null);
 
 export interface PhoneBoxOptions {
+  /** Where the night's phone room is kept between turns. Default: the TV page that frames this player, if any. */
+  rooms?: RoomKeeper;
   /** Ask the TV page to record the performance; where recording stands after that. Default: the TV page that frames this player. */
   requestRecording?: (request: RecordingRequest) => Promise<RecordingState>;
   /** Where the phone's video goes (the TV page); null withdraws it. Default: the TV page that frames this player, if any. */
@@ -29,7 +28,12 @@ export interface PhoneBoxOptions {
 
 export function setupPhoneBox(
   onStream: (stream: MediaStream, link: PhoneLink | null) => void,
-  { publishVideo = framingTvPage(), requestRecording = framingTvRecorder(), makeStream = (tracks) => new MediaStream(tracks) }: PhoneBoxOptions = {},
+  {
+    publishVideo = fromFramingTv(tvVideoPublisher),
+    requestRecording = fromFramingTv(tvRecordingRequester),
+    rooms = fromFramingTv(tvRoomKeeper),
+    makeStream = (tracks) => new MediaStream(tracks),
+  }: PhoneBoxOptions = {},
 ): void {
   let link: PhoneLink | null = null;
   const forwarded = new WeakSet<MediaStream>(); // streams the app has been handed
@@ -50,11 +54,21 @@ export function setupPhoneBox(
     publishVideo?.(hasVideo ? stream : null);
     if (hasVideo && !video.hidden) video.play().catch(() => {});
   };
-  button.onclick = async () => {
-    if (link) return;
-    button.disabled = true;
+  /** Join the night's room, or open one (and keep it for the next turn). */
+  const open = async (): Promise<void> => {
     try {
+      const room = rooms?.get() ?? undefined;
+      const release = room !== undefined && (rooms?.handover() ?? false); // a new singer: the last one's phone goes
       link = await openPhoneLink({
+        ...(room ? { room } : {}),
+        release,
+        onClosed: (code) => {
+          if (code !== CLOSE_NO_ROOM || !room) return;
+          rooms?.set(null); // the night's room has ended: open a fresh one, which the next turns join
+          link?.stop();
+          link = null;
+          void open();
+        },
         onRecordingRequest: (request) => void answerRecording(request),
         onState: (state) => {
           $("phone-status").textContent = STATES[state];
@@ -74,12 +88,18 @@ export function setupPhoneBox(
           }
         },
       });
-      $("phone-qr").innerHTML = link.qrSvg;
+      rooms?.set(link.room);
+      showQr($("phone-qr"), link.qrSvg);
       $("phone-link").textContent = link.joinUrl.split("#")[0] ?? "";
       $("phone-box").hidden = false;
     } catch (e) {
       $("status").textContent = describeError(e);
       button.disabled = false;
     }
+  };
+  button.onclick = async () => {
+    if (link) return;
+    button.disabled = true;
+    await open();
   };
 }

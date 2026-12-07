@@ -1,12 +1,5 @@
-import functools
-import os
-import subprocess
-import tempfile
-import warnings
-
 from separation_command_consumer import SeparationCommandConsumer
 from separation_command_handler import SeparationCommandHandler
-from separation_engine import SeparationEngine, SeparationError
 from separation_event_producer import SeparationEventProducer
 from settings import get_settings
 from shared.utils.logger import logger
@@ -14,10 +7,6 @@ from shared.utils.redpanda import create_redpanda_client
 
 # Global handler instance for the service
 handler: SeparationCommandHandler | None = None
-
-# Kept for existing callers and tests
-
-# Global separation engine instance
 
 
 async def cleanup_separation_service() -> None:
@@ -37,99 +26,6 @@ async def cleanup_separation_service() -> None:
             logger.exception("Error during service cleanup")
         finally:
             handler = None
-
-
-@functools.cache
-def _get_separator() -> SeparationEngine:
-    """The separation engine, created on first use (one per process)."""
-    if get_settings().force_cpu:
-        os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
-        logger.info("CPU-only mode enabled for the separation service")
-    return SeparationEngine()
-
-
-def _convert_wav_to_mp3(wav_path: str, mp3_path: str) -> None:
-    """
-    Convert WAV file to MP3 format.
-
-    .. deprecated:: 0.1.0
-        This function is deprecated. Use StemSeparator for audio processing
-        which handles format conversion internally.
-    """
-    warnings.warn(
-        "_convert_wav_to_mp3 is deprecated. Use StemSeparator for audio processing.", DeprecationWarning, stacklevel=2
-    )
-    try:
-        # Use shell=False for security and specify the command explicitly
-        subprocess.run(  # noqa: S603 - ffmpeg with fixed arguments, no shell
-            [
-                "/usr/bin/ffmpeg",  # Use full path for security
-                "-y",  # Overwrite output files
-                "-i",
-                wav_path,  # Input file
-                "-b:a",
-                "192k",  # Audio bitrate
-                mp3_path,  # Output file
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-            shell=False,  # Explicitly disable shell for security
-        )
-    except subprocess.CalledProcessError as e:
-        msg = f"Failed to convert {wav_path} to MP3: {e.stderr}"
-        raise RuntimeError(msg) from e
-
-
-async def separate_vocals(input_audio: str, vocals_output: str, accompaniment_output: str) -> None:
-    """
-    Separate vocals from accompaniment in an audio file.
-
-    .. deprecated:: 0.1.0
-        This function is deprecated. Use StemSeparator.separate_audio() for
-        audio processing with proper MinIO integration and error handling.
-
-    Args:
-        input_audio: Path to the input audio file
-        vocals_output: Path where to save the vocals
-        accompaniment_output: Path where to save the accompaniment
-
-    Raises:
-        FileNotFoundError: If input file doesn't exist
-        FileExistsError: If output files already exist
-        SeparationError: For audio processing errors
-    """
-    warnings.warn(
-        "separate_vocals is deprecated. Use StemSeparator.separate_audio() instead.", DeprecationWarning, stacklevel=2
-    )
-    # Check input file exists
-    if not os.path.exists(input_audio):
-        msg = f"Input audio file not found: {input_audio}"
-        raise FileNotFoundError(msg)
-
-    # Check output files don't exist
-    if os.path.exists(vocals_output):
-        msg = f"Vocals output file already exists: {vocals_output}"
-        raise FileExistsError(msg)
-    if os.path.exists(accompaniment_output):
-        msg = f"Accompaniment output file already exists: {accompaniment_output}"
-        raise FileExistsError(msg)
-
-    try:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            vocal_file, accompaniment_file = _get_separator().separate(input_audio, temp_dir)
-            # Convert to the format implied by each requested output path, as before
-            _convert_wav_to_mp3(vocal_file, vocals_output)
-            _convert_wav_to_mp3(accompaniment_file, accompaniment_output)
-
-    except Exception as e:
-        logger.exception("Error separating vocals from %s", input_audio)
-        # Re-raise as SeparationError if it's not already a known exception
-        if isinstance(e, FileNotFoundError | FileExistsError):
-            raise
-        # For other exceptions, wrap in SeparationError
-        msg = f"Failed to separate audio: {e}"
-        raise SeparationError(msg) from e
 
 
 async def initialize_separation_service() -> SeparationCommandHandler:

@@ -2,23 +2,40 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { manualTimers, setGlobal, settle } from "./fake-dom.ts";
-import { fetchStub, memoryStorage, reply } from "./helpers.ts";
+import { fetchStub, memoryStorage, missingIds, reply } from "./helpers.ts";
 import { fakeStream } from "./fake-rtc.ts";
 import { installTvPage, tvPageIds } from "./tv-page-fake.ts";
 
 const page = installTvPage();
 const timers = manualTimers();
 
-const turns = (...list: [string, string, string[], string?][]) => ({ version: 1, turns: list.map(([entry_id, status, singers, artist]) => ({ entry_id, song_id: `s-${entry_id}`, title: `Song ${entry_id}`, artist: artist ?? null, singers, status })) });
+const turns = (...list: [string, string, string[], string?][]) => ({ version: 1, turns: list.map(([entry_id, status, singers, artist]) => ({ entry_id, song_id: `s-${entry_id}`, title: `Song ${entry_id}`, artist: artist ?? null, singers, status, has_account: false as boolean })) });
 let queue = turns(["a", "singing", ["Ann", "Bob"], "Nobody"], ["b", "waiting", []], ["c", "waiting", ["Cat"]]);
 const requests: string[] = [];
-let someoneSignedIn = true;
+/** The queue changes (to `next`, when given): the server's event reaches the TV page, which redraws. */
+async function queueChanged(next?: typeof queue): Promise<void> {
+  if (next !== undefined) queue = next;
+  FakeSource.last.listeners["queue"]?.();
+  await settle();
+}
+
+const bodies: Record<string, unknown> = {};
+let hostOnTv = true;
+let nightEntries = [
+  { name: "Ann", total: 130, songs: 2, best_combo: 15, perfects: 7 },
+  { name: "Bob", total: 85, songs: 1, best_combo: 10, perfects: 9 },
+];
+const nightBegan = Date.now() - 3_600_000; // the TV was opened an hour ago: a reload carries on that night
 const answer = (url: string, init?: RequestInit): Response => {
     requests.push(`${init?.method ?? "GET"} ${url}`);
+    if (init?.body) bodies[url] = JSON.parse(String(init.body)) as unknown;
     if (url === "/api/v1/queue") return reply(queue);
     if (url === "/api/v1/queue/next") return reply({ turn: null });
-    if (url === "/api/v1/me") return someoneSignedIn ? reply({ player_id: "p1", name: "Ann" }) : reply({}, { status: 401 });
-    if (url.endsWith("/api/v1/phone/remote")) return reply({ url: "http://192.168.1.20:8080/remote.html", https: false, qr_svg: '<svg viewBox="0 0 33 33"></svg>' });
+    if (url === "/api/v1/queue/a/result") return reply({ saved: [{ name: "Ann", player: false }, { name: "Bob", player: false }] }, { status: 201 });
+    if (url.startsWith("/api/v1/scoreboard/night?")) return reply({ entries: nightEntries });
+    if (url === "/api/v1/songs/s-a/leaderboard?limit=5") return reply({ entries: [{ name: "Bob", score: 91 }] });
+    if (url === "/api/v1/me") return reply({ player_id: "p1", name: "Ann", host: hostOnTv }); // a host's session, or Ann's own
+    if (url.endsWith("/api/v1/phone/remote")) return reply({ url: "http://192.0.2.20:8080/remote.html", https: false, qr_svg: '<svg viewBox="0 0 33 33"></svg>' });
     return reply({}, { status: 404 });
 };
 setGlobal("fetch", fetchStub(answer));
@@ -39,6 +56,7 @@ const tvWindow: Record<string, unknown> = { addEventListener: (type: string, fn:
 setGlobal("window", tvWindow);
 const storage = memoryStorage();
 setGlobal("localStorage", storage);
+setGlobal("sessionStorage", memoryStorage({ "karaoke.tv.night-start": String(nightBegan) }));
 setGlobal("location", { search: "?fakemic=1&debug=pitch&results=2&video=background", origin: "http://localhost:8080" });
 setGlobal("navigator", {}); // no autoplay policy: the browser may refuse sound until someone presses something
 
@@ -50,7 +68,7 @@ const player = (type: string, score: number) => ({ source: "karaoke-player", typ
 
 test("the page declares every element the script uses", () => {
   const html = readFileSync(new URL("../tv.html", import.meta.url), "utf8");
-  for (const id of tvPageIds) assert.match(html, new RegExp(`id="${id}"`), id);
+  assert.deepEqual(missingIds(html, tvPageIds), []);
 });
 
 test("the queue is on screen: who sings, the song, and what is up next", () => {
@@ -59,14 +77,28 @@ test("the queue is on screen: who sings, the song, and what is up next", () => {
   assert.deepEqual(page.el("tv-upnext").children.map((li) => li.textContent), ["Anyone - Song b", "Cat - Song c"]);
   assert.equal(page.el("tv-more").hidden, true);
   assert.equal(page.el("tv-idle").hidden, true);
+  assert.equal(page.el("tv-now-tag").hidden, false);
+  assert.equal(page.el("tv-upnext-empty").hidden, true, "with turns waiting, no 'nobody waiting' line");
 });
+
+/** The remote's QR code (the server's 33-module svg) is shown in the element with this id. */
+function assertRemoteQr(id: string): void {
+  const qr = page.el(id);
+  assert.equal(qr.children.length, 1, `${id} holds one code`);
+  assert.equal(qr.children[0]?.tagName, "svg");
+  assert.equal(qr.children[0]?.attributes["viewBox"], "0 0 33 33");
+}
 
 test("a phone is told where to find the remote: a QR code and the address, on the page and on the start screen", () => {
   for (const [link, qr] of [["tv-remote-link", "tv-qr"], ["tv-start-link", "tv-start-qr"]] as const) {
-    assert.equal(page.el(link).textContent, "http://192.168.1.20:8080/remote.html");
-    assert.equal(page.el(link).href, "http://192.168.1.20:8080/remote.html");
-    assert.equal(page.el(qr).innerHTML, '<svg viewBox="0 0 33 33"></svg>');
+    assert.equal(page.el(link).textContent, "http://192.0.2.20:8080/remote.html");
+    assert.equal(page.el(link).href, "http://192.0.2.20:8080/remote.html");
+    assertRemoteQr(qr);
   }
+});
+
+test("the idle screen carries the remote's code too, large in the middle of the screen, for the room to scan (design audit T4)", () => {
+  assertRemoteQr("tv-idle-qr");
 });
 
 test("without https the TV says phones need it for the microphone and camera, and still offers the plain link", () => {
@@ -91,13 +123,30 @@ test("the player's live score is shown big, then the final score, then the TV mo
   assert.equal(page.el("tv-score").textContent, "61");
   assert.equal(page.el("tv-score-label").textContent, "Score");
   assert.equal(page.el("tv-score-box").hidden, false);
-  say(player("ended", 74));
+  say({ ...player("ended", 74), details: { combo: { best: 6 } } });
   assert.equal(page.el("tv-score").textContent, "74");
+  assert.deepEqual(bodies["/api/v1/queue/a/result"], { score: 74, details: { combo: { best: 6 } } }, "the turn's result is kept for its singers");
   assert.equal(page.el("tv-score-label").textContent, "Final score");
   assert.equal(timers.pending[0]?.ms, 2000, "?results=2 sets the pause");
   assert.ok(!requests.includes("POST /api/v1/queue/next"));
   await timers.run();
   assert.ok(requests.includes("POST /api/v1/queue/next"));
+});
+
+const rows = (id: string) => page.el(id).children.map((li) => li.children.map((part) => part.textContent));
+
+test("between turns the TV shows the night's ranking since it was opened, and the song's all-time board", async () => {
+  await settle(); // the boards' timer went off with the results' one
+  assert.ok(requests.includes(`GET /api/v1/scoreboard/night?since=${encodeURIComponent(new Date(nightBegan).toISOString())}`));
+  assert.equal(page.el("tv-boards").hidden, false);
+  assert.deepEqual(rows("tv-night"), [
+    ["Ann", "130", "2 songs · best combo 15 · 7 Perfect"],
+    ["Bob", "85", "1 song · best combo 10 · 9 Perfect"],
+  ]);
+  assert.equal(page.el("tv-night-leaders").textContent, "Best combo: Ann (15) · Most Perfects: Bob (9)");
+  assert.equal(page.el("tv-song-board-box").hidden, false);
+  assert.equal(page.el("tv-song-board-title").textContent, "All-time: Song a");
+  assert.deepEqual(rows("tv-song-board"), [["Bob", "91"]]);
 });
 
 test("messages from other pages, or about other things, are ignored", () => {
@@ -143,62 +192,118 @@ test("a video that fails falls back to audio only, and the song carries on", asy
 });
 
 test("a change in the queue (a phone's skip) puts the next turn on at once", async () => {
-  queue = turns(["b", "singing", []], ["c", "waiting", ["Cat"]]);
-  FakeSource.last.listeners["queue"]?.();
-  await settle();
+  await queueChanged(turns(["b", "singing", []], ["c", "waiting", ["Cat"]]));
   assert.equal(page.el("tv-who").textContent, "Anyone");
   assert.match(frame.src, /^player\.html\?id=s-b&queue=1/);
   assert.equal(page.el("tv-score-box").hidden, true, "the new turn starts without a score");
+  assert.equal(page.el("tv-boards").hidden, true, "nor the boards");
   assert.deepEqual(page.el("tv-upnext").children.map((li) => li.textContent), ["Cat - Song c"]);
 });
 
 test("the singer's video does not outstay the singer: the next turn starts without it", async () => {
   sink().show(fakeStream(["audio", "video"]));
   assert.equal(layout(), "box");
-  queue = turns(["c", "singing", ["Cat"]]);
-  FakeSource.last.listeners["queue"]?.();
-  await settle();
+  await queueChanged(turns(["c", "singing", ["Cat"]]));
   assert.equal(layout(), "hidden");
   assert.equal(page.el("tv-video").srcObject, null);
 });
 
+test("the TV keeps one phone room for the night: the room a turn's player hands it is the next turn's", async () => {
+  const keeper = tvWindow["karaokeTvPhoneRoom"] as { get(): unknown; set(room: unknown): void } | undefined;
+  assert.equal(typeof keeper?.get, "function", "the TV page offers its frame a room keeper");
+  assert.equal(keeper?.get(), null, "no room until the first player opens one");
+  const room = { room: "r1", playerToken: "tk", joinUrl: "http://192.0.2.20:8080/phone.html#room=r1&token=pt", qrSvg: "<svg/>" };
+  keeper?.set(room);
+  await queueChanged(turns(["d", "singing", ["Dee"]]));
+  assert.match(frame.src, /^player\.html\?id=s-d/);
+  assert.deepEqual(keeper?.get(), room);
+});
+
+test("a turn with a new singer asks its player to release the last singer's phone, once; the same singer's next turn does not", async () => {
+  const keeper = tvWindow["karaokeTvPhoneRoom"] as { handover(): boolean };
+  const sing = async (id: string, singers: string[]): Promise<void> => {
+    await queueChanged(turns([id, "singing", singers]));
+    assert.match(frame.src, new RegExp(`^player\\.html\\?id=s-${id}`));
+  };
+  keeper.handover(); // whatever the turns before this one left
+  await sing("e", ["Dee"]);
+  assert.equal(keeper.handover(), false, "Dee again: her phone stays");
+  await sing("f", ["Eve"]);
+  assert.equal(keeper.handover(), true, "Eve's turn: Dee's phone is let go");
+  assert.equal(keeper.handover(), false, "only the first player of the turn releases it");
+});
+
 test("an empty queue shows the idle screen with the way to add songs", async () => {
-  queue = turns();
-  FakeSource.last.listeners["queue"]?.();
-  await settle();
+  await queueChanged(turns());
   assert.equal(page.el("tv-idle").hidden, false);
   assert.equal(frame.hidden, true);
   assert.equal(page.el("tv-who").textContent, "");
   assert.equal(page.el("tv-upnext").children.length, 0);
 });
 
+test("with nobody singing, the header does not say Now singing, and Up next says nobody is waiting (design audit T4)", async () => {
+  await queueChanged(turns());
+  assert.equal(page.el("tv-now-tag").hidden, true);
+  assert.equal(page.el("tv-upnext-empty").hidden, false);
+  assert.equal(page.el("tv-upnext-empty").textContent, "Nobody waiting yet");
+});
+
+test("the idle screen shows the night's ranking alone, and no board at all before anyone has sung", async () => {
+  await settle();
+  assert.equal(page.el("tv-boards").hidden, false);
+  assert.equal(page.el("tv-night").children.length, 2);
+  assert.equal(page.el("tv-song-board-box").hidden, true);
+  nightEntries = [];
+  queue = turns(["y", "singing", []]);
+  FakeSource.last.listeners["queue"]?.();
+  await settle();
+  queue = turns();
+  FakeSource.last.listeners["queue"]?.();
+  await settle();
+  assert.equal(page.el("tv-boards").hidden, true);
+});
+
 test("trouble with the queue is shown", async () => {
   queue = null as unknown as typeof queue;
   setGlobal("fetch", fetchStub(() => reply({}, { status: 503 })));
-  FakeSource.last.listeners["queue"]?.();
-  await settle();
+  await queueChanged();
   assert.equal(page.el("tv-problem").hidden, false);
   assert.match(page.el("tv-problem").textContent, /catalog database/);
 });
 
-test("the singer's request to record is answered by the TV, shown on screen and told to the phone, and each turn starts unrecorded", async () => {
+test("the singer's request to record needs a host on the TV and a turn with an account, is shown on screen and told to the phone, and each turn starts unrecorded", async () => {
   const sink = tvWindow["karaokeTvVideo"] as { record(request: { on: boolean; overlay: boolean }): Promise<string> };
   setGlobal("fetch", fetchStub(answer)); // an earlier test left a server that is down
   const pushed: string[] = [];
   (frame as unknown as { contentWindow: object }).contentWindow = { karaokeRecordingState: (state: string) => void pushed.push(state) };
   assert.equal(page.el("tv-rec").hidden, true, "nothing is recorded unless asked");
-  someoneSignedIn = false;
-  assert.equal(await sink.record({ on: true, overlay: false }), "needs-account");
-  assert.deepEqual(pushed, ["needs-account"]);
+  const ownTurn = turns(["k", "singing", ["Kim"]]);
+  ownTurn.turns[0]!.has_account = true; // Kim queued it signed in, for themself
+  await queueChanged(turns(["g", "singing", ["Gus"]])); // a guest's turn
+  assert.equal(await sink.record({ on: true, overlay: false }), "needs-account", "a host on the TV makes it no more anyone's");
+  assert.deepEqual(pushed.filter((state) => state !== "off"), ["needs-account"]);
   assert.equal(page.el("tv-rec").hidden, true);
-  someoneSignedIn = true;
+  await queueChanged(ownTurn);
+  hostOnTv = false;
+  assert.equal(await sink.record({ on: true, overlay: false }), "needs-host", "Kim's turn, but no host vouches for this TV");
+  assert.equal(page.el("tv-rec").hidden, true);
+  hostOnTv = true;
   assert.equal(await sink.record({ on: true, overlay: true }), "on");
   assert.equal(pushed.at(-1), "on");
   assert.equal(page.el("tv-rec").hidden, false, "the screen says it is recording too");
   assert.match(page.el("tv-rec").textContent, /Recording/);
-  queue = turns(["z", "singing", []]);
-  FakeSource.last.listeners["queue"]?.();
-  await settle();
+  await queueChanged(turns(["z", "singing", []]));
   assert.equal(pushed.at(-1), "off", "a new turn: the phone is told it is off again");
   assert.equal(page.el("tv-rec").hidden, true);
+});
+
+test("a TV with no host signed in says so at each turn: scores stay off accounts and nothing is filmed", async () => {
+  setGlobal("fetch", fetchStub(answer)); // an earlier test may have left a server that is down
+  hostOnTv = false;
+  await queueChanged(turns(["h1", "singing", ["Hal"]]));
+  assert.equal(page.el("tv-no-host").hidden, false);
+  assert.match(page.el("tv-no-host").textContent, /No host is signed in on this TV/);
+  hostOnTv = true;
+  await queueChanged(turns(["h2", "singing", ["Hal"]]));
+  assert.equal(page.el("tv-no-host").hidden, true);
 });

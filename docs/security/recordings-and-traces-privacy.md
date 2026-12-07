@@ -18,12 +18,15 @@ with the owner's id, so no route can reach another player's object by naming an 
 | Route | Who | What |
 | --- | --- | --- |
 | `POST /api/v1/recordings` | signed in | saves a take under the caller's id; size capped (`MAX_UPLOAD_MB`), `audio/*` or `video/*` only |
+| `POST /api/v1/queue/{entry_id}/recording` | a TV with a host signed in (same-origin, rate-limited) | saves the video of a sung turn under the id of the turn's account, never the caller's; only a turn a signed-in player queued for themself, once, within a day, `video/*` only |
 | `GET /api/v1/me/recordings[?song_id=]` | signed in | lists the caller's takes only (`RecordingStore.list_for` matches the caller's key prefix) |
 | `GET /api/v1/recordings/{id}` | the owner | the take's bytes; another player's id, or any id that is not 32 lower-case hex digits, is 404, the same as a missing one |
 | `DELETE /api/v1/recordings/{id}` | the owner | deletes one take (media, then details); 404 for anyone else's |
 | `DELETE /api/v1/me/recordings` | signed in | deletes all of the caller's takes (`{"deleted": n}`) |
 
-The API key has **no** route to recordings: the coordinator cannot list or fetch a take. Nothing is public.
+The API key has **no** route to recordings: the coordinator cannot list or fetch a take. Nothing is public. The one way
+anyone else can play a take is a share link its owner made, which the owner can revoke
+([recording-share-links.md](recording-share-links.md)).
 
 ## Pitch traces (MinIO, `pitch-traces` bucket)
 

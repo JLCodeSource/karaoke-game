@@ -1,0 +1,10 @@
+main { max-width: 640px; margin: 0 auto; padding: 20px; }
+h1 { font-size: 1.5rem; }
+input, select { width: 100%; }
+button { margin-top: 16px; }
+progress { width: 100%; height: 14px; }
+#error { color: var(--danger); min-height: 1.4em; }
+ul.stages { list-style: none; padding: 0; }
+ul.stages li { padding: 4px 0; }
+ul.stages .failed { color: var(--danger); }
+ul.stages .done { color: var(--ok); }

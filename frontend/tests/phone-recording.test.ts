@@ -3,23 +3,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fetchStub, reply } from "./helpers.ts";
-import { FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
+import { fakeImpls, FakeSocket, fakeStream } from "./fake-rtc.ts";
 import { joinAsPhone, openPhoneLink, type RecordingRequest, type RecordingState } from "../js/phone.js";
 
-const impls = { WebSocketImpl: FakeSocket as unknown as typeof WebSocket, RTCPeerConnectionImpl: FakePc as unknown as typeof RTCPeerConnection };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const room = { room: "r", player_token: "t", join_url: "https://x/phone.html#room=r&token=p", qr_svg: "<svg/>" };
 
 async function player() {
   const requests: RecordingRequest[] = [];
-  const link = await openPhoneLink({ onStream() {}, onState() {}, onRecordingRequest: (r) => void requests.push(r), fetchImpl: fetchStub(() => reply(room)), origin: "https://x", ...impls });
+  const link = await openPhoneLink({ onStream() {}, onState() {}, onRecordingRequest: (r) => void requests.push(r), fetchImpl: fetchStub(() => reply(room)), origin: "https://x", ...fakeImpls });
   return { link, requests, socket: FakeSocket.last };
 }
 
 async function phone() {
   const states: RecordingState[] = [];
   const mediaDevices = { getUserMedia: async () => fakeStream(["audio"]) } as unknown as MediaDevices;
-  const session = await joinAsPhone({ room: "r", token: "t", origin: "https://x", mediaDevices, onState() {}, onRecording: (s) => void states.push(s), ...impls });
+  const session = await joinAsPhone({ room: "r", token: "t", origin: "https://x", mediaDevices, onState() {}, onRecording: (s) => void states.push(s), ...fakeImpls });
   return { session, states, socket: FakeSocket.last };
 }
 
@@ -56,10 +55,11 @@ test("the phone shows what the player says, ignores what it cannot read, and sta
   const { states, socket } = await phone();
   socket.receive({ type: "record-state", state: "on" });
   socket.receive({ type: "record-state", state: "needs-account" });
+  socket.receive({ type: "record-state", state: "needs-host" });
   socket.receive({ type: "record-state", state: "maybe" });
-  assert.deepEqual(states, ["on", "needs-account"]);
+  assert.deepEqual(states, ["on", "needs-account", "needs-host"]);
   socket.receive({ type: "peer", state: "left" });
   socket.receive({ type: "peer", state: "joined" });
   await settle();
-  assert.deepEqual(states, ["on", "needs-account", "off", "off"], "a reloaded player knows nothing of an earlier say-so");
+  assert.deepEqual(states, ["on", "needs-account", "needs-host", "off", "off"], "a reloaded player knows nothing of an earlier say-so");
 });

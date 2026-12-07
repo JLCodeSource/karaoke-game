@@ -1,10 +1,13 @@
 // The TV page (tv.html): the night on a big screen. Wiring only: tv.ts decides, this draws.
-import { byId as $ } from "./dom.js";
+import { isHost } from "./account.js";
+import { byId as $, say } from "./dom.js";
+import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
-import { whoAmI } from "./account.js";
-import { backingOf, installVideoSink, parseReport, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
-import { createDirector, headline, HTTPS_NOTE, remoteLink, type RemoteLink, type TvScreen } from "./tv.js";
+import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
+import { createDirector, headline, HTTPS_NOTE, remoteLink, type RemoteLink, type Scoreboard, type TvScreen } from "./tv.js";
 import { createPerformanceKeeper } from "./tv-recording.js";
+import { saveTurnResult, songBoard } from "./performances.js";
+import { describeLeaders, describeNight, nightBoard, nightStart } from "./scoreboard.js";
 import { createVideoController, nextVideoMode, parseVideoMode, videoStore } from "./tv-video.js";
 
 const params = new URLSearchParams(location.search);
@@ -51,17 +54,18 @@ window.addEventListener("keydown", (event) => {
   showMode();
 });
 
-/** The performance on video: only when the singer's phone asks, and only for someone signed in on this TV. */
+/** The performance on video: only when the singer's phone asks, and only for a turn a signed-in singer queued for
+ * themself; the server keeps it for that singer, whoever is signed in on this TV. */
 const keeper = createPerformanceKeeper({
-  signedIn: async () => (await whoAmI()) !== null,
+  hostOnTv: () => isHost().catch(() => false),
   backing: () => backingOf(frame.contentWindow),
   overlay: () => frame.contentDocument?.getElementById("roll") as HTMLCanvasElement | null, // the player's lyrics and score
   onState: (state) => {
-    $("tv-rec").hidden = state !== "on";
-    $("tv-rec").textContent = state === "on" ? "\u25CF Recording" : "";
+    say("tv-rec", state === "on" ? "\u25CF Recording" : null);
     pushRecordingState(frame.contentWindow, state); // the phone shows it too
   },
 });
+const rooms = installRoomKeeper(window); // one phone room for the night: the singer's phone stays between turns
 installVideoSink(window, {
   show(stream) {
     video.show(stream);
@@ -70,28 +74,77 @@ installVideoSink(window, {
   record: (request) => keeper.request(request),
 });
 
+/** A TV with no host signed in still keeps the night's board, as guests, but no account's score or video: say so. */
+async function showHostNotice(): Promise<void> {
+  const host = await isHost().catch(() => false);
+  say("tv-no-host", host ? null : "No host is signed in on this TV: scores count on tonight's board only, not on anyone's account, and nothing is filmed. A host signs in on this TV's account page.");
+}
+
 function open(turn: Turn | null): void {
-  keeper.turn(turn?.song_id ?? null); // and without the last singer's say-so to record
+  if (turn) rooms.turn(turn.singers); // a new singer's player lets the last singer's phone go
+  if (turn) void showHostNotice();
+  keeper.turn(turn); // and without the last singer's say-so to record
   keeper.singer(null);
   video.show(null); // a new turn starts without the last singer's video; its own phone sends its own
   frame.src = turn ? tvPlayerUrl(turn, { debug: params.get("debug"), fakemic: params.has("fakemic") }) : "about:blank";
   frame.hidden = turn === null;
 }
 
+/** sessionStorage, or none where the browser refuses it: the night then begins with this page. */
+const tabStorage = (): Storage | undefined => {
+  try {
+    return sessionStorage;
+  } catch {
+    return undefined;
+  }
+};
+const nightBegan = nightStart(tabStorage(), Date.now());
+
+/** One board line, a span per part (its class, its text): who, the number, and for the night what else they did. */
+function boardRow(...parts: [kind: string, text: string][]): HTMLLIElement {
+  const li = document.createElement("li");
+  for (const [kind, text] of parts) {
+    const span = document.createElement("span");
+    span.className = kind;
+    span.textContent = text;
+    li.append(span);
+  }
+  return li;
+}
+
+function drawBoards(board: Scoreboard | null): void {
+  const song = board?.song?.entries.length ? board.song : null;
+  $("tv-boards").hidden = !board || (board.night.length === 0 && !song);
+  if (!board) return;
+  $("tv-night").replaceChildren(...board.night.map((entry) => boardRow(["who", entry.name], ["total", String(entry.total)], ["detail", describeNight(entry)])));
+  $("tv-night-leaders").textContent = describeLeaders(board.night);
+  $("tv-song-board-box").hidden = !song;
+  $("tv-song-board-title").textContent = song ? `All-time: ${song.title}` : "";
+  $("tv-song-board").replaceChildren(...(song?.entries ?? []).map((entry) => boardRow(["who", entry.name ?? ""], ["total", String(entry.score)])));
+}
+
+/** Up next: the turns that fit, how many more wait behind them, or that nobody is waiting. */
+function drawUpNext(upcoming: readonly Turn[], more: number): void {
+  $("tv-upnext").replaceChildren(
+    ...upcoming.map((turn) => {
+      const li = document.createElement("li");
+      li.textContent = describeTurn(turn);
+      return li;
+    }),
+  );
+  $("tv-upnext-empty").hidden = upcoming.length > 0;
+  $("tv-upnext-empty").textContent = "Nobody waiting yet";
+  $("tv-more").hidden = more === 0;
+  $("tv-more").textContent = `and ${more} more`;
+}
+
 const screen: TvScreen = {
   show({ now, upcoming, more }) {
     const text = now ? headline(now) : { who: "", song: "" };
+    $("tv-now-tag").hidden = !now;
     $("tv-who").textContent = text.who;
     $("tv-song").textContent = text.song;
-    $("tv-upnext").replaceChildren(
-      ...upcoming.map((turn) => {
-        const li = document.createElement("li");
-        li.textContent = describeTurn(turn);
-        return li;
-      }),
-    );
-    $("tv-more").hidden = more === 0;
-    $("tv-more").textContent = `and ${more} more`;
+    drawUpNext(upcoming, more);
   },
   play(turn) {
     $("tv-idle").hidden = turn !== null;
@@ -104,13 +157,13 @@ const screen: TvScreen = {
     $("tv-score").textContent = value === null ? "" : String(value);
     $("tv-score-label").textContent = final ? "Final score" : "Score";
   },
+  scoreboard: drawBoards,
   problem(text) {
-    $("tv-problem").hidden = text === null;
-    $("tv-problem").textContent = text ?? "";
+    say("tv-problem", text);
   },
 };
 
-const director = createDirector({ queue: createQueueClient(), screen, ...(Number.isFinite(seconds) ? { resultsMs: seconds * 1000 } : {}) });
+const director = createDirector({ queue: createQueueClient(), screen, scores: { night: () => nightBoard(nightBegan), song: (songId) => songBoard(songId).catch(() => []) }, saveResult: (entryId, score, details) => saveTurnResult(entryId, score, details), ...(Number.isFinite(seconds) ? { resultsMs: seconds * 1000 } : {}) });
 
 $("tv-start").onclick = () => {
   armed = true;
@@ -131,13 +184,13 @@ window.addEventListener("message", (event: MessageEvent) => {
 /** The remote's address, QR code and (when it is not https) the note: on the page and on the start screen. */
 function showRemote(link: RemoteLink): void {
   for (const [qr, anchor, note] of [["tv-qr", "tv-remote-link", "tv-remote-note"], ["tv-start-qr", "tv-start-link", "tv-start-note"]] as const) {
-    $(qr).innerHTML = link.qrSvg; // drawn by our own server (segno), never page text
+    showQr($(qr), link.qrSvg);
     const address = $<HTMLAnchorElement>(anchor);
     address.textContent = link.url;
     address.href = link.url;
-    $(note).textContent = link.https ? "" : HTTPS_NOTE;
-    $(note).hidden = link.https;
+    say(note, link.https ? null : HTTPS_NOTE);
   }
+  showQr($("tv-idle-qr"), link.qrSvg);
 }
 void remoteLink({ origin: location.origin }).then(showRemote);
 director.start();

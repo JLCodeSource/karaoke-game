@@ -13,6 +13,24 @@ real servers (one MinIO, one Redpanda, and karaoke_app's own Postgres).
 - **Parallel worktrees.** Each run gets its own compose project (`karaoke-ci-<worktree>-<pid>-<n>`) and its own throwaway
   MinIO and Redpanda on free ports. The e2e stack publishes free host ports (`HOST_PORT_*` in `docker-compose.yml`, chosen by `e2e_ports`), so it runs beside
   the live stack; e2e runs still take turns on `/tmp/karaoke-e2e.lock`; the GPU suites already take turns on `/tmp/karaoke-gpu.lock`.
+- **The full-check lock.** Runs take turns on `/tmp/karaoke-fullcheck.lock` (`KARAOKE_FULLCHECK_LOCK` overrides it) only
+  for what starts test servers or compose stacks: the service suites and shared tests (from their first `servers` call,
+  after their types), the root tests (some start containers) and the e2e pipeline with its browser tests. Lint, the MCP
+  server's suite and the player's unit tests take no lock and run first, so they go ahead while another run
+  holds it; a run that must wait prints `test-changed: waiting for <lock>`. Once taken, the lock is held to the end of the
+  run. Callers don't wrap the script, or `scripts/push.sh`, in `flock` of this lock any more: the script takes it itself.
+  A caller that still does is detected (its `flock` holds the lock for this run) and does not deadlock.
+- **Ports below the ephemeral range.** Test servers and e2e stacks take their host ports from `shared/testing/ports.py`,
+  which picks free ports from 30000 up to the kernel's ephemeral range (`/proc/sys/net/ipv4/ip_local_port_range`, 32768 by
+  default: about 2,700 ports). A port-0 pick comes from that range, which outgoing connections and other programs share, so
+  it could be taken before docker bound it ("address already in use"), and on a busy machine it was. The bands below are
+  shared out between the projects that test on the same machine; keep them apart:
+
+  | Ports | Used by |
+  |---|---|
+  | below 20000 | the live stack's default host ports (`docker-compose.yml`) |
+  | 10000-19999, 20000-29999 | another project's test harness (kept privately) |
+  | 30000 up to the ephemeral range | this project's test servers and e2e stacks (`KARAOKE_TEST_PORT_LOW` moves the start) |
 
 ## Container changes run the e2e pipeline
 
@@ -29,6 +47,52 @@ cache); only the release check, which runs audio through the real containers, ca
 - **In CI:** a pull request into `dev` that changes those paths gets the full job (`--images --e2e`) as well as the fast
   level; the fast job asks `scripts/test-changed.sh --plan`, so CI and the script can't disagree. Every other pull
   request into `dev` stays on the fast level, because CI minutes cost money. A draft pull request runs the fast level only.
+
+## The browser tests run under the page policy
+
+The specs in `frontend/e2e/specs` get the Content-Security-Policy from the app itself, so a script, style or socket the
+policy forbids is a console error that fails them. `passkeys.mjs` drives a running game with a database (`GAME_URL`, default `http://localhost:8000`)
+and adds the policy in `frontend/e2e/csp.txt` (`tests/test_caddyfile.py` keeps it equal to `ops/Caddyfile`) to each
+response itself, because Caddy, which sends it in production, is not in front of that game.
+The policy forbids eval, so these scripts wait by polling `evaluate` (`frontend/e2e/poll.mjs`), not `waitForFunction`.
+
+```bash
+cd frontend && npm run build && node e2e/passkeys.mjs   # with playwright@1.49.1 (PLAYWRIGHT_VERSION) installed
+```
+
+## Workflow tests: several browsers against the real stack
+
+`frontend/e2e/specs/*.spec.mjs` are Playwright Test tests against a real compose stack, one test per workflow. The e2e step
+of `scripts/test-changed.sh` runs them (`browser_e2e`) after the pipeline tests, on the same stack, in its own compose project
+and subnet, with the browsers inside the stack's own network (`E2E_NETWORK`; localhost:5000 is forwarded to karaoke-app,
+so the pages keep a secure origin for the microphone, and Chrome never sees other runs' networks come and go); the stack is taken down with `down -v --remove-orphans` and the run fails if any of its containers, volumes or
+networks are left (`stack_leftovers`). `@playwright/test` is pinned to `PLAYWRIGHT_VERSION` in `scripts/test-changed-lib.sh`.
+
+The fixtures (`frontend/e2e/harness/fixtures.mjs`):
+
+- `open(role, { allow })`: a browser context and page for a `tv` (1920x1080), `phone` or `remote` (mobile, touch) or
+  `host` (desktop). Every page fails the test on a console error, an uncaught error, a CSP violation or a 4xx/5xx response,
+  unless a regexp in `allow` matches it (`SIGNED_OUT` allows a signed-out page's 401 on `/api/v1/me`). `mic` (notes) gives
+  the device a browser whose fake microphone sings those notes, for in-tune and off-key takes.
+- `seed.song(title, notes)`: a synthesised song (voice only: a synthesised backing bleeds into the vocal stem) uploaded through the API and processed by the pipeline, once per run per title.
+- `seed.account(context)`: a new account, signed in in that context.
+- The microphone is Chrome's fake device playing a synthesised tune (`harness/wav.mjs`), never a recording.
+- `harness/player.mjs`: `openPlayer(page, song)`, and `sing(page)`, which sings the open song through once and returns
+  what the results panel and the live view showed.
+- `harness/phone.mjs`: `openPhoneBox(page, song)` opens the player's phone room; `joinPhone(phone, player, joinUrl)` joins it from a phone and starts its microphone; `joinPath(joinUrl)` is the join link's path.
+- `harness/queue.mjs`: `queueSong(page, title, singers)` from a remote page, and `clearQueue(request)` as a host.
+
+`specs/your-music.spec.mjs` needs two services of the e2e overlay (`docker-compose.e2e.yml`): `music-stub`
+(`tests/e2e/music_stub.py`) writes a music folder of synthesised tracks and answers as LRCLIB, MusicBrainz and the Cover
+Art Archive, whose names it holds on the stack's network; `lookup-tls` (`tests/e2e/lookup_tls.sh`) makes its certificate
+first. The e2e app trusts only that certificate's CA (`SSL_CERT_FILE`), so no lookup leaves the stack.
+
+A failed test keeps its trace, screenshots and video in `frontend/e2e-results/artifacts`
+(`npx playwright show-trace <trace.zip>`). Against a stack you started yourself:
+
+```bash
+source scripts/test-changed-lib.sh && E2E_API_URL=http://localhost:8000 KARAOKE_API_KEY=... browser_e2e "$PWD/frontend"
+```
 
 ## The cycle check
 
@@ -50,10 +114,87 @@ histories in temp repos with `tests/git_support.py`, which strips the `GIT_*` va
 
 git runs the pre-push hook with its connection to GitHub open, and GitHub drops an idle connection, so a hook that runs
 for more than a few minutes makes the push fail after the checks passed. Use `scripts/push.sh` (the arguments are
-`git push`'s): it runs the checks first, before any connection exists, then pushes with an SSH keepalive. A passed run is
-recorded for the commit and level, so the hook then returns at once. Any edit or new commit invalidates the record.
-Plain `git push` still works; for a long run, set the keepalive once:
-`git config core.sshCommand "ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=40"`.
+`git push`'s): it runs the checks first, before any connection exists, then pushes with an SSH keepalive. The hook then
+finds the tree already passed and returns at once (next section). Plain `git push` still works; for a long run, set the
+keepalive once: `git config core.sshCommand "ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=40"`.
+
+## A tree that passed is not checked again
+
+`scripts/test-changed.sh` records each run that passes everything it ran, keyed by the git tree it ran on, under the clone's
+common git dir (`.git/karaoke-fullcheck/<tree>`, one line per pass: its mode, commit and time). Every worktree of the clone
+sees the record, and the tree, not the commit, is the key: a merge that changes no file is covered too.
+
+- **Mode.** A run's mode is the words of what it adds to the quick checks: `everything` (`TEST_EVERYTHING=1`), `images`
+  (`--images`) and `e2e` (`--e2e`), or `quick` for none. A pass covers a run that asks for nothing it did not run: the
+  worker's `TEST_EVERYTHING=1 ... --e2e` pass covers the plain pre-push run and `scripts/push.sh`, and the coordinator's
+  `TEST_EVERYTHING=1 ... --e2e` review of the same tree. A quick pass never covers a `TEST_EVERYTHING` run.
+  A run without `everything` tests only what differs from its base, so its mode also carries `base:<sha>` (the commit
+  `origin/dev` or `BASE` named) and its pass covers only the same base: once dev moves, the same tree runs again. An
+  `everything` pass covers any base.
+- **Skipping.** A covered run runs nothing and prints the pass it found:
+  `test-changed: tree <tree> already passed (everything e2e | commit <hash> | <time>); nothing to run for base:<sha>`.
+  `TEST_RERUN=1` runs it anyway.
+- **What never writes a record.** A failed or interrupted run (the record is the last step), a run with uncommitted or
+  untracked changes, and a run whose HEAD moved to another tree while it ran. A record is only ever read for HEAD's own
+  tree with a clean working tree, so any edit or new content runs the checks again.
+
+## Test servers leave nothing behind
+
+The throwaway MinIO, Redpanda and Postgres that the tests start (`shared/testing/servers.py`, `karaoke_app/tests/pg.py`,
+and `scripts/test-changed.sh` through `test_server` in `scripts/test-changed-lib.sh`) leave no containers or volumes:
+
+- **Data on tmpfs.** Each image declares a `VOLUME` for its data, which docker would fill with an anonymous volume. The
+  test servers mount a tmpfs there instead (MinIO's `/data`, Redpanda's `/var/lib/redpanda/data`, Postgres's
+  `/var/lib/postgresql`), so test data never reaches the disk and goes with the container.
+- **Removed with `-v`.** Teardown runs `docker rm -f -v`, which also takes any anonymous volume.
+- **Labelled with their owner.** Every test container carries the label `karaoke-test`. The servers also carry
+  `karaoke-test.pid` and `karaoke-test.pidns`: the pytest process or `test-changed.sh` shell that started them, and its
+  pid namespace.
+- **Reaped when their run dies.** A run killed before its teardown (OOM kill, `kill -9`, a closed session) leaves its
+  servers running. The reaper (`shared/testing/reaper.py`) removes, with `-v`, every `karaoke-test` container whose owner
+  is dead (judged only when the owner's pid namespace is the reaper's own) or that is older than 12 hours. It runs at the
+  start of `scripts/test-changed.sh` and of every pytest session, so the next run cleans up after a killed one. It never
+  touches a container without the label (not the game's compose stack) and never removes a volume by itself. Run it by
+  hand with `python3 -m shared.testing.reaper [--max-age-hours N]` from the checkout. `make test-services-clean` removes
+  every `karaoke-test` container, a running test's included.
+- **npm homes too.** Each node container in `test-changed.sh` gets its own npm home, made under `$TMPDIR` (default
+  `/tmp`) as `karaoke-npm-home.<pid>.<pid namespace inode>.<random>` and removed when the container ends. The reaper's
+  command line also removes a home left by a killed run, by the same rules, from `$TMPDIR` and `/tmp`. Point `TMPDIR`
+  at a folder on disk for a full run when `/tmp` is a small tmpfs or has a per-user quota.
+- **A test that must mount a volume labels it**, so the weekly prune can take it if it is left behind:
+  `--mount type=volume,dst=/path,volume-label=karaoke-test`.
+
+### The weekly clean-up timer
+
+`ops/systemd/` holds a user service and timer that run the reaper once a week and then
+`docker volume prune --force --filter label=karaoke-test`. That prune takes dangling volumes with the label and nothing
+else: without `--all` it never prunes a named volume, and it leaves images and the build cache alone. `Persistent=true` runs
+a missed week at the next boot. Install it from the checkout the service should run in:
+
+```bash
+mkdir -p ~/.config/systemd/user
+```
+
+```bash
+sed "s|@REPO@|$PWD|" ops/systemd/karaoke-test-cleanup.service > ~/.config/systemd/user/karaoke-test-cleanup.service
+```
+
+```bash
+cp ops/systemd/karaoke-test-cleanup.timer ~/.config/systemd/user/
+```
+
+```bash
+systemctl --user daemon-reload && systemctl --user enable --now karaoke-test-cleanup.timer
+```
+
+Check it with `systemctl --user list-timers karaoke-test-cleanup.timer`, run it at once with
+`systemctl --user start karaoke-test-cleanup.service`, and read what it did with
+`journalctl --user -u karaoke-test-cleanup.service`. A user timer only runs while you are logged in unless lingering is on
+(`loginctl enable-linger`). To remove it, run `systemctl --user disable --now karaoke-test-cleanup.timer` and delete the
+two files.
+
+Volumes that leaked before the test servers moved to tmpfs carry no label, so the prune leaves them. List them with
+`docker volume ls -qf dangling=true` and remove the ones you recognise by hand.
 
 ## When a run fails and a rerun passes
 
@@ -66,7 +207,12 @@ A test that passes only on a rerun has a cause; find it, never raise a timeout o
   servers start Redpanda with `--max-networking-io-control-blocks=1000`, which takes one to about 2,000.
   Check with `cat /proc/sys/fs/aio-nr /proc/sys/fs/aio-max-nr`. A killed run can leave its containers behind (they have the
   label `karaoke-test`; `docker ps --filter label=karaoke-test`), and each Redpanda among them holds its slots until
-  it is removed.
+  it is removed: the next run's reaper does that (see "Test servers leave nothing behind").
+- **A run is OOM-killed while several run at once.** In dev-container mode Redpanda sizes its memory from the host's RAM:
+  an idle test broker took about 3.6 GiB, so a few runs at once ran the machine short. The test brokers now start with
+  `--memory=512M --reserve-memory=0M` (about 100 MiB when idle) in a container capped at 1 GiB
+  (`shared/testing/redpanda_options.py`), so a broker that grows anyway is killed alone. Check with
+  `docker stats --no-stream $(docker ps -q --filter label=karaoke-test)`.
 - **Redpanda log says `full nodes: 1` with the disk nearly empty.** Its partition balancer (status `stalled`,
   `over_disk_limit_nodes`) counts the space partitions may take, not what they hold: ten one-partition topics on the
   512 MiB tmpfs did it with 168 KiB written. It is the balancer's warning, not a refusal (a single node has nowhere to move
@@ -145,11 +291,13 @@ sound over WebRTC. So the trace is switched on in the player's URL, and the phon
 3. Press **Play**, sing the song (or the part that goes wrong), then press **Pause** or let the song end. Pausing is the
    stop: the trace is uploaded then, and a **Download pitch trace** link appears with a note saying whether the upload
    worked. Each play-to-pause stretch is its own trace; the ring buffer keeps the last two minutes (12,000 frames).
-4. Tell the coordinator, or fetch the traces yourself (the key is `KARAOKE_API_KEY`):
+4. Tell the coordinator, or fetch the traces yourself as a host: in a browser signed in as a host (with the
+   authenticator code or a passkey), open these addresses and save the second one as `trace.json`. The API key does
+   not open them.
 
-   ```bash
-   curl -s -H "X-API-Key: $KARAOKE_API_KEY" http://localhost:8000/api/v1/debug/pitch-traces          # newest first
-   curl -s -H "X-API-Key: $KARAOKE_API_KEY" http://localhost:8000/api/v1/debug/pitch-traces/<trace_id> > trace.json
+   ```text
+   http://localhost:8000/api/v1/debug/pitch-traces                (newest first)
+   http://localhost:8000/api/v1/debug/pitch-traces/<trace_id>
    ```
 
 A trace is JSON: `fields` names the columns and every row is one frame, about 100 a second: `t` (ms), `source` (`phone`
@@ -157,7 +305,7 @@ or `laptop`), `detector` (`mpm`), `hz` (raw), `clarity`, `rms`, `voiced`, `smoot
 given), `shown_midi` (what the trail drew, folded into the target's octave), `target_midi` and `song_time`.
 
 The server keeps traces in its own private bucket (`MINIO_PITCH_TRACES_BUCKET`, default `karaoke-pitch-traces`), takes at
-most `PITCH_TRACE_MAX_BYTES` (2 MB) per upload, refuses other sites' pages and signed-out clients, and lets only the API key read or delete them (`DELETE` the same URL). It keeps the
+most `PITCH_TRACE_MAX_BYTES` (2 MB) per upload, refuses other sites' pages and signed-out clients, and lets only a host read or delete them (`DELETE` the same URL). It keeps the
 newest `PITCH_TRACE_MAX_COUNT` (200) traces from the last `PITCH_TRACE_MAX_AGE_DAYS` (7) days and drops the rest on each upload.
 The singer's voice is not in a trace, only the numbers the detector made from it.
 

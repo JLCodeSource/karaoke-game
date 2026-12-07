@@ -71,9 +71,10 @@ test("the tally is kept on the local board and sent to the server with the score
 });
 
 const html = readFileSync(new URL("../player.html", import.meta.url), "utf8");
+const css = readFileSync(new URL("../css/player.css", import.meta.url), "utf8"); // the page's rules
 
 test("the flash sits in the stage above the lyrics and asks for no motion under reduced-motion", () => {
   const flash = html.indexOf('id="note-flash"');
   assert.ok(flash > html.indexOf('id="stage"') && flash < html.indexOf('id="lyrics"'));
-  assert.match(html, /@media \(prefers-reduced-motion: reduce\)[^}]*#note-flash/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[^}]*#note-flash/);
 });

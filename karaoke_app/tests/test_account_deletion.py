@@ -44,6 +44,11 @@ def score(client: TestClient) -> None:
     assert client.post("/api/v1/performances", json={"song_id": SONG, "score": 77}).status_code == 201
 
 
+def share(client: TestClient, recording_id: str) -> None:
+    """A share link to the recording: an object of its own in the recordings bucket (share.<sha256>.json)."""
+    assert client.post(f"/api/v1/recordings/{recording_id}/shares", json={}).status_code == 201
+
+
 def rows_of(database_url: str, player_id: str) -> dict[str, int]:
     """How many rows each table holds for the player (``players`` itself included)."""
 
@@ -83,13 +88,13 @@ def names_in_both_buckets(storage: MinioClient) -> set[str]:
 def test_deleting_an_account_removes_all_of_it_and_nothing_of_anyone_else(
     duo: Singers, database_url: str, minio_storage: MinioClient
 ) -> None:
-    upload_take(duo.bob)
+    share(duo.bob, upload_take(duo.bob))
     upload_trace(duo.bob)
     score(duo.bob)
     bobs_objects = names_in_both_buckets(minio_storage)
     ann_id, bob_id = duo.ann.get(ME).json()["player_id"], duo.bob.get(ME).json()["player_id"]
     for _ in range(2):
-        upload_take(duo.ann)
+        share(duo.ann, upload_take(duo.ann))
         upload_trace(duo.ann)
     score(duo.ann)
     assert rows_of(database_url, ann_id) == {"players": 1, "credentials": 1, "player_sessions": 1, "performances": 1}
@@ -99,7 +104,9 @@ def test_deleting_an_account_removes_all_of_it_and_nothing_of_anyone_else(
     assert gone.status_code == 204
     assert 'karaoke_session=""' in gone.headers["set-cookie"] or "Max-Age=0" in gone.headers["set-cookie"]
     assert rows_of(database_url, ann_id) == {"players": 0, "credentials": 0, "player_sessions": 0, "performances": 0}
-    assert names_in_both_buckets(minio_storage) == bobs_objects, "Ann's recordings and traces are gone, Bob's are not"
+    assert names_in_both_buckets(minio_storage) == bobs_objects, (
+        "Ann's recordings, share links and traces are gone, Bob's are not"
+    )
     assert duo.ann.get(ME).status_code == 401
     assert duo.ann.post("/api/v1/sessions", json={"name": "Ann", "password": PASSWORD}).status_code == 401
     assert rows_of(database_url, bob_id) == {"players": 1, "credentials": 1, "player_sessions": 1, "performances": 1}

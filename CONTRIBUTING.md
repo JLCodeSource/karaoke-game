@@ -1,7 +1,6 @@
 # Contributing
 
-* Work is tracked in beads (`bd ready` lists what is open; the issue data lives in a shared beads database, not in this
-  repo, see `AGENTS.md`). One branch per issue, named `beads/<id>` and cut from `dev`; its pull request targets `dev`.
+* Work is tracked in beads (`bd ready` lists what is open; see `AGENTS.md`). One branch per issue, named `beads/<id>` and cut from `dev`; its pull request targets `dev`.
 * Read `AGENTS.md`: tests come first (a failing `test:` commit, then `feat:`/`fix:`, then `refactor:`), commits follow
   Conventional Commits, and docs-only changes use `docs:`. Run `pre-commit install` once so those rules are checked.
 * Run `make check` while working, and before a pull request `pre-commit run --all-files && TEST_EVERYTHING=1
@@ -13,6 +12,8 @@
 * Fixtures use invented titles, lyrics and song ids, and audio from `shared/utils/synth_clip.py`. Never commit a
   recording or real lyrics, and keep the game working on audio you supply.
 * Secrets stay in `.env` (ignored). `.env.example` holds placeholders only.
+* Found a security problem? Don't open a public issue: see `SECURITY.md`.
+* A new third-party file in the repository needs its licence in `THIRD_PARTY_NOTICES.md` (it must be compatible with AGPL-3.0).
 * Testing on a phone? Browsers only allow the microphone on HTTPS or `localhost`: see `docs/https.md`
   (`adb reverse` over USB is the quickest).
 
@@ -27,8 +28,8 @@
 | `frontend/` | Player and entry page (TypeScript compiled by `tsc` to ES modules, tests with `node --test`; see below) |
 | `tests/e2e/` | Whole-stack tests on the compose stack |
 | `scripts/` | `test-changed.sh`, `push.sh`, the coverage gate and the batch runner |
-| `docs/` | Architecture, API, data model, storage, lyric alignment, testing, batch runner, pitch benchmarks, HTTPS for phones |
-| `ops/` | Helper configuration, e.g. the optional `Caddyfile` for HTTPS |
+| `docs/` | Quick start, architecture, API, data model, storage, lyric alignment, testing, batch runner, pitch benchmarks, HTTPS for phones, security notes (`docs/security/`), maintainer settings |
+| `ops/` | Helper configuration: the optional `Caddyfile` for HTTPS, the Postgres backup and the data-ownership script |
 
 ## The player's TypeScript
 

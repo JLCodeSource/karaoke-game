@@ -153,18 +153,6 @@ async def test_cleanup_without_a_handler_is_a_no_op() -> None:
     assert separation_service.handler is None
 
 
-@pytest.mark.usefixtures("cuda_env")
-def test_the_shared_engine_is_built_in_cpu_mode_when_forced(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("FORCE_CPU_MODE", "true")
-    separation_service._get_separator.cache_clear()
-    try:
-        with patch("separation_service.SeparationEngine") as engine:
-            assert separation_service._get_separator() is engine.return_value
-        assert os.environ["CUDA_VISIBLE_DEVICES"] == "-1"
-    finally:
-        separation_service._get_separator.cache_clear()
-
-
 @pytest.mark.asyncio
 async def test_start_runs_the_consume_loop_of_the_handler_it_made() -> None:
     made = MagicMock(spec=SeparationCommandHandler)
@@ -192,34 +180,6 @@ async def test_start_does_not_loop_when_no_handler_was_made() -> None:
             await start_separation_service()
     finally:
         separation_service.handler = original
-
-
-@pytest.mark.asyncio
-async def test_separate_vocals_wraps_an_unexpected_failure(tmp_path: Path) -> None:
-    audio = tmp_path / "in.wav"
-    audio.write_bytes(b"x")
-    engine = MagicMock()
-    engine.separate.side_effect = RuntimeError("model blew up")
-    with (
-        patch("separation_service._get_separator", return_value=engine),
-        pytest.warns(DeprecationWarning, match="separate_vocals is deprecated"),
-        pytest.raises(SeparationError, match="Failed to separate audio: model blew up"),
-    ):
-        await separation_service.separate_vocals(str(audio), str(tmp_path / "v.mp3"), str(tmp_path / "a.mp3"))
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("existing", ["vocals", "accompaniment"])
-async def test_separate_vocals_refuses_to_overwrite_an_output(tmp_path: Path, existing: str) -> None:
-    audio = tmp_path / "in.wav"
-    audio.write_bytes(b"x")
-    vocals, accompaniment = tmp_path / "v.mp3", tmp_path / "a.mp3"
-    (vocals if existing == "vocals" else accompaniment).write_bytes(b"old")
-    with (
-        pytest.warns(DeprecationWarning, match="separate_vocals is deprecated"),
-        pytest.raises(FileExistsError, match="already exists"),
-    ):
-        await separation_service.separate_vocals(str(audio), str(vocals), str(accompaniment))
 
 
 # --- main ---
@@ -261,20 +221,6 @@ async def test_a_loop_that_returns_is_started_again_with_the_first_delay() -> No
     with patch("main.separation_service.start_separation_service", start), pytest.raises(asyncio.CancelledError):
         await main._run_commands()
     assert start.await_count == 2
-
-
-@pytest.mark.asyncio
-async def test_separate_vocals_passes_a_missing_file_error_through(tmp_path: Path) -> None:
-    audio = tmp_path / "in.wav"
-    audio.write_bytes(b"x")
-    engine = MagicMock()
-    engine.separate.side_effect = FileNotFoundError("model file gone")
-    with (
-        patch("separation_service._get_separator", return_value=engine),
-        pytest.warns(DeprecationWarning, match="separate_vocals is deprecated"),
-        pytest.raises(FileNotFoundError, match="model file gone"),
-    ):
-        await separation_service.separate_vocals(str(audio), str(tmp_path / "v.mp3"), str(tmp_path / "a.mp3"))
 
 
 @pytest.mark.asyncio

@@ -8,6 +8,7 @@ carries its schema's id in the ``schema-id`` header.
 """
 
 import json
+import os
 
 import httpx
 from pydantic import BaseModel
@@ -39,6 +40,12 @@ def subject_for(topic: str) -> str:
     return f"{topic}-value"
 
 
+def basic_auth() -> httpx.BasicAuth | None:
+    """The registry's HTTP basic login: the broker's own (REDPANDA_SASL_USER and REDPANDA_SASL_PASSWORD), or none."""
+    user, password = os.getenv("REDPANDA_SASL_USER"), os.getenv("REDPANDA_SASL_PASSWORD")
+    return httpx.BasicAuth(user, password) if user and password else None
+
+
 class SchemaRegistry:
     """A small synchronous client of the registry's REST API (the callers run it in a thread)."""
 
@@ -49,7 +56,12 @@ class SchemaRegistry:
     def _request(self, method: str, path: str, body: JSONObject | None = None) -> JSONObject:
         try:
             response = httpx.request(
-                method, f"{self.url}{path}", json=body, headers={"Content-Type": CONTENT_TYPE}, timeout=self.timeout
+                method,
+                f"{self.url}{path}",
+                json=body,
+                headers={"Content-Type": CONTENT_TYPE},
+                auth=basic_auth(),
+                timeout=self.timeout,
             )
             response.raise_for_status()
             reply = response.json()

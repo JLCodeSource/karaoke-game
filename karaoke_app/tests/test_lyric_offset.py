@@ -1,7 +1,7 @@
 """Per-song lyric offset: stored in the catalog, sent with the song data, set with the API key."""
 
 import pytest
-from conftest import API_KEY
+from conftest import AUTH
 from fakes import FakeCatalog, FakeStorage
 from fastapi.testclient import TestClient
 from helpers import add_song, finish, use_catalog
@@ -9,7 +9,7 @@ from helpers import add_song, finish, use_catalog
 from catalog import SongDoc
 from store import SongStore
 
-HEADERS = {"X-API-Key": API_KEY}
+HEADERS = AUTH  # the key for the scripts' routes, a host for the rest
 
 
 @pytest.fixture

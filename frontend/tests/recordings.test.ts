@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fetchStub, must, reply } from "./helpers.ts";
-import { createRecorder, deleteRecording, myRecordings, pickMimeType, playTogether, recordingUrl, uploadRecording } from "../js/recordings.js";
+import { aRecording, fetchStub, must, reply } from "./helpers.ts";
+import { createRecorder, deleteRecording, myRecordings, pickMimeType, playTogether, recordingUrl, uploadRecording, uploadTurnVideo } from "../js/recordings.js";
 
 class FakeRecorder {
   static isTypeSupported = (t: string): boolean => t === "audio/webm" || t === "video/mp4";
@@ -59,6 +59,18 @@ test("upload, list and delete use the signed-in cookie", async () => {
   assert.deepEqual(await myRecordings(undefined, { fetchImpl: fetchStub(() => reply({}, { status: 500 })) }), []);
 });
 
+test("the TV sends a turn's video to the turn, not to whoever is signed in on it", async () => {
+  const calls: [string, RequestInit | undefined][] = [];
+  const ok = fetchStub((url, init) => (calls.push([url, init]), reply({ saved: true }, { status: 201 })));
+  const blob = new Blob(["x"], { type: "video/webm;codecs=vp8" });
+  await uploadTurnVideo("e 1", blob, { offsetMs: 40, fetchImpl: ok });
+  assert.equal(calls[0]?.[0], "/api/v1/queue/e%201/recording?offset_ms=40");
+  assert.equal(calls[0]?.[1]?.method, "POST");
+  assert.equal((calls[0]?.[1]?.headers as Record<string, string>)["Content-Type"], "video/webm;codecs=vp8");
+  assert.equal(calls[0]?.[1]?.body, blob);
+  await assert.rejects(uploadTurnVideo("e1", blob, { fetchImpl: fetchStub(() => reply({}, { status: 409 })) }), /409/);
+});
+
 class Media {
   currentTime = 0;
   plays = 0;
@@ -104,7 +116,7 @@ import { createTakeKeeper } from "../js/recordings.js";
 test("a take is kept from the top of a run and saved at the end, only for a signed-in player", async () => {
   const stream = { getVideoTracks: () => [1] } as unknown as MediaStream;
   const uploads: [string, { video?: boolean }][] = [];
-  const upload: typeof uploadRecording = async (id, _blob, opts) => (uploads.push([id, { ...(opts?.video !== undefined ? { video: opts.video } : {}) }]), { recording_id: "r" });
+  const upload: typeof uploadRecording = async (id, _blob, opts) => (uploads.push([id, { ...(opts?.video !== undefined ? { video: opts.video } : {}) }]), aRecording({ recording_id: "r" }));
   let user: { player_id: string } | null = null;
   const keeper = createTakeKeeper("s1", () => user !== null, { RecorderImpl, upload, now: () => 5000 });
   keeper.setStream(stream);
@@ -114,11 +126,20 @@ test("a take is kept from the top of a run and saved at the end, only for a sign
   keeper.begin(30); // resumed mid-song: not a run from the top
   assert.equal(await keeper.finish(), null);
   keeper.begin(0.2);
-  assert.deepEqual(await keeper.finish(), { recording_id: "r" });
+  assert.deepEqual(await keeper.finish(), aRecording({ recording_id: "r" }));
   assert.equal(uploads[0]?.[1].video, true);
   assert.equal(uploads[0]?.[0], "s1");
   keeper.begin(0);
   keeper.discard();
   assert.equal(await keeper.finish(), null);
   assert.equal(uploads.length, 1);
+});
+
+test("the list can be narrowed to one kind, alone or with a song", async () => {
+  const urls: string[] = [];
+  const ok = fetchStub((url) => (urls.push(url), reply({ recordings: [] })));
+  await myRecordings(undefined, { kind: "video", fetchImpl: ok });
+  await myRecordings("s1", { kind: "audio", fetchImpl: ok });
+  await myRecordings(undefined, { fetchImpl: ok });
+  assert.deepEqual(urls, ["/api/v1/me/recordings?kind=video", "/api/v1/me/recordings?song_id=s1&kind=audio", "/api/v1/me/recordings"]);
 });

@@ -77,10 +77,11 @@ test("the combo is kept on the local board and sent to the server with the score
 });
 
 const html = readFileSync(new URL("../player.html", import.meta.url), "utf8");
+const css = readFileSync(new URL("../css/player.css", import.meta.url), "utf8"); // the page's rules
 
 test("the combo sits in the stage above the lyrics, off the judgement flash, and asks for no motion under reduced-motion", () => {
   const combo = html.indexOf('id="combo-flash"');
   assert.ok(combo > html.indexOf('id="stage"') && combo < html.indexOf('id="lyrics"'));
-  assert.match(html, /@media \(prefers-reduced-motion: reduce\)[^}]*#combo-flash/);
-  assert.match(html, /#combo-flash \{[^}]*pointer-events: none/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[^}]*#combo-flash/);
+  assert.match(css, /#combo-flash \{[^}]*pointer-events: none/);
 });

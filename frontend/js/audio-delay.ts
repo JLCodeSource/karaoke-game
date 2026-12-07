@@ -5,7 +5,7 @@
 import { readNumber, writeNumber } from "./number-storage.js";
 import type { KeyValueStorage } from "./types.js";
 
-export const AUDIO_DELAY_STEP = 0.05; // seconds per press
+const AUDIO_DELAY_STEP = 0.05; // seconds per press
 export const AUDIO_DELAY_LIMIT = 1.5;
 
 const KEY = "karaoke.audioDelay";

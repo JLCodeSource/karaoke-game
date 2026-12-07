@@ -16,7 +16,8 @@ import httpx
 
 from catalog import CatalogStore, Song
 from lookups import RateLimiter, find_cover
-from music_scan import MAX_COVER_BYTES, MusicScanner
+from music_scan import MusicScanner
+from settings import get_settings
 from shared.utils.logger import logger
 from store import SongStore, image_type
 
@@ -57,6 +58,7 @@ class CoverSummary:
 
 
 CoverProgress = Callable[[CoverSummary, int, int], None]
+COVER_FAILED = "The cover could not be fetched; the server log says why"  # never the exception: it can name hosts and paths
 MUSICBRAINZ_INTERVAL = 1.1  # seconds between lookups: MusicBrainz asks for at most one request a second
 
 
@@ -89,7 +91,7 @@ async def backfill_covers(
 
 def usable_cover(data: bytes | None) -> bytes | None:
     """The image bytes if they are a PNG, JPEG or WebP of an acceptable size; otherwise None."""
-    return data if data and len(data) <= MAX_COVER_BYTES and image_type(data) else None
+    return data if data and len(data) <= get_settings().max_cover_bytes and image_type(data) else None
 
 
 async def _cover_one(
@@ -116,9 +118,9 @@ async def _cover_one(
             return CoverResult(song_id, title, "not_found", reason)
         await store.put_cover(song_id, cover)
         await catalog.update_doc(song_id, has_cover=True)
-    except Exception as err:  # one song's trouble must not stop the rest
+    except Exception:  # one song's trouble must not stop the rest
         logger.exception("cover backfill: %s failed", song_id)
-        return CoverResult(song_id, title, "failed", f"{type(err).__name__}: {err}")
+        return CoverResult(song_id, title, "failed", COVER_FAILED)
     return CoverResult(song_id, title, outcome)
 
 

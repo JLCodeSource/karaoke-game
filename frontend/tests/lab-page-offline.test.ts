@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { FakeOption, installPage, setGlobal, settle } from "./fake-dom.ts";
 import { reply } from "./helpers.ts";
 
-const page = installPage(["song", "start", "duration", "stem", "score", "save", "status", "excerpt", "choices", "rate", "audio"], { song: "select", audio: "audio" });
+const page = installPage(["song", "start", "duration", "stem", "score", "save", "status", "excerpt", "choices", "rate", "audio", "song-links", "sing-link", "notes-link"], { song: "select", audio: "audio" });
 setGlobal("Option", FakeOption);
 
 test("a library that cannot be loaded says so, and choosing no song leaves the page quiet", async () => {

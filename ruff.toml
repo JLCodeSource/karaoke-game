@@ -3,6 +3,7 @@ src = [
     "shared",
     "karaoke_app",
     "karaoke_app/shared",
+    "mcp_service",
     "notes_service",
     "notes_service/shared",
     "separation_service",
@@ -13,7 +14,7 @@ src = [
 # karaoke_app runs on 3.13; the services (own ruff.toml, below) and shared/ on 3.11
 target-version = "py313"
 line-length = 127
-per-file-target-version = { "shared/**" = "py311", "notes_service/**" = "py311", "separation_service/**" = "py311" }
+per-file-target-version = { "shared/**" = "py311", "mcp_service/**" = "py311", "notes_service/**" = "py311", "separation_service/**" = "py311" }
 exclude = [
     ".venv",
     "__init__.py",
@@ -96,8 +97,6 @@ select = [
 ]
 
 ignore = [
-# Use of assert
-"S101",
 # Avoid format conflict with flake8-commas/format
 "COM812",
 # Use of implicit namespace
@@ -111,6 +110,14 @@ ignore = [
 "UP017"
 ]
 
+# `assert` (S101, bandit B101) is a real check only until `python -O` strips it, so it is flagged in shipped code.
+# Tests (pytest rewrites asserts) and developer scripts (in no image) use it freely.
+[lint.per-file-ignores]
+"**/tests/**" = ["S101"]
+"**/test_*.py" = ["S101"]
+"**/conftest.py" = ["S101"]
+"scripts/**" = ["S101"]
+
 # isort-specific configuration
 [lint.isort]
 # You can add your isort-specific settings here.
@@ -119,6 +126,7 @@ known-first-party = [
     "shared",
     "karaoke_app",
     "karaoke_app/shared",
+    "mcp_service",
     "notes_service",
     "notes_service/shared",
     "separation_service",

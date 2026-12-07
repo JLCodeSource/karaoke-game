@@ -9,12 +9,17 @@ import { installPlayer, manualIntervals, singThrough, songPayload } from "./play
 const player = installPlayer("?id=s1&fakemic=1&tv=1&singer=Ann");
 const { page } = player;
 const singer = manualIntervals();
-const posted: { message: { type: string; score: number }; origin: string }[] = [];
-const frame = { postMessage: (message: { type: string; score: number }, origin: string) => void posted.push({ message, origin }) };
+type Report = { type: string; score: number; details?: Record<string, unknown> };
+const posted: { message: Report; origin: string }[] = [];
+const frame = { postMessage: (message: Report, origin: string) => void posted.push({ message, origin }) };
 setGlobal("window", { ...(globalThis as unknown as { window: object }).window, parent: frame });
 const requests: string[] = [];
 setGlobal("navigator", {});
-setGlobal("prompt", () => null); // a guest is asked for a name to keep the score under: nobody answers
+let prompted = 0;
+setGlobal("prompt", () => {
+  prompted++; // off the TV, a guest is asked for a name to keep the score under
+  return null;
+});
 setGlobal(
   "fetch",
   fetchStub((url) => {
@@ -50,4 +55,11 @@ test("the player offers the TV page the song's sound for the performance video (
 test("the player's own 'next up' bar stays hidden: the TV page runs the queue", () => {
   assert.equal(page.el("next-up").hidden, true);
   assert.ok(!requests.includes("/api/v1/queue"));
+});
+
+test("on the TV the player keeps no score itself: it hands the result to the TV page, which saves it for the turn", () => {
+  const ended = posted.at(-1)?.message;
+  assert.deepEqual(Object.keys(ended?.details ?? {}).sort(), ["best_streak", "combo", "counts", "judgements"]);
+  assert.equal(prompted, 0, "nobody at the TV is asked for a name");
+  assert.ok(!requests.some((url) => url.includes("performances")), "nothing is saved from the frame");
 });

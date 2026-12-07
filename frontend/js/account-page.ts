@@ -1,5 +1,6 @@
 // The account page (account.html): sign in or create an account, two-step codes and passkeys.
 import { byId as $ } from "./dom.js";
+import { showQr } from "./qr-svg.js";
 import { describeError } from "./errors.js";
 import {
   AccountError, type PasskeyInfo, addPasskey, confirmTotp, createAccount, deleteAccount, deleteAccountWithPasskey, listPasskeys, passkeysAvailable, removePasskey, removeTotp, signIn,
@@ -17,6 +18,8 @@ async function show(): Promise<void> {
   $("signed-in").hidden = !me;
   $("form").hidden = Boolean(me);
   if (me) {
+    $("heading").textContent = "Your account";
+    document.title = "Your account";
     $("me").textContent = me.name;
     const claimed = await claimGuestScores().catch(() => 0);
     if (claimed) $("claimed").textContent = `${claimed} score${claimed === 1 ? "" : "s"} you sang as a guest ${claimed === 1 ? "is" : "are"} now yours.`;
@@ -69,7 +72,7 @@ async function showTotp(message = ""): Promise<void> {
 }
 $("totp-start").onclick = async () => {
   const setup = await startTotp();
-  $("totp-qr").innerHTML = setup.qr_svg; // drawn by the server from our own otpauth link
+  showQr($("totp-qr"), setup.qr_svg);
   $("totp-secret").textContent = setup.secret;
   $("totp-setup").hidden = false;
   $("totp-off").hidden = true;

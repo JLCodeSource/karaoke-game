@@ -5,7 +5,6 @@ Pytest configuration and shared fixtures for separation service tests.
 import asyncio
 import tempfile
 import uuid
-import wave
 from collections.abc import AsyncGenerator, Generator
 from pathlib import Path
 
@@ -16,7 +15,6 @@ import torch
 from separation_command_consumer import SeparationCommandConsumer
 from separation_command_handler import SeparationCommandHandler
 from separation_event_producer import SeparationEventProducer
-from shared.schemas.audio_command import AudioProcessingCommand, AudioProcessingCommandType
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import RedpandaClient, RedpandaClientError
 from stem_separator import StemSeparator
@@ -62,18 +60,6 @@ def temp_dir() -> Generator[Path, None, None]:
     """Create a temporary directory for tests."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         yield Path(tmp_dir)
-
-
-@pytest.fixture
-def temp_audio_file(temp_dir: Path) -> Path:
-    """Create a temporary WAV file for testing."""
-    audio_file = temp_dir / f"test-{uuid.uuid4().hex[:8]}.wav"
-    with wave.open(str(audio_file), "w") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(44100)
-        wf.writeframes(b"\x00" * 44100)  # 1 second of silence
-    return audio_file
 
 
 @pytest.fixture
@@ -164,19 +150,6 @@ async def accompaniment_bucket(minio_client: MinioClient) -> AsyncGenerator[str,
             if obj:
                 await minio_client.delete_object(bucket_name, obj)
         await minio_client.delete_bucket(bucket_name)
-
-
-@pytest.fixture
-def sample_command() -> AudioProcessingCommand:
-    """Create a sample audio processing command."""
-    return AudioProcessingCommand(
-        song_id="song123",
-        user_id="user456",
-        command=AudioProcessingCommandType.SPLIT,
-        request_id="req789",
-        version="1.0",
-        params={"audio_path": "minio://audio-bucket/song123.mp3"},  # Use MP3
-    )
 
 
 @pytest.fixture
@@ -357,11 +330,3 @@ def open_strings_wav(tmp_path_factory: pytest.TempPathFactory) -> Path:
     from shared.utils.synth_clip import write_wav
 
     return write_wav(tmp_path_factory.mktemp("clip") / "guitar-open-strings.wav")
-
-
-@pytest.fixture(scope="session")
-def open_strings_midi(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The reference MIDI file for the clip above."""
-    from shared.utils.synth_clip import write_reference_midi
-
-    return write_reference_midi(tmp_path_factory.mktemp("ref") / "guitar-open-strings.mid")

@@ -1,18 +1,11 @@
 // The player in TV mode when the browser refuses to start the sound by itself: it says so, and Play still works.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { setGlobal, settle } from "./fake-dom.ts";
-import { fetchStub, reply } from "./helpers.ts";
-import { installPlayer, songPayload } from "./player-page.ts";
+import { settle } from "./fake-dom.ts";
+import { installSongPlayer } from "./player-page.ts";
 
-const player = installPlayer("?id=s1&tv=1");
+const player = installSongPlayer("?id=s1&tv=1");
 const { page } = player;
-setGlobal("window", { ...(globalThis as unknown as { window: object }).window, parent: { postMessage() {} } });
-setGlobal("navigator", {});
-setGlobal(
-  "fetch",
-  fetchStub((url) => (url === "/songs/s1" ? reply(songPayload()) : reply({}, { status: 404 }))),
-);
 page.el("audio").playResult = () => Promise.reject(new Error("play() failed because the user didn't interact with the document first."));
 await import("../js/app.js");
 await settle();

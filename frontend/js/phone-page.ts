@@ -4,13 +4,28 @@ import { describeError } from "./errors.js";
 import { createWakeLock } from "./wake-lock.js";
 import { joinAsPhone, parseJoinHash, type CameraFacing, type PhoneSession, type PhoneState, type RecordingState } from "./phone.js";
 
+/** Why nothing is being recorded, as the TV answered the singer's request. */
+const RECORD_NOTES: Partial<Record<RecordingState, string>> = {
+  "needs-account": "Nothing is being recorded: a video is kept only when you queue the song yourself, signed in, with your own name among its singers.",
+  "needs-host": "Nothing is being recorded: a host must be signed in on the TV to keep a video.",
+};
+
 const MESSAGES: Record<PhoneState, string> = {
   waiting: "Connecting to the player...",
   connected: "Connected: your voice is going to the player. Keep this page open.",
   left: "The player left. Reconnecting when it is back.",
   closed: "Disconnected from the game.",
   refused: "This link has expired. Scan the QR code on the player again.",
+  taken: "Another phone is already connected to this player.",
+  reconnecting: "Connection lost. Reconnecting...",
+  released: "Your turn is over: the TV has moved on to the next singer. Thanks for singing!",
 };
+
+/** The line under the heading, and the state it marks (`data-state`), which the page's colours follow. */
+function say(text: string, state: PhoneState | "ready" | "stopped" | "failed"): void {
+  $("status").textContent = text;
+  $("status").dataset["state"] = state;
+}
 
 const join = parseJoinHash(location.hash);
 if (!join) {
@@ -19,6 +34,7 @@ if (!join) {
   $("status").textContent = "This page needs HTTPS to use the microphone (see docs/https.md).";
 } else {
   $("start-box").hidden = false;
+  say("Tap Start microphone to sing through this phone.", "ready");
   let link: PhoneSession | null = null;
   const wake = createWakeLock((text) => {
     $("wake-note").textContent = text ?? "";
@@ -36,7 +52,7 @@ if (!join) {
       $(id).textContent = visible ? text : "";
     };
     show("record-badge", asked === "on", "\u25CF Recording this performance: your camera, your voice and the song are being kept for your account.");
-    show("record-note", asked === "needs-account", "Nothing is being recorded: sign in on the TV first, then tap Record again.");
+    show("record-note", asked === "needs-account" || asked === "needs-host", RECORD_NOTES[asked] ?? "");
   };
   const heard = (state: RecordingState): void => {
     asked = state;
@@ -70,12 +86,40 @@ if (!join) {
     }
     showCamera();
   };
+  let session = 0; // counts the links started and stopped: a stopped link's late reports are not news
+  /** Microphone, camera and screen lock off, saying why; `startAgain` offers Start microphone once more. */
+  const finish = (message: string, startAgain: boolean): void => {
+    session++;
+    link?.stop();
+    heard("off");
+    void wake.release();
+    $("stop").hidden = true;
+    $("level").hidden = true;
+    cameraOn = false;
+    $("camera-box").hidden = true;
+    $("camera-note").hidden = true;
+    link = null;
+    showCamera();
+    say(message, startAgain ? "stopped" : "released");
+    $("start-box").hidden = !startAgain;
+  };
+  /** Say where the connection stands; released means the TV has moved on to the next singer, so this turn is over. */
+  const showState = (state: PhoneState): void => {
+    if (state === "released") return finish(MESSAGES.released, false);
+    say(MESSAGES[state], state);
+  };
   const start = async (): Promise<void> => {
     $("start-box").hidden = true;
+    const mine = ++session;
+    const current = (): boolean => mine === session;
     try {
-      link = await joinAsPhone({ ...join, onState: (state) => ($("status").textContent = MESSAGES[state]), onRecording: heard });
+      link = await joinAsPhone({
+        ...join,
+        onState: (state) => current() && showState(state),
+        onRecording: (state) => current() && heard(state),
+      });
     } catch (e) {
-      $("status").textContent = `Could not use the microphone: ${describeError(e)}`;
+      say(`Could not use the microphone: ${describeError(e)}`, "failed");
       $("start-box").hidden = false;
       return;
     }
@@ -99,20 +143,7 @@ if (!join) {
     facing = to; // the camera is off: only choose which one to start next
     showCamera();
   };
-  $("stop").onclick = () => {
-    link?.stop();
-    heard("off");
-    void wake.release();
-    $("stop").hidden = true;
-    $("level").hidden = true;
-    cameraOn = false;
-    $("camera-box").hidden = true;
-    $("camera-note").hidden = true;
-    link = null;
-    showCamera();
-    $("status").textContent = "Stopped.";
-    $("start-box").hidden = false;
-  };
+  $("stop").onclick = () => finish("Stopped.", true);
 }
 
 /** A small level bar, so the singer sees the phone hears them. */
@@ -125,7 +156,9 @@ function meter(stream: MediaStream): void {
   const tick = () => {
     analyser.getFloatTimeDomainData(samples);
     const rms = Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
-    ($("level").firstElementChild as HTMLElement).style.width = `${Math.min(100, rms * 400)}%`;
+    const percent = Math.min(100, rms * 400);
+    ($("level").firstElementChild as HTMLElement).style.width = `${percent}%`;
+    $("level").setAttribute("aria-valuenow", String(Math.round(percent)));
     if (!$("level").hidden) requestAnimationFrame(tick);
     else void context.close();
   };

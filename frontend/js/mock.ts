@@ -42,7 +42,7 @@ export function synthWavBlobUrl(notes: readonly Note[], { rate = 8000, tail = 2 
 }
 
 /**
- * A pretend singer for ?mock=1&fakemic=1 and the browser smoke test: reports the melody's pitch, slightly sharp
+ * A pretend singer for ?mock=1&fakemic=1 (and frontend/e2e/specs/player-mock.spec.mjs): reports the melody's pitch, slightly sharp
  * and wobbling, with a rest every fifth note, so the scorer has something to chew on without a microphone.
  */
 export function createFakeSinger(

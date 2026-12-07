@@ -14,7 +14,7 @@ export interface PitchResult {
   clarity: number;
 }
 
-export const DEFAULTS: PitchOptions = { minHz: 70, maxHz: 900, threshold: 0.15, minRms: 0.01 };
+const DEFAULTS: PitchOptions = { minHz: 70, maxHz: 900, threshold: 0.15, minRms: 0.01 };
 
 export function rms(frame: ArrayLike<number>): number {
   let sum = 0;

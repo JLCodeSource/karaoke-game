@@ -20,8 +20,7 @@ ORIGIN = "http://localhost"
 def api(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     wipe_tables(database_url, "players")
     monkeypatch.setenv("DATABASE_URL", database_url)
-    for module in ("players_routes", "passkeys_routes"):  # passkeys_routes imported the limiter by name: patch both
-        monkeypatch.setattr(importlib.import_module(module), "limiter", LoginLimiter(limit=3))
+    monkeypatch.setattr(importlib.import_module("players_routes"), "limiter", LoginLimiter(limit=3))
     with TestClient(importlib.import_module("main").app, base_url=ORIGIN) as client:
         client.post("/api/v1/players", json={"name": "Ann", "password": PASSWORD})
         yield client

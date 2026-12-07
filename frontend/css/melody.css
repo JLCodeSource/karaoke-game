@@ -1,0 +1,15 @@
+main { max-width: 1100px; margin: 0 auto; padding: 20px; }
+h1 { font-size: 1.5rem; margin: 0 0 6px; }
+h1 small { font-size: 1rem; font-weight: 400; color: var(--dim); }
+#status { min-height: 1.4em; color: var(--warn); }
+#roll { width: 100%; height: 360px; display: block; border-radius: 8px; background: var(--bg-deep); cursor: pointer; }
+.controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+input[type="range"] { flex: 1; min-width: 200px; padding: 0; }
+.legend span { margin-right: 14px; }
+.swatch { display: inline-block; width: 12px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+.swatch-note { background: var(--note); }
+.swatch-suspect { background: var(--note); outline: 2px dashed var(--note-suspect); outline-offset: 1px; }
+.swatch-selected { background: var(--note-selected); outline: 2px solid var(--ink); outline-offset: 1px; }
+.swatch-vocal { background: var(--note-vocal); width: 4px; height: 4px; border-radius: 50%; }
+/* above: the roll's marks differ by shape as well as colour (WCAG 1.4.1): a suspect is outlined in dashes, the selection in
+   a solid ink line, the vocal is dots */

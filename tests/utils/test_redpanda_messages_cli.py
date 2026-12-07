@@ -20,7 +20,7 @@ import pytest
 from kafka import KafkaConsumer
 
 from shared.schemas.audio_command import AudioProcessingCommandType
-from shared.utils.redpanda import RedpandaClientError, RPConnectionError
+from shared.utils.redpanda import RedpandaClientError, RPConnectionError, kafka_auth_settings
 from utils import redpanda_messages_cli as cli_module
 from utils.redpanda_messages_cli import RedpandaMessageCLI
 
@@ -354,7 +354,12 @@ def test_a_required_field_offers_a_generated_default_not_pydantics_undefined_mar
 
 def read_topic(brokers: str, topic: str) -> list[dict[str, object]]:
     consumer = KafkaConsumer(
-        topic, bootstrap_servers=[brokers], auto_offset_reset="earliest", consumer_timeout_ms=15000, group_id=None
+        topic,
+        bootstrap_servers=[brokers],
+        auto_offset_reset="earliest",
+        consumer_timeout_ms=15000,
+        group_id=None,
+        **kafka_auth_settings(),
     )
     try:
         for record in consumer:

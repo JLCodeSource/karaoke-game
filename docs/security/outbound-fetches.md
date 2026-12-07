@@ -50,9 +50,10 @@ the search text, and only third-party responses (a release id, a redirect) influ
 - **DNS rebinding.** A hostname on the list resolves through the system resolver, and the check is on the name, not the
   resolved address. The names are the three public services and `archive.org`; a rebinding attack would need control of
   those zones. Pinning resolved addresses would need a custom transport and is raised as a follow-up bead if wanted.
-- **`karaoke_app/music_routes.py` builds its own `httpx.AsyncClient(follow_redirects=True)`** for the enricher. `safe_get`
-  overrides it per request, so it is safe, but the file belongs to another worker; the default should be set to `False`
-  there too (follow-up).
+- **`karaoke_app/music_routes.py`'s enricher used a client built with `follow_redirects=True`.** `safe_get` overrides it
+  per request, so it was safe, but the default said the opposite. The enricher now uses the same client as everything
+  else (`deps.get_lookup_client`, `follow_redirects=False`), pinned by
+  `test_the_music_routes_enricher_client_does_not_follow_redirects_by_itself`.
 - Services other than `karaoke_app` (`separation_service`, `notes_service`) were not part of this audit; the only HTTP
   client outside `karaoke_app` is `shared/utils/schema_registry.py`, which talks to the Redpanda schema registry named in
   configuration, not to a caller-chosen URL.

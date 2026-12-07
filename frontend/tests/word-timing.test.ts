@@ -16,6 +16,18 @@ test("no key means no request", async () => {
   await assert.rejects(fetchWordTiming("s", "  ", { fetchImpl }), /API key/);
 });
 
+test("a signed-in host asks without a key: the request goes on the session", async () => {
+  const headers: unknown[] = [];
+  const fetchImpl = fetchStub((_url, init) => (headers.push(init?.headers), reply({ record_id: 7, fit: "synced", lines: 12, words: 80 })));
+  await fetchWordTiming("s", "  ", { host: true, fetchImpl });
+  assert.equal(headers.length, 1);
+  assert.equal(new Headers(headers[0] as HeadersInit | undefined).get("X-API-Key"), null);
+});
+
+test("a host session the server refuses says to sign in again or enter the key", async () => {
+  await assert.rejects(fetchWordTiming("s", "", { host: true, fetchImpl: fetchStub(() => reply({}, { status: 401 })) }), /^Error: Sign in again as a host, or enter the game's API key\.$/);
+});
+
 test("each refusal is put in words", async () => {
   const failing = (status: number, body: unknown = {}) => fetchStub(() => reply(body, { status }));
   await assert.rejects(fetchWordTiming("s", "k", { fetchImpl: failing(401) }), /API key was not accepted/);

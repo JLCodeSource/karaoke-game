@@ -1,0 +1,4 @@
+# Secret scan (docs/security/static-scans.md): gitleaks' default rules, run on each commit (pre-commit) and on each
+# pull request's new commits (CI). Known false positives live in .gitleaksignore by fingerprint.
+[extend]
+useDefault = true

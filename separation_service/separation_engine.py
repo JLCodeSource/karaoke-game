@@ -22,12 +22,12 @@ import soundfile
 from audio_separator.separator import Separator
 
 from settings import get_settings
+from shared import config
 from shared.separation_options import DEFAULT_OPTION, SeparationOption, get_option
 from shared.utils.logger import logger
 
 QUALITY_FAST = "fast"
 QUALITY_HIGH = "high"
-MAX_AUDIO_SECONDS = 30 * 60  # longer audio is refused: a small compressed file can decode to hours
 MIN_SECONDS = 1.0  # the RoFormer STFT fails on inputs shorter than its window, so shorter clips are padded with silence
 OUTPUT_FORMAT = "MP3"
 
@@ -349,8 +349,9 @@ class SeparationEngine:
 
         option = self._option_for(quality)
         length = audio_length(audio_path)
-        if length is not None and length > MAX_AUDIO_SECONDS:
-            msg = f"Audio is {length / 60:.0f} minutes, longer than the {MAX_AUDIO_SECONDS // 60} minute limit"
+        cap = config.max_audio_seconds()  # longer audio is refused: a small compressed file can decode to hours
+        if length is not None and length > cap:
+            msg = f"Audio is {length / 60:.0f} minutes, longer than the {cap // 60} minute limit"
             raise SeparationError(msg)
         os.makedirs(output_dir, exist_ok=True)
         try:

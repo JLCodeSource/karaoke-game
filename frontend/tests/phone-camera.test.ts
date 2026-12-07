@@ -3,10 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fetchStub, reply } from "./helpers.ts";
-import { FakePc, FakeSocket, fakeStream, fakeTrack } from "./fake-rtc.ts";
+import { fakeImpls, FakePc, FakeSocket, fakeStream, fakeTrack } from "./fake-rtc.ts";
 import { joinAsPhone, openPhoneLink } from "../js/phone.js";
 
-const impls = { WebSocketImpl: FakeSocket as unknown as typeof WebSocket, RTCPeerConnectionImpl: FakePc as unknown as typeof RTCPeerConnection };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** A phone that has joined, and a player that has come into the room: one peer connection offered. */
@@ -16,7 +15,7 @@ async function joined(getUserMedia: (c: MediaStreamConstraints) => Promise<Media
   const mediaDevices = {
     getUserMedia: (c: MediaStreamConstraints) => (asked.push(c), c.audio ? Promise.resolve(mic) : getUserMedia(c)),
   } as unknown as MediaDevices;
-  const phone = await joinAsPhone({ room: "r", token: "t", origin: "https://x", mediaDevices, onState: () => {}, ...impls });
+  const phone = await joinAsPhone({ room: "r", token: "t", origin: "https://x", mediaDevices, onState: () => {}, ...fakeImpls });
   const socket = FakeSocket.last;
   socket.receive({ type: "peer", state: "joined" });
   await settle();
@@ -83,7 +82,7 @@ test("a camera chosen before the player is there goes out with the first offer",
   const track = fakeTrack("video");
   const mic = fakeStream(["audio"]);
   const mediaDevices = { getUserMedia: async (c: MediaStreamConstraints) => (c.audio ? mic : ({ getVideoTracks: () => [track] } as unknown as MediaStream)) } as unknown as MediaDevices;
-  const phone = await joinAsPhone({ room: "r", token: "t", origin: "https://x", mediaDevices, onState: () => {}, ...impls });
+  const phone = await joinAsPhone({ room: "r", token: "t", origin: "https://x", mediaDevices, onState: () => {}, ...fakeImpls });
   await phone.setCamera(true);
   assert.equal(offers(FakeSocket.last).length, 0);
   FakeSocket.last.receive({ type: "peer", state: "joined" });
@@ -96,7 +95,7 @@ test("a camera chosen before the player is there goes out with the first offer",
 test("the player answers a second offer on the connection it has, and starts afresh when the phone comes back", async () => {
   const fetchImpl = fetchStub(() => reply({ room: "r", player_token: "p", join_url: "https://x/phone.html#room=r&token=t", qr_svg: "<svg/>" }));
   const streams: unknown[] = [];
-  const link = await openPhoneLink({ fetchImpl, origin: "https://x", onStream: (s) => void streams.push(s), onState: () => {}, ...impls });
+  const link = await openPhoneLink({ fetchImpl, origin: "https://x", onStream: (s) => void streams.push(s), onState: () => {}, ...fakeImpls });
   const socket = FakeSocket.last;
   const before = FakePc.all.length;
   socket.receive({ type: "offer", description: { type: "offer", sdp: "1" } });

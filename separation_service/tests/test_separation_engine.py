@@ -21,6 +21,7 @@ from separation_engine import (
     reset_gpu_peak,
 )
 from settings import DEFAULT_MODEL, DEFAULT_MODEL_HIGH
+from shared import config
 from shared.separation_options import SEPARATION_OPTIONS, SeparationOption, get_option
 from shared.utils.synth_clip import write_wav
 
@@ -581,7 +582,7 @@ def _silent_flac(path: Path, seconds: int) -> str:
 
 
 def test_audio_over_the_length_cap_is_refused_before_a_model_is_loaded(tmp_path: Path) -> None:
-    cap = separation_engine.MAX_AUDIO_SECONDS
+    cap = config.max_audio_seconds()
     bomb = _silent_flac(tmp_path / "bomb.flac", cap + 1)
     assert Path(bomb).stat().st_size < 200_000
     with (
@@ -593,7 +594,22 @@ def test_audio_over_the_length_cap_is_refused_before_a_model_is_loaded(tmp_path:
 
 
 def test_audio_at_the_length_cap_is_separated(tmp_path: Path) -> None:
-    audio = _silent_flac(tmp_path / "long.flac", separation_engine.MAX_AUDIO_SECONDS)
+    audio = _silent_flac(tmp_path / "long.flac", config.max_audio_seconds())
     with patch("separation_engine.Separator", side_effect=_fake_separator) as separator_cls:
         SeparationEngine(model_dir=str(tmp_path)).separate(audio, str(tmp_path / "out"))
     separator_cls.assert_called_once()
+
+
+def test_max_audio_seconds_sets_the_separators_length_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One MAX_AUDIO_SECONDS, read by the API and the separator alike."""
+    monkeypatch.setenv("MAX_AUDIO_SECONDS", "60")
+    over = _silent_flac(tmp_path / "over.flac", 61)
+    with (
+        patch("separation_engine.Separator", side_effect=_fake_separator) as separator_cls,
+        pytest.raises(SeparationError, match="longer than the 1 minute limit"),
+    ):
+        SeparationEngine(model_dir=str(tmp_path)).separate(over, str(tmp_path / "out"))
+    separator_cls.assert_not_called()
+    at_cap = _silent_flac(tmp_path / "at.flac", 60)
+    with patch("separation_engine.Separator", side_effect=_fake_separator):
+        SeparationEngine(model_dir=str(tmp_path)).separate(at_cap, str(tmp_path / "out"))

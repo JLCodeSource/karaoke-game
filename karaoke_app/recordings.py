@@ -50,6 +50,7 @@ class RecordingInfo(BaseModel):
     size: int
     created_at: float
     offset_ms: int = 0  # how long after the backing started the take began: lines the two up on playback
+    entry_id: str | None = None  # the queue turn a TV filmed it in; a turn keeps one video
 
 
 class RecordingStore:
@@ -67,7 +68,14 @@ class RecordingStore:
         return f"{player_id}.{recording_id}.json"
 
     async def save(
-        self, player_id: str, song_id: str, kind: str, source: RecordingSource, *, offset_ms: int = 0
+        self,
+        player_id: str,
+        song_id: str,
+        kind: str,
+        source: RecordingSource,
+        *,
+        offset_ms: int = 0,
+        entry_id: str | None = None,
     ) -> RecordingInfo:
         """Read the source to its end and keep it (the info goes last: a take without info does not exist)."""
         parts: list[bytes] = []
@@ -88,6 +96,7 @@ class RecordingStore:
             size=size,
             created_at=time.time(),
             offset_ms=offset_ms,
+            entry_id=entry_id,
         )
         await self.storage.put_bytes(
             self.bucket, self.media_key(player_id, info.recording_id), b"".join(parts), content_type=source.content_type

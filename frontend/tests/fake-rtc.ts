@@ -15,8 +15,11 @@ export class FakeSocket {
   send(text: string): void {
     this.sent.push(JSON.parse(text));
   }
+  /** The page closes it: like a browser's socket, it reports that close afterwards (1005: no code given). */
   close(): void {
+    if (this.closed) return;
     this.closed = true;
+    queueMicrotask(() => this.onclose?.({ code: 1005 }));
   }
   /** The server relays this message to the page. */
   receive(message: object): void {
@@ -144,3 +147,6 @@ export class FakeMediaStream {
     return streamOf(tracks) as unknown as FakeMediaStream;
   }
 }
+
+/** The socket and peer connection fakes, as the `WebSocketImpl` and `RTCPeerConnectionImpl` the phone link takes. */
+export const fakeImpls = { WebSocketImpl: FakeSocket as unknown as typeof WebSocket, RTCPeerConnectionImpl: FakePc as unknown as typeof RTCPeerConnection };

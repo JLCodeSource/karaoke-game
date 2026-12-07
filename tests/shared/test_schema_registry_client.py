@@ -21,12 +21,14 @@ class Stub:
     def __init__(self, status: int, body: bytes) -> None:
         self.status, self.body = status, body
         self.requests: list[tuple[str, str, bytes]] = []
+        self.authorization: list[str | None] = []  # the Authorization header of each request
         stub = self
 
         class Handler(BaseHTTPRequestHandler):
             def _reply(self) -> None:
                 length = int(self.headers.get("Content-Length") or 0)
                 stub.requests.append((self.command, self.path, self.rfile.read(length)))
+                stub.authorization.append(self.headers.get("Authorization"))
                 self.send_response(stub.status)
                 self.send_header("Content-Type", "application/vnd.schemaregistry.v1+json")
                 self.end_headers()

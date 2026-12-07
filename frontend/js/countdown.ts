@@ -3,9 +3,9 @@ import type { Line } from "./types.js";
 // Cues before singing (pure): during a long wait before a line (the intro, or an instrumental break) show which line
 // comes next and how long until it, then count 3, 2, 1 over its last three seconds.
 
-export const MAX_CUE_CHARS = 60; // the cue quotes the start of the next line, not all of it
-export const BREAK_SECONDS = 5; // a gap at least this long gets a cue
-export const SETTLE_SECONDS = 1.5; // after a line ends, wait this long before cueing the next
+const MAX_CUE_CHARS = 60; // the cue quotes the start of the next line, not all of it
+const BREAK_SECONDS = 5; // a gap at least this long gets a cue
+const SETTLE_SECONDS = 1.5; // after a line ends, wait this long before cueing the next
 const COUNT_FROM = 3;
 
 function shorten(text: string, max = MAX_CUE_CHARS): string {

@@ -3,7 +3,7 @@
 import uuid
 
 import pytest
-from conftest import API_KEY
+from conftest import AUTH
 from fakes import FakeCatalog, FakePublisher, FakeStorage
 from fastapi.testclient import TestClient
 from helpers import use_catalog
@@ -15,7 +15,7 @@ from shared.config import MELODY_BUCKET, MELODY_VERSION, SEPARATION_VERSION, VOC
 from shared.schemas.song_package import SongManifest
 from store import SongStore
 
-HEADERS = {"X-API-Key": API_KEY}
+HEADERS = AUTH  # the key for the scripts' routes, a host for the rest
 
 
 async def stored_song(

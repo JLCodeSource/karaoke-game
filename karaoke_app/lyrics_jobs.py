@@ -12,6 +12,7 @@ from shared.utils.logger import logger
 JobState = Literal["running", "done", "failed"]
 type Progress[C] = Callable[[C, int, int], None]  # counts so far, songs done, songs in all
 type Work[C] = Callable[[Progress[C]], Awaitable[C]]
+JOB_FAILED = "The job failed; the server log says why"  # never the exception: it can name hosts and paths
 KEEP_JOBS = 20  # finished jobs remembered for polling
 
 
@@ -71,8 +72,8 @@ class BackfillJobs[C]:
         except asyncio.CancelledError:
             job.state, job.error = "failed", "cancelled: the app was shutting down"
             raise
-        except Exception as err:  # whatever happens, the job must end, or nothing could start after it
+        except Exception:  # whatever happens, the job must end, or nothing could start after it
             logger.exception("backfill job %s failed", job.job_id)
-            job.state, job.error = "failed", f"{type(err).__name__}: {err}"
+            job.state, job.error = "failed", JOB_FAILED
         else:
             job.state = "done"

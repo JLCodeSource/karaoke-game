@@ -1,0 +1,10 @@
+# Runs karaoke-test-cleanup.service once a week; Persistent catches up on a week the machine was off.
+[Unit]
+Description=Weekly clean-up after the karaoke test runs
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+
+[Install]
+WantedBy=timers.target

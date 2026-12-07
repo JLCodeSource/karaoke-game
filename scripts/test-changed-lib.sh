@@ -18,27 +18,65 @@ run_name() {
   echo "karaoke-ci-$where-$$-$RANDOM"
 }
 
-# A passed run is recorded per worktree against the commit and level, so scripts/push.sh can run the checks before the
-# connection opens and the pre-push hook (which git runs with the connection already open) finds them done.
+# A passed run is recorded against the git tree it ran on and its mode, under the clone's common git dir
+# (karaoke-fullcheck/<tree>), so every worktree sees it and a merge commit that changes no file is covered too. A mode lists
+# what the run did beyond the quick checks, from: everything (TEST_EVERYTHING), images, e2e; "quick" when none. A run without
+# everything tests only what differs from its base, so its mode also names that base (base:<sha>). A pass covers a mode that
+# asks for nothing it did not run; an everything pass covers any base. scripts/push.sh runs the checks before the connection opens, and the pre-push
+# hook (which git runs with the connection already open) finds them done; a review of a tree that already passed skips too.
 tree_clean() { [ -z "$(git status --porcelain)" ]; }
-pass_stamp() { git rev-parse --git-path test-changed-pass; }
+head_tree() { git rev-parse 'HEAD^{tree}'; }
+pass_stamp() { echo "$(git rev-parse --path-format=absolute --git-common-dir)/karaoke-fullcheck/$1"; }
+# record_pass MODE TREE: TREE is what HEAD had when the run started; nothing is recorded unless HEAD still has it, clean.
 record_pass() {
-  ! tree_clean || echo "$(git rev-parse HEAD) $1" >"$(pass_stamp)"
+  local stamp
+  if ! tree_clean || [ "$(head_tree)" != "$2" ]; then return 0; fi
+  stamp=$(pass_stamp "$2")
+  mkdir -p "${stamp%/*}"
+  echo "$1 | commit $(git rev-parse HEAD) | $(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$stamp"
 }
+# passed_before MODE: succeeds, printing the record, when the clean tree HEAD has passed in a mode that covers MODE.
 passed_before() {
-  tree_clean && [ -f "$(pass_stamp)" ] && grep -qxF "$(git rev-parse HEAD) $1" "$(pass_stamp)"
+  local stamp line ran word covered
+  tree_clean || return 1
+  stamp=$(pass_stamp "$(head_tree)")
+  [ -f "$stamp" ] || return 1
+  while IFS= read -r line; do
+    ran=" ${line%% | *} " covered=1
+    for word in $1; do
+      case $word in
+        quick) ;;
+        base:*) [[ $ran == *" $word "* || $ran == *" everything "* ]] || covered='' ;;
+        *) [[ $ran == *" $word "* ]] || covered='' ;;
+      esac
+    done
+    if [ -n "$covered" ]; then
+      echo "$line"
+      return 0
+    fi
+  done <"$stamp"
+  return 1
 }
+
+# pid_namespace: this shell's pid namespace (pid:[inode]). With $$ it names the run that owns a test server or npm home, as
+# shared/testing/reaper.py reads it back.
+pid_namespace() { readlink /proc/$$/ns/pid; }
 
 # node_docker IMAGE DIR COMMAND...: run COMMAND in IMAGE with DIR mounted at its own path (so the paths in c8's report are the
 # ones the gate looks for) and as the working directory. The container runs as the caller's UID and GID, so what it leaves in
 # DIR (node_modules, coverage) is the caller's to delete: a root-owned file would make `git worktree remove` fail. HOME is a
-# fresh folder under /tmp (the one place an arbitrary UID can write) for npm's cache: a shared /tmp/.npm made runs at once
-# race on it, and npm then died with -errno (exit 243) and, under --silent, no message.
+# fresh folder of the caller's under $TMPDIR (default /tmp), mounted at its own path, for npm's cache: a shared /tmp/.npm made
+# runs at once race on it, and npm then died with -errno (exit 243) and, under --silent, no message.
+# Docker options may come first (node_docker --network host -e NAME IMAGE DIR COMMAND...), each with its value.
 node_docker() {
-  local image=$1 dir=$2 home status=0
+  local options=() image dir home namespace status=0
+  while [ "${1:0:1}" = - ]; do options+=("$1" "$2"); shift 2; done
+  image=$1 dir=$2
   shift 2
-  home=$(mktemp -d /tmp/karaoke-npm-home.XXXXXX)
-  docker run --rm --user "$(id -u):$(id -g)" -e "HOME=$home" -v "$home:$home" -v "$dir:$dir" -w "$dir" "$image" "$@" || status=$?
+  namespace=$(pid_namespace)
+  # Named after the run (the script's pid and pid namespace inode), so the reaper can remove it if the run is killed
+  home=$(mktemp -d -t "karaoke-npm-home.$$.${namespace//[^0-9]/}.XXXXXX")
+  docker run --rm "${options[@]}" --user "$(id -u):$(id -g)" -e "HOME=$home" -v "$home:$home" -v "$dir:$dir" -w "$dir" "$image" "$@" || status=$?
   rm -rf "$home"
   return "$status"
 }
@@ -49,19 +87,16 @@ on_error() {
   echo "test-changed: FAILED (exit $1) in section '${current:-start}': $2 (line $3)" >&2
 }
 
-# e2e_ports: export HOST_PORT_* (the host ports docker-compose.yml publishes) as free, distinct ports, and E2E_* (where tests/e2e
-# looks for the stack) to match. The e2e stack then runs beside the live one, whatever ports that holds.
+# e2e_ports: export HOST_PORT_*, HTTPS_PORT and HTTP_PORT (the host ports docker-compose.yml publishes) as free, distinct ports,
+# and E2E_* (where tests/e2e looks for the stack) to match. The e2e stack then runs beside the live one, whatever ports that holds.
 e2e_ports() {
   local names=(KAFKA SCHEMA PROXY ADMIN CONSOLE MINIO MINIO_CONSOLE SEPARATION NOTES API) ports i
-  # Every socket is held open until all are chosen, so no two get the same port
-  mapfile -t ports < <(python3 -c '
-import socket, sys
-socks = [socket.socket() for _ in range(int(sys.argv[1]))]
-for s in socks:
-    s.bind(("127.0.0.1", 0))
-    print(s.getsockname()[1])
-' "${#names[@]}")
+  # Distinct, and below the kernel's ephemeral range so nothing takes them before docker binds them (shared/testing/ports.py)
+  mapfile -t ports < <(python3 -m shared.testing.ports "$((${#names[@]} + 2))")  # + Caddy's two
   for i in "${!names[@]}"; do export "HOST_PORT_${names[$i]}=${ports[$i]}"; done
+  # Caddy's (the https profile, in front of the MCP server): the last two
+  export HTTPS_PORT=${ports[${#names[@]}]} HTTP_PORT=${ports[$((${#names[@]} + 1))]}
+  export E2E_MCP_URL="https://localhost:$HTTPS_PORT/mcp"
   export E2E_API_URL="http://localhost:$HOST_PORT_API" E2E_BROKER="localhost:$HOST_PORT_KAFKA"
   export E2E_MINIO_ENDPOINT="localhost:$HOST_PORT_MINIO" E2E_SEPARATION_PORT=$HOST_PORT_SEPARATION E2E_NOTES_PORT=$HOST_PORT_NOTES
 }
@@ -69,3 +104,88 @@ for s in socks:
 # container_changed: reads changed file names on stdin; succeeds when any is a container path (compose files, Dockerfiles,
 # ops/, .env.example, tests/e2e/), which need the real pipeline run on them.
 container_changed() { grep -qE '^(docker-compose[^/]*\.yml|[^/]+/Dockerfile|ops/|\.env\.example$|tests/e2e/)'; }
+
+# test_server NAME DATA_DIR ARGS...: docker run a throwaway test server named NAME, labelled karaoke-test, with ARGS (docker's
+# options, then the image and its command). DATA_DIR, the folder the image declares as a VOLUME, is a tmpfs: otherwise it gets
+# an anonymous volume that outlives the container. Mode 1777, as Redpanda runs as its own user. The owner labels name this
+# shell ($$) and its pid namespace, so the reaper (shared/testing/reaper.py) removes the server if the run dies untidily.
+test_server() {
+  local name=$1 data=$2
+  shift 2
+  docker run -d --rm --label karaoke-test --label "karaoke-test.pid=$$" --label "karaoke-test.pidns=$(pid_namespace)" \
+    --name "$name" --tmpfs "$data:mode=1777" "$@"
+}
+
+# remove_test_servers NAME...: remove the named test servers and their anonymous volumes (-v); nothing to do without names.
+remove_test_servers() {
+  [ $# -eq 0 ] || docker rm -f -v "$@"
+}
+
+# reap_test_servers: remove the test servers a killed run left behind, and their volumes (shared/testing/reaper.py says which).
+# Run from the repo root. A failing reaper is reported but does not stop the run.
+reap_test_servers() {
+  python3 -m shared.testing.reaper || echo "test-changed: the test server reaper failed; carrying on" >&2
+}
+
+# browser_e2e FRONTEND_DIR: the browser workflow tests (frontend/e2e/specs, Playwright Test) against the stack at E2E_API_URL.
+# Playwright Test is PLAYWRIGHT_VERSION, installed for the run only (the hand-run scripts in frontend/e2e use the same). The installed
+# Chrome on a host with Node 24 (CI), against E2E_API_URL; else the Playwright image.
+PLAYWRIGHT_VERSION=1.49.1
+browser_e2e() {
+  local dir=$1 version=$PLAYWRIGHT_VERSION run
+  # Each step is bounded and says where it is: a hung install or browser start must fail, not sit silent. The suite's own
+  # limits (e2e/playwright.config.mjs: per test, globalTimeout 45 minutes) are inside the 50 minutes given to the run.
+  local stamp='echo "[$(date -u +%H:%M:%S)] e2e browsers:' # one line: the tests read the command's last line
+  run="$stamp npm ci\" && timeout 600 npm ci --silent && $stamp installing @playwright/test@$version\" && timeout 300 npm i --no-save --no-package-lock @playwright/test@$version --loglevel=error && $stamp starting Playwright against \${E2E_API_URL:-?}\" && timeout -k 30 3000 npx playwright test -c e2e/playwright.config.mjs"
+  # Always in the pinned Playwright image, the path every passing run takes. GitHub's runner has Node 24 and Chrome, and
+  # Playwright run there on the host printed nothing for 50 minutes (karaoke-ci-browsers-in-image).
+  # In the stack's own network (E2E_NETWORK) when named: on the host network Chrome sees every other run's Docker
+  # networks come and go, and fails pages with net::ERR_NETWORK_CHANGED. There, localhost:5000 is forwarded to
+  # karaoke-app, so the pages keep localhost's secure origin, which the microphone needs.
+  local where=(--network host -e E2E_API_URL)
+  if [ -n "${E2E_NETWORK:-}" ]; then
+    where=(--network "$E2E_NETWORK" -e E2E_API_URL=http://localhost:5000)
+    run="node -e 'require(\"net\").createServer((c) => { const s = require(\"net\").connect(5000, \"karaoke-app\"); s.on(\"error\", () => c.destroy()); c.on(\"error\", () => s.destroy()); c.pipe(s).pipe(c); }).listen(5000)' & $run"
+  fi
+  node_docker "${where[@]}" -e KARAOKE_API_KEY -e E2E_HOST_NAME -e E2E_HOST_PASSWORD -e E2E_HOST_TOTP -e CI "mcr.microsoft.com/playwright:v$version-jammy" "$dir" bash -c "$run"
+}
+
+# stack_leftovers PROJECT: fail, naming them, when containers, volumes or networks of compose project PROJECT remain.
+stack_leftovers() {
+  local label="label=com.docker.compose.project=$1" left
+  left=$({
+    docker ps -aq --filter "$label" | sed 's/^/container /'
+    docker volume ls -q --filter "$label" | sed 's/^/volume /'
+    docker network ls -q --filter "$label" | sed 's/^/network /'
+  })
+  [ -z "$left" ] || { echo "test-changed: compose project $1 left behind:" >&2; echo "$left" >&2; return 1; }
+}
+
+# take_fullcheck_lock: wait for, then hold until the run ends, the lock that serialises test servers and compose stacks
+# between runs (KARAOKE_FULLCHECK_LOCK, default /tmp/karaoke-fullcheck.lock). Only the sections that start them take it, so
+# lint, types and the player's unit tests run while another run holds it. A caller that still wraps the whole script in
+# flock of the same file already holds it for this run: waiting on it then would never end.
+take_fullcheck_lock() {
+  local lock=${KARAOKE_FULLCHECK_LOCK:-/tmp/karaoke-fullcheck.lock}
+  [ -z "${fullcheck_locked:-}" ] || return 0
+  fullcheck_locked=1
+  exec 9>>"$lock"
+  if flock -n 9 || lock_held_by_caller "$lock"; then return 0; fi
+  echo "test-changed: waiting for $lock (another run's test servers)"
+  flock 9
+}
+
+# lock_held_by_caller FILE: succeeds when a process this shell descends from holds an flock on FILE (/proc/locks).
+lock_held_by_caller() {
+  local inode holders pid=$$
+  inode=$(stat -c %i "$1") || return 1
+  holders=" $(awk -v inode="$inode" '$2 == "FLOCK" { split($6, id, ":"); if (id[3] == inode) printf "%s ", $5 }' /proc/locks)"
+  while [ "$pid" -gt 1 ]; do
+    if [[ $holders == *" $pid "* ]]; then return 0; fi
+    pid=$(awk '{ print $4 }' "/proc/$pid/stat" 2>/dev/null) || return 1
+  done
+  return 1
+}
+
+# free_port: a free host port for a test server, below the ephemeral range (shared/testing/ports.py). Run from the repo root.
+free_port() { python3 -m shared.testing.ports 1; }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AccountError, confirmTotp, createAccount, deleteAccount, deleteAccountWithPasskey, removeTotp, signIn, signOut, startTotp, totpState, whoAmI } from "../js/account.js";
+import { AccountError, confirmTotp, createAccount, deleteAccount, deleteAccountWithPasskey, isHost, removeTotp, signIn, signOut, startTotp, totpState, whoAmI } from "../js/account.js";
 import { must, reply } from "./helpers.ts";
 
 type Call = [method: string | undefined, url: string, body: Record<string, unknown> | undefined, credentials: RequestCredentials | undefined];
@@ -19,6 +19,13 @@ test("who am I: the player, or null when not signed in or unavailable", async ()
   assert.deepEqual(await whoAmI(fake([[200, { player_id: "p", name: "Ann" }]])), { player_id: "p", name: "Ann" });
   assert.equal(await whoAmI(fake([[401, { detail: "Not signed in" }]])), null);
   assert.equal(await whoAmI(fake([[503, {}]])), null);
+});
+
+test("is host: only when /me says this session has host powers", async () => {
+  assert.equal(await isHost(fake([[200, { player_id: "p", name: "Ann", host: true }]])), true);
+  assert.equal(await isHost(fake([[200, { player_id: "p", name: "Bob", host: false }]])), false);
+  assert.equal(await isHost(fake([[200, { player_id: "p", name: "Old server" }]])), false);
+  assert.equal(await isHost(fake([[401, { detail: "Not signed in" }]])), false);
 });
 
 test("create, sign in and out send the right requests with the cookie", async () => {

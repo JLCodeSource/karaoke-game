@@ -22,7 +22,7 @@ export interface LineJudge {
   reset(): void;
 }
 
-export const LEAD = 0.3; // seconds a note may start before its line's first word
+const LEAD = 0.3; // seconds a note may start before its line's first word
 const RATINGS: Record<Grade, string> = { perfect: "Perfect", good: "Great", ok: "OK", miss: "Missed" };
 
 /** "Perfect" / "Great" / "OK" / "Missed" for a 0-100 percentage, on the same thresholds as note grades. */

@@ -1,8 +1,9 @@
 // The listening lab page: pick a song and an excerpt, play the separation options blind as letters, rate what you hear.
 import { byId as $ } from "./dom.js";
 import { describeError } from "./errors.js";
-import { DEFAULT_EXCERPT, blindCandidates, clampExcerpt, describeExcerpt, loopExcerpt, ratingBody, saveRating, songLength, stemUrl, type Candidate, type Excerpt, type LabSong, type Stem } from "./lab.js";
-import { describeSong, type SongSummary } from "./library.js";
+import { DEFAULT_EXCERPT, blindCandidates, oneOptionNote, clampExcerpt, describeExcerpt, loopExcerpt, ratingBody, saveRating, songLength, stemUrl, type Candidate, type Excerpt, type LabSong, type Stem } from "./lab.js";
+import { fetchStatus } from "./ingest.js";
+import { describeSong, songPage, type SongSummary } from "./library.js";
 import { describeOption, fetchStemOptions, switchStems } from "./stem-options.js";
 
 const songSelect = $<HTMLSelectElement>("song");
@@ -85,12 +86,15 @@ async function chooseSong(): Promise<void> {
   song = chosen;
   audio.removeAttribute("src"); // the last song's length is not this one's
   audio.load();
+  $("song-links").hidden = !chosen;
   if (!chosen) return reset();
+  $<HTMLAnchorElement>("sing-link").href = songPage("player", chosen.id);
+  $<HTMLAnchorElement>("notes-link").href = songPage("melody", chosen.id);
   const stems = await fetchStemOptions(chosen.id);
   if (!stems || stems.options.length < 2) {
     song = null;
     reset();
-    return say("This song needs at least two options to compare.");
+    return say(oneOptionNote(stems?.options ?? [], await fetchStatus(chosen.id).then((found) => found.options ?? null, () => null)));
   }
   candidates = blindCandidates(stems.options);
   buttons = candidates.map((candidate) => {
@@ -137,3 +141,9 @@ songSelect.onchange = chooseSong;
 for (const input of [startInput, durationInput, stemSelect]) input.onchange = reset;
 $("save").onclick = save;
 await load();
+// opened for one song (the player and the notes page link here with ?id=): choose it at once
+const linked = new URLSearchParams(globalThis.location?.search ?? "").get("id");
+if (linked && summaries.has(linked)) {
+  songSelect.value = linked;
+  await chooseSong();
+}
