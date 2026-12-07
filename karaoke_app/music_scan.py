@@ -12,7 +12,8 @@ import contextlib
 import hashlib
 import os
 import re
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -47,6 +48,16 @@ class MusicFile:
     lyrics_from: str | None  # "lrc file" or "embedded"
     art_from: str | None  # "embedded" or "folder"
     size: int
+
+
+@dataclass(frozen=True)
+class Changes:
+    """What a folder holds now compared with what was known: new or changed files (with their mtime in ns), the paths
+    whose size and mtime are as before, and the known paths that are gone (or no longer readable audio)."""
+
+    read: list[tuple[MusicFile, int]] = field(default_factory=list)
+    unchanged: list[str] = field(default_factory=list)
+    gone: list[str] = field(default_factory=list)
 
 
 def inside(root: Path, relative: str) -> Path:
@@ -89,6 +100,15 @@ def _text(value: object) -> str | None:
 def _lrc_of(synced: list[tuple[str, int]]) -> str:
     """ID3 synchronised lyrics (text and milliseconds) as LRC text."""
     return "\n".join(f"[{ms // 60000:02d}:{ms % 60000 / 1000:05.2f}]{text.strip()}" for text, ms in synced)
+
+
+def _open_audio(path: Path) -> mutagen.FileType | None:
+    """The file as mutagen reads it; None if it is not audio mutagen can read."""
+    try:
+        audio: mutagen.FileType | None = mutagen.File(path)
+    except (mutagen.MutagenError, OSError):
+        return None
+    return audio
 
 
 def _read_tags(audio: mutagen.FileType) -> dict[str, Any]:
@@ -182,6 +202,35 @@ class MusicScanner:
                     return found
         return found
 
+    def changes(self, known: Mapping[str, tuple[int, int]], on_progress: Callable[[int, int], None] | None = None) -> Changes:
+        """Compare the folder with ``known`` (path -> (size, mtime_ns)) and read only the files that differ.
+
+        ``on_progress(done, total)`` is called after each file. FileNotFoundError when the folder itself is missing, so an
+        unmounted drive is not mistaken for an emptied folder.
+        """
+        if not self.root.is_dir():
+            raise FileNotFoundError(self.root.name)
+        base = self.root.resolve()
+        paths = self._audio_paths()
+        found = Changes()
+        seen: set[str] = set()
+        for done, path in enumerate(paths, 1):
+            relative = path.relative_to(base).as_posix()
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            if known.get(relative) == (stat.st_size, stat.st_mtime_ns):
+                found.unchanged.append(relative)
+                seen.add(relative)
+            elif (file := self._read(path, relative, stat.st_size, base)) is not None:
+                found.read.append((file, stat.st_mtime_ns))
+                seen.add(relative)
+            if on_progress:
+                on_progress(done, len(paths))
+        found.gone.extend(sorted(set(known) - seen))
+        return found
+
     def _unchanged(self, relative: str, stat: os.stat_result) -> tuple[int, int, MusicFile] | None:
         """What was read of ``relative`` before, when its size and modification time are still the same."""
         cached = self._cache.get(relative)
@@ -189,10 +238,7 @@ class MusicScanner:
 
     def _read(self, path: Path, relative: str, size: int, base: Path) -> MusicFile | None:
         self.reads += 1
-        try:
-            audio = mutagen.File(path)
-        except (mutagen.MutagenError, OSError):  # not audio mutagen can read
-            return None
+        audio = _open_audio(path)
         if audio is None:
             return None
         tags = _read_tags(audio)
@@ -266,10 +312,7 @@ class MusicScanner:
             return None
         if text := _sidecar_text(path, self.root.resolve()):
             return text
-        try:
-            audio = mutagen.File(path)
-        except (mutagen.MutagenError, OSError):  # not audio mutagen can read
-            return None
+        audio = _open_audio(path)
         embedded: str | None = _read_tags(audio)["lyrics_text"] if audio is not None else None
         return embedded or None
 
@@ -278,10 +321,7 @@ class MusicScanner:
         path = self._audio_file(relative)
         if path is None:
             return None
-        try:
-            audio = mutagen.File(path)
-        except (mutagen.MutagenError, OSError):  # not audio mutagen can read
-            audio = None
+        audio = _open_audio(path)
         if audio is not None:
             embedded: tuple[bytes, str] | None = _read_tags(audio)["art"]
             if embedded:

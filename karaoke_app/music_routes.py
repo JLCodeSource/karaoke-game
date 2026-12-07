@@ -251,7 +251,7 @@ async def _read_audio(file: MusicFile, scanner: MusicScanner, max_bytes: int) ->
     return await asyncio.to_thread(path.read_bytes)
 
 
-async def _import_one(
+async def import_one(
     path: str, scanner: MusicScanner, store: SongStore, publisher: Publisher, settings: Settings, catalog: Catalog
 ) -> ImportResult:
     try:
@@ -303,7 +303,7 @@ async def import_songs(
     if catalog is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "the song catalog is not configured")
     return ImportResults(
-        results=[await _import_one(path, folder, store, publisher, settings, catalog) for path in dict.fromkeys(body.paths)]
+        results=[await import_one(path, folder, store, publisher, settings, catalog) for path in dict.fromkeys(body.paths)]
     )
 
 

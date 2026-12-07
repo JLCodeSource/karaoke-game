@@ -8,12 +8,12 @@ import { memoryStorage, must, reply } from "./helpers.ts";
 const page = installMusicPage();
 setGlobal("sessionStorage", memoryStorage({}));
 
-const files = [{ path: "a/one.mp3", title: "One" }];
+const files = [{ file_id: 1, path: "a/one.mp3", title: "One" }];
 const calls: { url: string; init?: RequestInit }[] = [];
 setGlobal("fetch", async (url: string, init?: RequestInit) => {
   calls.push({ url, init });
   if (url === "/api/v1/me") return reply({ player_id: "p", name: "Ann", host: true });
-  if (url.endsWith("/music/import")) return reply({ results: [{ path: "a/one.mp3", song_id: "s-1", reason: null, status: "imported" }] });
+  if (url.endsWith("/music/files/import")) return reply({ results: [{ file_id: 1, path: "a/one.mp3", song_id: "s-1", reason: null, status: "imported" }] });
   return reply({ configured: true, total: 1, files });
 });
 
@@ -30,7 +30,7 @@ test("a host's import goes on the session, without a key", async () => {
   await pick.fire("change");
   await page.el("import-selected").fire("click");
   await settle(10);
-  const imports = calls.filter((c) => c.url === "/api/v1/music/import");
+  const imports = calls.filter((c) => c.url === "/api/v1/music/files/import");
   assert.deepEqual(
     imports.map((c) => new Headers(c.init?.headers).get("X-API-Key")),
     [null],
