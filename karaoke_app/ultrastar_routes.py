@@ -4,17 +4,23 @@ Send the song's ``.txt`` with its ``audio`` (and optionally a ``cover``), or an 
 folder. The lyrics, their word timing and the notes come from the file, so the song skips pitch detection and
 alignment; it is still separated into stems for its backing track. The zip is read in memory, member by member and
 within limits: nothing in it is ever written to a path.
+
+``GET /api/v1/songs/{song_id}/ultrastar`` goes the other way: a host downloads a song as such a zip (the song file, its
+audio and its cover). The zip is written as it is sent, to no file.
 """
 
 import asyncio
 import io
+import re
 import zipfile
 import zlib
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Annotated, NoReturn
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
+from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
 from api import (
@@ -28,14 +34,18 @@ from api import (
     check_content,
     existing_song,
     ingest_package,
+    known_song,
     read_limited,
 )
-from auth import require_host_or_key
+from auth import require_host, require_host_or_key
 from cover_backfill import usable_cover
-from models import IngestResponse
+from models import IngestResponse, MelodyNote
+from rate_limit import limited
 from settings import Settings
+from shared.schemas.lyric_alignment import TimedLyrics
 from shared.schemas.song_package import AUDIO_EXTENSIONS, SongManifest
-from ultrastar import UltraStarError, UltraStarSong, parse_ultrastar
+from store import SongStore
+from ultrastar import UltraStarError, UltraStarSong, export_ultrastar, parse_ultrastar, timed_from_lines
 
 router = APIRouter()
 MAX_MEMBERS = 200  # files in an uploaded zip
@@ -178,3 +188,106 @@ async def import_ultrastar(
     if not ingested.created:
         response.status_code = status.HTTP_200_OK
     return ingested.response
+
+
+# export ---------------------------------------------------------------------------------------------------------------
+CHUNK = 256 * 1024  # what the zip is written and sent in
+_UNSAFE = re.compile(r"[^A-Za-z0-9 ()'&,+_-]+")
+_COVER_EXTENSIONS = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
+export_limit = limited("exports", lambda settings: settings.rate_limit_exports)
+
+
+def file_stem(artist: str | None, title: str) -> str:
+    """A name for the song's files that is safe anywhere: plain ASCII letters, digits and a few marks, never a path."""
+    safe = _UNSAFE.sub("_", f"{artist} - {title}" if artist else title)
+    safe = re.sub(r"[ _]{2,}", " ", safe).strip(" _-")[:100].strip(" _-")
+    return safe if re.search(r"[A-Za-z0-9]", safe) else "song"
+
+
+class _Sink(io.RawIOBase):
+    """Where the zip is written: not seekable (so entries get data descriptors), and emptied after each chunk."""
+
+    def __init__(self) -> None:
+        self._chunks: list[bytes] = []
+        self._written = 0
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data: bytes | bytearray | memoryview) -> int:  # type: ignore[override]
+        self._chunks.append(bytes(data))
+        self._written += len(data)
+        return len(data)
+
+    def tell(self) -> int:
+        return self._written
+
+    def drain(self) -> bytes:
+        data = b"".join(self._chunks)
+        self._chunks.clear()
+        return data
+
+
+def zip_stream(files: list[tuple[str, bytes, int]]) -> Iterator[bytes]:
+    """A zip of ``(name, data, compression)`` files, in chunks as it is written; nothing goes to disk."""
+    sink = _Sink()
+    with zipfile.ZipFile(sink, "w") as archive:
+        for name, data, compression in files:
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = compression
+            with archive.open(info, "w") as member:
+                for start in range(0, len(data), CHUNK):
+                    member.write(data[start : start + CHUNK])
+                    if chunk := sink.drain():
+                        yield chunk
+    if tail := sink.drain():
+        yield tail
+
+
+async def _timed_lyrics(store: SongStore, song_id: str) -> TimedLyrics | None:
+    """The lyrics with word times as the player sings them: a host's corrected lines, else the alignment, LRCLIB's or the
+    file's word timing, else the stored lines (their words spread over each line). None when the song has no timed lyrics."""
+    if (corrected := await store.get_edited_lyrics(song_id)) is not None:
+        return timed_from_lines(corrected)
+    timed = await store.get_aligned_lyrics(song_id) or await store.get_word_lyrics(song_id)
+    if timed is not None:
+        return timed
+    lines = await store.get_lyrics(song_id)
+    return timed_from_lines(lines) if lines else None
+
+
+@router.get(
+    "/api/v1/songs/{song_id}/ultrastar",
+    dependencies=[Depends(require_host), *export_limit],
+    response_class=StreamingResponse,
+    responses={200: {"content": {"application/zip": {}}, "description": "the song as an UltraStar folder, zipped"}},
+)
+async def export_ultrastar_zip(song_id: str, store: Store, catalog: Cat) -> StreamingResponse:
+    """The song as an UltraStar (format 1.0.0) zip: its ``.txt`` with notes and word timing, its audio and its cover."""
+    await known_song(song_id, store)
+    stored = await store.get_song(song_id)
+    timed = await _timed_lyrics(store, song_id)
+    melody = await store.get_melody(song_id)
+    if stored is None or timed is None or melody is None:
+        _refuse("The song has no lyrics or no notes to export yet", status.HTTP_409_CONFLICT)
+    known = await catalog.get(song_id) if catalog is not None else None
+    audio = await store.storage.get_object(store.settings.source_bucket, stored.audio_key)
+    art = await store.get_cover(song_id)
+    stem = file_stem(stored.manifest.artist, stored.manifest.title)
+    audio_name = stem + PurePosixPath(stored.audio_key).suffix.lower()
+    cover_name = stem + _COVER_EXTENSIONS[art[1]] if art else None
+    txt = export_ultrastar(
+        title=stored.manifest.title,
+        artist=stored.manifest.artist,
+        audio=audio_name,
+        cover=cover_name,
+        lyrics=timed,
+        notes=[MelodyNote(**note) for note in melody],
+        offset=known.doc.lyric_offset if known is not None else 0.0,
+    )
+    files = [(stem + ".txt", txt.encode(), zipfile.ZIP_DEFLATED), (audio_name, audio, zipfile.ZIP_STORED)]
+    if art and cover_name:
+        files.append((cover_name, art[0], zipfile.ZIP_STORED))
+    return StreamingResponse(
+        zip_stream(files), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{stem}.zip"'}
+    )
