@@ -267,10 +267,11 @@ class LookupResult(BaseModel):
     checked: int
     found: int
     remaining: int  # files still waiting for a lookup: call again
+    failed: int  # requests that failed (those files stay unchecked and are tried again): LRCLIB may be down
 
     @classmethod
     def of(cls, counts: LookupCounts) -> "LookupResult":
-        return cls(checked=counts.checked, found=counts.found, remaining=counts.remaining)
+        return cls(checked=counts.checked, found=counts.found, remaining=counts.remaining, failed=counts.failed)
 
 
 @router.post("/api/v1/music/lookup", dependencies=[Depends(require_host)])
