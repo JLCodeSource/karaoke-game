@@ -107,7 +107,7 @@ def test_the_e2e_step_waits_for_redpanda_before_the_tests_start() -> None:
     step = e2e_step()
     assert "wait_for Redpanda" in step
     wait = step.index("wait_for Redpanda")
-    assert "rpk cluster health" in step[:wait]
+    assert "rpk cluster health -X admin.tls.enabled=true -X admin.tls.ca=/tls/ca.pem" in step[:wait]
     assert wait < step.index("pytest -m e2e")
 
 
