@@ -28,14 +28,16 @@ def _accounts(request: Request) -> Accounts | None:
     return accounts
 
 
+def _is_folder(root: Path | None) -> bool:
+    """Mounted means the music root names a folder: a path in the settings that is not there is not a mount."""
+    return root is not None and root.is_dir()
+
+
 @router.get("/api/v1/first-run")
 async def first_run(root: Root, library: Library, accounts: Annotated[Accounts | None, Depends(_accounts)]) -> FirstRun:
+    """What the guide needs to know, and nothing else: three booleans."""
     return FirstRun(
         host_exists=accounts is not None and bool(await accounts.hosts()),
         music_mounted=_is_folder(root),
         folders_chosen=library is not None and bool(await library.folders()),
     )
-
-
-def _is_folder(root: Path | None) -> bool:
-    return root is not None and root.is_dir()
