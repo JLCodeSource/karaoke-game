@@ -14,7 +14,6 @@ from lookups import RateLimiter, find_lyrics
 from music_library import MusicLibrary
 from shared.utils.logger import logger
 
-LRCLIB_SOURCE = "lrclib"
 logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO line for each request carries the song's artist and title
 
 

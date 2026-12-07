@@ -37,6 +37,7 @@ from music_scan import MusicFile
 ScanStatus = Literal["never", "scanning", "done", "failed"]
 MAX_PAGE_SIZE = 200
 UPSERT_BATCH = 500
+LRCLIB_SOURCE = "lrclib"  # a file's lyrics_source when its timed lyrics came from LRCLIB
 LOOKUP_AGAIN_AFTER = timedelta(days=7)  # LRCLIB is asked about a file without timed lyrics this seldom
 
 
@@ -349,7 +350,7 @@ class MusicLibrary:
             values |= {
                 "lyrics_found": True,
                 "lyrics_kind": "synced",
-                "lyrics_source": "lrclib",
+                "lyrics_source": LRCLIB_SOURCE,
                 "has_word_timing": bool(lyrics.word_lines),
             }
         async with self.sessions() as session, session.begin():
