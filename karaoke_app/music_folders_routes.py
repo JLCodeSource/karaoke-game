@@ -271,7 +271,9 @@ class LookupResult(BaseModel):
 
     @classmethod
     def of(cls, counts: LookupCounts) -> "LookupResult":
-        return cls(checked=counts.checked, found=counts.found, remaining=counts.remaining, failed=counts.failed)
+        return cls.model_validate(
+            counts, from_attributes=True
+        )  # every count the lookup keeps, so a new one needs no copy here
 
 
 @router.post("/api/v1/music/lookup", dependencies=[Depends(require_host)])
