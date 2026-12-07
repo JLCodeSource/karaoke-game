@@ -883,7 +883,7 @@ def test_the_full_check_lock_is_not_taken_twice_under_a_caller_that_holds_it(loc
     assert result.stdout.strip().endswith("took")
 
 
-LOCK_STUBS = (*STUBS, "docker", "npm", "node", "google-chrome")
+LOCK_STUBS = (*STUBS, "docker", "npm", "node")  # the browser tests only run in the image now: no host Chrome to stub
 
 
 def run_while_locked(repo: Path, tmp_path: Path, lock: Path, seconds: float = 4) -> tuple[bool, list[str]]:
