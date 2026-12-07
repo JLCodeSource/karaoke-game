@@ -25,11 +25,22 @@ export default defineConfig({
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: 0,
-  timeout: 15 * 60_000, // the first test may wait for a seeded song to go through separation on the CPU
+  // Locally the 31 tests take about 12 minutes in all. A test that outlasts its limit fails by name; a run that outlasts
+  // globalTimeout stops with the tests that finished reported (CI's job limit is 90 minutes, so a hang fails well inside it).
+  // The tests that wait for a song to go through separation on the CPU set their own, longer, limit.
+  timeout: 6 * 60_000,
+  globalTimeout: 45 * 60_000,
   expect: { timeout: 15_000 },
-  reporter: [["list"], ["html", { outputFolder: path.join(results, "report"), open: "never" }]],
+  // list prints each test as it starts (in CI) and finishes, with its duration; github adds annotations on the run
+  reporter: [
+    ["list", { printSteps: !!process.env.CI }],
+    ...(process.env.CI ? [["github"]] : []),
+    ["html", { outputFolder: path.join(results, "report"), open: "never" }],
+  ],
   use: {
     baseURL: process.env.E2E_API_URL || "http://localhost:8000",
+    actionTimeout: 30_000, // a click or fill that waits longer than this fails with the test's name
+    navigationTimeout: 60_000,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: "retain-on-failure",
