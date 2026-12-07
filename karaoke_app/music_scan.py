@@ -22,6 +22,7 @@ from mutagen.flac import FLAC
 from mutagen.id3 import ID3
 from mutagen.mp4 import MP4
 
+from music_timing import Sidecar, read_sidecar
 from settings import get_settings
 
 AUDIO_EXTENSIONS = frozenset({".mp3", ".flac", ".m4a", ".mp4", ".aac", ".ogg", ".oga", ".opus", ".wav", ".aiff", ".aif"})
@@ -48,6 +49,8 @@ class MusicFile:
     lyrics_from: str | None  # "lrc file" or "embedded"
     art_from: str | None  # "embedded" or "folder"
     size: int
+    has_word_timing: bool = False
+    has_pitch: bool = False
 
 
 @dataclass(frozen=True)
@@ -154,14 +157,19 @@ def _small_file(path: Path, cap: int, base: Path) -> bool:
     return path.is_file() and path.resolve().is_relative_to(base) and path.stat().st_size <= cap
 
 
-def _sidecar_text(song: Path, base: Path) -> str | None:
-    """The text of the ``.lrc`` file beside ``song`` (inside ``base``, at most the max_sidecar_bytes setting); None if none."""
-    sidecar = song.with_suffix(".lrc")
-    if not _small_file(sidecar, get_settings().max_sidecar_bytes, base):
+def _sidecar_bytes(path: Path, base: Path) -> bytes | None:
+    """A sidecar file's bytes when it is a small file inside ``base``; None otherwise (or when it cannot be read)."""
+    if not _small_file(path, get_settings().max_sidecar_bytes, base):
         return None
     with contextlib.suppress(OSError):
-        return sidecar.read_text(errors="replace") or None
+        return path.read_bytes()
     return None
+
+
+def _sidecar_text(song: Path, base: Path) -> str | None:
+    """The text of the ``.lrc`` file beside ``song`` (inside ``base``, at most the max_sidecar_bytes setting); None if none."""
+    data = _sidecar_bytes(song.with_suffix(".lrc"), base)
+    return data.decode(errors="replace") or None if data is not None else None
 
 
 def _folder_cover(folder: Path, base: Path) -> Path | None:
@@ -244,8 +252,10 @@ class MusicScanner:
         tags = _read_tags(audio)
         guessed_artist, guessed_title = names_from_filename(path)
         lyrics, lyrics_from = tags["lyrics"], "embedded" if tags["lyrics"] else None
-        sidecar_kind = lyrics_kind(_sidecar_text(path, base))
-        if sidecar_kind:
+        sidecar = read_sidecar(path, lambda sidecar: _sidecar_bytes(sidecar, base))
+        if sidecar:
+            lyrics, lyrics_from = "synced", sidecar.source
+        elif sidecar_kind := lyrics_kind(_sidecar_text(path, base)):  # an .lrc with no timestamps: plain words
             lyrics, lyrics_from = sidecar_kind, "lrc file"
         art_from = "embedded" if tags["art"] else ("folder" if _folder_cover(path.parent, base) else None)
         length = getattr(audio.info, "length", None)
@@ -259,6 +269,8 @@ class MusicScanner:
             lyrics_from=lyrics_from,
             art_from=art_from,
             size=size,
+            has_word_timing=bool(sidecar and sidecar.has_word_timing),
+            has_pitch=bool(sidecar and sidecar.has_pitch),
         )
 
     def scan(self) -> list[MusicFile]:
@@ -315,6 +327,14 @@ class MusicScanner:
         audio = _open_audio(path)
         embedded: str | None = _read_tags(audio)["lyrics_text"] if audio is not None else None
         return embedded or None
+
+    def sidecar(self, relative: str) -> Sidecar | None:
+        """The timing sidecar beside a file (UltraStar, .lrc, .ttml, .ass), parsed; None if there is none."""
+        path = self._audio_file(relative)
+        if path is None:
+            return None
+        base = self.root.resolve()
+        return read_sidecar(path, lambda sidecar: _sidecar_bytes(sidecar, base))
 
     def art(self, relative: str) -> tuple[bytes, str] | None:
         """A file's cover art (embedded first, then the folder's image) as (bytes, media type), or None."""
