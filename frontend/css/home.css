@@ -1,9 +1,0 @@
-/* The home page: one card per task, the first (singing) the biggest. */
-main { max-width: 760px; margin: 0 auto; padding: var(--space-5); }
-h1 { font-size: var(--text-2xl); margin: 0 0 var(--space-1); letter-spacing: .02em; }
-.home-tasks { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-4); margin-top: var(--space-5); }
-.home-task { display: grid; gap: var(--space-1); color: var(--ink); text-decoration: none; border: 1px solid var(--line); transition: border-color var(--fast) var(--ease); }
-.home-task:hover { border-color: var(--accent); }
-.home-task strong { font-size: var(--text-lg); }
-.home-task-main { grid-column: 1 / -1; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-.home-task-main .hint { color: var(--accent-ink); }
