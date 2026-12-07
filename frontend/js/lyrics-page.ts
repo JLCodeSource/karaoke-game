@@ -108,6 +108,9 @@ async function init(): Promise<void> {
   show(versions.edited ?? versions.original);
   $<HTMLButtonElement>("save").disabled = !host;
   $("revert").hidden = !host || versions.edited === null;
+  const exportLink = $<HTMLAnchorElement>("export");
+  exportLink.href = `/api/v1/songs/${encodeURIComponent(songId)}/ultrastar`;
+  exportLink.hidden = !host;
   $("status").textContent = host
     ? `${$("lines").children.length} lines. Change a line's words or time, then save.`
     : "Only a host can change the lyrics: sign in as a host on the Account page.";
