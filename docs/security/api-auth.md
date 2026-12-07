@@ -159,6 +159,7 @@ requests don't use up an address's allowance. Limits reset when the app restarts
 | `RATE_LIMIT_GUEST_SCORES` | 30 | `POST /api/v1/guest-performances`, and the TV's turn routes: `/queue/{id}/result`, `/queue/{id}/recording` |
 | `RATE_LIMIT_PHONE_ROOMS` | 60 | `POST /api/v1/phone/rooms` |
 | `RATE_LIMIT_SHARED_VIEWS` | 300 | `GET /api/v1/shared/{token}` and `/media`, one allowance for both |
+| `RATE_LIMIT_EXPORTS` | 20 | `GET /api/v1/songs/{id}/ultrastar`, a host's UltraStar zip download |
 
 The defaults are far above what a phone does at a party (a song a few minutes, a few queue taps) and stop a script. Raise a limit
 in the environment if one address legitimately fronts many guests (several phones behind one NAT), or lower it to be stricter.

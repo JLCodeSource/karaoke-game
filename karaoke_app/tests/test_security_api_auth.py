@@ -100,6 +100,7 @@ KEY_ROUTES = [
 # Every other managing route: a host's session only. The API key does not open them.
 HOST_ROUTES = [
     ("DELETE", f"/api/v1/songs/{SONG}"),
+    ("GET", f"/api/v1/songs/{SONG}/ultrastar"),
     ("PUT", f"/api/v1/songs/{SONG}/melody"),
     ("DELETE", f"/api/v1/songs/{SONG}/melody"),
     ("PUT", f"/api/v1/songs/{SONG}/lyric-lines"),
@@ -182,6 +183,7 @@ INVENTORY = {
     ("GET", "/ready"): "open",
     ("POST", "/api/v1/songs"): "host-or-key+same-origin",
     ("POST", "/api/v1/songs/ultrastar"): "host-or-key+same-origin",
+    ("GET", "/api/v1/songs/{song_id}/ultrastar"): "host+same-origin",  # rate-limited (RATE_LIMIT_EXPORTS)
     ("GET", "/api/v1/songs"): "open",
     ("GET", "/songs/{song_id}/status"): "open",
     ("GET", "/songs/{song_id}"): "open",
