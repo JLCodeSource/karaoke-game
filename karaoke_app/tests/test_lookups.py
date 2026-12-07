@@ -1,12 +1,14 @@
 """Online lookups for your music: LRCLIB lyrics, MusicBrainz recordings and Cover Art Archive covers (no network)."""
 
 import json
+import logging
 from collections.abc import Callable
 
 import httpx
 import pytest
 
 from lookups import RateLimiter, find_cover, find_lyrics, lucene_phrase, user_agent
+from shared.testing.logs import logged, text_of  # noqa: F401 - logged is a fixture, found by name
 
 PNG = b"\x89PNG\r\n\x1a\nfake"
 
@@ -179,3 +181,23 @@ async def test_a_slow_down_answer_is_tried_once_more(monkeypatch: pytest.MonkeyP
     assert await find_lyrics(client, "A", "B", 200.0) is None
     assert (len(seen), waits) == (1, [1.0]), "a wait longer than we are willing to make is not cut short: no retry"
     assert lookups.MAX_RETRY_WAIT < 120
+
+
+@pytest.mark.asyncio
+async def test_lookup_logs_name_the_host_and_error_class_never_the_title(
+    logged: list[logging.LogRecord],  # noqa: F811 - the fixture, imported by name
+) -> None:
+    def broken(request: httpx.Request) -> httpx.Response:
+        message = f"cannot reach {request.url}"
+        raise httpx.ConnectError(message)
+
+    client, _ = transport(broken)
+    assert await find_lyrics(client, "Secret Artist", "Secret Title", 200.0) is None
+    client, _ = transport(lambda _: httpx.Response(500))
+    assert await find_lyrics(client, "Secret Artist", "Secret Title", 200.0) is None
+    said = text_of(logged)
+    assert "lrclib.net" in said
+    assert "ConnectError" in said
+    assert "500" in said
+    for hidden in ("Secret", "track_name", "https://", "?"):
+        assert hidden not in said, f"the log says {hidden!r}"

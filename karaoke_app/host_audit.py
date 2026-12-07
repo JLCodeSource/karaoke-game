@@ -5,20 +5,24 @@ or revoked. Reads are not logged. The actor's name is copied in, so the log stil
 the account is deleted (its id is then cleared).
 """
 
+import asyncio
+import contextlib
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import Request
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, func, select
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, delete, func, select
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapped, mapped_column
 
 from catalog import Base
 from players import MAX_NAME, Accounts, PlayerInfo
+from shared.utils.logger import logger
 
 MAX_LISTED = 500
+GRANT_ACTIONS = ("grant host", "revoke host")  # kept longer than the route changes
 
 
 class HostAction(Base):
@@ -75,6 +79,58 @@ class HostAudit:
         async with self.sessions() as session:
             rows = (await session.execute(query)).scalars()
             return [LoggedAction(r.at, r.actor, r.action, r.target) for r in rows]
+
+    @staticmethod
+    async def _delete_older(session: AsyncSession, grant_actions: tuple[str, ...], days: float, *, grants: bool) -> int:
+        """Delete the grant/revoke rows (or all the others) older than ``days``; how many went."""
+        kind = HostAction.action.in_(grant_actions) if grants else HostAction.action.not_in(grant_actions)
+        result = await session.execute(delete(HostAction).where(kind, HostAction.at < func.now() - timedelta(days=days)))
+        return int(result.rowcount or 0)  # type: ignore[attr-defined]
+
+    async def prune(self, *, route_days: float, grant_days: float) -> int:
+        """Delete route-change rows older than ``route_days`` and grant/revoke rows older than ``grant_days``.
+
+        Returns the number deleted. A keep time of 0 (or less) keeps that kind of row for ever.
+        """
+        removed = 0
+        async with self.sessions() as session, session.begin():
+            if grant_days > 0:
+                removed += await self._delete_older(session, GRANT_ACTIONS, grant_days, grants=True)
+            if route_days > 0:
+                removed += await self._delete_older(session, GRANT_ACTIONS, route_days, grants=False)
+        return removed
+
+
+class HostAuditPruner:
+    """Background task that trims the log at start-up and then every ``interval_seconds``."""
+
+    def __init__(self, audit: HostAudit, *, route_days: float, grant_days: float, interval_seconds: float = 86400.0) -> None:
+        self.audit = audit
+        self.route_days = route_days
+        self.grant_days = grant_days
+        self.interval_seconds = interval_seconds
+        self._task: asyncio.Task[None] | None = None
+
+    async def run(self) -> None:
+        while True:
+            try:
+                removed = await self.audit.prune(route_days=self.route_days, grant_days=self.grant_days)
+                if removed:
+                    logger.info("Host audit log: removed %d old rows", removed)
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # a database that is away must not stop the app; the next round tries again
+                logger.exception("Host audit log: pruning failed")
+            await asyncio.sleep(self.interval_seconds)
+
+    def start(self) -> None:
+        self._task = asyncio.create_task(self.run())
+
+    async def stop(self) -> None:
+        if self._task:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
 
 
 async def log_host_action(audit: HostAudit | None, actor: Actor, action: str, target: str | None = None) -> None:

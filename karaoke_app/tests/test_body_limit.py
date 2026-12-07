@@ -19,6 +19,7 @@ MIB = 1024 * 1024
 COVER = 10 * MIB  # MAX_COVER_BYTES, the optional cover part of a song upload
 CHUNK = 64 * 1024
 SONGS = ("POST", "/api/v1/songs")
+ULTRASTAR = ("POST", "/api/v1/songs/ultrastar")
 RECORDINGS = ("POST", "/api/v1/recordings")
 TURN_VIDEO = ("POST", "/api/v1/queue/abc/recording")  # a turn's video, sent by the host's TV
 PITCH = ("POST", "/api/v1/debug/pitch-traces")
@@ -44,6 +45,7 @@ def small_limits(monkeypatch: pytest.MonkeyPatch) -> None:
 
 EXPECTED_CAPS = [
     (SONGS, 3 * 2 * MIB + 2 * MIB + COVER),
+    (ULTRASTAR, 2 * MIB + MIB + COVER + 64 * 1024),  # audio or archive, the txt, the cover and framing
     (RECORDINGS, 2 * MIB),
     (TURN_VIDEO, 2 * MIB),
     (PITCH, 5000),
