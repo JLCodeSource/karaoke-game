@@ -39,6 +39,7 @@ js/dom.js
 js/music-page.js
 js/first-run.js
 js/http.js
+js/welcome.js
 js/entry.js
 js/melody-page.js
 js/lyrics-page.js
