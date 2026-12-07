@@ -16,6 +16,7 @@ test("a player who is not a host sees the lines but cannot change or save them",
   );
   assert.equal(page.el("save").disabled, true);
   assert.equal(page.el("revert").hidden, true);
+  assert.equal(page.el("export").hidden, true, "the export is a host's");
   assert.equal(page.el("status").textContent, "Only a host can change the lyrics: sign in as a host on the Account page.");
   assert.deepEqual(changes, []);
 });

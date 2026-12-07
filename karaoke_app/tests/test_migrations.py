@@ -41,6 +41,7 @@ MIGRATION_TABLES["0008"] = MIGRATION_TABLES["0007"] | {"host_actions"}
 MIGRATION_TABLES["0009"] = MIGRATION_TABLES["0008"]  # who joined a turn, and when it was scored: columns on queue_entries
 MIGRATION_TABLES["0010"] = MIGRATION_TABLES["0009"]  # who added a queue turn is a column on queue_entries
 MIGRATION_TABLES["0011"] = MIGRATION_TABLES["0010"] | {"music_folders", "music_files"}
+MIGRATION_TABLES["0012"] = MIGRATION_TABLES["0011"]  # music file timing: columns on music_files
 
 
 def _plain(url: str) -> str:

@@ -2,7 +2,7 @@
 import { installPage, setGlobal, type FakeElement, type FakePage } from "./fake-dom.ts";
 import { reply } from "./helpers.ts";
 
-export const LYRICS_IDS = ["title", "status", "back", "lines", "save", "revert"];
+export const LYRICS_IDS = ["title", "status", "back", "lines", "save", "revert", "export"];
 
 export const ORIGINAL = [
   { text: "La la lah", start: 1, duration: 2 },
@@ -21,7 +21,7 @@ export interface LyricsWorld {
 
 /** The lyrics page's elements and a server holding ORIGINAL (and `edited`), for a host or not. */
 export function lyricsWorld({ search = "?id=s", host = true, edited = null as unknown[] | null } = {}): LyricsWorld {
-  const page = installPage(LYRICS_IDS, { back: "a", save: "button", revert: "button" });
+  const page = installPage(LYRICS_IDS, { back: "a", export: "a", save: "button", revert: "button" });
   const changes: [string, unknown][] = [];
   const saveStatus = { value: 200 };
   const revertStatus = { value: 204 };
