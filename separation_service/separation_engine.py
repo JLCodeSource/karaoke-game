@@ -42,6 +42,12 @@ SLOW_FACTOR = 3.0  # a run this many times slower than the expected rate is logg
 NVIDIA_SMI_TIMEOUT_SECONDS = 5
 
 
+def log_failure(what: str, err: Exception) -> None:
+    """Log a failed separation by its class (at ERROR); the traceback, whose text can hold a path, only at DEBUG."""
+    logger.error("%s (%s)", what, type(err).__name__)
+    logger.debug("%s: detail", what, exc_info=err)
+
+
 class SeparationError(Exception):
     """Raised when audio cannot be separated."""
 
@@ -344,7 +350,7 @@ class SeparationEngine:
             SeparationError: For any separation failure.
         """
         if not os.path.exists(audio_path):
-            msg = f"Audio file not found: {audio_path}"
+            msg = "Audio file not found"
             raise FileNotFoundError(msg)
 
         option = self._option_for(quality)
@@ -367,8 +373,9 @@ class SeparationEngine:
                 self._mix_accompaniment(option, Path(output_dir))
                 self._record(quality, option, time.perf_counter() - started, audio_length(audio_path), other_gpu_processes)
         except Exception as err:
-            logger.exception("Separation failed (%s, quality %s)", type(err).__name__, quality)
-            msg = f"Failed to separate audio: {err}"
+            log_failure(f"Separation failed (quality {quality})", err)
+            # our own errors name a stem, never a path; any other error is only named by its class
+            msg = f"Failed to separate audio ({err if isinstance(err, SeparationError) else type(err).__name__})"
             raise SeparationError(msg) from err
 
         extension = OUTPUT_FORMAT.lower()
@@ -376,6 +383,6 @@ class SeparationEngine:
         accompaniment = Path(output_dir) / f"{ACCOMPANIMENT_NAME}.{extension}"
         for expected in (vocals, accompaniment):
             if not expected.exists():
-                msg = f"Expected output not found after separation: {expected}"
+                msg = f"Expected output not found after separation: {expected.name}"
                 raise SeparationError(msg)
         return str(vocals), str(accompaniment)
