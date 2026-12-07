@@ -208,9 +208,11 @@ function settle(tr: ItemRow, result: ImportResult): void {
 const LOOKUP_BATCH = 20;
 
 /** The running totals, or the run's last word. */
+const lookupSums = (t: LookupTotals): string =>
+  `Checked ${t.checked}, found ${t.found}${t.failed ? `, ${t.failed} failed` : ""}${t.remaining ? `, ${t.remaining} left` : ""}`;
+
 function lookupWords(totals: LookupTotals): string {
-  const failed = totals.failed ? `, ${totals.failed} failed` : "";
-  const sums = `Checked ${totals.checked}, found ${totals.found}${failed}${totals.remaining ? `, ${totals.remaining} left` : ""}.`;
+  const sums = `${lookupSums(totals)}.`;
   if (totals.ended === "stopped") return `Stopped. ${sums}`;
   if (totals.ended === "failures") return `Stopped: LRCLIB could not be asked about ${totals.failed} files. ${sums}`;
   if (totals.ended === "stalled") return `Stopped: nothing more could be checked. ${sums}`;
@@ -230,7 +232,7 @@ async function findLyrics(): Promise<void> {
   try {
     const totals = await runLookup(() => lookupLyrics({ limit: LOOKUP_BATCH }, { host: true }), {
       stopped: () => stopLookup,
-      onProgress: (so) => say(`Checked ${so.checked}, found ${so.found}${so.failed ? `, ${so.failed} failed` : ""}, ${so.remaining} left…`),
+      onProgress: (so) => say(`${lookupSums(so)}…`),
     });
     say(lookupWords(totals));
   } catch (err) {
