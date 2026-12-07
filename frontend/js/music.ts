@@ -256,12 +256,30 @@ export interface LookupTotals {
   ended: "done" | "stopped" | "failures" | "stalled";
 }
 
-export const lookupLyrics = async (_scope: { folderId?: number; limit?: number }, _options: FetchOptions = {}): Promise<LookupBatch> => ({ checked: 0, found: 0, remaining: 0 });
+/** Ask LRCLIB about one batch of folder files that lack timed lyrics (a host's request; the server answers 503 when online lookups are off). */
+export const lookupLyrics = (scope: { folderId?: number; limit?: number }, options: FetchOptions = {}): Promise<LookupBatch> => {
+  const body: { folder_id?: number; limit?: number } = {};
+  if (scope.folderId !== undefined) body.folder_id = scope.folderId;
+  if (scope.limit !== undefined) body.limit = scope.limit;
+  return postJson("/api/v1/music/lookup", body, "Lyrics lookup failed", options);
+};
 
+/** Ask batch after batch, adding up the answers, until nothing remains, Stop is pressed, a batch fails everywhere or checks nothing. */
 export async function runLookup(
   next: () => Promise<LookupBatch>,
-  hooks: { stopped?: () => boolean; onProgress?: (totals: LookupTotals) => void } = {},
+  { stopped = () => false, onProgress }: { stopped?: () => boolean; onProgress?: (totals: LookupTotals) => void } = {},
 ): Promise<LookupTotals> {
-  void [next, hooks];
-  return { checked: 0, found: 0, failed: 0, remaining: 0, ended: "done" };
+  const totals: LookupTotals = { checked: 0, found: 0, failed: 0, remaining: 0, ended: "done" };
+  for (;;) {
+    const batch = await next();
+    const failed = batch.failed ?? 0;
+    totals.checked += batch.checked;
+    totals.found += batch.found;
+    totals.failed += failed;
+    totals.remaining = batch.remaining;
+    onProgress?.({ ...totals });
+    if (batch.remaining === 0) return totals;
+    const ended = stopped() ? "stopped" : failed > 0 && batch.found === 0 ? "failures" : batch.checked === 0 ? "stalled" : null;
+    if (ended) return { ...totals, ended };
+  }
 }
