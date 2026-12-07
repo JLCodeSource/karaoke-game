@@ -16,13 +16,14 @@ Everything here is bounded: the input size, the note count, every number and the
 """
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from itertools import groupby
 
 from lookups import TimedLine, TimedWord
 from lyric_formats import aligned_lines
 from models import MelodyNote
-from shared.schemas.lyric_alignment import WordTimedLyrics
+from shared.schemas.lyric_alignment import TimedLyrics, WordTimedLyrics
 from shared.schemas.song_package import LyricItem
 
 MAX_BYTES = 1_000_000
@@ -304,3 +305,18 @@ def _read_line(reader: _Reader, line: str) -> None:
     elif line.startswith(("P", "-", ":", "*")) or _UNKNOWN_NOTE.match(line):
         msg = f"a line is not a note, a break or a part: {line[:20]!r}"
         raise UltraStarError(msg)
+
+
+def export_ultrastar(
+    *,
+    title: str,
+    artist: str | None,
+    audio: str,
+    cover: str | None,
+    lyrics: TimedLyrics,
+    notes: Sequence[MelodyNote],
+    offset: float = 0.0,
+) -> str:
+    """The song as an UltraStar file (stub: written by the next commit)."""
+    del title, artist, audio, cover, lyrics, notes, offset
+    return ""
