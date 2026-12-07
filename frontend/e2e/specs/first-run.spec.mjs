@@ -3,15 +3,10 @@
 // chosen" to a song in the game: pick a folder inside the mounted music, follow its scan, choose the song in the library,
 // and wait until it can be sung. The stack's folders are taken out first and put back after, so the other specs see
 // what they expect. Keyboard-driven, and axe finds nothing wrong with the guide.
-import AxeBuilder from "@axe-core/playwright";
+import { expectNoAxeProblems } from "../harness/axe.mjs";
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 
 const READY = /One Note Ready/; // "Ready/E2E Synth - One Note Ready.wav": a timed .lrc beside it (tests/e2e/music_stub.py)
-
-async function expectNoAxeProblems(page) {
-  const found = await new AxeBuilder({ page }).analyze();
-  expect(found.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), "accessibility problems").toEqual([]);
-}
 
 test("a stack with no host leads to creating the first host, with the command to run", async ({ open }) => {
   const { page } = await open("host", { allow: SIGNED_OUT });

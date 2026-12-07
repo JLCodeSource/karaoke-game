@@ -2,17 +2,11 @@
 // music folder's files together (the stack's synthesised tracks, tests/e2e/music_stub.py), search and the filters narrow
 // the list, a chosen folder file goes through processing with its status on its row until it can be sung, and axe finds
 // nothing wrong with the page.
-import AxeBuilder from "@axe-core/playwright";
+import { expectNoAxeProblems } from "../harness/axe.mjs";
 import { test, expect } from "../harness/fixtures.mjs";
 
 const NOTHING = /Nothing Online/; // "Lookups/E2E Lookup - Nothing Online.wav": nothing in its tags, no lyrics
 const READY = /One Note Ready/; // "Ready/E2E Synth - One Note Ready.wav": a timed .lrc beside it
-
-/** axe finds nothing wrong with the page as drawn. */
-async function expectNoAxeProblems(page) {
-  const found = await new AxeBuilder({ page }).analyze();
-  expect(found.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), "accessibility problems").toEqual([]);
-}
 
 /** On the music folders page: scan every folder and wait until the scan has finished. */
 async function rescanAll(page) {
