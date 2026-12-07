@@ -74,7 +74,7 @@ test("the site opens on the song library: search, filters, and adding a folder f
 });
 
 test("a host finds lyrics online from the library page (the lookup is stubbed: no real LRCLIB calls)", async ({ open, seed }) => {
-  const host = await open("host");
+  const host = await open("host", { allow: [/^503 POST \/api\/v1\/music\/lookup/, /Failed to load resource.*503/] }); // the stubbed "switched off" answer
   const { page } = host;
   await seed.host(host.context);
   await page.goto("/music.html");
