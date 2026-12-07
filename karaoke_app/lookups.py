@@ -171,24 +171,30 @@ def _retry_after(response: httpx.Response) -> float:
         return 2.0
 
 
+def _host(url: str) -> str:
+    """The host of ``url``: what a lookup log says, never the path or the query (they hold a song title)."""
+    return urlsplit(url).hostname or "?"
+
+
 async def _get_json(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> JSONValue:
     """The JSON answer, or None. A 429 (LRCLIB) or 503 (MusicBrainz) is tried once more after the Retry-After wait,
     unless it asks for longer than ``MAX_RETRY_WAIT``: then the lookup gives up rather than come back early."""
+    host = _host(url)
     for attempt in (1, 2):
         try:
             response = await safe_get(client, url, params)
         except httpx.HTTPError as err:
-            logger.info("lookup %s failed: %s", url, err)
+            logger.info("lookup at %s failed (%s)", host, type(err).__name__)
             return None
         if response.status_code not in (429, 503) or attempt == 2:
             break
         wait = _retry_after(response)
         if wait > MAX_RETRY_WAIT:
-            logger.info("lookup %s: asked to wait %.0f s, giving up", url, wait)
+            logger.info("lookup at %s: asked to wait %.0f s, giving up", host, wait)
             return None
         await asyncio.sleep(wait)
     if response.status_code != 200:
-        logger.info("lookup %s answered %s", url, response.status_code)
+        logger.info("lookup at %s answered %s", host, response.status_code)
         return None
     with contextlib.suppress(ValueError):
         data: JSONValue = response.json()
@@ -358,7 +364,7 @@ async def find_cover(
         try:
             response = await safe_get(client, COVER_URL.format(release=release))
         except httpx.HTTPError as err:
-            logger.info("cover lookup failed: %s", err)
+            logger.info("cover lookup failed (%s)", type(err).__name__)
             continue
         mime = response.headers.get("content-type", "").split(";")[0].strip()
         if response.status_code == 200 and mime.startswith("image/"):

@@ -1,12 +1,15 @@
 """SongStore against the in-memory storage."""
 
 import json
+import logging
 
 import pytest
 from fakes import FakeStorage
+from minio.error import MinioException
 
 from shared.config import ACCOMPANIMENT_BUCKET, LYRICS_BUCKET, MELODY_BUCKET, SOURCE_BUCKET, VOCALS_BUCKET
 from shared.schemas.song_package import LyricItem, SongManifest
+from shared.testing.logs import logged, text_of  # noqa: F401 - logged is a fixture, found by name
 from store import SongStore
 
 
@@ -149,3 +152,25 @@ async def test_a_song_without_uploaded_stems_is_active_on_the_option_it_will_be_
 ) -> None:
     stored = await store.put_song(song_id, SongManifest(title="t", quality="melband"), b"a", ".mp3")
     assert stored.active_option == "melband"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_removal_logs_the_bucket_and_error_class_not_the_key(
+    store: SongStore,
+    storage: FakeStorage,
+    song_id: str,
+    logged: list[logging.LogRecord],  # noqa: F811 - the fixture, imported by name
+) -> None:
+    await store.put_song(song_id, SongManifest(title="t"), b"a", ".mp3")
+
+    async def refuse(bucket: str, key: str) -> None:
+        message = f"cannot delete {bucket}/{key}"
+        raise MinioException(message)
+
+    storage.delete_object = refuse  # type: ignore[method-assign,assignment]
+    await store.delete_song(song_id)
+    said = text_of(logged)
+    assert "could not remove" in said
+    assert "MinioException" in said
+    assert song_id not in said
+    assert ".mp3" not in said
