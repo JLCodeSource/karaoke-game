@@ -28,6 +28,11 @@ test("the song's lines load into one row each, with their time and words", () =>
   assert.equal(page.el("revert").hidden, true, "nothing to revert yet");
 });
 
+test("a host gets a link to download the song as an UltraStar zip", () => {
+  assert.equal(page.el("export").href, "/api/v1/songs/s/ultrastar");
+  assert.equal(page.el("export").hidden, false);
+});
+
 test("a host saves the corrected words and times, trimmed, on the session", async () => {
   wordsOf(rows(page)[0]).value = "  La la la ";
   timeOf(rows(page)[1]).value = "4";
