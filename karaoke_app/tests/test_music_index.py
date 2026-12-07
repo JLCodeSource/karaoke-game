@@ -44,7 +44,7 @@ async def test_a_scan_indexes_what_the_files_carry(library: MusicLibrary, root: 
         ("lanterns.wav", "Paper Lanterns", False, None),
     ], "sorted by artist: Night Choir before The Invented Band"
     assert page.files[1].artist == "The Invented Band"
-    assert page.files[1].pitch_found is None
+    assert (page.files[1].has_word_timing, page.files[1].has_pitch) == (False, False)
     assert page.files[1].song_id is None
     [listed] = await library.folders()
     assert (listed.scan_status, listed.file_count, listed.last_scan_at is not None) == ("done", 2, True)
@@ -126,3 +126,19 @@ async def test_search_filters_and_pages(library: MusicLibrary, root: Path) -> No
     assert [f.title for f in (await library.search(has_lyrics=False)).files] == ["Paper Lanterns"]
     page = await library.search(limit=2, offset=2)
     assert (page.total, [f.title for f in page.files]) == (3, ["Paper Lanterns"])
+
+
+@pytest.mark.asyncio
+async def test_sidecar_timing_is_stored_and_filtered(library: MusicLibrary, root: Path) -> None:
+    (root / "Jazz" / "harbour.txt").write_text("#TITLE:Glass Harbour\n#BPM:120\n: 0 4 0 Glass\n: 4 4 2 har\nE\n")
+    folder = await library.add_folder("Jazz", "Jazz", "tester")
+    await scan_folder(library, root, folder)
+    [found] = (await library.search()).files
+    assert (found.lyrics_found, found.lyrics_source, found.has_word_timing, found.has_pitch) == (
+        True,
+        "ultrastar file",
+        True,
+        True,
+    )
+    assert (await library.search(has_pitch=True)).total == (await library.search(has_word_timing=True)).total == 1
+    assert (await library.search(has_pitch=False)).total == 0

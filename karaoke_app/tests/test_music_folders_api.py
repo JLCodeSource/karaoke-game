@@ -173,8 +173,23 @@ def test_files_are_listed_with_filters_and_pages(api: TestClient) -> None:
         "synced",
         "embedded",
     )
-    assert (orbit["song_id"], orbit["pitch_found"]) == (None, None)
+    assert (orbit["song_id"], orbit["has_lyrics"], orbit["has_word_timing"], orbit["has_pitch"]) == (None, True, False, False)
     assert api.get("/api/v1/music/files", params={"page": 0}).status_code == 422
+
+
+def test_files_say_what_timing_they_have_and_can_be_filtered_by_it(api: TestClient, root: Path) -> None:
+    (root / "Jazz" / "harbour.txt").write_text("#TITLE:Glass Harbour\n#BPM:120\n: 0 4 0 Glass\n: 4 4 2 har\nE\n")
+    api.post(FOLDERS, json={"path": "."})
+    scan(api)
+
+    def titles(**params: str) -> list[str]:
+        return [f["title"] for f in api.get("/api/v1/music/files", params=params).json()["files"]]
+
+    [harbour] = api.get("/api/v1/music/files", params={"q": "harbour"}).json()["files"]
+    assert (harbour["lyrics"], harbour["lyrics_source"]) == ("synced", "ultrastar file")
+    assert (harbour["has_lyrics"], harbour["has_word_timing"], harbour["has_pitch"]) == (True, True, True)
+    assert titles(has_pitch="true") == titles(has_word_timing="true") == ["Glass Harbour"]
+    assert titles(has_pitch="false") == ["Quiet Orbit", "Paper Lanterns"]
 
 
 def test_chosen_files_are_imported_by_id_and_remembered(api: TestClient) -> None:
