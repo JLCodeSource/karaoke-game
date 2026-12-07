@@ -95,14 +95,19 @@ function filters(): { where: Where; lyrics: boolean; pitch: boolean } {
   };
 }
 
+/** "4 songs", or "1 of 4 songs" when the filters hide some. */
+function countLabel(shown: number, all: number): string {
+  const noun = `song${all === 1 ? "" : "s"}`;
+  return shown === all ? `${all} ${noun}` : `${shown} of ${all} ${noun}`;
+}
+
 /** Draw the items that pass the filters. */
 function draw(): void {
   const shown = filterItems(items, filters());
   $("library-rows").replaceChildren(...shown.map(row));
   $<HTMLInputElement>("select-all").checked = false;
   showChosen();
-  const noun = `song${items.length === 1 ? "" : "s"}`;
-  $("status").textContent = shown.length === items.length ? `${items.length} ${noun}` : `${shown.length} of ${items.length} ${noun}`;
+  $("status").textContent = countLabel(shown.length, items.length);
 }
 
 let latest = 0;
