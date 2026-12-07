@@ -7,21 +7,27 @@ export interface FirstRun {
   folders_chosen: boolean;
 }
 
+/** The guide's steps, in order: create the first host, sign in as one, mount music, pick folders, choose songs. */
 export type Step = "host" | "sign-in" | "mount" | "pick" | "songs";
 
 export async function getFirstRun(base = "", fetchImpl: typeof fetch = (input, init) => fetch(input, init)): Promise<FirstRun> {
-  void base;
-  void fetchImpl;
-  return { host_exists: true, music_mounted: true, folders_chosen: true };
+  const res = await fetchImpl(`${base}/api/v1/first-run`);
+  if (!res.ok) throw new Error(`Could not read the first-run state (${res.status})`);
+  return (await res.json()) as FirstRun;
 }
 
+/** Where a visitor is in the guide. Folders chosen means the music is set up, whoever is looking. */
 export function firstRunStep(status: FirstRun, signedInHost: boolean): Step {
-  void status;
-  void signedInHost;
-  return "songs";
+  if (!status.host_exists) return "host";
+  if (status.folders_chosen) return "songs";
+  if (!signedInHost) return "sign-in";
+  return status.music_mounted ? "pick" : "mount";
 }
 
+/**
+ * Whether the library points at the guide: a fresh install, or music mounted that nobody chose folders in. An install
+ * with folders, or a host who only uploads (nothing mounted), is left alone.
+ */
 export function needsGuide(status: FirstRun): boolean {
-  void status;
-  return false;
+  return !status.host_exists || (status.music_mounted && !status.folders_chosen);
 }
