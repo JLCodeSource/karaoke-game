@@ -237,3 +237,31 @@ export function folderLabel(folder: MusicFolder): string {
   if (folder.scan_status === "failed") return `${folder.label}: the last scan failed (${plural(folder.file_count, "file")} from before)`;
   return `${folder.label}: ${plural(folder.file_count, "file")}`;
 }
+
+/** What one lookup request (POST /api/v1/music/lookup) did: files asked about, files that got lyrics, files still waiting. */
+export interface LookupBatch {
+  checked: number;
+  found: number;
+  remaining: number;
+  /** Files LRCLIB could not be asked about (a failure, not "no lyrics"); absent from older servers. */
+  failed?: number;
+}
+
+export interface LookupTotals {
+  checked: number;
+  found: number;
+  failed: number;
+  remaining: number;
+  /** done: nothing remains; stopped: the host pressed Stop; failures: a batch failed and found nothing; stalled: a batch checked nothing. */
+  ended: "done" | "stopped" | "failures" | "stalled";
+}
+
+export const lookupLyrics = async (_scope: { folderId?: number; limit?: number }, _options: FetchOptions = {}): Promise<LookupBatch> => ({ checked: 0, found: 0, remaining: 0 });
+
+export async function runLookup(
+  next: () => Promise<LookupBatch>,
+  hooks: { stopped?: () => boolean; onProgress?: (totals: LookupTotals) => void } = {},
+): Promise<LookupTotals> {
+  void [next, hooks];
+  return { checked: 0, found: 0, failed: 0, remaining: 0, ended: "done" };
+}
