@@ -163,16 +163,22 @@ def test_json_fixture_shapes_round_trip() -> None:
     assert json.loads(json.dumps(lrclib_record(1)))["duration"] == 1
 
 
-@pytest.mark.asyncio
-async def test_a_slow_down_answer_is_tried_once_more(monkeypatch: pytest.MonkeyPatch) -> None:
-    import lookups
-
-    waits: list[float] = []
+@pytest.fixture
+def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Retry-After waits do not sleep; each one asked for is listed."""
+    asked: list[float] = []
 
     async def no_sleep(seconds: float) -> None:
-        waits.append(seconds)
+        asked.append(seconds)
 
     monkeypatch.setattr("lookups.asyncio.sleep", no_sleep)
+    return asked
+
+
+@pytest.mark.asyncio
+async def test_a_slow_down_answer_is_tried_once_more(waits: list[float]) -> None:
+    import lookups
+
     answers = [httpx.Response(503, headers={"retry-after": "1"}), httpx.Response(200, json=[lrclib_record(200)])]
     client, seen = transport(lambda _: answers.pop(0))
     assert await find_lyrics(client, "A", "Paper Lanterns", 200.0) is not None
@@ -226,12 +232,9 @@ async def test_no_match_is_a_miss_not_a_failure(handler: Callable[[httpx.Request
     ids=["timeout", "500", "502", "429"],
 )
 async def test_a_failed_request_raises_instead_of_looking_like_a_miss(
-    handler: Callable[[httpx.Request], httpx.Response], monkeypatch: pytest.MonkeyPatch
+    handler: Callable[[httpx.Request], httpx.Response],
+    waits: list[float],  # noqa: ARG001 - keeps a 429's retry from sleeping
 ) -> None:
-    async def no_sleep(_: float) -> None:
-        return None
-
-    monkeypatch.setattr("lookups.asyncio.sleep", no_sleep)
     client, _ = transport(handler)
     with pytest.raises(LookupFailedError):
         await find_lyrics_or_fail(client, "A", "B", 200.0)
