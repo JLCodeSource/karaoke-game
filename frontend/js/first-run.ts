@@ -1,4 +1,5 @@
 // The first-run guide's logic (welcome-page.ts draws it): which step a fresh install is at, from what the server says.
+import { defaultFetch } from "./http.js";
 
 /** GET /api/v1/first-run: booleans only. */
 export interface FirstRun {
@@ -10,7 +11,7 @@ export interface FirstRun {
 /** The guide's steps, in order: create the first host, sign in as one, mount music, pick folders, choose songs. */
 export type Step = "host" | "sign-in" | "mount" | "pick" | "songs";
 
-export async function getFirstRun(base = "", fetchImpl: typeof fetch = (input, init) => fetch(input, init)): Promise<FirstRun> {
+export async function getFirstRun(base = "", fetchImpl: typeof fetch = defaultFetch): Promise<FirstRun> {
   const res = await fetchImpl(`${base}/api/v1/first-run`);
   if (!res.ok) throw new Error(`Could not read the first-run state (${res.status})`);
   return (await res.json()) as FirstRun;

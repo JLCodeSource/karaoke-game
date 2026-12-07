@@ -1,6 +1,7 @@
 // Your music folder (pure helpers and a fetch wrapper; music-page.js draws the page).
 
 import { describeError, responseDetail } from "./errors.js";
+import { defaultFetch } from "./http.js";
 import { HOST_SESSION_REFUSED, keyHeader } from "./host-key.js";
 
 /** One file of the music folder, as GET /api/v1/music lists it. */
@@ -35,7 +36,6 @@ type FetchOptions = { base?: string; fetchImpl?: typeof fetch; apiKey?: string; 
 const PAGE_SIZE = 200;
 /** A stop for a runaway listing: 50 pages is 10 000 files. */
 const MAX_PAGES = 50;
-const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
 /** 3:07 for 187.4 seconds; "" when unknown. */
 export function formatDuration(seconds: number | null | undefined): string {
