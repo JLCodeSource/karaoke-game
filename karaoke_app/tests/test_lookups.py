@@ -7,7 +7,7 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from lookups import RateLimiter, find_cover, find_lyrics, lucene_phrase, user_agent
+from lookups import LookupFailedError, RateLimiter, find_cover, find_lyrics, find_lyrics_or_fail, lucene_phrase, user_agent
 from shared.testing.logs import logged, text_of  # noqa: F401 - logged is a fixture, found by name
 
 PNG = b"\x89PNG\r\n\x1a\nfake"
@@ -201,3 +201,38 @@ async def test_lookup_logs_name_the_host_and_error_class_never_the_title(
     assert "500" in said
     for hidden in ("Secret", "track_name", "https://", "?"):
         assert hidden not in said, f"the log says {hidden!r}"
+
+
+def refused_with(status_code: int) -> Callable[[httpx.Request], httpx.Response]:
+    return lambda _: httpx.Response(status_code)
+
+
+def timing_out(request: httpx.Request) -> httpx.Response:
+    message = "slow"
+    raise httpx.ReadTimeout(message, request=request)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("handler", [refused_with(404), lambda _: httpx.Response(200, json=[])], ids=["404", "empty"])
+async def test_no_match_is_a_miss_not_a_failure(handler: Callable[[httpx.Request], httpx.Response]) -> None:
+    client, _ = transport(handler)
+    assert await find_lyrics_or_fail(client, "A", "B", 200.0) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "handler",
+    [timing_out, refused_with(500), refused_with(502), refused_with(429)],
+    ids=["timeout", "500", "502", "429"],
+)
+async def test_a_failed_request_raises_instead_of_looking_like_a_miss(
+    handler: Callable[[httpx.Request], httpx.Response], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def no_sleep(_: float) -> None:
+        return None
+
+    monkeypatch.setattr("lookups.asyncio.sleep", no_sleep)
+    client, _ = transport(handler)
+    with pytest.raises(LookupFailedError):
+        await find_lyrics_or_fail(client, "A", "B", 200.0)
+    assert await find_lyrics(client, "A", "B", 200.0) is None, "find_lyrics keeps answering None for its other callers"

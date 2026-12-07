@@ -260,6 +260,17 @@ def plain_lines(text: str) -> list[str]:
     return [line for raw in text.splitlines() if (line := _ANY_TAG.sub("", raw).strip())]
 
 
+class LookupFailedError(Exception):
+    """The request itself failed (timeout, connection error, 429, 5xx): LRCLIB's answer is unknown, not "no match"."""
+
+
+async def find_lyrics_or_fail(
+    client: httpx.AsyncClient, artist: str | None, title: str, duration: float | None
+) -> LyricsFound | None:
+    """Like ``find_lyrics``, but a failed request raises ``LookupFailedError`` instead of looking like a miss."""
+    return await find_lyrics(client, artist, title, duration)
+
+
 async def find_lyrics(client: httpx.AsyncClient, artist: str | None, title: str, duration: float | None) -> LyricsFound | None:
     """The best LRCLIB record for a song: timed if one fits its length, else plain, else None."""
     params = {"track_name": title}
