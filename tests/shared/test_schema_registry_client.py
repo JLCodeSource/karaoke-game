@@ -4,14 +4,18 @@ The wrong answers come from a small real HTTP server (the Redpanda registry neve
 """
 
 import json
+import ssl
+import subprocess
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
 import pytest
 
 from shared.testing.servers import free_port
 from shared.utils.schema_registry import SchemaRegistry, SchemaRegistryError, subject_for
+from tests.compose_support import ROOT
 from tests.shared.ping_model import Ping
 
 
@@ -125,3 +129,36 @@ def test_schema_text_refuses_a_reply_without_the_schema(stub_registry: list[Stub
 def test_schema_text_of_an_id_the_real_registry_does_not_have(schema_registry_url: str) -> None:
     with pytest.raises(SchemaRegistryError, match="failed"):
         SchemaRegistry(schema_registry_url).schema_text(987654321)
+
+
+def test_the_client_trusts_the_ca_named_by_the_environment_for_https(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The registry is HTTPS with the certificate of ops/redpanda-tls.sh: the client verifies it against REDPANDA_TLS_CA."""
+    folder = tmp_path / "tls"
+    subprocess.run([str(ROOT / "ops" / "redpanda-tls.sh"), str(folder)], check=True, capture_output=True)  # noqa: S603
+    body = json.dumps({"schema": "{}"}).encode()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.schemaregistry.v1+json")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - the base class's signature
+            pass
+
+    server = HTTPServer(("127.0.0.1", free_port()), Handler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(folder / "broker.pem", folder / "broker.key")
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        registry = SchemaRegistry(f"https://127.0.0.1:{server.server_port}")
+        monkeypatch.delenv("REDPANDA_TLS_CA", raising=False)
+        with pytest.raises(SchemaRegistryError):  # a certificate nobody vouches for is refused
+            registry.schema_text(1)
+        monkeypatch.setenv("REDPANDA_TLS_CA", str(folder / "ca.pem"))
+        assert registry.schema_text(1) == "{}"
+    finally:
+        server.shutdown()
+        server.server_close()

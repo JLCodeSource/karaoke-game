@@ -9,6 +9,7 @@ carries its schema's id in the ``schema-id`` header.
 
 import json
 import os
+import ssl
 
 import httpx
 from pydantic import BaseModel
@@ -46,6 +47,13 @@ def basic_auth() -> httpx.BasicAuth | None:
     return httpx.BasicAuth(user, password) if user and password else None
 
 
+def tls_verify() -> ssl.SSLContext | bool:
+    """How a client checks the registry's certificate: against REDPANDA_TLS_CA (the CA of ops/redpanda-tls.sh), else the
+    system's CAs. Plain http URLs ignore it."""
+    ca_file = os.getenv("REDPANDA_TLS_CA")
+    return ssl.create_default_context(cafile=ca_file) if ca_file else True
+
+
 class SchemaRegistry:
     """A small synchronous client of the registry's REST API (the callers run it in a thread)."""
 
@@ -61,6 +69,7 @@ class SchemaRegistry:
                 json=body,
                 headers={"Content-Type": CONTENT_TYPE},
                 auth=basic_auth(),
+                verify=tls_verify(),
                 timeout=self.timeout,
             )
             response.raise_for_status()

@@ -9,6 +9,7 @@ from kafka.errors import KafkaTimeoutError
 from shared.testing.servers import RedpandaServer
 from shared.utils import redpanda
 from shared.utils.redpanda import RedpandaClient, kafka_auth_settings, scram_settings
+from shared.utils.schema_registry import tls_verify
 
 SCRAM = {
     "security_protocol": "SASL_PLAINTEXT",
@@ -166,7 +167,26 @@ def http_status(redpanda_server: RedpandaServer, api: str, auth: tuple[str, str]
     attribute, path = HTTP_APIS[api]
     base = getattr(redpanda_server, attribute)
     assert base, f"the test broker publishes no {api}"
-    return httpx.get(base + path, auth=auth, timeout=10).status_code
+    return httpx.get(base + path, auth=auth, timeout=10, verify=tls_verify()).status_code
+
+
+@pytest.mark.parametrize("api", HTTP_APIS)
+def test_the_http_apis_are_https_only(api: str, redpanda_server: RedpandaServer) -> None:
+    """The login is HTTP basic: over plain HTTP it would travel in the clear."""
+    attribute, path = HTTP_APIS[api]
+    base = getattr(redpanda_server, attribute)
+    assert base.startswith("https://")
+    plain = "http://" + base.removeprefix("https://")
+    with pytest.raises(httpx.HTTPError):
+        httpx.get(plain + path, auth=(redpanda_server.user or "", redpanda_server.password or ""), timeout=10)
+
+
+@pytest.mark.parametrize("api", HTTP_APIS)
+def test_the_http_apis_are_refused_by_a_client_that_does_not_trust_the_ca(api: str, redpanda_server: RedpandaServer) -> None:
+    attribute, path = HTTP_APIS[api]
+    base = getattr(redpanda_server, attribute)
+    with pytest.raises(httpx.ConnectError):
+        httpx.get(base + path, auth=(redpanda_server.user or "", redpanda_server.password or ""), timeout=10)
 
 
 @pytest.mark.parametrize("api", HTTP_APIS)
