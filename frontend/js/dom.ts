@@ -34,3 +34,21 @@ export function makeButton(text: string, label: string, onclick: () => unknown, 
 export function setText(el: HTMLElement, text: string): void {
   if (el.textContent !== text) el.textContent = text;
 }
+
+/** A small cover image: decoration (the song is named beside it), fetched only when it scrolls into view. */
+export function coverImage(src: string, title = ""): HTMLImageElement {
+  const img = document.createElement("img");
+  img.src = src;
+  img.alt = "";
+  img.loading = "lazy";
+  if (title) img.title = title;
+  return img;
+}
+
+/** A new element with a class and text, either left out when empty. */
+export function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text) el.textContent = text;
+  return el;
+}
