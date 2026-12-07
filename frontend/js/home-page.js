@@ -6,7 +6,7 @@ import { filterItems, mergeLibrary } from "./home-library.js";
 import { hideKeyForHost, KEY_STORE } from "./host-key.js";
 import { pollStatus, listSongs } from "./ingest.js";
 import { debounce, libraryParams, songPage } from "./library.js";
-import { importLabel, importOneSong, importSummary, KeyRefusedError, listMusic } from "./music.js";
+import { importLabel, importOneSong, importSummary, KeyRefusedError, listAllMusic } from "./music.js";
 /** What a row says while its file has not been sent yet, or is being sent. */
 const PENDING = new Set(["Waiting…", "Adding…"]);
 const STATE_WORDS = { queued: "waiting", processing: "being prepared", failed: "Failed to prepare" };
@@ -104,7 +104,7 @@ async function refresh() {
     try {
         const [songs, music] = await Promise.all([
             listSongs({ params: libraryParams({ q }) }),
-            listMusic(q).catch(() => ({ configured: true, total: 0, files: [] })), // the catalog still lists
+            listAllMusic(q).catch(() => ({ configured: true, total: 0, files: [] })), // the catalog still lists
         ]);
         if (ask !== latest)
             return; // a newer search has started
