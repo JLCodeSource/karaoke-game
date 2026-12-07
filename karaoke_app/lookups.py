@@ -179,21 +179,22 @@ def _host(url: str) -> str:
 async def _get_json(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> JSONValue:
     """The JSON answer, or None. A 429 (LRCLIB) or 503 (MusicBrainz) is tried once more after the Retry-After wait,
     unless it asks for longer than ``MAX_RETRY_WAIT``: then the lookup gives up rather than come back early."""
+    host = _host(url)
     for attempt in (1, 2):
         try:
             response = await safe_get(client, url, params)
         except httpx.HTTPError as err:
-            logger.info("lookup at %s failed (%s)", _host(url), type(err).__name__)
+            logger.info("lookup at %s failed (%s)", host, type(err).__name__)
             return None
         if response.status_code not in (429, 503) or attempt == 2:
             break
         wait = _retry_after(response)
         if wait > MAX_RETRY_WAIT:
-            logger.info("lookup at %s: asked to wait %.0f s, giving up", _host(url), wait)
+            logger.info("lookup at %s: asked to wait %.0f s, giving up", host, wait)
             return None
         await asyncio.sleep(wait)
     if response.status_code != 200:
-        logger.info("lookup at %s answered %s", _host(url), response.status_code)
+        logger.info("lookup at %s answered %s", host, response.status_code)
         return None
     with contextlib.suppress(ValueError):
         data: JSONValue = response.json()
