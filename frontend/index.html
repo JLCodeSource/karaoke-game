@@ -38,6 +38,11 @@
     <input id="import-key" type="password" placeholder="API key" aria-label="API key" autocomplete="off" title="The game's API key: adding songs needs it, like uploading a song does">
     <button id="process-selected" class="btn btn-primary" disabled title="Separate the voice from the music and find the notes of the chosen files">Add selected to the game</button>
   </div>
+  <div class="bar" id="lookup-bar" hidden>
+    <button id="find-lyrics" class="btn" title="Ask LRCLIB for timed lyrics of the folder files that have none">Find lyrics online</button>
+    <button id="stop-lookup" class="btn" hidden>Stop</button>
+    <span id="lookup-status" role="status"></span>
+  </div>
   <p id="status" aria-live="polite"></p>
   <table id="library-table" hidden>
     <thead><tr><th>Cover</th><th>Song</th><th>Where</th><th>Lyrics</th><th>Pitch</th><th>State</th>
