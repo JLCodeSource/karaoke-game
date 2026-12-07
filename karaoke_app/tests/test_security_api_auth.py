@@ -220,6 +220,7 @@ INVENTORY = {
     ("POST", "/api/v1/music/enrich"): "same-origin",
     ("GET", "/api/v1/music/found-art"): "open",
     ("POST", "/api/v1/music/import"): "host-or-key+same-origin",
+    ("GET", "/api/v1/first-run"): "open",
     ("GET", "/api/v1/music/folders"): "open",
     ("POST", "/api/v1/music/folders"): "host+same-origin",
     ("DELETE", "/api/v1/music/folders/{folder_id}"): "host+same-origin",
