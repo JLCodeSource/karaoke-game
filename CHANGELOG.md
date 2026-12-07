@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### A guided first run
+
+* A fresh install now opens on a **Get started** guide (`welcome.html`, pointed to from the library): create the first host,
+  point the game at your music under `MUSIC_HOST_ROOT`, choose songs, test the microphone. What it shows comes from the
+  server (`GET /api/v1/first-run`: three booleans), so an install that already has a host and folders never sees it.
+* The quick start now leads with `MUSIC_HOST_ROOT` and the host account. Uploading with `KARAOKE_API_KEY` stays, for scripts and the API.
+
 ### Redeploy: TLS on Redpanda's HTTP APIs
 
 * The schema registry, HTTP proxy and admin API of Redpanda now speak HTTPS only, with the certificate you already have
