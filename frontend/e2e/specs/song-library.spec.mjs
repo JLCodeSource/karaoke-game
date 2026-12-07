@@ -41,7 +41,7 @@ test("the site opens on the song library: search, filters, and adding a folder f
 
   // filters: where a song is, and whether it has lyrics
   await page.getByLabel("Show").selectOption("folders");
-  await expect(rows.filter({ hasNotText: /In your folders|your folders/ })).toHaveCount(0);
+  await expect(rows.filter({ hasNotText: /your folders/ })).toHaveCount(0);
   await page.getByLabel("Show").selectOption("all");
   await page.getByLabel("Has lyrics").check();
   await expect(rows.filter({ hasText: NOTHING })).toHaveCount(0);
