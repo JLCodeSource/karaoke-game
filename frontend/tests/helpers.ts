@@ -73,8 +73,8 @@ export class FakeMedia {
 export const mediaWithSrc = (): FakeMedia & { src: string } => Object.assign(new FakeMedia(), { src: "" });
 
 /** A fetch answer: enough of a Response for the code under test (`ok`, `status`, `json()`). */
-export function reply(body: unknown = {}, { status = 200 }: { status?: number } = {}): Response {
-  return { ok: status >= 200 && status < 300, status, json: async () => body } as unknown as Response;
+export function reply(body: unknown = {}, { status = 200, headers = {} }: { status?: number; headers?: Record<string, string> } = {}): Response {
+  return { ok: status >= 200 && status < 300, status, json: async () => body, headers: new Headers(headers) } as unknown as Response;
 }
 
 /** A fetch that asks `handler` (given the url as text) for each answer. */

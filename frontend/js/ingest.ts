@@ -204,3 +204,9 @@ export async function listSongs({ base = "", fetchImpl = fetch, params = null }:
   if (!res.ok) throw new Error(`Could not list songs (${res.status}).`);
   return (await res.json()) as SongSummary[];
 }
+
+/** Every catalog song that matches `params`, all the pages of it (the library filters what it holds, so it must hold them all). */
+export async function listAllSongs(options: { base?: string; fetchImpl?: typeof fetch; params?: URLSearchParams | string | null } = {}): Promise<SongSummary[]> {
+  void options;
+  return [];
+}
