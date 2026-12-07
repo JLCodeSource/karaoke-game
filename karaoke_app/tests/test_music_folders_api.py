@@ -280,10 +280,27 @@ def test_a_lookup_adds_timed_lyrics_from_lrclib_to_files_that_lack_them(api: Tes
     scan(api)
     done = api.post("/api/v1/music/lookup", json={})
     assert done.status_code == 200
-    assert done.json() == {"checked": 2, "found": 1, "remaining": 0}
+    assert done.json() == {"checked": 2, "found": 1, "remaining": 0, "failed": 0}
     assert sorted(asked) == ["Glass Harbour", "Paper Lanterns"], "the file with embedded timed lyrics is not asked about"
     [lanterns] = api.get("/api/v1/music/files", params={"q": "lanterns"}).json()["files"]
     assert (lanterns["has_lyrics"], lanterns["lyrics"], lanterns["lyrics_source"]) == (True, "synced", "lrclib")
+
+
+def test_a_lookup_reports_failed_requests_and_tries_those_files_again(api: TestClient) -> None:
+    def down(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(503)
+
+    assert isinstance(api.app, FastAPI)
+    api.app.dependency_overrides[deps.get_lookup_client] = lambda: httpx.AsyncClient(transport=httpx.MockTransport(down))
+    api.post(FOLDERS, json={"path": "."})
+    scan(api)
+    outage = api.post("/api/v1/music/lookup", json={})
+    assert outage.status_code == 200
+    assert outage.json() == {"checked": 0, "found": 0, "remaining": 2, "failed": 2}
+
+    asked = lrclib_has_timed_lyrics_for_lanterns(api)
+    assert api.post("/api/v1/music/lookup", json={}).json() == {"checked": 2, "found": 1, "remaining": 0, "failed": 0}
+    assert sorted(asked) == ["Glass Harbour", "Paper Lanterns"], "the outage was not remembered as not found"
 
 
 def test_a_lookup_is_off_when_online_lookups_are_switched_off(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
