@@ -6,7 +6,7 @@ import { filterItems, mergeLibrary, type LibraryItem, type Where } from "./home-
 import { hideKeyForHost, KEY_STORE } from "./host-key.js";
 import { pollStatus, listSongs, type SongStatus } from "./ingest.js";
 import { debounce, libraryParams, songPage } from "./library.js";
-import { importLabel, importOneSong, importSummary, KeyRefusedError, listMusic, type ImportResult, type MusicFile } from "./music.js";
+import { importLabel, importOneSong, importSummary, KeyRefusedError, listAllMusic, type ImportResult, type MusicFile } from "./music.js";
 
 /** A table row that remembers the item it shows and its checkbox. */
 type ItemRow = HTMLTableRowElement & { item: LibraryItem; pick: HTMLInputElement | null; state: HTMLElement; where: HTMLElement };
@@ -113,7 +113,7 @@ async function refresh(): Promise<void> {
   try {
     const [songs, music] = await Promise.all([
       listSongs({ params: libraryParams({ q }) }),
-      listMusic(q).catch(() => ({ configured: true, total: 0, files: [] as MusicFile[] })), // the catalog still lists
+      listAllMusic(q).catch(() => ({ configured: true, total: 0, files: [] as MusicFile[] })), // the catalog still lists
     ]);
     if (ask !== latest) return; // a newer search has started
     items = mergeLibrary(songs, music.files);
