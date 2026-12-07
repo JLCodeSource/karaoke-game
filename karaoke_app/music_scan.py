@@ -157,16 +157,6 @@ def _small_file(path: Path, cap: int, base: Path) -> bool:
     return path.is_file() and path.resolve().is_relative_to(base) and path.stat().st_size <= cap
 
 
-def _sidecar_text(song: Path, base: Path) -> str | None:
-    """The text of the ``.lrc`` file beside ``song`` (inside ``base``, at most the max_sidecar_bytes setting); None if none."""
-    sidecar = song.with_suffix(".lrc")
-    if not _small_file(sidecar, get_settings().max_sidecar_bytes, base):
-        return None
-    with contextlib.suppress(OSError):
-        return sidecar.read_text(errors="replace") or None
-    return None
-
-
 def _sidecar_bytes(path: Path, base: Path) -> bytes | None:
     """A sidecar file's bytes when it is a small file inside ``base``; None otherwise (or when it cannot be read)."""
     if not _small_file(path, get_settings().max_sidecar_bytes, base):
@@ -174,6 +164,12 @@ def _sidecar_bytes(path: Path, base: Path) -> bytes | None:
     with contextlib.suppress(OSError):
         return path.read_bytes()
     return None
+
+
+def _sidecar_text(song: Path, base: Path) -> str | None:
+    """The text of the ``.lrc`` file beside ``song`` (inside ``base``, at most the max_sidecar_bytes setting); None if none."""
+    data = _sidecar_bytes(song.with_suffix(".lrc"), base)
+    return data.decode(errors="replace") or None if data is not None else None
 
 
 def _folder_cover(folder: Path, base: Path) -> Path | None:
