@@ -199,7 +199,14 @@ export async function pollStatus(
   throw new Error("Gave up waiting for the song to finish.");
 }
 
-export async function listSongs({ base = "", fetchImpl = fetch, params = null }: { base?: string; fetchImpl?: typeof fetch; params?: URLSearchParams | string | null } = {}): Promise<SongSummary[]> {
+/** What reading the song list takes: where, how, and the query (search and sort). */
+export interface SongListOptions {
+  base?: string;
+  fetchImpl?: typeof fetch;
+  params?: URLSearchParams | string | null;
+}
+
+export async function listSongs({ base = "", fetchImpl = fetch, params = null }: SongListOptions = {}): Promise<SongSummary[]> {
   const query = params && String(params) ? `?${params}` : "";
   const res = await fetchImpl(`${base}/api/v1/songs${query}`);
   if (!res.ok) throw new Error(`Could not list songs (${res.status}).`);
@@ -207,7 +214,7 @@ export async function listSongs({ base = "", fetchImpl = fetch, params = null }:
 }
 
 /** One page of the catalog and how many songs match in all (X-Total-Count; without it, the page is all there is). */
-async function listSongsPage(page: number, { base = "", fetchImpl = fetch, params = null }: { base?: string; fetchImpl?: typeof fetch; params?: URLSearchParams | string | null }): Promise<Page<SongSummary>> {
+async function listSongsPage(page: number, { base = "", fetchImpl = fetch, params = null }: SongListOptions): Promise<Page<SongSummary>> {
   const query = new URLSearchParams(params ?? "");
   query.set("limit", String(PAGE_SIZE));
   query.set("offset", String((page - 1) * PAGE_SIZE));
@@ -218,6 +225,6 @@ async function listSongsPage(page: number, { base = "", fetchImpl = fetch, param
 }
 
 /** Every catalog song that matches `params`, all the pages of it (the library filters what it holds, so it must hold them all). */
-export async function listAllSongs(options: { base?: string; fetchImpl?: typeof fetch; params?: URLSearchParams | string | null } = {}): Promise<SongSummary[]> {
+export async function listAllSongs(options: SongListOptions = {}): Promise<SongSummary[]> {
   return (await fetchAllPages((page) => listSongsPage(page, options))).items;
 }
