@@ -6,30 +6,46 @@
   <title>Karaoke</title>
   <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/ui.css">
-  <link rel="stylesheet" href="css/home.css">
+  <link rel="stylesheet" href="css/music.css">
 </head>
 <body>
 <header class="site-header">
-  <a class="site-name" href="./" aria-current="page">Karaoke</a>
-  <nav aria-label="Main"><a href="player.html">Sing</a><a href="tv.html">Tonight</a><a href="add.html">Add a song</a><a href="music.html">Your music</a><a href="recordings.html">Recordings</a><a href="account.html">Account</a></nav>
+  <a class="site-name" href="./">Karaoke</a>
+  <nav aria-label="Main"><a href="./" aria-current="page">Library</a><a href="player.html">Sing</a><a href="tv.html">Tonight</a><a href="add.html">Add a song</a><a href="recordings.html">Recordings</a><a href="account.html">Account</a></nav>
   <span id="site-who" class="site-who" hidden></span>
 </header>
 <main>
-  <h1>Karaoke</h1>
-  <p class="hint">What would you like to do?</p>
-  <nav class="home-tasks" aria-label="What to do">
-    <a class="card home-task home-task-main" href="player.html"><strong>Sing now</strong>
-      <span class="hint">Pick a song and sing it here, scored as you go.</span></a>
-    <a class="card home-task" href="tv.html"><strong>Start a night</strong>
-      <span class="hint">Put the show on the TV; everyone adds songs from their phone.</span></a>
-    <a class="card home-task" href="add.html"><strong>Add a song</strong>
-      <span class="hint">Upload an audio file you have the right to use.</span></a>
-    <a class="card home-task" href="music.html"><strong>Your music</strong>
-      <span class="hint">Import songs from your music folder, with their lyrics and covers.</span></a>
-    <a class="card home-task" href="account.html"><strong>Account</strong>
-      <span class="hint">Sign in to keep your scores and recordings.</span></a>
-  </nav>
+  <h1>Song library</h1>
+  <p class="hint">Every song you can sing, and the songs in your music folders that are not in the game yet. Choose folder
+    files and add them to the game: each is separated, its notes are found, and it is ready to sing. You can also
+    <a href="add.html">upload a song</a> or <a href="music.html">manage your music folders</a>.</p>
+  <div id="not-set" hidden>
+    <p>No music folder is mounted, so only the songs already in the game are listed. Put
+      <code>MUSIC_HOST_ROOT=/path/to/your/music</code> in <code>.env</code> and restart the game to add your own.</p>
+  </div>
+  <form class="bar" role="search" onsubmit="return false">
+    <label>Search <input id="search" type="search" placeholder="Title, artist, album or path" autocomplete="off"></label>
+    <label>Show
+      <select id="where">
+        <option value="all">Everything</option>
+        <option value="game">In the game</option>
+        <option value="folders">In your folders</option>
+      </select></label>
+    <label><input id="has-lyrics" type="checkbox"> Has lyrics</label>
+    <label><input id="has-pitch" type="checkbox"> Has pitch</label>
+  </form>
+  <div class="bar">
+    <input id="import-key" type="password" placeholder="API key" aria-label="API key" autocomplete="off" title="The game's API key: adding songs needs it, like uploading a song does">
+    <button id="process-selected" class="btn btn-primary" disabled title="Separate the voice from the music and find the notes of the chosen files">Add selected to the game</button>
+  </div>
+  <p id="status" aria-live="polite"></p>
+  <table id="library-table" hidden>
+    <thead><tr><th>Cover</th><th>Song</th><th>Where</th><th>Lyrics</th><th>Pitch</th><th>State</th>
+      <th><input id="select-all" type="checkbox" aria-label="Choose every folder file"></th></tr></thead>
+    <tbody id="library-rows"></tbody>
+  </table>
 </main>
+<script type="module" src="js/home-page.js"></script>
 <script type="module" src="js/site-header.js"></script>
 </body>
 </html>
