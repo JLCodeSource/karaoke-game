@@ -280,8 +280,8 @@ def test_a_lookup_adds_timed_lyrics_from_lrclib_to_files_that_lack_them(api: Tes
     scan(api)
     done = api.post("/api/v1/music/lookup", json={})
     assert done.status_code == 200
-    assert done.json() == {"checked": 1, "found": 1, "remaining": 0}
-    assert asked == ["Paper Lanterns"], "the tagged files are not asked about"
+    assert done.json() == {"checked": 2, "found": 1, "remaining": 0}
+    assert sorted(asked) == ["Glass Harbour", "Paper Lanterns"], "the file with embedded timed lyrics is not asked about"
     [lanterns] = api.get("/api/v1/music/files", params={"q": "lanterns"}).json()["files"]
     assert (lanterns["has_lyrics"], lanterns["lyrics"], lanterns["lyrics_source"]) == (True, "synced", "lrclib")
 
