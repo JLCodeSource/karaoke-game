@@ -15,7 +15,8 @@ export interface WatchOptions {
   EventSourceImpl?: typeof EventSource | null | undefined;
 }
 
-const whole = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
+/** A count that can be on a screen: a whole number, never negative. */
+const isCount = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
 
 /** The desk's state from an event's data, or null when it is not a pair of whole numbers. */
 function parseState(data: string): DeskState | null {
@@ -26,7 +27,7 @@ function parseState(data: string): DeskState | null {
     return null;
   }
   const { remotes, mic } = (body ?? {}) as { remotes?: unknown; mic?: unknown };
-  return whole(remotes) && whole(mic) ? { remotes, mic } : null;
+  return isCount(remotes) && isCount(mic) ? { remotes, mic } : null;
 }
 
 /** The TV's side: call `onState` with the desk's state now and on every change; returns a function that stops. */
