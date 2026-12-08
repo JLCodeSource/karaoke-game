@@ -223,7 +223,15 @@ refactor.
   - If you can't answer (it needs the user's call), tell the worker that, and put the question in your next report to
     the user.
   - Don't relay approvals between sessions: the user's own words are the only approval.
-- **Archiving:** tell the user when a worker is ready for archival, and archive it only once the user approves.
+- **One session per bead.** A worker session lives for exactly one bead: until the coordinator has reviewed and
+  approved that bead's PR (if it is sent back, the same session fixes it and the coordinator reviews it again). Then the
+  worker hands over its suggestions for new beads (filed with a `discovered-from` link and listed in its final report),
+  runs `bd sync`, and the coordinator archives it and starts a new session for the next bead. A finished worker is never
+  handed a second bead: a fresh session starts from its brief, not from a long history.
+- **Archiving:** once a worker's PR is approved and it has handed over its new-bead suggestions (one session per bead),
+  read the suggestions (file any it missed), check its worktree holds nothing uncommitted or unpushed, and archive it.
+  The user approved this once for every worker. Archiving anything else (the coordinator, or a worker with unfinished
+  work) still needs the user's approval.
   - Approval relayed by another session doesn't count.
 - **Close-off:** every worker ends by closing its bead, raising follow-up beads and running `bd sync` as its last
   action, as step 6 of `docs/worker-prompt.md` says. The coordinator does the same at the end of its own work.
