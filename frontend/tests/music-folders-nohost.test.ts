@@ -2,17 +2,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { setGlobal, settle } from "./fake-dom.ts";
-import { installMusicPage } from "./fake-music.ts";
-import { memoryStorage, reply } from "./helpers.ts";
+import { answerAsVisitor, installMusicPage } from "./fake-music.ts";
+import { memoryStorage } from "./helpers.ts";
 
 const page = installMusicPage();
 setGlobal("sessionStorage", memoryStorage({}));
-setGlobal("fetch", async (url: string) => {
-  if (url === "/api/v1/me") return reply({ detail: "Not signed in" }, { status: 401 });
-  if (url === "/api/v1/first-run") return reply({ host_exists: false, music_mounted: true, folders_chosen: false });
-  if (url === "/api/v1/music/folders") return reply({ configured: true, folders: [] });
-  return reply({ configured: true, total: 0, files: [] });
-});
+answerAsVisitor({ configured: true, folders: [] }, { host_exists: false, music_mounted: true, folders_chosen: false });
 
 await import("../js/music-page.js");
 await settle(6);
