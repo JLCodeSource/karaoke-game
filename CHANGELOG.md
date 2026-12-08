@@ -1,6 +1,30 @@
 # Release notes
 
-## Unreleased
+## 0.3.0 (2026-12-08)
+
+Your own music collection is now the way in: point the game at your music folders, and the library on the home page
+shows what you have, what already has lyrics and notes, and adds the songs you pick. Karaoke song files travel both
+ways (UltraStar in and out, and the common timed-lyrics formats in), and the TV gets out of the way of the song.
+**Read "Redeploy from 0.2.0" below before you upgrade.**
+
+### Your music library is the home page
+
+* Opening the site lands on the **song library**: the songs in the game and the files in your music folders in one list,
+  with search across both and filters (in the game / in your folders, has lyrics, has pitch). Every page of both lists is
+  loaded, so a filter never misses a song.
+* **Any number of music folders**, chosen by a host inside the one read-only folder mounted at `/music`
+  (`MUSIC_HOST_ROOT`), are scanned into Postgres and rescanned on request.
+* For each file the game records what it can already find: an UltraStar `.txt`, `.lrc`, `.ttml` or `.ass`/`.ssa` next to
+  it, lyrics in its tags, then timed lyrics from LRCLIB (**Find lyrics online**, host only, in batches you can stop). A
+  failed LRCLIB request leaves the file to try again; it is never remembered as "not found".
+* Choose files and press **Add selected to the game**: each one is separated and its notes found, and a file that already
+  has an UltraStar file or word-timed lyrics skips the steps it doesn't need. Upload and the API stay.
+
+### Karaoke song formats
+
+* **UltraStar import**: `POST /api/v1/songs/ultrastar` takes a song's `.txt` with its audio and cover, notes, pitch and timing included.
+* **UltraStar export**: a host can download any song as an UltraStar zip (its `.txt`, audio and cover) from the lyrics page.
+* **Timed lyrics**: one parser for LRC, enhanced (word-timed) LRC, TTML and ASS/SSA karaoke files.
 
 ### A guided first run
 
@@ -8,6 +32,33 @@
   point the game at your music under `MUSIC_HOST_ROOT`, choose songs, test the microphone. What it shows comes from the
   server (`GET /api/v1/first-run`: three booleans), so an install that already has a host and folders never sees it.
 * The quick start now leads with `MUSIC_HOST_ROOT` and the host account. Uploading with `KARAOKE_API_KEY` stays, for scripts and the API.
+
+* Signing up and signing in now say what went wrong (for example a password under 10 characters) instead of a bare
+  status code, and the password rule is stated under the field.
+* The music page and the library tell a visitor who is not signed in as a host that choosing folders needs a host, with
+  a link to sign in, instead of showing an empty list.
+
+### TV, remote and phones
+
+* The TV shows **no QR code unless one is needed**: a small "connect a remote" code while no remote is connected, gone as
+  soon as one connects. Mic codes appear only when someone presses **Add a mic** on the remote, and go once that phone joins.
+* The remote and the phone (mic) page have a **Disconnect** button that leaves the TV room and returns the device to the
+  app; the TV forgets it at once, and the remote code comes back when the last remote leaves.
+
+### Security
+
+* Logs carry no file paths, song details or full lookup URLs; separation errors log the error class, with the trace at DEBUG.
+* The host audit log is pruned on a schedule.
+* Uploads to the UltraStar route have their own size cap.
+
+### Redeploy from 0.2.0
+
+* **Database:** two new migrations (music folders, and what each file has) run by themselves when the API starts.
+  Back up first as before (`pg_dump`, see docs/storage.md).
+* **Music:** set `MUSIC_HOST_ROOT` in `.env` to the folder that holds your music (a whole home or music folder is fine;
+  it is mounted read-only). `MUSIC_DIR` still works. Then a host chooses folders inside it on the music page.
+* **Redpanda:** see the next section; if your `.env` sets `SCHEMA_REGISTRY_URL`, make it `https://`.
+* Then `docker compose --profile https up -d --build` (leave out `--profile https` if you don't use it).
 
 ### Redeploy: TLS on Redpanda's HTTP APIs
 
