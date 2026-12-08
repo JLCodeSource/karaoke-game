@@ -62,6 +62,7 @@ test("a host sees each folder in words, with Rescan and Remove, and the tools to
   assert.match(buttons(0)[1]?.title ?? "", /files are not touched/);
   assert.equal(page.el("folder-tools").hidden, false);
   assert.equal(page.el("browser").hidden, true);
+  assert.equal(page.el("folder-signin").hidden, true, "a host is not asked to sign in");
 });
 
 test("Add a folder opens the browser at the root and lists the subfolders; choosing one goes into it", async () => {

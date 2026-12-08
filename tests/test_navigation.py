@@ -158,6 +158,16 @@ def test_the_guide_gives_the_exact_command_for_the_first_host() -> None:
     assert "authenticator app" in guide.split('id="host-new"', 1)[1].split("</ol>", 1)[0]
 
 
+def test_the_music_page_explains_why_a_visitor_cannot_choose_folders() -> None:
+    music = PAGES["music.html"]
+    for element_id in ["folder-signin", "folder-signin-text", "folder-signin-link"]:
+        assert f'id="{element_id}"' in music, f"music.html has no #{element_id}"
+
+
+def test_the_library_names_its_link_to_the_music_folders() -> None:
+    assert re.search(r'<a id="manage-folders" href="music.html"', PAGES["index.html"])
+
+
 def test_the_not_found_page_leads_back_into_the_app() -> None:
     page = PAGES.get("404.html", "")
     assert "<title>Page not found</title>" in page

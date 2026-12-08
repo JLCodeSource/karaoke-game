@@ -1,7 +1,7 @@
 // The first-run guide's logic: which step a fresh install is at, and whether the library shows the guide's banner.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { firstRunStep, getFirstRun, needsGuide, type FirstRun } from "../js/first-run.ts";
+import { firstRunStep, getFirstRun, needsGuide, signInPrompt, type FirstRun } from "../js/first-run.ts";
 import { reply } from "./helpers.ts";
 
 const state = (host_exists: boolean, music_mounted: boolean, folders_chosen: boolean): FirstRun => ({ host_exists, music_mounted, folders_chosen });
@@ -50,4 +50,9 @@ test("getFirstRun reads the server's answer, and says so when it could not", asy
   assert.deepEqual(urls, ["/api/v1/first-run"]);
   const failing = (async () => reply({}, { status: 500 })) as unknown as typeof fetch;
   await assert.rejects(getFirstRun("", failing), /Could not read the first-run state \(500\)/);
+});
+
+test("a visitor who is not a host is told to sign in as one, or to start the guide while there is none", () => {
+  assert.deepEqual(signInPrompt(true), { text: "Choosing folders is for hosts: sign in as a host to add, rescan or remove them.", label: "Sign in as a host", href: "account.html" });
+  assert.deepEqual(signInPrompt(false), { text: "Nobody is a host yet, and choosing folders is for hosts: the setup guide shows how to make the first one.", label: "Get started", href: "welcome.html" });
 });

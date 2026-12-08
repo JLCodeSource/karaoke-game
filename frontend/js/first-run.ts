@@ -32,3 +32,9 @@ export function firstRunStep(status: FirstRun, signedInHost: boolean): Step {
 export function needsGuide(status: FirstRun): boolean {
   return !status.host_exists || (status.music_mounted && !status.folders_chosen);
 }
+
+/** What a visitor who is not signed in as a host is told where folders are chosen, and where to go. */
+export function signInPrompt(hostExists: boolean): { text: string; label: string; href: string } {
+  void hostExists;
+  return { text: "", label: "", href: "" };
+}

@@ -6,7 +6,8 @@ import { reply } from "./helpers.ts";
 import { showBanner } from "../js/first-run-banner.ts";
 
 function open(answer: { host_exists: boolean; music_mounted: boolean; folders_chosen: boolean } | number) {
-  const page = installPage(["first-run", "first-run-text"], { "first-run": "aside" });
+  const page = installPage(["first-run", "first-run-text", "manage-folders"], { "first-run": "aside", "manage-folders": "a" });
+  page.el("manage-folders").href = "music.html";
   page.el("first-run").hidden = true;
   setGlobal("fetch", async () => (typeof answer === "number" ? reply({}, { status: answer }) : reply(answer)));
   return page;
@@ -43,4 +44,16 @@ test("the library page runs the banner when it loads", async () => {
   await import("../js/first-run-banner-page.js");
   await settle(4);
   assert.equal(page.el("first-run").hidden, false);
+});
+
+test("the library's link to the music folders leads to the guide while nobody is a host", async () => {
+  const page = open({ host_exists: false, music_mounted: true, folders_chosen: false });
+  await showBanner();
+  assert.equal(page.el("manage-folders").href, "welcome.html");
+});
+
+test("once there is a host, the link goes on to the music page, which explains itself", async () => {
+  const page = open({ host_exists: true, music_mounted: true, folders_chosen: true });
+  await showBanner();
+  assert.equal(page.el("manage-folders").href, "music.html");
 });

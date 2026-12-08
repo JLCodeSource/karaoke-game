@@ -8,6 +8,9 @@ export const FOLDER_IDS = [
   "add-folder",
   "rescan-all",
   "folder-status",
+  "folder-signin",
+  "folder-signin-text",
+  "folder-signin-link",
   "browser",
   "browse-path",
   "browse-up",
@@ -16,8 +19,8 @@ export const FOLDER_IDS = [
   "browse-close",
 ];
 
-export const installMusicPage = () =>
-  installPage([...MUSIC_IDS, ...FOLDER_IDS], {
+export const installMusicPage = () => {
+  const page = installPage([...MUSIC_IDS, ...FOLDER_IDS], {
     "find-all": "button",
     filter: "input",
     "import-selected": "button",
@@ -29,5 +32,9 @@ export const installMusicPage = () =>
     "browse-add": "button",
     "browse-close": "button",
     "folder-list": "ul",
+    "folder-signin-link": "a",
     "browse-list": "ul",
   });
+  page.el("folder-signin").hidden = true; // as in the markup, until the page says someone must sign in
+  return page;
+};
