@@ -15,8 +15,10 @@ const checkQr = (page, selector, minWidth, expected, what) => expectQr(page.loca
 
 test("the TV's one unprompted code scans to the remote's address, and the start screen carries none", async ({ open }) => {
   const tv = await open("tv-hd", { allow: SIGNED_OUT });
+  // a TV whose browser lets it play sound: no Start the night screen can arrive late and cover the code being read
+  await tv.page.addInitScript(() => { navigator.getAutoplayPolicy = () => "allowed"; });
   await tv.page.goto("/tv.html");
-  if (await tv.page.locator("#tv-start-box").isVisible()) await tv.page.locator("#tv-start").click();
+  await expect(tv.page.locator("#tv-start-box")).toBeHidden();
   await expect(tv.page.locator("#tv-remote-link")).toHaveText(/^https?:\/\/.+\/remote\.html$/);
   const remoteUrl = await tv.page.locator("#tv-remote-link").textContent();
   await checkQr(tv.page, "#tv-qr", 100, remoteUrl, "tv 1280x720");
