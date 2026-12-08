@@ -12,6 +12,7 @@ forgotten after ``REMOTE_TTL_SECONDS``.
 """
 
 import asyncio
+import contextlib
 import json
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -66,11 +67,8 @@ class TvDesk:
         self._wake()
 
     async def wait_for_change(self, within: float) -> None:
-        with_timeout = asyncio.wait_for(self._changed.wait(), within)
-        try:
-            await with_timeout
-        except TimeoutError:
-            return
+        with contextlib.suppress(TimeoutError):  # nothing changed within the time: the caller looks again
+            await asyncio.wait_for(self._changed.wait(), within)
 
 
 _desk = TvDesk()
