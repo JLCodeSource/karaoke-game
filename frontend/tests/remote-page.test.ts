@@ -189,13 +189,14 @@ test("trouble is shown on the page", async () => {
 });
 
 test("the remote says it is connected as soon as it opens, so the TV can drop its connect-a-remote code", () => {
-  assert.deepEqual(deskCalls(), ["PUT /api/v1/tv/remotes/ID"]);
+  assert.equal(deskCalls()[0], "PUT /api/v1/tv/remotes/ID"); // (and again every few seconds: other tests move the clock)
 });
 
 test("'Add a mic' asks the TV for a code, and the notice says where to look", async () => {
-  const button = page.el("remote-add-mic");
-  assert.equal(button.textContent, "Add a mic");
-  await button.fire("click");
+  const html = readFileSync(new URL("../remote.html", import.meta.url), "utf8");
+  assert.match(html, /<button id="remote-add-mic"[^>]*>Add a mic<\/button>/);
+  assert.match(html, /<button id="remote-disconnect"[^>]*>Disconnect<\/button>/);
+  await page.el("remote-add-mic").fire("click");
   await settle();
   assert.ok(deskCalls().includes("POST /api/v1/tv/mic"));
   assert.match(page.el("remote-notice").textContent, /code is on the TV/);

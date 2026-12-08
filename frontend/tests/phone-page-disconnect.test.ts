@@ -29,7 +29,7 @@ await import("../js/phone-page.js");
 test("the page declares a Disconnect button, in plain words", () => {
   const html = readFileSync(new URL("../phone.html", import.meta.url), "utf8");
   assert.deepEqual(missingIds(html, ids), []);
-  assert.equal(page.el("disconnect").textContent, "Disconnect");
+  assert.match(html, /<button id="disconnect"[^>]*>Disconnect<\/button>/);
   assert.equal(page.el("disconnect").hidden, false, "there from the start, not only once the microphone is on");
 });
 

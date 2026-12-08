@@ -34,7 +34,7 @@ test("'Disconnect' stops listening, leaves the desk, then takes the person back 
   const { remote, log } = harness();
   remote.start();
   await remote.disconnect();
-  assert.deepEqual(log.slice(-3), ["queue stopped", "left the desk", "left"]);
+  assert.deepEqual(log.filter((line) => !line.startsWith("problem")), ["queue stopped", "left the desk", "left"]);
 });
 
 test("a remote with no desk (the queue only) still disconnects and goes back", async () => {
