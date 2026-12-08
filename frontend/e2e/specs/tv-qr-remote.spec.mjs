@@ -7,6 +7,9 @@ import { held, oneNote } from "../harness/wav.mjs";
 import { queueSong } from "../harness/queue.mjs";
 import { joinPhone } from "../harness/phone.mjs";
 
+/** Where Disconnect leaves a phone or laptop: the app's home page. */
+const HOME = /\/$|\/index\.html/;
+
 /** Check the QR code in `selector` on `page` reads as `expected` and is at least `minWidth` px wide. */
 const checkQr = (page, selector, minWidth, expected, what) => expectQr(page.locator(`${selector} svg`), page.viewportSize(), { minWidth, expected, what });
 
@@ -74,13 +77,13 @@ test("connect a remote, add a mic, a phone joins, disconnect: the TV shows a cod
 
   // the phone disconnects: back to the app, and the TV does not bring the code back by itself
   await phone.page.locator("#disconnect").click();
-  await expect(phone.page).toHaveURL(/\/$|\/index\.html/);
+  await expect(phone.page).toHaveURL(HOME);
   await expect(player.locator("#phone-status")).not.toHaveText("Phone connected.");
   await expect(player.locator("#phone-box")).toBeHidden();
 
   // the last remote disconnects: back to the app, and the connect-a-remote code comes back
   await remote.page.locator("#remote-disconnect").click();
-  await expect(remote.page).toHaveURL(/\/$|\/index\.html/);
+  await expect(remote.page).toHaveURL(HOME);
   await expect(tv.page.locator("#tv-remote-code")).toBeVisible();
   await expect(join).toHaveText(/remote disconnected/i);
 });
