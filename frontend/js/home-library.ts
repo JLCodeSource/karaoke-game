@@ -38,7 +38,7 @@ function songItem(song: SongSummary): LibraryItem {
     fileId: null,
     status: song.status ?? null,
     hasLyrics: song.has_lyrics === true,
-    hasPitch: null,
+    hasPitch: song.difficulty ? true : null, // a rating exists only once the song has sung notes
     cover: coverUrl(song),
   };
 }
@@ -50,7 +50,7 @@ function addFile(item: LibraryItem, file: MusicFile): void {
   item.inFolder = true;
   item.fileId = Number(file.file_id);
   item.hasLyrics ||= Boolean(file.lyrics);
-  item.hasPitch = pitchOf(file);
+  if (item.hasPitch !== true) item.hasPitch = pitchOf(file); // a song with notes keeps its pitch
   item.cover ??= artUrl(file);
 }
 
