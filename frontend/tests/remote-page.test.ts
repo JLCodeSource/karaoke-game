@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { FakeElement, installPage, manualTimers, setGlobal, settle } from "./fake-dom.ts";
 import { fetchStub, missingIds, reply } from "./helpers.ts";
 
-const ids = ["remote-who", "remote-song", "remote-next", "remote-queue", "remote-queue-empty", "remote-form", "remote-search", "remote-singers", "remote-fair", "remote-results", "remote-results-empty", "remote-notice", "remote-problem"];
-const page = installPage(ids, { "remote-next": "button", "remote-queue": "ol", "remote-results": "ul", "remote-search": "input", "remote-singers": "input", "remote-fair": "input" });
+const ids = ["remote-who", "remote-song", "remote-next", "remote-queue", "remote-queue-empty", "remote-form", "remote-search", "remote-singers", "remote-fair", "remote-results", "remote-results-empty", "remote-notice", "remote-problem", "remote-add-mic", "remote-disconnect"];
+const page = installPage(ids, { "remote-next": "button", "remote-add-mic": "button", "remote-disconnect": "button", "remote-queue": "ol", "remote-results": "ul", "remote-search": "input", "remote-singers": "input", "remote-fair": "input" });
 for (const id of ["remote-notice", "remote-problem", "remote-results-empty"]) page.el(id).hidden = true;
 const timers = manualTimers();
 
@@ -37,8 +37,11 @@ setGlobal(
     return reply({}, { status: 404 });
   }),
 );
+const navigated: string[] = [];
+setGlobal("location", { assign: (url: string) => void navigated.push(url) });
 class FakeSource {
   static last: FakeSource;
+  closed = false;
   listeners: Record<string, () => void> = {};
   constructor() {
     FakeSource.last = this;
@@ -46,12 +49,15 @@ class FakeSource {
   addEventListener(name: string, fn: () => void): void {
     this.listeners[name] = fn;
   }
-  close(): void {}
+  close(): void {
+    this.closed = true;
+  }
 }
 setGlobal("EventSource", FakeSource);
 await import("../js/remote-page.js");
 await settle();
-const writes = () => requests.filter((r) => r.method !== "GET");
+const writes = () => requests.filter((r) => r.method !== "GET" && !r.url.startsWith("/api/v1/tv/"));
+const deskCalls = () => requests.filter((r) => r.url.startsWith("/api/v1/tv/")).map((r) => `${r.method} ${r.url.replace(/remotes\/.*/, "remotes/ID")}`);
 const buttonsOf = (li: FakeElement) => li.querySelectorAll("button");
 /** The server says the queue changed: the page asks for it again and redraws. */
 const queueChanged = async () => {
@@ -180,4 +186,26 @@ test("trouble is shown on the page", async () => {
   await queueChanged();
   assert.equal(page.el("remote-problem").hidden, false);
   assert.match(page.el("remote-problem").textContent, /catalog database/);
+});
+
+test("the remote says it is connected as soon as it opens, so the TV can drop its connect-a-remote code", () => {
+  assert.deepEqual(deskCalls(), ["PUT /api/v1/tv/remotes/ID"]);
+});
+
+test("'Add a mic' asks the TV for a code, and the notice says where to look", async () => {
+  const button = page.el("remote-add-mic");
+  assert.equal(button.textContent, "Add a mic");
+  await button.fire("click");
+  await settle();
+  assert.ok(deskCalls().includes("POST /api/v1/tv/mic"));
+  assert.match(page.el("remote-notice").textContent, /code is on the TV/);
+  assert.equal(page.el("remote-notice").hidden, false);
+});
+
+test("'Disconnect' leaves the TV and goes back to the app, home page first", async () => {
+  await page.el("remote-disconnect").fire("click");
+  await settle();
+  assert.ok(deskCalls().includes("DELETE /api/v1/tv/remotes/ID"));
+  assert.equal(FakeSource.last.closed, true, "no longer following the queue");
+  assert.deepEqual(navigated, ["/"]);
 });

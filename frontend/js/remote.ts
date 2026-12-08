@@ -2,6 +2,7 @@
 // (remote-page.ts) draws; this decides. Only the existing queue API is used.
 
 import { describeError } from "./errors.js";
+import type { DeskSeat } from "./tv-desk.js";
 import { applyLibrary, describeSong, libraryParams, type SongSummary } from "./library.js";
 import { describeQueueError, describeSingers, inOrder, mayChange, parseSingers, type QueueClient, type Turn } from "./queue.js";
 
@@ -46,6 +47,8 @@ export interface RemoteScreen {
   problem(text: string | null): void;
   /** Skip has been tapped once: the next tap really skips. */
   confirming(on: boolean): void;
+  /** This remote has left the TV: take the person back to the app. */
+  left(): void;
 }
 
 export interface Remote {
@@ -56,12 +59,18 @@ export interface Remote {
   skip(): Promise<void>;
   move(entryId: string, by: -1 | 1): Promise<void>;
   remove(entryId: string): Promise<void>;
+  /** Ask the TV to show a mic (phone) join code. */
+  addMic(): Promise<void>;
+  /** Leave the TV: it forgets this remote at once, and the person goes back to the app. */
+  disconnect(): Promise<void>;
 }
 
 export interface RemoteOptions {
   queue: QueueClient;
   screen: RemoteScreen;
   listSongs: (params: URLSearchParams) => Promise<SongSummary[]>;
+  /** This remote's seat at the TV desk. */
+  desk?: DeskSeat;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
 }
@@ -154,5 +163,7 @@ export function createRemote({ queue, screen, listSongs, setTimer = (fn, ms) => 
     },
     move: (entryId, by) => change(async () => (await queue.move(entryId, by), null)),
     remove: (entryId) => change(async () => (await queue.remove(entryId), null)),
+    async addMic() {},
+    async disconnect() {},
   };
 }

@@ -67,6 +67,7 @@ const screen: RemoteScreen = {
     confirming = on;
     showNext();
   },
+  left() {},
 };
 
 const remote = createRemote({ queue: createQueueClient(), screen, listSongs: (params) => listSongs({ params }) });
