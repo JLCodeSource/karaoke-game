@@ -16,14 +16,13 @@ function songItem(song) {
         cover: coverUrl(song),
     };
 }
-const pitchOf = (file) => (typeof file.has_pitch === "boolean" ? file.has_pitch : null);
 /** Put a folder file on an item: it is in the folders, and brings its pitch, lyrics and (without a cover) its art. */
 function addFile(item, file) {
     item.inFolder = true;
     item.fileId = Number(file.file_id);
     item.hasLyrics ||= Boolean(file.lyrics);
     if (item.hasPitch !== true)
-        item.hasPitch = pitchOf(file); // a song with notes keeps its pitch
+        item.hasPitch = typeof file.has_pitch === "boolean" ? file.has_pitch : null; // a song with notes keeps its pitch
     item.cover ??= artUrl(file);
 }
 function fileItem(file) {
