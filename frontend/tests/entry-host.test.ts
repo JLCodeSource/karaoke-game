@@ -1,4 +1,4 @@
-// The song entry page for a signed-in host: no API key to type, the upload goes on the host's session.
+// The song entry page for a signed-in host: the upload goes on the host's session.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { installPage, setGlobal, settle } from "./fake-dom.ts";
@@ -8,7 +8,7 @@ import { fetchStub, reply } from "./helpers.ts";
 const page = installPage(
   ENTRY_IDS,
 );
-page.el("api-key").setAttribute("required", ""); // as in add.html
+page.el("host-note").hidden = true; // as in add.html
 const headers: Record<string, string>[] = [];
 
 class FakeXhr {
@@ -41,9 +41,8 @@ setGlobal("setTimeout", (fn: () => void) => setImmediate(fn));
 await import("../js/entry.js");
 await settle();
 
-test("a signed-in host is not asked for the API key", () => {
-  assert.equal(page.el("api-key-box").hidden, true);
-  assert.equal(page.el("api-key").attributes.required, undefined, "the browser must not demand the hidden field");
+test("a signed-in host sees no sign-in note", () => {
+  assert.equal(page.el("host-note").hidden, true);
 });
 
 test("a host's upload goes on the session, without a key", async () => {

@@ -15,7 +15,6 @@ const versions = async (page, song) => (await page.request.get(`/api/v1/songs/${
 async function openNotes(page, song) {
   await page.goto(`/melody.html?id=${song}`);
   await expect(page.locator("#status")).toHaveText(/notes look doubtful/, { timeout: 60_000 });
-  await expect(page.locator("#api-key"), "a host saves on their session, without the key").toBeHidden();
 }
 
 /** Click note `note` on the page's roll (the view starts at 0 s and spans 12 s; the pitch range is the loaded notes' ±3). */

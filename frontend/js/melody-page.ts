@@ -1,7 +1,8 @@
 // The "Check the notes" page: the melody notes over the vocal track's own pitch, with editing and saving.
 import { describeError } from "./errors.js";
 import { byId as $ } from "./dom.js";
-import { HOST_SESSION_REFUSED, hideKeyForHost, KEY_STORE, keyHeader } from "./host-key.js";
+import { isHost } from "./account.js";
+import { HOST_SESSION_REFUSED, needHost, showNeedHost } from "./host-key.js";
 import { analysePitch, createEditor, suspectNotes, type Editor, type PitchPoint } from "./melody-edit.js";
 import { songPage, type SongPageName } from "./library.js";
 import { pitchName } from "./roll.js";
@@ -198,19 +199,14 @@ async function analyse(url: string): Promise<PitchPoint[]> {
 let host = false;
 
 async function save(): Promise<void> {
-  const key = $<HTMLInputElement>("api-key").value.trim();
-  if (!key && !host) {
-    $("status").textContent = "Enter the game's API key to save.";
-    return;
-  }
-  if (key) sessionStorage.setItem(KEY_STORE, key);
+  if (!host) return showNeedHost($("status"), needHost("save corrections"));
   const res = await fetch(`/api/v1/songs/${encodeURIComponent(songId ?? "")}/melody`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json", ...keyHeader(key) },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ notes: current().notes() }),
   });
   if (!res.ok) {
-    $("status").textContent = res.status === 401 ? (key ? "That API key was not accepted." : HOST_SESSION_REFUSED) : `Could not save (${res.status}).`;
+    $("status").textContent = res.status === 401 ? HOST_SESSION_REFUSED : `Could not save (${res.status}).`;
     return;
   }
   edited = true;
@@ -221,10 +217,10 @@ async function save(): Promise<void> {
 }
 
 async function revert(): Promise<void> {
-  const key = $<HTMLInputElement>("api-key").value.trim();
-  const res = await fetch(`/api/v1/songs/${encodeURIComponent(songId ?? "")}/melody`, { method: "DELETE", headers: keyHeader(key) });
+  if (!host) return showNeedHost($("status"), needHost("revert the notes"));
+  const res = await fetch(`/api/v1/songs/${encodeURIComponent(songId ?? "")}/melody`, { method: "DELETE" });
   if (!res.ok) {
-    $("status").textContent = res.status === 401 ? (host && !key ? HOST_SESSION_REFUSED : "Enter the game's API key to revert.") : `Could not revert (${res.status}).`;
+    $("status").textContent = res.status === 401 ? HOST_SESSION_REFUSED : `Could not revert (${res.status}).`;
     return;
   }
   const versions = (await (await fetch(`/api/v1/songs/${encodeURIComponent(songId ?? "")}/melody`)).json()) as Versions;
@@ -241,7 +237,6 @@ async function init(): Promise<void> {
     return;
   }
   for (const [link, page] of LINKS) $<HTMLAnchorElement>(link).href = songPage(page, songId);
-  $<HTMLInputElement>("api-key").value = sessionStorage.getItem(KEY_STORE) ?? "";
   const [song, versions] = await Promise.all([
     fetch(`/songs/${encodeURIComponent(songId)}`).then((r) => (r.ok ? (r.json() as Promise<SongInfo>) : Promise.reject(new Error(`song: ${r.status}`)))),
     fetch(`/api/v1/songs/${encodeURIComponent(songId)}/melody`).then((r) => (r.ok ? (r.json() as Promise<Versions>) : Promise.reject(new Error(`notes: ${r.status}`)))),
@@ -301,5 +296,5 @@ $("next-suspect").onclick = () => {
   scrollTo((current().notes()[after]?.start ?? 0) - SPAN / 3);
 };
 window.addEventListener("resize", () => { size(); draw(); });
-void hideKeyForHost($("api-key")).then((yes) => (host = yes));
+void isHost().then((yes) => (host = yes));
 init().catch((err: unknown) => ($("status").textContent = `Could not load the song: ${describeError(err)}`));

@@ -3,14 +3,15 @@
 import { describeError } from "./errors.js";
 import { byId as $, coverImage, make } from "./dom.js";
 import { filterItems, mergeLibrary, type LibraryItem, type Where } from "./home-library.js";
-import { hideKeyForHost, KEY_STORE } from "./host-key.js";
+import { isHost } from "./account.js";
+import { showNeedHost } from "./host-key.js";
 import { pollStatus, listAllSongs, type SongStatus } from "./ingest.js";
 import { debounce, libraryParams, songPage } from "./library.js";
 import {
   importLabel,
   importOneSong,
   importSummary,
-  KeyRefusedError,
+  HostRequiredError,
   listAllMusic,
   lookupLyrics,
   runLookup,
@@ -141,10 +142,15 @@ async function refresh(): Promise<void> {
   }
 }
 
+/** Say why adding stopped: a missing host session gets the sign-in link. */
+function reportFailure(err: unknown): void {
+  if (err instanceof HostRequiredError) showNeedHost($("status"), err.message);
+  else $("status").textContent = describeError(err);
+}
+
 /** Send the chosen files into processing one at a time, so each row's result shows as it comes. */
 async function processChosen(): Promise<void> {
   const rows = pickedRows();
-  const apiKey = $<HTMLInputElement>("import-key").value.trim();
   const results: ImportResult[] = [];
   working = true;
   showChosen();
@@ -155,22 +161,21 @@ async function processChosen(): Promise<void> {
       notes.set(tr.item.key, "Adding…");
       drawState(tr);
       $("status").textContent = `Adding ${i + 1} of ${rows.length}…`;
-      const result = await importOneSong(Number(tr.item.fileId), tr.item.title, { apiKey, host });
+      const result = await importOneSong(Number(tr.item.fileId), tr.item.title, { host });
       results.push(result);
       settle(tr, result);
     }
   } catch (err) {
     for (const tr of rows) if (PENDING.has(notes.get(tr.item.key) ?? "")) notes.delete(tr.item.key); // not tried: back to chosen
     rows.forEach(drawState);
-    working = false; // a refused key: the rest stay chosen for another try
+    working = false; // no host session: the rest stay chosen for another try
     showChosen();
-    $("status").textContent = describeError(err);
+    reportFailure(err);
     return;
   }
   working = false;
   chosen.clear();
   showChosen();
-  if (results.length) sessionStorage.setItem(KEY_STORE, apiKey); // the server took it: the other pages use it too
   $("status").textContent = importSummary(results);
 }
 
@@ -246,7 +251,6 @@ async function findLyrics(): Promise<void> {
 const search = debounce(() => void refresh(), 250);
 $("search").addEventListener("input", search);
 for (const id of ["where", "has-lyrics", "has-pitch"]) $(id).addEventListener("change", draw);
-$<HTMLInputElement>("import-key").value = sessionStorage.getItem(KEY_STORE) ?? "";
 $("find-lyrics").onclick = () => void findLyrics();
 $("stop-lookup").onclick = () => {
   stopLookup = true;
@@ -264,7 +268,7 @@ $<HTMLInputElement>("select-all").onchange = () => {
   showChosen();
 };
 void refresh();
-void hideKeyForHost($("import-key")).then((yes) => {
+void isHost().then((yes) => {
   host = yes;
   $("lookup-bar").hidden = !yes; // looking lyrics up is the host's
 });

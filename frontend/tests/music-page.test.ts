@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { memoryStorage, must, reply } from "./helpers.ts";
 
 const page = installMusicPage();
-const session = memoryStorage({ apiKey: "remembered-key" }); // the player keeps the key here
+const session = memoryStorage({}); // nothing is ever kept here
 setGlobal("sessionStorage", session);
 
 // the filter waits 250 ms after the last keystroke: run that wait by hand
@@ -19,7 +19,7 @@ const files = [
   { file_id: 3, path: "c/three.mp3", title: "Three", art_from: "folder" },
 ];
 let calls: { url: string; init?: RequestInit }[] = [];
-let handler: (url: string, init?: RequestInit) => Response | Promise<Response> = () => reply({ configured: true, total: 3, files });
+let handler: (url: string, init?: RequestInit) => Response | Promise<Response> = (url) => (url === "/api/v1/me" ? reply({ player_id: "p", name: "Ann", host: true }) : reply({ configured: true, total: 3, files }));
 setGlobal("fetch", async (url: string, init?: RequestInit) => {
   calls.push({ url, init });
   return handler(url, init);
@@ -27,7 +27,6 @@ setGlobal("fetch", async (url: string, init?: RequestInit) => {
 
 await import("../js/music-page.js");
 await settle(3);
-const keyAtLoad = page.el("import-key").value; // before any test types in the field
 
 const rows = () => page.el("music-rows").children;
 const cell = (row: number, col: number) => rows()[row]?.children[col];
@@ -177,7 +176,6 @@ test("a folder that is not set up shows the hint instead of the table", async ()
 
 const pick = (row: number) => must(cell(row, 5)?.children[0]);
 const reload = async () => {
-  page.el("import-key").value = "k-1";
   handler = () => reply({ configured: true, total: 3, files });
   calls = [];
   page.el("filter").value = "";
@@ -275,52 +273,26 @@ test("the page says what importing does and has the controls", () => {
 });
 
 const importCalls = () => calls.filter((c) => c.url === "/api/v1/music/files/import");
-const keyOf = (init?: RequestInit) => new Headers(init?.headers).get("X-API-Key");
-
-test("the key field starts with the key the player already keeps for this browser tab", () => {
-  assert.equal(keyAtLoad, "remembered-key");
-});
-
-test("Import sends the typed key with every request and keeps it for the next page", async () => {
+test("Import goes on the host's session: no key header, and the page keeps no key", async () => {
   await reload();
-  page.el("import-key").value = "  typed-key ";
   handler = answer({});
   await choose(0, 1);
   await page.el("import-selected").fire("click");
   await settle(10);
-  assert.deepEqual(importCalls().map((c) => keyOf(c.init)), ["typed-key", "typed-key"]);
-  assert.equal(session.data.get("apiKey"), "typed-key");
+  assert.deepEqual(importCalls().map((c) => new Headers(c.init?.headers).get("X-API-Key")), [null, null]);
+  assert.equal(session.data.size, 0);
 });
 
-test("without a key nothing is sent: the page says to enter it, and the songs stay chosen", async () => {
+test("a host session the server refuses stops the run at once and keeps the songs chosen", async () => {
   await reload();
-  page.el("import-key").value = "  ";
-  await choose(0);
-  await page.el("import-selected").fire("click");
-  await settle(10);
-  assert.equal(importCalls().length, 0);
-  assert.equal(page.el("status").textContent, "Enter the game's API key to import songs.");
-  assert.equal(pick(0).checked, true);
-  assert.equal(page.el("import-selected").disabled, false);
-});
-
-test("a key the server refuses stops the run at once, keeps the songs chosen and does not keep the key", async () => {
-  session.data.set("apiKey", "old");
-  await reload();
-  page.el("import-key").value = "wrong";
-  handler = (url) => (url.endsWith("/music/files/import") ? reply({ detail: "Missing or invalid API key" }, { status: 401 }) : reply({ configured: true, total: 3, files }));
+  handler = (url) => (url.endsWith("/music/files/import") ? reply({ detail: "Sign in as a host, or send the API key" }, { status: 401 }) : reply({ configured: true, total: 3, files }));
   await choose(0, 1, 2);
   await page.el("import-selected").fire("click");
   await settle(10);
   assert.equal(importCalls().length, 1, "the other two would meet the same answer");
-  assert.equal(page.el("status").textContent, "That API key was not accepted.");
+  assert.match(page.el("status").textContent, /^Sign in again as a host to do this\./);
+  assert.equal(page.el("status").children[0]?.href, "account.html");
   assert.deepEqual([0, 1, 2].map((row) => pick(row).checked), [true, true, true]);
   assert.equal(cell(0, 5)?.children[0], pick(0), "no result was written over the checkbox");
-  assert.equal(session.data.get("apiKey"), "old");
-  assert.equal(page.el("import-selected").disabled, false, "ready to try again with another key");
-});
-
-test("the page has a password field for the key", () => {
-  const html = readFileSync(new URL("../music.html", import.meta.url), "utf8");
-  assert.match(html, /<input id="import-key" type="password"[^>]*aria-label="API key"/);
+  assert.equal(page.el("import-selected").disabled, false, "ready to try again once signed in");
 });

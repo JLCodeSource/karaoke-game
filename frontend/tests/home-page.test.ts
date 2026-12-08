@@ -5,7 +5,6 @@ import { installHomePage } from "./fake-home.ts";
 import { memoryStorage, must, reply } from "./helpers.ts";
 
 const page = installHomePage();
-setGlobal("sessionStorage", memoryStorage({ apiKey: "k-1" }));
 const timers = manualTimers();
 for (const id of ["has-lyrics", "has-pitch", "select-all"]) page.el(id).checked = false; // a real checkbox starts unticked; the fake's starts ticked
 
@@ -28,7 +27,8 @@ let handler = (url: string, init?: RequestInit): Response | Promise<Response> =>
   }
   if (url.startsWith("/api/v1/music/files")) return reply({ configured: true, total: 3, files });
   if (url.startsWith("/songs/")) return reply({ status: statuses[url.split("/")[2] ?? ""] ?? "completed", stages: {} });
-  return reply({}, { status: 401 }); // /api/v1/me: nobody signed in
+  if (url === "/api/v1/me") return reply({ player_id: "p", name: "Ann", host: true });
+  return reply({}, { status: 401 });
 };
 setGlobal("fetch", async (url: string, init?: RequestInit) => {
   calls.push({ url, init });
@@ -149,7 +149,7 @@ test("several chosen files are processed one after another and each row shows ho
   assert.equal(page.el("process-selected").disabled, true);
 });
 
-test("a refused key stops the run and keeps the rest chosen", async () => {
+test("a refused host session stops the run and keeps the rest chosen", async () => {
   await search("");
   handler = (url) => (url.startsWith("/api/v1/music/files/import") ? reply({}, { status: 401 }) : url.startsWith("/api/v1/songs") ? reply(songs) : reply({ configured: true, total: 3, files }));
   const pick = (row: number) => must(cell(row, 6)?.children[0]);
@@ -159,7 +159,7 @@ test("a refused key stops the run and keeps the rest chosen", async () => {
   }
   await page.el("process-selected").fire("click");
   await settle(10);
-  assert.equal(page.el("status").textContent, "That API key was not accepted.");
+  assert.match(page.el("status").textContent, /^Sign in again as a host to do this\./);
   assert.equal(pick(2).checked, true);
   assert.equal(page.el("process-selected").disabled, false);
 });

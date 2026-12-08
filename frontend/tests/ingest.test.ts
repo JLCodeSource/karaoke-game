@@ -59,19 +59,17 @@ class FakeXHR {
 }
 const XHR = FakeXHR as unknown as typeof XMLHttpRequest;
 
-test("uploadSong sends the key, reports progress and resolves the body", async () => {
+test("uploadSong reports progress and resolves the body", async () => {
   const seen: number[] = [];
-  const body = await uploadSong(new FormData(), { apiKey: "k", onProgress: (f) => void seen.push(f), XHR });
+  const body = await uploadSong(new FormData(), { onProgress: (f) => void seen.push(f), XHR });
   assert.deepEqual(body, { song_id: "id-1" });
   assert.deepEqual(seen, [0.25, 1]);
 });
 
-test("uploadSong without a key sends no key header, so a signed-in host's session carries the upload", async () => {
+test("uploadSong sends no key header: a signed-in host's session carries the upload", async () => {
   FakeXHR.next = { status: 201, body: { song_id: "id-1" } };
-  for (const apiKey of [undefined, "", "  "]) {
-    await uploadSong(new FormData(), { apiKey, XHR });
-    assert.deepEqual(FakeXHR.last?.headers, {});
-  }
+  await uploadSong(new FormData(), { XHR });
+  assert.deepEqual(FakeXHR.last?.headers, {});
 });
 
 /** The server answers the next upload with this status and body; the upload must fail with a matching message. */
@@ -81,7 +79,7 @@ async function uploadFails(status: number, body: unknown, message: RegExp): Prom
 }
 
 test("uploadSong turns failures into readable messages", async () => {
-  await uploadFails(401, { detail: "Missing or invalid API key" }, /API key was rejected/);
+  await uploadFails(401, { detail: "Sign in as a host, or send the API key" }, /Sign in as a host to add a song\.$/);
   await uploadFails(422, { detail: [{ loc: ["title"], msg: "too short" }] }, /title: too short/);
   await uploadFails(500, "oops", /500/);
   assert.match(errorMessage(413, null), /too large/);

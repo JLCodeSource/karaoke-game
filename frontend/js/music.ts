@@ -2,7 +2,7 @@
 
 import { describeError, responseDetail } from "./errors.js";
 import { defaultFetch } from "./http.js";
-import { HOST_SESSION_REFUSED, keyHeader } from "./host-key.js";
+import { HOST_SESSION_REFUSED, needHost } from "./host-key.js";
 import { fetchAllPages, PAGE_SIZE } from "./paging.js";
 
 /** One file of the music folder, as GET /api/v1/music lists it. */
@@ -33,7 +33,7 @@ export interface MusicListing {
   files: MusicFile[];
 }
 
-type FetchOptions = { base?: string; fetchImpl?: typeof fetch; apiKey?: string; host?: boolean };
+type FetchOptions = { base?: string; fetchImpl?: typeof fetch; host?: boolean };
 
 /** 3:07 for 187.4 seconds; "" when unknown. */
 export function formatDuration(seconds: number | null | undefined): string {
@@ -90,15 +90,14 @@ export function foundLyricsLabel(result: EnrichResult | null | undefined): strin
   return `${kind} (${found.source}, ${found.lines} lines${words})${caution}`;
 }
 
-/** The API key is missing or the server did not accept it: nothing was imported, and every song would meet the same answer. */
-export class KeyRefusedError extends Error {}
+/** There is no host session, or the server did not accept it: nothing was imported, and every song would meet the same answer. */
+export class HostRequiredError extends Error {}
 
 /** POST a JSON body to the music API and read its JSON answer; the server's own reason when it refuses. */
-async function postJson<T>(path: string, body: unknown, failure: string, { base = "", fetchImpl = defaultFetch, apiKey, host }: FetchOptions): Promise<T> {
-  const res = await sendJson("POST", path, body, failure, { base, fetchImpl }, [401], keyHeader(apiKey));
-  if (res.status === 401 && apiKey) throw new KeyRefusedError("That API key was not accepted.");
-  if (res.status === 401 && host) throw new KeyRefusedError(HOST_SESSION_REFUSED);
-  if (!res.ok) throw new Error((await responseDetail(res)) ?? `${failure} (${res.status})`); // a 401 with neither key nor host session
+async function postJson<T>(path: string, body: unknown, failure: string, { base = "", fetchImpl = defaultFetch, host }: FetchOptions): Promise<T> {
+  const res = await sendJson("POST", path, body, failure, { base, fetchImpl }, [401]);
+  if (res.status === 401 && host) throw new HostRequiredError(HOST_SESSION_REFUSED);
+  if (!res.ok) throw new Error((await responseDetail(res)) ?? `${failure} (${res.status})`); // a 401 without a host session
   return (await res.json()) as T;
 }
 
@@ -114,22 +113,19 @@ export interface ImportResult {
   reason?: string | null;
 }
 
-/** Import indexed files by id (an upload: it needs the game's API key, or a signed-in host's session).
- * Nothing is sent without one of them. */
+/** Import indexed files by id (an upload: it needs a signed-in host's session). Nothing is sent without one. */
 export async function importSongs(ids: readonly number[], options: FetchOptions = {}): Promise<ImportResult[]> {
-  const apiKey = options.apiKey?.trim();
-  if (!apiKey && !options.host) throw new KeyRefusedError("Enter the game's API key to import songs.");
-  options = { ...options, apiKey };
+  if (!options.host) throw new HostRequiredError(needHost("import songs"));
   return (await postJson<{ results: ImportResult[] }>("/api/v1/music/files/import", { ids }, "Import failed", options)).results;
 }
 
-/** Import one indexed file. A missing or refused key is thrown (KeyRefusedError: every other file would meet the same
+/** Import one indexed file. A missing or refused host session is thrown (HostRequiredError: every other file would meet the same
  * answer); any other trouble is that file's own failed result, named by `path`. */
 export async function importOneSong(id: number, path: string, options: FetchOptions = {}): Promise<ImportResult> {
   try {
     return (await importSongs([id], options))[0] ?? { path, status: "failed", reason: "The server gave no answer" };
   } catch (err) {
-    if (err instanceof KeyRefusedError) throw err;
+    if (err instanceof HostRequiredError) throw err;
     return { path, status: "failed", reason: describeError(err) };
   }
 }
@@ -186,9 +182,9 @@ export interface ScanJob {
 }
 
 /** One request to the music API; the server's own reason when it refuses, except for the statuses in ``accept``. */
-async function sendJson(method: string, path: string, body: unknown, failure: string, { base = "", fetchImpl = defaultFetch }: FetchOptions, accept: number[] = [], headers: Record<string, string> = {}): Promise<Response> {
-  const init: RequestInit = { method, headers };
-  if (body !== undefined) Object.assign(init, { headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+async function sendJson(method: string, path: string, body: unknown, failure: string, { base = "", fetchImpl = defaultFetch }: FetchOptions, accept: number[] = []): Promise<Response> {
+  const init: RequestInit = { method };
+  if (body !== undefined) Object.assign(init, { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const res = await fetchImpl(`${base}${path}`, init);
   if (!res.ok && !accept.includes(res.status)) throw new Error((await responseDetail(res)) ?? `${failure} (${res.status})`);
   return res;
