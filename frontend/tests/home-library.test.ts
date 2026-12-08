@@ -56,3 +56,20 @@ test("the filters narrow by where a song is, lyrics and pitch, and combine", () 
   assert.deepEqual(keys({ where: "all", lyrics: false, pitch: true }), ["song:s1"]);
   assert.deepEqual(keys({ where: "folders", lyrics: true, pitch: true }), ["song:s1"]);
 });
+
+test("an in-game song with notes (a difficulty rating) has pitch; one without notes is not known", () => {
+  const rated: SongSummary = { song_id: "r1", title: "Rated", status: "completed", difficulty: { stars: 3 } };
+  const unrated: SongSummary = { song_id: "r2", title: "Unrated", status: "completed", difficulty: null };
+  const items = mergeLibrary([rated, unrated], []);
+  assert.deepEqual(items.map((i) => i.hasPitch), [true, null]);
+  assert.deepEqual(filterItems(items, { where: "all", lyrics: false, pitch: true }).map((i) => i.key), ["song:r1"]);
+});
+
+test("a folder file that knows nothing, or says no, does not take pitch away from a song with notes", () => {
+  const rated: SongSummary = { song_id: "r1", title: "Rated", status: "completed", difficulty: { stars: 2 } };
+  const items = mergeLibrary([rated, { ...rated, song_id: "r3" }], [
+    { file_id: 5, path: "m/r1.mp3", title: "Rated", song_id: "r1" },
+    { file_id: 6, path: "m/r3.mp3", title: "Rated", song_id: "r3", has_pitch: false },
+  ]);
+  assert.deepEqual(items.map((i) => i.hasPitch), [true, true]);
+});
