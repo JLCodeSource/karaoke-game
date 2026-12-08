@@ -4,10 +4,9 @@ import { describeError } from "./errors.js";
 import { byId as $, coverImage, make } from "./dom.js";
 import { filterItems, mergeLibrary } from "./home-library.js";
 import { isHost } from "./account.js";
-import { showNeedHost } from "./host-key.js";
 import { pollStatus, listAllSongs } from "./ingest.js";
 import { debounce, libraryParams, songPage } from "./library.js";
-import { importLabel, importOneSong, importSummary, HostRequiredError, listAllMusic, lookupLyrics, runLookup, } from "./music.js";
+import { importLabel, importOneSong, importSummary, showImportFailure, listAllMusic, lookupLyrics, runLookup, } from "./music.js";
 /** What a row says while its file has not been sent yet, or is being sent. */
 const PENDING = new Set(["Waiting…", "Adding…"]);
 const STATE_WORDS = { queued: "waiting", processing: "being prepared", failed: "Failed to prepare" };
@@ -123,13 +122,6 @@ async function refresh() {
             $("status").textContent = describeError(err);
     }
 }
-/** Say why adding stopped: a missing host session gets the sign-in link. */
-function reportFailure(err) {
-    if (err instanceof HostRequiredError)
-        showNeedHost($("status"), err.message);
-    else
-        $("status").textContent = describeError(err);
-}
 /** Send the chosen files into processing one at a time, so each row's result shows as it comes. */
 async function processChosen() {
     const rows = pickedRows();
@@ -156,7 +148,7 @@ async function processChosen() {
         rows.forEach(drawState);
         working = false; // no host session: the rest stay chosen for another try
         showChosen();
-        reportFailure(err);
+        showImportFailure($("status"), err);
         return;
     }
     working = false;

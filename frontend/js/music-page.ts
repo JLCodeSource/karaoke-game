@@ -2,7 +2,6 @@
 import { describeError } from "./errors.js";
 import { getFirstRun, signInPrompt } from "./first-run.js";
 import { isHost } from "./account.js";
-import { showNeedHost } from "./host-key.js";
 import { byId as $, coverImage, make } from "./dom.js";
 import {
   addFolder,
@@ -25,7 +24,7 @@ import {
   scanLabel,
   scanStatus,
   startScan,
-  HostRequiredError,
+  showImportFailure,
   type Browsing,
   type ImportResult,
   type MusicFile,
@@ -154,8 +153,7 @@ async function importChosen(): Promise<void> {
   } catch (err) {
     importing = false; // no host session: stop, and leave the rest chosen for another try
     showChosen();
-    if (err instanceof HostRequiredError) showNeedHost($("status"), err.message);
-    else $("status").textContent = describeError(err);
+    showImportFailure($("status"), err);
     return;
   }
   importing = false;

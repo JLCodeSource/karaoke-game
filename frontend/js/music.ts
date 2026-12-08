@@ -2,7 +2,7 @@
 
 import { describeError, responseDetail } from "./errors.js";
 import { defaultFetch } from "./http.js";
-import { HOST_SESSION_REFUSED, needHost } from "./host-key.js";
+import { HOST_SESSION_REFUSED, needHost, showNeedHost } from "./host-key.js";
 import { fetchAllPages, PAGE_SIZE } from "./paging.js";
 
 /** One file of the music folder, as GET /api/v1/music lists it. */
@@ -92,6 +92,12 @@ export function foundLyricsLabel(result: EnrichResult | null | undefined): strin
 
 /** There is no host session, or the server did not accept it: nothing was imported, and every song would meet the same answer. */
 export class HostRequiredError extends Error {}
+
+/** Say in `el` why an import stopped: a missing host session gets the sign-in link, anything else its own words. */
+export function showImportFailure(el: HTMLElement, err: unknown): void {
+  if (err instanceof HostRequiredError) showNeedHost(el, err.message);
+  else el.textContent = describeError(err);
+}
 
 /** POST a JSON body to the music API and read its JSON answer; the server's own reason when it refuses. */
 async function postJson<T>(path: string, body: unknown, failure: string, { base = "", fetchImpl = defaultFetch, host }: FetchOptions): Promise<T> {
