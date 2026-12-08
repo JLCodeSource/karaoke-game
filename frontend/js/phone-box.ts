@@ -36,6 +36,8 @@ export function setupPhoneBox(
   }: PhoneBoxOptions = {},
 ): void {
   let link: PhoneLink | null = null;
+  let wanted = rooms?.code().show ?? false; // on the TV: someone asked for a mic code (otherwise the code stays off the screen)
+  let joined = false; // a phone is in the room as the mic
   const forwarded = new WeakSet<MediaStream>(); // streams the app has been handed
   const watched = new WeakSet<MediaStream>(); // streams whose track changes we follow
   const button = $<HTMLButtonElement>("phone");
@@ -45,6 +47,18 @@ export function setupPhoneBox(
   };
   // the TV page tells the phone, through the player, when recording starts or stops of itself (the performance ended)
   if (typeof window !== "undefined") installRecordingStateHook(window, (state) => link?.recordingState(state));
+  /** The join code shows where there is one to show: always in a player of its own, on the TV only while asked for and unused. */
+  const drawBox = (): void => {
+    $("phone-box").hidden = link === null || (rooms !== undefined && (!wanted || joined));
+  };
+  /** A phone joined (or left) the room: the TV page hears of it, and a code that was used goes. */
+  const phone = (on: boolean): void => {
+    if (joined === on) return;
+    joined = on;
+    if (on) wanted = false;
+    rooms?.joined(on);
+    drawBox();
+  };
   /** Show the stream's video where it goes: the TV page when there is one, else the small preview here. */
   const showVideo = (stream: MediaStream | null): void => {
     const hasVideo = (stream?.getVideoTracks().length ?? 0) > 0;
@@ -73,6 +87,7 @@ export function setupPhoneBox(
         onState: (state) => {
           $("phone-status").textContent = STATES[state];
           if (state === "left") showVideo(null);
+          if (state !== "waiting") phone(state === "connected");
         },
         onStream: (stream) => {
           if (!watched.has(stream)) {
@@ -91,12 +106,24 @@ export function setupPhoneBox(
       rooms?.set(link.room);
       showQr($("phone-qr"), link.qrSvg);
       $("phone-link").textContent = link.joinUrl.split("#")[0] ?? "";
-      $("phone-box").hidden = false;
+      drawBox();
     } catch (e) {
       $("status").textContent = describeError(e);
       button.disabled = false;
     }
   };
+  /** The TV page asks for a mic code (a fresh one: another room, and whoever was in the old one is let go) or takes it away. */
+  rooms?.onCode(async (code) => {
+    wanted = code.show;
+    if (code.show && code.fresh && link) {
+      rooms.set(null);
+      link.stop();
+      link = null;
+      joined = false;
+      await open();
+    }
+    drawBox();
+  });
   button.onclick = async () => {
     if (link) return;
     button.disabled = true;

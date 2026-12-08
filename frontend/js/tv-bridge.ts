@@ -186,6 +186,9 @@ export function installRoomKeeper(target: object): NightRooms {
   let kept: PhoneRoom | null = null;
   let singers: string | null = null;
   let handover = false;
+  let asked: MicCode = { show: false, fresh: false }; // what the TV page last said about the mic code
+  let listen: ((code: MicCode) => void) | null = null; // the player in the frame, hearing it as it changes
+  let joined: (on: boolean) => void = () => {};
   const keeper: RoomKeeper = {
     get: () => kept,
     set(room) {
@@ -196,14 +199,29 @@ export function installRoomKeeper(target: object): NightRooms {
       handover = false;
       return now;
     },
-    code: () => ({ show: false, fresh: false }),
-    onCode() {},
-    joined() {},
+    code() {
+      const now = asked;
+      asked = { ...asked, fresh: false }; // a new code is asked of one player once
+      return now;
+    },
+    onCode(next) {
+      listen = next;
+    },
+    joined: (on) => joined(on),
   };
   offer(target, PHONE_ROOM, keeper);
   return {
-    code() {},
-    onJoined() {},
+    code(show, fresh) {
+      asked = { show, fresh };
+      try {
+        listen?.(keeper.code());
+      } catch {
+        listen = null; // that player's page is gone: the next one asks for the code when it starts
+      }
+    },
+    onJoined(next) {
+      joined = next;
+    },
     turn(next) {
       const key = JSON.stringify(next ?? []);
       handover = singers !== null && key !== singers;
@@ -224,8 +242,8 @@ export function tvRoomKeeper(search: string, parent: object | null): RoomKeeper 
     get: () => keeper()?.get() ?? null,
     set: (room) => keeper()?.set(room),
     handover: () => keeper()?.handover() ?? false,
-    code: () => ({ show: false, fresh: false }),
-    onCode() {},
-    joined() {},
+    code: () => keeper()?.code?.() ?? { show: false, fresh: false },
+    onCode: (listen) => keeper()?.onCode?.(listen),
+    joined: (on) => keeper()?.joined?.(on),
   };
 }
