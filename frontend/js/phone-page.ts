@@ -27,6 +27,13 @@ function say(text: string, state: PhoneState | "ready" | "stopped" | "failed"): 
   $("status").dataset["state"] = state;
 }
 
+/** Stop the microphone and leave the room, if this page has joined one (set once it can). */
+let leave = (): void => {};
+$("disconnect").onclick = () => {
+  leave();
+  location.assign("/"); // the app's home page: where a laptop used as a mic came from
+};
+
 const join = parseJoinHash(location.hash);
 if (!join) {
   $("status").textContent = "This link is missing its code. Scan the QR code on the player.";
@@ -144,6 +151,7 @@ if (!join) {
     showCamera();
   };
   $("stop").onclick = () => finish("Stopped.", true);
+  leave = () => finish("Disconnected.", false);
 }
 
 /** A small level bar, so the singer sees the phone hears them. */

@@ -27,3 +27,4 @@ label { display: flex; align-items: center; gap: .6rem; min-height: var(--tap); 
 #remote-problem { color: var(--warn); margin: 0; }
 .empty { color: var(--dim); margin: 0; }
 #remote-fair-hint { margin: -.4rem 0 .6rem 2.1rem; font-size: .9rem; }
+.remote-tv { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; } /* Add a mic and Disconnect: beside each other, below the main action */

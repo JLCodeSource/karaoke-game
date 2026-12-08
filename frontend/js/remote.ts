@@ -92,9 +92,10 @@ export function remoteView(turns: readonly Turn[], host = false): RemoteView {
   return { now, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1, canChange: mayChange(turn, host) })), next };
 }
 
-export function createRemote({ queue, screen, listSongs, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h as ReturnType<typeof setTimeout>) }: RemoteOptions): Remote {
+export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h as ReturnType<typeof setTimeout>) }: RemoteOptions): Remote {
   let view = remoteView([]);
   let confirm: unknown = null; // the pending "tap again to skip"
+  let stopLive: (() => void) | null = null; // following the queue's events
   const stopConfirming = (): void => {
     if (confirm === null) return;
     clearTimer(confirm);
@@ -127,7 +128,8 @@ export function createRemote({ queue, screen, listSongs, setTimer = (fn, ms) => 
     refresh: refreshInOrder,
     start() {
       void refreshInOrder();
-      return queue.subscribe(() => void refreshInOrder());
+      stopLive = queue.subscribe(() => void refreshInOrder());
+      return stopLive;
     },
     async search(text) {
       const choice = { q: text, sort: "title" };
@@ -163,7 +165,15 @@ export function createRemote({ queue, screen, listSongs, setTimer = (fn, ms) => 
     },
     move: (entryId, by) => change(async () => (await queue.move(entryId, by), null)),
     remove: (entryId) => change(async () => (await queue.remove(entryId), null)),
-    async addMic() {},
-    async disconnect() {},
+    async addMic() {
+      if (!desk) return;
+      await desk.askMic();
+      screen.notice("A mic code is on the TV. Scan it with the phone that will sing.");
+    },
+    async disconnect() {
+      stopLive?.();
+      await desk?.leave();
+      screen.left();
+    },
   };
 }
