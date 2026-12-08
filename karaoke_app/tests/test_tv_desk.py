@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -70,12 +71,12 @@ def test_a_remote_id_must_be_a_plain_token(client: TestClient) -> None:
 @pytest.mark.asyncio
 async def test_the_event_stream_sends_the_state_then_each_change() -> None:
     desk = TvDesk()
-    open_for = iter([False, False, False, True])
+    open_for = iter([False, False, True])
     events = tv_events(desk, lambda: asyncio.sleep(0, next(open_for)), keepalive=0.05)
     first = await anext(events)
     assert first == f"event: tv\ndata: {json.dumps({'remotes': 0, 'mic': 0})}\n\n"
     assert await anext(events) == ": keepalive\n\n"
-    desk.beat("remote-one", 0)
+    desk.beat("remote-one", time.monotonic())  # the stream reads the clock the routes write with
     assert await anext(events) == f"event: tv\ndata: {json.dumps({'remotes': 1, 'mic': 0})}\n\n"
     with pytest.raises(StopAsyncIteration):
         await anext(events)
