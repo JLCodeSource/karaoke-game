@@ -154,7 +154,10 @@ def _read_tags(audio: mutagen.FileType) -> dict[str, Any]:
 
 def _small_file(path: Path, cap: int, base: Path) -> bool:
     """Whether ``path`` is a file inside ``base`` (links out of it do not count) of at most ``cap`` bytes."""
-    return path.is_file() and path.resolve().is_relative_to(base) and path.stat().st_size <= cap
+    real, root = os.path.realpath(path), os.path.realpath(base)
+    if real != root and not real.startswith(root + os.sep):  # checked before any filesystem call on the path
+        return False
+    return os.path.isfile(real) and os.path.getsize(real) <= cap
 
 
 def _sidecar_bytes(path: Path, base: Path) -> bytes | None:

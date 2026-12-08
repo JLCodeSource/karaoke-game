@@ -74,10 +74,12 @@ def _inside_or_400(root: Path, relative: str) -> Path:
 def _existing_folder(root: Path | None, relative: str) -> tuple[Path, Path]:
     """(the music root, the folder ``relative`` names inside it): 404 without a root or such a folder, 400 outside the root."""
     base = _need_root(root).resolve()
-    directory = _inside_or_400(base, relative)
-    if not directory.is_dir():
+    real, top = os.path.realpath(_inside_or_400(base, relative)), os.path.realpath(base)
+    if real != top and not real.startswith(top + os.sep):  # checked before any filesystem call on the path
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, NOT_INSIDE)
+    if not os.path.isdir(real):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such folder")
-    return base, directory
+    return base, Path(real)
 
 
 class FolderOut(BaseModel):
@@ -129,9 +131,12 @@ class Browsing(BaseModel):
 
 def _subfolders(base: Path, directory: Path) -> list[Path]:
     """The folders directly in ``directory`` that are visible (not hidden) and really inside ``base``."""
+    real, root = os.path.realpath(directory), os.path.realpath(base)
+    if real != root and not real.startswith(root + os.sep):  # checked before any filesystem call on the path
+        raise OutsideFolderError(str(directory))
     found = [
         Path(entry.path)
-        for entry in os.scandir(directory)
+        for entry in os.scandir(real)
         if entry.is_dir() and not entry.name.startswith(".") and Path(entry.path).resolve().is_relative_to(base)
     ]
     return sorted(found, key=lambda p: p.name.casefold())

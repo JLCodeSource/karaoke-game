@@ -149,6 +149,7 @@ def test_the_client_trusts_the_ca_named_by_the_environment_for_https(tmp_path: P
 
     server = HTTPServer(("127.0.0.1", free_port()), Handler)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(folder / "broker.pem", folder / "broker.key")
     server.socket = context.wrap_socket(server.socket, server_side=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
