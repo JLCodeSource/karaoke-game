@@ -49,7 +49,7 @@ const search = async (q: string) => {
 };
 
 test("the library opens on catalog songs and folder files together, each said to be in the game or in your folders", () => {
-  assert.deepEqual(calls.slice(0, 2).map((c) => c.url).sort(), ["/api/v1/music/files?page_size=200", "/api/v1/songs?sort=newest"]);
+  assert.deepEqual(calls.slice(0, 2).map((c) => c.url).sort(), ["/api/v1/music/files?page_size=200", "/api/v1/songs?sort=newest&limit=200&offset=0"]);
   assert.deepEqual(titles(), ["Ann - Alpha", "Beta", "Gamma", "Delta"]);
   assert.equal(page.el("status").textContent, "4 songs");
   assert.equal(page.el("library-table").hidden, false);
@@ -78,7 +78,27 @@ test("typing searches both sources once after a pause", async () => {
   assert.equal(calls.length, 0);
   await timers.run();
   await settle(5);
-  assert.deepEqual(calls.map((c) => c.url).sort(), ["/api/v1/music/files?q=alp&page_size=200", "/api/v1/songs?q=alp&sort=newest"]);
+  assert.deepEqual(calls.map((c) => c.url).sort(), ["/api/v1/music/files?q=alp&page_size=200", "/api/v1/songs?q=alp&sort=newest&limit=200&offset=0"]);
+  await search("");
+});
+
+test("catalog songs beyond the first page are loaded too, so the filters see them", async () => {
+  const many = Array.from({ length: 250 }, (_, i) => ({ song_id: `m${i}`, title: `Many ${i}`, status: "completed", has_lyrics: i === 249 }));
+  const before = handler;
+  handler = (url, init) => {
+    if (!url.startsWith("/api/v1/songs")) return before(url, init);
+    const offset = Number(new URL(url, "http://x").searchParams.get("offset"));
+    return reply(many.slice(offset, offset + 200), { headers: { "X-Total-Count": "250" } });
+  };
+  calls = [];
+  await search("many");
+  handler = before;
+  assert.deepEqual(calls.filter((c) => c.url.startsWith("/api/v1/songs")).map((c) => c.url), ["/api/v1/songs?q=many&sort=newest&limit=200&offset=0", "/api/v1/songs?q=many&sort=newest&limit=200&offset=200"]);
+  page.el("has-lyrics").checked = true;
+  await page.el("has-lyrics").fire("change");
+  assert.ok(titles().includes("Many 249"));
+  page.el("has-lyrics").checked = false;
+  await page.el("has-lyrics").fire("change");
   await search("");
 });
 

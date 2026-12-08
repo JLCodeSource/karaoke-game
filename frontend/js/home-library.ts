@@ -38,19 +38,17 @@ function songItem(song: SongSummary): LibraryItem {
     fileId: null,
     status: song.status ?? null,
     hasLyrics: song.has_lyrics === true,
-    hasPitch: null,
+    hasPitch: song.difficulty ? true : null, // a rating exists only once the song has sung notes
     cover: coverUrl(song),
   };
 }
-
-const pitchOf = (file: MusicFile): boolean | null => (typeof file.has_pitch === "boolean" ? file.has_pitch : null);
 
 /** Put a folder file on an item: it is in the folders, and brings its pitch, lyrics and (without a cover) its art. */
 function addFile(item: LibraryItem, file: MusicFile): void {
   item.inFolder = true;
   item.fileId = Number(file.file_id);
   item.hasLyrics ||= Boolean(file.lyrics);
-  item.hasPitch = pitchOf(file);
+  if (item.hasPitch !== true) item.hasPitch = typeof file.has_pitch === "boolean" ? file.has_pitch : null; // a song with notes keeps its pitch
   item.cover ??= artUrl(file);
 }
 
