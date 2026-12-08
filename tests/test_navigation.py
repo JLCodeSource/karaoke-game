@@ -143,6 +143,21 @@ def test_the_first_run_guide_names_the_setting_and_leads_on() -> None:
         assert href in _main_links(guide), f"the guide has no link to {href}"
 
 
+def test_the_account_form_states_the_password_rule_up_front() -> None:
+    account = PAGES["account.html"]
+    field = re.search(r'<input id="password"[^>]*>', account)
+    assert field, "no password field"
+    assert 'minlength="10"' in field.group(0)
+    assert 'aria-describedby="password-hint"' in field.group(0)
+    assert re.search(r'<p id="password-hint" class="hint">[^<]*at least 10 characters', account)
+
+
+def test_the_guide_gives_the_exact_command_for_the_first_host() -> None:
+    guide = PAGES["welcome.html"]
+    assert "docker compose exec karaoke-app /app/.venv/bin/python -m host_cli grant &lt;your name&gt;" in guide
+    assert "authenticator app" in guide.split('id="host-new"', 1)[1].split("</ol>", 1)[0]
+
+
 def test_the_not_found_page_leads_back_into_the_app() -> None:
     page = PAGES.get("404.html", "")
     assert "<title>Page not found</title>" in page
