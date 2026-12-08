@@ -1,6 +1,7 @@
 // Your music folder (pure helpers and a fetch wrapper; music-page.js draws the page).
 
 import { describeError, responseDetail } from "./errors.js";
+import { defaultFetch } from "./http.js";
 import { HOST_SESSION_REFUSED, keyHeader } from "./host-key.js";
 import { fetchAllPages, PAGE_SIZE } from "./paging.js";
 
@@ -33,7 +34,6 @@ export interface MusicListing {
 }
 
 type FetchOptions = { base?: string; fetchImpl?: typeof fetch; apiKey?: string; host?: boolean };
-const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
 /** 3:07 for 187.4 seconds; "" when unknown. */
 export function formatDuration(seconds: number | null | undefined): string {
@@ -212,6 +212,9 @@ export const removeFolder = async (id: number, options: FetchOptions = {}): Prom
 /** Start a scan of one folder (or all); when one is already running, that job. */
 export const startScan = async (folderId?: number, options: FetchOptions = {}): Promise<ScanJob> =>
   json(await sendJson("POST", "/api/v1/music/scan", folderId === undefined ? {} : { folder_id: folderId }, "Could not start the scan", options, [409]));
+
+/** How long a page waits between two looks at a running scan. */
+export const SCAN_POLL_MS = 1000;
 
 export const scanStatus = async (jobId: string, options: FetchOptions = {}): Promise<ScanJob> =>
   json(await sendJson("GET", `/api/v1/music/scan/${encodeURIComponent(jobId)}`, undefined, "Could not read the scan", options));

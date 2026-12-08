@@ -1,5 +1,7 @@
 // Player accounts from the page's side: who is signed in, create an account, sign in and out.
 
+import { defaultFetch } from "./http.js";
+
 export interface Player {
   player_id: string;
   name: string;
@@ -24,9 +26,22 @@ export interface PasskeyInfo {
   [field: string]: unknown;
 }
 
+/** What the server's `detail` can be: its own sentence, a message with a code flag, or FastAPI's list of field errors. */
+type Detail = string | { message?: string; code_required?: boolean } | { loc?: unknown[]; msg?: string }[];
+
+/** The detail in words, or null when it holds none. A field error names its field: "name: String should have ...". */
+function detailMessage(detail: Detail | undefined): string | null {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const fields = detail.flatMap((e) => (e.msg ? [`${String(e.loc?.at(-1) ?? "")}: ${e.msg}`.replace(/^: /, "")] : []));
+    return fields.length ? fields.join("; ") : null;
+  }
+  return detail?.message ?? null;
+}
+
 async function call<T = unknown>(
   path: string,
-  { method = "GET", body, fetchImpl = (input, init) => fetch(input, init) }: { method?: string; body?: unknown } & CallOptions = {},
+  { method = "GET", body, fetchImpl = defaultFetch }: { method?: string; body?: unknown } & CallOptions = {},
 ): Promise<T> {
   const res = await fetchImpl(path, {
     method,
@@ -35,13 +50,12 @@ async function call<T = unknown>(
     body: body ? JSON.stringify(body) : undefined,
   });
   if (res.status === 204) return null as T;
-  const json = (await res.json().catch(() => ({}))) as { detail?: string | { message?: string; code_required?: boolean } };
+  const json = (await res.json().catch(() => ({}))) as { detail?: Detail };
   if (!res.ok) {
     const detail = json.detail;
-    const message = typeof detail === "string" ? detail : (detail?.message ?? `Request failed (${res.status})`);
-    const err = new AccountError(message);
+    const err = new AccountError(detailMessage(detail) ?? `Request failed (${res.status})`);
     err.status = res.status;
-    err.codeRequired = typeof detail === "object" && Boolean(detail?.code_required);
+    err.codeRequired = typeof detail === "object" && !Array.isArray(detail) && Boolean(detail?.code_required);
     throw err;
   }
   return json as T;

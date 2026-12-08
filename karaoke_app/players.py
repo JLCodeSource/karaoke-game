@@ -99,6 +99,10 @@ class BadInputError(ValueError):
     pass
 
 
+class RuleBrokenError(BadInputError):
+    """A sign-up rule the request broke; its message is written for the caller and shown to them as it is."""
+
+
 class UnknownPlayerError(LookupError):
     pass
 
@@ -129,20 +133,29 @@ def _info(player: Player) -> PlayerInfo:
     return PlayerInfo(str(player.player_id), player.name)
 
 
+def _tidy_new_account(name: str, password: str) -> str:
+    """The name as stored, or RuleBrokenError when the name or the password breaks a rule of sign-up."""
+    name = tidy_name(name)
+    if not name:
+        msg = "A name is needed"
+        raise RuleBrokenError(msg)
+    if not MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
+        msg = f"The password needs at least {MIN_PASSWORD} characters"
+        raise RuleBrokenError(msg)
+    return name
+
+
 class Accounts:
     def __init__(self, sessions: async_sessionmaker[AsyncSession], clock: Callable[[], float] = time.time) -> None:
         self.sessions = sessions
         self.clock = clock  # seconds since the epoch, for the authenticator codes' time steps
 
     async def register(self, name: str, password: str) -> PlayerInfo:
-        """A new player with a password. NameTakenError if the name (ignoring case) is in use."""
-        name = tidy_name(name)
-        if not name:
-            msg = "A name is needed"
-            raise BadInputError(msg)
-        if not MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
-            msg = f"The password needs at least {MIN_PASSWORD} characters"
-            raise BadInputError(msg)
+        """A new player with a password.
+
+        RuleBrokenError for a bad name or password; NameTakenError if the name (ignoring case) is in use.
+        """
+        name = _tidy_new_account(name, password)
         player = Player(player_id=uuid.uuid4(), name=name, name_key=name_key(name))
         secret = _hasher.hash(password)
         try:

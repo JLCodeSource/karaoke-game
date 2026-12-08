@@ -1,6 +1,7 @@
 // Word timing from LRCLIB for a song already in the library (POST /api/v1/songs/{id}/lrclib-words, API key).
 
 import { describeError, responseDetail } from "./errors.js";
+import { defaultFetch } from "./http.js";
 import { HOST_SESSION_REFUSED, keyHeader } from "./host-key.js";
 
 /** What the server stored: how many lines and words LRCLIB timed. */
@@ -12,7 +13,6 @@ export interface WordTiming {
 }
 
 type FetchOptions = { base?: string; fetchImpl?: typeof fetch; host?: boolean };
-const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
 /** Ask the server to look the song up on LRCLIB and keep its word timing. Throws an Error that says what went wrong. */
 export async function fetchWordTiming(songId: string, apiKey: string, { base = "", fetchImpl = defaultFetch, host = false }: FetchOptions = {}): Promise<WordTiming> {

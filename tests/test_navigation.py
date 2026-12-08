@@ -19,6 +19,11 @@ def _links(html: str) -> list[str]:
     return re.findall(r'<a[^>]*\bhref="([^"#?]+)', html)
 
 
+def _main_links(html: str) -> list[str]:
+    """The links in the page's <main>, not its header."""
+    return _links(html.split("<main", 1)[-1])
+
+
 def test_the_home_page_is_the_song_library() -> None:
     home = PAGES["index.html"]
     assert "<title>Karaoke</title>" in home
@@ -26,7 +31,7 @@ def test_the_home_page_is_the_song_library() -> None:
     assert '<script type="module" src="js/home-page.js"></script>' in home
     for element_id in LIBRARY_IDS:
         assert f'id="{element_id}"' in home, f"the library has no #{element_id}"
-    links = _links(home.split("<main", 1)[-1])
+    links = _main_links(home)
     for href in LIBRARY_LINKS:
         assert href in links, f"the library has no link to {href}"
 
@@ -53,6 +58,7 @@ DESKTOP_PAGES = [
     "lab.html",
     "recordings.html",
     "account.html",
+    "welcome.html",
 ]
 NAV = ["./", "player.html", "tv.html", "add.html", "recordings.html", "account.html"]
 
@@ -93,6 +99,73 @@ def test_the_header_has_a_place_for_who_is_signed_in(name: str) -> None:
     html = PAGES[name]
     assert '<span id="site-who" class="site-who" hidden></span>' in _header(html), f"{name}: no signed-in slot"
     assert '<script type="module" src="js/site-header.js"></script>' in html, f"{name} does not load the header"
+
+
+GUIDE_IDS = [
+    "guide-status",
+    "step-host",
+    "step-music",
+    "step-songs",
+    "step-sing",
+    "host-new",
+    "host-signin",
+    "music-mount",
+    "music-pick",
+    "songs-go",
+    "pick-list",
+    "pick-all",
+    "pick-empty",
+    "pick-status",
+    "songs-note",
+]
+
+
+def test_the_library_points_at_the_first_run_guide() -> None:
+    home = PAGES["index.html"]
+    assert 'id="first-run"' in home
+    assert 'id="first-run-text"' in home
+    assert '<script type="module" src="js/first-run-banner-page.js"></script>' in home
+    assert "welcome.html" in _main_links(home)
+
+
+def test_the_first_run_guide_has_every_element_its_script_draws() -> None:
+    guide = PAGES["welcome.html"]
+    assert '<script type="module" src="js/welcome-page.js"></script>' in guide
+    for element_id in GUIDE_IDS:
+        assert f'id="{element_id}"' in guide, f"the guide has no #{element_id}"
+
+
+def test_the_first_run_guide_names_the_setting_and_leads_on() -> None:
+    guide = PAGES["welcome.html"]
+    for word in ["MUSIC_HOST_ROOT", "restart", "host_cli grant"]:
+        assert word in guide, f"the guide never says {word}"
+    for href in ["account.html", "./", "player.html", "music.html"]:
+        assert href in _main_links(guide), f"the guide has no link to {href}"
+
+
+def test_the_account_form_states_the_password_rule_up_front() -> None:
+    account = PAGES["account.html"]
+    field = re.search(r'<input id="password"[^>]*>', account)
+    assert field, "no password field"
+    assert 'minlength="10"' in field.group(0)
+    assert 'aria-describedby="password-hint"' in field.group(0)
+    assert re.search(r'<p id="password-hint" class="hint">[^<]*at least 10 characters', account)
+
+
+def test_the_guide_gives_the_exact_command_for_the_first_host() -> None:
+    guide = PAGES["welcome.html"]
+    assert "docker compose exec karaoke-app /app/.venv/bin/python -m host_cli grant &lt;your name&gt;" in guide
+    assert "authenticator app" in guide.split('id="host-new"', 1)[1].split("</ol>", 1)[0]
+
+
+def test_the_music_page_explains_why_a_visitor_cannot_choose_folders() -> None:
+    music = PAGES["music.html"]
+    for element_id in ["folder-signin", "folder-signin-text", "folder-signin-link"]:
+        assert f'id="{element_id}"' in music, f"music.html has no #{element_id}"
+
+
+def test_the_library_names_its_link_to_the_music_folders() -> None:
+    assert re.search(r'<a id="manage-folders" href="music.html"', PAGES["index.html"])
 
 
 def test_the_not_found_page_leads_back_into_the_app() -> None:

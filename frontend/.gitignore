@@ -37,6 +37,12 @@ js/phone-box.js
 js/phone-page.js
 js/dom.js
 js/music-page.js
+js/first-run.js
+js/http.js
+js/welcome.js
+js/welcome-page.js
+js/first-run-banner.js
+js/first-run-banner-page.js
 js/entry.js
 js/melody-page.js
 js/lyrics-page.js

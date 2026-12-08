@@ -15,10 +15,14 @@
   <span id="site-who" class="site-who" hidden></span>
 </header>
 <main>
+  <aside id="first-run" class="card" hidden>
+    <p id="first-run-text"></p>
+    <p><a class="btn btn-primary" href="welcome.html">Get started</a></p>
+  </aside>
   <h1>Song library</h1>
   <p class="hint">Every song you can sing, and the songs in your music folders that are not in the game yet. Choose folder
     files and add them to the game: each is separated, its notes are found, and it is ready to sing. You can also
-    <a href="add.html">upload a song</a> or <a href="music.html">manage your music folders</a>.</p>
+    <a href="add.html">upload a song</a> or <a id="manage-folders" href="music.html">manage your music folders</a>.</p>
   <div id="not-set" hidden>
     <p>No music folder is mounted, so only the songs already in the game are listed. Put
       <code>MUSIC_HOST_ROOT=/path/to/your/music</code> in <code>.env</code> and restart the game to add your own.</p>
@@ -51,6 +55,7 @@
   </table>
 </main>
 <script type="module" src="js/home-page.js"></script>
+<script type="module" src="js/first-run-banner-page.js"></script>
 <script type="module" src="js/site-header.js"></script>
 </body>
 </html>
