@@ -99,6 +99,10 @@ class BadInputError(ValueError):
     pass
 
 
+class RuleBrokenError(BadInputError):
+    """A sign-up rule the request broke; its message is written for the caller and shown to them as it is."""
+
+
 class UnknownPlayerError(LookupError):
     pass
 
@@ -139,10 +143,10 @@ class Accounts:
         name = tidy_name(name)
         if not name:
             msg = "A name is needed"
-            raise BadInputError(msg)
+            raise RuleBrokenError(msg)
         if not MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
             msg = f"The password needs at least {MIN_PASSWORD} characters"
-            raise BadInputError(msg)
+            raise RuleBrokenError(msg)
         player = Player(player_id=uuid.uuid4(), name=name, name_key=name_key(name))
         secret = _hasher.hash(password)
         try:
