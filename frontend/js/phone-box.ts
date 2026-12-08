@@ -68,6 +68,14 @@ export function setupPhoneBox(
     publishVideo?.(hasVideo ? stream : null);
     if (hasVideo && !video.hidden) video.play().catch(() => {});
   };
+  /** Let go of the night's room and whoever is in it, and open a fresh one. */
+  const startOver = async (): Promise<void> => {
+    rooms?.set(null);
+    link?.stop();
+    link = null;
+    joined = false;
+    await open();
+  };
   /** Join the night's room, or open one (and keep it for the next turn). */
   const open = async (): Promise<void> => {
     try {
@@ -77,11 +85,7 @@ export function setupPhoneBox(
         ...(room ? { room } : {}),
         release,
         onClosed: (code) => {
-          if (code !== CLOSE_NO_ROOM || !room) return;
-          rooms?.set(null); // the night's room has ended: open a fresh one, which the next turns join
-          link?.stop();
-          link = null;
-          void open();
+          if (code === CLOSE_NO_ROOM && room) void startOver(); // the night's room has ended: a fresh one, which the next turns join
         },
         onRecordingRequest: (request) => void answerRecording(request),
         onState: (state) => {
@@ -115,13 +119,7 @@ export function setupPhoneBox(
   /** The TV page asks for a mic code (a fresh one: another room, and whoever was in the old one is let go) or takes it away. */
   rooms?.onCode(async (code) => {
     wanted = code.show;
-    if (code.show && code.fresh && link) {
-      rooms.set(null);
-      link.stop();
-      link = null;
-      joined = false;
-      await open();
-    }
+    if (code.show && code.fresh && link) await startOver();
     drawBox();
   });
   button.onclick = async () => {
