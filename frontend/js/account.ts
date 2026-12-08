@@ -1,5 +1,7 @@
 // Player accounts from the page's side: who is signed in, create an account, sign in and out.
 
+import { defaultFetch } from "./http.js";
+
 export interface Player {
   player_id: string;
   name: string;
@@ -39,7 +41,7 @@ function detailMessage(detail: Detail | undefined): string | null {
 
 async function call<T = unknown>(
   path: string,
-  { method = "GET", body, fetchImpl = (input, init) => fetch(input, init) }: { method?: string; body?: unknown } & CallOptions = {},
+  { method = "GET", body, fetchImpl = defaultFetch }: { method?: string; body?: unknown } & CallOptions = {},
 ): Promise<T> {
   const res = await fetchImpl(path, {
     method,
