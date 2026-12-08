@@ -23,15 +23,8 @@ setGlobal("navigator", { getAutoplayPolicy: () => "allowed" });
 await import("../js/tv-page.js");
 await settle();
 
-test("a hostile remote QR shows no code on the page or the start screen, and still shows the address", () => {
-  for (const [qr, link] of [["tv-qr", "tv-remote-link"], ["tv-start-qr", "tv-start-link"]] as const) {
-    assert.deepEqual(page.el(qr).nodes, []);
-    assert.equal(page.el(qr).innerHTML, "", "nothing went in as markup either");
-    assert.equal(page.el(link).textContent, "http://192.0.2.20:8080/remote.html");
-  }
-});
-
-test("a hostile remote QR shows no code on the idle screen either", () => {
-  assert.deepEqual(page.el("tv-idle-qr").nodes, []);
-  assert.equal(page.el("tv-idle-qr").innerHTML, "", "nothing went in as markup either");
+test("a hostile remote QR shows no code, and still shows the address", () => {
+  assert.deepEqual(page.el("tv-qr").nodes, []);
+  assert.equal(page.el("tv-qr").innerHTML, "", "nothing went in as markup either");
+  assert.equal(page.el("tv-remote-link").textContent, "http://192.0.2.20:8080/remote.html");
 });

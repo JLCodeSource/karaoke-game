@@ -280,6 +280,10 @@ INVENTORY = {
     ("POST", "/api/v1/queue/{entry_id}/move"): "same-origin",
     ("DELETE", "/api/v1/queue/{entry_id}"): "same-origin",
     ("GET", "/api/v1/queue/events"): "open",
+    ("PUT", "/api/v1/tv/remotes/{remote_id}"): "same-origin",  # a remote says it is connected (and still is)
+    ("DELETE", "/api/v1/tv/remotes/{remote_id}"): "same-origin",  # a remote disconnects: the TV forgets it
+    ("POST", "/api/v1/tv/mic"): "same-origin",  # a remote asks the TV to show a mic code; the route returns nothing
+    ("GET", "/api/v1/tv/events"): "open",  # the TV learns how many remotes there are and when a mic code was asked for
     ("POST", "/api/v1/ratings"): "session+same-origin",
     ("GET", "/api/v1/ratings"): "session",
     ("POST", "/api/v1/recordings"): "session+same-origin",

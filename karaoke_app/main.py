@@ -51,6 +51,7 @@ from shares_routes import router as shares_router
 from singing_queue import SingingQueue
 from store import SongStore
 from tracker import StatusTracker
+from tv_desk import router as tv_desk_router
 from ultrastar_routes import router as ultrastar_router
 
 
@@ -184,6 +185,7 @@ def make_app(*, api_docs: bool) -> FastAPI:
     app.include_router(recordings_router)
     app.include_router(shares_router)
     app.include_router(phone_router)
+    app.include_router(tv_desk_router)
     frontend = _frontend_dir()
     if frontend is not None:
         app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")

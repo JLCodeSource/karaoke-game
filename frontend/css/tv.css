@@ -16,8 +16,6 @@ main { position: relative; border-radius: 1.2vw; overflow: hidden; background: v
 #tv-rec { margin-left: auto; font-size: clamp(1rem, 1.8vw, 2.4rem); font-weight: 700; color: var(--on-strong); background: var(--danger-strong); border-radius: .4em; padding: .15em .6em; }
 #tv-idle { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 1.5vw; padding: 4vw; }
 #tv-idle strong { font-size: clamp(2rem, 5vw, 6rem); color: var(--accent); }
-#tv-idle .qr { width: min(40vh, 30vw); justify-self: center; } /* about 2.7 m away on a 55" TV */
-#tv-idle span { font-size: clamp(1.2rem, 2.4vw, 3rem); color: var(--dim); }
 /* Between turns: the night's ranking and the song's all-time board, over the player's results. */
 #tv-boards { position: absolute; inset: 0; z-index: 2; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2vw; padding: 3vw; background: var(--scrim); align-content: start; }
 .board h2 { margin: 0 0 1vw; font-size: clamp(1.2rem, 2vw, 2.6rem); letter-spacing: .2em; text-transform: uppercase; color: var(--cool); }
@@ -41,10 +39,10 @@ aside { display: flex; flex-direction: column; gap: 1.2vw; min-height: 0; }
 .qr svg { display: block; width: 100%; height: auto; shape-rendering: crispEdges; }
 .qr:empty { display: none; }
 .note { color: var(--warn); font-size: clamp(1rem, 1.5vw, 2rem); margin: .4vw 0 0; }
-#tv-remote-link, #tv-start-link { display: block; font-size: clamp(1.1rem, 1.9vw, 2.4rem); color: var(--ink); word-break: break-all; font-weight: 600; }
-#tv-start-link { font-size: clamp(1.6rem, 3vw, 4rem); }
-#tv-start-box .qr { width: min(36vh, 30vw); justify-self: center; }
-#tv-start-box .note { font-size: clamp(1.2rem, 2vw, 2.6rem); }
+#tv-remote-link { display: block; font-size: clamp(1.1rem, 1.9vw, 2.4rem); color: var(--ink); word-break: break-all; font-weight: 600; }
+#tv-remote-code { display: contents; } /* its parts stay cells of the card's grid during a song */
+#tv-remote-code[hidden] { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* for the live region: read aloud, not drawn */
 #tv-problem { color: var(--warn); font-size: clamp(1rem, 1.6vw, 2rem); margin: 0; }
 #tv-start-box { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; gap: 2vw; padding: 3.5vh 3.5vw; background: var(--scrim); z-index: 5; }
 #tv-start-box p { font-size: clamp(1.4rem, 3vw, 4rem); margin: 0; }

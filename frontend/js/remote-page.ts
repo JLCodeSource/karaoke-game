@@ -3,6 +3,7 @@ import { byId as $, makeBadge, makeButton, say } from "./dom.js";
 import { listSongs } from "./ingest.js";
 import { debounce } from "./library.js";
 import { createQueueClient, describeTurn, describeSingers } from "./queue.js";
+import { joinDesk } from "./tv-desk.js";
 import { createRemote, type RemoteScreen, type SongChoice, type WaitingRow } from "./remote.js";
 
 const SKIP_TEXT = "Tap again to skip";
@@ -67,11 +68,14 @@ const screen: RemoteScreen = {
     confirming = on;
     showNext();
   },
+  left: () => location.assign("/"), // the app's home page: where a laptop used as a remote came from
 };
 
-const remote = createRemote({ queue: createQueueClient(), screen, listSongs: (params) => listSongs({ params }) });
+const remote = createRemote({ queue: createQueueClient(), screen, desk: joinDesk(), listSongs: (params) => listSongs({ params }) });
 
 $("remote-next").onclick = () => remote.skip();
+$("remote-add-mic").onclick = () => remote.addMic();
+$("remote-disconnect").onclick = () => remote.disconnect();
 $("remote-form").onsubmit = (event) => event.preventDefault(); // Enter in a field must not reload the page
 $("remote-search").oninput = debounce(() => void remote.search($<HTMLInputElement>("remote-search").value), 250);
 remote.start();

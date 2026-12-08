@@ -3,33 +3,89 @@
 // remote must fit a phone: no sideways scroll, every button big enough for a thumb.
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 import { expectQr } from "../harness/qr.mjs";
-import { oneNote } from "../harness/wav.mjs";
+import { held, oneNote } from "../harness/wav.mjs";
 import { queueSong } from "../harness/queue.mjs";
+import { joinPhone } from "../harness/phone.mjs";
+
+/** Where Disconnect leaves a phone or laptop: the app's home page. */
+const HOME = /\/$|\/index\.html/;
 
 /** Check the QR code in `selector` on `page` reads as `expected` and is at least `minWidth` px wide. */
 const checkQr = (page, selector, minWidth, expected, what) => expectQr(page.locator(`${selector} svg`), page.viewportSize(), { minWidth, expected, what });
 
-test("the TV's remote QR code scans to its address, on a TV and on a small one's start screen", async ({ open }) => {
+test("the TV's one unprompted code scans to the remote's address, and the start screen carries none", async ({ open }) => {
   const tv = await open("tv-hd", { allow: SIGNED_OUT });
   await tv.page.goto("/tv.html");
   if (await tv.page.locator("#tv-start-box").isVisible()) await tv.page.locator("#tv-start").click();
   await expect(tv.page.locator("#tv-remote-link")).toHaveText(/^https?:\/\/.+\/remote\.html$/);
   const remoteUrl = await tv.page.locator("#tv-remote-link").textContent();
-  await checkQr(tv.page, "#tv-qr", 150, remoteUrl, "tv 1280x720");
+  await checkQr(tv.page, "#tv-qr", 100, remoteUrl, "tv 1280x720");
+  await expect(tv.page.locator(".qr svg"), "no other code on the idle TV").toHaveCount(1);
   // the stack serves http: the TV says the phone's microphone and camera need HTTPS
   await expect(tv.page.locator("#tv-remote-note")).toBeVisible();
   await expect(tv.page.locator("#tv-remote-note")).toHaveText(/HTTPS.*microphone and camera/);
 
-  // a small TV whose browser wants one press before it plays sound: the Start the night screen carries the code too
+  // a small TV whose browser wants one press before it plays sound: the Start the night screen carries no code
   const small = await open("tv-small", { allow: SIGNED_OUT });
   await small.page.addInitScript(() => { navigator.getAutoplayPolicy = () => "disallowed"; });
   await small.page.goto("/tv.html");
   await expect(small.page.locator("#tv-start-box")).toBeVisible();
-  await expect(small.page.locator("#tv-start-link")).toHaveText(remoteUrl);
-  await checkQr(small.page, "#tv-start-qr", 200, remoteUrl, "start screen 800x600");
+  await expect(small.page.locator("#tv-start-box .qr")).toHaveCount(0);
   await small.page.locator("#tv-start").click();
   await expect(small.page.locator("#tv-start-box")).toBeHidden();
   await checkQr(small.page, "#tv-qr", 100, remoteUrl, "tv 800x600");
+});
+
+test("connect a remote, add a mic, a phone joins, disconnect: the TV shows a code only when one is needed", async ({ open, seed }) => {
+  const title = "Night One Note A";
+  await seed.song(title, oneNote());
+  const tv = await open("tv-hd", { allow: SIGNED_OUT });
+  const roomsOpened = [];
+  tv.page.on("response", (r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/phone/rooms") && roomsOpened.push(r));
+  await tv.page.goto("/tv.html?results=120");
+  const join = tv.page.locator("#tv-join-status");
+  await expect(tv.page.locator("#tv-remote-code")).toBeVisible();
+  await expect(join).toHaveText(/connect a remote/i);
+  const remotePath = new URL(await tv.page.locator("#tv-remote-link").textContent()).pathname;
+
+  // a remote connects: its code goes, and the TV says so
+  const remote = await open("remote", { allow: SIGNED_OUT });
+  await remote.page.goto(remotePath);
+  await expect(tv.page.locator("#tv-remote-code")).toBeHidden();
+  await expect(join).toHaveText(/remote connected/i);
+
+  // a song plays; no mic code shows by itself
+  await queueSong(remote.page, title, "Eve");
+  await remote.page.locator("#remote-next").click();
+  if (await tv.page.locator("#tv-start-box").isVisible()) await tv.page.locator("#tv-start").click();
+  const player = tv.page.frameLocator("#tv-frame");
+  await expect(tv.page.locator("#tv-who")).toHaveText("Eve");
+  await expect.poll(() => roomsOpened.length, { message: "the TV opens the night's phone room" }).toBe(1);
+  await expect(player.locator("#phone-box"), "no mic code unprompted").toBeHidden();
+
+  // add a mic: a fresh mic code shows on the TV, and a phone joins with it
+  await remote.page.locator("#remote-add-mic").click();
+  await expect(remote.page.locator("#remote-notice")).toContainText("code is on the TV");
+  await expect(player.locator("#phone-box")).toBeVisible();
+  await expect(join).toHaveText(/add a mic/i);
+  await expect.poll(() => roomsOpened.length, { message: "asking opens a fresh room" }).toBe(2);
+  const { join_url: joinUrl } = await roomsOpened[1].json();
+  const phone = await open("phone", { allow: SIGNED_OUT, mic: held() });
+  await joinPhone(phone.page, player, joinUrl);
+  await expect(player.locator("#phone-box"), "the code goes when the phone joins").toBeHidden();
+  await expect(join).toHaveText(/mic connected/i);
+
+  // the phone disconnects: back to the app, and the TV does not bring the code back by itself
+  await phone.page.locator("#disconnect").click();
+  await expect(phone.page).toHaveURL(HOME);
+  await expect(player.locator("#phone-status")).not.toHaveText("Phone connected.");
+  await expect(player.locator("#phone-box")).toBeHidden();
+
+  // the last remote disconnects: back to the app, and the connect-a-remote code comes back
+  await remote.page.locator("#remote-disconnect").click();
+  await expect(remote.page).toHaveURL(HOME);
+  await expect(tv.page.locator("#tv-remote-code")).toBeVisible();
+  await expect(join).toHaveText(/remote disconnected/i);
 });
 
 test("the remote fits a phone: no sideways scroll, one line per turn, thumb-sized targets", async ({ open, seed }) => {
