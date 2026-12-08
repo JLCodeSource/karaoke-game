@@ -181,8 +181,33 @@ export interface JoinCodes {
   micJoined(joined: boolean): void;
 }
 
-/** Stub: filled in by the next commit. */
+/** The TV's codes follow the desk: a small connect-a-remote code while no remote is connected, a mic code only when asked for. */
 export function createJoinCodes(screen: JoinScreen): JoinCodes {
-  void screen;
-  return { desk() {}, micJoined() {} };
+  let remotes: number | null = null; // before the first look the TV knows nothing
+  let asked: number | null = null; // the number of the last ask for a mic code the TV has seen
+  let wanted = false; // a mic code is showing
+  return {
+    desk(state) {
+      if (state.remotes !== remotes) {
+        const first = remotes === null;
+        remotes = state.remotes;
+        screen.remoteCode(remotes === 0);
+        if (remotes === 0) screen.announce(first ? "Scan the code to connect a remote" : "Remote disconnected. Scan the code to connect a remote");
+        else screen.announce("Remote connected");
+      }
+      const before = asked;
+      asked = state.mic;
+      if (before !== null && state.mic > before) {
+        wanted = true;
+        screen.micCode(true, true);
+        screen.announce("Scan the code to add a mic");
+      }
+    },
+    micJoined(joined) {
+      if (!joined || !wanted) return;
+      wanted = false;
+      screen.micCode(false, false);
+      screen.announce("Mic connected");
+    },
+  };
 }
