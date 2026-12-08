@@ -2,7 +2,8 @@
 // says it is here, asks for a mic code, or leaves.
 /** How often a remote says it is still here: well inside the desk's 45 seconds of memory. */
 export const BEAT_MS = 15_000;
-const whole = (value) => typeof value === "number" && Number.isInteger(value) && value >= 0;
+/** A count that can be on a screen: a whole number, never negative. */
+const isCount = (value) => typeof value === "number" && Number.isInteger(value) && value >= 0;
 /** The desk's state from an event's data, or null when it is not a pair of whole numbers. */
 function parseState(data) {
     let body;
@@ -13,7 +14,7 @@ function parseState(data) {
         return null;
     }
     const { remotes, mic } = (body ?? {});
-    return whole(remotes) && whole(mic) ? { remotes, mic } : null;
+    return isCount(remotes) && isCount(mic) ? { remotes, mic } : null;
 }
 /** The TV's side: call `onState` with the desk's state now and on every change; returns a function that stops. */
 export function watchDesk(onState, { base = "", EventSourceImpl = globalThis.EventSource } = {}) {

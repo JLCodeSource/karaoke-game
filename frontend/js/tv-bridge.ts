@@ -153,6 +153,18 @@ export interface RoomKeeper {
   get(): PhoneRoom | null;
   set(room: PhoneRoom | null): void;
   handover(): boolean;
+  /** Whether the TV wants a mic code on show (`fresh`: a new one; said once, to the player that asks first). */
+  code(): MicCode;
+  /** The player in the frame hears the TV page's later say on the mic code. */
+  onCode(listen: (code: MicCode) => void): void;
+  /** A phone joined (or left) this player as a mic. */
+  joined(on: boolean): void;
+}
+
+/** The TV page's say on the mic code: shown or hidden, and whether a shown one must be a new one. */
+export interface MicCode {
+  show: boolean;
+  fresh: boolean;
 }
 
 const PHONE_ROOM = "karaokeTvPhoneRoom";
@@ -160,6 +172,10 @@ const PHONE_ROOM = "karaokeTvPhoneRoom";
 /** The TV page's own hold on the keeper: it says who sings each turn. */
 export interface NightRooms {
   turn(singers: readonly string[] | null | undefined): void;
+  /** Show the mic code on the player (`fresh`: a new one), or hide it. */
+  code(show: boolean, fresh: boolean): void;
+  /** Hear that a phone joined (or left) the player as a mic. */
+  onJoined(listen: (on: boolean) => void): void;
 }
 
 /**
@@ -180,9 +196,14 @@ export function installRoomKeeper(target: object): NightRooms {
       handover = false;
       return now;
     },
+    code: () => ({ show: false, fresh: false }),
+    onCode() {},
+    joined() {},
   };
   offer(target, PHONE_ROOM, keeper);
   return {
+    code() {},
+    onJoined() {},
     turn(next) {
       const key = JSON.stringify(next ?? []);
       handover = singers !== null && key !== singers;
@@ -203,5 +224,8 @@ export function tvRoomKeeper(search: string, parent: object | null): RoomKeeper 
     get: () => keeper()?.get() ?? null,
     set: (room) => keeper()?.set(room),
     handover: () => keeper()?.handover() ?? false,
+    code: () => ({ show: false, fresh: false }),
+    onCode() {},
+    joined() {},
   };
 }
