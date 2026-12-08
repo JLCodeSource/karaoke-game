@@ -1,5 +1,6 @@
 // The "Your music" page: what is in the music folder and what each file already has.
 import { describeError } from "./errors.js";
+import { getFirstRun, signInPrompt } from "./first-run.js";
 import { hideKeyForHost, KEY_STORE } from "./host-key.js";
 import { byId as $, coverImage, make } from "./dom.js";
 import {
@@ -192,6 +193,9 @@ async function refresh(): Promise<void> {
 // Folders ---------------------------------------------------------------------------------------------------------------
 
 let folderList: MusicFolder[] = [];
+let foldersConfigured = false;
+/** Whether the session has been asked yet: until then nobody is told they are not a host. */
+let hostKnown = false;
 let browsing: Browsing | null = null;
 const folderStatus = (text: string): void => void ($("folder-status").textContent = text);
 
@@ -211,14 +215,29 @@ function folderRow(folder: MusicFolder): HTMLElement {
   return li;
 }
 
+/** Tell a visitor who is not a host why the folder tools are missing, and where to go (the account page, or the guide). */
+async function explainSignIn(): Promise<void> {
+  const hostExists = await getFirstRun().then((status) => status.host_exists, () => true);
+  const prompt = signInPrompt(hostExists);
+  $("folder-signin-text").textContent = prompt.text;
+  const link = $<HTMLAnchorElement>("folder-signin-link");
+  link.textContent = prompt.label;
+  link.href = prompt.href;
+  $("folder-signin").hidden = false;
+}
+
 function drawFolders(): void {
   $("folder-list").replaceChildren(...folderList.map(folderRow));
   $("folder-tools").hidden = !host;
+  $("folder-signin").hidden = true;
+  if (hostKnown && !host && foldersConfigured) void explainSignIn();
 }
 
 async function loadFolders(): Promise<void> {
   try {
-    folderList = (await listFolders()).folders ?? [];
+    const listing = await listFolders();
+    folderList = listing.folders ?? [];
+    foldersConfigured = listing.configured;
     drawFolders();
   } catch (err) {
     folderStatus(describeError(err));
@@ -329,5 +348,6 @@ void refresh();
 void loadFolders();
 void hideKeyForHost($("import-key")).then((yes) => {
   host = yes;
+  hostKnown = true;
   drawFolders();
 });

@@ -10,6 +10,7 @@ export async function showBanner(): Promise<void> {
   } catch {
     return;
   }
+  if (!fresh.host_exists) $<HTMLAnchorElement>("manage-folders").href = "welcome.html"; // no host can manage folders yet
   if (!needsGuide(fresh)) return;
   $("first-run-text").textContent = fresh.host_exists
     ? "Your music is mounted, but no folders are chosen yet. Set up your music and choose which folders the game reads."

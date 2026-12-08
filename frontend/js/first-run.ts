@@ -35,6 +35,7 @@ export function needsGuide(status: FirstRun): boolean {
 
 /** What a visitor who is not signed in as a host is told where folders are chosen, and where to go. */
 export function signInPrompt(hostExists: boolean): { text: string; label: string; href: string } {
-  void hostExists;
-  return { text: "", label: "", href: "" };
+  return hostExists
+    ? { text: "Choosing folders is for hosts: sign in as a host to add, rescan or remove them.", label: "Sign in as a host", href: "account.html" }
+    : { text: "Nobody is a host yet, and choosing folders is for hosts: the setup guide shows how to make the first one.", label: "Get started", href: "welcome.html" };
 }
