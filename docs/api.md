@@ -241,6 +241,19 @@ of it.
 | `GET /api/v1/queue/events` | server-sent events: `event: queue` with the current version number, then one per change, and `: keepalive` comments every 15 s; refetch `GET /api/v1/queue` when it changes |
 | `POST /api/v1/queue/{entry_id}/result` | the TV saves the turn it played: `{score: 0-100, details: {}}`; `201 {saved: [{name, player}]}`, one per singer (none for a turn open to anyone; every singer a guest, `player: false`, unless a host is signed in on the TV); `404` unknown turn; `409` a turn still waiting, already saved, or queued more than a day ago |
 
+### The TV desk
+
+What the TV shows of phones and remotes: the TV shows no code unprompted except a small one to connect a remote, while
+no remote is connected. No sign-in, like the queue; writes from another site's page are refused. The desk holds a
+count and a request number only (never a room's tokens), and the mic code itself is drawn by the TV.
+
+| Route | What it does |
+| --- | --- |
+| `PUT /api/v1/tv/remotes/{remote_id}` | a remote says it is connected, and again every 15 s; `remote_id` is a random token of 8-40 letters, digits, `-` or `_`; `204`. A remote silent for 45 s is forgotten |
+| `DELETE /api/v1/tv/remotes/{remote_id}` | the remote disconnects: the TV forgets it at once; `204` |
+| `POST /api/v1/tv/mic` | ask the TV to show a mic (phone) join code, a fresh one each time; `204` |
+| `GET /api/v1/tv/events` | server-sent events: `event: tv` with `{"remotes": n, "mic": n}` now and on each change, and `: keepalive` comments |
+
 ### Whose a turn's result is
 
 Anyone at the party can use the queue and reach these routes. So the TV never says whose account a result goes to;
