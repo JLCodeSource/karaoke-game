@@ -34,6 +34,7 @@ test("a host picks a folder, follows its scan, and adds a song from the library"
   const before = await page.evaluate(async () => (await (await fetch("/api/v1/music/folders")).json()).folders);
   const send = (method, path, body) =>
     page.evaluate(async ([m, p, b]) => (await fetch(p, { method: m, headers: { "Content-Type": "application/json" }, body: b ? JSON.stringify(b) : undefined })).status, [method, path, body]);
+  let song = null; // the song the test adds: deleted at the end, with the folder it came from
   try {
     for (const folder of before) expect(await send("DELETE", `/api/v1/music/folders/${folder.folder_id}`)).toBe(204);
 
@@ -68,7 +69,13 @@ test("a host picks a folder, follows its scan, and adds a song from the library"
     await page.keyboard.press("Space");
     await page.locator("#process-selected").click();
     await expect(row.locator("td").nth(5)).toHaveText("Ready to sing", { timeout: 20 * 60_000 });
+    song = new URL(await row.getByRole("link", { name: "Ready to sing" }).getAttribute("href"), page.url()).searchParams.get("id");
   } finally {
+    // the other specs expect the stack as it was: only its folders, and no song of ours (a folder added again would not
+    // be linked to the song, so the library would list it twice)
+    if (song) expect(await send("DELETE", `/api/v1/songs/${song}`)).toBe(204);
+    const now = await page.evaluate(async () => (await (await fetch("/api/v1/music/folders")).json()).folders);
+    for (const folder of now) await send("DELETE", `/api/v1/music/folders/${folder.folder_id}`);
     for (const folder of before) await send("POST", "/api/v1/music/folders", { path: folder.path, label: folder.label });
   }
 });
