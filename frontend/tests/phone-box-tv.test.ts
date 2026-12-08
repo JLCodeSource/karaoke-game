@@ -91,6 +91,8 @@ test("a turn with a new singer joins the night's room releasing the last singer'
 
 /** The phone's media arrives: it has joined as a mic. */
 async function phoneJoins(): Promise<void> {
+  FakeSocket.last.receive({ type: "offer", description: { type: "offer", sdp: "x" } }); // the phone's media starts this player's connection
+  await settle();
   FakePc.last.connectionState = "connected";
   FakePc.last.onconnectionstatechange?.();
   await settle();
