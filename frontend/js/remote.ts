@@ -1,5 +1,5 @@
 // The phone remote for karaoke night (remote.html): what it shows of the queue, and what its buttons do. The page
-// (remote-page.ts) draws; this decides. Only the existing queue API is used.
+// (remote-page.ts) draws; this decides. It uses the queue API, and the TV desk (tv-desk.ts) to ask for a mic and leave.
 
 import { describeError } from "./errors.js";
 import type { DeskSeat } from "./tv-desk.js";

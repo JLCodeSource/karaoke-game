@@ -1,4 +1,5 @@
-// The phone's page (phone.html): one tap to start the microphone (and camera), then it stays connected to the player.
+// The phone's page (phone.html): one tap to start the microphone (and camera), then it stays connected to the player
+// until Disconnect, which leaves the room and goes back to the app.
 import { byId as $ } from "./dom.js";
 import { describeError } from "./errors.js";
 import { createWakeLock } from "./wake-lock.js";
