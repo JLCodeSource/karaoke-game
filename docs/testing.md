@@ -68,6 +68,10 @@ and subnet, with the browsers inside the stack's own network (`E2E_NETWORK`; loc
 so the pages keep a secure origin for the microphone, and Chrome never sees other runs' networks come and go); the stack is taken down with `down -v --remove-orphans` and the run fails if any of its containers, volumes or
 networks are left (`stack_leftovers`). `@playwright/test` is pinned to `PLAYWRIGHT_VERSION` in `scripts/test-changed-lib.sh`.
 
+The seeded host's one-time code is used once per 30-second step. Every worker records the last step it used in a file
+under the OS temp folder (`harness/totp.mjs`), so a worker Playwright restarts after a failure waits for the next step
+instead of reusing a spent code.
+
 The fixtures (`frontend/e2e/harness/fixtures.mjs`):
 
 - `open(role, { allow })`: a browser context and page for a `tv` (1920x1080), `phone` or `remote` (mobile, touch) or
