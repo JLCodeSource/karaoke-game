@@ -2,10 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { manualTimers, setGlobal, settle } from "./fake-dom.ts";
 import { installHomePage } from "./fake-home.ts";
-import { memoryStorage, must, reply } from "./helpers.ts";
+import { must, reply } from "./helpers.ts";
 
 const page = installHomePage();
-setGlobal("sessionStorage", memoryStorage({ apiKey: "k-1" }));
 const timers = manualTimers();
 for (const id of ["has-lyrics", "has-pitch", "select-all"]) page.el(id).checked = false; // a real checkbox starts unticked; the fake's starts ticked
 
@@ -54,7 +53,8 @@ const baseHandler = (url: string, init?: RequestInit): Response | Promise<Respon
     const status = songs.find((s) => s.song_id === id)?.status ?? "completed";
     return reply(status === "failed" ? { status, error: failures[id], stages: { separation: "error" } } : { status, stages: {} });
   }
-  return reply({}, { status: 401 }); // /api/v1/me: nobody signed in
+  if (url === "/api/v1/me") return reply({ player_id: "p", name: "Ann", host: true });
+  return reply({}, { status: 401 });
 };
 let handler = baseHandler;
 setGlobal("fetch", async (url: string, init?: RequestInit) => {
@@ -254,7 +254,7 @@ test("a refusal to try again is said, and the song stays in the queue as failed"
   await search("");
 });
 
-test("a refused key stops the run and keeps the rest chosen", async () => {
+test("a refused host session stops the run and keeps the rest chosen", async () => {
   files.push({ file_id: 4, path: "d.mp3", root_path: "m/d.mp3", title: "Eps", lyrics: null, has_pitch: null, song_id: null });
   files.push({ file_id: 5, path: "e.mp3", root_path: "m/e.mp3", title: "Zeta", lyrics: null, has_pitch: null, song_id: null });
   await search("");
@@ -269,7 +269,7 @@ test("a refused key stops the run and keeps the rest chosen", async () => {
   await page.el("process-selected").fire("click");
   await settle(10);
   handler = before;
-  assert.equal(page.el("status").textContent, "That API key was not accepted.");
+  assert.match(page.el("status").textContent, /^Sign in again as a host to do this\./);
   assert.equal(pick(0).checked, true);
   assert.equal(page.el("process-selected").disabled, false);
 });

@@ -24,9 +24,8 @@ setGlobal(
 await import("../js/app.js");
 await settle();
 
-test("a signed-in host is not asked for the API key", () => {
+test("a signed-in host can get word timing", () => {
   assert.equal(page.el("word-timing").hidden, false);
-  assert.equal(page.el("word-timing-key").hidden, true);
 });
 
 test("a host's Get word timing goes on the session, without a key", async () => {

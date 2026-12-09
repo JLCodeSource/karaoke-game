@@ -1,7 +1,7 @@
 // The "Your music" page: what is in the music folder and what each file already has.
 import { describeError } from "./errors.js";
 import { getFirstRun, signInPrompt } from "./first-run.js";
-import { hideKeyForHost, KEY_STORE } from "./host-key.js";
+import { isHost } from "./account.js";
 import { byId as $, coverImage, make } from "./dom.js";
 import {
   addFolder,
@@ -24,7 +24,7 @@ import {
   scanLabel,
   scanStatus,
   startScan,
-  KeyRefusedError,
+  showImportFailure,
   type Browsing,
   type ImportResult,
   type MusicFile,
@@ -141,26 +141,24 @@ function showImported(tr: FileRow, result: ImportResult): void {
 async function importChosen(): Promise<void> {
   const chosen = importable().filter((tr) => tr.pick.checked);
   const results: ImportResult[] = [];
-  const apiKey = $<HTMLInputElement>("import-key").value.trim();
   importing = true;
   showChosen();
   try {
     for (const [i, tr] of chosen.entries()) {
       $("status").textContent = `Importing ${i + 1} of ${chosen.length}…`;
-      const result = await importOneSong(Number(tr.file.file_id), tr.file.path, { apiKey, host });
+      const result = await importOneSong(Number(tr.file.file_id), tr.file.path, { host });
       results.push(result);
       showImported(tr, result);
     }
   } catch (err) {
-    importing = false; // a refused key: stop, and leave the rest chosen for another try
+    importing = false; // no host session: stop, and leave the rest chosen for another try
     showChosen();
-    $("status").textContent = describeError(err);
+    showImportFailure($("status"), err);
     return;
   }
   importing = false;
   $<HTMLInputElement>("select-all").checked = false;
   showChosen();
-  if (results.length) sessionStorage.setItem(KEY_STORE, apiKey); // the server took it: the player's word-timing box uses it too
   $("status").textContent = importSummary(results);
 }
 
@@ -338,7 +336,6 @@ $("filter").addEventListener("input", () => {
   timer = setTimeout(() => void refresh(), 250);
 });
 $("find-all").onclick = () => void lookUpAll();
-$<HTMLInputElement>("import-key").value = sessionStorage.getItem(KEY_STORE) ?? "";
 $("import-selected").onclick = () => void importChosen();
 $<HTMLInputElement>("select-all").onchange = () => {
   for (const tr of importable()) tr.pick.checked = $<HTMLInputElement>("select-all").checked;
@@ -346,7 +343,7 @@ $<HTMLInputElement>("select-all").onchange = () => {
 };
 void refresh();
 void loadFolders();
-void hideKeyForHost($("import-key")).then((yes) => {
+void isHost().then((yes) => {
   host = yes;
   hostKnown = true;
   drawFolders();

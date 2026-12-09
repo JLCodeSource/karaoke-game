@@ -3,14 +3,14 @@
 import { describeError } from "./errors.js";
 import { byId as $, coverImage, make, makeButton } from "./dom.js";
 import { filterItems, mergeLibrary, queueState, splitLibrary, type LibraryItem, type QueueState, type Filters, type Split } from "./home-library.js";
-import { hideKeyForHost, KEY_STORE } from "./host-key.js";
+import { isHost } from "./account.js";
 import { changeSong, explainStatus, fetchStatus, listAllSongs } from "./ingest.js";
 import { debounce, libraryParams, songPage } from "./library.js";
 import {
   importLabel,
   importOneSong,
   importSummary,
-  KeyRefusedError,
+  showImportFailure,
   listAllMusic,
   lookupLyrics,
   runLookup,
@@ -238,7 +238,6 @@ async function refresh(quietly = false): Promise<void> {
 /** Send the chosen files into processing one at a time, so each row's result shows as it comes. */
 async function processChosen(): Promise<void> {
   const rows = pickedRows();
-  const apiKey = $<HTMLInputElement>("import-key").value.trim();
   const results: ImportResult[] = [];
   working = true;
   showChosen();
@@ -249,22 +248,21 @@ async function processChosen(): Promise<void> {
       notes.set(tr.item.key, "Adding…");
       drawState(tr);
       $("status").textContent = `Adding ${i + 1} of ${rows.length}…`;
-      const result = await importOneSong(Number(tr.item.fileId), tr.item.title, { apiKey, host });
+      const result = await importOneSong(Number(tr.item.fileId), tr.item.title, { host });
       results.push(result);
       settle(tr, result);
     }
   } catch (err) {
     for (const tr of rows) if (PENDING.has(notes.get(tr.item.key) ?? "")) notes.delete(tr.item.key); // not tried: back to chosen
     rows.forEach(drawState);
-    working = false; // a refused key: the rest stay chosen for another try
+    working = false; // no host session: the rest stay chosen for another try
     showChosen();
-    $("status").textContent = describeError(err);
+    showImportFailure($("status"), err);
     return;
   }
   working = false;
   chosen.clear();
   showChosen();
-  if (results.length) sessionStorage.setItem(KEY_STORE, apiKey); // the server took it: the other pages use it too
   await refresh(true); // the queue is the server's: the songs just added are in it now
   $("status").textContent = importSummary(results);
 }
@@ -335,7 +333,6 @@ VIEWS.forEach((name, i) => {
     showView(to, true);
   });
 });
-$<HTMLInputElement>("import-key").value = sessionStorage.getItem(KEY_STORE) ?? "";
 $("find-lyrics").onclick = () => void findLyrics();
 $("stop-lookup").onclick = () => {
   stopLookup = true;
@@ -353,7 +350,7 @@ $<HTMLInputElement>("select-all").onchange = () => {
   showChosen();
 };
 void refresh();
-void hideKeyForHost($("import-key")).then((yes) => {
+void isHost().then((yes) => {
   host = yes;
   $("lookup-bar").hidden = !yes; // looking lyrics up is the host's
 });

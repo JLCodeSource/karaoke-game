@@ -21,7 +21,6 @@ async function openMusic(open, seed, options) {
   await seed.host(host.context);
   await host.page.goto("/music.html");
   await expect(host.page.locator("#music-table")).toBeVisible();
-  await expect(host.page.locator("#import-key"), "a host imports on their session, without the key").toBeHidden();
   await expect(host.page.locator("#folder-list li"), "the mounted folder carried over as the first folder").toHaveCount(1);
   await host.page.locator("#rescan-all").click();
   await expect(host.page.locator("#folder-status")).toHaveText(/^Scan finished: /, { timeout: 60_000 });
