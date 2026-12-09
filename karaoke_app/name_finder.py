@@ -65,7 +65,9 @@ _TRACK_LINE = re.compile(r"^TRACK\s+(\d+)", re.IGNORECASE)
 _EXTINF = re.compile(r"^#EXTINF:\s*(-?\d+(?:\.\d+)?)\s*,(.*)$", re.IGNORECASE)
 _NUMBER_IN_NAME = re.compile(r"track\s*0*(\d+)|^0*(\d+)", re.IGNORECASE)
 MAX_PLAYLIST_BYTES = 256 * 1024  # a cue sheet or playlist larger than this is not read
-SCORES = {"cue": 0.9, "playlist": 0.85, "folder": 0.5}
+CUE_SCORE = 0.9
+PLAYLIST_SCORE = 0.85
+FOLDER_SCORE = 0.5
 APPROX_FACTOR = 0.85  # a length a few seconds off
 MISMATCH_FACTOR = 0.5  # a length that does not fit
 
@@ -148,7 +150,7 @@ def _from_cue(item: NameItem, text: str) -> list[Candidate]:
     if number is None:
         return []
     return [
-        Candidate(track.title, artist, "cue", SCORES["cue"])
+        Candidate(track.title, artist, "cue", CUE_SCORE)
         for track in parse_cue(text)
         if track.number == number and (artist := track.performer or _known_artist(item))
     ]
@@ -156,7 +158,7 @@ def _from_cue(item: NameItem, text: str) -> list[Candidate]:
 
 def _from_m3u(item: NameItem, text: str) -> list[Candidate]:
     return [
-        Candidate(entry.title, artist, "playlist", SCORES["playlist"], entry.length)
+        Candidate(entry.title, artist, "playlist", PLAYLIST_SCORE, entry.length)
         for entry in parse_playlist(text)
         if entry.title and entry.filename.casefold() == item.filename.casefold()
         if (artist := entry.artist or _known_artist(item))
@@ -179,7 +181,7 @@ def _from_folder(item: NameItem) -> list[Candidate]:
         artist = item.folder_name.split(" - ", 1)[0].strip() or None
     if artist is None or is_placeholder_artist(artist):
         return []
-    return [Candidate(item.title or "", artist, "folder", SCORES["folder"])]
+    return [Candidate(item.title or "", artist, "folder", FOLDER_SCORE)]
 
 
 def context_candidates(item: NameItem) -> list[Candidate]:
