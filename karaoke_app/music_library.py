@@ -86,6 +86,10 @@ class MusicFileRow(Base):
     renamed_from: Mapped[str | None] = mapped_column(Text)  # the file's name before the game renamed it (for undo)
 
 
+SHOWN_TITLE = func.coalesce(MusicFileRow.chosen_title, MusicFileRow.title)  # what listings show and search reads
+SHOWN_ARTIST = func.coalesce(MusicFileRow.chosen_artist, MusicFileRow.artist)
+
+
 @dataclass(frozen=True)
 class FolderInfo:
     folder_id: int
@@ -289,15 +293,7 @@ class MusicLibrary:
         where = []
         if folder_id is not None:
             where.append(MusicFileRow.folder_id == folder_id)
-        haystack = func.lower(
-            func.concat_ws(
-                " ",
-                func.coalesce(MusicFileRow.chosen_title, MusicFileRow.title),
-                func.coalesce(MusicFileRow.chosen_artist, MusicFileRow.artist),
-                MusicFileRow.album,
-                MusicFileRow.path,
-            )
-        )
+        haystack = func.lower(func.concat_ws(" ", SHOWN_TITLE, SHOWN_ARTIST, MusicFileRow.album, MusicFileRow.path))
         where.extend(haystack.contains(word, autoescape=True) for word in (q or "").casefold().split())
         if imported is not None:
             where.append(MusicFileRow.song_id.is_not(None) if imported else MusicFileRow.song_id.is_(None))
@@ -311,7 +307,7 @@ class MusicLibrary:
             unknown = MusicFileRow.name_unknown.is_(True) & MusicFileRow.chosen_title.is_(None)
             where.append(unknown if name_unknown else ~unknown)
         order = (
-            func.lower(func.coalesce(MusicFileRow.chosen_artist, MusicFileRow.artist, "")),
+            func.lower(func.coalesce(SHOWN_ARTIST, "")),
             func.lower(func.coalesce(MusicFileRow.album, "")),
             func.lower(MusicFileRow.path),
             MusicFileRow.file_id,
