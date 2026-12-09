@@ -1,5 +1,8 @@
 """Finding the real title and artist of a song whose tags hold a placeholder (see placeholder_names.py)."""
 
+import asyncio
+import json
+import os
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -8,8 +11,21 @@ from typing import Literal
 
 import httpx
 
-from lookups import APPROX_SECONDS, EXACT_SECONDS, RateLimiter
+from deps import get_lookup_client
+from lookups import (
+    APPROX_SECONDS,
+    EXACT_SECONDS,
+    MUSICBRAINZ_URL,
+    RateLimiter,
+    _get_json_or_fail,
+    _is_number,
+    _number,
+    _objects,
+)
 from placeholder_names import is_placeholder_artist, is_placeholder_title
+from settings import get_settings
+from shared.json_types import JSONObject, JSONValue
+from shared.utils.logger import logger
 
 Source = Literal["cue", "playlist", "folder", "fingerprint"]
 
@@ -67,6 +83,16 @@ _QUOTED = re.compile(r'^"(.*)"')
 _TRACK_LINE = re.compile(r"^TRACK\s+(\d+)", re.IGNORECASE)
 _EXTINF = re.compile(r"^#EXTINF:\s*(-?\d+(?:\.\d+)?)\s*,(.*)$", re.IGNORECASE)
 _NUMBER_IN_NAME = re.compile(r"track\s*0*(\d+)|^0*(\d+)", re.IGNORECASE)
+ACOUSTID_URL = "https://api.acoustid.org/v2/lookup"
+MUSICBRAINZ_RECORDING_URL = MUSICBRAINZ_URL + "/{id}"
+ACOUSTID_INTERVAL = 0.34  # AcoustID allows at most 3 requests a second
+MUSICBRAINZ_INTERVAL = 1.1  # MusicBrainz at most 1
+FPCALC_SECONDS = 60.0
+MIN_FINGERPRINT_SCORE = 0.6  # AcoustID's match score (0-1) a recording needs to be offered
+MAX_RESULTS = 3  # AcoustID results read, best first
+MAX_RECORDINGS = 3  # recordings read per result
+MAX_LOOKUPS = 6  # MusicBrainz lookups for one song
+_RECORDING_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 MAX_PLAYLIST_BYTES = 256 * 1024  # a cue sheet or playlist larger than this is not read
 CUE_SCORE = 0.9
 PLAYLIST_SCORE = 0.85
@@ -225,19 +251,90 @@ class Fingerprint:
 
 
 async def fingerprint_file(path: Path, binary: str = "fpcalc") -> Fingerprint | None:
-    del path, binary
-    return None
+    """The Chromaprint fingerprint of an audio file (``fpcalc``, in the image); None if it cannot be made."""
+    try:
+        process = await asyncio.create_subprocess_exec(
+            binary, "-json", str(path), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+        )
+        async with asyncio.timeout(FPCALC_SECONDS):
+            out, _ = await process.communicate()
+    except (OSError, TimeoutError) as err:
+        logger.info("fingerprint not made (%s)", type(err).__name__)  # no path: it names a song
+        return None
+    if process.returncode != 0:
+        logger.info("fpcalc exited with %s", process.returncode)
+        return None
+    try:
+        data: JSONValue = json.loads(out)
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("fingerprint"), str) or not _is_number(data.get("duration")):
+        return None
+    return Fingerprint(round(_number(data["duration"])), str(data["fingerprint"]))
+
+
+def _artist_credit(recording: JSONObject) -> str:
+    return "".join(f"{_text(c.get('name'))}{_text(c.get('joinphrase'))}" for c in _objects(recording.get("artist-credit")))
+
+
+def _text(value: JSONValue) -> str:
+    return value if isinstance(value, str) else ""
+
+
+async def _recording(client: httpx.AsyncClient, limiters: Limiters, recording_id: str) -> JSONObject | None:
+    """One MusicBrainz recording with its artists; None if MusicBrainz does not know it (a failed request raises)."""
+    await limiters.musicbrainz.wait()
+    url = MUSICBRAINZ_RECORDING_URL.format(id=recording_id)
+    data = await _get_json_or_fail(client, url, {"inc": "artists", "fmt": "json"})
+    return data if isinstance(data, dict) else None
 
 
 async def find_fingerprint_candidates(
     client: httpx.AsyncClient, limiters: Limiters, key: str, fingerprint: Fingerprint, duration: float | None
 ) -> list[Candidate]:
-    del client, limiters, key, fingerprint, duration
-    return []
+    """Names for a fingerprint: AcoustID's matches above ``MIN_FINGERPRINT_SCORE``, each recording resolved at
+    MusicBrainz. A request that fails raises ``LookupFailedError``: that is not the same as nothing found."""
+    await limiters.acoustid.wait()
+    data = await _get_json_or_fail(
+        client,
+        ACOUSTID_URL,
+        {"client": key, "duration": str(fingerprint.duration), "fingerprint": fingerprint.fingerprint, "meta": "recordingids"},
+    )
+    results = _objects(data.get("results")) if isinstance(data, dict) else []
+    scores: dict[str, float] = {}  # recording id -> best AcoustID score
+    for result in sorted(results, key=lambda r: -_number(r.get("score")))[:MAX_RESULTS]:
+        score = _number(result.get("score"))
+        if score < MIN_FINGERPRINT_SCORE:
+            continue
+        for entry in _objects(result.get("recordings"))[:MAX_RECORDINGS]:
+            recording_id = entry.get("id")
+            if isinstance(recording_id, str) and _RECORDING_ID.fullmatch(recording_id):
+                scores.setdefault(recording_id, score)
+    found: list[Candidate] = []
+    for recording_id, score in list(scores.items())[:MAX_LOOKUPS]:
+        recording = await _recording(client, limiters, recording_id)
+        title, artist = (_text(recording.get("title")), _artist_credit(recording)) if recording else ("", "")
+        if recording and title and artist:
+            length_ms = recording.get("length")
+            length = _number(length_ms) / 1000 if _is_number(length_ms) else None
+            found.append(Candidate(title, artist, "fingerprint", score, length, recording_id))
+    return rank_candidates(found, duration)
+
+
+_limiters = Limiters(RateLimiter(ACOUSTID_INTERVAL), RateLimiter(MUSICBRAINZ_INTERVAL))
 
 
 async def find_name_candidates(
     item: NameItem, audio: Path | None = None, client: httpx.AsyncClient | None = None
 ) -> list[Candidate]:
-    del item, audio, client
-    return []
+    """The best names for a song, best first: what sits around it, then (with ACOUSTID_KEY set, online lookups on and
+    the audio file given) what its fingerprint matches. Raises ``LookupFailedError`` when an online request failed."""
+    context = context_candidates(item)
+    key = os.getenv("ACOUSTID_KEY", "").strip()
+    if not key or audio is None or not get_settings().enrich_online:
+        return context
+    fingerprint = await fingerprint_file(audio)
+    if fingerprint is None:
+        return context
+    online = await find_fingerprint_candidates(client or get_lookup_client(), _limiters, key, fingerprint, item.duration)
+    return rank_candidates(context + online, item.duration)
