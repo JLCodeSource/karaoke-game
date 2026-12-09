@@ -4,6 +4,7 @@ import { describeError } from "./errors.js";
 import { byId as $, coverImage, make, makeButton } from "./dom.js";
 import { filterItems, mergeLibrary, queueState, splitLibrary } from "./home-library.js";
 import { isHost } from "./account.js";
+import { nameControls } from "./home-names.js";
 import { changeSong, explainStatus, fetchStatus, listAllSongs } from "./ingest.js";
 import { debounce, libraryParams, songPage } from "./library.js";
 import { importLabel, importOneSong, importSummary, showImportFailure, listAllMusic, lookupLyrics, runLookup, } from "./music.js";
@@ -62,6 +63,11 @@ function pickBox(item) {
     };
     return pick;
 }
+/** A name was kept or a rename undone: read the library again, then say what happened. */
+async function namedWith(words) {
+    await refresh(true);
+    $("status").textContent = words;
+}
 function row(item) {
     const tr = Object.assign(document.createElement("tr"), { item, pick: null, state: make("td") });
     const cover = make("td", "cover");
@@ -69,6 +75,9 @@ function row(item) {
         cover.append(coverImage(item.cover));
     const what = make("td");
     what.append(make("div", "", titleOf(item)));
+    const naming = host ? nameControls(item, { done: namedWith, failed: (err) => showImportFailure($("status"), err) }) : null;
+    if (naming)
+        what.append(naming);
     const lyrics = make("td", item.hasLyrics ? "good" : "none", item.hasLyrics ? "Lyrics" : "No lyrics");
     const pitch = make("td", item.hasPitch ? "good" : "none", pitchLabel(item));
     tr.append(cover, what, lyrics, pitch, tr.state);
@@ -93,7 +102,7 @@ function showChosen() {
     button.disabled = working || count === 0;
 }
 function filters() {
-    return { lyrics: $("has-lyrics").checked, pitch: $("has-pitch").checked };
+    return { lyrics: $("has-lyrics").checked, pitch: $("has-pitch").checked, unknown: $("name-unknown").checked };
 }
 /** "4 songs", or "1 of 4 songs" when the filters hide some. */
 function countLabel(shown, all) {
@@ -304,7 +313,7 @@ async function findLyrics() {
 }
 const search = debounce(() => void refresh(), 250);
 $("search").addEventListener("input", search);
-for (const id of ["has-lyrics", "has-pitch"])
+for (const id of ["has-lyrics", "has-pitch", "name-unknown"])
     $(id).addEventListener("change", draw);
 VIEWS.forEach((name, i) => {
     const tab = $(`tab-${name}`);
@@ -340,4 +349,6 @@ void refresh();
 void isHost().then((yes) => {
     host = yes;
     $("lookup-bar").hidden = !yes; // looking lyrics up is the host's
+    if (yes && items.length)
+        draw(); // and so is naming songs: the rows read before the session was known get their controls
 });
