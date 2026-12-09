@@ -68,10 +68,10 @@ async def _file(library: MusicLibrary | None, file_id: int) -> tuple[MusicLibrar
     return index, found[0]
 
 
-def _playlists(root: Path, folder_path: str) -> tuple[tuple[str, str], ...]:
-    """The cue sheets and playlists in the file's folder (name and text), each at most ``MAX_PLAYLIST_BYTES``."""
+def _playlists(root: Path, directory_path: str) -> tuple[tuple[str, str], ...]:
+    """The cue sheets and playlists in the file's directory (name and text), each at most ``MAX_PLAYLIST_BYTES``."""
     base = os.path.realpath(root)
-    directory = os.path.realpath(os.path.join(base, folder_path))
+    directory = os.path.realpath(os.path.join(base, directory_path))
     if directory != base and not directory.startswith(base + os.sep):
         return ()
     found: list[tuple[str, str]] = []
