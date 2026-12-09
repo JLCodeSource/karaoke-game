@@ -52,6 +52,15 @@ def filename_for(old_filename: str, artist: str, title: str) -> str:
     return stem + os.path.splitext(old_filename)[1]
 
 
+def _bare_filename(name: str) -> str:
+    """The last part of ``name`` with its stem made safe and its extension kept."""
+    stem, extension = os.path.splitext(name.replace("\\", "/").rsplit("/", 1)[-1])
+    stem = sanitise_stem(stem)
+    if not stem:
+        raise InvalidNameError(name)
+    return stem + extension
+
+
 def _taken(directory: str, source: str, filename: str) -> bool:
     """Whether a different file in the folder has this name, in any letter case (case-folding systems)."""
     wanted = filename.casefold()
@@ -90,10 +99,7 @@ def rename_in_folder(root: Path, relative: str, new_filename: str) -> str:
         raise OutsideFolderError(relative)
     if not os.path.isfile(source):
         raise FileNotFoundError(relative)
-    filename = sanitise_stem(os.path.splitext(new_filename.replace("\\", "/").rsplit("/", 1)[-1])[0])
-    if not filename:
-        raise InvalidNameError(new_filename)
-    filename += os.path.splitext(new_filename)[1]
+    filename = _bare_filename(new_filename)
     target = os.path.realpath(os.path.join(os.path.dirname(source), filename))
     if not target.startswith(base + os.sep) or os.path.dirname(target) != os.path.dirname(source):
         raise OutsideFolderError(filename)
