@@ -144,10 +144,10 @@ def _refused(err: RenameError | FileNotFoundError | OutsideFolderError) -> HTTPE
     return HTTPException(status.HTTP_400_BAD_REQUEST, "Not a path inside the music folder")
 
 
-def _rename(folder: Path, file: IndexedFile, new_filename: str) -> str:
+def _rename(folder: Path, file: IndexedFile, new_filename: str, *, exact: bool = False) -> str:
     """Rename the file on disk; its new path in the music root. A refusal becomes the HTTP error that says why."""
     try:
-        return rename_in_folder(folder, file.root_path, new_filename)
+        return rename_in_folder(folder, file.root_path, new_filename, exact=exact)
     except (RenameError, FileNotFoundError, OutsideFolderError) as err:
         raise _refused(err) from err
 
@@ -201,7 +201,7 @@ async def undo_rename(
         raise HTTPException(status.HTTP_409_CONFLICT, "This file was not renamed by the game, so there is nothing to undo")
     if not _can_rename(folder, settings):
         raise HTTPException(status.HTTP_409_CONFLICT, READ_ONLY)
-    old_root_path = _rename(folder, file, posixpath.basename(file.renamed_from))
+    old_root_path = _rename(folder, file, posixpath.basename(file.renamed_from), exact=True)
     await index.rename_file(file_id, _renamed_path(file, old_root_path), None)
     await log_host_action(audit, actor, "undo rename", f"{file.root_path} -> {old_root_path}")
     return FileOut.of((await index.files([file_id]))[0])

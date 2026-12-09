@@ -52,9 +52,14 @@ def filename_for(old_filename: str, artist: str, title: str) -> str:
     return stem + os.path.splitext(old_filename)[1]
 
 
-def _bare_filename(name: str) -> str:
-    """The last part of ``name`` with its stem made safe and its extension kept."""
-    stem, extension = os.path.splitext(name.replace("\\", "/").rsplit("/", 1)[-1])
+def _bare_filename(name: str, *, exact: bool) -> str:
+    """The last part of ``name`` with its stem made safe and its extension kept (as it is, when ``exact``)."""
+    last = name.replace("\\", "/").rsplit("/", 1)[-1]
+    if exact:
+        if last in ("", ".", "..") or "\0" in last:
+            raise InvalidNameError(name)
+        return last
+    stem, extension = os.path.splitext(last)
     stem = sanitise_stem(stem)
     if not stem:
         raise InvalidNameError(name)
@@ -88,19 +93,19 @@ def _move(base: str, source: str, target: str, filename: str) -> None:
 def rename_in_folder(root: Path, relative: str, new_filename: str, *, exact: bool = False) -> str:
     """Rename the file at ``relative`` (inside ``root``) to ``new_filename`` in the same folder; the new relative path.
 
-    Only the last part of ``new_filename`` counts. OutsideFolderError for a path that leaves the folder,
+    Only the last part of ``new_filename`` counts, and it is made safe unless ``exact`` (for putting back a name the
+    file had on disk). OutsideFolderError for a path that leaves the folder,
     FileNotFoundError for a file that is not there, ClashError when the name is taken, ReadOnlyError when the folder
     cannot be written. The file is never overwritten: it is hard-linked to its new name (which fails if the name
     exists) and then the old name is removed.
     """
-    del exact
     base = os.path.realpath(root)
     source = os.path.realpath(os.path.join(base, relative))
     if not relative or not source.startswith(base + os.sep):
         raise OutsideFolderError(relative)
     if not os.path.isfile(source):
         raise FileNotFoundError(relative)
-    filename = _bare_filename(new_filename)
+    filename = _bare_filename(new_filename, exact=exact)
     target = os.path.realpath(os.path.join(os.path.dirname(source), filename))
     if not target.startswith(base + os.sep) or os.path.dirname(target) != os.path.dirname(source):
         raise OutsideFolderError(filename)
