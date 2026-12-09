@@ -49,8 +49,8 @@ export async function startMic(onFrame: (frame: MicFrame) => void, { deviceId, s
   if (keepAlive) {
     keepAlive.srcObject = stream;
     keepAlive.muted = true;
+    keepAlive.play().catch(() => {});
   }
-  keepAlive?.play().catch(() => {});
   if (!context.audioWorklet) {
     await context.close();
     throw new MicUnsupportedError(PHONE_MIC_NEEDS_HTTPS);
