@@ -1,6 +1,7 @@
 // Microphone capture: getUserMedia -> AudioWorklet (services/pitch-worklet.js), which decimates, windows and runs
 // the McLeod pitch method itself, so nothing but small { hz, clarity, rms } messages reach the main thread.
 // Browser-only; the signal processing is unit tested through the worklet file's exports.
+import { PHONE_MIC_NEEDS_HTTPS } from "./secure-context.js";
 
 /** One report from the pitch worklet: the singer's pitch (null when silent or unclear) and level. */
 export interface MicFrame {
@@ -22,9 +23,6 @@ export interface MicHandle {
 type WorkletMessage =
   | { type: "ready"; delaySeconds: number }
   | { type: "pitch"; hz: number | null; clarity: number; rms: number; contextTime: number };
-
-/** What the pages say when the microphone cannot be processed because the page is not on https. */
-export const PHONE_MIC_NEEDS_HTTPS = "Phone microphones need this page opened over HTTPS: the browser only allows audio processing on a secure page.";
 
 /** The browser has no audio worklet here: it only offers one to a page opened over https (or on localhost). */
 export class MicUnsupportedError extends Error {}
