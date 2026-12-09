@@ -25,6 +25,8 @@ test("the singer's camera on the TV, and their performance video", async ({ open
   const host = await seed.host(remote.context);
   await clearQueue(remote.context.request);
   const tv = await open("tv-hd", { allow: SIGNED_OUT });
+  // a TV whose browser lets it play sound: no Start the night screen can arrive late and cover what is checked
+  await tv.page.addInitScript(() => { navigator.getAutoplayPolicy = () => "allowed"; });
   await seed.host(tv.context); // the night's TV is the host's screen
   const roomsOpened = [];
   tv.page.on("response", (r) => r.request().method() === "POST" && r.url().endsWith(ROOMS) && roomsOpened.push(r));
