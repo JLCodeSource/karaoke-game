@@ -341,7 +341,7 @@ services:
       - IMPORT_SEPARATION_OPTIONS=${IMPORT_SEPARATION_OPTIONS:-fast,melband,high,bsr368}  # an import's options, fastest first
       - ENRICH_USER_AGENT=${ENRICH_USER_AGENT:-}
       - ACOUSTID_KEY=${ACOUSTID_KEY:-}  # your AcoustID application key: finds names for "Track 01" files by their sound
-      - MUSIC_MOUNT=${MUSIC_MOUNT:-ro}  # rw: a host may rename music files from the library (the mount below is rw too)
+      - MUSIC_READ_ONLY=${MUSIC_READ_ONLY:-true}  # false: a host may rename music files from the library
       # Phone links (docs/https.md): the laptop's LAN address, and https on HTTPS_PORT when the https profile is on
       - KARAOKE_HOST=${KARAOKE_HOST:-}
       - KARAOKE_HTTPS=${KARAOKE_HTTPS:-}

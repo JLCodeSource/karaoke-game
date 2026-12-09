@@ -33,7 +33,7 @@
   in `.env` to turn the sound lookup on; without it only the folder suggestions appear.
 * **Use this** keeps the chosen title and artist in the game's database; nothing changes without a host's choice.
 * Optionally, **Also rename the file** renames it on disk (same folder, never over another file, with an audit-log entry
-  and an Undo). It is off by default: it needs `MUSIC_MOUNT=rw` in `.env`, which mounts your music folder read-write.
+  and an Undo). It is off by default: it needs `MUSIC_READ_ONLY=false` in `.env`, which mounts your music folder read-write.
   Read the warning in [docs/storage.md](docs/storage.md#renaming-files-optional) first: other apps see the new name.
 
 ## 0.3.0 (2026-12-08)

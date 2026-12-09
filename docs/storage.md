@@ -10,7 +10,7 @@ Everything the game keeps lives in host folders, not Docker named volumes, so `d
 | `POSTGRES_DATA_DIR` | `$KARAOKE_DATA_DIR/postgres` | the song catalog, singing queue, players and scores (Postgres) |
 | `BACKUP_DATA_DIR` | `$KARAOKE_DATA_DIR/backups` | nightly dumps of the Postgres database |
 | `MUSIC_HOST_ROOT` | `$MUSIC_DIR`, else `~/Music` | override only: the one host folder the library can see, mounted **read-only** at `/music`; see [Your music folders](#your-music-folders) |
-| `MUSIC_MOUNT` | `ro` | `ro` mounts the music folder read-only; `rw` lets a host rename music files from the library, see [Renaming files (optional)](#renaming-files-optional) |
+| `MUSIC_READ_ONLY` | `true` | `true` mounts the music folder read-only; `false` lets a host rename music files from the library, see [Renaming files (optional)](#renaming-files-optional) |
 | `MUSIC_DIR` | `~/Music` | the older name for the same setting; it still works when `MUSIC_HOST_ROOT` is empty |
 | `CADDY_DATA_DIR` | `$KARAOKE_DATA_DIR/caddy` | Caddy's certificates and certificate authority (only with the `https` profile, [https.md](https.md)) |
 
@@ -52,7 +52,7 @@ are not touched.
 A host can also tick **Also rename the file**. That is the one thing in the game that writes to your music folder, so it
 is off until you turn it on, and it needs a read-write mount:
 
-1. Set `MUSIC_MOUNT=rw` in `.env` and restart (`docker compose up -d`). Without it the option is hidden, with a note saying why.
+1. Set `MUSIC_READ_ONLY=false` in `.env` and restart (`docker compose up -d`). Without it the option is hidden, with a note saying why.
 2. The app's user must be able to write in the folders (the group or ACL that gives it read access can give write access too).
 
 What a rename does, and does not do:
@@ -63,7 +63,7 @@ What a rename does, and does not do:
   keeps its old name, so rename it too, or its lyrics will no longer pair with the song.
 - Every rename (old and new name, who did it) goes into the host audit log, and the library offers **Undo rename**
   for as long as the old name is free.
-- Set `MUSIC_MOUNT=ro` again (or remove it) to go back to a read-only mount.
+- Set `MUSIC_READ_ONLY=true` again (or remove it) to go back to a read-only mount.
 
 ## Recommended layout on ZFS
 

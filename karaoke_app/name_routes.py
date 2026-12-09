@@ -3,7 +3,7 @@
 * ``GET  /api/v1/music/files/{id}/names``       candidate names: from the folder around the file, and from its audio
   fingerprint (AcoustID, then MusicBrainz) when ACOUSTID_KEY is set. Sends the fingerprint, not the file.
 * ``POST /api/v1/music/files/{id}/name``        ``{title, artist, rename?}``: keep the chosen name in the game's
-  database; with ``rename`` also rename the file on disk (the folder must be mounted read-write: MUSIC_MOUNT=rw)
+  database; with ``rename`` also rename the file on disk (the folder must be mounted read-write: MUSIC_READ_ONLY=false)
 * ``POST /api/v1/music/files/{id}/name/undo``   rename the file back while its old name is free
 
 Nothing changes without a host's request. A rename stays in the file's folder, never overwrites a file, and goes
@@ -32,7 +32,7 @@ router = APIRouter()
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 PLAYLIST_SUFFIXES = (".cue", ".m3u", ".m3u8")
 MAX_PLAYLISTS = 10  # cue sheets and playlists read from one folder
-READ_ONLY = "The music folder is mounted read-only; MUSIC_MOUNT=rw in .env turns file renaming on (docs/storage.md)"
+READ_ONLY = "The music folder is mounted read-only; MUSIC_READ_ONLY=false in .env turns file renaming on (docs/storage.md)"
 
 
 class CandidateOut(BaseModel):

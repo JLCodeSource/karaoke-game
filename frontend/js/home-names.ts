@@ -5,7 +5,7 @@ import type { LibraryItem } from "./home-library.js";
 import { chooseName, nameCandidates, undoRename, type NameCandidate, type NameCandidates } from "./music.js";
 
 export const RENAME_WARNING = "This changes your music library outside the game: the file gets a new name on disk, and other apps will see the new name too.";
-export const RENAME_OFF = "Renaming files is off: the music folder is mounted read-only. To turn it on, see docs/storage.md (MUSIC_MOUNT=rw).";
+export const RENAME_OFF = "Renaming files is off: the music folder is mounted read-only. To turn it on, see docs/storage.md (MUSIC_READ_ONLY=false).";
 const LOOKUP_FAILED = "The online lookup failed, so only the folder was checked. Try again later.";
 const NOTHING_FOUND = "No name found.";
 const SOURCE_WORDS: Record<NameCandidate["source"], string> = { cue: "cue sheet", playlist: "playlist", folder: "folder", fingerprint: "audio match" };
