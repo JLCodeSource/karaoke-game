@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Music needs no setting
+
+* Your `~/Music` folder is mounted read-only at `/music` by default, and the first-run guide and the "Your music" page
+  pick folders inside it: no `.env` value is needed. `MUSIC_HOST_ROOT` (or the older `MUSIC_DIR`) only points the mount
+  somewhere else. **If your songs lived in `data/music` and you set neither, set `MUSIC_DIR=./data/music`** (or move
+  them). If `~/Music` does not exist, run `mkdir -p ~/Music` first; Docker would make it empty and root-owned.
+* Compose no longer registers the mounted folder by itself: nothing is scanned until a host picks folders in the app
+  (`MUSIC_AUTO_ADD=1` in `.env` brings the old behaviour back).
+
 ### A guided first run
 
 * A fresh install now opens on a **Get started** guide (`welcome.html`, pointed to from the library): create the first host,

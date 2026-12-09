@@ -40,10 +40,9 @@ full walk-through, with what each setting does and what to do when a step fails,
 ```bash
 git clone https://github.com/JLCodeSource/karaoke-game.git && cd karaoke-game
 cp .env.example .env
-# edit .env: set MUSIC_HOST_ROOT to the folder that holds your music (mounted read-only; your files are never changed),
-# and REDPANDA_SASL_PASSWORD, POSTGRES_PASSWORD, KARAOKE_API_KEY (each: openssl rand -hex 24)
+# edit .env: set REDPANDA_SASL_PASSWORD, POSTGRES_PASSWORD, KARAOKE_API_KEY (each: openssl rand -hex 24)
 # and a MinIO password (MINIO_ROOT_PASSWORD and MINIO_SECRET_KEY, the same, 8+ characters)
-mkdir -p data/minio data/backups data/caddy data/music data/postgres   # MinIO, Caddy and the backup run as DATA_UID:DATA_GID
+mkdir -p data/minio data/backups data/caddy data/postgres   # MinIO, Caddy and the backup run as DATA_UID:DATA_GID
 sed -i '/^DATA_UID=$/d;/^DATA_GID=$/d' .env                            # run them as you (or leave the default and see the guide)
 printf 'DATA_UID=%s\nDATA_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
 docker compose up -d --build
@@ -51,7 +50,7 @@ docker compose up -d --build
 
 Open <http://localhost:8000/>: a fresh install shows **Get started**, a four-step guide. It leads you to make the first
 host (sign up, turn on an authenticator app, then one command on the server), point the game at your music (it lists the
-folders under `MUSIC_HOST_ROOT` and scans the ones you pick), choose songs in the library with **Add selected to the
+folders in your `~/Music` and scans the ones you pick; `MUSIC_HOST_ROOT` in `.env` looks elsewhere), choose songs in the library with **Add selected to the
 game**, and test the microphone in the player. Without a backend, <http://localhost:8000/player.html?mock=1> plays a
 built-in demo tune. Uploading a file with `KARAOKE_API_KEY` stays for scripts and the API ([add.html](docs/quick-start.md#6-your-host-account-your-music-and-your-first-song),
 `POST /api/v1/songs`).
