@@ -65,13 +65,16 @@ class Changes:
 
 def inside(root: Path, relative: str) -> Path:
     """The real path of ``relative`` within ``root``; OutsideFolderError if it would leave it."""
-    base = root.resolve()
-    if not relative or "\0" in relative or Path(relative).is_absolute():
+    base = os.path.realpath(root)
+    if not relative or "\0" in relative or os.path.isabs(relative):
         raise OutsideFolderError(relative)
-    target = (base / relative).resolve()
-    if not target.is_relative_to(base):
+    # realpath only normalises (it follows links without opening anything); the check comes before any other use
+    target = os.path.realpath(os.path.join(base, relative))
+    if target == base:
+        return Path(target)
+    if not target.startswith(base + os.sep):
         raise OutsideFolderError(relative)
-    return target
+    return Path(target)
 
 
 def lyrics_kind(text: str | None) -> Lyrics:
@@ -162,10 +165,13 @@ def _small_file(path: Path, cap: int, base: Path) -> bool:
 
 def _sidecar_bytes(path: Path, base: Path) -> bytes | None:
     """A sidecar file's bytes when it is a small file inside ``base``; None otherwise (or when it cannot be read)."""
-    if not _small_file(path, get_settings().max_sidecar_bytes, base):
+    real, root = os.path.realpath(path), os.path.realpath(base)
+    if not real.startswith(root + os.sep):  # the file is read through the path that was checked, never the original
         return None
-    with contextlib.suppress(OSError):
-        return path.read_bytes()
+    if not (os.path.isfile(real) and os.path.getsize(real) <= get_settings().max_sidecar_bytes):
+        return None
+    with contextlib.suppress(OSError), open(real, "rb") as file:
+        return file.read()
     return None
 
 
