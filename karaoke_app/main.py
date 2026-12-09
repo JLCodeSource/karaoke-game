@@ -29,6 +29,7 @@ from music_folders_routes import router as music_folders_router
 from music_index import ScanCounts
 from music_library import MusicLibrary
 from music_routes import router as music_router
+from name_routes import router as name_router
 from passkeys_routes import router as passkeys_router
 from performances import Performances
 from performances_routes import router as performances_router
@@ -172,6 +173,7 @@ def make_app(*, api_docs: bool) -> FastAPI:
     app.include_router(music_router)
     app.include_router(ultrastar_router)
     app.include_router(music_folders_router)
+    app.include_router(name_router)
     app.include_router(first_run_router)
     app.include_router(lyric_lines_router)
     app.include_router(cover_router)

@@ -128,6 +128,9 @@ HOST_ROUTES = [
     ("POST", "/api/v1/music/scan"),
     ("GET", "/api/v1/music/scan/abc"),
     ("POST", "/api/v1/music/lookup"),
+    ("GET", "/api/v1/music/files/1/names"),
+    ("POST", "/api/v1/music/files/1/name"),
+    ("POST", "/api/v1/music/files/1/name/undo"),
 ]
 SESSION_ROUTES = [
     ("POST", "/api/v1/ratings"),
@@ -229,6 +232,9 @@ INVENTORY = {
     ("GET", "/api/v1/music/scan/{job_id}"): "host+same-origin",
     ("POST", "/api/v1/music/lookup"): "host+same-origin",
     ("GET", "/api/v1/music/files"): "open",
+    ("GET", "/api/v1/music/files/{file_id}/names"): "host+same-origin",
+    ("POST", "/api/v1/music/files/{file_id}/name"): "host+same-origin",
+    ("POST", "/api/v1/music/files/{file_id}/name/undo"): "host+same-origin",
     ("POST", "/api/v1/music/files/import"): "host-or-key+same-origin",
     ("GET", "/api/v1/songs/{song_id}/cover"): "open",
     ("POST", "/api/v1/me/passkeys/options"): "session+same-origin",
