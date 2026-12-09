@@ -8,7 +8,8 @@ function hint(file: string): string {
   const html = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
   const [, block] = /<(?:div|p)[^>]*id="(?:not-set|music-mount)"[^>]*>([\s\S]*?)<\/div>/.exec(html) ?? [];
   assert.ok(block, `${file} has a "no music folder" hint`);
-  return block.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  // the tags go, then any "<" left over, so the text can hold no markup at all (CodeQL: incomplete sanitization)
+  return block.replace(/<[^>]+>/g, "").replace(/</g, "").replace(/\s+/g, " ").trim();
 }
 
 for (const file of ["welcome.html", "music.html"]) {
