@@ -52,6 +52,7 @@ class PlaylistEntry:
     filename: str  # the last part of the entry's path
     title: str | None
     artist: str | None
+    length: float | None = None  # seconds, from the entry's EXTINF line
 
 
 def parse_cue(text: str) -> list[CueTrack]:

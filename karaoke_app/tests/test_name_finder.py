@@ -54,9 +54,9 @@ def test_a_cue_sheet_gives_each_track_its_title_and_performer() -> None:
 
 def test_a_playlist_gives_each_entry_its_file_name_and_extinf_name() -> None:
     assert parse_playlist(M3U) == [
-        PlaylistEntry("Track 01.mp3", "Blue Harbour", "The Paper Lanterns"),
-        PlaylistEntry("Track 02.mp3", "Slow Tide", None),
-        PlaylistEntry("Track 03.mp3", None, None),
+        PlaylistEntry("Track 01.mp3", "Blue Harbour", "The Paper Lanterns", 215.0),
+        PlaylistEntry("Track 02.mp3", "Slow Tide", None, 187.0),
+        PlaylistEntry("Track 03.mp3", None, None, None),
     ]
 
 
