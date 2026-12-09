@@ -87,11 +87,12 @@ def _playlists(root: Path, folder_path: str) -> tuple[tuple[str, str], ...]:
 
 
 async def _item(index: MusicLibrary, root: Path, file: IndexedFile) -> NameItem:
+    here = posixpath.dirname(file.root_path)  # the file's own directory: a subfolder of the registered folder, maybe
     neighbours = (await index.search(folder_id=file.folder_id, limit=200)).files
     siblings = tuple(
         Sibling(posixpath.basename(f.path), None if f.name_unknown else f.title, f.artist, f.album)
         for f in neighbours
-        if f.file_id != file.file_id
+        if f.file_id != file.file_id and posixpath.dirname(f.root_path) == here
     )
     return NameItem(
         filename=posixpath.basename(file.path),
@@ -99,9 +100,9 @@ async def _item(index: MusicLibrary, root: Path, file: IndexedFile) -> NameItem:
         artist=file.artist,
         album=file.album,
         duration=file.duration,
-        folder_name=posixpath.basename(file.folder_path.rstrip("/")),
+        folder_name=posixpath.basename(here.rstrip("/")),
         siblings=siblings,
-        playlists=_playlists(root, file.folder_path),
+        playlists=_playlists(root, here or "."),
     )
 
 
