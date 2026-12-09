@@ -14,7 +14,7 @@ test("the candidates of a file are read from its names route", async () => {
   const calls: [string, string | undefined][] = [];
   const ok = fetchStub((url, init) => (calls.push([url, init?.method]), reply(found)));
   assert.deepEqual(await nameCandidates(7, { fetchImpl: ok }), found);
-  assert.deepEqual(calls, [["/api/v1/music/files/7/names", undefined]]);
+  assert.deepEqual(calls, [["/api/v1/music/files/7/names", "GET"]]);
 });
 
 test("a refused read says why", async () => {
