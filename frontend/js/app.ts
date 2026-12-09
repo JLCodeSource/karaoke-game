@@ -28,7 +28,7 @@ import { cueAt, type Cue as CountdownCue } from "./countdown.js";
 import { createTransport, heardDelay } from "./transport.js";
 import { formatAudioDelay, loadAudioDelay, saveAudioDelay, stepAudioDelay } from "./audio-delay.js";
 import { createScorer, formatCounts, midiName, type Summary } from "./score.js";
-import { startMic, playClicks, type MicHandle } from "./mic.js";
+import { MicUnsupportedError, startMic, playClicks, type MicHandle } from "./mic.js";
 import { setupPhoneBox } from "./phone-box.js";
 import { createTakeKeeper } from "./recordings.js";
 import { detectOnsets, estimateLatency, loadLatency, saveLatency } from "./calibration.js";
@@ -43,6 +43,8 @@ import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from
 
 import { byId as $, makeBadge, makeButton, setText } from "./dom.js";
 import { describeError } from "./errors.js";
+import { insecureNotice, showSecureNotice } from "./secure-context.js";
+import { remoteLink } from "./tv.js";
 import type { StretchNode } from "../vendor/signalsmith-stretch/SignalsmithStretch.mjs";
 import type { Song } from "./types.js";
 const params = new URLSearchParams(location.search);
@@ -454,6 +456,9 @@ function setup(song: Song): void {
   const applyLatency = (seconds: number): void => { scorer.options.latency = seconds; $("latency").textContent = `${Math.round(seconds * 1000)} ms`; };
   applyLatency(scorer.options.latency);
 
+  /** The status line for a microphone that would not start: a page without audio worklets says what to do, not what broke. */
+  const micProblem = (which: string, e: unknown): string => (e instanceof MicUnsupportedError ? e.message : `${which} unavailable: ${describeError(e)}`);
+
   async function enableMic() {
     $<HTMLButtonElement>("mic").disabled = true;
     try {
@@ -476,13 +481,15 @@ function setup(song: Song): void {
       $("score-box").hidden = false;
       render(audio.currentTime);
     } catch (e) {
-      $("status").textContent = `Microphone unavailable: ${describeError(e)}`;
+      $("status").textContent = micProblem("Microphone", e);
       $<HTMLButtonElement>("mic").disabled = false;
     }
   }
   $<HTMLButtonElement>("mic").onclick = enableMic;
   // A phone's stream stands in for the microphone: same detector, plus the network delay on the latency.
   const takes = createTakeKeeper(song.id, () => signedIn !== null);
+  // Over plain http the browser has no audioWorklet: say so before any phone joins, and offer the https address.
+  void remoteLink({ origin: location.origin }).then((remote) => showSecureNotice("secure-note", "secure-switch", insecureNotice(window.isSecureContext, location.href, remote)));
   setupPhoneBox(async (stream, link) => {
     try {
       takes.setStream(stream);
@@ -497,7 +504,7 @@ function setup(song: Song): void {
       $("score-box").hidden = false;
       render(audio.currentTime);
     } catch (e) {
-      $("status").textContent = `Phone microphone unavailable: ${describeError(e)}`;
+      $("status").textContent = micProblem("Phone microphone", e);
     }
   });
 
