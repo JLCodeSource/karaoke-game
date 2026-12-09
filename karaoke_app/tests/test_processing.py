@@ -181,6 +181,18 @@ async def test_only_outdated_songs_are_reprocessed(store: SongStore, publisher: 
 
 
 @pytest.mark.asyncio
+async def test_a_song_that_came_with_its_notes_is_not_made_again_when_the_melody_version_changes(
+    store: SongStore, publisher: FakePublisher
+) -> None:
+    catalog = FakeCatalog()
+    own_notes = await stored_song(
+        store, catalog, processing={"separation": f"{SEPARATION_VERSION}/fast", "melody": "supplied"}
+    )
+    assert await processing.reprocess_outdated(store, publisher, get_settings(), catalog) == []
+    assert own_notes not in dict(commands(publisher))
+
+
+@pytest.mark.asyncio
 async def test_unfinished_songs_are_queued_again(store: SongStore, publisher: FakePublisher) -> None:
     catalog = FakeCatalog()
     separated = await stored_song(store, catalog, status="processing")

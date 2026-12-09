@@ -43,6 +43,19 @@ test("the server's reason is passed on", async () => {
   await assert.rejects(createAccount("Ann", "x", fake([[409, { detail: "That name is taken" }]])), (err: AccountError) => err.status === 409);
 });
 
+test("a refused request whose detail is a list of field errors says what each field needs", async () => {
+  const fields = [
+    { type: "string_too_short", loc: ["body", "name"], msg: "String should have at least 1 character" },
+    { type: "string_too_long", loc: ["body", "password"], msg: "String should have at most 1024 characters" },
+  ];
+  await assert.rejects(createAccount("", "x", fake([[422, { detail: fields }]])), (err: AccountError) => err.status === 422 && err.message === "name: String should have at least 1 character; password: String should have at most 1024 characters");
+});
+
+test("a refused request with no readable detail still says the status", async () => {
+  await assert.rejects(signIn("Ann", "x", fake([[500, {}]])), /Request failed \(500\)/);
+  await assert.rejects(signIn("Ann", "x", fake([[422, { detail: [] }]])), /Request failed \(422\)/);
+});
+
 test("a sign-in that needs an app code says so", async () => {
   const f = fake([[401, { detail: { message: "Enter the code from your authenticator app", code_required: true } }], [200, { name: "Ann" }]]);
   await assert.rejects(signIn("Ann", "a long password", f), (err: AccountError) => err.codeRequired && /authenticator/.test(err.message));

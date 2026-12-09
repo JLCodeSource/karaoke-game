@@ -128,15 +128,16 @@ reap_test_servers() {
 }
 
 # browser_e2e FRONTEND_DIR: the browser workflow tests (frontend/e2e/specs, Playwright Test) against the stack at E2E_API_URL.
-# Playwright Test is PLAYWRIGHT_VERSION, installed for the run only (the hand-run scripts in frontend/e2e use the same). The installed
-# Chrome on a host with Node 24 (CI), against E2E_API_URL; else the Playwright image.
+# Playwright Test is PLAYWRIGHT_VERSION, installed for the run only (the hand-run scripts in frontend/e2e use the same).
+# It runs in the pinned Playwright image, against E2E_API_URL.
 PLAYWRIGHT_VERSION=1.49.1
+AXE_VERSION=4.10.1  # @axe-core/playwright, for the accessibility checks in the browser tests
 browser_e2e() {
   local dir=$1 version=$PLAYWRIGHT_VERSION run
   # Each step is bounded and says where it is: a hung install or browser start must fail, not sit silent. The suite's own
   # limits (e2e/playwright.config.mjs: per test, globalTimeout 45 minutes) are inside the 50 minutes given to the run.
   local stamp='echo "[$(date -u +%H:%M:%S)] e2e browsers:' # one line: the tests read the command's last line
-  run="$stamp npm ci\" && timeout 600 npm ci --silent && $stamp installing @playwright/test@$version\" && timeout 300 npm i --no-save --no-package-lock @playwright/test@$version --loglevel=error && $stamp starting Playwright against \${E2E_API_URL:-?}\" && timeout -k 30 3000 npx playwright test -c e2e/playwright.config.mjs"
+  run="$stamp npm ci\" && timeout 600 npm ci --silent && $stamp installing @playwright/test@$version\" && timeout 300 npm i --no-save --no-package-lock @playwright/test@$version @axe-core/playwright@$AXE_VERSION --loglevel=error && $stamp starting Playwright against \${E2E_API_URL:-?}\" && timeout -k 30 3000 npx playwright test -c e2e/playwright.config.mjs"
   # Always in the pinned Playwright image, the path every passing run takes. GitHub's runner has Node 24 and Chrome, and
   # Playwright run there on the host printed nothing for 50 minutes (karaoke-ci-browsers-in-image).
   # In the stack's own network (E2E_NETWORK) when named: on the host network Chrome sees every other run's Docker

@@ -142,3 +142,20 @@ async def test_waiting_later_runs_never_take_the_slots_a_first_run_needs() -> No
     gated.finish("fast")
     gated.finish("melband")
     await asyncio.gather(first, *later)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stems_exist", [False, True])
+async def test_a_split_that_brings_its_own_notes_makes_none(*, stems_exist: bool) -> None:
+    producer = AsyncMock(spec=BaseProducer)
+    command = AudioProcessingCommand(
+        song_id="song-1",
+        command=AudioProcessingCommandType.SPLIT,
+        params={"quality": "fast", "skip_melody": True},
+        request_id="req-song-1",
+    )
+    await _handler(producer, stems_exist=stems_exist).handle(command)
+
+    events = [sent for sent in _sent(producer) if isinstance(sent, SeparatedEvent)]
+    assert [event.status.value for event in events] == ["pending", "processing", "complete"]
+    assert [sent for sent in _sent(producer) if isinstance(sent, AudioProcessingCommand)] == []

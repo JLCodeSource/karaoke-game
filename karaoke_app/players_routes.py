@@ -30,7 +30,7 @@ from deps import get_pitch_traces, get_recordings, get_shares
 from error_handlers import refusal
 from performances import Performances
 from pitch_traces import PitchTraceStore
-from players import SESSION_DAYS, Accounts, BadInputError, NameTakenError, PlayerInfo
+from players import SESSION_DAYS, Accounts, BadInputError, NameTakenError, PlayerInfo, RuleBrokenError
 from rate_limit import same_origin_and_limited
 from recordings import RecordingStore
 from shares import ShareStore
@@ -154,9 +154,8 @@ async def create_player(body: Credentials, request: Request, response: Response,
     except NameTakenError as err:
         raise HTTPException(status.HTTP_409_CONFLICT, "That name is taken") from err
     except BadInputError as err:
-        raise refusal(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "A name and a longer password are needed", err, "sign-up"
-        ) from err
+        detail = str(err) if isinstance(err, RuleBrokenError) else "A name and a longer password are needed"
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, detail, err, "sign-up") from err
     await sign_in_as(response, request, accounts, player.player_id)
     return _me(player)
 

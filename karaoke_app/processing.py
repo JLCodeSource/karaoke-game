@@ -19,7 +19,7 @@ from shared.separation_options import SEPARATION_OPTIONS, SUPPLIED_OPTION, stem_
 from shared.utils.logger import logger
 from store import SongStore
 
-SUPPLIED = "supplied"  # the separation "version" of stems that came with the upload
+SUPPLIED = "supplied"  # the "version" of stems, or of notes, that came with the upload
 
 
 def separating_option(stored: StoredSong) -> str:
@@ -28,10 +28,10 @@ def separating_option(stored: StoredSong) -> str:
     return active if active in SEPARATION_OPTIONS else stored.manifest.quality
 
 
-def versions(quality: str, *, stems_supplied: bool) -> dict[str, str]:
+def versions(quality: str, *, stems_supplied: bool, melody_supplied: bool = False) -> dict[str, str]:
     """What a song queued now will be made with."""
     separation = SUPPLIED if stems_supplied else f"{SEPARATION_VERSION}/{quality}"
-    return {"separation": separation, "melody": MELODY_VERSION}
+    return {"separation": separation, "melody": SUPPLIED if melody_supplied else MELODY_VERSION}
 
 
 async def queue(
@@ -44,8 +44,11 @@ async def queue(
     stems_supplied: bool,
     active_option: str | None = None,
     later: bool = False,
+    skip_melody: bool = False,
 ) -> AudioProcessingCommandType:
     """Publish the command for a stored song: split it, or only extract notes from the stems it has.
+
+    ``skip_melody`` is for a song that came with its notes: the split then makes no notes after the stems.
 
     The notes are made from the vocals of ``active_option`` (a name of the registry or "supplied"), whichever
     separation produced them. ``later`` marks a split of one of the song's other options, run when time allows.
@@ -54,6 +57,8 @@ async def queue(
     params: dict[str, str | float | int | bool] = {"source_key": audio_key, "quality": quality}
     if later:
         params["later"] = True
+    if skip_melody:
+        params["skip_melody"] = True
     if stems_supplied:
         params["audio_path"] = f"minio://{settings.vocals_bucket}/{stem_key(song_id, active_option, 'vocals')}"
     command = AudioProcessingCommand(song_id=song_id, command=command_type, params=params, request_id=f"req-{song_id}")
@@ -132,17 +137,21 @@ async def activate(
     return await reprocess(song_id, store, publisher, settings, catalog, melody_only=True)
 
 
+def _outdated(made: dict[str, str]) -> tuple[bool, bool]:
+    """Whether a song's separation, and its notes, were made by an older version than the current one."""
+    separation_old = made.get("separation") not in (SUPPLIED, None) and not str(made["separation"]).startswith(
+        f"{SEPARATION_VERSION}/"
+    )
+    return separation_old, made.get("melody") not in (SUPPLIED, MELODY_VERSION)
+
+
 async def reprocess_outdated(
     store: SongStore, publisher: Publisher, settings: Settings, catalog: CatalogStore
 ) -> list[Reprocessed]:
     """Queue again every song whose separation or melody was made by an older version than the current one."""
     done = []
     for song in await catalog.all_songs():
-        made = song.doc.processing
-        separation_old = made.get("separation") not in (SUPPLIED, None) and not str(made["separation"]).startswith(
-            f"{SEPARATION_VERSION}/"
-        )
-        melody_old = made.get("melody") != MELODY_VERSION
+        separation_old, melody_old = _outdated(song.doc.processing)
         if not (separation_old or melody_old):
             continue
         try:

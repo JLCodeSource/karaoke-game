@@ -25,6 +25,8 @@ test("the singer's camera on the TV, and their performance video", async ({ open
   const host = await seed.host(remote.context);
   await clearQueue(remote.context.request);
   const tv = await open("tv-hd", { allow: SIGNED_OUT });
+  // a TV whose browser lets it play sound: no Start the night screen can arrive late and cover what is checked
+  await tv.page.addInitScript(() => { navigator.getAutoplayPolicy = () => "allowed"; });
   await seed.host(tv.context); // the night's TV is the host's screen
   const roomsOpened = [];
   tv.page.on("response", (r) => r.request().method() === "POST" && r.url().endsWith(ROOMS) && roomsOpened.push(r));
@@ -42,7 +44,10 @@ test("the singer's camera on the TV, and their performance video", async ({ open
   await expect(song.locator("#roll")).toBeVisible();
   await expect(song.locator("#play"), "the player's controls are hidden on the TV").toBeHidden();
   await expect.poll(() => roomsOpened.length, { message: "the TV opens the night's phone room" }).toBe(1);
-  const { join_url: joinUrl } = await roomsOpened[0].json();
+  await expect(song.locator("#phone-box"), "no mic code until the remote asks").toBeHidden();
+  await remote.page.locator("#remote-add-mic").click();
+  await expect.poll(() => roomsOpened.length, { message: "asking for a mic opens a fresh room" }).toBe(2);
+  const { join_url: joinUrl } = await roomsOpened[1].json();
   await expect(song.locator("#phone-qr svg")).toBeVisible();
   await expectQr(song.locator("#phone-qr svg"), tv.page.viewportSize(), { minWidth: 160, expected: joinUrl, what: "join code on the TV" });
 
@@ -72,7 +77,7 @@ test("the singer's camera on the TV, and their performance video", async ({ open
   });
   expect(sidebar.line, "the up-next card's first line is cut off").toBeLessThanOrEqual(sidebar.card);
   expect(sidebar.join, "the sidebar runs off the screen").toBeLessThanOrEqual(sidebar.screen);
-  await expectQr(tv.page.locator("#tv-qr svg"), tv.page.viewportSize(), { minWidth: 150, expected: remoteUrl, what: "remote's code during a song, video in its box" });
+  await expect(tv.page.locator("#tv-remote-code"), "a remote is connected: no code on the sidebar").toBeHidden();
 
   // --- the back camera, then dimmed behind the song
   await singer.page.locator("#camera-flip").tap();
@@ -168,6 +173,6 @@ test("the singer's camera on the TV, and their performance video", async ({ open
   await asksToRecord(/queue the song yourself, signed in/i);
   expect((await tv.context.request.delete("/api/v1/sessions", { headers: { origin: new URL(baseURL).origin } })).status(), "the host signs out on the TV").toBe(204);
   await asksToRecord(/a host must be signed in on the TV/i);
-  expect(roomsOpened, "one phone room for the night").toHaveLength(1);
+  expect(roomsOpened, "one phone room for the night, and the one asking for the mic opened").toHaveLength(2);
   await clearQueue(remote.context.request);
 });

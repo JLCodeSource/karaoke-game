@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fetchStub, reply, must } from "./helpers.ts";
-import { buildManifest, buildForm, uploadSong, pollStatus, describeStages, explainStatus, jobProgress, stepLine, errorMessage, hasAllowedExtension, listSongs } from "../js/ingest.js";
+import { buildManifest, buildForm, uploadSong, pollStatus, describeStages, explainStatus, jobProgress, stepLine, errorMessage, hasAllowedExtension, listSongs, listAllSongs } from "../js/ingest.js";
 
 const file = (name: string, content = "x"): File => new File([content], name);
 
@@ -59,19 +59,17 @@ class FakeXHR {
 }
 const XHR = FakeXHR as unknown as typeof XMLHttpRequest;
 
-test("uploadSong sends the key, reports progress and resolves the body", async () => {
+test("uploadSong reports progress and resolves the body", async () => {
   const seen: number[] = [];
-  const body = await uploadSong(new FormData(), { apiKey: "k", onProgress: (f) => void seen.push(f), XHR });
+  const body = await uploadSong(new FormData(), { onProgress: (f) => void seen.push(f), XHR });
   assert.deepEqual(body, { song_id: "id-1" });
   assert.deepEqual(seen, [0.25, 1]);
 });
 
-test("uploadSong without a key sends no key header, so a signed-in host's session carries the upload", async () => {
+test("uploadSong sends no key header: a signed-in host's session carries the upload", async () => {
   FakeXHR.next = { status: 201, body: { song_id: "id-1" } };
-  for (const apiKey of [undefined, "", "  "]) {
-    await uploadSong(new FormData(), { apiKey, XHR });
-    assert.deepEqual(FakeXHR.last?.headers, {});
-  }
+  await uploadSong(new FormData(), { XHR });
+  assert.deepEqual(FakeXHR.last?.headers, {});
 });
 
 /** The server answers the next upload with this status and body; the upload must fail with a matching message. */
@@ -81,7 +79,7 @@ async function uploadFails(status: number, body: unknown, message: RegExp): Prom
 }
 
 test("uploadSong turns failures into readable messages", async () => {
-  await uploadFails(401, { detail: "Missing or invalid API key" }, /API key was rejected/);
+  await uploadFails(401, { detail: "Sign in as a host, or send the API key" }, /Sign in as a host to add a song\.$/);
   await uploadFails(422, { detail: [{ loc: ["title"], msg: "too short" }] }, /title: too short/);
   await uploadFails(500, "oops", /500/);
   assert.match(errorMessage(413, null), /too large/);
@@ -131,6 +129,58 @@ test("describeStages labels every stage in order", () => {
 test("listSongs reads the song list", async () => {
   const songs = await listSongs({ fetchImpl: fetchStub((url) => reply(url.endsWith("/api/v1/songs") ? [{ song_id: "a" }] : [], { status: url.endsWith("/api/v1/songs") ? 200 : 500 })) });
   assert.equal(songs[0]?.song_id, "a");
+});
+
+const songRows = (total: number) => Array.from({ length: total }, (_, i) => ({ song_id: `s${i + 1}` }));
+/** A catalog that pages by limit and offset and says its size in X-Total-Count. */
+function catalog(total: number, size = 2) {
+  const urls: string[] = [];
+  const fetchImpl = fetchStub((url) => {
+    urls.push(url);
+    const query = new URL(url, "http://x").searchParams;
+    const offset = Number(query.get("offset") ?? "0");
+    return reply(songRows(total).slice(offset, offset + Number(query.get("limit"))), { headers: { "X-Total-Count": String(total) } });
+  });
+  return { urls, fetchImpl };
+}
+
+test("listAllSongs reads every page of the catalog, keeping the search and sort", async () => {
+  const { urls, fetchImpl } = catalog(5, 200);
+  const all = await listAllSongs({ fetchImpl, params: new URLSearchParams({ q: "la", sort: "title" }) });
+  assert.equal(all.length, 5);
+  assert.deepEqual(urls, ["/api/v1/songs?q=la&sort=title&limit=200&offset=0"]);
+});
+
+test("listAllSongs asks for the next page by offset while songs remain", async () => {
+  const fetchImpl = fetchStub((url) => {
+    const offset = Number(new URL(url, "http://x").searchParams.get("offset"));
+    return reply(songRows(450).slice(offset, offset + 200), { headers: { "X-Total-Count": "450" } });
+  });
+  const all = await listAllSongs({ fetchImpl });
+  assert.equal(all.length, 450);
+  assert.equal(all[449]?.song_id, "s450");
+});
+
+test("listAllSongs on an empty catalog takes one request", async () => {
+  const { urls, fetchImpl } = catalog(0);
+  assert.deepEqual(await listAllSongs({ fetchImpl }), []);
+  assert.equal(urls.length, 1);
+});
+
+test("listAllSongs stops at the page cap", async () => {
+  const fetchImpl = fetchStub(() => reply(songRows(200), { headers: { "X-Total-Count": "999999" } }));
+  assert.equal((await listAllSongs({ fetchImpl })).length, 200 * 50);
+});
+
+test("listAllSongs without X-Total-Count (no catalog) takes the one answer", async () => {
+  let calls = 0;
+  const fetchImpl = fetchStub(() => (calls++, reply(songRows(3))));
+  assert.equal((await listAllSongs({ fetchImpl })).length, 3);
+  assert.equal(calls, 1);
+});
+
+test("listAllSongs says so when the server refuses", async () => {
+  await assert.rejects(listAllSongs({ fetchImpl: fetchStub(() => reply([], { status: 500 })) }), /Could not list songs \(500\)/);
 });
 
 // design audit I2: the bar measured only the upload, so it read as finished while the song was minutes from ready

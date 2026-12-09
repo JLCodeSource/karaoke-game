@@ -214,13 +214,10 @@ test("the singer's name is remembered, and the ghost box redraws", async () => {
   assert.ok(player.canvasCalls.length > calls);
 });
 
-test("Get word timing asks the server and says what it found; the key is kept for the session", async () => {
+test("Get word timing without a host session says to sign in as a host, with a link to the account page", async () => {
   await page.el("word-timing-get").fire("click");
   await settle();
-  assert.equal(page.el("word-timing-result").textContent, "Enter the game's API key to get word timing.");
-  page.el("word-timing-key").value = " k ";
-  await page.el("word-timing-get").fire("click");
-  await settle();
-  assert.match(page.el("word-timing-result").textContent, /^Word timing found: 9 words in 2 lines/);
-  assert.equal(player.session.data.get("apiKey"), "k");
+  assert.match(page.el("word-timing-result").textContent, /^Sign in as a host to get word timing\./);
+  assert.equal(page.el("word-timing-result").children[0]?.href, "account.html");
+  assert.equal(player.session.data.get("apiKey"), undefined);
 });

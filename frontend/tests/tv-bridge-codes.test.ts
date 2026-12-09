@@ -1,0 +1,52 @@
+// The TV page asks its player in the frame to show a mic code (or hide it), and hears when a phone has joined.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { installRoomKeeper, tvRoomKeeper, type MicCode } from "../js/tv-bridge.js";
+
+/** The TV page's window with its keeper, and the player's way to it. */
+function pair() {
+  const tvWindow = {};
+  const night = installRoomKeeper(tvWindow);
+  const keeper = tvRoomKeeper("?tv=1", tvWindow);
+  assert.ok(keeper);
+  return { night, keeper };
+}
+
+test("a mic code is hidden until the TV page asks for one", () => {
+  const { keeper } = pair();
+  assert.deepEqual(keeper.code(), { show: false, fresh: false });
+});
+
+test("a code the TV page shows is there for a player that starts later, and 'fresh' is for one player only", () => {
+  const { night, keeper } = pair();
+  night.code(true, true);
+  assert.deepEqual(keeper.code(), { show: true, fresh: true });
+  assert.deepEqual(keeper.code(), { show: true, fresh: false });
+});
+
+test("a player already in the frame is told at once, and that counts as it hearing 'fresh'", () => {
+  const { night, keeper } = pair();
+  const heard: MicCode[] = [];
+  keeper.onCode((code) => heard.push(code));
+  night.code(true, true);
+  night.code(false, false);
+  assert.deepEqual(heard, [{ show: true, fresh: true }, { show: false, fresh: false }]);
+  assert.deepEqual(keeper.code(), { show: false, fresh: false });
+});
+
+test("the player tells the TV page when a phone joined or left as the mic", () => {
+  const { night, keeper } = pair();
+  const joined: boolean[] = [];
+  night.onJoined((on) => joined.push(on));
+  keeper.joined(true);
+  keeper.joined(false);
+  assert.deepEqual(joined, [true, false]);
+});
+
+test("a TV page without a code keeper (an older page) shows no code and hears nothing", () => {
+  const keeper = tvRoomKeeper("?tv=1", { karaokeTvPhoneRoom: { get: () => null, set: () => {}, handover: () => false } });
+  assert.ok(keeper);
+  assert.deepEqual(keeper.code(), { show: false, fresh: false });
+  assert.doesNotThrow(() => keeper.onCode(() => {}));
+  assert.doesNotThrow(() => keeper.joined(true));
+});

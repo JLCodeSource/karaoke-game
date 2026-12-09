@@ -164,3 +164,50 @@ export async function remoteLink({ fetchImpl = (input, init) => fetch(input, ini
   }
   return { url: `${origin}/remote.html`, https: origin.startsWith("https:"), qrSvg: "" };
 }
+
+/** What the desk's codes do on the TV: show or hide the "connect a remote" code and the mic code, and say so aloud. */
+export interface JoinScreen {
+  remoteCode(show: boolean): void;
+  /** Show a mic code (`fresh`: a new one, not the one already shown), or take it away. */
+  micCode(show: boolean, fresh: boolean): void;
+  /** A line for the live region (screen readers); the codes appearing and going are announced here. */
+  announce(text: string): void;
+}
+
+export interface JoinCodes {
+  /** The desk's state: how many remotes are connected, and the number of the latest ask for a mic code. */
+  desk(state: { remotes: number; mic: number }): void;
+  /** A phone joined (or left) as a mic. */
+  micJoined(joined: boolean): void;
+}
+
+/** The TV's codes follow the desk: a small connect-a-remote code while no remote is connected, a mic code only when asked for. */
+export function createJoinCodes(screen: JoinScreen): JoinCodes {
+  let remotes: number | null = null; // before the first look the TV knows nothing
+  let asked: number | null = null; // the number of the last ask for a mic code the TV has seen
+  let wanted = false; // a mic code is showing
+  return {
+    desk(state) {
+      if (state.remotes !== remotes) {
+        const first = remotes === null;
+        remotes = state.remotes;
+        screen.remoteCode(remotes === 0);
+        if (remotes === 0) screen.announce(first ? "Scan the code to connect a remote" : "Remote disconnected. Scan the code to connect a remote");
+        else screen.announce("Remote connected");
+      }
+      const before = asked;
+      asked = state.mic;
+      if (before !== null && state.mic > before) {
+        wanted = true;
+        screen.micCode(true, true);
+        screen.announce("Scan the code to add a mic");
+      }
+    },
+    micJoined(joined) {
+      if (!joined || !wanted) return;
+      wanted = false;
+      screen.micCode(false, false);
+      screen.announce("Mic connected");
+    },
+  };
+}

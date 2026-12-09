@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { FakeWakeLock, installPage, setGlobal, settle } from "./fake-dom.ts";
 import { FakePc, FakeSocket, fakeStream, fakeTrack } from "./fake-rtc.ts";
 
-const ids = ["status", "start-box", "start-mic", "camera-box", "camera-toggle", "camera-flip", "camera-note", "record-box", "record-toggle", "record-overlay", "record-badge", "record-note", "stop", "preview", "level", "wake-note", "wake-video"];
-const page = installPage(ids, { preview: "video", "wake-video": "video", "record-overlay": "input" });
+const ids = ["status", "start-box", "start-mic", "camera-box", "camera-toggle", "camera-flip", "camera-note", "record-box", "record-toggle", "record-overlay", "record-badge", "record-note", "stop", "preview", "level", "wake-note", "wake-video", "disconnect"];
+const page = installPage(ids, { preview: "video", "wake-video": "video", "record-overlay": "input", disconnect: "button" });
 for (const id of ["record-box", "record-badge", "record-note"]) page.el(id).hidden = true;
 page.el("record-overlay").checked = false;
 page.el("level").append(page.document.createElement("div"));

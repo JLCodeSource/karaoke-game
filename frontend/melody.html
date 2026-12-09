@@ -11,7 +11,7 @@
 <body>
 <header class="site-header">
   <a class="site-name" href="./">Karaoke</a>
-  <nav aria-label="Main"><a href="player.html">Sing</a><a href="tv.html">Tonight</a><a href="add.html">Add a song</a><a href="music.html">Your music</a><a href="recordings.html">Recordings</a><a href="account.html">Account</a></nav>
+  <nav aria-label="Main"><a href="./">Library</a><a href="player.html">Sing</a><a href="tv.html">Tonight</a><a href="add.html">Add a song</a><a href="recordings.html">Recordings</a><a href="account.html">Account</a></nav>
   <span id="site-who" class="site-who" hidden></span>
 </header>
 <main>
@@ -39,7 +39,6 @@
     </span>
   </div>
   <div class="controls">
-    <input id="api-key" type="password" placeholder="API key (to save)" aria-label="API key" autocomplete="off">
     <button id="save" class="btn btn-primary" disabled>Save corrections</button>
     <button id="revert" hidden title="Go back to the notes as they were extracted">Revert to the original</button>
     <span class="hint">Keys: click a note, then <kbd>&uarr;</kbd> <kbd>&darr;</kbd> <kbd>Delete</kbd> <kbd>Space</kbd> <kbd>Ctrl+Z</kbd></span>

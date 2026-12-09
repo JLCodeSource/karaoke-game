@@ -108,6 +108,48 @@ def test_the_registry_and_proxy_listeners_still_move_with_their_host_ports(servi
     assert ports == {"schema_registry.schema_registry_api": {8081, 18081}, "pandaproxy.pandaproxy_api": {8082, 18082}}
 
 
+HTTP_TLS_KEYS = ["schema_registry.schema_registry_api_tls", "pandaproxy.pandaproxy_api_tls"]
+
+
+@pytest.mark.parametrize("key", HTTP_TLS_KEYS)
+def test_the_registry_and_proxy_serve_https_on_every_listener(key: str, services: Services) -> None:
+    """Same certificate as the Kafka API (ops/redpanda-tls.sh); a listener left out would answer in plain HTTP."""
+    found = listeners(services, key)
+    assert {entry["name"] for entry in found} == {"internal", "external"}
+    for entry in found:
+        assert entry["enabled"] is True
+        assert entry["cert_file"] == "/tls/broker.pem"
+        assert entry["key_file"] == "/tls/broker.key"
+        assert entry["require_client_auth"] is False  # the login is HTTP basic: clients have no certificate of their own
+
+
+def test_the_admin_api_serves_https(services: Services) -> None:
+    (entry,) = listeners(services, "redpanda.admin_api_tls")
+    assert entry["enabled"] is True
+    assert entry["cert_file"] == "/tls/broker.pem"
+    assert entry["key_file"] == "/tls/broker.key"
+    assert entry["require_client_auth"] is False
+
+
+@pytest.mark.parametrize("name", [*CLIENTS])
+def test_every_service_reaches_the_registry_over_https(name: str, services: Services) -> None:
+    assert environment_of(services[name])["SCHEMA_REGISTRY_URL"] == "https://redpanda:8081"
+
+
+def test_the_console_reaches_the_registry_and_admin_api_over_https_trusting_the_ca(services: Services) -> None:
+    config = environment_of(services["console"])["CONSOLE_CONFIG_FILE"]
+    assert 'urls: ["https://redpanda:8081"]' in config
+    assert 'urls: ["https://redpanda:9644"]' in config
+    assert "http://redpanda" not in config
+    assert re.search(r"schemaRegistry:(?:.|\n)*?tls:\s+enabled: true\s+caFilepath: /tls/ca.pem", config)
+    assert re.search(r"adminApi:(?:.|\n)*?tls:\s+enabled: true\s+caFilepath: /tls/ca.pem", config)
+
+
+def test_env_example_points_the_registry_at_https() -> None:
+    values = dict(re.findall(r"^(\w+)=(.*)$", (ROOT / ".env.example").read_text(), re.MULTILINE))
+    assert values["SCHEMA_REGISTRY_URL"] == "https://redpanda:8081"
+
+
 def test_the_admin_api_requires_a_login(services: Services) -> None:
     assert broker_settings(services)["redpanda.admin_api_require_auth"] == "true"
 

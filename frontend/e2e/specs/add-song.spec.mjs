@@ -26,8 +26,7 @@ function wavHeader(seconds, actual = 0) {
 }
 
 /** Fill the add page's form on `page` and press Upload. */
-async function upload(page, { title, audio, lyrics, quality = "fast", key }) {
-  if (key !== undefined) await page.locator("#api-key").fill(key);
+async function upload(page, { title, audio, lyrics, quality = "fast" }) {
   await page.locator("#title").fill(title);
   await page.locator("#artist").fill("E2E Synth");
   await page.locator("#audio").setInputFiles(audio);
@@ -43,7 +42,7 @@ test("a host adds a song, watches it process, finds it in the catalog, and a pla
   const host = await open("host");
   await seed.host(host.context);
   await host.page.goto("/add.html");
-  await expect(host.page.locator("#api-key-box"), "a host uploads on their session, without the key").toBeHidden();
+  await expect(host.page.locator("#host-note"), "a host uploads on their session: nothing to sign in for").toBeHidden();
 
   const title = unique("Added One Note");
   await upload(host.page, { title, audio: wav(), lyrics: json(LYRICS) });
@@ -98,12 +97,14 @@ test("the add page says why an upload is refused", async ({ open, seed }) => {
   await expect(host.page.locator("#submit")).toBeEnabled();
 });
 
-test("without a host session the add page asks for the key, and says when it is wrong", async ({ open }) => {
+test("without a host session the add page says to sign in as a host, and the server refuses the upload", async ({ open }) => {
   const { page } = await open("host", { allow: [...SIGNED_OUT, /^401 POST \/api\/v1\/songs$/] });
   await page.goto("/add.html");
-  await expect(page.locator("#api-key-box")).toBeVisible();
-  await upload(page, { title: unique("Wrong Key"), audio: wav(), key: "not-the-key" });
-  await expect(page.locator("#error")).toHaveText("The API key was rejected.");
+  await expect(page.locator("#host-note")).toContainText("Sign in as a host to add a song.");
+  await expect(page.locator("#host-note a")).toHaveAttribute("href", "account.html");
+  await expect(page.locator("#api-key"), "no page asks for the API key").toHaveCount(0);
+  await upload(page, { title: unique("No Host"), audio: wav() });
+  await expect(page.locator("#error")).toHaveText("Sign in as a host to add a song.");
 });
 
 test("a song whose processing fails says so on the add page", async ({ open, seed }) => {

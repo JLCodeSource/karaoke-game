@@ -12,12 +12,18 @@ const page = installPage(["phone", "phone-status", "phone-video", "phone-qr", "p
 const shown: (MediaStream | null)[] = [];
 let nightRoom: PhoneRoom | null = null; // what the TV page keeps for the night
 let newSinger = false; // the TV page's say: this turn's singer is not the last one's
+let asked: { show: boolean; fresh: boolean } = { show: false, fresh: false }; // the TV page's say on the mic code
+let hearAsk: ((code: { show: boolean; fresh: boolean }) => void) | null = null; // the player in the frame, listening
+const joined: boolean[] = []; // what the player told the TV page about a phone joining
 const tv = {
   karaokeTvVideo: { show: (stream: MediaStream | null) => void shown.push(stream) },
   karaokeTvPhoneRoom: {
     get: () => nightRoom,
     set: (room: PhoneRoom | null) => void (nightRoom = room),
     handover: () => [newSinger, (newSinger = false)][0],
+    code: () => [asked, (asked = { ...asked, fresh: false })][0],
+    onCode: (fn: (code: { show: boolean; fresh: boolean }) => void) => void (hearAsk = fn),
+    joined: (on: boolean) => void joined.push(on),
   },
 };
 setGlobal("window", { parent: tv });
@@ -81,4 +87,56 @@ test("a turn with a new singer joins the night's room releasing the last singer'
   assert.equal(FakeSocket.last.url, "wss://game.test/api/v1/phone/rooms/r1/ws?role=player&token=tk&release=1");
   await newTurn();
   assert.equal(FakeSocket.last.url, "wss://game.test/api/v1/phone/rooms/r1/ws?role=player&token=tk");
+});
+
+/** The phone's media arrives: it has joined as a mic. */
+async function phoneJoins(): Promise<void> {
+  FakeSocket.last.receive({ type: "offer", description: { type: "offer", sdp: "x" } }); // the phone's media starts this player's connection
+  await settle();
+  FakePc.last.connectionState = "connected";
+  FakePc.last.onconnectionstatechange?.();
+  await settle();
+}
+
+test("on the TV the join code stays hidden until the TV page asks for a mic code", async () => {
+  nightRoom = null;
+  asked = { show: false, fresh: false };
+  await newTurn();
+  assert.equal(page.el("phone-box").hidden, true, "the room is open but its code is not shown");
+  hearAsk?.({ show: true, fresh: false });
+  assert.equal(page.el("phone-box").hidden, false);
+  assert.equal(page.el("phone-qr").children[0]?.tagName, "svg");
+});
+
+test("a code the TV page was already showing is there as soon as the next turn's player opens", async () => {
+  asked = { show: true, fresh: false };
+  await newTurn();
+  assert.equal(page.el("phone-box").hidden, false);
+});
+
+test("when a phone joins the code goes, and the TV page is told; when it leaves the code does not come back by itself", async () => {
+  asked = { show: true, fresh: false };
+  joined.length = 0;
+  await newTurn();
+  await phoneJoins();
+  assert.equal(page.el("phone-box").hidden, true);
+  assert.deepEqual(joined, [true]);
+  FakeSocket.last.receive({ type: "peer", state: "left" });
+  assert.deepEqual(joined, [true, false]);
+  assert.equal(page.el("phone-box").hidden, true);
+});
+
+test("asking again opens a fresh room: a new code, and the phone in the old one is let go", async () => {
+  nightRoom = null;
+  asked = { show: true, fresh: false };
+  opened.length = 0;
+  await newTurn();
+  const first = nightRoom as PhoneRoom | null;
+  const oldSocket = FakeSocket.last;
+  hearAsk?.({ show: true, fresh: true });
+  await settle();
+  assert.equal(oldSocket.closed, true);
+  assert.deepEqual(opened, ["/api/v1/phone/rooms", "/api/v1/phone/rooms"]);
+  assert.ok(nightRoom && first && nightRoom !== first, "the night keeps the new room");
+  assert.equal(page.el("phone-box").hidden, false);
 });

@@ -1,6 +1,7 @@
 // Recording the singer (MediaRecorder on any MediaStream: the phone's, from karaoke-9pd, or the browser's own) and
 // playing a saved take back together with the backing track.
 import { ensureOk } from "./errors.js";
+import { defaultFetch } from "./http.js";
 
 export interface TakeResult {
   blob: Blob;
@@ -83,7 +84,6 @@ export function createRecorder(stream: MediaStream, { video = false, videoBitsPe
   };
 }
 
-const fetchDefault: typeof fetch = (input, init) => fetch(input, init);
 
 
 /** Send a take as the request body, with its type (codecs and all) so it plays back the way it was made. */
@@ -91,7 +91,7 @@ function postMedia(url: string, blob: Blob, fetchImpl: typeof fetch): Promise<Re
   return fetchImpl(url, { method: "POST", credentials: "same-origin", headers: { "Content-Type": blob.type || "application/octet-stream" }, body: blob });
 }
 
-export async function uploadRecording(songId: string, blob: Blob, { video = false, offsetMs = 0, fetchImpl = fetchDefault }: { video?: boolean; offsetMs?: number } & FetchOptions = {}): Promise<Recording> {
+export async function uploadRecording(songId: string, blob: Blob, { video = false, offsetMs = 0, fetchImpl = defaultFetch }: { video?: boolean; offsetMs?: number } & FetchOptions = {}): Promise<Recording> {
   const kind: RecordingKind = video ? "video" : "audio";
   const query = new URLSearchParams({ song_id: songId, kind, offset_ms: String(offsetMs) });
   const res = await postMedia(`/api/v1/recordings?${query}`, blob, fetchImpl);
@@ -100,11 +100,11 @@ export async function uploadRecording(songId: string, blob: Blob, { video = fals
 }
 
 /** The TV's video of a sung turn: the server keeps it for the turn's account, whoever is signed in on the TV. */
-export async function uploadTurnVideo(entryId: string, blob: Blob, { offsetMs = 0, fetchImpl = fetchDefault }: { offsetMs?: number } & FetchOptions = {}): Promise<void> {
+export async function uploadTurnVideo(entryId: string, blob: Blob, { offsetMs = 0, fetchImpl = defaultFetch }: { offsetMs?: number } & FetchOptions = {}): Promise<void> {
   ensureOk(await postMedia(`/api/v1/queue/${encodeURIComponent(entryId)}/recording?offset_ms=${offsetMs}`, blob, fetchImpl), "save the video");
 }
 
-export async function myRecordings(songId: string | undefined, { kind, fetchImpl = fetchDefault }: { kind?: RecordingKind } & FetchOptions = {}): Promise<Recording[]> {
+export async function myRecordings(songId: string | undefined, { kind, fetchImpl = defaultFetch }: { kind?: RecordingKind } & FetchOptions = {}): Promise<Recording[]> {
   const params = new URLSearchParams();
   if (songId) params.set("song_id", songId);
   if (kind) params.set("kind", kind);
@@ -125,7 +125,7 @@ export function mediaPlayer(kind: RecordingKind, src: string): HTMLMediaElement 
 /** Where one recording lives: GET plays it (Range works), DELETE removes it. Only its owner gets an answer. */
 export const recordingUrl = (id: string): string => `/api/v1/recordings/${encodeURIComponent(id)}`;
 
-export async function deleteRecording(id: string, { fetchImpl = fetchDefault }: FetchOptions = {}): Promise<void> {
+export async function deleteRecording(id: string, { fetchImpl = defaultFetch }: FetchOptions = {}): Promise<void> {
   const res = await fetchImpl(recordingUrl(id), { method: "DELETE", credentials: "same-origin" });
   ensureOk(res, "delete the recording");
 }

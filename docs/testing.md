@@ -218,7 +218,7 @@ A test that passes only on a rerun has a cause; find it, never raise a timeout o
   512 MiB tmpfs did it with 168 KiB written. It is the balancer's warning, not a refusal (a single node has nowhere to move
   anything, and e2e passed while it was showing), but the e2e stack's `redpanda-data` is 2 GiB so it stays quiet: the tmpfs
   only holds what is written. Watch it with `curl localhost:9644/v1/cluster/partition_balancer/status` inside the container.
-- **e2e starts before the broker is reachable.** After `compose up` the e2e section waits for `rpk cluster health`, then for
+- **e2e starts before the broker is reachable.** After `compose up` the e2e section waits for `rpk cluster health` (with the CA, since the admin API is TLS), then for
   the published Kafka port to answer an ApiVersions request (`scripts/kafka_ready.py`), then for the API; if one never
   comes it prints `compose ps -a` and Redpanda's last log lines.
 - **Caddy's TLS handshake fails right after start (`TLSV1_ALERT_INTERNAL_ERROR`).** Caddy logs `serving initial

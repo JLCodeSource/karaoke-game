@@ -15,7 +15,7 @@ const requests: string[] = [];
 /** The queue changes (to `next`, when given): the server's event reaches the TV page, which redraws. */
 async function queueChanged(next?: typeof queue): Promise<void> {
   if (next !== undefined) queue = next;
-  FakeSource.last.listeners["queue"]?.();
+  FakeSource.last.listeners["queue"]?.({ data: "1" });
   await settle();
 }
 
@@ -40,12 +40,14 @@ const answer = (url: string, init?: RequestInit): Response => {
 };
 setGlobal("fetch", fetchStub(answer));
 class FakeSource {
-  static last: FakeSource;
-  listeners: Record<string, () => void> = {};
-  constructor() {
-    FakeSource.last = this;
+  static last: FakeSource; // the queue's stream
+  static desk: FakeSource; // the TV desk's stream
+  listeners: Record<string, (event: { data: string }) => void> = {};
+  constructor(url: string) {
+    if (url.endsWith("/tv/events")) FakeSource.desk = this;
+    else FakeSource.last = this;
   }
-  addEventListener(name: string, fn: () => void): void {
+  addEventListener(name: string, fn: (event: { data: string }) => void): void {
     this.listeners[name] = fn;
   }
   close(): void {}
@@ -89,23 +91,53 @@ function assertRemoteQr(id: string): void {
   assert.equal(qr.children[0]?.attributes["viewBox"], "0 0 33 33");
 }
 
-test("a phone is told where to find the remote: a QR code and the address, on the page and on the start screen", () => {
-  for (const [link, qr] of [["tv-remote-link", "tv-qr"], ["tv-start-link", "tv-start-qr"]] as const) {
-    assert.equal(page.el(link).textContent, "http://192.0.2.20:8080/remote.html");
-    assert.equal(page.el(link).href, "http://192.0.2.20:8080/remote.html");
-    assertRemoteQr(qr);
-  }
+/** The desk tells the TV how many remotes there are and which ask for a mic code is the latest. */
+const desk = async (remotes: number, mic: number): Promise<void> => {
+  FakeSource.desk.listeners["tv"]?.({ data: JSON.stringify({ remotes, mic }) });
+  await settle();
+};
+const micKeeper = () => tvWindow["karaokeTvPhoneRoom"] as { code(): { show: boolean; fresh: boolean } };
+
+test("the only code the TV shows unprompted is the small one for connecting a remote, with its address", async () => {
+  await desk(0, 0);
+  assert.equal(page.el("tv-remote-code").hidden, false);
+  assert.equal(page.el("tv-remote-link").textContent, "http://192.0.2.20:8080/remote.html");
+  assert.equal(page.el("tv-remote-link").href, "http://192.0.2.20:8080/remote.html");
+  assertRemoteQr("tv-qr");
+  assert.match(page.el("tv-join-status").textContent, /connect a remote/i, "announced for screen readers");
+  assert.deepEqual(micKeeper().code(), { show: false, fresh: false });
 });
 
-test("the idle screen carries the remote's code too, large in the middle of the screen, for the room to scan (design audit T4)", () => {
-  assertRemoteQr("tv-idle-qr");
+test("the idle screen and the start screen carry no code", () => {
+  const html = readFileSync(new URL("../tv.html", import.meta.url), "utf8");
+  for (const gone of ["tv-idle-qr", "tv-start-qr", "tv-start-link", "tv-start-note"]) assert.equal(html.includes(`id="${gone}"`), false, gone);
+});
+
+test("when a remote connects, its code and link text go, and the live region says so", async () => {
+  await desk(1, 0);
+  assert.equal(page.el("tv-remote-code").hidden, true);
+  assert.match(page.el("tv-join-status").textContent, /remote connected/i);
+});
+
+test("asking for a mic from the remote shows a mic code on the player; a phone joining takes it away", async () => {
+  await desk(1, 1);
+  assert.deepEqual(micKeeper().code(), { show: true, fresh: true });
+  assert.match(page.el("tv-join-status").textContent, /add a mic/i);
+  const keeper = tvWindow["karaokeTvPhoneRoom"] as { joined(on: boolean): void };
+  keeper.joined(true);
+  assert.deepEqual(micKeeper().code(), { show: false, fresh: false });
+  assert.match(page.el("tv-join-status").textContent, /mic connected/i);
+});
+
+test("when the last remote disconnects, the connect-a-remote code comes back", async () => {
+  await desk(0, 1);
+  assert.equal(page.el("tv-remote-code").hidden, false);
+  assert.match(page.el("tv-join-status").textContent, /remote disconnected/i);
 });
 
 test("without https the TV says phones need it for the microphone and camera, and still offers the plain link", () => {
-  for (const note of ["tv-remote-note", "tv-start-note"]) {
-    assert.equal(page.el(note).hidden, false);
-    assert.match(page.el(note).textContent, /HTTPS.*microphone and camera/);
-  }
+  assert.equal(page.el("tv-remote-note").hidden, false);
+  assert.match(page.el("tv-remote-note").textContent, /HTTPS.*microphone and camera/);
 });
 
 test("the browser may refuse sound, so one press starts the night, full screen, and then the song plays", async () => {
@@ -255,10 +287,10 @@ test("the idle screen shows the night's ranking alone, and no board at all befor
   assert.equal(page.el("tv-song-board-box").hidden, true);
   nightEntries = [];
   queue = turns(["y", "singing", []]);
-  FakeSource.last.listeners["queue"]?.();
+  FakeSource.last.listeners["queue"]?.({ data: "1" });
   await settle();
   queue = turns();
-  FakeSource.last.listeners["queue"]?.();
+  FakeSource.last.listeners["queue"]?.({ data: "1" });
   await settle();
   assert.equal(page.el("tv-boards").hidden, true);
 });

@@ -1,9 +1,9 @@
 // Scores on the server for signed-in players: save a result, read a song's board.
 
 import type { KeyValueStorage } from "./types.js";
+import { defaultFetch } from "./http.js";
 
 type FetchOptions = { fetchImpl?: typeof fetch };
-const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
 /** A same-origin JSON POST, with the cookie. */
 const postJson = (fetchImpl: typeof fetch, url: string, body: object): Promise<Response> =>

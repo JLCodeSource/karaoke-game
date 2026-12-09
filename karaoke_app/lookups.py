@@ -10,7 +10,6 @@ only, capped redirects, size and time. Any network trouble simply means nothing 
 """
 
 import asyncio
-import contextlib
 import os
 import re
 import time
@@ -23,7 +22,6 @@ import httpx
 import yaml
 
 from shared.json_types import JSONObject, JSONValue
-from shared.schemas.song_package import LyricItem
 from shared.utils.logger import logger
 
 LRCLIB_URL = "https://lrclib.net/api/search"
@@ -172,29 +170,51 @@ def _retry_after(response: httpx.Response) -> float:
         return 2.0
 
 
-async def _get_json(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> JSONValue:
-    """The JSON answer, or None. A 429 (LRCLIB) or 503 (MusicBrainz) is tried once more after the Retry-After wait,
-    unless it asks for longer than ``MAX_RETRY_WAIT``: then the lookup gives up rather than come back early."""
+def _host(url: str) -> str:
+    """The host of ``url``: what a lookup log says, never the path or the query (they hold a song title)."""
+    return urlsplit(url).hostname or "?"
+
+
+class LookupFailedError(Exception):
+    """The request itself failed (timeout, connection error, 429, 5xx): LRCLIB's answer is unknown, not "no match"."""
+
+
+async def _get_json_or_fail(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> JSONValue:
+    """The JSON answer; None when the server says there is nothing (404), ``LookupFailedError`` when the request failed.
+    A 429 (LRCLIB) or 503 (MusicBrainz) is tried once more after the Retry-After wait, unless it asks for longer than
+    ``MAX_RETRY_WAIT``: then the lookup gives up rather than come back early."""
+    host = _host(url)
     for attempt in (1, 2):
         try:
             response = await safe_get(client, url, params)
         except httpx.HTTPError as err:
-            logger.info("lookup %s failed: %s", url, err)
-            return None
+            logger.info("lookup at %s failed (%s)", host, type(err).__name__)
+            raise LookupFailedError from err
         if response.status_code not in (429, 503) or attempt == 2:
             break
         wait = _retry_after(response)
         if wait > MAX_RETRY_WAIT:
-            logger.info("lookup %s: asked to wait %.0f s, giving up", url, wait)
-            return None
+            logger.info("lookup at %s: asked to wait %.0f s, giving up", host, wait)
+            raise LookupFailedError
         await asyncio.sleep(wait)
-    if response.status_code != 200:
-        logger.info("lookup %s answered %s", url, response.status_code)
+    if response.status_code == 404:
         return None
-    with contextlib.suppress(ValueError):
+    if response.status_code != 200:
+        logger.info("lookup at %s answered %s", host, response.status_code)
+        raise LookupFailedError
+    try:
         data: JSONValue = response.json()
-        return data
-    return None
+    except ValueError as err:
+        raise LookupFailedError from err
+    return data
+
+
+async def _get_json(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> JSONValue:
+    """The JSON answer, or None for no answer of any kind."""
+    try:
+        return await _get_json_or_fail(client, url, params)
+    except LookupFailedError:
+        return None
 
 
 def _objects(value: JSONValue) -> list[JSONObject]:
@@ -207,8 +227,6 @@ def _number(value: JSONValue, default: float = 0.0) -> float:
 
 
 MIN_DURATION = 0.05  # seconds: the shortest duration of a timed word or line
-LAST_LINE = 4.0  # seconds: the last LRC line has no next stamp to end at
-_LRC_STAMP = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\]")
 DEFAULT_WORD = 0.4  # seconds: a last word whose line has no end time
 
 
@@ -257,27 +275,22 @@ def plain_lines(text: str) -> list[str]:
     return [line for raw in text.splitlines() if (line := _ANY_TAG.sub("", raw).strip())]
 
 
-def parse_lrc(text: str) -> tuple[LyricItem, ...]:
-    """Timed lines of LRC text (``[mm:ss.xx]words``), each lasting until the next starts; none if it has no stamps."""
-    stamped: list[tuple[float, str]] = []  # an empty line is an end marker: it stops the line before it
-    for raw in text.splitlines():
-        words = _LRC_STAMP.sub("", raw).strip()
-        stamped.extend((int(minutes) * 60 + float(seconds), words) for minutes, seconds in _LRC_STAMP.findall(raw))
-    stamped.sort(key=lambda pair: pair[0])
-    lines: list[LyricItem] = []
-    for i, (start, words) in enumerate(stamped):
-        if words:
-            end = stamped[i + 1][0] if i + 1 < len(stamped) else start + LAST_LINE
-            lines.append(LyricItem(text=words, start=start, duration=max(MIN_DURATION, round(end - start, 3))))
-    return tuple(lines)
-
-
 async def find_lyrics(client: httpx.AsyncClient, artist: str | None, title: str, duration: float | None) -> LyricsFound | None:
-    """The best LRCLIB record for a song: timed if one fits its length, else plain, else None."""
+    """The best LRCLIB record for a song: timed if one fits its length, else plain, else None (also if the request failed)."""
+    try:
+        return await find_lyrics_or_fail(client, artist, title, duration)
+    except LookupFailedError:
+        return None
+
+
+async def find_lyrics_or_fail(
+    client: httpx.AsyncClient, artist: str | None, title: str, duration: float | None
+) -> LyricsFound | None:
+    """Like ``find_lyrics``, but a failed request raises ``LookupFailedError`` instead of looking like a miss."""
     params = {"track_name": title}
     if artist:
         params["artist_name"] = artist
-    records = await _get_json(client, LRCLIB_URL, params)
+    records = await _get_json_or_fail(client, LRCLIB_URL, params)
     if not isinstance(records, list):
         return None
 
@@ -376,7 +389,7 @@ async def find_cover(
         try:
             response = await safe_get(client, COVER_URL.format(release=release))
         except httpx.HTTPError as err:
-            logger.info("cover lookup failed: %s", err)
+            logger.info("cover lookup failed (%s)", type(err).__name__)
             continue
         mime = response.headers.get("content-type", "").split(";")[0].strip()
         if response.status_code == 200 and mime.startswith("image/"):

@@ -30,7 +30,8 @@ class AlignedLyrics(TimedLyrics):
 
 
 class WordTimedLyrics(TimedLyrics):
-    """Word timing from LRCLIB's lyricsfile: the starting point of an alignment, and word highlighting on its own."""
+    """Word timing from LRCLIB's lyricsfile or from an uploaded lyrics file (``source`` says which): the starting point of
+    an alignment, and word highlighting on its own."""
 
     source: str = "lrclib"
     record_id: int | None = None

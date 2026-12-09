@@ -11,7 +11,7 @@
 <body>
 <header class="site-header">
   <a class="site-name" href="./">Karaoke</a>
-  <nav aria-label="Main"><a href="player.html" aria-current="page">Sing</a><a href="tv.html">Tonight</a><a href="add.html">Add a song</a><a href="music.html">Your music</a><a href="recordings.html">Recordings</a><a href="account.html">Account</a></nav>
+  <nav aria-label="Main"><a href="./">Library</a><a href="player.html" aria-current="page">Sing</a><a href="tv.html">Tonight</a><a href="add.html">Add a song</a><a href="recordings.html">Recordings</a><a href="account.html">Account</a></nav>
   <span id="site-who" class="site-who" hidden></span>
 </header>
 <main>
@@ -57,7 +57,6 @@
     <div id="lyrics-aligned" class="note" hidden>Lyrics are timed to the vocals.</div>
     <div id="word-timing" class="note" hidden>
       <button id="word-timing-get" title="Ask LRCLIB for word-by-word timing of this song's lyrics">Get word timing</button>
-      <input id="word-timing-key" type="password" placeholder="API key" aria-label="API key" autocomplete="off">
       <span id="word-timing-result" role="status"></span>
     </div>
     <div id="cue" aria-live="polite" hidden><span id="cue-count"></span><span id="cue-text"></span></div>

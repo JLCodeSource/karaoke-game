@@ -60,6 +60,7 @@ function setup(initial: Turn[] = [], songs: SongSummary[] = [], { host = false }
     notice: (t) => void notices.push(t),
     problem: (t) => void problems.push(t),
     confirming: (on) => void confirms.push(on),
+    left: () => {},
   };
   const asked: string[] = [];
   const timers: { fn: () => void; ms: number; live: boolean }[] = [];
