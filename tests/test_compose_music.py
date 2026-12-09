@@ -14,10 +14,11 @@ def music_mounts(**env: str) -> list[dict[str, object]]:
     return [v for v in volumes if v["target"] == "/music"]
 
 
-def test_the_default_is_the_music_folder_of_the_data_dir_mounted_read_only() -> None:
-    [mount] = music_mounts()
+def test_the_default_is_the_music_folder_in_the_home_folder_mounted_read_only() -> None:
+    """No setting needed: the folder most people already keep their music in."""
+    [mount] = music_mounts(HOME="/home/someone")
     assert mount["read_only"] is True
-    assert str(mount["source"]).endswith("/data/music")
+    assert mount["source"] == "/home/someone/Music"
 
 
 def test_an_existing_music_dir_still_decides_what_is_mounted() -> None:
@@ -35,7 +36,8 @@ def test_the_app_always_sees_the_root_at_the_same_path() -> None:
     assert env["MUSIC_ROOT"] == "/music"
 
 
-def test_the_old_folder_is_registered_only_when_no_host_root_is_set() -> None:
-    """A whole drive or home folder must not be scanned before the host has chosen what to scan."""
-    assert service_environment("karaoke-app").get("MUSIC_AUTO_ADD", "") != "0"
+def test_no_folder_is_scanned_before_the_host_picks_one() -> None:
+    """The default mount, a chosen root and the older MUSIC_DIR alike: the host picks folders in the app."""
+    assert service_environment("karaoke-app")["MUSIC_AUTO_ADD"] == "0"
     assert service_environment("karaoke-app", MUSIC_HOST_ROOT="/home/someone")["MUSIC_AUTO_ADD"] == "0"
+    assert service_environment("karaoke-app", MUSIC_DIR="/srv/songs")["MUSIC_AUTO_ADD"] == "0"

@@ -336,7 +336,7 @@ services:
       - API_DOCS=${API_DOCS:-0}  # 1: serve /docs, /redoc and /openapi.json (development only)
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-karaoke}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-karaoke}
       - MUSIC_ROOT=/music
-      - MUSIC_AUTO_ADD=${MUSIC_HOST_ROOT:+0}  # a chosen host root is not scanned until the host picks folders in it
+      - MUSIC_AUTO_ADD=${MUSIC_AUTO_ADD:-0}  # nothing is scanned until the host picks folders in the app
       - ENRICH_ONLINE=${ENRICH_ONLINE:-1}  # 0: never look up lyrics or covers online
       - IMPORT_SEPARATION_OPTIONS=${IMPORT_SEPARATION_OPTIONS:-fast,melband,high,bsr368}  # an import's options, fastest first
       - ENRICH_USER_AGENT=${ENRICH_USER_AGENT:-}
@@ -345,9 +345,10 @@ services:
       - KARAOKE_HTTPS=${KARAOKE_HTTPS:-}
       - HTTPS_PORT=${HTTPS_PORT:-8443}
     volumes:
-      # One host folder, read-only, at /music: the library page picks folders inside it. MUSIC_HOST_ROOT in .env (a whole
-      # drive or home folder is fine); MUSIC_DIR, the older name, still works. See docs/storage.md.
-      - ${MUSIC_HOST_ROOT:-${MUSIC_DIR:-${KARAOKE_DATA_DIR:-./data}/music}}:/music:ro
+      # One host folder, read-only, at /music: the app picks folders inside it, so no setting is needed. The default is
+      # your Music folder; MUSIC_HOST_ROOT in .env points elsewhere (MUSIC_DIR, the older name, still works). If the
+      # default does not exist Docker makes it, owned by root and empty: harmless. See docs/storage.md.
+      - ${MUSIC_HOST_ROOT:-${MUSIC_DIR:-${HOME}/Music}}:/music:ro
       - *redpanda-ca
     depends_on:
       <<: *after-init
