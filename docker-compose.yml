@@ -347,8 +347,14 @@ services:
     volumes:
       # One host folder, read-only, at /music: the app picks folders inside it, so no setting is needed. The default is
       # your Music folder; MUSIC_HOST_ROOT in .env points elsewhere (MUSIC_DIR, the older name, still works). If the
-      # default does not exist Docker makes it, owned by root and empty: harmless. See docs/storage.md.
-      - ${MUSIC_HOST_ROOT:-${MUSIC_DIR:-${HOME}/Music}}:/music:ro
+      # default does not exist `make up` creates it as you; a bare `docker compose up` stops with an error rather than
+      # let Docker make it owned by root. See docs/storage.md.
+      - type: bind
+        source: ${MUSIC_HOST_ROOT:-${MUSIC_DIR:-${HOME}/Music}}
+        target: /music
+        read_only: true
+        bind:
+          create_host_path: false
       - *redpanda-ca
     depends_on:
       <<: *after-init

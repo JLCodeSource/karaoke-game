@@ -4,6 +4,7 @@ import { byId as $, say } from "./dom.js";
 import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
 import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
+import { insecureNotice, showSecureNotice } from "./secure-context.js";
 import { createDirector, createJoinCodes, headline, HTTPS_NOTE, remoteLink, type JoinScreen, type RemoteLink, type Scoreboard, type TvScreen } from "./tv.js";
 import { watchDesk } from "./tv-desk.js";
 import { createPerformanceKeeper } from "./tv-recording.js";
@@ -189,6 +190,7 @@ function showRemote(link: RemoteLink): void {
   address.textContent = link.url;
   address.href = link.url;
   say("tv-remote-note", link.https ? null : HTTPS_NOTE);
+  showSecureNotice("tv-secure-note", "tv-secure-switch", insecureNotice(window.isSecureContext, location.href, link));
 }
 
 /** The codes the TV shows on its own account: the connect-a-remote one here, the mic one on the player in the frame. */

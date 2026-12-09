@@ -9,12 +9,19 @@
   3 seconds before the source, the song now fails with "The audio could not be read past 0:07: the file may be
   damaged" rather than completing.
 
+### Phone microphones over http
+
+* A TV or player page opened over plain `http://` now says up front that phone microphones need HTTPS (the browser has
+  no audio worklet there, which showed as "Cannot read properties of undefined (reading 'addModule')"), and offers a
+  "Switch to the secure address" link to the same page on the HTTPS address when the server has one.
+
 ### Music needs no setting
 
 * Your `~/Music` folder is mounted read-only at `/music` by default, and the first-run guide and the "Your music" page
   pick folders inside it: no `.env` value is needed. `MUSIC_HOST_ROOT` (or the older `MUSIC_DIR`) only points the mount
   somewhere else. **If your songs lived in `data/music` and you set neither, set `MUSIC_DIR=./data/music`** (or move
-  them). If `~/Music` does not exist, run `mkdir -p ~/Music` first; Docker would make it empty and root-owned.
+  them). If `~/Music` does not exist, `make up` creates it as you; a bare `docker compose up` stops with an error
+  rather than let Docker make it root-owned (run `mkdir -p ~/Music` first).
 * Compose no longer registers the mounted folder by itself: nothing is scanned until a host picks folders in the app
   (`MUSIC_AUTO_ADD=1` in `.env` brings the old behaviour back).
 
