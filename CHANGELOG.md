@@ -1,5 +1,22 @@
 # Release notes
 
+## Unreleased
+
+### Music needs no setting
+
+* Your `~/Music` folder is mounted read-only at `/music` by default, and the first-run guide and the "Your music" page
+  pick folders inside it: no `.env` value is needed. `MUSIC_HOST_ROOT` (or the older `MUSIC_DIR`) only points the mount
+  somewhere else. **If your songs lived in `data/music` and you set neither, set `MUSIC_DIR=./data/music`** (or move
+  them). If `~/Music` does not exist, run `mkdir -p ~/Music` first; Docker would make it empty and root-owned.
+* Compose no longer registers the mounted folder by itself: nothing is scanned until a host picks folders in the app
+  (`MUSIC_AUTO_ADD=1` in `.env` brings the old behaviour back).
+
+### Ready to sing, and your music still to process
+
+* The library has two tabs, **Ready to sing** and **Your music, not yet processed**, each with a count. Songs you pick
+  from your music join a visible processing queue that survives a reload, and each finished song moves to Ready to
+  sing on its own.
+
 ## 0.3.0 (2026-12-08)
 
 Your own music collection is now the way in: point the game at your music folders, and the library on the home page
@@ -25,15 +42,6 @@ ways (UltraStar in and out, and the common timed-lyrics formats in), and the TV 
 * **UltraStar import**: `POST /api/v1/songs/ultrastar` takes a song's `.txt` with its audio and cover, notes, pitch and timing included.
 * **UltraStar export**: a host can download any song as an UltraStar zip (its `.txt`, audio and cover) from the lyrics page.
 * **Timed lyrics**: one parser for LRC, enhanced (word-timed) LRC, TTML and ASS/SSA karaoke files.
-
-### Music needs no setting
-
-* Your `~/Music` folder is mounted read-only at `/music` by default, and the first-run guide and the "Your music" page
-  pick folders inside it: no `.env` value is needed. `MUSIC_HOST_ROOT` (or the older `MUSIC_DIR`) only points the mount
-  somewhere else. **If your songs lived in `data/music` and you set neither, set `MUSIC_DIR=./data/music`** (or move
-  them). If `~/Music` does not exist, run `mkdir -p ~/Music` first; Docker would make it empty and root-owned.
-* Compose no longer registers the mounted folder by itself: nothing is scanned until a host picks folders in the app
-  (`MUSIC_AUTO_ADD=1` in `.env` brings the old behaviour back).
 
 ### A guided first run
 
