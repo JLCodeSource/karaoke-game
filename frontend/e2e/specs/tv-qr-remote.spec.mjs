@@ -50,6 +50,8 @@ test("connect a remote, add a mic, a phone joins, disconnect: the TV shows a cod
   const join = tv.page.locator("#tv-join-status");
   await expect(tv.page.locator("#tv-remote-code")).toBeVisible();
   await expect(join).toHaveText(/connect a remote/i);
+  // the link is filled in once the TV knows its address: wait for it, as the first test does, before reading it
+  await expect(tv.page.locator("#tv-remote-link")).toHaveText(/^https?:\/\/.+\/remote\.html$/);
   const remotePath = new URL(await tv.page.locator("#tv-remote-link").textContent()).pathname;
 
   // a remote connects: its code goes, and the TV says so
