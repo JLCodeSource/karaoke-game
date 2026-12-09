@@ -10,6 +10,7 @@ import json
 import tempfile
 from pathlib import Path
 
+from shared.utils.audio_decode import check_length, decode_to_wav, source_duration
 from shared.utils.logger import logger
 from shared.utils.minio import MinioClient
 from swiftf0_melody import detect_notes, notes_to_json, write_midi
@@ -88,7 +89,8 @@ class MelodyExtractor:
 
             try:
                 # SwiftF0 f0 track -> notes (CPU, runs off the event loop)
-                notes = await asyncio.to_thread(detect_notes, str(vocals_local_path))
+                readable = await asyncio.to_thread(self._decoded, vocals_local_path, temp_dir_path)
+                notes = await asyncio.to_thread(detect_notes, str(readable))
                 extracted_notes = notes_to_json(notes)
 
                 text = json.dumps(extracted_notes, ensure_ascii=False, indent=4)
@@ -128,6 +130,19 @@ class MelodyExtractor:
                 "json_file": json_minio_path,
                 "melody": extracted_notes,
             }
+
+    @staticmethod
+    def _decoded(vocals: Path, work_dir: Path) -> Path:
+        """The vocals decoded to a WAV (ffmpeg skips unreadable frames), or as they are if ffmpeg cannot decode them.
+
+        Raises:
+            AudioTruncatedError: If the decoded vocals are shorter than the file says.
+        """
+        decoded = work_dir / "vocals_decoded.wav"
+        if not decode_to_wav(vocals, decoded):
+            return vocals
+        check_length(source_duration(vocals), source_duration(decoded) or 0.0, "vocals")
+        return decoded
 
     async def check_melody_files_exist(self, song_id: str, bucket_name: str | None = None) -> bool:
         """
