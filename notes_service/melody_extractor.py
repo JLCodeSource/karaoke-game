@@ -68,13 +68,7 @@ class MelodyExtractor:
             vocals_local_path = temp_dir_path / f"{song_id}_vocals.mp3"
             logger.info("Downloading the vocals of %s", song_id)
 
-            # Parse MinIO path
-            if vocals_path.startswith("minio://"):
-                path_parts = vocals_path[8:].split("/", 1)  # Remove "minio://" and split
-                source_bucket, source_key = path_parts[0], path_parts[1]
-            else:
-                msg = f"Invalid MinIO path format: {vocals_path}"
-                raise ValueError(msg)
+            source_bucket, source_key = self._split_minio_path(vocals_path)
 
             await self.minio_client.download_file(
                 bucket_name=source_bucket,
@@ -130,6 +124,15 @@ class MelodyExtractor:
                 "json_file": json_minio_path,
                 "melody": extracted_notes,
             }
+
+    @staticmethod
+    def _split_minio_path(path: str) -> tuple[str, str]:
+        """The bucket and key of a ``minio://bucket/key`` path."""
+        if not path.startswith("minio://"):
+            msg = f"Invalid MinIO path format: {path}"
+            raise ValueError(msg)
+        bucket, key = path.removeprefix("minio://").split("/", 1)
+        return bucket, key
 
     @staticmethod
     def _decoded(vocals: Path, work_dir: Path) -> Path:
