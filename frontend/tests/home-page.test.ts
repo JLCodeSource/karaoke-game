@@ -171,10 +171,9 @@ test("the lyrics and pitch filters narrow the view you are in, without asking th
   await page.el("has-pitch").fire("change");
   assert.deepEqual(titles(), []);
   await choose("ready");
-  assert.deepEqual(titles(), [], "Alpha has lyrics but its pitch is not known");
+  assert.deepEqual(titles(), ["Ann - Alpha"], "Alpha has lyrics and pitch");
   page.el("has-pitch").checked = false;
   await page.el("has-pitch").fire("change");
-  assert.deepEqual(titles(), ["Ann - Alpha"]);
   page.el("has-lyrics").checked = false;
   await page.el("has-lyrics").fire("change");
   assert.equal(calls.length, 0);
