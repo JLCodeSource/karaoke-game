@@ -83,7 +83,8 @@ test("a mounted folder with no subfolders says it looks empty and still offers t
   await showGuide();
   await settle(4);
   assert.equal(page.el("pick-empty").hidden, false);
-  assert.match(page.el("pick-empty").textContent, /MUSIC_HOST_ROOT/);
+  assert.match(page.el("pick-empty").textContent, /Music folder/);
+  assert.match(page.el("pick-empty").textContent, /elsewhere.*MUSIC_HOST_ROOT/);
   assert.equal(page.el("pick-list").children.length, 0);
 });
 
