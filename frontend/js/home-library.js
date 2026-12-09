@@ -58,6 +58,18 @@ export function mergeLibrary(songs, files) {
     return [...items.values()];
 }
 /** The items that pass every chosen filter. */
-export function filterItems(items, { where, lyrics, pitch }) {
-    return items.filter((i) => (where !== "game" || i.inGame) && (where !== "folders" || i.inFolder) && (!lyrics || i.hasLyrics) && (!pitch || i.hasPitch === true));
+export function filterItems(items, { lyrics, pitch }) {
+    return items.filter((i) => (!lyrics || i.hasLyrics) && (!pitch || i.hasPitch === true));
+}
+export function splitLibrary(items) {
+    const split = { ready: [], pool: [], queue: [] };
+    for (const item of items)
+        (!item.inGame ? split.pool : item.status === "completed" ? split.ready : split.queue).push(item);
+    return split;
+}
+/** A song in the game: ready once completed, failed when its processing failed, being prepared while it runs, else waiting. */
+export function queueState(item) {
+    if (item.status === "completed")
+        return "ready";
+    return item.status === "processing" || item.status === "failed" ? item.status : "queued";
 }

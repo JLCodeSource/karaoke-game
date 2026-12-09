@@ -19,10 +19,7 @@ export interface LibraryItem {
   cover: string | null;
 }
 
-export type Where = "all" | "game" | "folders";
-
 export interface Filters {
-  where: Where;
   lyrics: boolean;
   pitch: boolean;
 }
@@ -86,9 +83,28 @@ export function mergeLibrary(songs: readonly SongSummary[], files: readonly Musi
 }
 
 /** The items that pass every chosen filter. */
-export function filterItems(items: readonly LibraryItem[], { where, lyrics, pitch }: Filters): LibraryItem[] {
-  return items.filter(
-    (i) =>
-      (where !== "game" || i.inGame) && (where !== "folders" || i.inFolder) && (!lyrics || i.hasLyrics) && (!pitch || i.hasPitch === true),
-  );
+export function filterItems(items: readonly LibraryItem[], { lyrics, pitch }: Filters): LibraryItem[] {
+  return items.filter((i) => (!lyrics || i.hasLyrics) && (!pitch || i.hasPitch === true));
+}
+
+/** Where a song stands in the processing queue. */
+export type QueueState = "queued" | "processing" | "ready" | "failed";
+
+/** The library in the three places the home page shows it: ready to sing, still in the pool of files, and the queue between. */
+export interface Split {
+  ready: LibraryItem[];
+  pool: LibraryItem[];
+  queue: LibraryItem[];
+}
+
+export function splitLibrary(items: readonly LibraryItem[]): Split {
+  const split: Split = { ready: [], pool: [], queue: [] };
+  for (const item of items) (!item.inGame ? split.pool : item.status === "completed" ? split.ready : split.queue).push(item);
+  return split;
+}
+
+/** A song in the game: ready once completed, failed when its processing failed, being prepared while it runs, else waiting. */
+export function queueState(item: LibraryItem): QueueState {
+  if (item.status === "completed") return "ready";
+  return item.status === "processing" || item.status === "failed" ? item.status : "queued";
 }

@@ -1,7 +1,7 @@
 // The song library, which is the home page ("/"), on the real pipeline: the site opens on it, it lists the catalog and the
-// music folder's files together (the stack's synthesised tracks, tests/e2e/music_stub.py), search and the filters narrow
-// the list, a chosen folder file goes through processing with its status on its row until it can be sung, and axe finds
-// nothing wrong with the page.
+// music folder's files in two views (Ready to sing, and Your music not yet processed, each with a count; the tracks are
+// the stack's synthesised ones, tests/e2e/music_stub.py), search and the filters narrow the view, a chosen folder file
+// joins the processing queue and moves to Ready to sing when it can be sung, and axe finds nothing wrong with the page.
 import { expectNoAxeProblems } from "../harness/axe.mjs";
 import { test, expect } from "../harness/fixtures.mjs";
 
@@ -28,13 +28,26 @@ test("the site opens on the song library: search, filters, and adding a folder f
   await expect(page).toHaveURL(/\/music\.html$/);
   await rescanAll(page);
 
-  // landing: the folder's files are listed, each said to be in your folders
+  // landing: the page opens on the ready songs when there are some, else on the folder's files; go to the files
   await page.goto("/");
   const rows = page.locator("#library-rows tr");
+  const poolTab = page.getByRole("tab", { name: /^Your music, not yet processed \(\d+\)$/ });
+  const readyTab = page.getByRole("tab", { name: /^Ready to sing \(\d+\)$/ });
   await expect(page.locator("#library-table")).toBeVisible();
+  await poolTab.click();
+  await expect(poolTab).toHaveAttribute("aria-selected", "true");
   await expect(rows.filter({ hasText: NOTHING })).toHaveCount(1);
   await expect(rows.filter({ hasText: READY })).toHaveCount(1);
-  await expect(rows.filter({ hasText: NOTHING })).toContainText("In your folders");
+  await expect(rows.filter({ hasText: NOTHING }), "a file says whether lyrics were found").toContainText("No lyrics");
+  await expect(rows.filter({ hasText: READY }).locator("td").nth(2)).toHaveText("Lyrics");
+
+  // the tabs are reached with the arrow keys
+  await poolTab.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(readyTab).toHaveAttribute("aria-selected", "true");
+  await expect(readyTab).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(poolTab).toHaveAttribute("aria-selected", "true");
 
   // search narrows both sources to what matches, and clearing it brings the rest back
   const everything = await rows.count();
@@ -44,10 +57,7 @@ test("the site opens on the song library: search, filters, and adding a folder f
   await page.getByRole("searchbox", { name: "Search" }).fill("");
   await expect(rows).toHaveCount(everything);
 
-  // filters: where a song is, and whether it has lyrics
-  await page.getByLabel("Show").selectOption("folders");
-  await expect(rows.filter({ hasNotText: /your folders/ })).toHaveCount(0);
-  await page.getByLabel("Show").selectOption("all");
+  // filters: whether it has lyrics, within the view
   await page.getByLabel("Has lyrics").check();
   await expect(rows.filter({ hasText: NOTHING })).toHaveCount(0);
   await expect(rows.filter({ hasText: READY })).toHaveCount(1);
@@ -62,12 +72,15 @@ test("the site opens on the song library: search, filters, and adding a folder f
   await page.keyboard.press("Space");
   await expect(page.locator("#process-selected")).toHaveText("Add 1 selected to the game");
 
-  // add it to the game: its row follows the song until it is ready to sing
+  // add it to the game: it joins the processing queue, then moves to Ready to sing when it can be sung
   await page.locator("#process-selected").click();
-  await expect(row.locator("td").nth(5)).toHaveText("Ready to sing", { timeout: 20 * 60_000 });
-  await expect(row.locator("td").nth(2)).toHaveText("In the game and your folders");
-  await expect(page.locator("#status")).toHaveText(/^1 (imported|already there)$/);
-  const href = await row.getByRole("link", { name: "Ready to sing" }).getAttribute("href");
+  await expect(page.locator("#queue-list li", { hasText: NOTHING })).toHaveCount(1);
+  await expect(rows.filter({ hasText: NOTHING }), "it left the pool").toHaveCount(0);
+  await readyTab.click(); // the Ready view follows the queue: the song appears in it without a reload
+  const sung = rows.filter({ hasText: NOTHING }).getByRole("link", { name: "Ready to sing" });
+  await expect(sung).toBeVisible({ timeout: 20 * 60_000 });
+  await expect(page.locator("#queue-list li", { hasText: NOTHING })).toHaveCount(0);
+  const href = await sung.getAttribute("href");
   await page.goto(`/${href}`);
   await expect(page.locator("#player")).toBeVisible();
 });

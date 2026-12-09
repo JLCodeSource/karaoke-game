@@ -11,7 +11,18 @@ import pytest
 from tests.frontend_support import PAGES
 
 # What the home page, the song library, has: the controls its script reads, and where else songs come from.
-LIBRARY_IDS = ["search", "where", "has-lyrics", "has-pitch", "library-rows", "process-selected", "select-all", "status"]
+LIBRARY_IDS = [
+    "search",
+    "tab-ready",
+    "tab-pool",
+    "queue-list",
+    "has-lyrics",
+    "has-pitch",
+    "library-rows",
+    "process-selected",
+    "select-all",
+    "status",
+]
 LIBRARY_LINKS = ["add.html", "music.html"]  # uploading and managing the music folders stay one click away
 
 

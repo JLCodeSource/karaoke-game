@@ -31,7 +31,7 @@ await import("../js/home-page.js");
 await settle(5);
 
 const text = (id: string) => page.el(id).textContent;
-const lyricsCell = () => page.el("library-rows").children[0]?.children[3]?.textContent;
+const lyricsCell = () => page.el("library-rows").children[0]?.children[2]?.textContent;
 const batchesOf = (...batches: object[]) => {
   const queue = [...batches];
   answer = () => reply(queue.shift() ?? { checked: 0, found: 0, remaining: 0 });
