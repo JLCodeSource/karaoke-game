@@ -1,5 +1,6 @@
 // The "Your music" page: what is in the music folder and what each file already has.
 import { describeError } from "./errors.js";
+import { followScan as follow } from "./scan-follow.js";
 import { getFirstRun, signInPrompt } from "./first-run.js";
 import { isHost } from "./account.js";
 import { byId as $, coverImage, make } from "./dom.js";
@@ -20,9 +21,6 @@ import {
   lyricsLabel,
   needsLookup,
   removeFolder,
-  SCAN_POLL_MS,
-  scanLabel,
-  scanStatus,
   startScan,
   showImportFailure,
   type Browsing,
@@ -253,24 +251,14 @@ async function forgetFolder(folder: MusicFolder): Promise<void> {
   await Promise.all([loadFolders(), refresh()]);
 }
 
-/** Show a scan's progress, check on it again soon while it runs, and show what it found when it is done. */
-function followScan(job: Awaited<ReturnType<typeof startScan>>): void {
-  folderStatus(scanLabel(job));
-  if (job.state === "running") {
-    setTimeout(() => void pollScan(job.job_id), SCAN_POLL_MS);
-    return;
-  }
-  void loadFolders();
-  void refresh();
-}
-
-async function pollScan(jobId: string): Promise<void> {
-  try {
-    followScan(await scanStatus(jobId));
-  } catch (err) {
-    folderStatus(describeError(err));
-  }
-}
+const followScan = (job: Awaited<ReturnType<typeof startScan>>): void =>
+  follow(job, {
+    status: folderStatus,
+    done: () => {
+      void loadFolders();
+      void refresh();
+    },
+  });
 
 async function beginScan(folderId?: number): Promise<void> {
   try {
