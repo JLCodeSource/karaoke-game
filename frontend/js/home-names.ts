@@ -17,6 +17,16 @@ export interface NameHooks {
   failed: (err: unknown) => void;
 }
 
+/** Run `work`; a failure goes to the page's hook (and `cleanup` runs first, to give the control back). */
+async function attempt(hooks: NameHooks, work: () => Promise<void>, cleanup: () => void = () => undefined): Promise<void> {
+  try {
+    await work();
+  } catch (err) {
+    cleanup();
+    hooks.failed(err);
+  }
+}
+
 const wording = ({ artist, title }: Pick<NameCandidate, "artist" | "title">): string => `${artist} - ${title}`;
 
 /** The rename option: a ticked-off checkbox with its warning, or the reason it is not offered. */
@@ -37,16 +47,17 @@ function renameOption(canRename: boolean): { element: HTMLElement; ticked: () =>
 
 function candidateRow(c: NameCandidate, item: LibraryItem, rename: () => boolean, hooks: NameHooks): HTMLElement {
   const line = make("div", "name-candidate", `${wording(c)} (${SOURCE_WORDS[c.source]}) `);
-  const use = makeButton("Use this", `Use ${wording(c)} as the name`, async () => {
+  const use = makeButton("Use this", `Use ${wording(c)} as the name`, () => {
     use.disabled = true;
-    try {
-      const renamed = rename();
-      await chooseName(Number(item.fileId), { title: c.title, artist: c.artist, rename: renamed }, { host: true });
-      await hooks.done(`Saved the name ${wording(c)}${renamed ? ", and renamed the file" : ""}.`);
-    } catch (err) {
-      use.disabled = false;
-      hooks.failed(err);
-    }
+    return attempt(
+      hooks,
+      async () => {
+        const renamed = rename();
+        await chooseName(Number(item.fileId), { title: c.title, artist: c.artist, rename: renamed }, { host: true });
+        await hooks.done(`Saved the name ${wording(c)}${renamed ? ", and renamed the file" : ""}.`);
+      },
+      () => (use.disabled = false),
+    );
   });
   line.append(use);
   return line;
@@ -70,27 +81,24 @@ export function nameControls(item: LibraryItem, hooks: NameHooks): HTMLElement |
   const panel = make("div", "name-panel");
   if (item.nameUnknown) {
     controls.append(
-      makeButton("Find the name", `Find the name of ${item.title}`, async () => {
+      makeButton("Find the name", `Find the name of ${item.title}`, () => {
         panel.replaceChildren(make("p", "", "Looking…"));
-        try {
-          drawPanel(panel, await nameCandidates(Number(item.fileId)), item, hooks);
-        } catch (err) {
-          panel.replaceChildren();
-          hooks.failed(err);
-        }
+        return attempt(
+          hooks,
+          async () => drawPanel(panel, await nameCandidates(Number(item.fileId)), item, hooks),
+          () => panel.replaceChildren(),
+        );
       }),
     );
   }
   if (item.renamedFrom !== null) {
     controls.append(
-      makeButton("Undo rename", `Put back the old file name of ${item.title}`, async () => {
-        try {
+      makeButton("Undo rename", `Put back the old file name of ${item.title}`, () =>
+        attempt(hooks, async () => {
           await undoRename(Number(item.fileId), { host: true });
           await hooks.done("Put the old file name back.");
-        } catch (err) {
-          hooks.failed(err);
-        }
-      }),
+        }),
+      ),
     );
   }
   controls.append(panel);
