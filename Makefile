@@ -56,7 +56,8 @@ clip:  ## Write the synthesised test clip and its reference MIDI to /tmp
 build:  ## Build all images
 	docker compose build
 
-up:  ## Start the stack
+up:  ## Start the stack (creates ~/Music as you if it is the default music folder and missing)
+	@if [ -z "$$MUSIC_HOST_ROOT$$MUSIC_DIR" ] && ! grep -qE '^(MUSIC_HOST_ROOT|MUSIC_DIR)=.' .env 2>/dev/null; then mkdir -p "$$HOME/Music"; fi
 	docker compose up -d
 
 down:  ## Stop the stack
