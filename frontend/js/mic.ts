@@ -23,6 +23,9 @@ type WorkletMessage =
   | { type: "ready"; delaySeconds: number }
   | { type: "pitch"; hz: number | null; clarity: number; rms: number; contextTime: number };
 
+/** The browser has no audio worklet here: it only offers one to a page opened over https (or on localhost). */
+export class MicUnsupportedError extends Error {}
+
 const midiOf = (hz: number): number => 69 + 12 * Math.log2(hz / 440);
 
 /**
