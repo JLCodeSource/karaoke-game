@@ -222,8 +222,12 @@ def _objects(value: JSONValue) -> list[JSONObject]:
     return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
 
 
+def _is_number(value: JSONValue) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
 def _number(value: JSONValue, default: float = 0.0) -> float:
-    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else default
+    return float(value) if isinstance(value, int | float) and _is_number(value) else default
 
 
 MIN_DURATION = 0.05  # seconds: the shortest duration of a timed word or line
@@ -231,7 +235,7 @@ DEFAULT_WORD = 0.4  # seconds: a last word whose line has no end time
 
 
 def _millis(value: JSONValue) -> float | None:
-    return _number(value) / 1000 if isinstance(value, int | float) and not isinstance(value, bool) else None
+    return _number(value) / 1000 if _is_number(value) else None
 
 
 def parse_lyricsfile(document: str) -> tuple[TimedLine, ...]:
