@@ -124,7 +124,9 @@ class StemSeparator:
 
         except Exception as err:  # any failure becomes this service's own error, with its cause attached
             log_failure(f"Error separating audio for {song_id}", err)
-            msg = f"Failed to separate audio for song {song_id} ({type(err).__name__})"
+            # an engine error names a stem or a time, never a path, so its reason is kept for the song's status
+            reason = str(err) if isinstance(err, SeparationError) else type(err).__name__
+            msg = f"Failed to separate audio for song {song_id} ({reason})"
             raise StemSeparationError(msg) from err
         else:
             logger.info("Separated audio for %s into %d parts", song_id, len(result))
