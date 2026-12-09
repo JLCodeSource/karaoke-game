@@ -33,6 +33,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from catalog import Base
 from lookups import LyricsFound
 from music_scan import MusicFile
+from placeholder_names import has_placeholder_name
 
 ScanStatus = Literal["never", "scanning", "done", "failed"]
 MAX_PAGE_SIZE = 200
@@ -79,6 +80,10 @@ class MusicFileRow(Base):
     lrclib_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     song_id: Mapped[str | None] = mapped_column(UUID(as_uuid=False), ForeignKey("songs.song_id", ondelete="SET NULL"))
     seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    name_unknown: Mapped[bool] = mapped_column(Boolean, server_default="false")  # the tags hold a placeholder
+    chosen_title: Mapped[str | None] = mapped_column(Text)  # what a host chose; a scan leaves these two alone
+    chosen_artist: Mapped[str | None] = mapped_column(Text)
+    renamed_from: Mapped[str | None] = mapped_column(Text)  # the file's name before the game renamed it (for undo)
 
 
 @dataclass(frozen=True)
@@ -143,8 +148,8 @@ def _indexed(row: MusicFileRow, folder_path: str) -> IndexedFile:
         file_id=row.file_id,
         folder_id=row.folder_id,
         path=row.path,
-        title=row.title,
-        artist=row.artist,
+        title=row.chosen_title or row.title,
+        artist=row.chosen_artist or row.artist,
         album=row.album,
         duration=row.duration,
         lyrics_found=row.lyrics_found,
@@ -155,6 +160,8 @@ def _indexed(row: MusicFileRow, folder_path: str) -> IndexedFile:
         has_pitch=row.has_pitch,
         song_id=row.song_id,
         folder_path=folder_path,
+        name_unknown=row.name_unknown and row.chosen_title is None,
+        renamed_from=row.renamed_from,
     )
 
 
@@ -174,6 +181,7 @@ def _values(folder_id: int, file: MusicFile, mtime_ns: int) -> dict[str, object]
         "art_from": file.art_from,
         "has_word_timing": file.has_word_timing,
         "has_pitch": file.has_pitch,
+        "name_unknown": has_placeholder_name(file.title, file.artist),
         "lrclib_checked_at": None,  # a changed file is looked up afresh
     }
 
@@ -278,12 +286,17 @@ class MusicLibrary:
         offset: int = 0,
     ) -> FilePage:
         """One page of files (by artist, album, path); every word of ``q`` must be in the title, artist, album or path."""
-        del name_unknown
         where = []
         if folder_id is not None:
             where.append(MusicFileRow.folder_id == folder_id)
         haystack = func.lower(
-            func.concat_ws(" ", MusicFileRow.title, MusicFileRow.artist, MusicFileRow.album, MusicFileRow.path)
+            func.concat_ws(
+                " ",
+                func.coalesce(MusicFileRow.chosen_title, MusicFileRow.title),
+                func.coalesce(MusicFileRow.chosen_artist, MusicFileRow.artist),
+                MusicFileRow.album,
+                MusicFileRow.path,
+            )
         )
         where.extend(haystack.contains(word, autoescape=True) for word in (q or "").casefold().split())
         if imported is not None:
@@ -294,8 +307,11 @@ class MusicLibrary:
             where.append(MusicFileRow.has_word_timing.is_(has_word_timing))
         if has_pitch is not None:
             where.append(MusicFileRow.has_pitch.is_(has_pitch))
+        if name_unknown is not None:
+            unknown = MusicFileRow.name_unknown.is_(True) & MusicFileRow.chosen_title.is_(None)
+            where.append(unknown if name_unknown else ~unknown)
         order = (
-            func.lower(func.coalesce(MusicFileRow.artist, "")),
+            func.lower(func.coalesce(MusicFileRow.chosen_artist, MusicFileRow.artist, "")),
             func.lower(func.coalesce(MusicFileRow.album, "")),
             func.lower(MusicFileRow.path),
             MusicFileRow.file_id,
@@ -325,11 +341,17 @@ class MusicLibrary:
 
     async def set_name(self, file_id: int, title: str, artist: str) -> None:
         """Keep the title and artist a host chose for a file; a rescan does not replace them."""
-        del file_id, title, artist
+        async with self.sessions() as session, session.begin():
+            await session.execute(
+                update(MusicFileRow).where(MusicFileRow.file_id == file_id).values(chosen_title=title, chosen_artist=artist)
+            )
 
     async def rename_file(self, file_id: int, new_path: str, renamed_from: str | None) -> None:
         """The file now has another name in its folder (``renamed_from``: its name before, None after an undo)."""
-        del file_id, new_path, renamed_from
+        async with self.sessions() as session, session.begin():
+            await session.execute(
+                update(MusicFileRow).where(MusicFileRow.file_id == file_id).values(path=new_path, renamed_from=renamed_from)
+            )
 
     async def mark_imported(self, file_id: int, song_id: str) -> None:
         async with self.sessions() as session, session.begin():
