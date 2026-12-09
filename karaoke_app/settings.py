@@ -66,7 +66,7 @@ class Settings:
     host_audit_keep_days: float  # HOST_AUDIT_KEEP_DAYS
     host_audit_keep_grants_days: float  # HOST_AUDIT_KEEP_GRANTS_DAYS
     database_url: str | None
-    music_root: str | None  # the music folder as the app sees it (docker-compose mounts MUSIC_DIR there)
+    music_root: str | None  # the music folder as the app sees it (docker-compose mounts the host music folder there)
     karaoke_host: str | None  # the name or LAN address phones use (KARAOKE_HOST); None or loopback: find it
     https: bool  # the Caddy https profile is on (KARAOKE_HTTPS): phone links are https on https_port
     https_port: int
