@@ -54,6 +54,8 @@ ways (UltraStar in and out, and the common timed-lyrics formats in), and the TV 
 * Logs carry no file paths, song details or full lookup URLs; separation errors log the error class, with the trace at DEBUG.
 * The host audit log is pruned on a schedule.
 * Uploads to the UltraStar route have their own size cap.
+* The music-folder routes check that every path stays inside the music folder right where they use it, so GitHub's
+  code scanning (CodeQL) reports nothing open.
 
 ### Redeploy from 0.2.0
 
