@@ -60,6 +60,20 @@ function drawState(tr: ItemRow): void {
   tr.where.textContent = whereLabel(item);
 }
 
+/** The checkbox that chooses a folder file for the game, named for the song. */
+function pickBox(item: LibraryItem): HTMLInputElement {
+  const pick = document.createElement("input");
+  pick.setAttribute("type", "checkbox");
+  pick.setAttribute("aria-label", `Add ${item.title} to the game`);
+  pick.checked = chosen.has(item.key);
+  pick.onchange = () => {
+    if (pick.checked) chosen.add(item.key);
+    else chosen.delete(item.key);
+    showChosen();
+  };
+  return pick;
+}
+
 function row(item: LibraryItem): ItemRow {
   const tr = Object.assign(document.createElement("tr"), { item, pick: null as HTMLInputElement | null, state: make("td"), where: make("td") });
   const cover = make("td", "cover");
@@ -70,17 +84,8 @@ function row(item: LibraryItem): ItemRow {
   const pitch = make("td", item.hasPitch ? "good" : "none", pitchLabel(item));
   const choose = make("td");
   if (choosable(item) && !notes.has(item.key)) {
-    const pick = document.createElement("input");
-    pick.setAttribute("type", "checkbox");
-    pick.setAttribute("aria-label", `Add ${item.title} to the game`);
-    pick.checked = chosen.has(item.key);
-    pick.onchange = () => {
-      if (pick.checked) chosen.add(item.key);
-      else chosen.delete(item.key);
-      showChosen();
-    };
-    tr.pick = pick;
-    choose.append(pick);
+    tr.pick = pickBox(item);
+    choose.append(tr.pick);
   }
   tr.append(cover, what, tr.where, lyrics, pitch, tr.state, choose);
   drawState(tr);
