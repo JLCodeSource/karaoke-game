@@ -39,7 +39,7 @@ test("the site opens on the song library: search, filters, and adding a folder f
   await expect(rows.filter({ hasText: NOTHING })).toHaveCount(1);
   await expect(rows.filter({ hasText: READY })).toHaveCount(1);
   await expect(rows.filter({ hasText: NOTHING }), "a file says whether lyrics were found").toContainText("No lyrics");
-  await expect(rows.filter({ hasText: READY })).toContainText(/\bLyrics\b/);
+  await expect(rows.filter({ hasText: READY }).locator("td").nth(2)).toHaveText("Lyrics");
 
   // the tabs are reached with the arrow keys
   await poolTab.focus();
