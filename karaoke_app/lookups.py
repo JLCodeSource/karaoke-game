@@ -179,7 +179,7 @@ class LookupFailedError(Exception):
     """The request itself failed (timeout, connection error, 429, 5xx): LRCLIB's answer is unknown, not "no match"."""
 
 
-async def _get_json_or_fail(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> JSONValue:
+async def get_json_or_fail(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> JSONValue:
     """The JSON answer; None when the server says there is nothing (404), ``LookupFailedError`` when the request failed.
     A 429 (LRCLIB) or 503 (MusicBrainz) is tried once more after the Retry-After wait, unless it asks for longer than
     ``MAX_RETRY_WAIT``: then the lookup gives up rather than come back early."""
@@ -212,22 +212,22 @@ async def _get_json_or_fail(client: httpx.AsyncClient, url: str, params: dict[st
 async def _get_json(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> JSONValue:
     """The JSON answer, or None for no answer of any kind."""
     try:
-        return await _get_json_or_fail(client, url, params)
+        return await get_json_or_fail(client, url, params)
     except LookupFailedError:
         return None
 
 
-def _objects(value: JSONValue) -> list[JSONObject]:
+def objects(value: JSONValue) -> list[JSONObject]:
     """The objects in a JSON list (anything else in it, or a value that is not a list, gives none)."""
     return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
 
 
-def _is_number(value: JSONValue) -> bool:
+def is_number(value: JSONValue) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
 
-def _number(value: JSONValue, default: float = 0.0) -> float:
-    return float(value) if isinstance(value, int | float) and _is_number(value) else default
+def number(value: JSONValue, default: float = 0.0) -> float:
+    return float(value) if isinstance(value, int | float) and is_number(value) else default
 
 
 MIN_DURATION = 0.05  # seconds: the shortest duration of a timed word or line
@@ -235,7 +235,7 @@ DEFAULT_WORD = 0.4  # seconds: a last word whose line has no end time
 
 
 def _millis(value: JSONValue) -> float | None:
-    return _number(value) / 1000 if _is_number(value) else None
+    return number(value) / 1000 if is_number(value) else None
 
 
 def parse_lyricsfile(document: str) -> tuple[TimedLine, ...]:
@@ -251,8 +251,8 @@ def parse_lyricsfile(document: str) -> tuple[TimedLine, ...]:
     if not isinstance(data, dict):
         return ()
     out: list[TimedLine] = []
-    for line in _objects(data.get("lines")):
-        starts = [(str(w.get("text", "")).strip(), _millis(w.get("start_ms"))) for w in _objects(line.get("words"))]
+    for line in objects(data.get("lines")):
+        starts = [(str(w.get("text", "")).strip(), _millis(w.get("start_ms"))) for w in objects(line.get("words"))]
         timed = [(text, start) for text, start in starts if text and start is not None]
         if not timed:
             continue
@@ -294,7 +294,7 @@ async def find_lyrics_or_fail(
     params = {"track_name": title}
     if artist:
         params["artist_name"] = artist
-    records = await _get_json_or_fail(client, LRCLIB_URL, params)
+    records = await get_json_or_fail(client, LRCLIB_URL, params)
     if not isinstance(records, list):
         return None
 
@@ -377,15 +377,15 @@ async def find_cover(
         query += f" AND release:{lucene_phrase(album)}"
     await limiter.wait()
     data = await _get_json(client, MUSICBRAINZ_URL, {"query": query, "fmt": "json", "limit": "5"})
-    recordings = _objects(data.get("recordings")) if isinstance(data, dict) else []
+    recordings = objects(data.get("recordings")) if isinstance(data, dict) else []
     releases: list[str] = []
-    for rec in sorted(recordings, key=lambda r: -_number(r.get("score"))):
-        if _number(rec.get("score")) < MIN_SCORE:
+    for rec in sorted(recordings, key=lambda r: -number(r.get("score"))):
+        if number(rec.get("score")) < MIN_SCORE:
             continue
         length_ms = rec.get("length")
         if isinstance(length_ms, int) and _fit(length_ms / 1000, duration) is None:
             continue
-        candidates = _objects(rec.get("releases"))
+        candidates = objects(rec.get("releases"))
         if album:
             candidates = sorted(candidates, key=lambda r: str(r.get("title", "")).casefold() != album.casefold())
         releases.extend(str(r["id"]) for r in candidates if r.get("id") and str(r["id"]) not in releases)

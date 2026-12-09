@@ -17,10 +17,10 @@ from lookups import (
     EXACT_SECONDS,
     MUSICBRAINZ_URL,
     RateLimiter,
-    _get_json_or_fail,
-    _is_number,
-    _number,
-    _objects,
+    get_json_or_fail,
+    is_number,
+    number,
+    objects,
 )
 from placeholder_names import is_placeholder_artist, is_placeholder_title
 from settings import get_settings
@@ -268,13 +268,13 @@ async def fingerprint_file(path: Path, binary: str = "fpcalc") -> Fingerprint | 
         data: JSONValue = json.loads(out)
     except ValueError:
         return None
-    if not isinstance(data, dict) or not isinstance(data.get("fingerprint"), str) or not _is_number(data.get("duration")):
+    if not isinstance(data, dict) or not isinstance(data.get("fingerprint"), str) or not is_number(data.get("duration")):
         return None
-    return Fingerprint(round(_number(data["duration"])), str(data["fingerprint"]))
+    return Fingerprint(round(number(data["duration"])), str(data["fingerprint"]))
 
 
 def _artist_credit(recording: JSONObject) -> str:
-    return "".join(f"{_text(c.get('name'))}{_text(c.get('joinphrase'))}" for c in _objects(recording.get("artist-credit")))
+    return "".join(f"{_text(c.get('name'))}{_text(c.get('joinphrase'))}" for c in objects(recording.get("artist-credit")))
 
 
 def _text(value: JSONValue) -> str:
@@ -285,7 +285,7 @@ async def _recording(client: httpx.AsyncClient, limiters: Limiters, recording_id
     """One MusicBrainz recording with its artists; None if MusicBrainz does not know it (a failed request raises)."""
     await limiters.musicbrainz.wait()
     url = MUSICBRAINZ_RECORDING_URL.format(id=recording_id)
-    data = await _get_json_or_fail(client, url, {"inc": "artists", "fmt": "json"})
+    data = await get_json_or_fail(client, url, {"inc": "artists", "fmt": "json"})
     return data if isinstance(data, dict) else None
 
 
@@ -295,18 +295,18 @@ async def find_fingerprint_candidates(
     """Names for a fingerprint: AcoustID's matches above ``MIN_FINGERPRINT_SCORE``, each recording resolved at
     MusicBrainz. A request that fails raises ``LookupFailedError``: that is not the same as nothing found."""
     await limiters.acoustid.wait()
-    data = await _get_json_or_fail(
+    data = await get_json_or_fail(
         client,
         ACOUSTID_URL,
         {"client": key, "duration": str(fingerprint.duration), "fingerprint": fingerprint.fingerprint, "meta": "recordingids"},
     )
-    results = _objects(data.get("results")) if isinstance(data, dict) else []
+    results = objects(data.get("results")) if isinstance(data, dict) else []
     scores: dict[str, float] = {}  # recording id -> best AcoustID score
-    for result in sorted(results, key=lambda r: -_number(r.get("score")))[:MAX_RESULTS]:
-        score = _number(result.get("score"))
+    for result in sorted(results, key=lambda r: -number(r.get("score")))[:MAX_RESULTS]:
+        score = number(result.get("score"))
         if score < MIN_FINGERPRINT_SCORE:
             continue
-        for entry in _objects(result.get("recordings"))[:MAX_RECORDINGS]:
+        for entry in objects(result.get("recordings"))[:MAX_RECORDINGS]:
             recording_id = entry.get("id")
             if isinstance(recording_id, str) and _RECORDING_ID.fullmatch(recording_id):
                 scores.setdefault(recording_id, score)
@@ -316,7 +316,7 @@ async def find_fingerprint_candidates(
         title, artist = (_text(recording.get("title")), _artist_credit(recording)) if recording else ("", "")
         if recording and title and artist:
             length_ms = recording.get("length")
-            length = _number(length_ms) / 1000 if _is_number(length_ms) else None
+            length = number(length_ms) / 1000 if is_number(length_ms) else None
             found.append(Candidate(title, artist, "fingerprint", score, length, recording_id))
     return rank_candidates(found, duration)
 
