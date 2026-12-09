@@ -276,3 +276,13 @@ def test_big_or_unreadable_playlists_in_the_folder_are_left_out(api: TestClient,
     (root / "Disc" / "huge.m3u").write_text("#EXTM3U\n" + "x" * (name_finder.MAX_PLAYLIST_BYTES + 1))
     (root / "Disc" / "folder.m3u").mkdir()
     assert asked_for(api, "Track 01.wav")["candidates"], "the small playlist still counts"
+
+
+@pytest.mark.usefixtures("writable")
+def test_renaming_is_offered_only_where_the_files_own_folder_can_be_written(api: TestClient, root: Path) -> None:
+    folder = root / "Disc"
+    folder.chmod(0o555)
+    try:
+        assert asked_for(api, "Track 01.wav")["can_rename"] is False
+    finally:
+        folder.chmod(0o755)
