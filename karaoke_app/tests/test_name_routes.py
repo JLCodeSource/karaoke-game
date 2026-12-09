@@ -145,6 +145,20 @@ def test_a_failed_lookup_is_reported_not_taken_for_no_match(api: TestClient, mon
     assert named(body) == [("Blue Harbour", "The Paper Lanterns", "playlist")]
 
 
+def test_candidates_come_from_the_playlist_in_the_files_own_subfolder(api: TestClient, root: Path) -> None:
+    make_wav(root / "Disc" / "Sub" / "Track 09.wav", title="Track 09", artist="Unknown Artist", sound=SOUND)
+    (root / "Disc" / "Sub" / "list.m3u").write_text("#EXTM3U\n#EXTINF:1,Marlow Quartet - Slow Tide\nTrack 09.wav\n")
+    folder = api.get("/api/v1/music/folders").json()["folders"][0]["folder_id"]
+    job = api.post("/api/v1/music/scan", json={"folder_id": folder}).json()["job_id"]
+    for _ in range(300):
+        if api.get(f"/api/v1/music/scan/{job}").json()["state"] != "running":
+            break
+        time.sleep(0.05)
+    body = asked_for(api, "Sub/Track 09.wav")
+    assert named(body) == [("Slow Tide", "Marlow Quartet", "playlist")]
+    assert asked_for(api, "Track 01.wav")["candidates"] != body["candidates"], "the top folder's playlist is not used"
+
+
 def test_choosing_a_name_stores_it_and_leaves_the_file_alone(api: TestClient, root: Path) -> None:
     before = disc(root)
     chosen = api.post(
