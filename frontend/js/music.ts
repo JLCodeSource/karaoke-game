@@ -301,23 +301,13 @@ export interface NameCandidates {
   can_rename: boolean;
 }
 
-export async function nameCandidates(id: number, options: FetchOptions = {}): Promise<NameCandidates> {
-  void id;
-  void options;
-  return { candidates: [], online: false, lookup_failed: false, can_rename: false };
-}
+export const nameCandidates = async (id: number, options: FetchOptions = {}): Promise<NameCandidates> =>
+  json(await sendJson("GET", `/api/v1/music/files/${id}/names`, undefined, "Could not look for the name", options));
 
 /** Keep a chosen name for an indexed file; `rename` also renames the file on disk (the folder must be mounted read-write). */
-export async function chooseName(id: number, choice: { title: string; artist: string; rename?: boolean }, options: FetchOptions = {}): Promise<MusicFile> {
-  void id;
-  void choice;
-  void options;
-  return { path: "", title: "" };
-}
+export const chooseName = (id: number, { title, artist, rename = false }: { title: string; artist: string; rename?: boolean }, options: FetchOptions = {}): Promise<MusicFile> =>
+  postJson(`/api/v1/music/files/${id}/name`, { title, artist, rename }, "Could not keep the name", options);
 
 /** Rename a file back to the name it had before the game renamed it. */
-export async function undoRename(id: number, options: FetchOptions = {}): Promise<MusicFile> {
-  void id;
-  void options;
-  return { path: "", title: "" };
-}
+export const undoRename = (id: number, options: FetchOptions = {}): Promise<MusicFile> =>
+  postJson(`/api/v1/music/files/${id}/name/undo`, undefined, "Could not undo the rename", options);

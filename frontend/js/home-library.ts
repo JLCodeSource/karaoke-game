@@ -53,6 +53,8 @@ function addFile(item: LibraryItem, file: MusicFile): void {
   item.inFolder = true;
   item.fileId = Number(file.file_id);
   item.hasLyrics ||= Boolean(file.lyrics);
+  item.nameUnknown = file.name_unknown === true;
+  item.renamedFrom = typeof file.renamed_from === "string" ? file.renamed_from : null;
   if (item.hasPitch !== true) item.hasPitch = typeof file.has_pitch === "boolean" ? file.has_pitch : null; // a song with notes keeps its pitch
   item.cover ??= artUrl(file);
 }
@@ -93,8 +95,8 @@ export function mergeLibrary(songs: readonly SongSummary[], files: readonly Musi
 }
 
 /** The items that pass every chosen filter. */
-export function filterItems(items: readonly LibraryItem[], { lyrics, pitch }: Filters): LibraryItem[] {
-  return items.filter((i) => (!lyrics || i.hasLyrics) && (!pitch || i.hasPitch === true));
+export function filterItems(items: readonly LibraryItem[], { lyrics, pitch, unknown = false }: Filters): LibraryItem[] {
+  return items.filter((i) => (!lyrics || i.hasLyrics) && (!pitch || i.hasPitch === true) && (!unknown || i.nameUnknown));
 }
 
 /** Where a song stands in the processing queue. */

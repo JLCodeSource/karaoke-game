@@ -23,6 +23,8 @@ function addFile(item, file) {
     item.inFolder = true;
     item.fileId = Number(file.file_id);
     item.hasLyrics ||= Boolean(file.lyrics);
+    item.nameUnknown = file.name_unknown === true;
+    item.renamedFrom = typeof file.renamed_from === "string" ? file.renamed_from : null;
     if (item.hasPitch !== true)
         item.hasPitch = typeof file.has_pitch === "boolean" ? file.has_pitch : null; // a song with notes keeps its pitch
     item.cover ??= artUrl(file);
@@ -62,8 +64,8 @@ export function mergeLibrary(songs, files) {
     return [...items.values()];
 }
 /** The items that pass every chosen filter. */
-export function filterItems(items, { lyrics, pitch }) {
-    return items.filter((i) => (!lyrics || i.hasLyrics) && (!pitch || i.hasPitch === true));
+export function filterItems(items, { lyrics, pitch, unknown = false }) {
+    return items.filter((i) => (!lyrics || i.hasLyrics) && (!pitch || i.hasPitch === true) && (!unknown || i.nameUnknown));
 }
 export function splitLibrary(items) {
     const split = { ready: [], pool: [], queue: [] };
