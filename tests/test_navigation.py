@@ -36,7 +36,7 @@ def test_the_home_page_is_the_song_library() -> None:
         assert href in links, f"the library has no link to {href}"
 
 
-@pytest.mark.parametrize("element_id", ["song-form", "api-key", "title", "audio", "submit"])
+@pytest.mark.parametrize("element_id", ["song-form", "host-note", "title", "audio", "submit"])
 def test_the_upload_form_lives_on_the_add_page(element_id: str) -> None:
     add = PAGES["add.html"]
     assert f'id="{element_id}"' in add, f"add.html has no #{element_id}"

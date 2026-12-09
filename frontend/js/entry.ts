@@ -1,7 +1,8 @@
 // The song entry page (add.html): upload a song package and follow its processing.
 import { describeError } from "./errors.js";
 import { byId as $, say } from "./dom.js";
-import { hideKeyForHost } from "./host-key.js";
+import { isHost } from "./account.js";
+import { needHost, showNeedHost } from "./host-key.js";
 import { buildForm, buildManifest, describeStages, jobProgress, pollStatus, stepLine, uploadSong, type SongStatus } from "./ingest.js";
 import { songPage } from "./library.js";
 
@@ -49,7 +50,7 @@ $("song-form").onsubmit = async (event) => {
     started = {};
     const bar = $<HTMLProgressElement>("upload-bar");
     bar.value = 0;
-    const queued = (await uploadSong(form, { apiKey: $<HTMLInputElement>("api-key").value, onProgress: (f) => (bar.value = jobProgress(null, f)) })) as { song_id: string };
+    const queued = (await uploadSong(form, { onProgress: (f) => (bar.value = jobProgress(null, f)) })) as { song_id: string };
     bar.value = jobProgress(null, 1);
     $("upload-label").textContent = "Uploaded. Processing...";
     const quality = manifest.quality ?? "high";
@@ -69,5 +70,9 @@ $("song-form").onsubmit = async (event) => {
   }
 };
 
-// A signed-in host uploads on their session: the key field goes, and the browser must not demand it.
-void hideKeyForHost($("api-key-box")).then((host) => host && $("api-key").removeAttribute("required"));
+// Adding a song is the host's: without a host's session the page says so, and the upload waits for one.
+void isHost().then((host) => {
+  if (host) return;
+  showNeedHost($("host-note"), needHost("add a song"));
+  $("host-note").hidden = false;
+});
