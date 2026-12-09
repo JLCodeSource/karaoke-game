@@ -23,6 +23,9 @@ type WorkletMessage =
   | { type: "ready"; delaySeconds: number }
   | { type: "pitch"; hz: number | null; clarity: number; rms: number; contextTime: number };
 
+/** What the pages say when the microphone cannot be processed because the page is not on https. */
+export const PHONE_MIC_NEEDS_HTTPS = "Phone microphones need this page opened over HTTPS: the browser only allows audio processing on a secure page.";
+
 /** The browser has no audio worklet here: it only offers one to a page opened over https (or on localhost). */
 export class MicUnsupportedError extends Error {}
 
@@ -48,6 +51,10 @@ export async function startMic(onFrame: (frame: MicFrame) => void, { deviceId, s
     keepAlive.muted = true;
   }
   keepAlive?.play().catch(() => {});
+  if (!context.audioWorklet) {
+    await context.close();
+    throw new MicUnsupportedError(PHONE_MIC_NEEDS_HTTPS);
+  }
   await context.audioWorklet.addModule(new URL("../services/pitch-worklet.js", import.meta.url));
   const source = context.createMediaStreamSource(stream);
   const node = new AudioWorkletNode(context, "pitch-worklet", { numberOfOutputs: 0 });
