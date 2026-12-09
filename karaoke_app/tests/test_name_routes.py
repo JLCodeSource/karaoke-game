@@ -189,12 +189,13 @@ def test_renaming_the_file_needs_the_folder_to_be_mounted_read_write(api: TestCl
 
 
 @pytest.fixture
-def writable(monkeypatch: pytest.MonkeyPatch) -> None:
+def writable(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    del root  # asked for so that it runs first: it clears the setting
     monkeypatch.setenv("MUSIC_READ_ONLY", "false")
 
 
-def test_renaming_the_file_changes_its_name_on_disk_and_is_logged(api: TestClient, root: Path, writable: None) -> None:
-    del writable
+@pytest.mark.usefixtures("writable")
+def test_renaming_the_file_changes_its_name_on_disk_and_is_logged(api: TestClient, root: Path) -> None:
     assert asked_for(api, "Track 01.wav")["can_rename"] is True
     wanted = {"title": "Blue Harbour", "artist": "The Paper Lanterns", "rename": True}
     done = api.post(f"/api/v1/music/files/{file_id(api, 'Track 01.wav')}/name", json=wanted)
@@ -206,8 +207,8 @@ def test_renaming_the_file_changes_its_name_on_disk_and_is_logged(api: TestClien
     assert [a["target"] for a in logged] == ["Disc/Track 01.wav -> Disc/The Paper Lanterns - Blue Harbour.wav"]
 
 
-def test_a_name_that_is_taken_is_refused_and_nothing_changes(api: TestClient, root: Path, writable: None) -> None:
-    del writable
+@pytest.mark.usefixtures("writable")
+def test_a_name_that_is_taken_is_refused_and_nothing_changes(api: TestClient, root: Path) -> None:
     (root / "Disc" / "The Paper Lanterns - Blue Harbour.wav").write_bytes(b"someone else's")
     before = disc(root)
     wanted = {"title": "Blue Harbour", "artist": "The Paper Lanterns", "rename": True}
@@ -218,8 +219,8 @@ def test_a_name_that_is_taken_is_refused_and_nothing_changes(api: TestClient, ro
     assert (root / "Disc" / "The Paper Lanterns - Blue Harbour.wav").read_bytes() == b"someone else's"
 
 
-def test_undo_gives_the_file_its_old_name_back_while_that_name_is_free(api: TestClient, root: Path, writable: None) -> None:
-    del writable
+@pytest.mark.usefixtures("writable")
+def test_undo_gives_the_file_its_old_name_back_while_that_name_is_free(api: TestClient, root: Path) -> None:
     wanted = {"title": "Blue Harbour", "artist": "The Paper Lanterns", "rename": True}
     done = api.post(f"/api/v1/music/files/{file_id(api, 'Track 01.wav')}/name", json=wanted).json()
     taken = root / "Disc" / "Track 01.wav"
@@ -251,10 +252,8 @@ def test_these_routes_are_for_hosts_and_know_their_files(api: TestClient) -> Non
     assert empty.status_code == 422
 
 
-def test_a_name_with_nothing_to_call_the_file_is_refused_and_a_vanished_file_is_reported(
-    api: TestClient, root: Path, writable: None
-) -> None:
-    del writable
+@pytest.mark.usefixtures("writable")
+def test_a_name_with_nothing_to_call_the_file_is_refused_and_a_vanished_file_is_reported(api: TestClient, root: Path) -> None:
     one = file_id(api, "Track 01.wav")
     nothing = api.post(f"/api/v1/music/files/{one}/name", json={"title": "???", "artist": "x", "rename": True})
     assert nothing.status_code == 422
@@ -263,10 +262,8 @@ def test_a_name_with_nothing_to_call_the_file_is_refused_and_a_vanished_file_is_
     assert gone.status_code == 404
 
 
-def test_undo_is_refused_again_while_the_folder_is_read_only(
-    api: TestClient, monkeypatch: pytest.MonkeyPatch, writable: None
-) -> None:
-    del writable
+@pytest.mark.usefixtures("writable")
+def test_undo_is_refused_again_while_the_folder_is_read_only(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     wanted = {"title": "Blue Harbour", "artist": "The Paper Lanterns", "rename": True}
     done = api.post(f"/api/v1/music/files/{file_id(api, 'Track 01.wav')}/name", json=wanted).json()
     monkeypatch.setenv("MUSIC_READ_ONLY", "true")
