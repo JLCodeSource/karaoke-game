@@ -319,6 +319,8 @@ class FileOut(BaseModel):
     lyrics_source: str | None
     art_from: str | None
     song_id: str | None
+    name_unknown: bool  # the tags hold a placeholder ("Track 01") and no name was chosen
+    renamed_from: str | None  # the file's path in its folder before the game renamed it: Undo puts it back
 
     @classmethod
     def of(cls, file: IndexedFile) -> "FileOut":
@@ -338,6 +340,8 @@ class FileOut(BaseModel):
             lyrics_source=file.lyrics_source,
             art_from=file.art_from,
             song_id=file.song_id,
+            name_unknown=file.name_unknown,
+            renamed_from=file.renamed_from,
         )
 
 
@@ -360,6 +364,7 @@ async def list_files(
     has_lyrics: bool | None = None,
     has_word_timing: bool | None = None,
     has_pitch: bool | None = None,
+    name_unknown: bool | None = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 50,
 ) -> FileListing:
@@ -373,6 +378,7 @@ async def list_files(
         has_lyrics=has_lyrics,
         has_word_timing=has_word_timing,
         has_pitch=has_pitch,
+        name_unknown=name_unknown,
         limit=page_size,
         offset=(page - 1) * page_size,
     )
