@@ -56,8 +56,13 @@ class ChosenName(BaseModel):
     rename: bool = False
 
 
-def _can_rename(root: Path, settings: Settings) -> bool:
-    return settings.music_writable and os.access(root, os.W_OK)
+def _can_rename(root: Path, file: IndexedFile, settings: Settings) -> bool:
+    """Renaming is on, and the app may write in the directory the file is in."""
+    base = os.path.realpath(root)
+    source = os.path.realpath(os.path.join(base, file.root_path))
+    if not source.startswith(base + os.sep):
+        return False
+    return settings.music_writable and os.access(os.path.dirname(source), os.W_OK)
 
 
 async def _file(library: MusicLibrary | None, file_id: int) -> tuple[MusicLibrary, IndexedFile]:
@@ -129,7 +134,7 @@ async def name_candidates(
         ],
         online=online,
         lookup_failed=failed,
-        can_rename=_can_rename(folder, settings),
+        can_rename=_can_rename(folder, file, settings),
     )
 
 
@@ -172,7 +177,7 @@ async def choose_name(
     index, file = await _file(library, file_id)
     new_path: str | None = None
     if body.rename:
-        if not _can_rename(folder, settings):
+        if not _can_rename(folder, file, settings):
             raise HTTPException(status.HTTP_409_CONFLICT, READ_ONLY)
         try:
             new_filename = filename_for(file.path, body.artist, body.title)
@@ -200,7 +205,7 @@ async def undo_rename(
     index, file = await _file(library, file_id)
     if file.renamed_from is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "This file was not renamed by the game, so there is nothing to undo")
-    if not _can_rename(folder, settings):
+    if not _can_rename(folder, file, settings):
         raise HTTPException(status.HTTP_409_CONFLICT, READ_ONLY)
     old_root_path = _rename(folder, file, posixpath.basename(file.renamed_from), exact=True)
     await index.rename_file(file_id, _renamed_path(file, old_root_path), None)
