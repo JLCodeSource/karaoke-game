@@ -26,6 +26,13 @@ def test_the_e2e_stack_bind_mounts_no_data_folder_from_the_worktree() -> None:
     assert mounts == []
 
 
+def test_the_e2e_app_registers_the_music_stub_folder_when_the_database_is_upgraded() -> None:
+    """The "Your music" and library e2e start from the mounted folder as the first folder: the base file registers
+    nothing, so the e2e stack asks for the old scan-at-upgrade behaviour."""
+    environment = e2e_config(environ_without("HOST_PORT_"))["karaoke-app"]["environment"]
+    assert environment["MUSIC_AUTO_ADD"] == "1"
+
+
 AIO_CAP = "--max-networking-io-control-blocks=1000"
 
 
