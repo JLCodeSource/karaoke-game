@@ -26,6 +26,7 @@ import {
   type Browsing,
   type ImportResult,
   type MusicFile,
+  type ScanJob,
   type MusicFolder,
 } from "./music.js";
 
@@ -251,7 +252,7 @@ async function forgetFolder(folder: MusicFolder): Promise<void> {
   await Promise.all([loadFolders(), refresh()]);
 }
 
-const followScan = (job: Awaited<ReturnType<typeof startScan>>): void =>
+const followScan = (job: ScanJob): void =>
   follow(job, {
     status: folderStatus,
     done: () => {
