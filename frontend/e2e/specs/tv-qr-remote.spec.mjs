@@ -42,12 +42,16 @@ test("connect a remote, add a mic, a phone joins, disconnect: the TV shows a cod
   const title = "Night One Note A";
   await seed.song(title, oneNote());
   const tv = await open("tv-hd", { allow: SIGNED_OUT });
+  // a TV whose browser lets it play sound: no Start the night screen can arrive late and cover what is checked
+  await tv.page.addInitScript(() => { navigator.getAutoplayPolicy = () => "allowed"; });
   const roomsOpened = [];
   tv.page.on("response", (r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/phone/rooms") && roomsOpened.push(r));
   await tv.page.goto("/tv.html?results=120");
   const join = tv.page.locator("#tv-join-status");
   await expect(tv.page.locator("#tv-remote-code")).toBeVisible();
   await expect(join).toHaveText(/connect a remote/i);
+  // the link is filled in once the TV knows its address: wait for it, as the first test does, before reading it
+  await expect(tv.page.locator("#tv-remote-link")).toHaveText(/^https?:\/\/.+\/remote\.html$/);
   const remotePath = new URL(await tv.page.locator("#tv-remote-link").textContent()).pathname;
 
   // a remote connects: its code goes, and the TV says so

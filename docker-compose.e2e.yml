@@ -136,6 +136,7 @@ services:
     environment:
       - REDPANDA_BROKERS=redpanda:9092
       - SCHEMA_REGISTRY_URL=https://redpanda:8081
+      - MUSIC_AUTO_ADD=1  # the specs start from the stub's folder already registered (the base file registers nothing)
       # Online lookups trust only the stub's CA: they reach music-stub, and nothing on the internet would be accepted
       - SSL_CERT_FILE=/lookup-tls/ca.pem
     depends_on:

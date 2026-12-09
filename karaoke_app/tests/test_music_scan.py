@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from music_files import PNG, make_flac, make_wav
 
-from music_scan import MusicScanner, OutsideFolderError, inside
+from music_scan import MusicScanner, OutsideFolderError, _small_file, inside
 
 
 def test_tags_from_id3_with_synced_lyrics_and_art(tmp_path: Path) -> None:
@@ -163,3 +163,20 @@ def test_a_file_is_hashed_again_only_when_it_changes(tmp_path: Path, monkeypatch
     assert scanner.art_for_hashes({digest}) is not None
     monkeypatch.setattr(hashlib, "sha256", lambda *_: pytest.fail("hashed an unchanged file again"))
     assert scanner.art_for_hashes({digest}) is not None
+
+
+def test_small_file_refuses_a_path_that_leaves_the_root(tmp_path: Path) -> None:
+    """Characterisation: _small_file says no to a ``..`` path, an absolute path and a symlink out of the root."""
+    root = tmp_path / "music"
+    root.mkdir()
+    (root / "inside.lrc").write_text("[00:01.00]words")
+    outside = tmp_path / "outside.lrc"
+    outside.write_text("[00:01.00]secret")
+    (root / "link.lrc").symlink_to(outside)
+    base = root.resolve()
+    assert _small_file(root / "inside.lrc", 1000, base)
+    assert not _small_file(root / ".." / "outside.lrc", 1000, base)
+    assert not _small_file(outside, 1000, base)
+    assert not _small_file(root / "link.lrc", 1000, base)
+    assert not _small_file(root / "inside.lrc", 3, base), "over the cap"
+    assert not _small_file(root / "missing.lrc", 1000, base)

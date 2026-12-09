@@ -20,8 +20,10 @@
     importing copies the songs you choose into the game, with their lyrics and cover art, ready to sing.</p>
   <p class="hint">Want to compare how songs separate? <a href="lab.html">Open the listening lab</a></p>
   <div id="not-set" hidden>
-    <p>No music folder is mounted. Put <code>MUSIC_HOST_ROOT=/path/to/your/music</code> in <code>.env</code> and restart
-      the game; it is mounted read-only, and a host then picks folders inside it here.</p>
+    <p>The game cannot see a music folder yet. It looks in your <code>Music</code> folder by default: make sure it
+      exists and restart the game (<code>docker compose up -d</code>). To look elsewhere, set
+      <code>MUSIC_HOST_ROOT=/path/to/your/music</code> in <code>.env</code>. It is mounted read-only; a host then picks
+      folders inside it here.</p>
   </div>
   <section id="folders" aria-labelledby="folders-title">
     <h2 id="folders-title">Folders</h2>

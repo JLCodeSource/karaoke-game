@@ -9,8 +9,8 @@ Everything the game keeps lives in host folders, not Docker named volumes, so `d
 | `MINIO_DATA_DIR` | `$KARAOKE_DATA_DIR/minio` | audio, stems, lyrics, melody, recordings, pitch traces (MinIO) |
 | `POSTGRES_DATA_DIR` | `$KARAOKE_DATA_DIR/postgres` | the song catalog, singing queue, players and scores (Postgres) |
 | `BACKUP_DATA_DIR` | `$KARAOKE_DATA_DIR/backups` | nightly dumps of the Postgres database |
-| `MUSIC_HOST_ROOT` | `$MUSIC_DIR`, else `$KARAOKE_DATA_DIR/music` | the one host folder the library can see, mounted **read-only** at `/music`; see [Your music folders](#your-music-folders) |
-| `MUSIC_DIR` | `$KARAOKE_DATA_DIR/music` | the older name for the same setting; it still works when `MUSIC_HOST_ROOT` is empty |
+| `MUSIC_HOST_ROOT` | `$MUSIC_DIR`, else `~/Music` | override only: the one host folder the library can see, mounted **read-only** at `/music`; see [Your music folders](#your-music-folders) |
+| `MUSIC_DIR` | `~/Music` | the older name for the same setting; it still works when `MUSIC_HOST_ROOT` is empty |
 | `CADDY_DATA_DIR` | `$KARAOKE_DATA_DIR/caddy` | Caddy's certificates and certificate authority (only with the `https` profile, [https.md](https.md)) |
 
 What is in MinIO and what is in Postgres is listed in [data-model.md](data-model.md). Recordings (`karaoke-recordings` bucket, private, one object pair per take) live in the same MinIO. For a ZFS host give
@@ -26,11 +26,14 @@ The "Your music" page keeps a list of folders, and each is scanned for songs. Th
 mounted, so compose mounts **one** host folder, the music root, read-only at `/music` inside the app. The page's
 "Add folder" browses subfolders of that root, and only those can be added.
 
-- **Nothing changes for an existing install.** With `MUSIC_HOST_ROOT` empty, the mount is `MUSIC_DIR` as before, and that
-  folder becomes the first folder in the list when the database is upgraded.
-- **To reach more of the machine**, set `MUSIC_HOST_ROOT` in `.env` to a bigger folder and restart: your home folder
+- **No setting needed.** Your `~/Music` folder is mounted by default; pick the folders that hold songs in the first-run
+  guide or the "Your music" page. Nothing is scanned until you add a folder. If `~/Music` is missing, create it
+  (`mkdir -p ~/Music`) before the first start: Docker would otherwise create it empty and owned by root.
+- **A `MUSIC_DIR` you already set keeps working** as the mount. It was scanned and registered when the database was
+  upgraded to 0.3.0; a new install picks its folders in the app.
+- **To reach somewhere else**, set `MUSIC_HOST_ROOT` in `.env` and restart: your home folder
   (`MUSIC_HOST_ROOT=/home/you`), a mounted drive (`MUSIC_HOST_ROOT=/mnt/music`), or a whole disk. Then pick the folders
-  that hold music in the page. With a chosen root nothing is registered or scanned until you add folders.
+  that hold music in the page.
 - **Read-only, always.** The mount is `:ro` and the app never writes into it: scanning, importing and the lyric lookups
   only read. A symlink that points outside the root is not followed, and a path with `..` or an absolute path is refused.
 - **Permissions:** the app runs as an unprivileged user (10001), so it can read only what that user can: give it read

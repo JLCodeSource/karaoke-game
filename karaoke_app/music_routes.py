@@ -7,7 +7,7 @@
   is written to the file. ENRICH_ONLINE=0 switches it off.
 * ``GET /api/v1/music/found-art?path=`` cover art found by enrich
 
-The folder is MUSIC_ROOT inside the app (docker-compose mounts the host's MUSIC_DIR there, read-only).
+The folder is MUSIC_ROOT inside the app (docker-compose mounts the host's music folder there, read-only).
 """
 
 import asyncio

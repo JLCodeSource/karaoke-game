@@ -60,7 +60,7 @@ test("with a host but nobody signed in, it asks to sign in", async () => {
   assert.deepEqual(shown(page), ["host-signin"]);
 });
 
-test("a signed-in host with nothing mounted is told to set MUSIC_HOST_ROOT in .env and restart", async () => {
+test("a signed-in host with nothing mounted is shown the mount hint", async () => {
   const page = open({ music_mounted: false });
   await showGuide();
   await settle(4);
@@ -83,7 +83,8 @@ test("a mounted folder with no subfolders says it looks empty and still offers t
   await showGuide();
   await settle(4);
   assert.equal(page.el("pick-empty").hidden, false);
-  assert.match(page.el("pick-empty").textContent, /MUSIC_HOST_ROOT/);
+  assert.match(page.el("pick-empty").textContent, /Music folder/);
+  assert.match(page.el("pick-empty").textContent, /elsewhere.*MUSIC_HOST_ROOT/);
   assert.equal(page.el("pick-list").children.length, 0);
 });
 
