@@ -1,5 +1,5 @@
 import { fetchSong, normalizeSong } from "./api.js";
-import { KEY_STORE } from "./host-key.js";
+import { needHost, showNeedHost } from "./host-key.js";
 import { describeSaved, saveGuestResult, saveResult, songBoard } from "./performances.js";
 import { whoAmI, type Player } from "./account.js";
 import { describeDifficulty, stars } from "./difficulty.js";
@@ -873,14 +873,10 @@ async function showSongList(): Promise<void> {
 /** The "Get word timing" button under the lyrics: asks LRCLIB (through the server) and says what came back. */
 function setupWordTiming(songId: string): void {
   $("word-timing").hidden = useMock;
-  const key = $<HTMLInputElement>("word-timing-key");
-  key.value = sessionStorage.getItem(KEY_STORE) ?? "";
   $<HTMLButtonElement>("word-timing-get").onclick = () => {
+    if (signedIn?.host !== true) return showNeedHost($("word-timing-result"), needHost("get word timing"));
     $("word-timing-result").textContent = "Looking…";
-    void wordTimingOutcome(songId, key.value, { host: signedIn?.host === true }).then(({ ok, message }) => {
-      if (ok) sessionStorage.setItem(KEY_STORE, key.value.trim());
-      $("word-timing-result").textContent = message;
-    });
+    void wordTimingOutcome(songId, { host: true }).then(({ message }) => ($("word-timing-result").textContent = message));
   };
 }
 
@@ -897,7 +893,6 @@ async function showAccount(): Promise<void> {
   if (!me) return;
   $("account-link").textContent = me.name;
   $("account-link").title = "Signed in: sign out or switch";
-  $("word-timing-key").hidden = me.host === true; // a host's session opens the lookup: no key to type
 }
 
 async function init(): Promise<void> {

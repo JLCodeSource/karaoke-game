@@ -2,7 +2,7 @@
 import { installPage, setGlobal } from "./fake-dom.ts";
 import { reply } from "./helpers.ts";
 
-export const MUSIC_IDS = ["filter", "find-all", "status", "not-set", "music-table", "music-rows", "import-selected", "select-all", "import-key"];
+export const MUSIC_IDS = ["filter", "find-all", "status", "not-set", "music-table", "music-rows", "import-selected", "select-all"];
 export const FOLDER_IDS = [
   "folder-list",
   "folder-tools",
@@ -26,7 +26,6 @@ export const installMusicPage = () => {
     filter: "input",
     "import-selected": "button",
     "select-all": "input",
-    "import-key": "input",
     "add-folder": "button",
     "rescan-all": "button",
     "browse-up": "button",

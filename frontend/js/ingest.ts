@@ -69,12 +69,11 @@ export function buildForm({ manifest, audio, lyrics }: { manifest: Manifest; aud
 /** Upload with progress. `onProgress(fraction)`; resolves to the response JSON, rejects with a readable message. */
 export function uploadSong(
   form: FormData,
-  { apiKey, base = "", onProgress = () => {}, XHR = globalThis.XMLHttpRequest }: { apiKey?: string; base?: string; onProgress?: (fraction: number) => void; XHR?: typeof XMLHttpRequest } = {},
+  { base = "", onProgress = () => {}, XHR = globalThis.XMLHttpRequest }: { base?: string; onProgress?: (fraction: number) => void; XHR?: typeof XMLHttpRequest } = {},
 ): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const xhr = new XHR();
     xhr.open("POST", `${base}/api/v1/songs`);
-    if (apiKey?.trim()) xhr.setRequestHeader("X-API-Key", apiKey); // no key: a signed-in host's session carries it
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
     xhr.onerror = () => reject(new Error("Network error while uploading."));
     xhr.onload = () => {
@@ -95,7 +94,7 @@ export function uploadSong(
 type ErrorBody = { detail?: unknown } & Record<string, unknown>;
 
 export function errorMessage(status: number, body: ErrorBody | null): string {
-  if (status === 401) return "The API key was rejected.";
+  if (status === 401) return "Sign in as a host to add a song.";
   const detail = body?.detail;
   if (status === 503) return typeof detail === "string" ? detail : "The server is not accepting uploads right now.";
   if (status === 413) return typeof detail === "string" ? detail : "The file is too large.";

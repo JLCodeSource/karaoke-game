@@ -10,13 +10,15 @@ import httpx
 import pytest
 from audio_fixtures import synth_wav
 from conftest import HOST_SESSION
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from music_files import make_flac, make_wav
 from sqlalchemy import text
 
 import deps
 from db import make_engine
+from music_folders_routes import _existing_folder, _subfolders
+from music_scan import OutsideFolderError
 
 FOLDERS = "/api/v1/music/folders"
 SOUND = synth_wav(1.0)
@@ -314,3 +316,18 @@ def test_a_lookup_is_off_when_online_lookups_are_switched_off(api: TestClient, m
 
 def test_a_lookup_of_an_unknown_folder_is_refused(api: TestClient) -> None:
     assert api.post("/api/v1/music/lookup", json={"folder_id": 424242}).status_code == 404
+
+
+def test_the_guards_at_the_point_of_use_refuse_a_path_outside_the_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Defence in depth: even if inside() were fooled, _existing_folder and _subfolders refuse a path outside the root."""
+    base, elsewhere = tmp_path / "music", tmp_path / "elsewhere"
+    base.mkdir()
+    elsewhere.mkdir()
+    with pytest.raises(OutsideFolderError):
+        _subfolders(base, elsewhere)
+    monkeypatch.setattr("music_folders_routes.inside", lambda _root, _relative: elsewhere)
+    with pytest.raises(HTTPException) as refused:
+        _existing_folder(base, "anything")
+    assert refused.value.status_code == 400
