@@ -1,4 +1,4 @@
-// The "Your music" page for a signed-in host: no API key to type, the import goes on the host's session.
+// The "Your music" page for a signed-in host: the import goes on the host's session.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { setGlobal, settle } from "./fake-dom.ts";
@@ -19,10 +19,6 @@ setGlobal("fetch", async (url: string, init?: RequestInit) => {
 
 await import("../js/music-page.js");
 await settle(5);
-
-test("a signed-in host is not asked for the API key", () => {
-  assert.equal(page.el("import-key").hidden, true);
-});
 
 test("a host's import goes on the session, without a key", async () => {
   const pick = must(page.el("music-rows").children[0]?.children[5]?.children[0]);

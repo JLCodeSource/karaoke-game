@@ -52,7 +52,8 @@ Open <http://localhost:8000/>: a fresh install shows **Get started**, a four-ste
 host (sign up, turn on an authenticator app, then one command on the server), point the game at your music (it lists the
 folders in your `~/Music` and scans the ones you pick; `MUSIC_HOST_ROOT` in `.env` looks elsewhere), choose songs in the library with **Add selected to the
 game**, and test the microphone in the player. Without a backend, <http://localhost:8000/player.html?mock=1> plays a
-built-in demo tune. Uploading a file with `KARAOKE_API_KEY` stays for scripts and the API ([add.html](docs/quick-start.md#6-your-host-account-your-music-and-your-first-song),
+built-in demo tune. The pages never ask for `KARAOKE_API_KEY`: a signed-in host does everything there. The key is for
+scripts and the API only ([uploading a file](docs/quick-start.md#6-your-host-account-your-music-and-your-first-song),
 `POST /api/v1/songs`).
 
 Phones need HTTPS for the microphone: `docker compose --profile https up -d` adds Caddy ([docs/https.md](docs/https.md)).

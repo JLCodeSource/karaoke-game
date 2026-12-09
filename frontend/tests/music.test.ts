@@ -13,7 +13,7 @@ import {
   importLabel,
   importSongs,
   importSummary,
-  KeyRefusedError,
+  HostRequiredError,
   listFolders,
   lookupLyrics,
   runLookup,
@@ -110,14 +110,14 @@ test("import posts the chosen files' ids and returns one result each", async () 
     { file_id: 2, path: "b.wav", status: "already_there", song_id: "s0", reason: null },
   ];
   const ok = fetchStub((url, init) => (calls.push([url, init?.method, JSON.parse(String(init?.body))]), reply({ results })));
-  assert.deepEqual(await importSongs([1, 2], { apiKey: "k", fetchImpl: ok }), results);
+  assert.deepEqual(await importSongs([1, 2], { host: true, fetchImpl: ok }), results);
   assert.deepEqual(calls, [["/api/v1/music/files/import", "POST", { ids: [1, 2] }]]);
 });
 
 test("import passes the server's refusal on, and says so when it gives none", async () => {
   const refused = fetchStub(() => reply({ detail: "the song catalog is not configured" }, { status: 503 }));
-  await assert.rejects(importSongs([1], { apiKey: "k", fetchImpl: refused }), /catalog is not configured/);
-  await assert.rejects(importSongs([1], { apiKey: "k", fetchImpl: fetchStub(() => new Response("", { status: 502 })) }), /Import failed \(502\)/);
+  await assert.rejects(importSongs([1], { host: true, fetchImpl: refused }), /catalog is not configured/);
+  await assert.rejects(importSongs([1], { host: true, fetchImpl: fetchStub(() => new Response("", { status: 502 })) }), /Import failed \(502\)/);
 });
 
 test("each result in words", () => {
@@ -140,35 +140,22 @@ function keyRecorder(): { keys: (string | null)[]; fetchImpl: typeof fetch } {
   return { keys, fetchImpl: fetchStub((_url, init) => (keys.push(new Headers(init?.headers).get("X-API-Key")), reply({ results: [] }))) };
 }
 
-test("an import sends the API key, trimmed, in the header an upload uses", async () => {
+test("a host's import goes on the session, with no key header", async () => {
   const { keys, fetchImpl } = keyRecorder();
-  await importSongs([1], { apiKey: "  secret  ", fetchImpl });
-  assert.deepEqual(keys, ["secret"]);
-});
-
-test("without a key nothing is sent, and the error says what to do", async () => {
-  let sent = 0;
-  const fetchImpl = fetchStub(() => (sent++, reply({ results: [] })));
-  for (const apiKey of [undefined, "", "   "]) {
-    await assert.rejects(importSongs([1], { apiKey, fetchImpl }), (err: unknown) => err instanceof KeyRefusedError && /Enter the game's API key/.test(err.message));
-  }
-  assert.equal(sent, 0);
-});
-
-test("a signed-in host imports without a key: the request goes on the session, with no key header", async () => {
-  const { keys, fetchImpl } = keyRecorder();
-  await importSongs([1], { apiKey: "  ", host: true, fetchImpl });
+  await importSongs([1], { host: true, fetchImpl });
   assert.deepEqual(keys, [null]);
 });
 
-test("a host session the server refuses says to sign in again or enter the key", async () => {
-  const refused = fetchStub(() => reply({ detail: "Sign in as a host, or send the API key" }, { status: 401 }));
-  await assert.rejects(importSongs([1], { host: true, fetchImpl: refused }), (err: unknown) => err instanceof KeyRefusedError && err.message === "Sign in again as a host, or enter the game's API key.");
+test("without a host session nothing is sent, and the error says to sign in as a host", async () => {
+  let sent = 0;
+  const fetchImpl = fetchStub(() => (sent++, reply({ results: [] })));
+  await assert.rejects(importSongs([1], { fetchImpl }), (err: unknown) => err instanceof HostRequiredError && err.message === "Sign in as a host to import songs.");
+  assert.equal(sent, 0);
 });
 
-test("a key the server refuses is a KeyRefusedError that says so", async () => {
-  const refused = fetchStub(() => reply({ detail: "Missing or invalid API key" }, { status: 401 }));
-  await assert.rejects(importSongs([1], { apiKey: "wrong", fetchImpl: refused }), (err: unknown) => err instanceof KeyRefusedError && err.message === "That API key was not accepted.");
+test("a host session the server refuses says to sign in again", async () => {
+  const refused = fetchStub(() => reply({ detail: "Sign in as a host, or send the API key" }, { status: 401 }));
+  await assert.rejects(importSongs([1], { host: true, fetchImpl: refused }), (err: unknown) => err instanceof HostRequiredError && err.message === "Sign in again as a host to do this.");
 });
 
 const folder = (over: Partial<MusicFolder> = {}): MusicFolder => ({

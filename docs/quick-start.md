@@ -134,10 +134,11 @@ Open <http://localhost:8000/>. On a fresh install the library shows **Get starte
    notes are found, and it is ready to sing. Lyrics and covers are found where they are missing ([storage.md](storage.md#your-music-folders)).
 4. **Test the microphone and sing.** Open the player, press **Enable microphone**, and pick your song.
 
-**Uploading a file, for scripts and the API.** `KARAOKE_API_KEY` from step 2 is the key for requests that are not a signed-in
-host's. Anyone can open the player and sign in as a singer; only a request that carries the key, or comes from a signed-in
-host, can add or reprocess songs. In the browser, <http://localhost:8000/add.html> takes the key (a signed-in host is not
-asked for it), an audio file (mp3, flac, wav, m4a or ogg), a title and, if you have one, a `lyrics.json` ([format](../README.md#lyrics-format)).
+**Uploading a file, for scripts and the API.** `KARAOKE_API_KEY` from step 2 is for scripts and the API only: no page asks
+for it or keeps it. Anyone can open the player and sign in as a singer; only a signed-in host (in the browser) or a script
+that sends the key can add or reprocess songs. In the browser, sign in as a host, then <http://localhost:8000/add.html>
+takes an audio file (mp3, flac, wav, m4a or ogg), a title and, if you have one, a `lyrics.json` ([format](../README.md#lyrics-format)).
+Without a host session the page says "Sign in as a host to add a song".
 
 **From a script:**
 
@@ -170,7 +171,7 @@ catalog live in the `data/` folders, which compose never deletes.
 |---|---|
 | `set REDPANDA_SASL_PASSWORD in .env` (or `POSTGRES_PASSWORD`, `MINIO_ROOT_PASSWORD`) | A required secret is empty (step 2). |
 | MinIO restarts, log says `file access denied` | An existing data folder with data in it belongs to root: `sudo ops/migrate-data-ownership.sh` (step 3). A fresh folder is handled by the `init` service. |
-| Uploads answer `401` | The key you sent isn't `KARAOKE_API_KEY`; or `503`: it is empty. |
+| Uploads answer `401` | In the browser: sign in as a host. From a script: the key you sent isn't `KARAOKE_API_KEY`; or `503`: it is empty. |
 | The guide says it cannot see a music folder | Create `~/Music` (or set `MUSIC_HOST_ROOT` in `.env` to your music folder) and restart the game (step 6). |
 | `could not select device driver "nvidia"` | No GPU runtime: use the CPU setup in step 3. |
 | `Pool overlaps with other one on this address space` | Set another `COMPOSE_SUBNET` (step 2). |

@@ -16,6 +16,10 @@
 * A fresh install now opens on a **Get started** guide (`welcome.html`, pointed to from the library): create the first host,
   point the game at your music under `MUSIC_HOST_ROOT`, choose songs, test the microphone. What it shows comes from the
   server (`GET /api/v1/first-run`: three booleans), so an install that already has a host and folders never sees it.
+* **No API key in the browser.** The add, library, music, notes and player pages no longer have a field for
+  `KARAOKE_API_KEY`, keep it in the browser or send it: a signed-in host does every page action on their session, and a
+  page that needs a host says "Sign in as a host to ..." with a link to the account page. The key stays a server setting
+  for scripts and the API.
 * The quick start now leads with `MUSIC_HOST_ROOT` and the host account. Uploading with `KARAOKE_API_KEY` stays, for scripts and the API.
 
 ### Redeploy: TLS on Redpanda's HTTP APIs

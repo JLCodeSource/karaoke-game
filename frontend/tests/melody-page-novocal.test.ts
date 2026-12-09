@@ -14,7 +14,6 @@ test("a song with no vocal track and no artist still opens, with saved correctio
   assert.equal(page.el("title").textContent, "Solo");
   assert.equal(page.el("status").textContent, "This song has no separate vocal track, so there is nothing to check the notes against.");
   assert.equal(page.el("revert").hidden, false);
-  assert.equal(page.el("api-key").value, "");
   assert.equal(page.el("roll").width, 600);
   assert.equal(page.el("vocal").src, "");
   assert.equal(page.el("next-suspect").textContent, "No suspects");

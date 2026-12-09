@@ -3,10 +3,10 @@
 import { describeError } from "./errors.js";
 import { byId as $, coverImage, make } from "./dom.js";
 import { filterItems, mergeLibrary } from "./home-library.js";
-import { hideKeyForHost, KEY_STORE } from "./host-key.js";
+import { isHost } from "./account.js";
 import { pollStatus, listAllSongs } from "./ingest.js";
 import { debounce, libraryParams, songPage } from "./library.js";
-import { importLabel, importOneSong, importSummary, KeyRefusedError, listAllMusic, lookupLyrics, runLookup, } from "./music.js";
+import { importLabel, importOneSong, importSummary, showImportFailure, listAllMusic, lookupLyrics, runLookup, } from "./music.js";
 /** What a row says while its file has not been sent yet, or is being sent. */
 const PENDING = new Set(["Waiting…", "Adding…"]);
 const STATE_WORDS = { queued: "waiting", processing: "being prepared", failed: "Failed to prepare" };
@@ -125,7 +125,6 @@ async function refresh() {
 /** Send the chosen files into processing one at a time, so each row's result shows as it comes. */
 async function processChosen() {
     const rows = pickedRows();
-    const apiKey = $("import-key").value.trim();
     const results = [];
     working = true;
     showChosen();
@@ -137,7 +136,7 @@ async function processChosen() {
             notes.set(tr.item.key, "Adding…");
             drawState(tr);
             $("status").textContent = `Adding ${i + 1} of ${rows.length}…`;
-            const result = await importOneSong(Number(tr.item.fileId), tr.item.title, { apiKey, host });
+            const result = await importOneSong(Number(tr.item.fileId), tr.item.title, { host });
             results.push(result);
             settle(tr, result);
         }
@@ -147,16 +146,14 @@ async function processChosen() {
             if (PENDING.has(notes.get(tr.item.key) ?? ""))
                 notes.delete(tr.item.key); // not tried: back to chosen
         rows.forEach(drawState);
-        working = false; // a refused key: the rest stay chosen for another try
+        working = false; // no host session: the rest stay chosen for another try
         showChosen();
-        $("status").textContent = describeError(err);
+        showImportFailure($("status"), err);
         return;
     }
     working = false;
     chosen.clear();
     showChosen();
-    if (results.length)
-        sessionStorage.setItem(KEY_STORE, apiKey); // the server took it: the other pages use it too
     $("status").textContent = importSummary(results);
 }
 /** Show what became of one file; one that is in the game now is followed until it is ready or failed. */
@@ -230,7 +227,6 @@ const search = debounce(() => void refresh(), 250);
 $("search").addEventListener("input", search);
 for (const id of ["where", "has-lyrics", "has-pitch"])
     $(id).addEventListener("change", draw);
-$("import-key").value = sessionStorage.getItem(KEY_STORE) ?? "";
 $("find-lyrics").onclick = () => void findLyrics();
 $("stop-lookup").onclick = () => {
     stopLookup = true;
@@ -251,7 +247,7 @@ $("select-all").onchange = () => {
     showChosen();
 };
 void refresh();
-void hideKeyForHost($("import-key")).then((yes) => {
+void isHost().then((yes) => {
     host = yes;
     $("lookup-bar").hidden = !yes; // looking lyrics up is the host's
 });
