@@ -3,9 +3,12 @@
 import re
 from collections import Counter
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
-from lookups import APPROX_SECONDS, EXACT_SECONDS
+import httpx
+
+from lookups import APPROX_SECONDS, EXACT_SECONDS, RateLimiter
 from placeholder_names import is_placeholder_artist, is_placeholder_title
 
 Source = Literal["cue", "playlist", "folder", "fingerprint"]
@@ -207,3 +210,34 @@ def rank_candidates(candidates: list[Candidate], duration: float | None) -> list
         if key not in best or value > best[key][0]:
             best[key] = (value, candidate)
     return [c for _, c in sorted(best.values(), key=lambda pair: -pair[0])]
+
+
+@dataclass(frozen=True)
+class Limiters:
+    acoustid: RateLimiter
+    musicbrainz: RateLimiter
+
+
+@dataclass(frozen=True)
+class Fingerprint:
+    duration: int  # whole seconds, as AcoustID wants it
+    fingerprint: str
+
+
+async def fingerprint_file(path: Path, binary: str = "fpcalc") -> Fingerprint | None:
+    del path, binary
+    return None
+
+
+async def find_fingerprint_candidates(
+    client: httpx.AsyncClient, limiters: Limiters, key: str, fingerprint: Fingerprint, duration: float | None
+) -> list[Candidate]:
+    del client, limiters, key, fingerprint, duration
+    return []
+
+
+async def find_name_candidates(
+    item: NameItem, audio: Path | None = None, client: httpx.AsyncClient | None = None
+) -> list[Candidate]:
+    del item, audio, client
+    return []
