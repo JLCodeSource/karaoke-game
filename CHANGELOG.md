@@ -55,7 +55,9 @@ ways (UltraStar in and out, and the common timed-lyrics formats in), and the TV 
 * The host audit log is pruned on a schedule.
 * Uploads to the UltraStar route have their own size cap.
 * The music-folder routes check that every path stays inside the music folder right where they use it, so GitHub's
-  code scanning (CodeQL) reports nothing open.
+  code scanning (CodeQL) reports nothing open in them.
+* After signing in, the account page returns only to a page on this site: a crafted `?back=` link (such as `/\\host`)
+  can no longer send you elsewhere.
 
 ### Redeploy from 0.2.0
 
