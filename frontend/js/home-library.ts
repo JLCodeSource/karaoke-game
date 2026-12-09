@@ -30,6 +30,9 @@ export interface Filters {
   unknown?: boolean;
 }
 
+/** What an item says about its name until a folder file tells otherwise: nothing is unknown or renamed. */
+const NAME_KNOWN = { nameUnknown: false, renamedFrom: null } as const;
+
 function songItem(song: SongSummary): LibraryItem {
   return {
     key: `song:${song.song_id}`,
@@ -43,8 +46,7 @@ function songItem(song: SongSummary): LibraryItem {
     hasLyrics: song.has_lyrics === true,
     hasPitch: song.difficulty ? true : null, // a rating exists only once the song has sung notes
     cover: coverUrl(song),
-    nameUnknown: false,
-    renamedFrom: null,
+    ...NAME_KNOWN,
   };
 }
 
@@ -73,8 +75,7 @@ function fileItem(file: MusicFile): LibraryItem {
     hasLyrics: false,
     hasPitch: null,
     cover: null,
-    nameUnknown: false,
-    renamedFrom: null,
+    ...NAME_KNOWN,
   };
   addFile(item, file);
   return item;
