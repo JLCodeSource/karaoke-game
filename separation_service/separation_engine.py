@@ -24,6 +24,7 @@ from audio_separator.separator import Separator
 from settings import get_settings
 from shared import config
 from shared.separation_options import DEFAULT_OPTION, SeparationOption, get_option
+from shared.utils.audio_decode import SECONDS_PER_MINUTE
 from shared.utils.logger import logger
 
 QUALITY_FAST = "fast"
@@ -37,7 +38,6 @@ ACCOMPANIMENT_NAME = "accompaniment"
 
 MAX_RUNS = 100  # runs kept in memory; older ones are dropped
 BYTES_PER_MB = 1024 * 1024
-SECONDS_PER_MINUTE = 60.0
 SLOW_FACTOR = 3.0  # a run this many times slower than the expected rate is logged as a warning
 NVIDIA_SMI_TIMEOUT_SECONDS = 5
 
