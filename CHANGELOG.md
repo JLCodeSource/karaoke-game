@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Phone microphones over http
+
+* A TV or player page opened over plain `http://` now says up front that phone microphones need HTTPS (the browser has
+  no audio worklet there, which showed as "Cannot read properties of undefined (reading 'addModule')"), and offers a
+  "Switch to the secure address" link to the same page on the HTTPS address when the server has one.
+
 ### Music needs no setting
 
 * Your `~/Music` folder is mounted read-only at `/music` by default, and the first-run guide and the "Your music" page
