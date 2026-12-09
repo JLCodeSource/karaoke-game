@@ -51,7 +51,7 @@ async function playable(page, title) {
 test("the host finds what their music lacks, imports the chosen songs, and a player sings one", async ({ open, seed }) => {
   test.setTimeout(15 * 60_000); // two songs through separation on the CPU
   const { page } = await openMusic(open, seed);
-  await expect(page.locator("#status")).toHaveText("3 files");
+  await expect(page.locator("#status")).toHaveText("4 files"); // the stub's three songs and the unnamed Track 01
   for (const path of [NOT_AUDIO, ESCAPE]) await expect(fileRow(page, path), `${path} is not listed`).toHaveCount(0);
 
   // what each file already has
@@ -63,7 +63,7 @@ test("the host finds what their music lacks, imports the chosen songs, and a pla
 
   // look up what two of them lack: one is found, the other is not
   await page.locator("#find-all").click();
-  await expect(page.locator("#status")).toHaveText("Looked up 2 files.", { timeout: 60_000 });
+  await expect(page.locator("#status")).toHaveText("Looked up 3 files.", { timeout: 60_000 });
   await expect(found.locator("td").nth(4)).toHaveText("Found");
   await expect(found.locator("td").nth(3)).toHaveText("Timed lyrics found (LRCLIB, 8 lines)");
   await expect(found.locator("td.cover img")).toHaveAttribute("src", /\/api\/v1\/music\/found-art\?/);
