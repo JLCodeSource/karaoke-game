@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { setGlobal, settle, type FakeElement } from "./fake-dom.ts";
+import { manualTimers, setGlobal, settle, type FakeElement } from "./fake-dom.ts";
 import { HOME_IDS, installHomePage } from "./fake-home.ts";
 import { memoryStorage, missingIds, must, reply } from "./helpers.ts";
 
 const page = installHomePage();
+const timers = manualTimers();
 setGlobal("sessionStorage", memoryStorage({}));
 for (const id of ["has-lyrics", "has-pitch", "select-all", "name-unknown"]) page.el(id).checked = false;
 page.el("lookup-bar").hidden = true;
@@ -67,6 +68,12 @@ const what = (row: number) => must(rows()[row]).children[1] as FakeElement;
 const button = (within: FakeElement, words: string): FakeElement => must(within.querySelectorAll("button").find((b) => b.textContent === words));
 const hasButton = (within: FakeElement, words: string): boolean => within.querySelectorAll("button").some((b) => b.textContent === words);
 const status = () => page.el("status").textContent;
+/** Read the library again, as a new search does (it waits out the typing pause first). */
+const reread = async () => {
+  await page.el("search").fire("input");
+  await timers.run();
+  await settle(5);
+};
 
 test("the page has the Name unknown filter", () => {
   assert.deepEqual(missingIds(readFileSync(new URL("../index.html", import.meta.url), "utf8"), HOME_IDS), []);
@@ -104,8 +111,7 @@ test("renaming the file is a separate, warned choice that is off until ticked", 
   files = [file(1, "Track 01", { name_unknown: true }), file(2, "Echo", { artist: "Night Choir" })];
   page.el("name-unknown").checked = false;
   await page.el("name-unknown").fire("change");
-  await page.el("search").fire("input");
-  await settle(5);
+  await reread();
   await button(what(0), "Find the name").fire("click");
   await settle(5);
   const panel = what(0);
@@ -123,8 +129,7 @@ test("renaming the file is a separate, warned choice that is off until ticked", 
 
 test("a refused rename says why and the name is not reported as saved", async () => {
   files = [file(1, "Track 01", { name_unknown: true })];
-  await page.el("search").fire("input");
-  await settle(5);
+  await reread();
   await button(what(0), "Find the name").fire("click");
   await settle(5);
   const box = must(what(0).querySelectorAll("input").find((i) => i.attributes.type === "checkbox"));
@@ -157,8 +162,7 @@ test("a failed online lookup is said, not shown as nothing found", async () => {
 
 test("a file the game renamed offers Undo, which renames it back", async () => {
   files = [file(1, "Blue Harbour", { artist: "The Paper Lanterns", renamed_from: "Track 01.mp3" })];
-  await page.el("search").fire("input");
-  await settle(5);
+  await reread();
   posts = [];
   assert.equal(hasButton(what(0), "Undo rename"), true);
   await button(what(0), "Undo rename").fire("click");
