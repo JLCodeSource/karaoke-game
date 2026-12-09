@@ -68,8 +68,10 @@ test("a host picks a folder, follows its scan, and adds a song from the library"
     await row.getByRole("checkbox").focus();
     await page.keyboard.press("Space");
     await page.locator("#process-selected").click();
-    await expect(row.locator("td").nth(5)).toHaveText("Ready to sing", { timeout: 20 * 60_000 });
-    song = new URL(await row.getByRole("link", { name: "Ready to sing" }).getAttribute("href"), page.url()).searchParams.get("id");
+    await page.getByRole("tab", { name: /^Ready to sing/ }).click(); // the song joins the queue, then appears here
+    const sing = rows.filter({ hasText: READY }).getByRole("link", { name: "Ready to sing" });
+    await expect(sing).toBeVisible({ timeout: 20 * 60_000 });
+    song = new URL(await sing.getAttribute("href"), page.url()).searchParams.get("id");
   } finally {
     // the other specs expect the stack as it was: only its folders, and no song of ours (a folder added again would not
     // be linked to the song, so the library would list it twice)
