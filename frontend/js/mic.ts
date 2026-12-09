@@ -1,6 +1,7 @@
 // Microphone capture: getUserMedia -> AudioWorklet (services/pitch-worklet.js), which decimates, windows and runs
 // the McLeod pitch method itself, so nothing but small { hz, clarity, rms } messages reach the main thread.
 // Browser-only; the signal processing is unit tested through the worklet file's exports.
+import { PHONE_MIC_NEEDS_HTTPS } from "./secure-context.js";
 
 /** One report from the pitch worklet: the singer's pitch (null when silent or unclear) and level. */
 export interface MicFrame {
@@ -23,6 +24,9 @@ type WorkletMessage =
   | { type: "ready"; delaySeconds: number }
   | { type: "pitch"; hz: number | null; clarity: number; rms: number; contextTime: number };
 
+/** The browser has no audio worklet here: it only offers one to a page opened over https (or on localhost). */
+export class MicUnsupportedError extends Error {}
+
 const midiOf = (hz: number): number => 69 + 12 * Math.log2(hz / 440);
 
 /**
@@ -43,8 +47,12 @@ export async function startMic(onFrame: (frame: MicFrame) => void, { deviceId, s
   if (keepAlive) {
     keepAlive.srcObject = stream;
     keepAlive.muted = true;
+    keepAlive.play().catch(() => {});
   }
-  keepAlive?.play().catch(() => {});
+  if (!context.audioWorklet) {
+    await context.close();
+    throw new MicUnsupportedError(PHONE_MIC_NEEDS_HTTPS);
+  }
   await context.audioWorklet.addModule(new URL("../services/pitch-worklet.js", import.meta.url));
   const source = context.createMediaStreamSource(stream);
   const node = new AudioWorkletNode(context, "pitch-worklet", { numberOfOutputs: 0 });

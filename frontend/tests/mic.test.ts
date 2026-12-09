@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { manualTimers, setGlobal } from "./fake-dom.ts";
 import { fakeStream } from "./fake-rtc.ts";
-import { playClicks, startMic, type MicFrame } from "../js/mic.js";
+import { MicUnsupportedError, playClicks, startMic, type MicFrame } from "../js/mic.js";
 
 interface Posted {
   type: string;
@@ -25,6 +25,7 @@ class FakeNode {
 class FakeContext {
   static last: FakeContext;
   static initial = "running";
+  static withoutWorklet = false; // a page that is not a secure context has no audioWorklet at all
   state = FakeContext.initial;
   sampleRate = 48000;
   currentTime = 2;
@@ -34,9 +35,10 @@ class FakeContext {
   disconnected = 0;
   options: unknown;
   oscillators: { frequency: { value: number }; started: number | null; stopped: number | null }[] = [];
-  audioWorklet = { addModule: async (url: URL) => void this.modules.push(String(url)) };
+  audioWorklet: { addModule(url: URL): Promise<void> } | undefined = { addModule: async (url: URL) => void this.modules.push(String(url)) };
   constructor(options?: unknown) {
     this.options = options;
+    if (FakeContext.withoutWorklet) this.audioWorklet = undefined;
     FakeContext.last = this;
   }
   async resume() {
@@ -178,4 +180,18 @@ test("playClicks schedules clicks on a fresh context and returns their start tim
   assert.equal(ctx.closed, 1);
   FakeContext.initial = "running";
   assert.equal((await playClicks()).length, 4); // defaults
+});
+
+test("a page with no audioWorklet (not a secure context) gets a typed error, not a TypeError, and lets the audio go", async () => {
+  FakeContext.withoutWorklet = true;
+  try {
+    await assert.rejects(startMic(noMicrophoneFrames, { stream: mic }), (e: unknown) => {
+      assert.ok(e instanceof MicUnsupportedError);
+      assert.match(e.message, /HTTPS/);
+      return true;
+    });
+    assert.equal(FakeContext.last.closed, 1);
+  } finally {
+    FakeContext.withoutWorklet = false;
+  }
 });
