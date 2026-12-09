@@ -25,7 +25,7 @@ from lookups import LookupFailedError
 from music_folders_routes import FileOut, Library, LookupClient, Root, _need_library, _need_root
 from music_library import IndexedFile, MusicLibrary
 from music_scan import OutsideFolderError, inside
-from name_finder import MAX_PLAYLIST_BYTES, NameItem, Sibling, find_name_candidates
+from name_finder import MAX_PLAYLIST_BYTES, NameItem, Sibling, context_candidates, find_name_candidates
 from settings import Settings, get_settings
 
 router = APIRouter()
@@ -118,7 +118,7 @@ async def name_candidates(
         found = await find_name_candidates(item, inside(folder, file.root_path), client)
     except LookupFailedError:
         failed = True
-        found = await find_name_candidates(item)  # without the key's lookups: what the folder gives
+        found = context_candidates(item)  # what the folder gives, without the lookups
     except OutsideFolderError as err:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Not a path inside the music folder") from err
     return NameCandidates(
