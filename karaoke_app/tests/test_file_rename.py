@@ -89,3 +89,32 @@ def test_an_exact_name_is_kept_as_it_is_for_putting_a_name_back(root: Path) -> N
     assert (root / "Album" / odd).read_bytes() == b"audio one"
     escaped = rename_in_folder(root, f"Album/{odd}", "../back.mp3", exact=True)
     assert escaped == "Album/back.mp3", "even an exact name stays in the folder"
+
+
+@pytest.mark.parametrize("name", ["", "..", "."])
+def test_an_exact_name_that_is_no_file_name_is_refused(root: Path, name: str) -> None:
+    with pytest.raises(InvalidNameError):
+        rename_in_folder(root, "Album/Track 01.mp3", name, exact=True)
+
+
+def test_a_new_name_that_is_nothing_once_made_safe_is_refused(root: Path) -> None:
+    with pytest.raises(InvalidNameError):
+        rename_in_folder(root, "Album/Track 01.mp3", "???.mp3")
+
+
+def test_a_share_without_hard_links_falls_back_to_a_checked_rename(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_links(*_: object, **__: object) -> None:
+        raise OSError(errno.ENOTSUP, "not supported")
+
+    monkeypatch.setattr(os, "link", no_links)
+    assert rename_in_folder(root, "Album/Track 01.mp3", "Blue Harbour.mp3") == "Album/Blue Harbour.mp3"
+    assert (root / "Album" / "Blue Harbour.mp3").read_bytes() == b"audio one"
+
+
+def test_any_other_disk_error_is_not_hidden(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_: object, **__: object) -> None:
+        raise OSError(errno.EIO, "input/output error")
+
+    monkeypatch.setattr(os, "link", broken)
+    with pytest.raises(OSError, match="input/output error"):
+        rename_in_folder(root, "Album/Track 01.mp3", "Blue Harbour.mp3")

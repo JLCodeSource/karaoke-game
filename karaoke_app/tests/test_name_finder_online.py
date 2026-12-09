@@ -8,6 +8,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+import name_finder
 from lookups import LookupFailedError, RateLimiter
 from name_finder import Fingerprint, Limiters, NameItem, find_fingerprint_candidates, find_name_candidates, fingerprint_file
 
@@ -154,4 +155,33 @@ async def test_without_a_key_only_the_folder_context_is_used(monkeypatch: pytest
     client = httpx.AsyncClient(transport=httpx.MockTransport(forbidden))
     item = NameItem("Glass Tower.mp3", "Glass Tower", None, None, 200.0, "Marlow Quartet - Night Shift")
     found = await find_name_candidates(item, tmp_path / "x.mp3", client)
+    assert [(c.title, c.artist) for c in found] == [("Glass Tower", "Marlow Quartet")]
+
+
+@pytest.mark.asyncio
+async def test_fpcalc_output_of_the_wrong_shape_gives_no_fingerprint(tmp_path: Path) -> None:
+    for out in ["[1, 2]", '{"duration": "long", "fingerprint": "AQ"}', '{"duration": 5}']:
+        assert await fingerprint_file(tmp_path / "s.mp3", script(tmp_path, f"echo '{out}'")) is None
+
+
+@pytest.mark.asyncio
+async def test_a_recording_id_that_is_not_an_id_is_never_requested() -> None:
+    client, seen = fake_services(
+        lambda _: acoustid_answer({"id": "a", "score": 0.9, "recordings": [{"id": "../../evil"}, {"id": 7}]}), {}
+    )
+    assert await find_fingerprint_candidates(client, limiters(), "k", FP, None) == []
+    assert [r.url.host for r in seen] == ["api.acoustid.org"]
+
+
+@pytest.mark.asyncio
+async def test_a_file_that_cannot_be_fingerprinted_gets_the_folder_context_only(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    async def nothing(_path: Path, _binary: str = "fpcalc") -> None:
+        return None
+
+    monkeypatch.setenv("ACOUSTID_KEY", "app-key")
+    monkeypatch.setattr(name_finder, "fingerprint_file", nothing)
+    item = NameItem("Glass Tower.mp3", "Glass Tower", None, None, 200.0, "Marlow Quartet - Night Shift")
+    found = await find_name_candidates(item, tmp_path / "x.mp3", httpx.AsyncClient())
     assert [(c.title, c.artist) for c in found] == [("Glass Tower", "Marlow Quartet")]

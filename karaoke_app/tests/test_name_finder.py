@@ -105,3 +105,33 @@ def test_the_same_title_and_artist_from_two_sources_is_listed_once_with_the_bett
         None,
     )
     assert [(c.source, c.score) for c in ranked] == [("fingerprint", 0.9)]
+
+
+def test_a_cue_sheet_is_no_help_to_a_file_whose_number_is_unknown() -> None:
+    assert context_candidates(item("Glass Tower.mp3", title="Glass Tower", playlists=(("disc.cue", CUE),))) == []
+
+
+def test_the_file_name_gives_the_track_number_when_the_title_does_not() -> None:
+    found = context_candidates(item("02 Slow.mp3", title="Slow", playlists=(("disc.cue", CUE),)))
+    assert [(c.title, c.artist) for c in found] == [("Slow Tide", "Marlow Quartet")]
+
+
+def test_a_cue_track_with_no_performer_takes_the_files_own_artist() -> None:
+    cue = 'TRACK 02 AUDIO\n  TITLE "Slow Tide"\n'
+    base = item(playlists=(("d.cue", cue),))
+    found = context_candidates(NameItem(base.filename, base.title, "The Paper Lanterns", None, 187.0, "", (), base.playlists))
+    assert [(c.title, c.artist) for c in found] == [("Slow Tide", "The Paper Lanterns")]
+
+
+def test_a_cue_track_with_no_performer_anywhere_is_no_candidate() -> None:
+    assert context_candidates(item(playlists=(("d.cue", 'TRACK 02 AUDIO\n  TITLE "Slow Tide"\n'),))) == []
+
+
+def test_the_folders_artist_needs_most_of_the_siblings_to_agree() -> None:
+    split = (Sibling("a.mp3", "A", "One", None), Sibling("b.mp3", "B", "Two", None))
+    assert context_candidates(item("Glass Tower.mp3", title="Glass Tower", siblings=split)) == []
+
+
+def test_a_real_title_with_a_real_artist_needs_no_folder_candidate() -> None:
+    named = NameItem("Glass Tower.mp3", "Glass Tower", "Marlow Quartet", None, 187.0, "A - B")
+    assert context_candidates(named) == []

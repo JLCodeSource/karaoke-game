@@ -249,3 +249,33 @@ def test_these_routes_are_for_hosts_and_know_their_files(api: TestClient) -> Non
     assert api.post("/api/v1/music/files/99999/name", json={"title": "x", "artist": "y"}).status_code == 404
     empty = api.post(f"/api/v1/music/files/{one}/name", json={"title": " ", "artist": "y"})
     assert empty.status_code == 422
+
+
+def test_a_name_with_nothing_to_call_the_file_is_refused_and_a_vanished_file_is_reported(
+    api: TestClient, root: Path, writable: None
+) -> None:
+    del writable
+    one = file_id(api, "Track 01.wav")
+    nothing = api.post(f"/api/v1/music/files/{one}/name", json={"title": "???", "artist": "x", "rename": True})
+    assert nothing.status_code == 422
+    (root / "Disc" / "Track 01.wav").unlink()
+    gone = api.post(f"/api/v1/music/files/{one}/name", json={"title": "Blue Harbour", "artist": "x", "rename": True})
+    assert gone.status_code == 404
+
+
+def test_undo_is_refused_again_while_the_folder_is_read_only(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch, writable: None
+) -> None:
+    del writable
+    wanted = {"title": "Blue Harbour", "artist": "The Paper Lanterns", "rename": True}
+    done = api.post(f"/api/v1/music/files/{file_id(api, 'Track 01.wav')}/name", json=wanted).json()
+    monkeypatch.setenv("MUSIC_MOUNT", "ro")
+    refused = api.post(f"/api/v1/music/files/{done['file_id']}/name/undo")
+    assert refused.status_code == 409
+    assert "read-only" in refused.json()["detail"]
+
+
+def test_big_or_unreadable_playlists_in_the_folder_are_left_out(api: TestClient, root: Path) -> None:
+    (root / "Disc" / "huge.m3u").write_text("#EXTM3U\n" + "x" * (name_finder.MAX_PLAYLIST_BYTES + 1))
+    (root / "Disc" / "folder.m3u").mkdir()
+    assert asked_for(api, "Track 01.wav")["candidates"], "the small playlist still counts"
