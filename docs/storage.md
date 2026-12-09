@@ -10,6 +10,7 @@ Everything the game keeps lives in host folders, not Docker named volumes, so `d
 | `POSTGRES_DATA_DIR` | `$KARAOKE_DATA_DIR/postgres` | the song catalog, singing queue, players and scores (Postgres) |
 | `BACKUP_DATA_DIR` | `$KARAOKE_DATA_DIR/backups` | nightly dumps of the Postgres database |
 | `MUSIC_HOST_ROOT` | `$MUSIC_DIR`, else `~/Music` | override only: the one host folder the library can see, mounted **read-only** at `/music`; see [Your music folders](#your-music-folders) |
+| `MUSIC_MOUNT` | `ro` | `ro` mounts the music folder read-only; `rw` lets a host rename music files from the library, see [Renaming files (optional)](#renaming-files-optional) |
 | `MUSIC_DIR` | `~/Music` | the older name for the same setting; it still works when `MUSIC_HOST_ROOT` is empty |
 | `CADDY_DATA_DIR` | `$KARAOKE_DATA_DIR/caddy` | Caddy's certificates and certificate authority (only with the `https` profile, [https.md](https.md)) |
 
@@ -34,11 +35,34 @@ mounted, so compose mounts **one** host folder, the music root, read-only at `/m
 - **To reach somewhere else**, set `MUSIC_HOST_ROOT` in `.env` and restart: your home folder
   (`MUSIC_HOST_ROOT=/home/you`), a mounted drive (`MUSIC_HOST_ROOT=/mnt/music`), or a whole disk. Then pick the folders
   that hold music in the page.
-- **Read-only, always.** The mount is `:ro` and the app never writes into it: scanning, importing and the lyric lookups
-  only read. A symlink that points outside the root is not followed, and a path with `..` or an absolute path is refused.
+- **Read-only by default.** The mount is `:ro` and the app does not write into it: scanning, importing and the lyric
+  lookups only read. The one exception is the opt-in below. A symlink that points outside the root is not followed, and a path with `..` or an absolute path is refused.
 - **Permissions:** the app runs as an unprivileged user (10001), so it can read only what that user can: give it read
   access (`chmod -R o+rX` on the music, or a group) rather than running anything as root.
 - Removing a folder from the list forgets its index only. Songs already imported stay in the game.
+
+### Renaming files (optional)
+
+Some files carry names like `Track 01` or `Unknown Artist`. The library's **Name unknown** filter lists them, and a host
+can ask for candidate names (from the folder's cue sheets, playlists and other files, and with an AcoustID key from the
+sound itself) and press **Use this**. That keeps the chosen title and artist **in the game's database only**: your files
+are not touched.
+
+A host can also tick **Also rename the file**. That is the one thing in the game that writes to your music folder, so it
+is off until you turn it on, and it needs a read-write mount:
+
+1. Set `MUSIC_MOUNT=rw` in `.env` and restart (`docker compose up -d`). Without it the option is hidden, with a note saying why.
+2. The app's user must be able to write in the folders (the group or ACL that gives it read access can give write access too).
+
+What a rename does, and does not do:
+
+- It renames the file **inside its own folder** to `Artist - Title` with the same extension, after removing characters
+  some file systems refuse. It never moves a file, and **never overwrites**: if that name is taken, nothing changes.
+- **Other apps will see the new name** (your music player, a sync tool, a backup). A `.lrc` lyrics file beside the song
+  keeps its old name, so rename it too, or its lyrics will no longer pair with the song.
+- Every rename (old and new name, who did it) goes into the host audit log, and the library offers **Undo rename**
+  for as long as the old name is free.
+- Set `MUSIC_MOUNT=ro` again (or remove it) to go back to a read-only mount.
 
 ## Recommended layout on ZFS
 

@@ -17,6 +17,18 @@
   from your music join a visible processing queue that survives a reload, and each finished song moves to Ready to
   sing on its own.
 
+### Real names for "Track 01" files
+
+* The library has a **Name unknown** filter for music files whose title or artist is a placeholder (`Track 01`,
+  `AudioTrack 3`, `01 - Track 1`, `Unknown Artist`, or empty). A host can ask for candidate names: from the folder (a
+  `.cue` or `.m3u` beside the file, the other files' tags, an "Artist - Album" folder name), and by the sound of the
+  song with Chromaprint (`fpcalc`, now in the app image) and AcoustID, resolved through MusicBrainz. Set `ACOUSTID_KEY`
+  in `.env` to turn the sound lookup on; without it only the folder suggestions appear.
+* **Use this** keeps the chosen title and artist in the game's database; nothing changes without a host's choice.
+* Optionally, **Also rename the file** renames it on disk (same folder, never over another file, with an audit-log entry
+  and an Undo). It is off by default: it needs `MUSIC_MOUNT=rw` in `.env`, which mounts your music folder read-write.
+  Read the warning in [docs/storage.md](docs/storage.md#renaming-files-optional) first: other apps see the new name.
+
 ## 0.3.0 (2026-12-08)
 
 Your own music collection is now the way in: point the game at your music folders, and the library on the home page
