@@ -81,3 +81,11 @@ def test_a_read_only_folder_is_reported_as_such(root: Path, monkeypatch: pytest.
     with pytest.raises(ReadOnlyError):
         rename_in_folder(root, "Album/Track 01.mp3", "Blue Harbour.mp3")
     assert (root / "Album" / "Track 01.mp3").exists()
+
+
+def test_an_exact_name_is_kept_as_it_is_for_putting_a_name_back(root: Path) -> None:
+    odd = "Odd: name? (live).mp3"  # legal on Linux, but not a name the game would make
+    assert rename_in_folder(root, "Album/Track 01.mp3", odd, exact=True) == f"Album/{odd}"
+    assert (root / "Album" / odd).read_bytes() == b"audio one"
+    escaped = rename_in_folder(root, f"Album/{odd}", "../back.mp3", exact=True)
+    assert escaped == "Album/back.mp3", "even an exact name stays in the folder"

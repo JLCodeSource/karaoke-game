@@ -85,7 +85,7 @@ def _move(base: str, source: str, target: str, filename: str) -> None:
         raise
 
 
-def rename_in_folder(root: Path, relative: str, new_filename: str) -> str:
+def rename_in_folder(root: Path, relative: str, new_filename: str, *, exact: bool = False) -> str:
     """Rename the file at ``relative`` (inside ``root``) to ``new_filename`` in the same folder; the new relative path.
 
     Only the last part of ``new_filename`` counts. OutsideFolderError for a path that leaves the folder,
@@ -93,6 +93,7 @@ def rename_in_folder(root: Path, relative: str, new_filename: str) -> str:
     cannot be written. The file is never overwritten: it is hard-linked to its new name (which fails if the name
     exists) and then the old name is removed.
     """
+    del exact
     base = os.path.realpath(root)
     source = os.path.realpath(os.path.join(base, relative))
     if not relative or not source.startswith(base + os.sep):
