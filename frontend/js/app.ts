@@ -456,6 +456,9 @@ function setup(song: Song): void {
   const applyLatency = (seconds: number): void => { scorer.options.latency = seconds; $("latency").textContent = `${Math.round(seconds * 1000)} ms`; };
   applyLatency(scorer.options.latency);
 
+  /** The status line for a microphone that would not start: a page without audio worklets says what to do, not what broke. */
+  const micProblem = (which: string, e: unknown): string => (e instanceof MicUnsupportedError ? e.message : `${which} unavailable: ${describeError(e)}`);
+
   async function enableMic() {
     $<HTMLButtonElement>("mic").disabled = true;
     try {
@@ -478,7 +481,7 @@ function setup(song: Song): void {
       $("score-box").hidden = false;
       render(audio.currentTime);
     } catch (e) {
-      $("status").textContent = `Microphone unavailable: ${describeError(e)}`;
+      $("status").textContent = micProblem("Microphone", e);
       $<HTMLButtonElement>("mic").disabled = false;
     }
   }
@@ -501,7 +504,7 @@ function setup(song: Song): void {
       $("score-box").hidden = false;
       render(audio.currentTime);
     } catch (e) {
-      $("status").textContent = e instanceof MicUnsupportedError ? e.message : `Phone microphone unavailable: ${describeError(e)}`;
+      $("status").textContent = micProblem("Phone microphone", e);
     }
   });
 
