@@ -400,7 +400,7 @@ class SeparationEngine:
                 )
                 self._mix_accompaniment(option, Path(output_dir))
                 self._check_stems(Path(output_dir), expected)
-                self._record(quality, option, time.perf_counter() - started, audio_length(audio_path), other_gpu_processes)
+                self._record(quality, option, time.perf_counter() - started, length, other_gpu_processes)
         except Exception as err:
             log_failure(f"Separation failed (quality {quality})", err)
             # our own errors name a stem, never a path; any other error is only named by its class
