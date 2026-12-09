@@ -6,12 +6,17 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 import soundfile
-from test_audio_decode import SECONDS, damaged_mp3
 
 from separation_engine import SeparationEngine, SeparationError
 from shared.utils.audio_decode import LENGTH_TOLERANCE_SECONDS
-from shared.utils.synth_clip import SAMPLE_RATE, write_wav
+from shared.utils.synth_clip import SAMPLE_RATE, write_damaged_mp3, write_wav
 from stem_separator import StemSeparationError, StemSeparator
+
+SECONDS = 40
+
+
+def damaged_mp3(directory: Path) -> Path:
+    return write_damaged_mp3(directory / "clip.mp3", SECONDS)
 
 
 def tone(seconds: float) -> np.ndarray:
