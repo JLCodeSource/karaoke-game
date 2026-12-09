@@ -37,7 +37,7 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (base / "Disc" / "mix.m3u").write_text(PLAYLIST)
     monkeypatch.setenv("MUSIC_ROOT", str(base))
     monkeypatch.delenv("ACOUSTID_KEY", raising=False)
-    monkeypatch.delenv("MUSIC_MOUNT", raising=False)
+    monkeypatch.delenv("MUSIC_READ_ONLY", raising=False)
     return base
 
 
@@ -190,7 +190,7 @@ def test_renaming_the_file_needs_the_folder_to_be_mounted_read_write(api: TestCl
 
 @pytest.fixture
 def writable(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MUSIC_MOUNT", "rw")
+    monkeypatch.setenv("MUSIC_READ_ONLY", "false")
 
 
 def test_renaming_the_file_changes_its_name_on_disk_and_is_logged(api: TestClient, root: Path, writable: None) -> None:
@@ -269,7 +269,7 @@ def test_undo_is_refused_again_while_the_folder_is_read_only(
     del writable
     wanted = {"title": "Blue Harbour", "artist": "The Paper Lanterns", "rename": True}
     done = api.post(f"/api/v1/music/files/{file_id(api, 'Track 01.wav')}/name", json=wanted).json()
-    monkeypatch.setenv("MUSIC_MOUNT", "ro")
+    monkeypatch.setenv("MUSIC_READ_ONLY", "true")
     refused = api.post(f"/api/v1/music/files/{done['file_id']}/name/undo")
     assert refused.status_code == 409
     assert "read-only" in refused.json()["detail"]
