@@ -3,6 +3,7 @@
 import json
 import logging
 from collections.abc import Callable
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -202,7 +203,7 @@ async def test_lookup_logs_name_the_host_and_error_class_never_the_title(
     client, _ = transport(lambda _: httpx.Response(500))
     assert await find_lyrics(client, "Secret Artist", "Secret Title", 200.0) is None
     said = text_of(logged)
-    assert "lrclib.net" in said.replace(":", " ").replace(",", " ").split(), said  # the host as a word, not a substring
+    assert any(urlsplit(f"//{word.strip(':,')}").hostname == "lrclib.net" for word in said.split()), said
     assert "ConnectError" in said
     assert "500" in said
     for hidden in ("Secret", "track_name", "https://", "?"):

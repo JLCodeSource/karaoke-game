@@ -75,7 +75,7 @@ def _existing_folder(root: Path | None, relative: str) -> tuple[Path, Path]:
     """(the music root, the folder ``relative`` names inside it): 404 without a root or such a folder, 400 outside the root."""
     base = _need_root(root).resolve()
     real, top = os.path.realpath(_inside_or_400(base, relative)), os.path.realpath(base)
-    if real != top and not real.startswith(top + os.sep):  # checked before any filesystem call on the path
+    if not (real + os.sep).startswith(top + os.sep):  # checked before any filesystem call on the path
         raise HTTPException(status.HTTP_400_BAD_REQUEST, NOT_INSIDE)
     if not os.path.isdir(real):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such folder")
@@ -132,7 +132,7 @@ class Browsing(BaseModel):
 def _subfolders(base: Path, directory: Path) -> list[Path]:
     """The folders directly in ``directory`` that are visible (not hidden) and really inside ``base``."""
     real, root = os.path.realpath(directory), os.path.realpath(base)
-    if real != root and not real.startswith(root + os.sep):  # checked before any filesystem call on the path
+    if not (real + os.sep).startswith(root + os.sep):  # checked before any filesystem call on the path
         raise OutsideFolderError(str(directory))
     found = [
         Path(entry.path)
