@@ -7,6 +7,7 @@ import {
   signInWithPasskey, signOut, startTotp, totpState, whoAmI,
 } from "./account.js";
 import { claimGuestScores } from "./performances.js";
+import { sameSiteBack } from "./back-link.js";
 
 /** The browser's own "the person dismissed the passkey dialog". */
 const isCancel = (err: unknown): boolean => err instanceof Error && err.name === "NotAllowedError";
@@ -101,8 +102,8 @@ const attempt = async (fn: (name: string, password: string) => Promise<unknown>)
     const password = $<HTMLInputElement>("password");
     await fn($<HTMLInputElement>("name").value, password.value);
     password.value = "";
-    const back = new URLSearchParams(location.search).get("back");
-    if (back && back.startsWith("/") && !back.startsWith("//")) location.href = back;
+    const back = sameSiteBack(new URLSearchParams(location.search).get("back"), location.origin);
+    if (back) location.href = back;
     else await show();
   } catch (err: unknown) {
     if (err instanceof AccountError && err.codeRequired) {
