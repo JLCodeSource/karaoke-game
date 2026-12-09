@@ -56,13 +56,19 @@ class ChosenName(BaseModel):
     rename: bool = False
 
 
+def _directory_of(root: Path, root_path: str) -> str | None:
+    """The real directory of a music file, or None when its path leads out of the music root."""
+    base = os.path.realpath(root)
+    source = os.path.realpath(os.path.join(base, root_path))
+    if not source.startswith(base + os.sep):
+        return None
+    return os.path.dirname(source)
+
+
 def _can_rename(root: Path, file: IndexedFile, settings: Settings) -> bool:
     """Renaming is on, and the app may write in the directory the file is in."""
-    base = os.path.realpath(root)
-    source = os.path.realpath(os.path.join(base, file.root_path))
-    if not source.startswith(base + os.sep):
-        return False
-    return settings.music_writable and os.access(os.path.dirname(source), os.W_OK)
+    directory = _directory_of(root, file.root_path)
+    return settings.music_writable and directory is not None and os.access(directory, os.W_OK)
 
 
 async def _file(library: MusicLibrary | None, file_id: int) -> tuple[MusicLibrary, IndexedFile]:
@@ -73,11 +79,11 @@ async def _file(library: MusicLibrary | None, file_id: int) -> tuple[MusicLibrar
     return index, found[0]
 
 
-def _playlists(root: Path, directory_path: str) -> tuple[tuple[str, str], ...]:
+def _playlists(root: Path, root_path: str) -> tuple[tuple[str, str], ...]:
     """The cue sheets and playlists in the file's directory (name and text), each at most ``MAX_PLAYLIST_BYTES``."""
     base = os.path.realpath(root)
-    directory = os.path.realpath(os.path.join(base, directory_path))
-    if directory != base and not directory.startswith(base + os.sep):
+    directory = _directory_of(root, root_path)
+    if directory is None:
         return ()
     found: list[tuple[str, str]] = []
     for name in sorted(os.listdir(directory)):
@@ -107,7 +113,7 @@ async def _item(index: MusicLibrary, root: Path, file: IndexedFile) -> NameItem:
         duration=file.duration,
         folder_name=posixpath.basename(here.rstrip("/")),
         siblings=siblings,
-        playlists=_playlists(root, here or "."),
+        playlists=_playlists(root, file.root_path),
     )
 
 
