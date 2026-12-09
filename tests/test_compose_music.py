@@ -50,7 +50,7 @@ def test_no_folder_is_scanned_before_the_host_picks_one() -> None:
 def test_compose_never_creates_a_missing_music_folder_as_root() -> None:
     """Docker would make a missing bind source owned by root; with this off it refuses to start instead."""
     [mount] = music_mounts(HOME="/home/someone")
-    assert mount["bind"] == {"create_host_path": False}
+    assert not mount["bind"].get("create_host_path")  # compose config leaves a false out; the short form says True
 
 
 def run_make_up(tmp_path: Path, **env: str) -> list[str]:
