@@ -46,15 +46,12 @@ test("a file already in the game whose song the search did not list still shows 
   assert.deepEqual(items.map((i) => [i.key, i.inGame, i.inFolder, i.songId]), [["song:s9", true, true, "s9"]]);
 });
 
-test("the filters narrow by where a song is, lyrics and pitch, and combine", () => {
+test("the filters narrow by lyrics and pitch, and combine", () => {
   const items = mergeLibrary(songs, files);
   const keys = (f: Parameters<typeof filterItems>[1]) => filterItems(items, f).map((i) => i.key);
-  assert.deepEqual(keys({ where: "all", lyrics: false, pitch: false }), ["song:s1", "song:s2", "file:2", "file:3"]);
-  assert.deepEqual(keys({ where: "game", lyrics: false, pitch: false }), ["song:s1", "song:s2"]);
-  assert.deepEqual(keys({ where: "folders", lyrics: false, pitch: false }), ["song:s1", "file:2", "file:3"]);
-  assert.deepEqual(keys({ where: "all", lyrics: true, pitch: false }), ["song:s1", "file:3"]);
-  assert.deepEqual(keys({ where: "all", lyrics: false, pitch: true }), ["song:s1"]);
-  assert.deepEqual(keys({ where: "folders", lyrics: true, pitch: true }), ["song:s1"]);
+  assert.deepEqual(keys({ lyrics: false, pitch: false }), ["song:s1", "song:s2", "file:2", "file:3"]);
+  assert.deepEqual(keys({ lyrics: true, pitch: false }), ["song:s1", "file:3"]);
+  assert.deepEqual(keys({ lyrics: false, pitch: true }), ["song:s1"]);
 });
 
 test("an in-game song with notes (a difficulty rating) has pitch; one without notes is not known", () => {
@@ -62,7 +59,7 @@ test("an in-game song with notes (a difficulty rating) has pitch; one without no
   const unrated: SongSummary = { song_id: "r2", title: "Unrated", status: "completed", difficulty: null };
   const items = mergeLibrary([rated, unrated], []);
   assert.deepEqual(items.map((i) => i.hasPitch), [true, null]);
-  assert.deepEqual(filterItems(items, { where: "all", lyrics: false, pitch: true }).map((i) => i.key), ["song:r1"]);
+  assert.deepEqual(filterItems(items, { lyrics: false, pitch: true }).map((i) => i.key), ["song:r1"]);
 });
 
 test("a folder file that knows nothing, or says no, does not take pitch away from a song with notes", () => {

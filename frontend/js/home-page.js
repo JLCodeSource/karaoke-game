@@ -93,7 +93,7 @@ function showChosen() {
     button.disabled = working || count === 0;
 }
 function filters() {
-    return { where: "all", lyrics: $("has-lyrics").checked, pitch: $("has-pitch").checked };
+    return { lyrics: $("has-lyrics").checked, pitch: $("has-pitch").checked };
 }
 /** "4 songs", or "1 of 4 songs" when the filters hide some. */
 function countLabel(shown, all) {

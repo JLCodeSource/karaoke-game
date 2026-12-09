@@ -19,10 +19,7 @@ export interface LibraryItem {
   cover: string | null;
 }
 
-export type Where = "all" | "game" | "folders";
-
 export interface Filters {
-  where: Where;
   lyrics: boolean;
   pitch: boolean;
 }
@@ -86,11 +83,8 @@ export function mergeLibrary(songs: readonly SongSummary[], files: readonly Musi
 }
 
 /** The items that pass every chosen filter. */
-export function filterItems(items: readonly LibraryItem[], { where, lyrics, pitch }: Filters): LibraryItem[] {
-  return items.filter(
-    (i) =>
-      (where !== "game" || i.inGame) && (where !== "folders" || i.inFolder) && (!lyrics || i.hasLyrics) && (!pitch || i.hasPitch === true),
-  );
+export function filterItems(items: readonly LibraryItem[], { lyrics, pitch }: Filters): LibraryItem[] {
+  return items.filter((i) => (!lyrics || i.hasLyrics) && (!pitch || i.hasPitch === true));
 }
 
 /** Where a song stands in the processing queue. */

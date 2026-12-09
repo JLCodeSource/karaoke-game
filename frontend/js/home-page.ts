@@ -2,7 +2,7 @@
 // filters, with a way to send chosen folder files into processing and watch each one get ready.
 import { describeError } from "./errors.js";
 import { byId as $, coverImage, make, makeButton } from "./dom.js";
-import { filterItems, mergeLibrary, queueState, splitLibrary, type LibraryItem, type QueueState, type Split, type Where } from "./home-library.js";
+import { filterItems, mergeLibrary, queueState, splitLibrary, type LibraryItem, type QueueState, type Filters, type Split } from "./home-library.js";
 import { hideKeyForHost, KEY_STORE } from "./host-key.js";
 import { changeSong, explainStatus, fetchStatus, listAllSongs } from "./ingest.js";
 import { debounce, libraryParams, songPage } from "./library.js";
@@ -113,8 +113,8 @@ function showChosen(): void {
   button.disabled = working || count === 0;
 }
 
-function filters(): { where: Where; lyrics: boolean; pitch: boolean } {
-  return { where: "all", lyrics: $<HTMLInputElement>("has-lyrics").checked, pitch: $<HTMLInputElement>("has-pitch").checked };
+function filters(): Filters {
+  return { lyrics: $<HTMLInputElement>("has-lyrics").checked, pitch: $<HTMLInputElement>("has-pitch").checked };
 }
 
 /** "4 songs", or "1 of 4 songs" when the filters hide some. */
