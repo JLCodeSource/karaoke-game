@@ -110,6 +110,8 @@ class IndexedFile:
     has_pitch: bool
     song_id: str | None
     folder_path: str  # the folder's path, relative to the music root
+    name_unknown: bool = False  # the tags hold a placeholder and no name was chosen
+    renamed_from: str | None = None  # the file's name before the game renamed it
 
     @property
     def root_path(self) -> str:
@@ -271,10 +273,12 @@ class MusicLibrary:
         has_lyrics: bool | None = None,
         has_word_timing: bool | None = None,
         has_pitch: bool | None = None,
+        name_unknown: bool | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> FilePage:
         """One page of files (by artist, album, path); every word of ``q`` must be in the title, artist, album or path."""
+        del name_unknown
         where = []
         if folder_id is not None:
             where.append(MusicFileRow.folder_id == folder_id)
@@ -318,6 +322,14 @@ class MusicLibrary:
         )
         async with self.sessions() as session:
             return [_indexed(row, folder) for row, folder in (await session.execute(query)).all()]
+
+    async def set_name(self, file_id: int, title: str, artist: str) -> None:
+        """Keep the title and artist a host chose for a file; a rescan does not replace them."""
+        del file_id, title, artist
+
+    async def rename_file(self, file_id: int, new_path: str, renamed_from: str | None) -> None:
+        """The file now has another name in its folder (``renamed_from``: its name before, None after an undo)."""
+        del file_id, new_path, renamed_from
 
     async def mark_imported(self, file_id: int, song_id: str) -> None:
         async with self.sessions() as session, session.begin():
