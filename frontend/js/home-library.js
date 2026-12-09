@@ -14,6 +14,8 @@ function songItem(song) {
         hasLyrics: song.has_lyrics === true,
         hasPitch: song.difficulty ? true : null, // a rating exists only once the song has sung notes
         cover: coverUrl(song),
+        nameUnknown: false,
+        renamedFrom: null,
     };
 }
 /** Put a folder file on an item: it is in the folders, and brings its pitch, lyrics and (without a cover) its art. */
@@ -39,6 +41,8 @@ function fileItem(file) {
         hasLyrics: false,
         hasPitch: null,
         cover: null,
+        nameUnknown: false,
+        renamedFrom: null,
     };
     addFile(item, file);
     return item;

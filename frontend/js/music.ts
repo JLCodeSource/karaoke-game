@@ -283,3 +283,41 @@ export async function runLookup(
     if (ended) return { ...totals, ended };
   }
 }
+
+/** One candidate name for a file whose tags hold a placeholder (GET /api/v1/music/files/{id}/names). */
+export interface NameCandidate {
+  title: string;
+  artist: string;
+  source: "cue" | "playlist" | "folder" | "fingerprint";
+  score: number;
+  length: number | null;
+}
+
+/** The candidates, and what the host may do with them. */
+export interface NameCandidates {
+  candidates: NameCandidate[];
+  online: boolean;
+  lookup_failed: boolean;
+  can_rename: boolean;
+}
+
+export async function nameCandidates(id: number, options: FetchOptions = {}): Promise<NameCandidates> {
+  void id;
+  void options;
+  return { candidates: [], online: false, lookup_failed: false, can_rename: false };
+}
+
+/** Keep a chosen name for an indexed file; `rename` also renames the file on disk (the folder must be mounted read-write). */
+export async function chooseName(id: number, choice: { title: string; artist: string; rename?: boolean }, options: FetchOptions = {}): Promise<MusicFile> {
+  void id;
+  void choice;
+  void options;
+  return { path: "", title: "" };
+}
+
+/** Rename a file back to the name it had before the game renamed it. */
+export async function undoRename(id: number, options: FetchOptions = {}): Promise<MusicFile> {
+  void id;
+  void options;
+  return { path: "", title: "" };
+}

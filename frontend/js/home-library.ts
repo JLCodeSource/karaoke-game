@@ -17,11 +17,17 @@ export interface LibraryItem {
   /** Whether the file has a pitch trace; null when nobody knows. */
   hasPitch: boolean | null;
   cover: string | null;
+  /** The file's tags hold a placeholder ("Track 01", "Unknown Artist") and no name was chosen for it. */
+  nameUnknown: boolean;
+  /** The file's path in its folder before the game renamed it, which Undo puts back; null when it was not renamed. */
+  renamedFrom: string | null;
 }
 
 export interface Filters {
   lyrics: boolean;
   pitch: boolean;
+  /** Only files whose name is unknown. */
+  unknown?: boolean;
 }
 
 function songItem(song: SongSummary): LibraryItem {
@@ -37,6 +43,8 @@ function songItem(song: SongSummary): LibraryItem {
     hasLyrics: song.has_lyrics === true,
     hasPitch: song.difficulty ? true : null, // a rating exists only once the song has sung notes
     cover: coverUrl(song),
+    nameUnknown: false,
+    renamedFrom: null,
   };
 }
 
@@ -63,6 +71,8 @@ function fileItem(file: MusicFile): LibraryItem {
     hasLyrics: false,
     hasPitch: null,
     cover: null,
+    nameUnknown: false,
+    renamedFrom: null,
   };
   addFile(item, file);
   return item;
