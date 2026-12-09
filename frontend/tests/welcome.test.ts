@@ -60,7 +60,7 @@ test("with a host but nobody signed in, it asks to sign in", async () => {
   assert.deepEqual(shown(page), ["host-signin"]);
 });
 
-test("a signed-in host with nothing mounted is told to set MUSIC_HOST_ROOT in .env and restart", async () => {
+test("a signed-in host with nothing mounted is shown the mount hint", async () => {
   const page = open({ music_mounted: false });
   await showGuide();
   await settle(4);
