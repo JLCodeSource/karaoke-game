@@ -119,6 +119,8 @@ function showView(name, focus = false) {
     if (focus)
         $(`tab-${name}`).focus();
 }
+/** The game songs that are not ready yet. */
+const queueOf = () => splitLibrary(items).queue;
 /** Why a failed song failed, asked once; the queue is drawn again when the server has answered. */
 async function explainFailure(item) {
     if (!item.songId || reasons.has(item.songId))
@@ -130,7 +132,7 @@ async function explainFailure(item) {
     catch (err) {
         reasons.set(item.songId, describeError(err));
     }
-    drawQueue(splitLibrary(items).queue);
+    drawQueue(queueOf());
 }
 /** Try a failed song again, from its original; the queue is read again to show it waiting. */
 async function retry(item) {
@@ -208,7 +210,7 @@ async function refresh(quietly = false) {
         if (ask === latest) {
             $("status").textContent = describeError(err);
             if (quietly)
-                followQueue(splitLibrary(items).queue); // a failed read is not the end of the wait
+                followQueue(queueOf()); // a failed read is not the end of the wait
         }
     }
 }
