@@ -92,3 +92,21 @@ export function filterItems(items: readonly LibraryItem[], { where, lyrics, pitc
       (where !== "game" || i.inGame) && (where !== "folders" || i.inFolder) && (!lyrics || i.hasLyrics) && (!pitch || i.hasPitch === true),
   );
 }
+
+/** Where a song stands in the processing queue. */
+export type QueueState = "queued" | "processing" | "ready" | "failed";
+
+/** The library in the three places the home page shows it: ready to sing, still in the pool of files, and the queue between. */
+export interface Split {
+  ready: LibraryItem[];
+  pool: LibraryItem[];
+  queue: LibraryItem[];
+}
+
+export function splitLibrary(_items: readonly LibraryItem[]): Split {
+  return { ready: [], pool: [], queue: [] };
+}
+
+export function queueState(_item: LibraryItem): QueueState {
+  return "queued";
+}

@@ -61,3 +61,9 @@ export function mergeLibrary(songs, files) {
 export function filterItems(items, { where, lyrics, pitch }) {
     return items.filter((i) => (where !== "game" || i.inGame) && (where !== "folders" || i.inFolder) && (!lyrics || i.hasLyrics) && (!pitch || i.hasPitch === true));
 }
+export function splitLibrary(_items) {
+    return { ready: [], pool: [], queue: [] };
+}
+export function queueState(_item) {
+    return "queued";
+}

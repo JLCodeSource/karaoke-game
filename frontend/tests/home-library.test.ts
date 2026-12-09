@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { filterItems, mergeLibrary } from "../js/home-library.ts";
+import { filterItems, mergeLibrary, queueState, splitLibrary } from "../js/home-library.ts";
 import type { SongSummary } from "../js/library.ts";
 import type { MusicFile } from "../js/music.ts";
 
@@ -72,4 +72,22 @@ test("a folder file that knows nothing, or says no, does not take pitch away fro
     { file_id: 6, path: "m/r3.mp3", title: "Rated", song_id: "r3", has_pitch: false },
   ]);
   assert.deepEqual(items.map((i) => i.hasPitch), [true, true]);
+});
+
+test("the library splits into ready to sing, the pool of unprocessed files, and the queue of songs not ready yet", () => {
+  const more: SongSummary[] = [...songs, { song_id: "s3", title: "Failing", status: "failed" }, { song_id: "s4", title: "Waiting", status: "queued" }];
+  const items = mergeLibrary(more, files);
+  const split = splitLibrary(items);
+  assert.deepEqual(split.ready.map((i) => i.key), ["song:s1"]);
+  assert.deepEqual(split.queue.map((i) => i.key), ["song:s2", "song:s3", "song:s4"]);
+  assert.deepEqual(split.pool.map((i) => i.key), ["file:2", "file:3"]);
+});
+
+test("a queued song says whether it waits, is being prepared, failed, or is ready", () => {
+  const state = (status: string | null) => queueState({ ...mergeLibrary([{ song_id: "x", title: "X", status: status ?? undefined }], [])[0]! });
+  assert.equal(state("queued"), "queued");
+  assert.equal(state("processing"), "processing");
+  assert.equal(state("failed"), "failed");
+  assert.equal(state("completed"), "ready");
+  assert.equal(state(null), "queued", "a song whose status is unknown waits");
 });
