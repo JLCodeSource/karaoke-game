@@ -228,6 +228,11 @@ refactor.
   worker hands over its suggestions for new beads (filed with a `discovered-from` link and listed in its final report),
   runs `bd sync`, and the coordinator archives it and starts a new session for the next bead. A finished worker is never
   handed a second bead: a fresh session starts from its brief, not from a long history.
+- **Unattended runs (exception to one session per bead).** When the coordinator works unattended (overnight, or from
+  its own scheduled turns), it cannot start new sessions, so a worker that has finished a bead may be given its next
+  bead in the same session. At the end of every bead that session is cleared (`/clear`), not archived, so each bead
+  still starts from a fresh context. Workers meant for this are started with Remote Control off, because a session
+  serving Remote Control cannot be cleared. The coordinator still reviews, approves and records each bead separately.
 - **Archiving:** once a worker's PR is approved and it has handed over its new-bead suggestions (one session per bead),
   read the suggestions (file any it missed), check its worktree holds nothing uncommitted or unpushed, and archive it.
   The user approved this once for every worker. Archiving anything else (the coordinator, or a worker with unfinished
