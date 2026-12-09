@@ -35,6 +35,7 @@ def redirect(to: str) -> httpx.Response:
     [
         "https://lrclib.net/api/search",
         "https://musicbrainz.org/ws/2/recording",
+        "https://api.acoustid.org/v2/lookup",
         "https://coverartarchive.org/release/abc/front-250",
         "https://archive.org/download/x/front.jpg",
         "https://ia800000.us.archive.org/1/items/x/front.jpg",
