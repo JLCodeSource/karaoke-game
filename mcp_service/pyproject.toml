@@ -5,7 +5,7 @@ description = "MCP server for the karaoke game: a thin client over its HTTP API,
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "fastmcp==4.2.6",  # pinned: the MCP surface the assistants see changes between releases
+    "fastmcp==4.2.7",  # pinned: the MCP surface the assistants see changes between releases
     "httpx>=0.28.1",
 ]
 
