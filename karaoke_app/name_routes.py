@@ -144,6 +144,14 @@ def _refused(err: RenameError | FileNotFoundError | OutsideFolderError) -> HTTPE
     return HTTPException(status.HTTP_400_BAD_REQUEST, "Not a path inside the music folder")
 
 
+def _rename(folder: Path, file: IndexedFile, new_filename: str) -> str:
+    """Rename the file on disk; its new path in the music root. A refusal becomes the HTTP error that says why."""
+    try:
+        return rename_in_folder(folder, file.root_path, new_filename)
+    except (RenameError, FileNotFoundError, OutsideFolderError) as err:
+        raise _refused(err) from err
+
+
 def _renamed_path(file: IndexedFile, new_root_path: str) -> str:
     """The new path of ``file`` in its folder, given its new path in the music root."""
     return posixpath.join(posixpath.dirname(file.path), posixpath.basename(new_root_path))
@@ -166,9 +174,10 @@ async def choose_name(
         if not _can_rename(folder, settings):
             raise HTTPException(status.HTTP_409_CONFLICT, READ_ONLY)
         try:
-            new_root_path = rename_in_folder(folder, file.root_path, filename_for(file.path, body.artist, body.title))
-        except (RenameError, FileNotFoundError, OutsideFolderError) as err:
+            new_filename = filename_for(file.path, body.artist, body.title)
+        except InvalidNameError as err:
             raise _refused(err) from err
+        new_root_path = _rename(folder, file, new_filename)
         new_path = _renamed_path(file, new_root_path)
         await log_host_action(audit, actor, "rename file", f"{file.root_path} -> {new_root_path}")
     await index.set_name(file_id, body.title, body.artist)
@@ -192,10 +201,7 @@ async def undo_rename(
         raise HTTPException(status.HTTP_409_CONFLICT, "This file was not renamed by the game, so there is nothing to undo")
     if not _can_rename(folder, settings):
         raise HTTPException(status.HTTP_409_CONFLICT, READ_ONLY)
-    try:
-        old_root_path = rename_in_folder(folder, file.root_path, posixpath.basename(file.renamed_from))
-    except (RenameError, FileNotFoundError, OutsideFolderError) as err:
-        raise _refused(err) from err
+    old_root_path = _rename(folder, file, posixpath.basename(file.renamed_from))
     await index.rename_file(file_id, _renamed_path(file, old_root_path), None)
     await log_host_action(audit, actor, "undo rename", f"{file.root_path} -> {old_root_path}")
     return FileOut.of((await index.files([file_id]))[0])
