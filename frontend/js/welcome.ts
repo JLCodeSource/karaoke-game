@@ -18,8 +18,8 @@ const AT: Record<Step, { stage: number; panel: string }> = {
 };
 const PANELS = ["host-new", "host-signin", "music-mount", "music-pick", "songs-go"];
 const EMPTY =
-  "The music folder has no folders in it. If your music should be here, check that MUSIC_HOST_ROOT in .env points at it " +
-  "and restart the game; otherwise you can still add the whole music folder.";
+  "The music folder has no folders in it. By default it is your Music folder: put your music there, or, to look " +
+  "elsewhere, set MUSIC_HOST_ROOT in .env and restart the game. You can still add the whole music folder.";
 
 /** What the last scan found, kept for the hand-over panel (the guide draws itself again when a scan ends). */
 let lastScan = "";
