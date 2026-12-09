@@ -11,6 +11,7 @@ from test_audio_decode import SECONDS, damaged_mp3
 from separation_engine import SeparationEngine, SeparationError
 from shared.utils.audio_decode import LENGTH_TOLERANCE_SECONDS
 from shared.utils.synth_clip import SAMPLE_RATE, write_wav
+from stem_separator import StemSeparationError, StemSeparator
 
 
 def tone(seconds: float) -> np.ndarray:
@@ -60,3 +61,21 @@ def test_a_stem_that_is_short_fails_the_separation_with_where_it_stopped(tmp_pat
         pytest.raises(SeparationError, match=r"could not be read past 0:07: the file may be damaged"),
     ):
         SeparationEngine(model_dir=str(tmp_path)).separate(str(damaged_mp3(tmp_path)), str(tmp_path / "out"))
+
+
+@pytest.mark.asyncio
+async def test_a_short_stem_reaches_the_song_as_its_reason_and_nothing_is_stored(
+    tmp_path: Path, test_bucket: str, vocal_bucket: str, accompaniment_bucket: str
+) -> None:
+    """The whole path on real MinIO: a damaged source is fetched, separated short and fails with the reason."""
+    stems = StemSeparator(vocal_bucket=vocal_bucket, accompaniment_bucket=accompaniment_bucket)
+    stems.separator = SeparationEngine(model_dir=str(tmp_path))
+    mp3 = damaged_mp3(tmp_path)
+    await stems.minio_client.upload_file(test_bucket, "song.mp3", str(mp3))
+    with (
+        patch("separation_engine.Separator", side_effect=RecordingSeparator(7.4)),
+        pytest.raises(StemSeparationError, match=r"could not be read past 0:07: the file may be damaged"),
+    ):
+        await stems.separate_audio("song", f"minio://{test_bucket}/song.mp3", "fast")
+    assert await stems.minio_client.list_objects(vocal_bucket) == []
+    assert await stems.minio_client.list_objects(accompaniment_bucket) == []
