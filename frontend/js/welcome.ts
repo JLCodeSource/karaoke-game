@@ -4,7 +4,8 @@ import { isHost } from "./account.js";
 import { byId as $, make } from "./dom.js";
 import { describeError } from "./errors.js";
 import { firstRunStep, getFirstRun, type Step } from "./first-run.js";
-import { addFolder, browseFolders, SCAN_POLL_MS, scanLabel, scanStatus, startScan, type ScanJob } from "./music.js";
+import { addFolder, browseFolders, scanLabel, startScan, type ScanJob } from "./music.js";
+import { followScan as follow } from "./scan-follow.js";
 
 /** The guide's stages in order: the host account, the music, the songs, singing. */
 const STAGES = ["host", "music", "songs", "sing"] as const;
@@ -38,23 +39,14 @@ function draw(step: Step): void {
 
 const pickStatus = (text: string): void => void ($("pick-status").textContent = text);
 
-function followScan(job: ScanJob): void {
-  pickStatus(scanLabel(job));
-  if (job.state === "running") {
-    setTimeout(() => void pollScan(job.job_id), SCAN_POLL_MS);
-    return;
-  }
-  lastScan = scanLabel(job);
-  void showGuide();
-}
-
-async function pollScan(jobId: string): Promise<void> {
-  try {
-    followScan(await scanStatus(jobId));
-  } catch (err) {
-    pickStatus(describeError(err));
-  }
-}
+const followScan = (job: ScanJob): void =>
+  follow(job, {
+    status: pickStatus,
+    done: (ended) => {
+      lastScan = scanLabel(ended);
+      void showGuide();
+    },
+  });
 
 /** Add the folder (the music root is "."), then scan it. */
 async function choose(path: string): Promise<void> {

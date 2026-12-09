@@ -28,8 +28,9 @@ mounted, so compose mounts **one** host folder, the music root, read-only at `/m
 "Add folder" browses subfolders of that root, and only those can be added.
 
 - **No setting needed.** Your `~/Music` folder is mounted by default; pick the folders that hold songs in the first-run
-  guide or the "Your music" page. Nothing is scanned until you add a folder. If `~/Music` is missing, create it
-  (`mkdir -p ~/Music`) before the first start: Docker would otherwise create it empty and owned by root.
+  guide or the "Your music" page. Nothing is scanned until you add a folder. If `~/Music` is missing, `make up`
+  creates it for you (as you, not root). A bare `docker compose up` stops with an error instead, so run `mkdir -p ~/Music`
+  first when you start that way.
 - **A `MUSIC_DIR` you already set keeps working** as the mount. It was scanned and registered when the database was
   upgraded to 0.3.0; a new install picks its folders in the app.
 - **To reach somewhere else**, set `MUSIC_HOST_ROOT` in `.env` and restart: your home folder
