@@ -60,6 +60,7 @@ test("a host picks a folder, follows its scan, and adds a song from the library"
     await page.getByRole("link", { name: "Open the library" }).click();
     await expect(page).toHaveURL(/\/$/);
     const rows = page.locator("#library-rows tr");
+    await page.getByRole("tab", { name: /^Your music, not yet processed/ }).click(); // other songs may be ready already
     await expect(rows.filter({ hasText: READY })).toHaveCount(1);
     await expect(page.locator("#first-run")).toBeHidden();
 

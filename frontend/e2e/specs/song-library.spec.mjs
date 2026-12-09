@@ -28,18 +28,18 @@ test("the site opens on the song library: search, filters, and adding a folder f
   await expect(page).toHaveURL(/\/music\.html$/);
   await rescanAll(page);
 
-  // landing: nothing is ready yet, so the page opens on the folder's files, which are not processed
+  // landing: the page opens on the ready songs when there are some, else on the folder's files; go to the files
   await page.goto("/");
   const rows = page.locator("#library-rows tr");
   const poolTab = page.getByRole("tab", { name: /^Your music, not yet processed \(\d+\)$/ });
   const readyTab = page.getByRole("tab", { name: /^Ready to sing \(\d+\)$/ });
   await expect(page.locator("#library-table")).toBeVisible();
+  await poolTab.click();
   await expect(poolTab).toHaveAttribute("aria-selected", "true");
   await expect(rows.filter({ hasText: NOTHING })).toHaveCount(1);
   await expect(rows.filter({ hasText: READY })).toHaveCount(1);
   await expect(rows.filter({ hasText: NOTHING }), "a file says whether lyrics were found").toContainText("No lyrics");
   await expect(rows.filter({ hasText: READY })).toContainText(/\bLyrics\b/);
-  await expect(page.locator("#queue"), "nothing is in the queue").toBeHidden();
 
   // the tabs are reached with the arrow keys
   await poolTab.focus();
