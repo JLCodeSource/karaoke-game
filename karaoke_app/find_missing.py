@@ -93,8 +93,9 @@ class Runner:
             found = await self.perform(item.lookup)
         except LookupFailedError as err:
             await self._failed(run_id, item, throttled=err.throttled)
-        except Exception:  # one lookup's trouble must not stop the rest
-            logger.exception("find missing: a %s lookup failed", item.lookup.kind)  # never the target: it names a song
+        except Exception as err:  # noqa: BLE001 - one lookup's trouble must not stop the rest
+            # never the target, the message or the traceback: any of them can name a song
+            logger.error("find missing: a %s lookup failed (%s)", item.lookup.kind, type(err).__name__)  # noqa: TRY400
             await self.store.record(item.item_id, "failed")
         else:
             await self.store.record(item.item_id, "found" if found else "not_found")
