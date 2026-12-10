@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Administrators, sign-up approval and an Admin page
+
+* A new role above hosts: `host_cli promote-admin <name>` (and `demote-admin`). The **Admin** page lists every account
+  and approves or refuses, disables or enables, makes or removes a host, resets a password, removes a lost second factor
+  and deletes accounts; each action goes into the host audit log.
+* `SIGN_UP=approval` in `.env` makes new accounts wait for an administrator. The default, `open`, is as before.
+* Players can change their password (`POST /api/v1/me/password`), and must after an administrator resets it.
+* Database migration 0014 adds the columns; existing accounts stay approved.
+
 ### A damaged MP3 is no longer cut short
 
 * Separation and the notes decode the song with ffmpeg first, which skips frames it cannot read instead of stopping at
