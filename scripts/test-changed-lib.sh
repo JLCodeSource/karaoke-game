@@ -92,7 +92,7 @@ on_error() {
 e2e_ports() {
   local names=(KAFKA SCHEMA PROXY ADMIN CONSOLE MINIO MINIO_CONSOLE SEPARATION NOTES API) ports i
   # Distinct, and below the kernel's ephemeral range so nothing takes them before docker binds them (shared/testing/ports.py)
-  mapfile -t ports < <(python3 -m shared.testing.ports "$((${#names[@]} + 2))")  # + Caddy's two
+  mapfile -t ports < <(python3 -m shared.testing.ports "$((${#names[@]} + 2))" --owner $$)  # + Caddy's two
   for i in "${!names[@]}"; do export "HOST_PORT_${names[$i]}=${ports[$i]}"; done
   # Caddy's (the https profile, in front of the MCP server): the last two
   export HTTPS_PORT=${ports[${#names[@]}]} HTTP_PORT=${ports[$((${#names[@]} + 1))]}
@@ -163,7 +163,7 @@ stack_leftovers() {
 }
 
 # free_port: a free host port for a test server, below the ephemeral range (shared/testing/ports.py). Run from the repo root.
-free_port() { python3 -m shared.testing.ports 1; }
+free_port() { python3 -m shared.testing.ports 1 --owner $$; }
 
 # take_test_slot: wait for, then hold until the run ends, one of KARAOKE_TEST_SLOTS (default 3) test slots, so that many runs
 # start test servers and compose stacks at once and the rest wait. Slot N is an flock on <KARAOKE_FULLCHECK_LOCK>.N (default
