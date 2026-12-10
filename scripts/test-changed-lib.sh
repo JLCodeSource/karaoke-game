@@ -205,6 +205,60 @@ take_test_slot() {
   done
 }
 
-# start_section NAME COMMAND...: run one section of the checks. finish_sections: wait for them all (stubs: one at a time).
-start_section() { shift; "$@"; }
-finish_sections() { :; }
+# Sections that don't depend on each other run side by side, KARAOKE_TEST_JOBS at once (default: default_slots). Each one
+# writes its own log under $section_logs, printed whole when it ends, so the logs never interleave.
+section_pids=() section_names=() section_began=() failed_sections=()
+
+# start_section NAME COMMAND...: run COMMAND as the section NAME, in a shell of its own, once there is room for it.
+start_section() {
+  local name=$1 limit=${KARAOKE_TEST_JOBS:-$(default_slots)} log
+  shift
+  while [ "${#section_pids[@]}" -ge "$limit" ]; do reap_section; done
+  log="$section_logs/section-${#section_began[@]}.log"
+  echo "== [$(date -u +%H:%M:%S)] started: $name"
+  (
+    set -eE
+    current=$name
+    trap 'on_error "$?" "$BASH_COMMAND" "$LINENO"' ERR
+    "$@"
+  ) >"$log" 2>&1 &
+  section_pids[${#section_began[@]}]=$!
+  section_names[${#section_began[@]}]=$name
+  section_began[${#section_began[@]}]=$SECONDS
+}
+
+# reap_section: wait for whichever section ends next, print its log under its name, and note it when it failed.
+reap_section() {
+  local done_pid='' status=0 n
+  wait -n -p done_pid "${section_pids[@]}" || status=$?
+  for n in "${!section_pids[@]}"; do
+    [ "${section_pids[$n]}" = "$done_pid" ] || continue
+    echo "== [$(date -u +%H:%M:%S)] ${section_names[$n]}"
+    cat "$section_logs/section-$n.log"
+    echo "-- ${section_names[$n]} took $((SECONDS - section_began[n]))s"
+    [ "$status" -eq 0 ] || failed_sections+=("${section_names[$n]}")
+    unset "section_pids[$n]"
+  done
+}
+
+# finish_sections: wait for every section still running; fail, naming them, when any section failed.
+finish_sections() {
+  while [ "${#section_pids[@]}" -gt 0 ]; do reap_section; done
+  [ "${#failed_sections[@]}" -eq 0 ] || {
+    local IFS=,
+    echo "test-changed: failed sections: ${failed_sections[*]}" >&2
+    return 1
+  }
+}
+
+# stop_sections: end the sections still running, and all they started, when the run is cut short.
+stop_sections() {
+  local pid
+  for pid in "${section_pids[@]}"; do kill_tree "$pid"; done
+  section_pids=()
+}
+kill_tree() {
+  local child
+  for child in $(pgrep -P "$1" || true); do kill_tree "$child"; done
+  kill "$1" 2>/dev/null || true
+}
