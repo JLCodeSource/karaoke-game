@@ -14,7 +14,9 @@ Each change is logged in the host audit log with the player's name. The only adm
 demoted, deleted or stripped of their second factor.
 """
 
+import contextlib
 import uuid
+from collections.abc import Iterator
 from datetime import datetime
 from typing import Annotated
 
@@ -58,6 +60,15 @@ def _done() -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@contextlib.contextmanager
+def _keeping_an_administrator() -> Iterator[None]:
+    """409 for a change the accounts refuse because it would leave no administrator."""
+    try:
+        yield
+    except LastAdminError as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, LAST_ADMIN) from err
+
+
 def _not_waiting() -> HTTPException:
     return HTTPException(status.HTTP_409_CONFLICT, "That account is not waiting for approval")
 
@@ -88,10 +99,8 @@ async def refuse(target: Target, accounts: AccountsDep, data: PlayerDataDep, act
 async def _set_disabled(
     target: PlayerInfo, accounts: AccountsDep, actor: Actor, audit: HostAudit | None, *, disabled: bool
 ) -> Response:
-    try:
+    with _keeping_an_administrator():
         await accounts.set_disabled(target.player_id, disabled=disabled)
-    except LastAdminError as err:
-        raise HTTPException(status.HTTP_409_CONFLICT, LAST_ADMIN) from err
     await log_host_action(audit, actor, "disable account" if disabled else "enable account", target.name)
     return _done()
 
@@ -132,10 +141,8 @@ async def remove_host(target: Target, accounts: AccountsDep, actor: ActorDep, au
 
 @router.delete("/{player_id}/admin", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_admin(target: Target, accounts: AccountsDep, actor: ActorDep, audit: AuditDep) -> Response:
-    try:
+    with _keeping_an_administrator():
         removed = await accounts.remove_admin(target.player_id)
-    except LastAdminError as err:
-        raise HTTPException(status.HTTP_409_CONFLICT, LAST_ADMIN) from err
     if not removed:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That player is not an administrator")
     await log_host_action(audit, actor, "demote admin", target.name)
@@ -144,10 +151,8 @@ async def remove_admin(target: Target, accounts: AccountsDep, actor: ActorDep, a
 
 @router.delete("/{player_id}/second-factor", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_second_factor(target: Target, accounts: AccountsDep, actor: ActorDep, audit: AuditDep) -> Response:
-    try:
+    with _keeping_an_administrator():
         await accounts.remove_second_factor(target.player_id)
-    except LastAdminError as err:
-        raise HTTPException(status.HTTP_409_CONFLICT, LAST_ADMIN) from err
     await log_host_action(audit, actor, "remove second factor", target.name)
     return _done()
 
@@ -156,10 +161,8 @@ async def remove_second_factor(target: Target, accounts: AccountsDep, actor: Act
 async def delete_account(
     target: Target, accounts: AccountsDep, data: PlayerDataDep, actor: ActorDep, audit: AuditDep
 ) -> Response:
-    try:  # shut out first: no new sign-in or upload while the data goes, and the only administrator is refused here
+    with _keeping_an_administrator():  # shut out first: no new sign-in or upload while the data goes
         await accounts.set_disabled(target.player_id, disabled=True)
-    except LastAdminError as err:
-        raise HTTPException(status.HTTP_409_CONFLICT, LAST_ADMIN) from err
     await data.erase(target.player_id)
     await accounts.delete_account(target.player_id)
     await log_host_action(audit, actor, "delete account", target.name)
