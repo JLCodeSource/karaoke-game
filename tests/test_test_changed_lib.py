@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests.git_support import without_git_env
-from tests.script_support import fake_on_path
+from tests.script_support import fake_on_path, script_function
 
 LIB = Path(__file__).resolve().parent.parent / "scripts" / "test-changed-lib.sh"
 
@@ -784,9 +784,7 @@ def test_the_browser_tests_reach_the_stack_on_the_hosts_published_port(tmp_path:
 
 def test_the_e2e_step_runs_the_browser_tests_on_its_stack() -> None:
     """After the pipeline tests, on the same stack, before it is taken down."""
-    script = (SCRIPTS / "test-changed.sh").read_text()
-    start = script.index("e2e_section() {")
-    step = script[start : script.index("\n}\n", start)]
+    step = script_function("e2e_section")
     assert step.index("pytest -m e2e tests/e2e") < step.index('browser_e2e "$PWD/frontend"')
 
 
