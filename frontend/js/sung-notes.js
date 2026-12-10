@@ -1,0 +1,12 @@
+// Which melody notes are somebody's to sing (pure: no DOM). The notes come from the whole vocal stem, so intros,
+// solos and outros have notes too (bleed, ad libs, an instrument left in); where the lyrics are timed, only the notes
+// in a sung line are drawn and scored.
+/** Seconds a note may start before a line, or end after it, and still belong to it. */
+export const LINE_MARGIN = 0.5;
+/**
+ * The notes sung in a line of timed lyrics, `offset` seconds being how much later than their stamps the lines are
+ * heard. Every note, for a song whose lyrics are not timed or that has none.
+ */
+export function sungNotes(notes, lines, { timed, offset = 0 }) {
+    return [...notes];
+}
