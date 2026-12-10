@@ -41,6 +41,12 @@
     <button id="stop-lookup" class="btn" hidden>Stop</button>
     <span id="lookup-status" role="status"></span>
   </div>
+  <div class="bar" id="missing-bar" hidden>
+    <button id="find-missing" class="btn" hidden title="Look up every missing name, lyric, word timing, cover and album, a batch at a time">Find what's missing</button>
+    <button id="cancel-missing" class="btn" hidden>Cancel</button>
+    <button id="resume-missing" class="btn" hidden title="Carry on with what is left, and try the failed lookups again">Resume</button>
+    <span id="missing-status" role="status"></span>
+  </div>
   <section id="queue" aria-labelledby="queue-title" hidden>
     <h2 id="queue-title">Processing queue</h2>
     <ul id="queue-list"></ul>
