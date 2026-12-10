@@ -1,6 +1,7 @@
 // The TV page (tv.html): the night on a big screen. Wiring only: tv.ts decides, this draws.
 import { isHost } from "./account.js";
 import { byId as $, say } from "./dom.js";
+import type { LinkHealth } from "./phone.js";
 import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
 import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
@@ -76,6 +77,17 @@ installVideoSink(window, {
   record: (request) => keeper.request(request),
 });
 
+/** How long "Phone is back" stays on screen. */
+const BACK_MS = 3000;
+let linkNote: ReturnType<typeof setTimeout> | undefined;
+/** The phone's media: reconnecting until it is moving again, then back for a moment (null: say nothing). */
+function showLink(health: LinkHealth | null): void {
+  clearTimeout(linkNote);
+  say("tv-link", health === null ? null : health === "reconnecting" ? "Reconnecting to the phone..." : "Phone is back.");
+  if (health === "back") linkNote = setTimeout(() => showLink(null), BACK_MS);
+}
+rooms.onHealth(showLink);
+
 /** A TV with no host signed in still keeps the night's board, as guests, but no account's score or video: say so. */
 async function showHostNotice(): Promise<void> {
   const host = await isHost().catch(() => false);
@@ -87,6 +99,7 @@ function open(turn: Turn | null): void {
   if (turn) void showHostNotice();
   keeper.turn(turn); // and without the last singer's say-so to record
   keeper.singer(null);
+  showLink(null);
   video.show(null); // a new turn starts without the last singer's video; its own phone sends its own
   frame.src = turn ? tvPlayerUrl(turn, { debug: params.get("debug"), fakemic: params.has("fakemic") }) : "about:blank";
   frame.hidden = turn === null;
