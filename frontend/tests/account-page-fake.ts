@@ -5,4 +5,5 @@ export const ACCOUNT_IDS: readonly string[] = [
   "name", "password", "code-box", "code", "create", "error",
   "delete-start", "delete-confirm", "delete-password", "delete-code-box", "delete-code", "delete-sure", "delete-go", "delete-cancel",
   "delete-passkey", "delete-message",
+  "waiting", "new-password-box", "new-password-form", "current-password", "new-password", "new-password-error",
 ];

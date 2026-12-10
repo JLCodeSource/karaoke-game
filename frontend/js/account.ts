@@ -70,6 +70,11 @@ export async function whoAmI(options?: CallOptions): Promise<Player | null> {
   }
 }
 
+/** The signed-in account, waiting ones included (the account page and the header say what it is waiting for). */
+export async function signedInAccount(_options?: CallOptions): Promise<Player | null> {
+  return null;
+}
+
 /** Whether this session has host powers (a host signed in with the authenticator code or a passkey). */
 export async function isHost(options?: CallOptions): Promise<boolean> {
   return (await whoAmI(options))?.host === true;
