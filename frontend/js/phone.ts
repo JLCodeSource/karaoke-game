@@ -4,7 +4,7 @@
 // getUserMedia gives, so `startMic(onFrame, { stream })` and the recorder (`createRecorder(stream)`) work on it as is.
 
 import type { RejoinStore } from "./rejoin.js";
-import { CHECK_MS, createStallWatch, mediaCounters, type MediaStats } from "./stall.js";
+import { CHECK_MS, createStallWatch, mediaCounters, STALL_MS, type MediaStats } from "./stall.js";
 
 /** What the two pages say to each other through the server's relay. */
 export type SignalMessage =
@@ -200,7 +200,7 @@ function createBackoff(): { later(open: () => void): void; worked(): void; cance
 
 /** A watch that repeats for as long as a call lasts must not hold the process open (Node's timers, as the tests run on,
  * can be told so; a browser's are plain numbers). */
-function background(timer: ReturnType<typeof setTimeout>): void {
+function background(timer: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>): void {
   (timer as unknown as { unref?: () => void }).unref?.();
 }
 
@@ -392,7 +392,7 @@ export async function joinAsPhone({
   mediaDevices = navigator.mediaDevices,
   storage = sessionStorageOrNull(),
   rejoin,
-  now: _now,
+  now = () => performance.now(),
   ...impls
 }: {
   room: string;
@@ -406,19 +406,47 @@ export async function joinAsPhone({
   origin?: string;
   mediaDevices?: MediaDevices;
 } & Impls): Promise<PhoneSession> {
-  const stream = await mediaDevices.getUserMedia({
+  const microphone = () => mediaDevices.getUserMedia({
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     video: false,
   });
+  const stream = await microphone();
   const RTC = impls.RTCPeerConnectionImpl ?? RTCPeerConnection;
   let pc: RTCPeerConnection | null = null;
   let camera: MediaStreamTrack | null = null;
   let cameraSender: RTCRtpSender | null = null;
+  let cameraFacing: CameraFacing = "user";
+  const watch = createStallWatch(now);
+  let live = false; // the call has connected
+  let offered = 0; // when the current call was offered
+  let calls = 0; // counts the offers made: an older one that is still waiting for a device gives up
   const sendOffer = async (peer: RTCPeerConnection): Promise<void> => {
     await peer.setLocalDescription(await peer.createOffer());
-    socket.send({ type: "offer", description: peer.localDescription });
+    socket.send({ type: "offer", description: peer.localDescription, ...(peer === unoffered ? { fresh: true } : {}) });
+    if (peer === unoffered) unoffered = null;
+  };
+  let unoffered: RTCPeerConnection | null = null; // a new connection whose first offer is still to go
+  const openCamera = (facing: CameraFacing) => mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 640 } } });
+  /** A phone's browser may end the tracks of a page in the background: take them again. */
+  const revive = async (): Promise<void> => {
+    for (const old of stream.getTracks().filter((track) => track.readyState === "ended")) {
+      const media = await (old === camera ? openCamera(cameraFacing) : microphone());
+      const track = media.getTracks()[0];
+      if (!track) continue;
+      stream.removeTrack(old);
+      stream.addTrack(track);
+      if (old === camera) camera = track;
+    }
   };
   const offer = async (): Promise<void> => {
+    const mine = ++calls;
+    offered = now();
+    live = false;
+    watch.restart();
+    if (stream.getTracks().some((track) => track.readyState === "ended")) {
+      await revive();
+      if (mine !== calls || stopped) return;
+    }
     pc?.close();
     const peer = new RTC(RTC_CONFIG);
     pc = peer;
@@ -427,8 +455,17 @@ export async function joinAsPhone({
       const sender = peer.addTrack(track, stream);
       if (track === camera) cameraSender = sender;
     });
-    wirePeer(peer, socket, onState);
+    wirePeer(peer, { send: (message) => socket.send(message) }, (state) => {
+      live = true;
+      onState(state);
+    });
+    unoffered = peer;
     await sendOffer(peer);
+  };
+  /** The media has stopped: say so and start a new call. */
+  const callAgain = (): void => {
+    onState("reconnecting");
+    void offer();
   };
   /** Stop the camera and take it out of the stream and the connection; whether there was one. */
   const dropCamera = (): boolean => {
@@ -454,12 +491,15 @@ export async function joinAsPhone({
       backoff.worked(); // this join worked
     },
     onPeer: (state) => {
+      if (state === "left") live = false;
       onRecording?.("off"); // a player that comes or goes knows nothing of an earlier say-so: every performance starts unrecorded
       if (state === "joined") void offer();
       else onState("left");
     },
     onMessage: async (message) => {
-      if (message.type === "answer" && pc) await pc.setRemoteDescription(message.description);
+      if (message.type === "stall" && pc && now() - offered >= STALL_MS) callAgain(); // not while a new call is on its way
+      else if (message.type === "recovered") onState("connected");
+      else if (message.type === "answer" && pc) await pc.setRemoteDescription(message.description);
       else if (message.type === "candidate" && pc) await pc.addIceCandidate(message.candidate);
       else if (message.type === "record-state" && RECORDING_STATES.includes(message.state)) onRecording?.(message.state);
     },
@@ -471,15 +511,39 @@ export async function joinAsPhone({
     },
   });
   let socket = connect();
+  /** In the background a page's timers crawl and its media may stop: it is judged again once it is in front. */
+  const hidden = (): boolean => typeof document !== "undefined" && document.visibilityState === "hidden";
+  const check = async (): Promise<void> => {
+    const peer = pc;
+    if (hidden()) return watch.restart();
+    if (!peer || (!live && !watch.stalled)) return;
+    const reports = [...(await peer.getStats()).values()] as MediaStats[];
+    if (peer !== pc || stopped) return; // replaced while we looked
+    const failed = peer.connectionState === "failed" || peer.connectionState === "disconnected";
+    const kinds = [...new Set(stream.getTracks().map((track) => track.kind))];
+    const event = watch.sample(failed ? { call: 0 } : mediaCounters(reports, "outbound", kinds));
+    if (event === "stall") callAgain();
+    else if (event === "retry") socket.close(); // a new call did not help: join the room again, with the same seat
+    else if (event === "recovered") onState("connected");
+  };
+  const watching = setInterval(() => void check(), CHECK_MS);
+  background(watching);
+  const shown = (): void => {
+    if (hidden()) return;
+    watch.restart();
+    if (stream.getTracks().some((track) => track.readyState === "ended")) callAgain();
+  };
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", shown);
   onState("waiting");
   return {
     stream,
     async setCamera(on, facing = "user") {
+      cameraFacing = facing;
       if (!on) {
         if (dropCamera() && pc) await sendOffer(pc);
         return;
       }
-      const media = await mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 640 } } });
+      const media = await openCamera(facing);
       const track = media.getVideoTracks()[0];
       if (!track) throw new Error("No camera");
       dropCamera();
@@ -497,6 +561,8 @@ export async function joinAsPhone({
       stopped = true;
       rejoin?.touch();
       backoff.cancel();
+      clearInterval(watching);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", shown);
       pc?.close();
       socket.close();
       stream.getTracks().forEach((track) => track.stop());
