@@ -16,6 +16,7 @@ import { DEFAULTS as ROLL, drawRoll, pitchRange } from "./roll.js";
 import { createTrail, trailPath } from "./trail.js";
 import { createTraceSession, toTraceFrame, traceDownload, traceRequested, type TraceOutcome, type TraceSource } from "./pitch-trace.js";
 import { JUMP_SECONDS, jumpTarget, notesAfter } from "./jump.js";
+import { sungNotes } from "./sung-notes.js";
 import { createRecorder, ghostRuns, loadGhost, saveIfBest } from "./ghost.js";
 import { COMBO_SHOW_AT, comboOf, formatCombo, formatComboResult, type ComboResult } from "./combo.js";
 import { SCENES, loadScene, saveScene, sceneColors, sceneMaker, type SceneId } from "./backdrop.js";
@@ -105,12 +106,15 @@ async function setupStems(songId: string, music: HTMLAudioElement, guide: HTMLAu
   $("stems-box").hidden = false;
 }
 
-function setup(song: Song): void {
+function setup(loaded: Song): void {
   const audio = $<HTMLAudioElement>("audio");
   const canvas = $<HTMLCanvasElement>("roll");
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("This browser cannot draw the roll (no 2D canvas).");
   // Key change: the note targets move at once; the audio goes through a pitch shifter, loaded the first time.
+  // only what is sung in a line is drawn and scored; the nudge is the one this browser had when the song opened
+  const heardOffset = loaded.lyricOffset + loadNudge(loaded.id);
+  const song: Song = { ...loaded, notes: sungNotes(loaded.notes, loaded.lines, { timed: loaded.lyricsTimed, offset: heardOffset }) };
   let shift = loadKey(song.id);
   const originalPitches = applyShift(song.notes, shift); // the pitches as stored, before any shift
   let shiftDelay = 0; // seconds the shifter holds the sound back; the song clock is moved back by as much
