@@ -4,10 +4,12 @@
 // getUserMedia gives, so `startMic(onFrame, { stream })` and the recorder (`createRecorder(stream)`) work on it as is.
 
 import type { RejoinStore } from "./rejoin.js";
+import { CHECK_MS, createStallWatch, mediaCounters, type MediaStats } from "./stall.js";
 
 /** What the two pages say to each other through the server's relay. */
 export type SignalMessage =
-  | { type: "offer" | "answer"; description: RTCSessionDescriptionInit }
+  | { type: "offer" | "answer"; description: RTCSessionDescriptionInit; fresh?: boolean } // fresh: a new call, not a change to this one
+  | { type: "stall" | "recovered" } // player -> phone: its media stopped, or is moving again
   | { type: "candidate"; candidate: RTCIceCandidateInit }
   | ({ type: "record" } & RecordingRequest) // phone -> player: the singer agrees (or withdraws)
   | { type: "record-state"; state: RecordingState }; // player -> phone: where it stands
@@ -182,6 +184,12 @@ function resumeSecret(storage: ResumeStorage | null, room: string): { value: str
   };
 }
 
+/** A watch that repeats for as long as a call lasts must not hold the process open (Node's timers, as the tests run on,
+ * can be told so; a browser's are plain numbers). */
+function background(timer: ReturnType<typeof setTimeout>): void {
+  (timer as unknown as { unref?: () => void }).unref?.();
+}
+
 /** A socket that tells `onPeer("joined"|"left")` and `onMessage(object)`; `send(object)`; `close()`. */
 function openSocket(url: string, { onPeer, onMessage, onResume, onClose, WebSocketImpl = WebSocket }: SocketHandlers): { send(object: unknown): void; close(): void } {
   const socket = new WebSocketImpl(url);
@@ -221,8 +229,8 @@ export async function openPhoneLink({
   onClosed,
   room: given,
   release = false,
-  onHealth: _onHealth,
-  now: _now,
+  onHealth,
+  now = () => performance.now(),
   fetchImpl = fetch,
   origin = location.origin,
   ...impls
@@ -246,7 +254,36 @@ export async function openPhoneLink({
   const { room, playerToken: token, joinUrl, qrSvg } = phoneRoom;
   const RTC = impls.RTCPeerConnectionImpl ?? RTCPeerConnection;
   let pc: RTCPeerConnection | null = null;
+  const watch = createStallWatch(now);
+  let incoming: MediaStream | null = null; // what the call carries: the media expected to be moving
+  let watching: ReturnType<typeof setTimeout> | undefined;
+  let lost = false; // a connected phone has left the room: say when it is back
+  let live = false; // the call has connected
+  /** Look at the call's counters, and again in a while: a stall asks the phone for a new call. */
+  const check = async (): Promise<void> => {
+    const peer = pc;
+    if (!peer || (!live && !watch.stalled)) return;
+    const reports = [...(await peer.getStats()).values()] as MediaStats[];
+    if (peer !== pc) return; // replaced while we looked
+    const kinds = [...new Set((incoming?.getTracks() ?? []).map((track) => track.kind))];
+    const event = watch.sample(mediaCounters(reports, "inbound", kinds));
+    if (event === "stall") onHealth?.("reconnecting");
+    if (event === "stall" || event === "retry") socket.send({ type: "stall" });
+    if (event === "recovered") {
+      onHealth?.("back");
+      socket.send({ type: "recovered" });
+    }
+  };
+  const keepChecking = (): void => {
+    clearTimeout(watching);
+    watching = setTimeout(() => void check().finally(() => pc && keepChecking()), CHECK_MS);
+    background(watching);
+  };
   const closePc = () => {
+    clearTimeout(watching);
+    watch.restart();
+    live = false;
+    incoming = null;
     pc?.close();
     pc = null;
   };
@@ -255,34 +292,61 @@ export async function openPhoneLink({
     const peer = new RTC(RTC_CONFIG);
     peer.ontrack = ({ streams }) => {
       const stream = streams[0];
-      if (stream) onStream(stream);
+      if (!stream) return;
+      incoming = stream;
+      onStream(stream);
     };
-    wirePeer(peer, socket, onState);
+    wirePeer(peer, { send: (message) => socket.send(message) }, (state) => {
+      live = true;
+      if (lost) onHealth?.("back");
+      lost = false;
+      onState(state);
+    });
+    keepChecking();
     return peer;
   };
-  const url = new URL(roomSocketUrl(origin, room, "player", token));
-  if (release) url.searchParams.set("release", "1");
-  const socket = openSocket(url.toString(), {
-    WebSocketImpl: impls.WebSocketImpl,
-    ...(onClosed ? { onClose: onClosed } : {}),
-    onPeer: (state) => {
-      closePc(); // a phone that left, or came back (a reloaded page), is a new connection
-      onState(state === "left" ? "left" : "waiting");
-    },
-    onMessage: async (message) => {
-      if (message.type === "offer") {
-        // the first offer starts the connection; later ones (the camera switched on or off) renegotiate it
-        pc ??= startPeer();
-        await pc.setRemoteDescription(message.description);
-        await pc.setLocalDescription(await pc.createAnswer());
-        socket.send({ type: "answer", description: pc.localDescription });
-      } else if (message.type === "candidate" && pc) {
-        await pc.addIceCandidate(message.candidate);
-      } else if (message.type === "record" && typeof message.on === "boolean" && typeof message.overlay === "boolean") {
-        onRecordingRequest?.({ on: message.on, overlay: message.overlay });
-      }
-    },
-  });
+  let stopped = false;
+  let wait = RETRY_FIRST_MS;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  /** The player's socket; a dropped one is opened again after a wait (without releasing the phone a second time). */
+  const connect = (releasing: boolean) => {
+    const url = new URL(roomSocketUrl(origin, room, "player", token));
+    if (releasing) url.searchParams.set("release", "1");
+    return openSocket(url.toString(), {
+      WebSocketImpl: impls.WebSocketImpl,
+      onClose: (code) => {
+        onClosed?.(code);
+        if (stopped || FINAL_CLOSES.has(code)) return;
+        closePc(); // the server forgets this player: the phone offers anew when it joins again
+        retry = setTimeout(() => (socket = connect(false)), wait);
+        wait = Math.min(wait * 2, RETRY_LONGEST_MS);
+      },
+      onPeer: (state) => {
+        wait = RETRY_FIRST_MS;
+        if (state === "left" && live) {
+          lost = true;
+          onHealth?.("reconnecting");
+        }
+        closePc(); // a phone that left, or came back (a reloaded page), is a new connection
+        onState(state === "left" ? "left" : "waiting");
+      },
+      onMessage: async (message) => {
+        if (message.type === "offer") {
+          if (message.fresh) closePc();
+          // the first offer starts the connection; later ones (the camera switched on or off) renegotiate it
+          pc ??= startPeer();
+          await pc.setRemoteDescription(message.description);
+          await pc.setLocalDescription(await pc.createAnswer());
+          socket.send({ type: "answer", description: pc.localDescription });
+        } else if (message.type === "candidate" && pc) {
+          await pc.addIceCandidate(message.candidate);
+        } else if (message.type === "record" && typeof message.on === "boolean" && typeof message.overlay === "boolean") {
+          onRecordingRequest?.({ on: message.on, overlay: message.overlay });
+        }
+      },
+    });
+  };
+  let socket = connect(release);
   onState("waiting");
   return {
     room: phoneRoom,
@@ -293,6 +357,8 @@ export async function openPhoneLink({
     },
     recordingState: (state) => socket.send({ type: "record-state", state }),
     stop() {
+      stopped = true;
+      clearTimeout(retry);
       closePc();
       socket.close();
     },
