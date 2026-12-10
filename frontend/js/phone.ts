@@ -307,7 +307,7 @@ export async function joinAsPhone({
   origin = location.origin,
   mediaDevices = navigator.mediaDevices,
   storage = sessionStorageOrNull(),
-  rejoin: _rejoin,
+  rejoin,
   ...impls
 }: {
   room: string;
@@ -355,14 +355,17 @@ export async function joinAsPhone({
     return true;
   };
   const resume = resumeSecret(storage, room);
+  const seat = rejoin?.load();
+  const keptSecret = seat?.room === room ? seat.secret : undefined; // a new tab has no secret of its own
   let stopped = false;
   let wait = RETRY_FIRST_MS;
   let retry: ReturnType<typeof setTimeout> | undefined;
   /** The room's socket; a dropped one is opened again after a wait, showing the resume secret. */
-  const connect = () => openSocket(roomSocketUrl(origin, room, "phone", token, resume.value), {
+  const connect = () => openSocket(roomSocketUrl(origin, room, "phone", token, resume.value ?? keptSecret), {
     WebSocketImpl: impls.WebSocketImpl,
     onResume: (secret) => {
       resume.keep(secret);
+      rejoin?.save({ room, token, secret });
       wait = RETRY_FIRST_MS; // this join worked
     },
     onPeer: (state) => {
@@ -376,6 +379,7 @@ export async function joinAsPhone({
       else if (message.type === "record-state" && RECORDING_STATES.includes(message.state)) onRecording?.(message.state);
     },
     onClose: (code) => {
+      if (code in CLOSE_STATES) rejoin?.forget(); // the room is gone, or the seat is no longer this phone's
       if (stopped || FINAL_CLOSES.has(code)) return onState(CLOSE_STATES[code] ?? "closed");
       onState("reconnecting");
       retry = setTimeout(() => (socket = connect()), wait);
@@ -407,6 +411,7 @@ export async function joinAsPhone({
     },
     stop() {
       stopped = true;
+      rejoin?.touch();
       clearTimeout(retry);
       pc?.close();
       socket.close();
