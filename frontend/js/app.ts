@@ -222,28 +222,23 @@ function setup(song: Song): void {
   /** The Vocals toggle is pressed while any of the original singer is mixed in. */
   const showVocals = (): void => $("vocals").setAttribute("aria-pressed", String(levels.guide > 0));
   let vocalsLevel = levels.guide || VOCALS_ON; // what the toggle brings back
-  bindLevel("music-level", "music");
-  bindLevel("guide", "guide", (level) => (vocalsLevel = level || vocalsLevel));
-  showVocals();
-  $("vocals").onclick = () => {
-    levels.guide = levels.guide > 0 ? 0 : vocalsLevel;
-    $<HTMLInputElement>("guide").value = String(levels.guide);
+  /** The levels were set by a button or a picker: show them on the sliders and on both controls, hear and keep them. */
+  const setSongLevels = ({ music, guide }: { music: number; guide: number }): void => {
+    Object.assign(levels, { music, guide });
+    $<HTMLInputElement>("music-level").value = String(music);
+    $<HTMLInputElement>("guide").value = String(guide);
     remember();
     applyLevels();
     mixMode.value = mixModeOf(levels);
     showVocals();
   };
+  bindLevel("music-level", "music");
+  bindLevel("guide", "guide", (level) => (vocalsLevel = level || vocalsLevel));
+  showVocals();
+  $("vocals").onclick = () => setSongLevels({ music: levels.music, guide: levels.guide > 0 ? 0 : vocalsLevel });
   mixMode.value = mixModeOf(levels);
   mixMode.onchange = () => {
-    if (mixMode.value === "custom") return;
-    const chosen = withMixMode(levels, mixMode.value as "backing" | "vocals" | "both");
-    for (const [name, id] of [["music", "music-level"], ["guide", "guide"]] as const) {
-      levels[name] = chosen[name];
-      $<HTMLInputElement>(id).value = String(chosen[name]);
-    }
-    remember();
-    applyLevels();
-    showVocals();
+    if (mixMode.value !== "custom") setSongLevels(withMixMode(levels, mixMode.value as "backing" | "vocals" | "both"));
   };
   $("mix-mode-box").hidden = !guideAudio;
   bindLevel("monitor-level", "monitor", (v) => ($("headphones").hidden = v === 0 || $("monitor-box").hidden));
