@@ -36,7 +36,8 @@ RUN npm run build && rm -rf node_modules
 # Stage 3: Final runtime image (serves the API and the static player)
 FROM python:3.15-slim-bookworm@sha256:498829c717b1e59fc42f0e7865eafe4e04ca0f70a3769d4ae70ba218df54507c
 ENV UV_PYTHON_PREFERENCE=only-system
-RUN apt-get update && apt-get -y install --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*  # decodes the vocal stem for lyric alignment
+# ffmpeg decodes the vocal stem for lyric alignment; fpcalc (Chromaprint) fingerprints a song for the AcoustID name lookup
+RUN apt-get update && apt-get -y install --no-install-recommends ffmpeg libchromaprint-tools && rm -rf /var/lib/apt/lists/*
 RUN pip3 install uv
 ARG USERNAME=app
 ARG USER_UID=1000

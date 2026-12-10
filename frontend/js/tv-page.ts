@@ -1,10 +1,12 @@
 // The TV page (tv.html): the night on a big screen. Wiring only: tv.ts decides, this draws.
 import { isHost } from "./account.js";
-import { byId as $ } from "./dom.js";
+import { byId as $, say } from "./dom.js";
 import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
 import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
-import { createDirector, headline, HTTPS_NOTE, remoteLink, type RemoteLink, type Scoreboard, type TvScreen } from "./tv.js";
+import { insecureNotice, showSecureNotice } from "./secure-context.js";
+import { createDirector, createJoinCodes, headline, HTTPS_NOTE, remoteLink, type JoinScreen, type RemoteLink, type Scoreboard, type TvScreen } from "./tv.js";
+import { watchDesk } from "./tv-desk.js";
 import { createPerformanceKeeper } from "./tv-recording.js";
 import { saveTurnResult, songBoard } from "./performances.js";
 import { describeLeaders, describeNight, nightBoard, nightStart } from "./scoreboard.js";
@@ -73,12 +75,6 @@ installVideoSink(window, {
   },
   record: (request) => keeper.request(request),
 });
-
-/** Show a line of text, or hide it (and empty it) with null. */
-function say(id: string, text: string | null): void {
-  $(id).hidden = text === null;
-  $(id).textContent = text ?? "";
-}
 
 /** A TV with no host signed in still keeps the night's board, as guests, but no account's score or video: say so. */
 async function showHostNotice(): Promise<void> {
@@ -187,16 +183,24 @@ window.addEventListener("message", (event: MessageEvent) => {
   else void keeper.ended();
 });
 
-/** The remote's address, QR code and (when it is not https) the note: on the page and on the start screen. */
+/** The remote's address, QR code and (when it is not https) the note. */
 function showRemote(link: RemoteLink): void {
-  for (const [qr, anchor, note] of [["tv-qr", "tv-remote-link", "tv-remote-note"], ["tv-start-qr", "tv-start-link", "tv-start-note"]] as const) {
-    showQr($(qr), link.qrSvg);
-    const address = $<HTMLAnchorElement>(anchor);
-    address.textContent = link.url;
-    address.href = link.url;
-    say(note, link.https ? null : HTTPS_NOTE);
-  }
-  showQr($("tv-idle-qr"), link.qrSvg);
+  showQr($("tv-qr"), link.qrSvg);
+  const address = $<HTMLAnchorElement>("tv-remote-link");
+  address.textContent = link.url;
+  address.href = link.url;
+  say("tv-remote-note", link.https ? null : HTTPS_NOTE);
+  showSecureNotice("tv-secure-note", "tv-secure-switch", insecureNotice(window.isSecureContext, location.href, link));
 }
+
+/** The codes the TV shows on its own account: the connect-a-remote one here, the mic one on the player in the frame. */
+const joinScreen: JoinScreen = {
+  remoteCode: (show) => void ($("tv-remote-code").hidden = !show),
+  micCode: (show, fresh) => rooms.code(show, fresh),
+  announce: (text) => void ($("tv-join-status").textContent = text),
+};
+const joinCodes = createJoinCodes(joinScreen);
+rooms.onJoined((joined) => joinCodes.micJoined(joined));
+watchDesk((state) => joinCodes.desk(state));
 void remoteLink({ origin: location.origin }).then(showRemote);
 director.start();

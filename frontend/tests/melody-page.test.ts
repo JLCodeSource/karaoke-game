@@ -6,8 +6,7 @@ import { reply } from "./helpers.ts";
 import type { Note } from "../js/types.js";
 
 const world = melodyWorld();
-const { page, ctx, frames, resize, storage } = world;
-storage.setItem("apiKey", "remembered");
+const { page, ctx, frames, resize } = world;
 
 const notes: Note[] = [
   { pitch: 57, start: 0.5, duration: 2 },
@@ -20,6 +19,7 @@ let putStatus = 200;
 let deleteStatus = 200;
 let edited: Note[] | null = null;
 setGlobal("fetch", async (url: string, init?: RequestInit) => {
+  if (url === "/api/v1/me") return reply({ player_id: "p", name: "Ann", host: true });
   const method = init?.method ?? "GET";
   calls.push({ url, method, body: init?.body, key: (init?.headers as Record<string, string> | undefined)?.["X-API-Key"] });
   if (url === "/songs/song%201") return reply({ title: "Invented", artist: "Nobody", vocal_audio_url: "/vocal.wav" });
@@ -49,11 +49,11 @@ const key = (k: string, extra: object = {}) => el("roll").fire("keydown", { key:
 const click = (x: number, y: number) => el("roll").fire("click", { clientX: x, clientY: y });
 const clickNote = (i: number) => click(((notes[i]?.start ?? 0) + 0.2) * 50, 240 - ((notes[i]?.pitch ?? 0) - 53.5) * 20);
 
-test("loading shows the title, the remembered key, the vocal and which notes look doubtful", () => {
+test("loading shows the title, the vocal and which notes look doubtful", () => {
   assert.equal(el("title").textContent, "Invented - Nobody");
   assert.equal(el("back").href, "player.html?id=song%201");
   assert.equal(el("compare").href, "lab.html?id=song%201");
-  assert.equal(el("api-key").value, "remembered");
+  assert.equal(el("lyrics").href, "lyrics.html?id=song%201", "a host fixes the words on the lyrics page");
   assert.equal(el("revert").hidden, true);
   assert.equal(el("vocal").src, "/vocal.wav");
   assert.equal(el("status").textContent, "1 of 3 notes look doubtful. Click one to check it.");
@@ -65,6 +65,8 @@ test("loading shows the title, the remembered key, the vocal and which notes loo
   for (const id of ["listen", "down", "up", "delete", "undo", "save"]) assert.equal(el(id).disabled, true, id);
   assert.ok(ctx.texts.includes("C4"), "octave labels are drawn");
   assert.ok(ctx.strokes >= 1, "the suspect is outlined");
+  // dashed, so it reads apart from the selection's solid outline without its amber (design audit N2)
+  assert.ok(ctx.dashes.some((d) => Array.isArray(d) && d.length > 0), "the suspect's outline is dashed");
 });
 
 test("clicking a note selects it and enables its buttons; clicking nothing deselects", async () => {
@@ -74,6 +76,14 @@ test("clicking a note selects it and enables its buttons; clicking nothing desel
   assert.equal(el("delete").disabled, false);
   await click(590, 5); // no note there
   assert.equal(el("delete").disabled, true);
+});
+
+// Design audit N2, WCAG 1.4.1: the selection was told from the other notes by its pink alone
+test("the selected note is outlined in the ink colour, not told apart by colour alone", async () => {
+  const from = ctx.outlines.length;
+  await clickNote(0);
+  assert.ok(ctx.outlines.slice(from).includes("#f4f1ff"), `outlines drawn: ${ctx.outlines.slice(from).join(", ")}`);
+  await click(590, 5); // leave nothing selected for the tests after
 });
 
 test("the arrow keys move the note (shift: an octave), Delete removes, Ctrl+Z undoes, other keys are left alone", async () => {
@@ -165,16 +175,12 @@ test("resizing the window resizes the canvas and redraws", async () => {
   assert.equal(el("roll").width, 600);
 });
 
-test("saving needs the key; the server's refusals are explained; success makes it the new starting point", async () => {
+test("a host's save: the server's refusals are explained; success makes it the new starting point", async () => {
   await clickNote(0);
   await key("ArrowUp");
-  el("api-key").value = "  ";
-  await el("save").fire("click");
-  assert.equal(el("status").textContent, "Enter the game's API key to save.");
-  el("api-key").value = " k1 ";
   putStatus = 401;
   await el("save").fire("click");
-  assert.equal(el("status").textContent, "That API key was not accepted.");
+  assert.equal(el("status").textContent, "Sign in again as a host to do this.");
   putStatus = 500;
   await el("save").fire("click");
   assert.equal(el("status").textContent, "Could not save (500).");
@@ -182,19 +188,18 @@ test("saving needs the key; the server's refusals are explained; success makes i
   await el("save").fire("click");
   await settle();
   const put = calls.filter((c) => c.method === "PUT").at(-1);
-  assert.equal(put?.key, "k1");
+  assert.equal(put?.key, undefined, "no key header: the session carries it");
   assert.deepEqual(JSON.parse(String(put?.body)), { notes: [{ pitch: 58, start: 0.5, duration: 2 }, notes[1], notes[2]] });
-  assert.equal(storage.getItem("apiKey"), "k1");
   assert.equal(el("revert").hidden, false);
   assert.equal(el("status").textContent, "Saved: the player now scores against these notes.");
   assert.equal(el("save").disabled, true);
   assert.equal(el("undo").disabled, true);
 });
 
-test("reverting needs the key too, then fetches the original notes again", async () => {
+test("a host's revert: the server's refusals, then fetches the original notes again", async () => {
   deleteStatus = 401;
   await el("revert").fire("click");
-  assert.equal(el("status").textContent, "Enter the game's API key to revert.");
+  assert.equal(el("status").textContent, "Sign in again as a host to do this.");
   deleteStatus = 500;
   await el("revert").fire("click");
   assert.equal(el("status").textContent, "Could not revert (500).");
@@ -203,7 +208,7 @@ test("reverting needs the key too, then fetches the original notes again", async
   await settle();
   assert.equal(el("status").textContent, "Back to the notes as they were extracted.");
   assert.equal(el("revert").hidden, true);
-  assert.equal(calls.filter((c) => c.method === "DELETE").at(-1)?.key, "k1");
+  assert.equal(calls.filter((c) => c.method === "DELETE").at(-1)?.key, undefined);
 });
 
 test("Next suspect does nothing once no note looks doubtful", async () => {

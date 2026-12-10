@@ -1,7 +1,7 @@
 // Piano-roll geometry (pure) and a canvas renderer.
 
 import { drawBackdrop, type Scene } from "./backdrop.js";
-import type { Grade } from "./score.js";
+import { noteEnd, type Grade } from "./score.js";
 import type { Note } from "./types.js";
 
 export const DEFAULTS = { pxPerSec: 120, playheadFrac: 0.25, padPitches: 2 };
@@ -79,7 +79,7 @@ export function visibleNotes(notes: readonly Note[], t: number, width: number, v
 function onScreen(t: number, width: number, { pxPerSec = DEFAULTS.pxPerSec, playheadFrac = DEFAULTS.playheadFrac }: ViewOptions): (n: Note) => boolean {
   const tStart = t - (width * playheadFrac) / pxPerSec;
   const tEnd = t + (width * (1 - playheadFrac)) / pxPerSec;
-  return (n) => n.start + n.duration >= tStart && n.start <= tEnd;
+  return (n) => noteEnd(n) >= tStart && n.start <= tEnd;
 }
 
 /** Pixel rectangle of a note at time t. Higher pitch => smaller y. */
@@ -104,10 +104,10 @@ const GRADE_COLORS: Record<Grade, string> = { perfect: "#34d399", good: "#a3e635
 /** Colours of the singer's trail (see trail.js): on target, close, off, and between notes. */
 export const TRAIL_COLORS: Record<string, string> & { free: string } = { hit: "#34d399", close: "#fbbf24", off: "#f87171", free: "#9ca3af" };
 
-/** Draw trail paths (from trail.js trailPath) as lines. */
 /** The ghost line (your best attempt) is drawn faint, under your live line. */
 const GHOST_COLORS: Record<string, string> & { free?: string } = { ghost: "rgba(226, 232, 240, 0.35)" };
 
+/** Draw trail paths (from trail.js trailPath) as lines. */
 function drawTrail(
   ctx: CanvasRenderingContext2D,
   paths: readonly PathRun[],
@@ -172,7 +172,7 @@ export function drawRoll(
     if (!visible(n)) return;
     const r = noteRect(n, t, geom);
     const grade = grades?.[i];
-    ctx.fillStyle = grade && grade !== "pending" ? GRADE_COLORS[grade] : n.start <= t && t < n.start + n.duration ? c.active : c.note;
+    ctx.fillStyle = grade && grade !== "pending" ? GRADE_COLORS[grade] : n.start <= t && t < noteEnd(n) ? c.active : c.note;
     ctx.fillRect(r.x, r.y, r.w, r.h);
   });
   if (ghost) drawTrail(ctx, ghost, GHOST_COLORS, null);

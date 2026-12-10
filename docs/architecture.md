@@ -133,7 +133,7 @@ Uploads are not affected: an upload runs the one option its manifest names.
 * The rest of the player talks to the game server: `queue.js` (the shared singing queue), `account.js` and
   `performances.js` (sign-in, scores), `recordings.js`, `library.js` and `music.js` (song list, your music folder),
   `phone.js` and `phone-box.js` (the phone as microphone and camera over WebRTC, [api.md](api.md)), `melody-edit.js`
-  (correcting notes) and `pitch-trace.js` (the `?debug=pitch` capture, [testing.md](testing.md)). Pages: `index.html` (home), `add.html` (upload a song),
+  (correcting notes) and `pitch-trace.js` (the `?debug=pitch` capture, [testing.md](testing.md)). Pages: `index.html` (the home page: the song library, catalog songs and your music folders together), `add.html` (upload a song),
   `player.html`, `melody.html`, `music.html`, `lab.html` (blind A/B listening lab), `account.html` and `phone.html`.
 
 Scoring: each pitch sample counts for the time since the previous one (at most 0.1 s). It is a hit when it is
@@ -146,6 +146,5 @@ score is hit time over the time elapsed so far, from 0 to 100. Calibration shift
 1. Unit tests per service with in-memory fakes where possible; anything that talks to MinIO, Redpanda or Postgres is
    also tested on the real server. `shared/testing/servers.py` starts each server in Docker once per run (or reuses
    the one a `TEST_*` variable names), and each test gets its own buckets, topics and rows ([testing.md](testing.md)).
-2. Frontend unit tests (`node --test`) for every pure module, plus a Playwright smoke test of the player in mock mode
-   with a pretend singer.
+2. Frontend unit tests (`node --test`) for every pure module.
 3. `tests/e2e`: the real stack on a synthesised clip, CPU only.

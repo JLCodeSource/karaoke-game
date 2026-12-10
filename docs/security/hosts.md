@@ -28,7 +28,7 @@ A host's session opens every managing route. The API key opens only the routes s
 
 | Guard | Routes | Who |
 | --- | --- | --- |
-| `host-or-key` (`auth.host_or_key`, with the audit log `auth.require_host_or_key`) | `POST /api/v1/songs`, `POST /api/v1/songs/{id}/reprocess`, `POST /api/v1/reprocess`, `PUT /api/v1/songs/{id}/stems/active`, `POST /api/v1/music/import` | a host, or the key: the batch runner, ingest with curl, the MCP server |
+| `host-or-key` (`auth.host_or_key`, with the audit log `auth.require_host_or_key`) | `POST /api/v1/songs`, `POST /api/v1/songs/{id}/reprocess`, `POST /api/v1/reprocess`, `PUT /api/v1/songs/{id}/stems/active`, `POST /api/v1/music/import`, `POST /api/v1/music/files/import` | a host, or the key: the batch runner, ingest with curl, the MCP server |
 | `host` (`auth.host_only`, with the audit log `auth.require_host`) | every other managing route: deleting a song, note and lyric corrections, word timing, the lyrics and cover backfills, the debug pitch traces, the hosts routes and the audit log | a host only; the key alone is `401` |
 
 - **On the scripts' routes, a key that is sent is always checked**, so a wrong key is refused (401) even from a host's
@@ -64,24 +64,29 @@ line makes a new one. The API key no longer can (`401`).
 - The actor's name is copied into the row, so the log reads right after a rename. When a host deletes their account the
   player id is cleared (`ON DELETE SET NULL`) and the name stays.
 - Nothing in a row is secret: no key, cookie or request body is stored.
+- **Retention.** The app trims the log when it starts and then once a day (`HostAuditPruner`, a background task like the
+  status tracker; a failed round is logged and tried again the next day). Route-change rows older than
+  `HOST_AUDIT_KEEP_DAYS` (default 180) go; `grant host` and `revoke host` rows are kept longer, until they are older than
+  `HOST_AUDIT_KEEP_GRANTS_DAYS` (default 720). A value of 0 keeps that kind of row for ever. Both are optional entries in
+  `.env`. Tests: `karaoke_app/tests/test_host_audit_prune.py`.
 
-## The pages: no pasted key for a host
+## The pages: no key in the browser
 
-The pages that used to ask for the pasted key ask `GET /api/v1/me` first; its `host` field is true only for a session
-that has host powers (the same test as the guard). For a host they hide the key field and send no key header, so the
-session carries the request. Anyone else sees the key field as before, but since the key was scoped it works only for
-the upload and the import; correcting notes and word timing need a host. Code: `frontend/js/host-key.ts`.
+No page has a field for the API key, keeps it in the browser (`sessionStorage`) or sends an `X-API-Key` header
+(bead `karaoke-no-key-in-browser`). The key is for scripts and the API only. The pages ask `GET /api/v1/me` first; its
+`host` field is true only for a session that has host powers (the same test as the guard), and then the session cookie
+carries every request. An action that needs a host, tried without one, says "Sign in as a host to ..." with a link to the
+account page, and sends nothing. Code: `frontend/js/host-key.ts`. Tests: `frontend/tests/no-key-in-browser.test.ts`.
 
-| Page | What a host no longer pastes the key for |
+| Page | What needs a host |
 | --- | --- |
-| Add a song (`add.html`) | the upload (the field is also no longer `required`) |
-| Your music (`music.html`) | importing songs |
+| Add a song (`add.html`) | the upload |
+| Library (`index.html`) and Your music (`music.html`) | adding or importing songs |
 | Player (`player.html`) | "Get word timing" |
 | Check the notes (`melody.html`) | saving and reverting note corrections |
 
-A request with no key that is refused (`401`) says to sign in again as a host, or enter the key: the session has
-expired, or the role or the second factor was taken away. An upload never sends an empty key header, since a key that
-is sent is always checked.
+A request that is refused (`401`) says to sign in again as a host: the session has expired, or the role or the second
+factor was taken away.
 
 ## The queue: guests and hosts
 

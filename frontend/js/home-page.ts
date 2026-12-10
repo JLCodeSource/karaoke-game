@@ -1,0 +1,369 @@
+// The home page: the song library. Catalog songs and music-folder files in one list, searched together, narrowed by
+// filters, with a way to send chosen folder files into processing and watch each one get ready.
+import { describeError } from "./errors.js";
+import { byId as $, coverImage, make, makeButton } from "./dom.js";
+import { filterItems, mergeLibrary, queueState, splitLibrary, type LibraryItem, type QueueState, type Filters, type Split } from "./home-library.js";
+import { isHost } from "./account.js";
+import { nameControls } from "./home-names.js";
+import { changeSong, explainStatus, fetchStatus, listAllSongs } from "./ingest.js";
+import { debounce, libraryParams, songPage } from "./library.js";
+import {
+  importLabel,
+  importOneSong,
+  importSummary,
+  showImportFailure,
+  listAllMusic,
+  lookupLyrics,
+  runLookup,
+  type ImportResult,
+  type LookupTotals,
+  type MusicFile,
+} from "./music.js";
+
+/** A table row that remembers the item it shows and its checkbox. */
+type ItemRow = HTMLTableRowElement & { item: LibraryItem; pick: HTMLInputElement | null; state: HTMLElement };
+
+/** What a row says while its file has not been sent yet, or is being sent. */
+const PENDING = new Set(["Waiting…", "Adding…"]);
+/** A queued song's place, in words. */
+const QUEUE_WORDS: Record<QueueState, string> = { queued: "waiting in line", processing: "being prepared", ready: "ready to sing", failed: "failed" };
+/** How long to wait before asking the server how the queue is getting on. */
+const QUEUE_POLL_MS = 3000;
+
+type View = "ready" | "pool";
+const VIEWS: readonly View[] = ["ready", "pool"];
+const TAB_WORDS: Record<View, string> = { ready: "Ready to sing", pool: "Your music, not yet processed" };
+
+let items: LibraryItem[] = [];
+/** What a row says that the catalog does not: waiting, adding, or why it could not be added. */
+const notes = new Map<string, string>();
+const chosen = new Set<string>();
+/** Why each failed song failed, once the server has said. */
+const reasons = new Map<string, string>();
+let view: View = "ready";
+let viewPicked = false;
+let host = false;
+let working = false;
+let pollTimer: ReturnType<typeof setTimeout> | undefined;
+
+const pitchLabel = (item: LibraryItem): string => (item.hasPitch === null ? "Not known" : item.hasPitch ? "Pitch" : "No pitch");
+/** Only a folder file that is not in the game yet can be chosen. */
+const choosable = (item: LibraryItem): boolean => item.fileId !== null && item.songId === null;
+const titleOf = (item: LibraryItem): string => (item.artist ? `${item.artist} - ${item.title}` : item.title);
+
+/** A song's state cell: a link to sing it once it is ready, else what is going on with its file. */
+function drawState(tr: ItemRow): void {
+  const { item, state } = tr;
+  const note = notes.get(item.key);
+  state.replaceChildren();
+  state.className = "";
+  if (note) {
+    state.textContent = note;
+    state.className = note.startsWith("Failed") ? "none" : "";
+  } else if (item.status === "completed" && item.songId) {
+    const link = make("a", "", "Ready to sing");
+    link.href = songPage("player", item.songId);
+    state.append(link);
+    state.className = "found";
+  }
+}
+
+/** The checkbox that chooses a folder file for the game, named for the song. */
+function pickBox(item: LibraryItem): HTMLInputElement {
+  const pick = document.createElement("input");
+  pick.setAttribute("type", "checkbox");
+  pick.setAttribute("aria-label", `Add ${item.title} to the game`);
+  pick.checked = chosen.has(item.key);
+  pick.onchange = () => {
+    if (pick.checked) chosen.add(item.key);
+    else chosen.delete(item.key);
+    showChosen();
+  };
+  return pick;
+}
+
+/** A name was kept or a rename undone: read the library again, then say what happened. */
+async function namedWith(words: string): Promise<void> {
+  await refresh(true);
+  $("status").textContent = words;
+}
+
+function row(item: LibraryItem): ItemRow {
+  const tr = Object.assign(document.createElement("tr"), { item, pick: null as HTMLInputElement | null, state: make("td") });
+  const cover = make("td", "cover");
+  if (item.cover) cover.append(coverImage(item.cover));
+  const what = make("td");
+  what.append(make("div", "", titleOf(item)));
+  const naming = host ? nameControls(item, { done: namedWith, failed: (err) => showImportFailure($("status"), err) }) : null;
+  if (naming) what.append(naming);
+  const lyrics = make("td", item.hasLyrics ? "good" : "none", item.hasLyrics ? "Lyrics" : "No lyrics");
+  const pitch = make("td", item.hasPitch ? "good" : "none", pitchLabel(item));
+  tr.append(cover, what, lyrics, pitch, tr.state);
+  if (view === "pool") {
+    const choose = make("td");
+    if (choosable(item) && !notes.has(item.key)) {
+      tr.pick = pickBox(item);
+      choose.append(tr.pick);
+    }
+    tr.append(choose);
+  }
+  drawState(tr);
+  return tr;
+}
+
+const itemRows = (): ItemRow[] => [...document.querySelectorAll<ItemRow>("#library-rows tr")];
+const pickedRows = (): ItemRow[] => itemRows().filter((tr) => tr.pick?.checked);
+
+/** Say how many files are chosen on the button. */
+function showChosen(): void {
+  const count = pickedRows().length;
+  const button = $<HTMLButtonElement>("process-selected");
+  button.textContent = count ? `Add ${count} selected to the game` : "Add selected to the game";
+  button.disabled = working || count === 0;
+}
+
+function filters(): Filters {
+  return { lyrics: $<HTMLInputElement>("has-lyrics").checked, pitch: $<HTMLInputElement>("has-pitch").checked, unknown: $<HTMLInputElement>("name-unknown").checked };
+}
+
+/** "4 songs", or "1 of 4 songs" when the filters hide some. */
+function countLabel(shown: number, all: number): string {
+  const noun = `song${all === 1 ? "" : "s"}`;
+  return shown === all ? `${all} ${noun}` : `${shown} of ${all} ${noun}`;
+}
+
+/** Each tab says how many songs are in its view; the one you are in is selected and the only one a Tab key stops at. */
+function drawTabs(split: Split): void {
+  for (const name of VIEWS) {
+    const tab = $(`tab-${name}`);
+    tab.textContent = `${TAB_WORDS[name]} (${split[name].length})`;
+    tab.setAttribute("aria-selected", String(name === view));
+    tab.setAttribute("tabindex", name === view ? "0" : "-1");
+  }
+  $("view-panel").setAttribute("aria-labelledby", `tab-${view}`);
+  $("pick-head").hidden = view !== "pool";
+}
+
+/** Show a view: a tab was pressed (or its arrow key), so the choice sticks over later reads. */
+function showView(name: View, focus = false): void {
+  view = name;
+  viewPicked = true;
+  draw();
+  if (focus) $(`tab-${name}`).focus();
+}
+
+/** The game songs that are not ready yet. */
+const queueOf = (): LibraryItem[] => splitLibrary(items).queue;
+
+/** Why a failed song failed, asked once; the queue is drawn again when the server has answered. */
+async function explainFailure(item: LibraryItem): Promise<void> {
+  if (!item.songId || reasons.has(item.songId)) return;
+  reasons.set(item.songId, "");
+  try {
+    reasons.set(item.songId, explainStatus(await fetchStatus(item.songId)));
+  } catch (err) {
+    reasons.set(item.songId, describeError(err));
+  }
+  drawQueue(queueOf());
+}
+
+/** Try a failed song again, from its original; the queue is read again to show it waiting. */
+async function retry(item: LibraryItem): Promise<void> {
+  if (!item.songId) return;
+  try {
+    await changeSong(item.songId, "retry");
+    reasons.delete(item.songId);
+    $("status").textContent = `${item.title} is queued again: it can be sung once it is ready.`;
+    await refresh(true);
+  } catch (err) {
+    $("status").textContent = describeError(err);
+  }
+}
+
+/** The processing queue: every game song that is not ready yet, from the songs' own statuses, so it is the same on every device. */
+function drawQueue(queue: readonly LibraryItem[]): void {
+  $("queue").hidden = queue.length === 0;
+  $("queue-title").textContent = `Processing queue (${queue.length})`;
+  $("queue-list").replaceChildren(
+    ...queue.map((item) => {
+      const li = document.createElement("li");
+      const state = queueState(item);
+      li.append(make("span", state === "failed" ? "none" : "", `${titleOf(item)}: ${QUEUE_WORDS[state]}`));
+      if (state === "failed") {
+        void explainFailure(item);
+        const why = reasons.get(item.songId ?? "");
+        if (why) li.append(make("span", "song-why", why));
+        li.append(makeButton("Try again", `Try ${item.title} again`, () => void retry(item)));
+      }
+      return li;
+    }),
+  );
+}
+
+/** While a song is waiting or being prepared, ask the server again soon, so it moves to Ready to sing without a reload. */
+function followQueue(queue: readonly LibraryItem[]): void {
+  clearTimeout(pollTimer);
+  pollTimer = queue.some((item) => queueState(item) !== "failed") ? setTimeout(() => void refresh(true), QUEUE_POLL_MS) : undefined;
+}
+
+/** Draw the queue and the chosen view with the filters applied. */
+function draw(): void {
+  const split = splitLibrary(items);
+  drawTabs(split);
+  drawQueue(split.queue);
+  followQueue(split.queue);
+  const shown = filterItems(split[view], filters());
+  $("library-rows").replaceChildren(...shown.map(row));
+  $<HTMLInputElement>("select-all").checked = false;
+  showChosen();
+  $("status").textContent = countLabel(shown.length, split[view].length);
+}
+
+let latest = 0;
+/** Read the catalog and the folders again; `quietly` (the queue following itself) leaves the status line alone until it draws. */
+async function refresh(quietly = false): Promise<void> {
+  const ask = ++latest;
+  const q = $<HTMLInputElement>("search").value;
+  if (!quietly) $("status").textContent = "Reading the library…";
+  try {
+    const [songs, music] = await Promise.all([
+      listAllSongs({ params: libraryParams({ q }) }),
+      listAllMusic(q).catch(() => ({ configured: true, total: 0, files: [] as MusicFile[] })), // the catalog still lists
+    ]);
+    if (ask !== latest) return; // a newer search has started
+    items = mergeLibrary(songs, music.files);
+    if (!viewPicked) {
+      const split = splitLibrary(items); // a first visit with nothing ready yet opens on the files to choose from
+      view = split.ready.length || !split.pool.length ? "ready" : "pool";
+    }
+    $("not-set").hidden = music.configured;
+    $("library-table").hidden = false;
+    draw();
+  } catch (err) {
+    if (ask === latest) {
+      $("status").textContent = describeError(err);
+      if (quietly) followQueue(queueOf()); // a failed read is not the end of the wait
+    }
+  }
+}
+
+/** Send the chosen files into processing one at a time, so each row's result shows as it comes. */
+async function processChosen(): Promise<void> {
+  const rows = pickedRows();
+  const results: ImportResult[] = [];
+  working = true;
+  showChosen();
+  for (const tr of rows) notes.set(tr.item.key, "Waiting…");
+  rows.forEach(drawState);
+  try {
+    for (const [i, tr] of rows.entries()) {
+      notes.set(tr.item.key, "Adding…");
+      drawState(tr);
+      $("status").textContent = `Adding ${i + 1} of ${rows.length}…`;
+      const result = await importOneSong(Number(tr.item.fileId), tr.item.title, { host });
+      results.push(result);
+      settle(tr, result);
+    }
+  } catch (err) {
+    for (const tr of rows) if (PENDING.has(notes.get(tr.item.key) ?? "")) notes.delete(tr.item.key); // not tried: back to chosen
+    rows.forEach(drawState);
+    working = false; // no host session: the rest stay chosen for another try
+    showChosen();
+    showImportFailure($("status"), err);
+    return;
+  }
+  working = false;
+  chosen.clear();
+  showChosen();
+  await refresh(true); // the queue is the server's: the songs just added are in it now
+  $("status").textContent = importSummary(results);
+}
+
+/** Show what became of one file: one that is in the game now leaves the pool for the queue, which the next read shows. */
+function settle(tr: ItemRow, result: ImportResult): void {
+  const { item } = tr;
+  chosen.delete(item.key);
+  if (tr.pick) {
+    tr.pick.checked = false;
+    tr.pick.remove();
+    tr.pick = null;
+  }
+  if (result.status === "failed" || !result.song_id) notes.set(item.key, importLabel(result));
+  else notes.delete(item.key);
+  drawState(tr);
+}
+
+/** Files asked about in one lookup request: each waits its turn at LRCLIB's pace, so a short batch keeps Stop quick. */
+const LOOKUP_BATCH = 20;
+
+/** The running totals, or the run's last word. */
+const lookupSums = (t: LookupTotals): string =>
+  `Checked ${t.checked}, found ${t.found}${t.failed ? `, ${t.failed} failed` : ""}${t.remaining ? `, ${t.remaining} left` : ""}`;
+
+function lookupWords(totals: LookupTotals): string {
+  const sums = `${lookupSums(totals)}.`;
+  if (totals.ended === "stopped") return `Stopped. ${sums}`;
+  if (totals.ended === "failures") return `Stopped: LRCLIB could not be asked about ${totals.failed} files. ${sums}`;
+  if (totals.ended === "stalled") return `Stopped: nothing more could be checked. ${sums}`;
+  return `Done. ${sums}`;
+}
+
+let stopLookup = false;
+/** Ask LRCLIB for lyrics until nothing is left or Stop is pressed, then read the folder files again so the badges update. */
+async function findLyrics(): Promise<void> {
+  const find = $<HTMLButtonElement>("find-lyrics");
+  const stop = $("stop-lookup");
+  const say = (words: string): void => void ($("lookup-status").textContent = words);
+  stopLookup = false;
+  find.disabled = true;
+  stop.hidden = false;
+  say("Asking LRCLIB…");
+  try {
+    const totals = await runLookup(() => lookupLyrics({ limit: LOOKUP_BATCH }, { host: true }), {
+      stopped: () => stopLookup,
+      onProgress: (so) => say(`${lookupSums(so)}…`),
+    });
+    say(lookupWords(totals));
+  } catch (err) {
+    say(describeError(err)); // including "Online lookups are switched off (ENRICH_ONLINE=0)"
+  }
+  find.disabled = false;
+  stop.hidden = true;
+  await refresh(); // files that got lyrics now count for the filter and show their badge
+}
+
+const search = debounce(() => void refresh(), 250);
+$("search").addEventListener("input", search);
+for (const id of ["has-lyrics", "has-pitch", "name-unknown"]) $(id).addEventListener("change", draw);
+VIEWS.forEach((name, i) => {
+  const tab = $(`tab-${name}`);
+  tab.onclick = () => showView(name);
+  tab.addEventListener("keydown", (event) => {
+    const to = { ArrowRight: VIEWS[(i + 1) % VIEWS.length], ArrowLeft: VIEWS[(i + VIEWS.length - 1) % VIEWS.length], Home: VIEWS[0], End: VIEWS[VIEWS.length - 1] }[event.key];
+    if (!to) return;
+    event.preventDefault();
+    showView(to, true);
+  });
+});
+$("find-lyrics").onclick = () => void findLyrics();
+$("stop-lookup").onclick = () => {
+  stopLookup = true;
+  $("lookup-status").textContent = "Stopping after this batch…";
+};
+$("process-selected").onclick = () => void processChosen();
+$<HTMLInputElement>("select-all").onchange = () => {
+  const all = $<HTMLInputElement>("select-all").checked;
+  for (const tr of itemRows()) {
+    if (!tr.pick) continue;
+    tr.pick.checked = all;
+    if (all) chosen.add(tr.item.key);
+    else chosen.delete(tr.item.key);
+  }
+  showChosen();
+};
+void refresh();
+void isHost().then((yes) => {
+  host = yes;
+  $("lookup-bar").hidden = !yes; // looking lyrics up is the host's
+  if (yes && items.length) draw(); // and so is naming songs: the rows read before the session was known get their controls
+});

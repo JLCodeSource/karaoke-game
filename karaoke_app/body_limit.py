@@ -6,33 +6,47 @@ declares less, or is chunked, is cut off as soon as the bytes read pass the cap.
 """
 
 import re
+from collections.abc import Callable
 
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from settings import get_settings
+from settings import Settings, get_settings
 
 MIB = 1024 * 1024
 DEFAULT_CAP = 1 * MIB  # JSON bodies and anything not listed below
 # manifest (64 KiB), lyrics (1 MiB) and framing beside the three audio parts; the cover is added on top
 SONG_UPLOAD_EXTRA = 2 * MIB
+ULTRASTAR_FRAMING = 64 * 1024  # the form's small fields and the multipart framing
 MELODY_CAP = 4 * MIB  # PUT melody: up to 20,000 notes of JSON
 
-_MELODY = re.compile(r"/api/v1/songs/[^/]+/melody")
+
+def _song_cap(s: Settings) -> int:
+    """Three audio parts (audio, vocals, accompaniment), the manifest and lyrics with their framing, and a cover."""
+    return 3 * s.max_upload_bytes + SONG_UPLOAD_EXTRA + s.max_cover_bytes
+
+
+def _ultrastar_cap(s: Settings) -> int:
+    """One audio file or one zip (each up to max_upload_bytes), the txt (under 1 MiB), the optional cover, the framing."""
+    return s.max_upload_bytes + MIB + s.max_cover_bytes + ULTRASTAR_FRAMING
+
+
+# Each route with a cap of its own: method, path pattern (matched whole), and its cap from the settings.
+_CAPS: tuple[tuple[str, re.Pattern[str], Callable[[Settings], int]], ...] = (
+    ("POST", re.compile(r"/api/v1/songs"), _song_cap),
+    ("POST", re.compile(r"/api/v1/songs/ultrastar"), _ultrastar_cap),
+    ("POST", re.compile(r"/api/v1/recordings|/api/v1/queue/[^/]+/recording"), lambda s: s.max_upload_bytes),
+    ("POST", re.compile(r"/api/v1/debug/pitch-traces"), lambda s: s.pitch_trace_max_bytes),
+    ("PUT", re.compile(r"/api/v1/songs/[^/]+/melody"), lambda _: MELODY_CAP),
+)
 
 
 def body_cap(method: str, path: str) -> int:
     """The most bytes a request body may have for this route."""
     path = path.rstrip("/")
-    settings = get_settings()
-    if method == "POST" and path == "/api/v1/songs":
-        return 3 * settings.max_upload_bytes + SONG_UPLOAD_EXTRA + settings.max_cover_bytes
-    if method == "POST" and path == "/api/v1/recordings":
-        return settings.max_upload_bytes
-    if method == "POST" and path == "/api/v1/debug/pitch-traces":
-        return settings.pitch_trace_max_bytes
-    if method == "PUT" and _MELODY.fullmatch(path):
-        return MELODY_CAP
+    for route_method, pattern, cap in _CAPS:
+        if method == route_method and pattern.fullmatch(path):
+            return cap(get_settings())
     return DEFAULT_CAP
 
 

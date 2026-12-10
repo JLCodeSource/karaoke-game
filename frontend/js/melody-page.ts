@@ -1,8 +1,10 @@
 // The "Check the notes" page: the melody notes over the vocal track's own pitch, with editing and saving.
+import { describeError } from "./errors.js";
 import { byId as $ } from "./dom.js";
-import { HOST_SESSION_REFUSED, hideKeyForHost, KEY_STORE, keyHeader } from "./host-key.js";
+import { isHost } from "./account.js";
+import { HOST_SESSION_REFUSED, needHost, showNeedHost } from "./host-key.js";
 import { analysePitch, createEditor, suspectNotes, type Editor, type PitchPoint } from "./melody-edit.js";
-import { songPage } from "./library.js";
+import { songPage, type SongPageName } from "./library.js";
 import { pitchName } from "./roll.js";
 import type { Note } from "./types.js";
 const params = new URLSearchParams(location.search);
@@ -20,6 +22,8 @@ interface SongInfo {
 }
 
 const SPAN = 12; // seconds shown at once
+/** The page's links to the song's other pages, by link id. */
+const LINKS: readonly (readonly [string, SongPageName])[] = [["back", "player"], ["compare", "lab"], ["lyrics", "lyrics"]];
 
 const canvas = $<HTMLCanvasElement>("roll");
 const context2d = canvas.getContext("2d");
@@ -62,16 +66,38 @@ const geometry = () => {
 
 const fold = (midi: number, target: number): number => target + (midi - target) - 12 * Math.round((midi - target) / 12);
 
+/** The roll's colours: the marks repeat tokens.css's --note, --note-suspect, --note-selected, --note-vocal and --ink. */
+const ROLL = {
+  ground: "#111827",
+  octave: "#1f2937",
+  label: "#6b7280",
+  note: "#818cf8",
+  suspect: "#f59e0b",
+  selected: "#f472b6",
+  outline: "#f4f1ff",
+  vocal: "#7dd3fc",
+  playhead: "#fbbf24",
+};
+
+/** Outline a note's box, `pad` pixels out, in `colour`: dashed for `dash`. */
+function outline(x: number, y: number, w: number, h: number, colour: string, pad: number, dash: number[] = []): void {
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = 2;
+  ctx.setLineDash(dash);
+  ctx.strokeRect(x - pad, y - pad, w + 2 * pad, h + 2 * pad);
+  ctx.setLineDash([]);
+}
+
 function draw(): void {
   const g = geometry();
-  ctx.fillStyle = "#111827";
+  ctx.fillStyle = ROLL.ground;
   ctx.fillRect(0, 0, g.width, g.height);
   ctx.font = "10px sans-serif";
   for (let p = range.lo; p <= range.hi; p++) {
     if (p % 12) continue;
-    ctx.fillStyle = "#1f2937";
+    ctx.fillStyle = ROLL.octave;
     ctx.fillRect(0, g.y(p), g.width, g.rowH);
-    ctx.fillStyle = "#6b7280";
+    ctx.fillStyle = ROLL.label;
     ctx.fillText(pitchName(p), 4, g.y(p) + g.rowH - 2);
   }
   const notes = current().notes();
@@ -80,16 +106,16 @@ function draw(): void {
     if (n.start + n.duration < view || n.start > view + SPAN) return;
     const x = g.x(n.start);
     const w = Math.max(2, (n.duration / SPAN) * g.width);
-    ctx.fillStyle = i === selected ? "#f472b6" : "#818cf8";
-    ctx.fillRect(x, g.y(n.pitch), w, Math.max(2, g.rowH - 1));
-    if (suspects.includes(i)) {
-      ctx.strokeStyle = "#f59e0b";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x - 1, g.y(n.pitch) - 1, w + 2, Math.max(2, g.rowH - 1) + 2);
-    }
+    const y = g.y(n.pitch);
+    const h = Math.max(2, g.rowH - 1);
+    ctx.fillStyle = i === selected ? ROLL.selected : ROLL.note;
+    ctx.fillRect(x, y, w, h);
+    // a suspect's outline is dashed and the selection's solid, so neither is told by its colour alone (WCAG 1.4.1)
+    if (suspects.includes(i)) outline(x, y, w, h, ROLL.suspect, 1, [4, 3]);
+    if (i === selected) outline(x, y, w, h, ROLL.outline, 3);
   });
   // the vocal's pitch, folded next to the note it falls in (octave slips are not mistakes)
-  ctx.fillStyle = "#7dd3fc";
+  ctx.fillStyle = ROLL.vocal;
   for (const p of curve) {
     if (p.midi === null || p.t < view || p.t > view + SPAN) continue;
     const note = notes.find((n) => p.t >= n.start && p.t <= n.start + n.duration);
@@ -99,7 +125,7 @@ function draw(): void {
   const vocal = $<HTMLMediaElement>("vocal");
   const playing = !vocal.paused;
   if (playing) {
-    ctx.fillStyle = "#fbbf24";
+    ctx.fillStyle = ROLL.playhead;
     ctx.fillRect(g.x(vocal.currentTime) - 1, 0, 2, g.height);
   }
   $("where").textContent = `${view.toFixed(1)}-${(view + SPAN).toFixed(1)} s of ${songLength.toFixed(0)} s`;
@@ -173,19 +199,14 @@ async function analyse(url: string): Promise<PitchPoint[]> {
 let host = false;
 
 async function save(): Promise<void> {
-  const key = $<HTMLInputElement>("api-key").value.trim();
-  if (!key && !host) {
-    $("status").textContent = "Enter the game's API key to save.";
-    return;
-  }
-  if (key) sessionStorage.setItem(KEY_STORE, key);
+  if (!host) return showNeedHost($("status"), needHost("save corrections"));
   const res = await fetch(`/api/v1/songs/${encodeURIComponent(songId ?? "")}/melody`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json", ...keyHeader(key) },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ notes: current().notes() }),
   });
   if (!res.ok) {
-    $("status").textContent = res.status === 401 ? (key ? "That API key was not accepted." : HOST_SESSION_REFUSED) : `Could not save (${res.status}).`;
+    $("status").textContent = res.status === 401 ? HOST_SESSION_REFUSED : `Could not save (${res.status}).`;
     return;
   }
   edited = true;
@@ -196,10 +217,10 @@ async function save(): Promise<void> {
 }
 
 async function revert(): Promise<void> {
-  const key = $<HTMLInputElement>("api-key").value.trim();
-  const res = await fetch(`/api/v1/songs/${encodeURIComponent(songId ?? "")}/melody`, { method: "DELETE", headers: keyHeader(key) });
+  if (!host) return showNeedHost($("status"), needHost("revert the notes"));
+  const res = await fetch(`/api/v1/songs/${encodeURIComponent(songId ?? "")}/melody`, { method: "DELETE" });
   if (!res.ok) {
-    $("status").textContent = res.status === 401 ? (host && !key ? HOST_SESSION_REFUSED : "Enter the game's API key to revert.") : `Could not revert (${res.status}).`;
+    $("status").textContent = res.status === 401 ? HOST_SESSION_REFUSED : `Could not revert (${res.status}).`;
     return;
   }
   const versions = (await (await fetch(`/api/v1/songs/${encodeURIComponent(songId ?? "")}/melody`)).json()) as Versions;
@@ -215,9 +236,7 @@ async function init(): Promise<void> {
     $("status").textContent = "Open this page from a song (melody.html?id=...).";
     return;
   }
-  $<HTMLAnchorElement>("back").href = songPage("player", songId);
-  $<HTMLAnchorElement>("compare").href = songPage("lab", songId);
-  $<HTMLInputElement>("api-key").value = sessionStorage.getItem(KEY_STORE) ?? "";
+  for (const [link, page] of LINKS) $<HTMLAnchorElement>(link).href = songPage(page, songId);
   const [song, versions] = await Promise.all([
     fetch(`/songs/${encodeURIComponent(songId)}`).then((r) => (r.ok ? (r.json() as Promise<SongInfo>) : Promise.reject(new Error(`song: ${r.status}`)))),
     fetch(`/api/v1/songs/${encodeURIComponent(songId)}/melody`).then((r) => (r.ok ? (r.json() as Promise<Versions>) : Promise.reject(new Error(`notes: ${r.status}`)))),
@@ -277,5 +296,5 @@ $("next-suspect").onclick = () => {
   scrollTo((current().notes()[after]?.start ?? 0) - SPAN / 3);
 };
 window.addEventListener("resize", () => { size(); draw(); });
-void hideKeyForHost($("api-key")).then((yes) => (host = yes));
-init().catch((err: unknown) => ($("status").textContent = `Could not load the song: ${err instanceof Error ? err.message : String(err)}`));
+void isHost().then((yes) => (host = yes));
+init().catch((err: unknown) => ($("status").textContent = `Could not load the song: ${describeError(err)}`));

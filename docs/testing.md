@@ -17,7 +17,7 @@ real servers (one MinIO, one Redpanda, and karaoke_app's own Postgres).
   wait for a slot. Slot N is an `flock` on `/tmp/karaoke-fullcheck.lock.N` (`KARAOKE_FULLCHECK_LOCK` sets the part before
   `.N`). A run takes a slot only for what starts servers or stacks: the service suites and shared tests (from their first
   `servers` call, after their types), the root tests (some start containers) and the e2e pipeline with its browser tests.
-  Lint, the MCP server's suite and the player's unit and smoke tests take none and run first, so they go ahead while every
+  Lint, the MCP server's suite and the player's unit tests take none and run first, so they go ahead while every
   slot is held; a run that must wait prints `test-changed: waiting for one of N test slots` once. Once taken, the slot is
   held to the end of the run. Run the script directly: don't wrap it, or `scripts/push.sh`, in any `flock`. Three slots is
   what this machine runs at once with every check passing (no fixed ports or subnets in tests,
@@ -53,14 +53,14 @@ cache); only the release check, which runs audio through the real containers, ca
 
 ## The browser tests run under the page policy
 
-`frontend/e2e/smoke.mjs` and `night.mjs` serve the pages with the Content-Security-Policy in `frontend/e2e/csp.txt`
-(`tests/test_caddyfile.py` keeps it equal to `ops/Caddyfile`), so a script, style or socket the policy forbids is a console
-error that fails them. `passkeys.mjs` drives a running game with a database (`GAME_URL`, default `http://localhost:8000`)
-and adds the same policy to each response itself, because Caddy, which sends it in production, is not in front of that game.
+The specs in `frontend/e2e/specs` get the Content-Security-Policy from the app itself, so a script, style or socket the
+policy forbids is a console error that fails them. `passkeys.mjs` drives a running game with a database (`GAME_URL`, default `http://localhost:8000`)
+and adds the policy in `frontend/e2e/csp.txt` (`tests/test_caddyfile.py` keeps it equal to `ops/Caddyfile`) to each
+response itself, because Caddy, which sends it in production, is not in front of that game.
 The policy forbids eval, so these scripts wait by polling `evaluate` (`frontend/e2e/poll.mjs`), not `waitForFunction`.
 
 ```bash
-cd frontend && npm run build && node e2e/passkeys.mjs   # with playwright installed, as for smoke.mjs
+cd frontend && npm run build && node e2e/passkeys.mjs   # with playwright@1.49.1 (PLAYWRIGHT_VERSION) installed
 ```
 
 ## Workflow tests: several browsers against the real stack
@@ -69,7 +69,11 @@ cd frontend && npm run build && node e2e/passkeys.mjs   # with playwright instal
 of `scripts/test-changed.sh` runs them (`browser_e2e`) after the pipeline tests, on the same stack, in its own compose project
 and subnet, with the browsers inside the stack's own network (`E2E_NETWORK`; localhost:5000 is forwarded to karaoke-app,
 so the pages keep a secure origin for the microphone, and Chrome never sees other runs' networks come and go); the stack is taken down with `down -v --remove-orphans` and the run fails if any of its containers, volumes or
-networks are left (`stack_leftovers`). `@playwright/test` is pinned to the version the smoke scripts use.
+networks are left (`stack_leftovers`). `@playwright/test` is pinned to `PLAYWRIGHT_VERSION` in `scripts/test-changed-lib.sh`.
+
+The seeded host's one-time code is used once per 30-second step. Every worker records the last step it used in a file
+under the OS temp folder (`harness/totp.mjs`), so a worker Playwright restarts after a failure waits for the next step
+instead of reusing a spent code.
 
 The fixtures (`frontend/e2e/harness/fixtures.mjs`):
 
@@ -82,6 +86,8 @@ The fixtures (`frontend/e2e/harness/fixtures.mjs`):
 - The microphone is Chrome's fake device playing a synthesised tune (`harness/wav.mjs`), never a recording.
 - `harness/player.mjs`: `openPlayer(page, song)`, and `sing(page)`, which sings the open song through once and returns
   what the results panel and the live view showed.
+- `harness/phone.mjs`: `openPhoneBox(page, song)` opens the player's phone room; `joinPhone(phone, player, joinUrl)` joins it from a phone and starts its microphone; `joinPath(joinUrl)` is the join link's path.
+- `harness/queue.mjs`: `queueSong(page, title, singers)` from a remote page, and `clearQueue(request)` as a host.
 
 `specs/your-music.spec.mjs` needs two services of the e2e overlay (`docker-compose.e2e.yml`): `music-stub`
 (`tests/e2e/music_stub.py`) writes a music folder of synthesised tracks and answers as LRCLIB, MusicBrainz and the Cover
@@ -219,7 +225,7 @@ A test that passes only on a rerun has a cause; find it, never raise a timeout o
   512 MiB tmpfs did it with 168 KiB written. It is the balancer's warning, not a refusal (a single node has nowhere to move
   anything, and e2e passed while it was showing), but the e2e stack's `redpanda-data` is 2 GiB so it stays quiet: the tmpfs
   only holds what is written. Watch it with `curl localhost:9644/v1/cluster/partition_balancer/status` inside the container.
-- **e2e starts before the broker is reachable.** After `compose up` the e2e section waits for `rpk cluster health`, then for
+- **e2e starts before the broker is reachable.** After `compose up` the e2e section waits for `rpk cluster health` (with the CA, since the admin API is TLS), then for
   the published Kafka port to answer an ApiVersions request (`scripts/kafka_ready.py`), then for the API; if one never
   comes it prints `compose ps -a` and Redpanda's last log lines.
 - **Caddy's TLS handshake fails right after start (`TLSV1_ALERT_INTERNAL_ERROR`).** Caddy logs `serving initial

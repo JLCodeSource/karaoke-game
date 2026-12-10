@@ -2,6 +2,7 @@ node_modules/
 # tsc writes each .ts module's .js next to it (the pages load js/*.js as ES modules). List a module here when it is
 # converted, and remove its committed .js in the same change.
 js/difficulty.js
+js/home-names.js
 js/transport.js
 js/countdown.js
 js/key.js
@@ -37,8 +38,15 @@ js/phone-box.js
 js/phone-page.js
 js/dom.js
 js/music-page.js
+js/first-run.js
+js/http.js
+js/welcome.js
+js/welcome-page.js
+js/first-run-banner.js
+js/first-run-banner-page.js
 js/entry.js
 js/melody-page.js
+js/lyrics-page.js
 js/app.js
 js/errors.js
 services/frame-capture.js
@@ -71,3 +79,6 @@ js/tv-recording.js
 js/scoreboard.js
 js/backdrop.js
 js/motion.js
+js/paging.js
+js/back-link.js
+js/scan-follow.js

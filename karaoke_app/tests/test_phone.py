@@ -5,7 +5,6 @@ import re
 import socket
 from collections.abc import Iterator
 from contextlib import contextmanager
-from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
 from urllib.parse import parse_qs, urlsplit
@@ -600,19 +599,6 @@ def _assert_scaling_qr(svg: str, text: str) -> None:
 def test_the_phone_join_qr_code_is_a_complete_svg_that_scales(client: TestClient) -> None:
     body = client.post("/api/v1/phone/rooms", headers={"host": "192.0.2.50:8443"}).json()
     _assert_scaling_qr(body["qr_svg"], body["join_url"])
-
-
-@pytest.mark.parametrize(
-    ("name", "text"),
-    [
-        ("remote-qr.svg", "http://192.0.2.20:8098/remote.html"),
-        ("phone-qr.svg", "http://127.0.0.1:8098/phone.html#room=r&token=t"),
-    ],
-)
-def test_the_browser_tests_qr_fixtures_are_what_the_server_makes(name: str, text: str) -> None:
-    """frontend/e2e/night.mjs serves these files as the remote's and a room's QR codes and decodes them: no drift."""
-    fixture = Path(__file__).resolve().parents[2] / "frontend" / "e2e" / name
-    assert fixture.read_text() == phone_routes._qr_svg(text)  # noqa: SLF001
 
 
 class Clock:

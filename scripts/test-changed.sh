@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What a branch's changes need, on real servers: lint; then the types (mypy --strict) and whole suite of every service
-# it changes; the player's unit and browser smoke tests when the player changed; the root tests (tests/ and scripts/).
+# it changes; the player's unit tests when the player changed; the root tests (tests/ and scripts/).
 #
 #   scripts/test-changed.sh                  before every push (the pre-push hook; `make test-changed`)
 #   scripts/test-changed.sh --images --e2e   CI's full level (.github/workflows/ci.yml), in one job:
@@ -83,7 +83,7 @@ section() {  # section NAME: ends the previous section (printing its time) and s
   if [ -n "${current:-}" ]; then echo "-- $current took $((SECONDS - section_start))s"; fi
   current=$1
   section_start=$SECONDS
-  [ -z "$1" ] || echo "== $1"
+  [ -z "$1" ] || echo "== [$(date -u +%H:%M:%S)] $1"
 }
 
 # A killed run (kill -9, OOM) never reaches its EXIT trap: remove the test servers it left before starting new ones
@@ -107,7 +107,21 @@ started=() stack_up=''
 covdir=$(mktemp -d)  # each suite's coverage report, read by the gate at the end
 gate_areas=()
 tls_dirs=()
+# On a failed or killed run, print what the stack was doing before cleanup removes it: CI's "Logs on failure" step comes
+# after this script has torn the stack down.
+stack_evidence() {
+  echo "== [$(date -u +%H:%M:%S)] stack state at the failure ($project)" >&2
+  "${COMPOSE[@]}" ps -a >&2 || true
+  local service
+  for service in $("${COMPOSE[@]}" config --services 2>/dev/null); do
+    echo "-- $service (last 300 lines)" >&2
+    "${COMPOSE[@]}" logs --no-color --timestamps --tail 300 "$service" >&2 || true
+  done
+}
+trap 'exit 143' TERM INT  # a cancelled job's signal still runs the EXIT trap below
 cleanup() {
+  local status=$?
+  if [ "$status" -ne 0 ] && [ -n "$stack_up" ]; then stack_evidence; fi
   rm -rf "$covdir" "${tls_dirs[@]}"
   remove_test_servers "${started[@]}" >/dev/null 2>&1 || true
   if [ -n "$stack_up" ]; then
@@ -160,13 +174,13 @@ servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so kar
     "${broker_args[@]}" >/dev/null
   started+=("karaoke-test-redpanda-$tag")
   wait_for MinIO 90 curl -sf "http://127.0.0.1:$minio_port/minio/health/live"
-  wait_for Redpanda 90 sh -c "docker exec karaoke-test-redpanda-$tag rpk cluster health | grep -q 'Healthy:.*true'"
-  wait_for "the schema registry" 90 curl -sf -u "$TEST_REDPANDA_SASL_USER:$TEST_REDPANDA_SASL_PASSWORD" \
-    "http://127.0.0.1:$registry_port/subjects"
-  export TEST_REDPANDA_TLS_CA=$tls_dir/ca.pem TEST_REDPANDA_PROXY_URL=http://127.0.0.1:$proxy_port
-  export TEST_REDPANDA_ADMIN_URL=http://127.0.0.1:$admin_port
+  wait_for Redpanda 90 sh -c "docker exec karaoke-test-redpanda-$tag rpk cluster health -X admin.tls.enabled=true -X admin.tls.ca=/tls/ca.pem | grep -q 'Healthy:.*true'"
+  wait_for "the schema registry" 90 curl -sf --cacert "$tls_dir/ca.pem" -u "$TEST_REDPANDA_SASL_USER:$TEST_REDPANDA_SASL_PASSWORD" \
+    "https://127.0.0.1:$registry_port/subjects"
+  export TEST_REDPANDA_TLS_CA=$tls_dir/ca.pem TEST_REDPANDA_PROXY_URL=https://127.0.0.1:$proxy_port
+  export TEST_REDPANDA_ADMIN_URL=https://127.0.0.1:$admin_port
   export TEST_MINIO_ENDPOINT=127.0.0.1:$minio_port TEST_REDPANDA_BROKERS=127.0.0.1:$kafka_port
-  export TEST_SCHEMA_REGISTRY_URL=http://127.0.0.1:$registry_port
+  export TEST_SCHEMA_REGISTRY_URL=https://127.0.0.1:$registry_port
 }
 
 # measure AREA: the coverage.py data of the commands that follow go to AREA's file. gate AREA DIR [ARGS...]: the coverage
@@ -201,14 +215,6 @@ if wants frontend; then
     node_docker node:24 "$PWD/frontend" bash -c "npm ci --silent && npm run coverage"
   fi
   gate_areas+=("player=c8:$PWD/frontend/coverage/coverage-summary.json")
-  if command -v google-chrome >/dev/null && command -v node >/dev/null; then
-    # The installed Chrome: no browser download (the Playwright image is 1.5 GB)
-    (cd frontend && npm ci --silent && npm run build && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 \
-      && PLAYWRIGHT_CHANNEL=chrome node e2e/smoke.mjs && PLAYWRIGHT_CHANNEL=chrome node e2e/night.mjs)
-  else
-    node_docker mcr.microsoft.com/playwright:v1.49.1-jammy "$PWD/frontend" \
-      bash -c "npm ci --silent && npm run build && npm i --no-save --no-package-lock playwright@1.49.1 >/dev/null 2>&1 && node e2e/smoke.mjs && node e2e/night.mjs"
-  fi
 fi
 
 for service in karaoke_app separation_service notes_service; do
@@ -276,15 +282,17 @@ if [ -n "$e2e" ] && pipeline_changed; then
   export REDPANDA_TLS_DIR=$e2e_tls
   # Caddy and the MCP server too (tests/e2e/test_mcp_http.py). Exported, so the clean-up's `down -v` takes them as well
   export COMPOSE_PROFILES=https,mcp
-  "${COMPOSE[@]}" up -d --build redpanda minio separation-service notes-service karaoke-app caddy mcp-service
-  redpanda_healthy() { "${COMPOSE[@]}" exec -T redpanda rpk cluster health | grep -q 'Healthy:.*true'; }
+  timeout 2400 "${COMPOSE[@]}" up -d --build redpanda minio separation-service notes-service karaoke-app caddy mcp-service
+  redpanda_healthy() { "${COMPOSE[@]}" exec -T redpanda rpk cluster health -X admin.tls.enabled=true -X admin.tls.ca=/tls/ca.pem | grep -q 'Healthy:.*true'; }
   # The API's /health says nothing about the broker, and Docker accepts on the published Kafka port before Redpanda
   # listens (or when it died at startup): pytest bootstraps from that port, so wait for it. A stack that never gets
   # there prints what it was doing, as the failure is usually in Redpanda's own log.
   {
     wait_for Redpanda 120 redpanda_healthy &&
       wait_for "the Kafka listener on $E2E_BROKER" 60 env REDPANDA_TLS_CA="$e2e_tls/ca.pem" python3 scripts/kafka_ready.py "$E2E_BROKER" &&
-      wait_for "the API" 120 curl -sf "$E2E_API_URL/health"
+      wait_for "the API (karaoke-app)" 120 curl -sf "$E2E_API_URL/health" &&
+      wait_for "MinIO" 60 curl -sf "http://$E2E_MINIO_ENDPOINT/minio/health/live" &&
+      wait_for "Caddy on port $HTTPS_PORT" 60 curl -sk -o /dev/null "https://localhost:$HTTPS_PORT/"
   } || {
     "${COMPOSE[@]}" ps -a >&2 || true
     "${COMPOSE[@]}" logs --tail 40 redpanda >&2 || true

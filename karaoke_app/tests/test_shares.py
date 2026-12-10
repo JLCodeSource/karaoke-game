@@ -80,3 +80,23 @@ async def test_only_the_owner_lists_and_revokes_a_share(shares: ShareStore) -> N
     assert await shares.revoke("ann", share.share_id) is True
     assert await shares.find(token) is None
     assert await shares.revoke("ann", share.share_id) is False
+
+
+@pytest.mark.asyncio
+async def test_revoking_all_removes_a_players_shares_of_one_recording_or_of_every_one(
+    shares: ShareStore, storage: FakeStorage
+) -> None:
+    other_rec = "f" * 32
+    _, first = await shares.create("ann", REC)
+    _, second = await shares.create("ann", REC, expires_in=60)
+    _, elsewhere = await shares.create("ann", other_rec)
+    _, bobs = await shares.create("bob", REC)
+    assert await shares.revoke_all("ann", REC) == 2
+    assert await shares.find(first) is None
+    assert await shares.find(second) is None
+    assert await shares.find(elsewhere) is not None, "a share of another recording stays"
+    assert await shares.find(bobs) is not None, "another player's share of the same id stays"
+    assert await shares.revoke_all("ann") == 1
+    assert await shares.find(elsewhere) is None
+    assert await shares.revoke_all("ann") == 0
+    assert len([n for n in await list_names(storage, "recordings") if n]) == 1, "only bob's share object is left"

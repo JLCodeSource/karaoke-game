@@ -16,22 +16,17 @@ A share of someone else's recording, an unknown, malformed, expired or revoked t
 the same 404.
 """
 
-from typing import Annotated
-
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
-from deps import get_recordings, get_shares
 from players_routes import PlayerDep, same_origin
 from ranged import ranged_response
 from rate_limit import limited
 from recordings import RecordingInfo, RecordingStore
-from recordings_routes import owned
+from recordings_routes import RecordingsDep, SharesDep, owned
 from shares import ShareInfo, ShareStore
 
 router = APIRouter()
-RecordingsDep = Annotated[RecordingStore, Depends(get_recordings)]
-SharesDep = Annotated[ShareStore, Depends(get_shares)]
 DAY = 86400
 # The open routes take only a token: one allowance per address for both, so guessing is slow (and alternating the
 # two routes doesn't double it). Not same-origin: a link opened from a chat app arrives from elsewhere.

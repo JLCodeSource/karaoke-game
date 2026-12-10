@@ -7,11 +7,11 @@ import pytest
 from shared.testing.redpanda_options import broker_options
 from tests.compose_support import ROOT, e2e_config, e2e_volumes, environ_without
 
-HOST_FOLDER_SETTINGS = ("MUSIC_DIR", "KARAOKE_DATA_DIR", "MINIO_DATA_DIR", "POSTGRES_DATA_DIR")
+HOST_FOLDER_SETTINGS = ("MUSIC_DIR", "MUSIC_HOST_ROOT", "KARAOKE_DATA_DIR", "MINIO_DATA_DIR", "POSTGRES_DATA_DIR")
 
 
 def test_the_e2e_stack_bind_mounts_no_data_folder_from_the_worktree() -> None:
-    """With nothing set, the base file would mount ./data/music, and docker would create it as root.
+    """With nothing set, the base file would mount ~/Music, a folder of the user's own that the e2e stack has no business with.
 
     The certificate folder is the exception: the stack cannot start without one, so scripts/test-changed.sh always sets
     REDPANDA_TLS_DIR to a private temporary folder (and compose does not create a missing one)."""
@@ -26,6 +26,13 @@ def test_the_e2e_stack_bind_mounts_no_data_folder_from_the_worktree() -> None:
         if volume["type"] == "bind" and volume["source"].startswith(str(ROOT / "data"))
     ]
     assert mounts == []
+
+
+def test_the_e2e_app_registers_the_music_stub_folder_when_the_database_is_upgraded() -> None:
+    """The "Your music" and library e2e start from the mounted folder as the first folder: the base file registers
+    nothing, so the e2e stack asks for the old scan-at-upgrade behaviour."""
+    environment = e2e_config(environ_without("HOST_PORT_"))["karaoke-app"]["environment"]
+    assert environment["MUSIC_AUTO_ADD"] == "1"
 
 
 # Each Redpanda reserves ~11,000 of the kernel's 65,536 async I/O slots (fs.aio-max-nr), and the live stack, every run's

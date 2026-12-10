@@ -17,6 +17,7 @@ from db import make_engine
 from recordings import EmptyError, RecordingStore, TooLargeError
 from settings import get_settings
 from shared.utils.synth_clip import render_clip
+from shares import ShareStore
 
 PASSWORD = secrets.token_urlsafe(16)
 SONG = str(uuid.uuid4())
@@ -101,10 +102,12 @@ def api(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
     app = importlib.import_module("main").app
     store = RecordingStore(FakeStorage(), get_settings().recordings_bucket, 1_000_000)
     app.dependency_overrides[deps.get_recordings] = lambda: store
+    app.dependency_overrides[deps.get_shares] = lambda: ShareStore(store.storage, store.bucket)
     asyncio.run(wipe())
     with TestClient(app, base_url="http://game.test") as client:
         yield client
     app.dependency_overrides.pop(deps.get_recordings, None)
+    app.dependency_overrides.pop(deps.get_shares, None)
 
 
 def sign_in_as(api: TestClient, name: str) -> None:

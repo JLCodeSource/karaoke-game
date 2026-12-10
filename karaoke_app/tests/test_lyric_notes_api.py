@@ -46,6 +46,12 @@ async def test_words_of_lrclib_come_back_with_their_notes(client: TestClient, st
 
 
 @pytest.mark.asyncio
+async def test_words_from_an_uploaded_lyrics_file_say_so(client: TestClient, store: SongStore, song: str) -> None:
+    await store.put_word_lyrics(song, WordTimedLyrics(lines=[line(("hello", 0.0, 2.0))], source="file"))
+    assert client.get(f"/songs/{song}/lyric-notes").json()["source"] == "file"
+
+
+@pytest.mark.asyncio
 async def test_the_alignment_is_used_in_preference_to_lrclibs_words(client: TestClient, store: SongStore, song: str) -> None:
     await store.put_word_lyrics(song, WordTimedLyrics(lines=[line(("late", 5.0, 1.0))]))
     await store.put_aligned_lyrics(

@@ -30,8 +30,8 @@ test("the page is marked as a TV page, for the stylesheet that hides the control
   assert.equal(page.document.body.classList.contains("tv"), true);
 });
 
-test("the phone's QR code is up without anyone pressing anything", () => {
+test("the phone's room opens without anyone pressing anything, but its QR code stays off the screen until asked for", () => {
   assert.ok(requests.includes("POST /api/v1/phone/rooms"));
-  assert.equal(page.el("phone-box").hidden, false);
+  assert.equal(page.el("phone-box").hidden, true);
   assert.equal(page.el("phone-qr").children[0]?.tagName, "svg");
 });

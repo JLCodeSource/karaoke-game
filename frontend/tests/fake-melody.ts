@@ -2,17 +2,18 @@
 import { installPage, setGlobal, type FakePage } from "./fake-dom.ts";
 import { memoryStorage } from "./helpers.ts";
 
-export const MELODY_IDS = ["roll", "title", "back", "compare", "api-key", "vocal", "position", "status", "where", "listen", "down", "up", "delete", "undo", "save", "next-suspect", "revert"];
+export const MELODY_IDS = ["roll", "title", "back", "compare", "lyrics", "vocal", "position", "status", "where", "listen", "down", "up", "delete", "undo", "save", "next-suspect", "revert"];
 
-/** A 2D context that records the rectangles and text it was asked to draw, and keeps any property set on it. */
-export function recordingContext(): Record<string, unknown> & { rects: unknown[][]; texts: string[]; strokes: number } {
-  const log = { rects: [] as unknown[][], texts: [] as string[], strokes: 0 };
+/** A 2D context that records the rectangles, outlines (by colour), line dashes and text it was asked to draw, and keeps any property set on it. */
+export function recordingContext(): Record<string, unknown> & { rects: unknown[][]; texts: string[]; strokes: number; outlines: unknown[]; dashes: unknown[] } {
+  const log = { rects: [] as unknown[][], texts: [] as string[], strokes: 0, outlines: [] as unknown[], dashes: [] as unknown[] };
   const props: Record<string, unknown> = {};
   return new Proxy(props, {
     get(_, name: string) {
       if (name in log) return log[name as keyof typeof log];
       if (name === "fillRect") return (...a: unknown[]) => log.rects.push([props.fillStyle, ...a]);
-      if (name === "strokeRect") return () => void log.strokes++;
+      if (name === "strokeRect") return () => void (log.strokes++, log.outlines.push(props.strokeStyle));
+      if (name === "setLineDash") return (dash: number[]) => void log.dashes.push(dash);
       if (name === "fillText") return (text: string) => log.texts.push(text);
       if (name in props) return props[name];
       return () => {};
@@ -34,7 +35,7 @@ export interface MelodyWorld {
 
 /** Install the globals the melody page reads at load time. */
 export function melodyWorld({ search = "?id=song%201", dpr = 2 as number | undefined, context = true } = {}): MelodyWorld {
-  const page = installPage(MELODY_IDS, { roll: "canvas", vocal: "audio", position: "input", "api-key": "input" });
+  const page = installPage(MELODY_IDS, { roll: "canvas", vocal: "audio", position: "input" });
   const ctx = recordingContext();
   if (context) page.el("roll").context = ctx;
   const frames: (() => void)[] = [];

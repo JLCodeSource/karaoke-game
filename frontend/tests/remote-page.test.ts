@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { FakeElement, installPage, manualTimers, setGlobal, settle } from "./fake-dom.ts";
 import { fetchStub, missingIds, reply } from "./helpers.ts";
 
-const ids = ["remote-who", "remote-song", "remote-next", "remote-queue", "remote-queue-empty", "remote-form", "remote-search", "remote-singers", "remote-fair", "remote-results", "remote-results-empty", "remote-notice", "remote-problem"];
-const page = installPage(ids, { "remote-next": "button", "remote-queue": "ol", "remote-results": "ul", "remote-search": "input", "remote-singers": "input", "remote-fair": "input" });
+const ids = ["remote-who", "remote-song", "remote-next", "remote-queue", "remote-queue-empty", "remote-form", "remote-search", "remote-singers", "remote-fair", "remote-results", "remote-results-empty", "remote-notice", "remote-problem", "remote-add-mic", "remote-disconnect"];
+const page = installPage(ids, { "remote-next": "button", "remote-add-mic": "button", "remote-disconnect": "button", "remote-queue": "ol", "remote-results": "ul", "remote-search": "input", "remote-singers": "input", "remote-fair": "input" });
 for (const id of ["remote-notice", "remote-problem", "remote-results-empty"]) page.el(id).hidden = true;
 const timers = manualTimers();
 
@@ -37,8 +37,11 @@ setGlobal(
     return reply({}, { status: 404 });
   }),
 );
+const navigated: string[] = [];
+setGlobal("location", { assign: (url: string) => void navigated.push(url) });
 class FakeSource {
   static last: FakeSource;
+  closed = false;
   listeners: Record<string, () => void> = {};
   constructor() {
     FakeSource.last = this;
@@ -46,12 +49,15 @@ class FakeSource {
   addEventListener(name: string, fn: () => void): void {
     this.listeners[name] = fn;
   }
-  close(): void {}
+  close(): void {
+    this.closed = true;
+  }
 }
 setGlobal("EventSource", FakeSource);
 await import("../js/remote-page.js");
 await settle();
-const writes = () => requests.filter((r) => r.method !== "GET");
+const writes = () => requests.filter((r) => r.method !== "GET" && !r.url.startsWith("/api/v1/tv/"));
+const deskCalls = () => requests.filter((r) => r.url.startsWith("/api/v1/tv/")).map((r) => `${r.method} ${r.url.replace(/remotes\/.*/, "remotes/ID")}`);
 const buttonsOf = (li: FakeElement) => li.querySelectorAll("button");
 /** The server says the queue changed: the page asks for it again and redraws. */
 const queueChanged = async () => {
@@ -156,9 +162,51 @@ test("a change anywhere redraws the queue; an empty queue says so and disables t
   assert.equal(page.el("remote-next").textContent, "Nobody is waiting");
 });
 
+test("with no songs at all, the search says none are added yet rather than that none match", async () => {
+  const library = songs.splice(0);
+  page.el("remote-search").value = "";
+  await page.el("remote-search").fire("input");
+  await timers.run();
+  await settle();
+  assert.equal(page.el("remote-results-empty").hidden, false);
+  assert.match(page.el("remote-results-empty").textContent, /^No songs yet\. Add songs on the computer/);
+  songs.push(...library);
+});
+
+// design audit R1: with nobody waiting, the big button is a dead button that still looks pressable
+test("with nobody waiting, the big button reads as a line of text, not a button", () => {
+  const css = readFileSync(new URL("../css/remote.css", import.meta.url), "utf8");
+  const rule = css.slice(css.indexOf("#remote-next:disabled {"), css.indexOf("}", css.indexOf("#remote-next:disabled {")));
+  // the page's own background, not none: the line stays fixed over the lists as they scroll under it
+  for (const plain of ["background: var(--bg)", "border-color: transparent", "box-shadow: none"]) assert.ok(rule.includes(plain), `the idle button keeps its ${plain.split(":")[0]}`);
+});
+
 test("trouble is shown on the page", async () => {
   queueStatus = 503;
   await queueChanged();
   assert.equal(page.el("remote-problem").hidden, false);
   assert.match(page.el("remote-problem").textContent, /catalog database/);
+});
+
+test("the remote says it is connected as soon as it opens, so the TV can drop its connect-a-remote code", () => {
+  assert.equal(deskCalls()[0], "PUT /api/v1/tv/remotes/ID"); // (and again every few seconds: other tests move the clock)
+});
+
+test("'Add a mic' asks the TV for a code, and the notice says where to look", async () => {
+  const html = readFileSync(new URL("../remote.html", import.meta.url), "utf8");
+  assert.match(html, /<button id="remote-add-mic"[^>]*>Add a mic<\/button>/);
+  assert.match(html, /<button id="remote-disconnect"[^>]*>Disconnect<\/button>/);
+  await page.el("remote-add-mic").fire("click");
+  await settle();
+  assert.ok(deskCalls().includes("POST /api/v1/tv/mic"));
+  assert.match(page.el("remote-notice").textContent, /code is on the TV/);
+  assert.equal(page.el("remote-notice").hidden, false);
+});
+
+test("'Disconnect' leaves the TV and goes back to the app, home page first", async () => {
+  await page.el("remote-disconnect").fire("click");
+  await settle();
+  assert.ok(deskCalls().includes("DELETE /api/v1/tv/remotes/ID"));
+  assert.equal(FakeSource.last.closed, true, "no longer following the queue");
+  assert.deepEqual(navigated, ["/"]);
 });

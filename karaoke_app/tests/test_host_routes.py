@@ -216,6 +216,18 @@ def test_a_player_who_is_not_a_host_is_refused(api: TestClient) -> None:
     assert call_key_route(api) == 401
 
 
+def test_a_player_who_is_not_a_host_cannot_edit_lyric_lines(api: TestClient, accounts: OnAccounts) -> None:
+    """The lyric-line editor saves through a host-only route: a signed-in player with a second factor is not enough."""
+    lines = {"lines": [{"text": "Not yours to change", "start": 1.0, "duration": 1.0}]}
+    path = f"/api/v1/songs/{SONG}/lyric-lines"
+    register(api, "Bob")
+    sign_in(api, "Bob", turn_on_app(api).code())
+    assert api.put(path, json=lines).status_code == 401
+    api.cookies.clear()
+    signed_in_host(api, accounts, "Ann")
+    assert api.put(path, json=lines).status_code == 404, "a host gets past the guard (to a song that is not there)"
+
+
 def test_another_sites_page_cannot_use_a_host_session(api: TestClient, accounts: OnAccounts) -> None:
     signed_in_host(api, accounts)
     assert call_key_route(api, Origin="http://evil.example") == 403

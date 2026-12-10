@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { installPage, setGlobal } from "./fake-dom.ts";
 
-const page = installPage(["status", "start-box"]);
+const page = installPage(["status", "start-box", "disconnect"], { disconnect: "button" });
 setGlobal("location", { hash: "", origin: "https://game.test" });
 setGlobal("navigator", { mediaDevices: { getUserMedia: async () => ({}) } });
 await import("../js/phone-page.js");

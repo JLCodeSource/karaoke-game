@@ -56,6 +56,9 @@ Files: `api` = `karaoke_app/api.py`, and so on. "Gap" means a bead has been rais
 | GET | `/api/v1/songs/{id}/melody` | api | open | melody versions; the player reads them |
 | PUT | `/api/v1/songs/{id}/melody` | api | host | |
 | DELETE | `/api/v1/songs/{id}/melody` | api | host | |
+| GET | `/api/v1/songs/{id}/lyric-lines` | lyric_lines_routes | open | the song's lines and a host's corrected copy |
+| PUT | `/api/v1/songs/{id}/lyric-lines` | lyric_lines_routes | host | |
+| DELETE | `/api/v1/songs/{id}/lyric-lines` | lyric_lines_routes | host | |
 | GET | `/data/lyrics/{id}`, `/data/melody/{id}` | api | open | files the player loads |
 | GET | `/data/accompaniment/{id}`, `/data/vocals/{id}` | api | open | audio the player loads (Range) |
 | GET | `/data/stems/{id}/{option}/{stem}` | api | open | kept stems the player previews |
@@ -67,6 +70,11 @@ Files: `api` = `karaoke_app/api.py`, and so on. "Gap" means a bead has been rais
 | GET | `/api/v1/music` | music_routes | open | the music folder browser (lists file names) |
 | GET | `/api/v1/music/art`, `/api/v1/music/found-art` | music_routes | open | cover art |
 | POST | `/api/v1/music/enrich` | music_routes | open | **gap**: no same-origin guard and triggers outbound lookups |
+| GET | `/api/v1/music/folders`, `/api/v1/music/files` | music_folders_routes | open | the folders and their indexed files (names only) |
+| GET | `/api/v1/music/browse` | music_folders_routes | host | subfolders of the mounted root; every path resolved with `music_scan.inside` |
+| POST, DELETE | `/api/v1/music/folders`, `/api/v1/music/folders/{id}` | music_folders_routes | host | add (inside the root only) and forget a folder; audited |
+| POST, GET | `/api/v1/music/scan`, `/api/v1/music/scan/{job_id}` | music_folders_routes | host | background scans, read-only |
+| POST | `/api/v1/music/files/import` | music_folders_routes | host-or-key | import by indexed file id through the same path as `/music/import` |
 | POST | `/api/v1/music/import` | music_routes | host-or-key | the MCP server calls it with the key; puts chosen files of the music folder in the catalog and queues separation, so it needs the key like an upload; reads only paths inside the folder (`music_scan.inside`) |
 | GET | `/api/v1/hosts`, `/api/v1/host-actions` | hosts_routes | host | the hosts, and the audit log ([hosts.md](hosts.md)) |
 | POST | `/api/v1/hosts` | hosts_routes | host | grant the role; the first host is made with `host_cli` |
@@ -151,6 +159,7 @@ requests don't use up an address's allowance. Limits reset when the app restarts
 | `RATE_LIMIT_GUEST_SCORES` | 30 | `POST /api/v1/guest-performances`, and the TV's turn routes: `/queue/{id}/result`, `/queue/{id}/recording` |
 | `RATE_LIMIT_PHONE_ROOMS` | 60 | `POST /api/v1/phone/rooms` |
 | `RATE_LIMIT_SHARED_VIEWS` | 300 | `GET /api/v1/shared/{token}` and `/media`, one allowance for both |
+| `RATE_LIMIT_EXPORTS` | 20 | `GET /api/v1/songs/{id}/ultrastar`, a host's UltraStar zip download |
 
 The defaults are far above what a phone does at a party (a song a few minutes, a few queue taps) and stop a script. Raise a limit
 in the environment if one address legitimately fronts many guests (several phones behind one NAT), or lower it to be stricter.

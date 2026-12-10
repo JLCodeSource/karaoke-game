@@ -17,7 +17,7 @@ import json
 import secrets
 import time
 from collections import OrderedDict
-from typing import Annotated, Any
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
@@ -38,15 +38,12 @@ from webauthn.helpers.structs import (
 )
 
 from client_guards import over_https
-from deps import get_pitch_traces, get_recordings
-from performances import Performances
-from pitch_traces import PitchTraceStore
 from players_routes import (
     AccountsDep,
     Me,
+    PlayerDataDep,
     PlayerDep,
     _me,
-    _performances,
     address_key,
     erase_account,
     record_failed_change,
@@ -56,7 +53,6 @@ from players_routes import (
     same_origin,
     sign_in_as,
 )
-from recordings import RecordingStore
 
 router = APIRouter()
 CHALLENGE_SECONDS = 300
@@ -243,9 +239,7 @@ async def delete_account_with_passkey(
     request: Request,
     player: PlayerDep,
     accounts: AccountsDep,
-    recordings: Annotated[RecordingStore, Depends(get_recordings)],
-    traces: Annotated[PitchTraceStore, Depends(get_pitch_traces)],
-    performances: Annotated[Performances, Depends(_performances)],
+    data: PlayerDataDep,
 ) -> Response:
     """Delete the signed-in player's account and data, confirmed by an answer from one of their own passkeys."""
     address = address_key(request)
@@ -270,4 +264,4 @@ async def delete_account_with_passkey(
     except InvalidAuthenticationResponse as err:
         record_failure(address)
         raise refused from err
-    return await erase_account(player, accounts, recordings, traces, performances)
+    return await erase_account(player, accounts, data)

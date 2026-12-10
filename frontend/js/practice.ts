@@ -2,7 +2,7 @@
 // line, and once the last note (plus the singer's latency and a short tail) has passed, the pass is scored on its
 // own and playback goes back to the lead-in. Speed is the media element's own playbackRate (pitch is kept).
 
-import { linesOfNotes, percentOf } from "./line-score.js";
+import { latestEnd, linesOfNotes, percentOf } from "./line-score.js";
 import type { Scorer } from "./score.js";
 import type { Line, Note } from "./types.js";
 
@@ -38,8 +38,8 @@ export const SPEEDS = [1, 0.9, 0.8, 0.7, 0.6, 0.5];
 export function loopFor(lines: readonly Line[], notes: readonly Note[], first: number, last = first): Loop {
   const [a, b] = first <= last ? [first, last] : [last, first];
   const members = linesOfNotes(notes, lines).slice(a, b + 1).flat();
-  const noteEnd = members.length ? Math.max(...members.map((i) => (notes[i]?.start ?? 0) + (notes[i]?.duration ?? 0))) : -Infinity;
-  return { first: a, last: b, start: lines[a]?.start ?? 0, end: Math.max(lines[b]?.end ?? 0, noteEnd), notes: members };
+  const lastNoteEnd = latestEnd(notes, members) ?? -Infinity;
+  return { first: a, last: b, start: lines[a]?.start ?? 0, end: Math.max(lines[b]?.end ?? 0, lastNoteEnd), notes: members };
 }
 
 export const playFrom = (loop: Loop): number => Math.max(0, loop.start - LEAD_IN);

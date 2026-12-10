@@ -71,20 +71,23 @@ class ShareStore:
 
     async def list_for(self, player_id: str, recording_id: str | None = None) -> list[ShareInfo]:
         """The player's shares (of one recording, when given), newest first."""
-        found = [
-            share
-            for _, share in await self._all()
-            if share.player_id == player_id and (recording_id is None or share.recording_id == recording_id)
-        ]
+        found = [share for _, share in await self._owned(player_id, recording_id)]
         return sorted(found, key=lambda s: s.created_at, reverse=True)
 
     async def revoke(self, player_id: str, share_id: str) -> bool:
         """Remove the player's share; False when they have no such share."""
-        for hashed, share in await self._all():
-            if share.player_id == player_id and share.share_id == share_id:
+        for hashed, share in await self._owned(player_id):
+            if share.share_id == share_id:
                 await self.storage.delete_object(self.bucket, self.key(hashed))
                 return True
         return False
+
+    async def revoke_all(self, player_id: str, recording_id: str | None = None) -> int:
+        """Remove the player's shares (of one recording, when given); how many were removed."""
+        owned = await self._owned(player_id, recording_id)
+        for hashed, _ in owned:
+            await self.storage.delete_object(self.bucket, self.key(hashed))
+        return len(owned)
 
     async def _put(self, hashed: str, share: ShareInfo) -> None:
         await self.storage.put_bytes(
@@ -96,6 +99,14 @@ class ShareStore:
         if not await self.storage.object_exists(self.bucket, key):
             return None
         return ShareInfo.model_validate_json(await self.storage.get_object(self.bucket, key))
+
+    async def _owned(self, player_id: str, recording_id: str | None = None) -> list[tuple[str, ShareInfo]]:
+        """The player's shares (of one recording, when given), each with the hash its object is named by."""
+        return [
+            (hashed, share)
+            for hashed, share in await self._all()
+            if share.player_id == player_id and (recording_id is None or share.recording_id == recording_id)
+        ]
 
     async def _all(self) -> list[tuple[str, ShareInfo]]:
         found = []

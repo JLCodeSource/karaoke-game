@@ -30,7 +30,7 @@
         <ol id="tv-song-board"></ol>
       </div>
     </section>
-    <div id="tv-idle"><strong>Nobody is singing yet</strong><div id="tv-idle-qr" class="qr" role="img" aria-label="QR code for the phone remote"></div><span>Scan the code to pick a song and add your name</span></div>
+    <div id="tv-idle"><strong>Nobody is singing yet</strong></div>
   </main>
   <aside>
     <div id="tv-score-box" class="card" hidden>
@@ -52,10 +52,15 @@
       </select>
     </div>
     <div class="card join">
-      <h2>Scan to add songs from your phone</h2>
-      <div id="tv-qr" class="qr" role="img" aria-label="QR code for the phone remote"></div>
-      <a id="tv-remote-link"></a>
-      <p id="tv-remote-note" class="note" role="note" hidden></p>
+      <div id="tv-remote-code" hidden>
+        <h2>Scan to connect a remote</h2>
+        <div id="tv-qr" class="qr" role="img" aria-label="QR code to connect a phone remote"></div>
+        <a id="tv-remote-link"></a>
+        <p id="tv-remote-note" class="note" role="note" hidden></p>
+      </div>
+      <p id="tv-secure-note" class="note" role="note" hidden></p>
+      <a id="tv-secure-switch" hidden></a>
+      <p id="tv-join-status" class="sr-only" role="status"></p>
       <p id="tv-problem" role="status" hidden></p>
       <p id="tv-no-host" class="note" role="note" hidden></p>
     </div>
@@ -64,9 +69,6 @@
 <div id="tv-start-box" hidden>
   <p>The browser needs one press before it lets the TV make sound.</p>
   <button id="tv-start" class="btn btn-primary">Start the night</button>
-  <div id="tv-start-qr" class="qr" role="img" aria-label="QR code for the phone remote"></div>
-  <a id="tv-start-link"></a>
-  <p id="tv-start-note" class="note" role="note" hidden></p>
 </div>
 <script type="module" src="js/tv-page.js"></script>
 </body>

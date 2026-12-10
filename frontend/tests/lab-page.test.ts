@@ -27,6 +27,7 @@ setGlobal("fetch", async (url: string, init?: RequestInit) => {
   calls.push({ url, init });
   if (url.startsWith("/api/v1/songs?")) return reply(songs);
   if (url.endsWith("/stems")) return reply({ active: "high", options: url.includes("/s3/") ? s3Options : ["fast", "high", "melband"] });
+  if (url === "/songs/s3/status") return reply({ song_id: "s3", status: "completed", options: { high: "complete", melband: "processing" } });
   if (url === "/api/v1/ratings") return ratingStatus === 201 ? reply({ rating_id: "r" }, { status: 201 }) : reply({ detail: "Sign in to rate" }, { status: ratingStatus });
   throw new Error(`unexpected ${url}`);
 });
@@ -57,10 +58,10 @@ test("the excerpt starts as 60 s from 0:45, which the user can change", async ()
   assert.equal(page.el("excerpt").textContent, "Invented Band - A Very Long Invented Title (Live) · from 0:45 · 60 s");
 });
 
-test("a song with one option has nothing to compare", async () => {
+test("a song with one option has nothing to compare yet, and says what is still being made", async () => {
   await pick("s3");
   assert.equal(buttons().length, 0);
-  assert.match(page.el("status").textContent, /at least two options/);
+  assert.equal(page.el("status").textContent, "Only High is ready so far. Melband is still being separated: come back when it is done.");
 });
 
 test("a song's options appear as blind letters, with the excerpt shown in full", async () => {

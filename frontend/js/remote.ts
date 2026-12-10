@@ -1,7 +1,8 @@
 // The phone remote for karaoke night (remote.html): what it shows of the queue, and what its buttons do. The page
-// (remote-page.ts) draws; this decides. Only the existing queue API is used.
+// (remote-page.ts) draws; this decides. It uses the queue API, and the TV desk (tv-desk.ts) to ask for a mic and leave.
 
 import { describeError } from "./errors.js";
+import type { DeskSeat } from "./tv-desk.js";
 import { applyLibrary, describeSong, libraryParams, type SongSummary } from "./library.js";
 import { describeQueueError, describeSingers, inOrder, mayChange, parseSingers, type QueueClient, type Turn } from "./queue.js";
 
@@ -39,12 +40,15 @@ export interface SongChoice {
 
 export interface RemoteScreen {
   show(view: RemoteView): void;
-  results(songs: SongChoice[]): void;
+  /** The songs found, and the line to show when there are none. */
+  results(songs: SongChoice[], empty: string): void;
   /** Good news for the person holding the phone (null clears it). */
   notice(text: string | null): void;
   problem(text: string | null): void;
   /** Skip has been tapped once: the next tap really skips. */
   confirming(on: boolean): void;
+  /** This remote has left the TV: take the person back to the app. */
+  left(): void;
 }
 
 export interface Remote {
@@ -55,14 +59,26 @@ export interface Remote {
   skip(): Promise<void>;
   move(entryId: string, by: -1 | 1): Promise<void>;
   remove(entryId: string): Promise<void>;
+  /** Ask the TV to show a mic (phone) join code. */
+  addMic(): Promise<void>;
+  /** Leave the TV: it forgets this remote at once, and the person goes back to the app. */
+  disconnect(): Promise<void>;
 }
 
 export interface RemoteOptions {
   queue: QueueClient;
   screen: RemoteScreen;
   listSongs: (params: URLSearchParams) => Promise<SongSummary[]>;
+  /** This remote's seat at the TV desk. */
+  desk?: DeskSeat;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
+}
+
+/** What the search shows when it finds nothing: with nothing typed, the library itself is empty. */
+export function noResults(text: string): string {
+  const q = text.trim();
+  return q ? `No songs match "${q}".` : "No songs yet. Add songs on the computer, from Add a song or Your music.";
 }
 
 export function remoteView(turns: readonly Turn[], host = false): RemoteView {
@@ -76,9 +92,10 @@ export function remoteView(turns: readonly Turn[], host = false): RemoteView {
   return { now, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1, canChange: mayChange(turn, host) })), next };
 }
 
-export function createRemote({ queue, screen, listSongs, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h as ReturnType<typeof setTimeout>) }: RemoteOptions): Remote {
+export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h as ReturnType<typeof setTimeout>) }: RemoteOptions): Remote {
   let view = remoteView([]);
   let confirm: unknown = null; // the pending "tap again to skip"
+  let stopLive: (() => void) | null = null; // following the queue's events
   const stopConfirming = (): void => {
     if (confirm === null) return;
     clearTimer(confirm);
@@ -111,13 +128,14 @@ export function createRemote({ queue, screen, listSongs, setTimer = (fn, ms) => 
     refresh: refreshInOrder,
     start() {
       void refreshInOrder();
-      return queue.subscribe(() => void refreshInOrder());
+      stopLive = queue.subscribe(() => void refreshInOrder());
+      return stopLive;
     },
     async search(text) {
       const choice = { q: text, sort: "title" };
       try {
         const songs = applyLibrary(await listSongs(libraryParams(choice)), choice).slice(0, RESULT_LIMIT);
-        screen.results(songs.map((song) => ({ song_id: song.song_id, ...describeSong(song) })));
+        screen.results(songs.map((song) => ({ song_id: song.song_id, ...describeSong(song) })), noResults(text));
         screen.problem(null);
       } catch (err) {
         screen.problem(describeError(err));
@@ -147,5 +165,15 @@ export function createRemote({ queue, screen, listSongs, setTimer = (fn, ms) => 
     },
     move: (entryId, by) => change(async () => (await queue.move(entryId, by), null)),
     remove: (entryId) => change(async () => (await queue.remove(entryId), null)),
+    async addMic() {
+      if (!desk) return;
+      await desk.askMic();
+      screen.notice("A mic code is on the TV. Scan it with the phone that will sing.");
+    },
+    async disconnect() {
+      stopLive?.();
+      await desk?.leave();
+      screen.left();
+    },
   };
 }

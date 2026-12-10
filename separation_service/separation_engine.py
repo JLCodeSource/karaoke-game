@@ -24,6 +24,13 @@ from audio_separator.separator import Separator
 from settings import get_settings
 from shared import config
 from shared.separation_options import DEFAULT_OPTION, SeparationOption, get_option
+from shared.utils.audio_decode import (
+    SECONDS_PER_MINUTE,
+    AudioTruncatedError,
+    check_length,
+    decode_to_wav,
+    source_duration,
+)
 from shared.utils.logger import logger
 
 QUALITY_FAST = "fast"
@@ -37,9 +44,14 @@ ACCOMPANIMENT_NAME = "accompaniment"
 
 MAX_RUNS = 100  # runs kept in memory; older ones are dropped
 BYTES_PER_MB = 1024 * 1024
-SECONDS_PER_MINUTE = 60.0
 SLOW_FACTOR = 3.0  # a run this many times slower than the expected rate is logged as a warning
 NVIDIA_SMI_TIMEOUT_SECONDS = 5
+
+
+def log_failure(what: str, err: Exception) -> None:
+    """Log a failed separation by its class (at ERROR); the traceback, whose text can hold a path, only at DEBUG."""
+    logger.error("%s (%s)", what, type(err).__name__)
+    logger.debug("%s: detail", what, exc_info=err)
 
 
 class SeparationError(Exception):
@@ -227,7 +239,7 @@ class SeparationEngine:
         model_filename = option.model
         # Only one model is kept in memory; switching quality reloads (the 4 GB GPU can't hold both).
         if self._separator is None or self._loaded_filename != model_filename or self._loaded_option != option:
-            logger.info("Loading separation model %s (models cached in %s)", model_filename, self.model_dir)
+            logger.info("Loading separation model %s", model_filename)
             device, gpu_name = torch_device()
             logger.info("Separation device: %s%s", device, f" ({gpu_name})" if gpu_name else "")
             if device == "cpu" and not get_settings().force_cpu:
@@ -304,6 +316,27 @@ class SeparationEngine:
         return audio_path
 
     @staticmethod
+    def _decoded(audio_path: str, work_dir: str) -> tuple[str, float | None]:
+        """The source decoded to a WAV in ``work_dir`` (ffmpeg skips unreadable frames), and the length it should have.
+
+        A source ffmpeg cannot decode is returned as it is, so the separator fails on it as before.
+        """
+        decoded = Path(work_dir) / "decoded.wav"
+        if not decode_to_wav(audio_path, decoded):
+            return audio_path, None
+        claimed = source_duration(audio_path)
+        return str(decoded), claimed if claimed is not None else audio_length(str(decoded))
+
+    @staticmethod
+    def _check_stems(output_dir: Path, expected: float | None) -> None:
+        """Raise if a stem is shorter than the source: the audio could not be read to the end."""
+        extension = OUTPUT_FORMAT.lower()
+        for name in (VOCALS_NAME, ACCOMPANIMENT_NAME):
+            length = source_duration(output_dir / f"{name}.{extension}")
+            if length is not None:  # a stem that cannot be probed is no short stem; the stages after this report it
+                check_length(expected, length, "audio")
+
+    @staticmethod
     def _output_names(option: SeparationOption) -> dict[str, str]:
         """The file name (without extension) each stem of the model is written under."""
         if option.accompaniment_stems:  # a 4-stem model: keep each stem, they are mixed afterwards
@@ -344,7 +377,7 @@ class SeparationEngine:
             SeparationError: For any separation failure.
         """
         if not os.path.exists(audio_path):
-            msg = f"Audio file not found: {audio_path}"
+            msg = "Audio file not found"
             raise FileNotFoundError(msg)
 
         option = self._option_for(quality)
@@ -360,22 +393,26 @@ class SeparationEngine:
                 started = time.perf_counter()
                 reset_gpu_peak()
                 separator = self._load(output_dir, option)
+                readable, expected = self._decoded(audio_path, pad_dir)
                 separator.separate(
-                    self._padded_if_short(audio_path, pad_dir),
+                    self._padded_if_short(readable, pad_dir),
                     custom_output_names=self._output_names(option),
                 )
                 self._mix_accompaniment(option, Path(output_dir))
-                self._record(quality, option, time.perf_counter() - started, audio_length(audio_path), other_gpu_processes)
+                self._check_stems(Path(output_dir), expected)
+                self._record(quality, option, time.perf_counter() - started, length, other_gpu_processes)
         except Exception as err:
-            logger.exception("Separation failed for %s", audio_path)
-            msg = f"Failed to separate audio: {err}"
+            log_failure(f"Separation failed (quality {quality})", err)
+            # our own errors name a stem, never a path; any other error is only named by its class
+            own = isinstance(err, SeparationError | AudioTruncatedError)
+            msg = f"Failed to separate audio ({err if own else type(err).__name__})"
             raise SeparationError(msg) from err
 
         extension = OUTPUT_FORMAT.lower()
         vocals = Path(output_dir) / f"{VOCALS_NAME}.{extension}"
         accompaniment = Path(output_dir) / f"{ACCOMPANIMENT_NAME}.{extension}"
-        for expected in (vocals, accompaniment):
-            if not expected.exists():
-                msg = f"Expected output not found after separation: {expected}"
+        for stem in (vocals, accompaniment):
+            if not stem.exists():
+                msg = f"Expected output not found after separation: {stem.name}"
                 raise SeparationError(msg)
         return str(vocals), str(accompaniment)

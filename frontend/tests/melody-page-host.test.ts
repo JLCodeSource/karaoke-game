@@ -21,10 +21,6 @@ setGlobal("fetch", async (url: string, init?: RequestInit) => {
 await import("../js/melody-page.js");
 await settle(10);
 
-test("a signed-in host is not asked for the API key", () => {
-  assert.equal(page.el("api-key").hidden, true);
-});
-
 test("a host saves and reverts on the session, without a key", async () => {
   await page.el("save").fire("click");
   await settle(10);

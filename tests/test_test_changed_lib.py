@@ -433,7 +433,7 @@ def test_the_root_tests_run_under_coverage_and_reach_the_gate(repo: Path, tmp_pa
 
 
 def test_a_branch_that_leaves_the_root_tests_alone_does_not_run_them(repo: Path, tmp_path: Path) -> None:
-    branch_changing(repo, ".github/workflows/wasm-pitch.yml")
+    branch_changing(repo, "prototypes/wasm-pitch/bench.mjs")
     calls = run_with_stubbed_tools(repo, tmp_path)
     assert root_pytest_calls(calls) == []
     assert not [c for c in calls if "root=coveragepy:" in c]
@@ -723,9 +723,9 @@ def test_a_node_containers_npm_home_names_the_run_that_owns_it(repo: Path, tmp_p
 OLD_NODE = "#!/usr/bin/env bash\necho 18\n"  # too old to run the harness on the host: the Playwright image runs it
 
 
-def smoke_playwright_version() -> str:
-    """The playwright version scripts/test-changed.sh installs for the smoke and night scripts."""
-    found = re.search(r"playwright@([0-9.]+)", (SCRIPTS / "test-changed.sh").read_text())
+def pinned_playwright_version() -> str:
+    """The playwright version scripts/test-changed-lib.sh pins for the browser tests."""
+    found = re.search(r"^PLAYWRIGHT_VERSION=([0-9.]+)$", (SCRIPTS / "test-changed-lib.sh").read_text(), re.MULTILINE)
     assert found is not None
     return found.group(1)
 
@@ -741,14 +741,37 @@ def browser_e2e_call(tmp_path: Path, docker_log: Path, **env: str) -> list[str]:
     return call
 
 
-def test_the_browser_tests_run_in_the_playwright_image_of_the_smoke_scripts_version(tmp_path: Path, docker_log: Path) -> None:
-    """One playwright for every browser test: Playwright Test pinned to the exact version the smoke and night scripts use."""
+def test_the_browser_tests_run_in_the_playwright_image_of_the_pinned_version(tmp_path: Path, docker_log: Path) -> None:
+    """One playwright for every browser test: Playwright Test and its image are the pinned PLAYWRIGHT_VERSION."""
     call = browser_e2e_call(tmp_path, docker_log, E2E_API_URL="http://localhost:41234")
-    version = smoke_playwright_version()
+    version = pinned_playwright_version()
     assert f"mcr.microsoft.com/playwright:v{version}-jammy" in call
     command = call[-1]
     assert f"@playwright/test@{version}" in command
+    assert "@axe-core/playwright@4.10.1" in command  # the accessibility checks in the browser tests
     assert "playwright test -c e2e/playwright.config.mjs" in command
+
+
+NEW_NODE = "#!/usr/bin/env bash\necho 24\n"  # new enough for the host path that CI's runner used to take
+SUCCEEDS = "#!/usr/bin/env bash\nexit 0\n"
+
+
+def test_the_browser_tests_run_in_the_image_even_where_the_host_has_chrome_and_a_new_node(
+    tmp_path: Path, docker_log: Path
+) -> None:
+    """GitHub's runner has Node 24 and Chrome, so the browser tests ran there on the host: a path no local run takes
+    (no Node on the host), and in CI it printed nothing for 50 minutes, not even the test count. The image is the
+    path every passing run used, so it is the only one."""
+    work = tmp_path / "frontend"
+    work.mkdir()
+    path = fake_on_path(docker_log.parent, "node", NEW_NODE)
+    for tool in ("google-chrome", "npm", "npx"):
+        path = fake_on_path(docker_log.parent, tool, SUCCEEDS)
+    path = fake_on_path(docker_log.parent, "docker", FAKE_DOCKER)
+    result = sh(tmp_path, f'browser_e2e "{work}"', PATH=path, DOCKER_LOG=str(docker_log), E2E_API_URL="http://localhost:41234")
+    assert result.returncode == 0, result.stderr
+    calls = docker_calls(docker_log)
+    assert [c for c in calls if f"mcr.microsoft.com/playwright:v{pinned_playwright_version()}-jammy" in c], calls
 
 
 def test_the_browser_tests_reach_the_stack_on_the_hosts_published_port(tmp_path: Path, docker_log: Path) -> None:
@@ -894,7 +917,7 @@ def test_a_caller_still_wrapping_the_script_in_flock_does_not_block_a_slot(slot_
     assert result.stdout.strip().endswith("took")
 
 
-SLOT_STUBS = (*STUBS, "docker", "npm", "node", "google-chrome")
+SLOT_STUBS = (*STUBS, "docker", "npm", "node")  # the browser tests only run in the image now: no host Chrome to stub
 
 
 def run_while_slots_held(repo: Path, tmp_path: Path, slot_base: Path, seconds: float = 4) -> tuple[bool, list[str]]:

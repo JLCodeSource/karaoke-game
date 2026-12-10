@@ -11,7 +11,7 @@ import tempfile
 import urllib3
 from minio.error import MinioException
 
-from separation_engine import SeparationEngine, SeparationError
+from separation_engine import SeparationEngine, SeparationError, log_failure
 from settings import get_settings
 from shared.separation_options import get_option
 from shared.utils.logger import logger
@@ -123,8 +123,10 @@ class StemSeparator:
             await self.cleanup_temp_files([local_audio_path, vocal_path, accompaniment_path])
 
         except Exception as err:  # any failure becomes this service's own error, with its cause attached
-            logger.exception("Error separating audio for %s", song_id)
-            msg = f"Failed to separate audio for song {song_id}: {err}"
+            log_failure(f"Error separating audio for {song_id}", err)
+            # an engine error names a stem or a time, never a path, so its reason is kept for the song's status
+            reason = str(err) if isinstance(err, SeparationError) else type(err).__name__
+            msg = f"Failed to separate audio for song {song_id} ({reason})"
             raise StemSeparationError(msg) from err
         else:
             logger.info("Separated audio for %s into %d parts", song_id, len(result))
@@ -159,13 +161,21 @@ class StemSeparator:
                 await self.minio_client.download_file(bucket, key, temp_path)
                 logger.info("Fetched %d bytes of audio from MinIO", os.path.getsize(temp_path))
                 return temp_path
-            msg = f"Invalid MinIO path format: {audio_path}"
+            msg = "Invalid MinIO path format"
             raise ValueError(msg)
         # Assume it's already a local path
         if not os.path.exists(audio_path):
-            msg = f"Audio file not found: {audio_path}"
+            msg = "Audio file not found"
             raise FileNotFoundError(msg)
         return audio_path
+
+    @staticmethod
+    def _move_to_temp_file(path: str, suffix: str) -> str:
+        """Move ``path`` to a new temporary file ending in ``suffix`` that outlives its directory; return its path."""
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as temp:
+            target = temp.name
+        os.replace(path, target)
+        return target
 
     async def perform_separation(self, song_id: str, audio_path: str, temp_dir: str, quality: str = "fast") -> tuple[str, str]:
         """Perform the actual audio separation."""
@@ -177,13 +187,8 @@ class StemSeparator:
         vocal_file, accompaniment_file = await asyncio.to_thread(self.separator.separate, audio_path, temp_dir, quality)
 
         # Move the results to permanent temporary locations (outside temp_dir)
-        with tempfile.NamedTemporaryFile(suffix="_vocals.mp3", delete=False) as vocal_temp:
-            vocal_temp_path = vocal_temp.name
-        os.replace(vocal_file, vocal_temp_path)
-
-        with tempfile.NamedTemporaryFile(suffix="_accompaniment.mp3", delete=False) as accompaniment_temp:
-            accompaniment_temp_path = accompaniment_temp.name
-        os.replace(accompaniment_file, accompaniment_temp_path)
+        vocal_temp_path = self._move_to_temp_file(vocal_file, "_vocals.mp3")
+        accompaniment_temp_path = self._move_to_temp_file(accompaniment_file, "_accompaniment.mp3")
 
         logger.info("Separation complete")
         return vocal_temp_path, accompaniment_temp_path

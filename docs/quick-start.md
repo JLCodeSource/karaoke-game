@@ -32,7 +32,8 @@ cp .env.example .env
 |---|---|
 | `REDPANDA_SASL_PASSWORD` | a random string: `openssl rand -hex 24`. Use hex: the broker splits the login at the first `:`. `REDPANDA_SASL_USER` can stay `karaoke`. |
 | `POSTGRES_PASSWORD` | a random string: `openssl rand -hex 24` |
-| `KARAOKE_API_KEY` | a random string: `openssl rand -hex 24`. This is the key that lets you add and change songs (step 6). |
+| `MUSIC_HOST_ROOT` | optional: a folder other than `~/Music` that holds your music. Leave it empty and `~/Music` is mounted read-only at `/music`; you pick folders inside it in step 6, and your files are never changed. |
+| `KARAOKE_API_KEY` | a random string: `openssl rand -hex 24`. The key for scripts and the API, which add and change songs without a signed-in host (step 6). |
 | `MINIO_ROOT_PASSWORD` and `MINIO_SECRET_KEY` | the same new password, at least 8 characters. `MINIO_ROOT_USER` and `MINIO_ACCESS_KEY` must stay equal too. |
 
 Compose refuses to start while a required secret is empty and says which one. Everything else has a working default.
@@ -57,8 +58,11 @@ first.
   still `sudo ops/migrate-data-ownership.sh` ([containers-and-network.md](security/containers-and-network.md)).
 - The folders belong to `DATA_UID` afterwards, so reading them by hand needs `sudo`. To keep them yours instead, put
   your own ids in `.env` before the first start: `DATA_UID=$(id -u)` and `DATA_GID=$(id -g)`.
-- Your music folder (`data/music` by default) is mounted read-only and is not touched: put songs in it as you like.
-  If Docker created it, it is root's: `sudo cp` into it, or set `MUSIC_DIR` in `.env` to a folder of yours.
+- Your music needs no setting: your `~/Music` folder is mounted read-only and is never changed. Open the first-run
+  guide (or the "Your music" page) and pick the folders in it that hold songs ([storage.md](storage.md#your-music-folders)).
+  If `~/Music` does not exist, run `mkdir -p ~/Music` before the first start (otherwise Docker creates it empty and
+  owned by root, which does no harm, but you would need `sudo` to put songs in it). To look somewhere other than
+  `~/Music`, set `MUSIC_HOST_ROOT` in `.env`.
 
 Where the data lives, and how to move it, is in [storage.md](storage.md).
 
@@ -110,17 +114,31 @@ The game is then also at `https://<KARAOKE_HOST>:8443` (`HTTPS_PORT`), and `http
 (`HTTP_PORT`) redirects there. Phones must trust Caddy's own certificate authority once: [https.md](https.md) shows how,
 and covers the other options. For a whole evening with the TV and phones, see [karaoke-night.md](karaoke-night.md).
 
-## 6. Your API key, and your first song
+## 6. Your host account, your music and your first song
 
-`KARAOKE_API_KEY` from step 2 is the key. Anyone can open the player and sign in as a singer; only a request that
-carries the key, or comes from a signed-in host, can add or reprocess songs; deleting and correcting them, and
-everything else a host manages, takes a host ([security/hosts.md](security/hosts.md)). To make yourself a host, sign up,
-turn on an authenticator app or a passkey on the account page, then run
-`docker compose exec karaoke-app /app/.venv/bin/python -m host_cli grant <your name>` ([security/hosts.md](security/hosts.md)).
+Open <http://localhost:8000/>. On a fresh install the library shows **Get started**, which opens a guide
+(<http://localhost:8000/welcome.html>) that knows where you are from the server, so you can leave and come back:
 
-**In the browser:** open <http://localhost:8000/add.html>, paste the key (a signed-in host is not asked for it), choose an audio file (mp3, flac, wav, m4a
-or ogg), give it a title and, if you have them, a `lyrics.json` ([format](../README.md#lyrics-format)), and upload. The
-page shows each stage (separating, finding the notes) as it finishes. Then open the player, pick the song and sing.
+1. **Create the first host.** A host manages the game: the music folders, adding songs, deleting and correcting them.
+   Sign up on the [account page](http://localhost:8000/account.html), turn on an authenticator app or a passkey, then
+   make that account a host on this computer:
+
+   ```bash
+   docker compose exec karaoke-app /app/.venv/bin/python -m host_cli grant <your name>
+   ```
+
+   ([security/hosts.md](security/hosts.md)). Sign in as the host with the authenticator code.
+2. **Point at your music.** The guide shows the folders inside your `~/Music`; add one (or the whole folder) and it is
+   scanned in the background. To look somewhere other than `~/Music`, set `MUSIC_HOST_ROOT` in `.env` and restart (`docker compose up -d`).
+3. **Choose songs.** In the library tick the songs you want and press **Add selected to the game**: each is separated, its
+   notes are found, and it is ready to sing. Lyrics and covers are found where they are missing ([storage.md](storage.md#your-music-folders)).
+4. **Test the microphone and sing.** Open the player, press **Enable microphone**, and pick your song.
+
+**Uploading a file, for scripts and the API.** `KARAOKE_API_KEY` from step 2 is for scripts and the API only: no page asks
+for it or keeps it. Anyone can open the player and sign in as a singer; only a signed-in host (in the browser) or a script
+that sends the key can add or reprocess songs. In the browser, sign in as a host, then <http://localhost:8000/add.html>
+takes an audio file (mp3, flac, wav, m4a or ogg), a title and, if you have one, a `lyrics.json` ([format](../README.md#lyrics-format)).
+Without a host session the page says "Sign in as a host to add a song".
 
 **From a script:**
 
@@ -153,7 +171,8 @@ catalog live in the `data/` folders, which compose never deletes.
 |---|---|
 | `set REDPANDA_SASL_PASSWORD in .env` (or `POSTGRES_PASSWORD`, `MINIO_ROOT_PASSWORD`) | A required secret is empty (step 2). |
 | MinIO restarts, log says `file access denied` | An existing data folder with data in it belongs to root: `sudo ops/migrate-data-ownership.sh` (step 3). A fresh folder is handled by the `init` service. |
-| Uploads answer `401` | The key you sent isn't `KARAOKE_API_KEY`; or `503`: it is empty. |
+| Uploads answer `401` | In the browser: sign in as a host. From a script: the key you sent isn't `KARAOKE_API_KEY`; or `503`: it is empty. |
+| The guide says it cannot see a music folder | Create `~/Music` (or set `MUSIC_HOST_ROOT` in `.env` to your music folder) and restart the game (step 6). |
 | `could not select device driver "nvidia"` | No GPU runtime: use the CPU setup in step 3. |
 | `Pool overlaps with other one on this address space` | Set another `COMPOSE_SUBNET` (step 2). |
 | The phone can't use the microphone | It needs HTTPS: step 5. |

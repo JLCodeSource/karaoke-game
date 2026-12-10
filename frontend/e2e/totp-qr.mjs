@@ -2,7 +2,7 @@
 // to scan, and a QR decoder must read the same otpauth link the API sent. Checked at desktop and at phone width.
 // Needs the game running with a database at GAME_URL (default http://localhost:8000).
 import { chromium } from "playwright";
-import { expectQr } from "./qr.mjs";
+import { expectQr } from "./harness/qr.mjs";
 
 const base = process.env.GAME_URL ?? "http://localhost:8000";
 const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined });

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blindCandidates, clampExcerpt, describeExcerpt, loopExcerpt, ratingBody, songLength, saveRating, stemUrl, type LabSong } from "../js/lab.js";
+import { blindCandidates, clampExcerpt, oneOptionNote, describeExcerpt, loopExcerpt, ratingBody, songLength, saveRating, stemUrl, type LabSong } from "../js/lab.js";
 import { FakeMedia, fetchStub, reply } from "./helpers.ts";
 
 const song: LabSong = { id: "song/1", artist: "Invented Band", title: "A Very Long Invented Title (Live)" };
@@ -106,4 +106,21 @@ test("characterisation: an excerpt as long as the song, or longer than it, stays
   assert.deepEqual(clampExcerpt(0, 30, 20), { start: 0, duration: 20 });
   assert.deepEqual(clampExcerpt(5, 30, 20), { start: 5, duration: 15 }); // starts inside, too long: cut at the end
   assert.deepEqual(clampExcerpt(20, 10, 20), { start: 10, duration: 10 }); // starts at the very end
+});
+
+// design audit L1: "needs at least two options" said nothing of how a song gets a second one
+test("a song with one option says which it has, and that songs imported from Your music have several", () => {
+  assert.equal(
+    oneOptionNote(["high"], { high: "complete" }),
+    "This song has one separation, High, so there is nothing to compare. Songs imported from Your music are separated several ways: choose one of those.",
+  );
+  assert.equal(oneOptionNote(["supplied"], null), "This song has one separation, Supplied with the song, so there is nothing to compare. Songs imported from Your music are separated several ways: choose one of those.");
+});
+
+test("a song whose other options are still being made says so: come back when they are done", () => {
+  assert.equal(
+    oneOptionNote(["fast"], { fast: "complete", melband: "processing", high: "pending" }),
+    "Only Fast is ready so far. Melband and High are still being separated: come back when they are done.",
+  );
+  assert.equal(oneOptionNote(["fast"], { fast: "complete", high: "pending", bsr368: "error" }), "Only Fast is ready so far. High is still being separated: come back when it is done.");
 });

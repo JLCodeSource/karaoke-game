@@ -150,6 +150,16 @@ song's catalog record and returned by `GET /songs/{id}` as `lyrics_status` and `
 `GET /songs/{id}` then serves it with `melody_edited: true`. `DELETE` (host) drops the correction (`204`). The
 melody check page (`melody.html`) uses these.
 
+## `GET|PUT|DELETE /api/v1/songs/{id}/lyric-lines`
+
+`GET` returns `{"original": [lines], "edited": [lines] | null}`: the song's lyric lines (`{text, start, duration}`) and
+a host's corrected copy, if any. `PUT` (host only: the API key does not open it) with `{"lines": [{"text", "start",
+"duration"}]}` saves the corrected copy beside the original, which is kept. It takes at most 2,000 lines, each with
+1–300 characters (trimmed), a start of 0 or more, and a duration above 0 and at most 60 s. Lines are kept in time
+order, and the answer is `{"lines": n}`. `GET /songs/{id}` then serves these lines with `lyrics_edited: true` and no word
+timing, because the alignment or LRCLIB's words were made for the old text. `DELETE` (host) drops the correction
+(`204`). Removing the song removes it too. The lyrics page (`lyrics.html?id=`, linked from the notes page) uses these.
+
 ## `PUT /api/v1/songs/{id}/lyric-offset` (host)
 
 `{"seconds": -1.5}` shifts the song's lyrics (positive: later), between -30 and 30. `GET /songs/{id}` returns it as
@@ -186,7 +196,7 @@ lyrics instead of the aligned or LRCLIB-timed ones.
 ```
 
 `lyrics` is always a list (empty when none were supplied). `pitch` is a MIDI number; times are seconds. Further
-fields: `lyric_offset` (seconds), `melody_edited`, `lyrics_aligned`, `lyric_words` (per-word times, or null),
+fields: `lyric_offset` (seconds), `melody_edited`, `lyrics_edited` (the lines are a host's correction), `lyrics_aligned`, `lyric_words` (per-word times, or null),
 `plain_lyrics` (untimed lines, only when `lyrics` is empty), `lyrics_status` and `lyrics_reason` (what the LRCLIB lookup
 found, or null).
 
@@ -230,6 +240,19 @@ of it.
 | `DELETE /api/v1/queue/{entry_id}` | remove a turn; `204`, `403` as for move, `404` |
 | `GET /api/v1/queue/events` | server-sent events: `event: queue` with the current version number, then one per change, and `: keepalive` comments every 15 s; refetch `GET /api/v1/queue` when it changes |
 | `POST /api/v1/queue/{entry_id}/result` | the TV saves the turn it played: `{score: 0-100, details: {}}`; `201 {saved: [{name, player}]}`, one per singer (none for a turn open to anyone; every singer a guest, `player: false`, unless a host is signed in on the TV); `404` unknown turn; `409` a turn still waiting, already saved, or queued more than a day ago |
+
+### The TV desk
+
+What the TV shows of phones and remotes: the TV shows no code unprompted except a small one to connect a remote, while
+no remote is connected. No sign-in, like the queue; writes from another site's page are refused. The desk holds a
+count and a request number only (never a room's tokens), and the mic code itself is drawn by the TV.
+
+| Route | What it does |
+| --- | --- |
+| `PUT /api/v1/tv/remotes/{remote_id}` | a remote says it is connected, and again every 15 s; `remote_id` is a random token of 8-40 letters, digits, `-` or `_`; `204`. A remote silent for 45 s is forgotten |
+| `DELETE /api/v1/tv/remotes/{remote_id}` | the remote disconnects: the TV forgets it at once; `204` |
+| `POST /api/v1/tv/mic` | ask the TV to show a mic (phone) join code, a fresh one each time; `204` |
+| `GET /api/v1/tv/events` | server-sent events: `event: tv` with `{"remotes": n, "mic": n}` now and on each change, and `: keepalive` comments |
 
 ### Whose a turn's result is
 
@@ -301,11 +324,20 @@ A take is kept in the private `karaoke-recordings` bucket, readable only by its 
 
 ## Your music folder
 
-When `MUSIC_ROOT` is set (compose mounts `MUSIC_DIR` there, read-only), the "Your music" page uses these (open).
+When `MUSIC_ROOT` is set (compose mounts `MUSIC_HOST_ROOT`, else `MUSIC_DIR`, else `~/Music`, there, read-only), the song library (the home page) and the "Your music" page (folders and lookups) use these. Hosts add folders under the root; their files are indexed in Postgres (`music_folders`, `music_files`).
 
 | Route | Does |
 |---|---|
 | `GET /api/v1/music?q=` | `{configured, total, files: [{path, title, artist, album, duration, lyrics, lyrics_from, art_from}]}`, up to 2000 matches; `configured: false` without a folder |
+| `GET /api/v1/music/folders` | `{configured, folders: [{folder_id, path, label, added_by, created_at, last_scan_at, scan_status, file_count}]}`; `path` is relative to the music root (`.` is the root itself) and `scan_status` is `never`, `scanning`, `done` or `failed` |
+| `GET /api/v1/music/browse?path=` (host) | `{path, parent, folders: [{name, path}]}`: the visible subfolders under the root (default `.`); `400` for `..`, an absolute path or a link out of the root, `404` for a missing folder |
+| `POST /api/v1/music/folders` (host) | `{path, label?}`: adds a folder of the root (`201`; `400` outside the root, `404` not a folder, `409` already added) |
+| `DELETE /api/v1/music/folders/{id}` (host) | forgets the folder and its index (`204`); the files are never touched |
+| `POST /api/v1/music/scan` (host) | `{folder_id?}`: scans one folder or all in the background (`202`, `{job_id, state, total, processed, counts}`; `409` with the running job when one is). Incremental on size and mtime; files that went are dropped; a folder that cannot be read keeps its index and is marked `failed` |
+| `GET /api/v1/music/scan/{job_id}` (host) | the job: `state` `running`, `done` or `failed`, files `processed` of `total`, `counts` `{added, updated, unchanged, removed}` |
+| `POST /api/v1/music/lookup` `{folder_id?, limit?}` (host) | `{checked, found, remaining, failed}`: asks LRCLIB for timed lyrics of indexed files that have none (sidecars and tags come first). One request a second, at most `limit` (default 20, max 100) files a call: call again while `remaining` > 0. An answer is kept for a week, found or not. `checked` counts files LRCLIB answered (no match included). `failed` counts requests that failed (timeout, connection error, 429, 5xx): those files stay unchecked and are tried again by the next call, so `remaining` still counts them; three failures in a row end the call early. When `failed` > 0, LRCLIB is struggling: wait before calling again. 503 when `ENRICH_ONLINE=0`. Only counts are logged. |
+| `GET /api/v1/music/files?folder_id=&q=&imported=&has_lyrics=&has_word_timing=&has_pitch=&page=&page_size=` | `{configured, total, page, page_size, files: [{file_id, folder_id, path, root_path, title, artist, album, duration, has_lyrics, has_word_timing, has_pitch, lyrics, lyrics_source, art_from, song_id}]}` from the index (`lyrics_source`: `ultrastar file`, `lrc file`, `ttml file`, `ass file`, `embedded` or `lrclib`; `has_pitch` is true for an UltraStar sidecar); `root_path` is what the art and enrich routes take |
+| `POST /api/v1/music/files/import` (host or API key, same-origin) | `{ids: [1 to 50 file ids]}`: the paths import below, by indexed file; answers `{results: [{file_id, path, status, song_id, reason}]}` and remembers the song on the file (`imported=true` lists it) |
 | `GET /api/v1/music/art?path=` | the file's cover art (`404` if none, `400` for a path outside the folder) |
 | `POST /api/v1/music/enrich` | `{path}`: looks up timed lyrics on LRCLIB and cover art on the Cover Art Archive, answers `{path, looked_for, lyrics, art}`; `503` when `ENRICH_ONLINE=0` |
 | `GET /api/v1/music/found-art?path=` | the cover art `enrich` found |

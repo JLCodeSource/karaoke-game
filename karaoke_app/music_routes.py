@@ -7,7 +7,7 @@
   is written to the file. ENRICH_ONLINE=0 switches it off.
 * ``GET /api/v1/music/found-art?path=`` cover art found by enrich
 
-The folder is MUSIC_ROOT inside the app (docker-compose mounts the host's MUSIC_DIR there, read-only).
+The folder is MUSIC_ROOT inside the app (docker-compose mounts the host's music folder there, read-only).
 """
 
 import asyncio
@@ -37,7 +37,8 @@ from catalog import Catalog
 from cover_backfill import usable_cover
 from deps import get_lookup_client
 from enrich import Enricher, Enrichment
-from lookups import parse_lrc, plain_lines
+from lookups import plain_lines
+from lyric_formats import parse_lrc
 from music_scan import MusicFile, MusicScanner, OutsideFolderError, inside
 from players_routes import same_origin
 from publisher import Publisher
@@ -240,6 +241,11 @@ async def _package_of(file: MusicFile, audio: bytes, scanner: MusicScanner, opti
         duration=file.duration or None,
         quality=option,
     )
+    sidecar = await asyncio.to_thread(scanner.sidecar, file.path)
+    if sidecar:  # timing the file came with: UltraStar words and notes skip alignment and pitch detection
+        return Package(
+            manifest, ext, audio, sidecar.lines, None, cover, word_lyrics=sidecar.word_lyrics, melody=sidecar.melody
+        )
     timed, plain = _lyrics_of(await asyncio.to_thread(scanner.lyrics_text, file.path), found)
     return Package(manifest, ext, audio, timed, None, cover, plain)
 
@@ -250,7 +256,7 @@ async def _read_audio(file: MusicFile, scanner: MusicScanner, max_bytes: int) ->
     return await asyncio.to_thread(path.read_bytes)
 
 
-async def _import_one(
+async def import_one(
     path: str, scanner: MusicScanner, store: SongStore, publisher: Publisher, settings: Settings, catalog: Catalog
 ) -> ImportResult:
     try:
@@ -302,7 +308,7 @@ async def import_songs(
     if catalog is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "the song catalog is not configured")
     return ImportResults(
-        results=[await _import_one(path, folder, store, publisher, settings, catalog) for path in dict.fromkeys(body.paths)]
+        results=[await import_one(path, folder, store, publisher, settings, catalog) for path in dict.fromkeys(body.paths)]
     )
 
 

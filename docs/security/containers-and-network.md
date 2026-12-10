@@ -79,13 +79,13 @@ live in stylesheets, so there is no `unsafe-inline` anywhere. What is looser tha
 | Directive | Allowed | Why |
 | --- | --- | --- |
 | `script-src` | `blob:` | The vendored key shifter (Signalsmith Stretch) builds its audio worklet from a Blob URL. |
-| `script-src` | `'wasm-unsafe-eval'` | The shifter's WebAssembly. Without it the shifter stalls silently, so the smoke test asks it for its latency. |
+| `script-src` | `'wasm-unsafe-eval'` | The shifter's WebAssembly. Without it the shifter stalls silently, so the solo-singing browser spec asks it for its latency. |
 | `media-src` | `blob:` | Mock mode and the lab play audio from a Blob URL. |
 
 WebAudio, the microphone's `AudioWorklet` (a file on the same origin), WebRTC (a peer connection is not governed by
-`connect-src`), the queue's `EventSource` and the phone's same-origin WebSocket all run under it: `smoke.mjs` and
-`night.mjs` serve every page under the policy in `frontend/e2e/csp.txt`, and `tests/test_caddyfile.py` keeps that copy equal to
-the Caddyfile's. Old browsers that do not let `'self'` cover a WebSocket (Safari before 15) would need `ws:` added.
+`connect-src`), the queue's `EventSource` and the phone's same-origin WebSocket all run under it: the browser specs in
+`frontend/e2e/specs` run the player, TV, remote, phones and the other pages on the real stack, under the app's own copy
+of the policy (`karaoke_app/security_headers.py`, kept equal to the Caddyfile's). Old browsers that do not let `'self'` cover a WebSocket (Safari before 15) would need `ws:` added.
 The plain-HTTP port (the app itself, without Caddy) sends no policy yet: see the follow-ups.
 The microphone and camera must stay allowed, so there is no `Permissions-Policy`.
 
@@ -153,7 +153,14 @@ and the admin API has `admin_api_require_auth`; all take the Kafka user and pass
 Kafka clients of the broker too, so they get the CA and the login in `schema_registry_client` and `pandaproxy_client`. Our
 own `SchemaRegistry` client sends the login, and the console logs in to the registry and the admin API. What is left open
 on purpose: the admin API's `/v1/status/ready` and `/public_metrics` answer without a login (they carry no data), and the
-HTTP APIs are still plain HTTP, so their basic auth is only as private as `127.0.0.1` and the compose network are.
+HTTP APIs are TLS too (`karaoke-security-redpanda-http-api-tls`): `schema_registry_api_tls`, `pandaproxy_api_tls` and
+`admin_api_tls` use the broker's certificate and key (`ops/redpanda-tls.sh`; its names cover `redpanda`, `localhost` and
+`127.0.0.1`, so an existing certificate needs no change), so the basic-auth login no longer travels in the clear. Plain
+HTTP to them fails. Clients trust the same CA: `SCHEMA_REGISTRY_URL` is `https://redpanda:8081`, the app, separator and
+notes service verify it against `REDPANDA_TLS_CA` (`shared.utils.schema_registry.tls_verify`), and the console has
+`tls.caFilepath` on the registry and the admin API. Inside the broker's container, `rpk` needs
+`-X admin.tls.enabled=true -X admin.tls.ca=/tls/ca.pem` (the health checks of `scripts/test-changed.sh` pass it). The
+ports are as before: the compose network and `127.0.0.1` only.
 
 **Tests.** `tests/shared/test_redpanda_auth.py` runs against a real broker that `shared/testing/servers.py` starts with
 all of this: plain TCP with the right login, TLS without the CA, and unauthenticated or wrong-password calls to the
@@ -237,8 +244,9 @@ What the redeploy then does:
   The app, separator, notes service and console are recreated with `ca.pem` mounted at `/tls/ca.pem` and `REDPANDA_TLS_CA`
   set. Tools of yours on `localhost:19092` (the `utils/` CLI, `kafka-python`, `rpk`) now need TLS as well as the login:
   `REDPANDA_TLS_CA=./data/redpanda-tls/ca.pem` for ours, or `-X tls.enabled=true -X tls.ca=./data/redpanda-tls/ca.pem`
-  for `rpk`. A call to `http://localhost:18081` (registry), `18082` (proxy) or `19644` (admin) now needs
-  `-u "$REDPANDA_SASL_USER:$REDPANDA_SASL_PASSWORD"`.
+  for `rpk`. A call to `https://localhost:18081` (registry), `18082` (proxy) or `19644` (admin) now needs
+  `-u "$REDPANDA_SASL_USER:$REDPANDA_SASL_PASSWORD"` and, since these are HTTPS now,
+  `--cacert ./data/redpanda-tls/ca.pem` (see the TLS bead below).
 - **The upload caps (the caps bead):** `MAX_UPLOAD_MB`, `MAX_MANIFEST_BYTES`, `MAX_LYRICS_BYTES`, `MAX_SIDECAR_BYTES`,
   `MAX_COVER_BYTES` and `MAX_AUDIO_SECONDS` in `.env` now reach the containers. They are blank in `.env.example` (the
   defaults apply); if you already set any of them in `.env` they were being ignored until now and start to count. Raising
@@ -249,8 +257,8 @@ What the redeploy then does:
   `docker compose exec minio id` shows uid 10001; `docker compose logs redpanda | grep -i sasl` shows no refusals from
   our services; and a client with no login is refused:
   `docker compose exec redpanda rpk topic list -X brokers=localhost:9092` fails with an authentication error (plain TCP to a
-  TLS listener). Unauthenticated HTTP is refused too: `curl -s -o /dev/null -w '%{http_code}\n' http://localhost:18081/subjects`
-  prints 401. The console at `http://localhost:8080` still lists topics.
+  TLS listener). Unauthenticated HTTP is refused too: `curl -s -o /dev/null -w '%{http_code}\n' --cacert ./data/redpanda-tls/ca.pem https://localhost:18081/subjects`
+  prints 401 (and the same URL with `http://` fails to connect). The console at `http://localhost:8080` still lists topics.
 
 ## Health endpoints
 
@@ -261,6 +269,4 @@ separator's device and GPU name were removed from `/health` (`karaoke-security-h
 
 ## Follow-ups (beads)
 
-- TLS on Redpanda's HTTP APIs (registry, proxy, admin): they now need the login, but still carry it over plain HTTP on
-  `127.0.0.1` and the compose network.
-- Send the same policy from the app for the plain-HTTP port (needs a middleware line in `karaoke_app/main.py`).
+- - Send the same policy from the app for the plain-HTTP port (needs a middleware line in `karaoke_app/main.py`).

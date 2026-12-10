@@ -1,12 +1,15 @@
 """Online lookups for your music: LRCLIB lyrics, MusicBrainz recordings and Cover Art Archive covers (no network)."""
 
 import json
+import logging
 from collections.abc import Callable
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
 
-from lookups import RateLimiter, find_cover, find_lyrics, lucene_phrase, user_agent
+from lookups import LookupFailedError, RateLimiter, find_cover, find_lyrics, find_lyrics_or_fail, lucene_phrase, user_agent
+from shared.testing.logs import logged, text_of  # noqa: F401 - logged is a fixture, found by name
 
 PNG = b"\x89PNG\r\n\x1a\nfake"
 
@@ -161,16 +164,22 @@ def test_json_fixture_shapes_round_trip() -> None:
     assert json.loads(json.dumps(lrclib_record(1)))["duration"] == 1
 
 
-@pytest.mark.asyncio
-async def test_a_slow_down_answer_is_tried_once_more(monkeypatch: pytest.MonkeyPatch) -> None:
-    import lookups
-
-    waits: list[float] = []
+@pytest.fixture
+def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Retry-After waits do not sleep; each one asked for is listed."""
+    asked: list[float] = []
 
     async def no_sleep(seconds: float) -> None:
-        waits.append(seconds)
+        asked.append(seconds)
 
     monkeypatch.setattr("lookups.asyncio.sleep", no_sleep)
+    return asked
+
+
+@pytest.mark.asyncio
+async def test_a_slow_down_answer_is_tried_once_more(waits: list[float]) -> None:
+    import lookups
+
     answers = [httpx.Response(503, headers={"retry-after": "1"}), httpx.Response(200, json=[lrclib_record(200)])]
     client, seen = transport(lambda _: answers.pop(0))
     assert await find_lyrics(client, "A", "Paper Lanterns", 200.0) is not None
@@ -179,3 +188,55 @@ async def test_a_slow_down_answer_is_tried_once_more(monkeypatch: pytest.MonkeyP
     assert await find_lyrics(client, "A", "B", 200.0) is None
     assert (len(seen), waits) == (1, [1.0]), "a wait longer than we are willing to make is not cut short: no retry"
     assert lookups.MAX_RETRY_WAIT < 120
+
+
+@pytest.mark.asyncio
+async def test_lookup_logs_name_the_host_and_error_class_never_the_title(
+    logged: list[logging.LogRecord],  # noqa: F811 - the fixture, imported by name
+) -> None:
+    def broken(request: httpx.Request) -> httpx.Response:
+        message = f"cannot reach {request.url}"
+        raise httpx.ConnectError(message)
+
+    client, _ = transport(broken)
+    assert await find_lyrics(client, "Secret Artist", "Secret Title", 200.0) is None
+    client, _ = transport(lambda _: httpx.Response(500))
+    assert await find_lyrics(client, "Secret Artist", "Secret Title", 200.0) is None
+    said = text_of(logged)
+    assert any(urlsplit(f"//{word.strip(':,')}").hostname == "lrclib.net" for word in said.split()), said
+    assert "ConnectError" in said
+    assert "500" in said
+    for hidden in ("Secret", "track_name", "https://", "?"):
+        assert hidden not in said, f"the log says {hidden!r}"
+
+
+def refused_with(status_code: int) -> Callable[[httpx.Request], httpx.Response]:
+    return lambda _: httpx.Response(status_code)
+
+
+def timing_out(request: httpx.Request) -> httpx.Response:
+    message = "slow"
+    raise httpx.ReadTimeout(message, request=request)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("handler", [refused_with(404), lambda _: httpx.Response(200, json=[])], ids=["404", "empty"])
+async def test_no_match_is_a_miss_not_a_failure(handler: Callable[[httpx.Request], httpx.Response]) -> None:
+    client, _ = transport(handler)
+    assert await find_lyrics_or_fail(client, "A", "B", 200.0) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "handler",
+    [timing_out, refused_with(500), refused_with(502), refused_with(429)],
+    ids=["timeout", "500", "502", "429"],
+)
+async def test_a_failed_request_raises_instead_of_looking_like_a_miss(
+    handler: Callable[[httpx.Request], httpx.Response],
+    waits: list[float],  # noqa: ARG001 - keeps a 429's retry from sleeping
+) -> None:
+    client, _ = transport(handler)
+    with pytest.raises(LookupFailedError):
+        await find_lyrics_or_fail(client, "A", "B", 200.0)
+    assert await find_lyrics(client, "A", "B", 200.0) is None, "find_lyrics keeps answering None for its other callers"

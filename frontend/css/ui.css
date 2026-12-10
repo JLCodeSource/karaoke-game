@@ -34,7 +34,7 @@ input, select, textarea, .input {
   font: inherit; padding: var(--space-1) var(--space-3); border-radius: var(--radius-md); border: 1px solid var(--line);
   background: var(--field); color: var(--ink);
 }
-input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
+input[type="checkbox"], input[type="radio"] { width: var(--target); height: var(--target); accent-color: var(--accent); }
 input[type="range"] { accent-color: var(--accent); padding: 0; }
 .input { width: 100%; }
 .field { display: block; margin: var(--space-3) 0 var(--space-1); font-size: var(--text-sm); color: var(--dim); }

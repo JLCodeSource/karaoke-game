@@ -94,13 +94,17 @@ KEY_ROUTES = [
     ("POST", "/api/v1/reprocess"),
     ("PUT", f"/api/v1/songs/{SONG}/stems/active"),
     ("POST", "/api/v1/music/import"),
+    ("POST", "/api/v1/music/files/import"),
     ("GET", "/api/v1/phone/rooms"),
 ]
 # Every other managing route: a host's session only. The API key does not open them.
 HOST_ROUTES = [
     ("DELETE", f"/api/v1/songs/{SONG}"),
+    ("GET", f"/api/v1/songs/{SONG}/ultrastar"),
     ("PUT", f"/api/v1/songs/{SONG}/melody"),
     ("DELETE", f"/api/v1/songs/{SONG}/melody"),
+    ("PUT", f"/api/v1/songs/{SONG}/lyric-lines"),
+    ("DELETE", f"/api/v1/songs/{SONG}/lyric-lines"),
     ("PUT", f"/api/v1/songs/{SONG}/lyric-offset"),
     ("POST", f"/api/v1/songs/{SONG}/align-lyrics"),
     ("DELETE", f"/api/v1/songs/{SONG}/align-lyrics"),
@@ -118,6 +122,15 @@ HOST_ROUTES = [
     ("POST", "/api/v1/hosts"),
     ("DELETE", f"/api/v1/hosts/{SONG}"),
     ("GET", "/api/v1/host-actions"),
+    ("GET", "/api/v1/music/browse"),
+    ("POST", "/api/v1/music/folders"),
+    ("DELETE", "/api/v1/music/folders/1"),
+    ("POST", "/api/v1/music/scan"),
+    ("GET", "/api/v1/music/scan/abc"),
+    ("POST", "/api/v1/music/lookup"),
+    ("GET", "/api/v1/music/files/1/names"),
+    ("POST", "/api/v1/music/files/1/name"),
+    ("POST", "/api/v1/music/files/1/name/undo"),
 ]
 SESSION_ROUTES = [
     ("POST", "/api/v1/ratings"),
@@ -173,6 +186,8 @@ INVENTORY = {
     ("GET", "/status"): "open",
     ("GET", "/ready"): "open",
     ("POST", "/api/v1/songs"): "host-or-key+same-origin",
+    ("POST", "/api/v1/songs/ultrastar"): "host-or-key+same-origin",
+    ("GET", "/api/v1/songs/{song_id}/ultrastar"): "host+same-origin",  # rate-limited (RATE_LIMIT_EXPORTS)
     ("GET", "/api/v1/songs"): "open",
     ("GET", "/songs/{song_id}/status"): "open",
     ("GET", "/songs/{song_id}"): "open",
@@ -190,6 +205,9 @@ INVENTORY = {
     ("GET", "/api/v1/songs/{song_id}/melody"): "open",
     ("PUT", "/api/v1/songs/{song_id}/melody"): "host+same-origin",
     ("DELETE", "/api/v1/songs/{song_id}/melody"): "host+same-origin",
+    ("GET", "/api/v1/songs/{song_id}/lyric-lines"): "open",
+    ("PUT", "/api/v1/songs/{song_id}/lyric-lines"): "host+same-origin",
+    ("DELETE", "/api/v1/songs/{song_id}/lyric-lines"): "host+same-origin",
     ("GET", "/data/lyrics/{song_id}"): "open",
     ("GET", "/data/melody/{song_id}"): "open",
     ("GET", "/data/accompaniment/{song_id}"): "open",
@@ -205,6 +223,19 @@ INVENTORY = {
     ("POST", "/api/v1/music/enrich"): "same-origin",
     ("GET", "/api/v1/music/found-art"): "open",
     ("POST", "/api/v1/music/import"): "host-or-key+same-origin",
+    ("GET", "/api/v1/first-run"): "open",
+    ("GET", "/api/v1/music/folders"): "open",
+    ("POST", "/api/v1/music/folders"): "host+same-origin",
+    ("DELETE", "/api/v1/music/folders/{folder_id}"): "host+same-origin",
+    ("GET", "/api/v1/music/browse"): "host+same-origin",
+    ("POST", "/api/v1/music/scan"): "host+same-origin",
+    ("GET", "/api/v1/music/scan/{job_id}"): "host+same-origin",
+    ("POST", "/api/v1/music/lookup"): "host+same-origin",
+    ("GET", "/api/v1/music/files"): "open",
+    ("GET", "/api/v1/music/files/{file_id}/names"): "host+same-origin",
+    ("POST", "/api/v1/music/files/{file_id}/name"): "host+same-origin",
+    ("POST", "/api/v1/music/files/{file_id}/name/undo"): "host+same-origin",
+    ("POST", "/api/v1/music/files/import"): "host-or-key+same-origin",
     ("GET", "/api/v1/songs/{song_id}/cover"): "open",
     ("POST", "/api/v1/me/passkeys/options"): "session+same-origin",
     ("POST", "/api/v1/me/passkeys"): "session+same-origin",
@@ -255,6 +286,10 @@ INVENTORY = {
     ("POST", "/api/v1/queue/{entry_id}/move"): "same-origin",
     ("DELETE", "/api/v1/queue/{entry_id}"): "same-origin",
     ("GET", "/api/v1/queue/events"): "open",
+    ("PUT", "/api/v1/tv/remotes/{remote_id}"): "same-origin",  # a remote says it is connected (and still is)
+    ("DELETE", "/api/v1/tv/remotes/{remote_id}"): "same-origin",  # a remote disconnects: the TV forgets it
+    ("POST", "/api/v1/tv/mic"): "same-origin",  # a remote asks the TV to show a mic code; the route returns nothing
+    ("GET", "/api/v1/tv/events"): "open",  # the TV learns how many remotes there are and when a mic code was asked for
     ("POST", "/api/v1/ratings"): "session+same-origin",
     ("GET", "/api/v1/ratings"): "session",
     ("POST", "/api/v1/recordings"): "session+same-origin",

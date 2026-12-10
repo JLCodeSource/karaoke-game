@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Get started</title>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/ui.css">
+  <link rel="stylesheet" href="css/welcome.css">
+</head>
+<body>
+<header class="site-header">
+  <a class="site-name" href="./">Karaoke</a>
+  <nav aria-label="Main"><a href="./">Library</a><a href="player.html">Sing</a><a href="tv.html">Tonight</a><a href="add.html">Add a song</a><a href="recordings.html">Recordings</a><a href="account.html">Account</a></nav>
+  <span id="site-who" class="site-who" hidden></span>
+</header>
+<main>
+  <h1>Get started</h1>
+  <p class="hint">Four steps from a fresh install to your first song. This page shows where you are, so you can leave and come back.</p>
+  <p id="guide-status" role="status"></p>
+  <ol class="steps">
+    <li id="step-host" data-state="todo">
+      <h2>1. Create the first host</h2>
+      <div id="host-new" hidden>
+        <p>A host manages the game: the music folders, adding songs, deleting and correcting them. Nobody is one yet.</p>
+        <ol>
+          <li><a href="account.html">Create an account</a> and turn on an authenticator app (or a passkey) on it.</li>
+          <li>On the computer that runs the game, make that account a host:
+            <pre><code>docker compose exec karaoke-app /app/.venv/bin/python -m host_cli grant &lt;your name&gt;</code></pre></li>
+          <li>Come back to this page.</li>
+        </ol>
+      </div>
+      <div id="host-signin" hidden>
+        <p>The game has a host. <a href="account.html">Sign in as a host</a> (with the authenticator code) to carry on, then come back to this page.</p>
+      </div>
+    </li>
+    <li id="step-music" data-state="todo">
+      <h2>2. Point at your music</h2>
+      <div id="music-mount" hidden>
+        <p>The game cannot see a music folder yet. It looks in your <code>Music</code> folder by default: make sure it exists,
+          then restart the game (<code>docker compose up -d</code>) and reload this page. To look elsewhere, set
+          <code>MUSIC_HOST_ROOT=/path/to/your/music</code> in <code>.env</code> first. It is mounted read-only at
+          <code>/music</code>: your files are never changed.</p>
+      </div>
+      <div id="music-pick" hidden>
+        <p>Your music is mounted at <code>/music</code>. Choose a folder in it to add to the game. It is scanned in the
+          background; your files are never changed.</p>
+        <p id="pick-empty" hidden></p>
+        <ul id="pick-list"></ul>
+        <p><button id="pick-all" class="btn btn-primary">Add the whole music folder</button></p>
+        <p id="pick-status" role="status"></p>
+      </div>
+    </li>
+    <li id="step-songs" data-state="todo">
+      <h2>3. Choose songs</h2>
+      <div id="songs-go" hidden>
+        <p id="songs-note" role="status"></p>
+        <p>Your folders are set up. Open the library, tick the songs you want and press
+          <strong>Add selected to the game</strong>: each is separated, its notes are found, and it is ready to sing.</p>
+        <p><a class="btn btn-primary" href="./">Open the library</a>
+          <a class="btn" href="music.html">Manage your music folders</a></p>
+      </div>
+    </li>
+    <li id="step-sing" data-state="todo">
+      <h2>4. Test the microphone and sing</h2>
+      <p>Open <a href="player.html">the player</a>, press <strong>Enable microphone</strong> and sing along. To check your browser,
+        speakers and microphone before any song is ready, <a href="player.html?mock=1">try the built-in demo tune</a>.</p>
+    </li>
+  </ol>
+  <p class="hint">Scripts and tools can still add songs with the API key: see <a href="add.html">Add a song</a>.</p>
+</main>
+<script type="module" src="js/welcome-page.js"></script>
+<script type="module" src="js/site-header.js"></script>
+</body>
+</html>

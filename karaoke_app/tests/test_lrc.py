@@ -1,6 +1,6 @@
 """Reading LRCLIB's synced lyrics (LRC text) into timed lines. Invented words."""
 
-from lookups import parse_lrc
+from lyric_formats import parse_lrc
 
 LRC = """[ar:Nobody]
 [ti:Test Tune]

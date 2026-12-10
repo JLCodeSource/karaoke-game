@@ -1,7 +1,7 @@
 // Characterisation: the player opened with no song (?): the song library, the shared queue, and the song-id form.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { manualTimers, setGlobal, settle } from "./fake-dom.ts";
+import { manualTimers, setGlobal, settle, type FakeElement } from "./fake-dom.ts";
 import { fetchStub, reply } from "./helpers.ts";
 import { installPlayer } from "./player-page.ts";
 
@@ -32,6 +32,11 @@ const calls: { url: string; method: string; body: string }[] = [];
 let queue: { status: number; turns: object[]; host?: boolean } = { status: 200, turns: [] };
 let songs: { status: number; list: object[] } = { status: 200, list: [] };
 let queueWrite: { status: number } = { status: 200 };
+let songWrite = 202; // the answer to a retry or a removal of a song
+const statuses: Record<string, object> = {
+  s7: { song_id: "s7", status: "failed", stages: { upload: "complete", separation: "error", melody: "pending", lyrics: "none" }, error: "out of GPU memory" },
+  s8: { song_id: "s8", status: "processing", stages: { upload: "complete", separation: "processing", melody: "pending", lyrics: "none" }, error: null },
+};
 setGlobal(
   "fetch",
   fetchStub((url, init) => {
@@ -41,6 +46,9 @@ setGlobal(
     if (url.startsWith("/api/v1/queue")) return reply({ detail: "queue write failed" }, { status: queueWrite.status === 200 ? 204 : queueWrite.status });
     if (url.startsWith("/api/v1/songs?")) return reply(songs.list, { status: songs.status });
     if (url === "/songs/missing") return reply({}, { status: 404 });
+    const status = /^\/songs\/(\w+)\/status$/.exec(url);
+    if (status) return reply(statuses[status[1] ?? ""] ?? {}, { status: status[1] && statuses[status[1]] ? 200 : 404 });
+    if (url.startsWith("/api/v1/songs/")) return songWrite < 300 ? reply(songWrite === 204 ? null : { song_id: "s7" }, { status: songWrite }) : reply({ detail: "Host only" }, { status: songWrite });
     return reply({}, { status: 404 });
   }),
 );
@@ -162,7 +170,7 @@ test("the library lists the songs: playable ones link and queue, others say why 
   assert.match(alpha?.querySelector(".stars")?.title ?? "", /^Difficulty 3 of 5: C3 to G4/);
   assert.deepEqual(alpha?.querySelectorAll(".badge").map((b) => b.textContent), ["lyrics"]);
   assert.equal(gamma?.className, "unplayable");
-  assert.equal(gamma?.querySelector("button"), null);
+  assert.ok(!gamma?.querySelectorAll("button").some((b) => b.textContent === "Queue"), "a song that is not ready cannot be queued");
   assert.deepEqual(gamma?.querySelectorAll(".badge").map((b) => b.textContent), ["no lyrics", "being prepared"]);
   assert.equal(gamma?.querySelector(".stars"), null);
   assert.equal(alpha?.querySelector("img")?.src, "/api/v1/songs/a%20b/cover");
@@ -240,4 +248,60 @@ test("a song still being prepared keeps its cover in the list", async () => {
   assert.equal(delta?.className, "unplayable");
   assert.equal(delta?.querySelector("img")?.src, "/api/v1/songs/s9/cover");
   assert.match(delta?.textContent ?? "", /^Delta/);
+});
+
+// design audit P2: a failed or unfinished song was a dead end, its tag saying neither why nor what to do
+const listOf = async (list: object[]) => {
+  songs = { status: 200, list };
+  page.el("song-search").value = "";
+  await page.el("song-sort").fire("change");
+  await settle();
+};
+const press = async (el: FakeElement | null | undefined) => {
+  await el?.fire("click");
+  await settle();
+};
+const buttonIn = (li: ReturnType<typeof rows>[number] | undefined, text: string) => li?.querySelectorAll("button").find((b) => b.textContent === text);
+
+test("a song being prepared: its tag opens what each step is doing, with nothing to press", async () => {
+  await listOf([{ song_id: "s8", title: "Epsilon", status: "processing", created_at: 1 }]);
+  const [row] = rows("song-list");
+  await press(buttonIn(row, "being prepared"));
+  assert.ok(calls.some((c) => c.url === "/songs/s8/status"));
+  assert.equal(row?.querySelector(".song-why")?.textContent, "Uploaded: done. Separating vocals: working. Finding the notes: waiting. It can be sung once every step is done.");
+  assert.equal(buttonIn(row, "Try again"), undefined);
+});
+
+test("a failed song: its tag says why, and Try again queues it again", async () => {
+  await listOf([{ song_id: "s7", title: "Zeta", status: "failed", created_at: 1 }]);
+  const [row] = rows("song-list");
+  await press(buttonIn(row, "failed"));
+  assert.equal(row?.querySelector(".song-why")?.textContent, "It failed while separating vocals: out of GPU memory.");
+  const listed = calls.filter((c) => c.url.startsWith("/api/v1/songs?")).length;
+  songWrite = 202;
+  await press(buttonIn(row, "Try again"));
+  assert.ok(calls.some((c) => c.url === "/api/v1/songs/s7/reprocess" && c.method === "POST"));
+  assert.equal(page.el("status").textContent, "Zeta is queued again: it can be sung once it is ready.");
+  assert.ok(calls.filter((c) => c.url.startsWith("/api/v1/songs?")).length > listed, "the list is asked for again");
+});
+
+test("a failed song can be removed, after a second press to be sure", async () => {
+  await listOf([{ song_id: "s7", title: "Zeta", status: "failed", created_at: 1 }]);
+  const [row] = rows("song-list");
+  await press(buttonIn(row, "failed"));
+  await press(buttonIn(row, "Remove"));
+  assert.ok(!calls.some((c) => c.method === "DELETE" && c.url === "/api/v1/songs/s7"), "one press removes nothing");
+  songWrite = 204;
+  await press(buttonIn(row, "Press again to remove"));
+  assert.ok(calls.some((c) => c.method === "DELETE" && c.url === "/api/v1/songs/s7"));
+  assert.equal(page.el("status").textContent, "Zeta is removed.");
+});
+
+test("retrying or removing without a host's sign-in says who can, and where", async () => {
+  await listOf([{ song_id: "s7", title: "Zeta", status: "failed", created_at: 1 }]);
+  const [row] = rows("song-list");
+  await press(buttonIn(row, "failed"));
+  songWrite = 403;
+  await press(buttonIn(row, "Try again"));
+  assert.equal(page.el("status").textContent, "Only a host can retry or remove a song: a host signs in on the account page.");
 });
