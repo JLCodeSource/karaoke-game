@@ -90,6 +90,11 @@ test("the Vocals toggle and its level are in the main controls, with Music and K
   assert.ok(!more.includes("guide") && !more.includes("vocals"), "Vocals is folded away");
 });
 
+test("the Background picker is in the main controls, where a singer finds it", () => {
+  assert.ok(ids(group('<div class="controls mix"', "</div>")).includes("backdrop"));
+  assert.ok(!ids(group('<details id="more"', "</details>")).includes("backdrop"), "the picker is folded away");
+});
+
 test("Play is the biggest control under the song, the microphone next", () => {
   assert.match(css, /\.transport #play \{[^}]*font-size: 1\.5rem/);
   assert.match(css, /\.transport #mic \{[^}]*font-size: 1\.2rem/);

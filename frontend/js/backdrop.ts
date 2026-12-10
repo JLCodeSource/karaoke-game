@@ -16,6 +16,9 @@ export const SCENES: readonly { id: SceneId; label: string }[] = [
 
 const SCENE_KEY = "karaoke.backdrop";
 
+/** The scene a singer sees until they choose one. */
+export const DEFAULT_SCENE: SceneId = "none";
+
 /** The scene the player chose last time; the plain roll when none was chosen, storage is blocked or the scene is gone. */
 export function loadScene(storage: KeyValueStorage | undefined = globalThis.localStorage): SceneId {
   const saved = readText(SCENE_KEY, storage);
