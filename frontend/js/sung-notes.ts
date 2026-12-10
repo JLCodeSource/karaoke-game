@@ -10,9 +10,10 @@ export const LINE_MARGIN = 0.5;
 
 /**
  * The notes sung in a line of timed lyrics, `offset` seconds being how much later than their stamps the lines are
- * heard. Every note, for a song whose lyrics are not timed or that has none.
+ * heard. Every note, for a song whose lyrics are not timed, that has none, or whose lines hold no note at all.
  */
 export function sungNotes(notes: readonly Note[], lines: readonly Line[], { timed, offset = 0 }: { timed: boolean; offset?: number }): Note[] {
   if (!timed || lines.length === 0) return [...notes];
-  return notes.filter((n) => lines.some((line) => n.start < line.end + offset + LINE_MARGIN && noteEnd(n) > line.start + offset - LINE_MARGIN));
+  const sung = notes.filter((n) => lines.some((line) => n.start < line.end + offset + LINE_MARGIN && noteEnd(n) > line.start + offset - LINE_MARGIN));
+  return sung.length ? sung : [...notes]; // lines with no note in any of them are timed to something else
 }
