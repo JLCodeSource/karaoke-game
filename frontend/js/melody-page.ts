@@ -38,6 +38,8 @@ const current = (): Editor => {
 let curve: PitchPoint[] = [];
 let suspects: number[] = [];
 let view = 0; // left edge, seconds
+const position = $<HTMLInputElement>("position"); // scrolls the view
+const vocal = $<HTMLMediaElement>("vocal");
 let range = { lo: 48, hi: 72 };
 let songLength = 0;
 let edited = false; // the server already has corrections
@@ -122,7 +124,6 @@ function draw(): void {
     const midi = note ? fold(p.midi, note.pitch) : p.midi;
     ctx.fillRect(g.x(p.t) - 1, g.y(midi) + g.rowH / 2 - 1, 2, 2);
   }
-  const vocal = $<HTMLMediaElement>("vocal");
   const playing = !vocal.paused;
   if (playing) {
     ctx.fillStyle = ROLL.playhead;
@@ -143,7 +144,7 @@ function refreshButtons(): void {
 
 function scrollTo(t: number): void {
   view = Math.max(0, Math.min(Math.max(0, songLength - SPAN), t));
-  $<HTMLInputElement>("position").value = String(view);
+  position.value = String(view);
   draw();
 }
 
@@ -160,7 +161,6 @@ function act(fn: () => void): void {
 function listen(): void {
   const n = current().notes()[current().selected()];
   if (!n) return;
-  const vocal = $<HTMLMediaElement>("vocal");
   vocal.currentTime = Math.max(0, n.start - 0.5);
   void vocal.play();
   const stopAt = n.start + n.duration + 0.5;
@@ -249,11 +249,11 @@ async function init(): Promise<void> {
   const pitches = all.map((n) => n.pitch).sort((a, b) => a - b);
   range = { lo: (pitches[0] ?? 48) - 3, hi: (pitches.at(-1) ?? 72) + 3 };
   songLength = Math.max(0, ...all.map((n) => n.start + n.duration));
-  $<HTMLInputElement>("position").max = String(Math.max(0, songLength - SPAN));
+  position.max = String(Math.max(0, songLength - SPAN));
   size();
   draw();
   if (song.vocal_audio_url) {
-    $<HTMLMediaElement>("vocal").src = song.vocal_audio_url;
+    vocal.src = song.vocal_audio_url;
     curve = await analyse(song.vocal_audio_url);
     recheck();
     $("status").textContent = `${suspects.length} of ${all.length} notes look doubtful. Click one to check it.`;
@@ -280,7 +280,6 @@ canvas.addEventListener("keydown", (event) => {
   else return;
   event.preventDefault();
 });
-const position = $<HTMLInputElement>("position");
 position.oninput = () => scrollTo(Number(position.value));
 $("up").onclick = () => act(() => current().move(1));
 $("down").onclick = () => act(() => current().move(-1));
