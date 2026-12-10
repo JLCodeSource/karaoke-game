@@ -237,3 +237,82 @@ def test_deleting_is_logged_by_name(api: TestClient, accounts: OnAccounts) -> No
     assert api.delete(f"{ADMIN}/{player_id(api, 'Ann')}").status_code == 204
     assert "Ann" not in players(api)
     assert logged(api) == [("Root", "delete account", "Ann")]
+
+
+# a reset password (a forced change at the next sign-in) ------------------------------------------------------------
+
+CHOOSE = "Choose a new password first, on the Account page."
+CHANGE = "/api/v1/me/password"
+
+
+def reset(api: TestClient, name: str) -> str:
+    answer = api.post(f"{ADMIN}/{player_id(api, name)}/password")
+    assert answer.status_code == 200, answer.text
+    temporary = answer.json()["password"]
+    assert isinstance(temporary, str)
+    assert len(temporary) >= 12
+    return temporary
+
+
+def test_a_reset_password_signs_the_player_out_and_must_be_changed(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_admin(api, accounts)
+    token = other_browser(api, "Ann")
+    temporary = reset(api, "Ann")
+    assert me(api, token) == 401
+    assert logged(api) == [("Root", "reset password", "Ann")], "never the password itself"
+
+    assert password_sign_in(api, "Ann").status_code == 401
+    signed_in = api.post("/api/v1/sessions", json={"name": "Ann", "password": temporary})
+    assert signed_in.json()["must_change_password"] is True
+    refused = api.get("/api/v1/me/performances")
+    assert (refused.status_code, refused.json()["detail"]) == (403, CHOOSE)
+
+    chosen = secrets.token_urlsafe(16)
+    assert api.post(CHANGE, json={"current_password": temporary, "password": chosen}).status_code == 204
+    assert api.get("/api/v1/me").json()["must_change_password"] is False
+    assert api.get("/api/v1/me/performances").status_code == 200
+    api.cookies.clear()
+    assert api.post("/api/v1/sessions", json={"name": "Ann", "password": chosen}).status_code == 200
+
+
+def test_changing_the_password_needs_the_current_one_and_a_new_long_one(api: TestClient) -> None:
+    register(api, "Ann")
+    wrong = api.post(CHANGE, json={"current_password": "not it at all", "password": secrets.token_urlsafe(16)})
+    assert (wrong.status_code, wrong.json()["detail"]) == (403, "Wrong password")
+    for new in ("short", PASSWORD):
+        refused = api.post(CHANGE, json={"current_password": PASSWORD, "password": new})
+        assert refused.status_code == 422, new
+    assert api.post("/api/v1/sessions", json={"name": "Ann", "password": PASSWORD}).status_code == 200
+
+
+def test_changing_the_password_ends_every_other_session(api: TestClient) -> None:
+    register(api, "Ann")
+    elsewhere = api.cookies.get("karaoke_session")
+    api.cookies.clear()
+    api.post("/api/v1/sessions", json={"name": "Ann", "password": PASSWORD})
+    assert api.post(CHANGE, json={"current_password": PASSWORD, "password": secrets.token_urlsafe(16)}).status_code == 204
+    assert api.get("/api/v1/me").status_code == 200
+    api.cookies.clear()
+    assert api.get("/api/v1/me", headers={"Cookie": f"karaoke_session={elsewhere}"}).status_code == 401
+
+
+def test_a_host_with_a_reset_password_has_no_host_powers_until_it_is_changed(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_admin(api, accounts)
+    host_player(api, "Ann")
+    act(api, "Ann", "host")
+    ann = player_id(api, "Ann")
+    temporary = reset(api, "Ann")
+    api.cookies.clear()
+    api.post("/api/v1/sessions", json={"name": "Ann", "password": temporary})
+    token = api.cookies.get("karaoke_session")
+    found = accounts(lambda a: a.start_session(ann, second_factor=True))
+    assert token is not None
+    assert isinstance(found, str)
+    assert accounts(lambda a: a.host_for(found)) is None
+
+
+def test_an_administrator_changes_their_own_password_on_the_account_page(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_admin(api, accounts)
+    refused = api.post(f"{ADMIN}/{player_id(api, 'Root')}/password")
+    assert refused.status_code == 409
+    assert "Account page" in refused.json()["detail"]
