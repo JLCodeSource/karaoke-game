@@ -40,9 +40,9 @@ export function cueAt(
   t: number,
   { breakSeconds = BREAK_SECONDS, settle = SETTLE_SECONDS }: CueOptions = {},
 ): Cue | null {
-  const upcoming = lines[nextLine(lines, t)];
-  if (!upcoming) return null;
   const next = nextLine(lines, t);
+  const upcoming = lines[next];
+  if (!upcoming) return null;
   const previousEnd = lines[next - 1]?.end ?? 0;
   if (next > 0 && t < previousEnd) return null; // still singing; before the first line t may be below 0 (lyric offset)
   const gap = upcoming.start - previousEnd;
