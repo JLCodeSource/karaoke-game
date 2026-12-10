@@ -217,14 +217,6 @@ async def get_json_or_fail(client: httpx.AsyncClient, url: str, params: dict[str
     return data
 
 
-async def _get_json(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> JSONValue:
-    """The JSON answer, or None for no answer of any kind."""
-    try:
-        return await get_json_or_fail(client, url, params)
-    except LookupFailedError:
-        return None
-
-
 def objects(value: JSONValue) -> list[JSONObject]:
     """The objects in a JSON list (anything else in it, or a value that is not a list, gives none)."""
     return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
