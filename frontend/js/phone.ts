@@ -25,6 +25,7 @@ export interface RecordingRequest {
 
 const RECORDING_STATES: readonly RecordingState[] = ["off", "on", "needs-account", "needs-host"];
 
+export type LinkHealth = "reconnecting" | "back";
 export type PeerState = "joined" | "left";
 export type LinkState = "waiting" | "connected" | "left";
 export type PhoneState = LinkState | "closed" | "refused" | "taken" | "released" | "reconnecting";
@@ -220,6 +221,8 @@ export async function openPhoneLink({
   onClosed,
   room: given,
   release = false,
+  onHealth: _onHealth,
+  now: _now,
   fetchImpl = fetch,
   origin = location.origin,
   ...impls
@@ -233,6 +236,9 @@ export async function openPhoneLink({
   room?: PhoneRoom;
   /** A new singer's turn: the server closes the room's phone (the last singer's) so another can scan in. */
   release?: boolean;
+  /** The phone's media stopped ("reconnecting") or is moving again ("back"). */
+  onHealth?: (health: LinkHealth) => void;
+  now?: () => number;
   fetchImpl?: typeof fetch;
   origin?: string;
 } & Impls): Promise<PhoneLink> {
