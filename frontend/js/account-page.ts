@@ -9,6 +9,7 @@ import {
 import { claimGuestScores } from "./performances.js";
 import { sameSiteBack } from "./back-link.js";
 
+const input = (id: string): HTMLInputElement => $<HTMLInputElement>(id);
 /** The browser's own "the person dismissed the passkey dialog". */
 const isCancel = (err: unknown): boolean => err instanceof Error && err.name === "NotAllowedError";
 /** What to tell the person: "Cancelled." when they dismissed the passkey dialog, otherwise the reason. */
@@ -83,7 +84,7 @@ $("totp-start").onclick = async () => {
 };
 /** Send the code typed into `inputId`; on success empty the box and say `done`, otherwise why not. */
 async function sendCode(inputId: string, send: (code: string) => Promise<unknown>, done: string): Promise<void> {
-  const box = $<HTMLInputElement>(inputId);
+  const box = input(inputId);
   try {
     await send(box.value.trim());
     box.value = "";
@@ -97,8 +98,8 @@ $("totp-remove").onclick = () => sendCode("totp-off-code", removeTotp, "Switched
 const attempt = async (fn: (name: string, password: string) => Promise<unknown>): Promise<void> => {
   $("error").textContent = "";
   try {
-    const password = $<HTMLInputElement>("password");
-    await fn($<HTMLInputElement>("name").value, password.value);
+    const password = input("password");
+    await fn(input("name").value, password.value);
     password.value = "";
     const back = sameSiteBack(new URLSearchParams(location.search).get("back"), location.origin);
     if (back) location.href = back;
@@ -106,14 +107,14 @@ const attempt = async (fn: (name: string, password: string) => Promise<unknown>)
   } catch (err: unknown) {
     if (err instanceof AccountError && err.codeRequired) {
       $("code-box").hidden = false;
-      $<HTMLInputElement>("code").focus();
+      input("code").focus();
     }
     $("error").textContent = err instanceof AccountError && err.status === 503 ? "Player accounts need the game's catalog database." : describeError(err);
   }
 };
 $("form").onsubmit = (event) => {
   event.preventDefault();
-  const code = $<HTMLInputElement>("code").value.trim();
+  const code = input("code").value.trim();
   void attempt((name, password) => signIn(name, password, code ? { code } : {}));
 };
 $("create").onclick = () => void attempt(createAccount);
@@ -124,8 +125,8 @@ $("sign-out").onclick = async () => {
 
 $("new-password-form").onsubmit = async (event) => {
   event.preventDefault();
-  const current = $<HTMLInputElement>("current-password");
-  const chosen = $<HTMLInputElement>("new-password");
+  const current = input("current-password");
+  const chosen = input("new-password");
   $("new-password-error").textContent = "";
   try {
     await changePassword(current.value, chosen.value);
@@ -137,13 +138,13 @@ $("new-password-form").onsubmit = async (event) => {
 };
 
 // --- deleting the account ---------------------------------------------------------------------------------------------
-const sure = (): boolean => $<HTMLInputElement>("delete-sure").checked;
+const sure = (): boolean => input("delete-sure").checked;
 function closeDelete(): void {
   $("delete-confirm").hidden = true;
   $("delete-start").hidden = false;
   $("delete-code-box").hidden = true;
-  for (const id of ["delete-password", "delete-code"]) $<HTMLInputElement>(id).value = "";
-  $<HTMLInputElement>("delete-sure").checked = false;
+  for (const id of ["delete-password", "delete-code"]) input(id).value = "";
+  input("delete-sure").checked = false;
   $<HTMLButtonElement>("delete-go").disabled = true;
 }
 async function deleted(): Promise<void> {
@@ -160,7 +161,7 @@ async function tryDelete(proof: () => Promise<unknown>): Promise<void> {
   } catch (err: unknown) {
     if (err instanceof AccountError && err.codeRequired) {
       $("delete-code-box").hidden = false;
-      $<HTMLInputElement>("delete-code").focus();
+      input("delete-code").focus();
     }
     $("delete-message").textContent = whatWentWrong(err);
   }
@@ -176,8 +177,8 @@ $("delete-sure").onchange = () => {
 };
 $("delete-go").onclick = async () => {
   if (!sure()) return;
-  const code = $<HTMLInputElement>("delete-code").value.trim();
-  await tryDelete(() => deleteAccount($<HTMLInputElement>("delete-password").value, code ? { code } : {}));
+  const code = input("delete-code").value.trim();
+  await tryDelete(() => deleteAccount(input("delete-password").value, code ? { code } : {}));
 };
 $("delete-passkey").onclick = async () => {
   if (!sure()) return;
