@@ -142,15 +142,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-wait_for() {  # wait_for WHAT SECONDS COMMAND...
-  for _ in $(seq 1 "$2"); do
-    if "${@:3}" >/dev/null 2>&1; then return 0; fi
-    sleep 1
-  done
-  echo "test-changed: $1 did not become ready" >&2
-  return 1
-}
-
 # make_tls_dir VAR: a throwaway CA and broker certificate in a new folder, named in VAR and removed when the run ends.
 make_tls_dir() {
   local made

@@ -28,16 +28,13 @@ compose=(docker compose -p "$project" -f docker-compose.yml -f docker-compose.e2
 down() { "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1; stack_leftovers "$project"; }
 trap down EXIT
 "${compose[@]}" up -d redpanda minio >/dev/null 2>&1
-for _ in $(seq 1 120); do
-  if "${compose[@]}" exec -T redpanda rpk cluster health -X admin.tls.enabled=true -X admin.tls.ca=/tls/ca.pem 2>/dev/null |
-    grep -q 'Healthy:.*true' && curl -sf "http://$E2E_MINIO_ENDPOINT/minio/health/live"; then
-    echo "$project $HOST_PORT_KAFKA $HOST_PORT_MINIO" >"$1/ready"
-    break
-  fi
-  sleep 1
-done
-[ -f "$1/ready" ]
-for _ in $(seq 1 300); do [ -f "$1/release" ] && break; sleep 1; done
+healthy() {
+  "${compose[@]}" exec -T redpanda rpk cluster health -X admin.tls.enabled=true -X admin.tls.ca=/tls/ca.pem |
+    grep -q 'Healthy:.*true' && curl -sf "http://$E2E_MINIO_ENDPOINT/minio/health/live"
+}
+wait_for "the stack" 120 healthy
+echo "$project $HOST_PORT_KAFKA $HOST_PORT_MINIO" >"$1/ready"
+wait_for "the release" 300 test -f "$1/release"
 """
 
 

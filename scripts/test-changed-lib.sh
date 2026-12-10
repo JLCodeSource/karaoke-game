@@ -165,6 +165,16 @@ stack_leftovers() {
 # free_port: a free host port for a test server, below the ephemeral range (shared/testing/ports.py). Run from the repo root.
 free_port() { python3 -m shared.testing.ports 1 --owner $$; }
 
+# wait_for WHAT SECONDS COMMAND...: run COMMAND once a second until it succeeds, SECONDS times at most.
+wait_for() {
+  for _ in $(seq 1 "$2"); do
+    if "${@:3}" >/dev/null 2>&1; then return 0; fi
+    sleep 1
+  done
+  echo "test-changed: $1 did not become ready" >&2
+  return 1
+}
+
 # default_slots [CPUS GIB]: how many runs this machine takes at once (this one's cores and memory when not given): one per
 # 6 cores and per 16 GiB, at least one.
 default_slots() {
