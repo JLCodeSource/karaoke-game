@@ -316,3 +316,14 @@ def test_an_administrator_changes_their_own_password_on_the_account_page(api: Te
     refused = api.post(f"{ADMIN}/{player_id(api, 'Root')}/password")
     assert refused.status_code == 409
     assert "Account page" in refused.json()["detail"]
+
+
+def test_who_am_i_says_when_this_session_is_an_administrators(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_admin(api, accounts)
+    root = api.get("/api/v1/me").json()
+    assert root["admin"] is True
+    password_only = accounts(lambda a: a.start_session(root["player_id"]))
+    assert isinstance(password_only, str)
+    api.cookies.clear()
+    api.cookies.set("karaoke_session", password_only)
+    assert api.get("/api/v1/me").json()["admin"] is False, "no second factor, no powers"
