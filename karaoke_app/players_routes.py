@@ -279,6 +279,16 @@ async def signed_in_player(request: Request) -> PlayerInfo | None:
 MaybePlayerDep = Annotated[PlayerInfo | None, Depends(signed_in_player)]
 
 
+async def prove_password(request: Request, accounts: Accounts, player: PlayerInfo, password: str) -> tuple[str, str]:
+    """403 unless ``password`` is the signed-in player's, counting wrong ones like failed sign-ins: the limiter keys."""
+    keys = (f"name:{player.name.casefold()}", address_key(request))
+    refuse_if_limited(*keys)
+    if await accounts.check_password(player.name, password) is None:
+        limiter.failed(*keys)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Wrong password")
+    return keys
+
+
 @router.get("/api/v1/me/totp")
 async def totp_state(player: AccountDep, accounts: AccountsDep) -> TotpState:
     return TotpState(state=await accounts.totp_state(player.player_id))
@@ -330,11 +340,7 @@ async def totp_remove(body: Code, player: AccountDep, accounts: AccountsDep) -> 
 @router.post("/api/v1/me/password", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)])
 async def change_password(body: ChangePassword, request: Request, player: AccountDep, accounts: AccountsDep) -> Response:
     """Choose a new password, proving the current one; every other session of the player's ends."""
-    keys = (f"name:{player.name.casefold()}", address_key(request))
-    refuse_if_limited(*keys)
-    if await accounts.check_password(player.name, body.current_password) is None:
-        limiter.failed(*keys)
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Wrong password")
+    keys = await prove_password(request, accounts, player, body.current_password)
     limiter.succeeded(keys[0])
     if body.password == body.current_password:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose a password different from the current one")
@@ -407,11 +413,7 @@ async def delete_account(
     The proof is the one sign-in asks for (the password, then the authenticator code when the app is on), and wrong ones
     count against the same limiter, so a borrowed session cannot be used to guess the password.
     """
-    keys = (f"name:{player.name.casefold()}", address_key(request))
-    refuse_if_limited(*keys)
-    if await accounts.check_password(player.name, body.password) is None:
-        limiter.failed(*keys)
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Wrong password")
+    keys = await prove_password(request, accounts, player, body.password)
     await require_authenticator_code(accounts, player.player_id, body.code, keys, status.HTTP_403_FORBIDDEN)
     limiter.succeeded(keys[0])
     return await erase_account(player, accounts, data)
