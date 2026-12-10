@@ -175,6 +175,10 @@ def _host(url: str) -> str:
     return urlsplit(url).hostname or "?"
 
 
+def _throttled(status: int) -> bool:
+    return status == 429 or status >= 500
+
+
 class LookupFailedError(Exception):
     """The request itself failed (timeout, connection error, 429, 5xx): LRCLIB's answer is unknown, not "no match"."""
 
@@ -199,13 +203,13 @@ async def get_json_or_fail(client: httpx.AsyncClient, url: str, params: dict[str
         wait = _retry_after(response)
         if wait > MAX_RETRY_WAIT:
             logger.info("lookup at %s: asked to wait %.0f s, giving up", host, wait)
-            raise LookupFailedError
+            raise LookupFailedError(throttled=True)
         await asyncio.sleep(wait)
     if response.status_code == 404:
         return None
     if response.status_code != 200:
         logger.info("lookup at %s answered %s", host, response.status_code)
-        raise LookupFailedError
+        raise LookupFailedError(throttled=_throttled(response.status_code))
     try:
         data: JSONValue = response.json()
     except ValueError as err:
@@ -373,43 +377,23 @@ def lucene_phrase(text: str) -> str:
     return f'"{_LUCENE_SPECIAL.sub(r"\\\1", text)}"'
 
 
-async def find_cover(
-    client: httpx.AsyncClient,
-    limiter: RateLimiter,
-    artist: str | None,
-    title: str,
-    album: str | None,
-    duration: float | None,
-) -> ArtFound | None:
-    """Front cover of a release the recording is on (the tagged album's first), or None."""
-    if not artist or duration is None:
-        return None  # too many songs share a title, and the length is how a match is checked
-    query = f"recording:{lucene_phrase(title)} AND artist:{lucene_phrase(artist)}"
-    if album:
-        query += f" AND release:{lucene_phrase(album)}"
-    await limiter.wait()
-    data = await _get_json(client, MUSICBRAINZ_URL, {"query": query, "fmt": "json", "limit": "5"})
-    recordings = objects(data.get("recordings")) if isinstance(data, dict) else []
-    releases: list[str] = []
-    for rec in sorted(recordings, key=lambda r: -number(r.get("score"))):
-        if number(rec.get("score")) < MIN_SCORE:
-            continue
-        length_ms = rec.get("length")
-        if isinstance(length_ms, int) and _fit(length_ms / 1000, duration) is None:
-            continue
-        candidates = objects(rec.get("releases"))
-        if album:
-            candidates = sorted(candidates, key=lambda r: str(r.get("title", "")).casefold() != album.casefold())
-        releases.extend(str(r["id"]) for r in candidates if r.get("id") and str(r["id"]) not in releases)
+async def _release_cover(client: httpx.AsyncClient, releases: list[str]) -> ArtFound | None:
+    """The front cover of the first release that has one; ``LookupFailedError`` when none was found and a request failed."""
+    failed: LookupFailedError | None = None
     for release in releases[:MAX_RELEASES]:
         try:
             response = await safe_get(client, COVER_URL.format(release=release))
         except httpx.HTTPError as err:
             logger.info("cover lookup failed (%s)", type(err).__name__)
+            failed = failed or LookupFailedError()
             continue
         mime = response.headers.get("content-type", "").split(";")[0].strip()
         if response.status_code == 200 and mime.startswith("image/"):
             return ArtFound(data=response.content, mime=mime, release_id=release)
+        if _throttled(response.status_code):
+            failed = LookupFailedError(throttled=True)
+    if failed:
+        raise failed
     return None
 
 
@@ -421,6 +405,44 @@ async def find_release_or_fail(
     album: str | None,
     duration: float | None,
 ) -> ReleaseFound:
-    """The album and front cover of a release the recording is on."""
-    del client, limiter, artist, title, album, duration
-    return ReleaseFound(None, None)
+    """The album and front cover of a release the recording is on (the tagged album's first). A failed request raises
+    ``LookupFailedError``: it is not the same as nothing found."""
+    nothing = ReleaseFound(None, None)
+    if not artist or duration is None:
+        return nothing  # too many songs share a title, and the length is how a match is checked
+    query = f"recording:{lucene_phrase(title)} AND artist:{lucene_phrase(artist)}"
+    if album:
+        query += f" AND release:{lucene_phrase(album)}"
+    await limiter.wait()
+    data = await get_json_or_fail(client, MUSICBRAINZ_URL, {"query": query, "fmt": "json", "limit": "5"})
+    recordings = objects(data.get("recordings")) if isinstance(data, dict) else []
+    releases: dict[str, str] = {}  # release id -> title, best recording first
+    for rec in sorted(recordings, key=lambda r: -number(r.get("score"))):
+        if number(rec.get("score")) < MIN_SCORE:
+            continue
+        length_ms = rec.get("length")
+        if isinstance(length_ms, int) and _fit(length_ms / 1000, duration) is None:
+            continue
+        candidates = objects(rec.get("releases"))
+        if album:
+            candidates = sorted(candidates, key=lambda r: str(r.get("title", "")).casefold() != album.casefold())
+        for r in candidates:
+            if r.get("id"):
+                releases.setdefault(str(r["id"]), str(r.get("title") or ""))
+    first = next(iter(releases.values()), "")
+    return ReleaseFound(first or None, await _release_cover(client, list(releases)))
+
+
+async def find_cover(
+    client: httpx.AsyncClient,
+    limiter: RateLimiter,
+    artist: str | None,
+    title: str,
+    album: str | None,
+    duration: float | None,
+) -> ArtFound | None:
+    """Front cover of a release the recording is on, or None (also when a request failed)."""
+    try:
+        return (await find_release_or_fail(client, limiter, artist, title, album, duration)).art
+    except LookupFailedError:
+        return None
