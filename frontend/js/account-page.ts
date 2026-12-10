@@ -81,24 +81,19 @@ $("totp-start").onclick = async () => {
   $("totp-setup").hidden = false;
   $("totp-off").hidden = true;
 };
-$("totp-confirm").onclick = async () => {
+/** Send the code typed into `inputId`; on success empty the box and say `done`, otherwise why not. */
+async function sendCode(inputId: string, send: (code: string) => Promise<unknown>, done: string): Promise<void> {
+  const box = $<HTMLInputElement>(inputId);
   try {
-    await confirmTotp($<HTMLInputElement>("totp-code").value.trim());
-    $<HTMLInputElement>("totp-code").value = "";
-    await showTotp("Switched on.");
+    await send(box.value.trim());
+    box.value = "";
+    await showTotp(done);
   } catch (err: unknown) {
     $("totp-message").textContent = describeError(err);
   }
-};
-$("totp-remove").onclick = async () => {
-  try {
-    await removeTotp($<HTMLInputElement>("totp-off-code").value.trim());
-    $<HTMLInputElement>("totp-off-code").value = "";
-    await showTotp("Switched off.");
-  } catch (err: unknown) {
-    $("totp-message").textContent = describeError(err);
-  }
-};
+}
+$("totp-confirm").onclick = () => sendCode("totp-code", confirmTotp, "Switched on.");
+$("totp-remove").onclick = () => sendCode("totp-off-code", removeTotp, "Switched off.");
 const attempt = async (fn: (name: string, password: string) => Promise<unknown>): Promise<void> => {
   $("error").textContent = "";
   try {
