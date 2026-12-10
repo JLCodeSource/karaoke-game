@@ -81,9 +81,10 @@ test("connect a remote, add a mic, a phone joins, disconnect: the TV shows a cod
   await expect(player.locator("#phone-box"), "the code goes when the phone joins").toBeHidden();
   await expect(join).toHaveText(/mic connected/i);
 
-  // the phone disconnects: back to the app, and the TV does not bring the code back by itself
+  // the phone disconnects: it offers to reconnect, and the TV does not bring the code back by itself
   await phone.page.locator("#disconnect").click();
-  await expect(phone.page).toHaveURL(HOME);
+  await expect(phone.page.locator("#start-mic")).toHaveText("Reconnect");
+  await expect(phone.page.locator("#home-link a")).toBeVisible();
   await expect(player.locator("#phone-status")).not.toHaveText("Phone connected.");
   await expect(player.locator("#phone-box")).toBeHidden();
 

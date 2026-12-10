@@ -149,7 +149,8 @@ test("one phone per room: a second is turned away, the first resumes after a rel
   await expect(first.page.locator("#start-mic"), "a released phone does not offer to start again").toBeHidden();
   await second.page.reload(); // the seat is free at once for the new singer
   await second.page.locator("#start-mic").tap();
-  await expect(second.page.locator("#status")).toHaveText(PHONE.connected);
+  // admitted, not turned away; the stand-in player above answers no offer, so it gets no further than connecting
+  await expect(second.page.locator("#status")).toHaveText("Connecting to the player...");
 });
 
 test("the phone's connection drops: both screens say so, and once the network is back the phone rejoins by itself", async ({ open, seed }) => {
@@ -184,8 +185,13 @@ test("the phone's media stops mid-call: both screens say so, a new call is made 
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
 
   // the sender goes quiet with the call still "connected", as a frozen phone's does
+  // a recovery can be quicker than a look at the screen: keep everything the status says
+  await tv.page.locator("#phone-status").evaluate((status) => {
+    window.said = [];
+    new MutationObserver(() => window.said.push(status.textContent)).observe(status, { childList: true });
+  });
   await phone.page.evaluate(() => Promise.all(window.calls.at(-1).getSenders().map((sender) => sender.replaceTrack(null))));
-  await expect(tv.page.locator("#phone-status")).toHaveText(TV.reconnecting);
+  await expect.poll(() => tv.page.evaluate(() => window.said), { timeout: 30_000 }).toContain(TV.reconnecting);
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected, { timeout: 30_000 });
   await expect(phone.page.locator("#status")).toHaveText(PHONE.connected);
   expect(await phone.page.evaluate(() => window.calls.length), "a new call replaced the stopped one").toBeGreaterThan(1);

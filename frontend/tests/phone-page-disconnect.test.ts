@@ -29,6 +29,7 @@ test("Disconnect with the microphone on leaves the room and offers to Reconnect 
   navigated.length = 0;
   await page.el("start-mic").fire("click");
   await settle();
+  page.el("home-link").textContent = "Back to the app"; // the link inside it, as phone.html has it
   const socket = FakeSocket.last;
   socket.receive({ type: "resume", secret: "s3cret" });
   await settle();
@@ -47,5 +48,6 @@ test("Disconnect with the microphone on leaves the room and offers to Reconnect 
   assert.match(FakeSocket.last.url, /rooms\/r1\/ws/);
   assert.match(FakeSocket.last.url, /&resume=s3cret$/);
   assert.equal(page.el("home-link").hidden, true);
+  assert.equal(page.el("home-link").textContent, "Back to the app", "hiding the link must not empty it");
   assert.equal(page.el("disconnect").hidden, false);
 });
