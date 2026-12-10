@@ -392,6 +392,7 @@ export async function joinAsPhone({
   mediaDevices = navigator.mediaDevices,
   storage = sessionStorageOrNull(),
   rejoin,
+  now: _now,
   ...impls
 }: {
   room: string;
@@ -399,6 +400,7 @@ export async function joinAsPhone({
   storage?: ResumeStorage | null;
   /** The seat kept for later, so the phone can come back without scanning again. */
   rejoin?: RejoinStore;
+  now?: () => number;
   onState: (state: PhoneState) => void;
   onRecording?: (state: RecordingState) => void;
   origin?: string;
