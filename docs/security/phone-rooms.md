@@ -66,9 +66,9 @@ A rogue **phone** is anyone who scanned the QR code (or saw the TV).
   the first is live without that secret is closed with 4423 before it joins the room: the player is not told, the first
   phone is untouched, and the new phone's page says another phone is already connected. A phone that shows the secret
   replaces its own old connection (4409), which is how a reconnect gets in before the server notices the old one died.
-  *What remains:* once the first phone has really gone (its connection closed, and no resume yet), a fresh scan is
-  admitted and gets a new secret, so someone with the QR code can take the place of a phone that has dropped, in the
-  gap before it resumes. That is the price of letting a guest whose browser lost its storage back in. It still does
+  A phone that has gone keeps its seat for `PHONE_SEAT_GRACE_SECONDS`: a scan without its secret is still refused.
+  *What remains:* after that grace period, a fresh scan is admitted and gets a new secret, so someone with the QR code
+  can take the place of a phone that stayed away. That is the price of letting a guest whose browser lost its storage back in. It still does
   not reach the player's pitch or score, another room or any song: it can only send audio in the singer's place.
 - **Filling the room table:** fixed by the per-address quota above. An address that keeps opening rooms only loses its
   own stalest room, never another address's.
@@ -88,6 +88,7 @@ Every limit is an environment setting read in `karaoke_app/settings.py`, with th
 | `PHONE_MAX_MESSAGES_PER_SECOND` | 100 | Frames per connection per second (4429 past it). |
 | `PHONE_MAX_BYTES_PER_SECOND` | 1048576 | Bytes per connection per second (4429 past it). |
 | `PHONE_JOIN_ATTEMPTS_PER_WINDOW` | 60 | WebSocket joins per address per `RATE_LIMIT_WINDOW_SECONDS` (4429 past it). |
+| `PHONE_SEAT_GRACE_SECONDS` | 60 | A phone that left keeps its seat from other phones this long. |
 
 A room reads `PHONE_ROOM_HOURS` and `PHONE_IDLE_MINUTES` when it opens, a connection reads the frame and rate limits when
 it joins, and the room table reads the room counts each time a room opens. Opening rooms is limited separately by

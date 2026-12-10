@@ -13,7 +13,8 @@ the WebSocket fallback when WebRTC cannot connect) from the phone go to the play
 go to the phone. It tells each side when the other joins or leaves: ``{"type": "peer", "state": "joined"|"left"}``.
 One phone per room: the first phone is given a resume secret (``{"type": "resume", "secret": ...}``, its first
 message). A phone that joins while it is live is refused with 4423 unless it shows that secret (``&resume=``), and then
-it replaces the old connection. Once the phone has gone, any scan may join and gets a new secret. Rooms live in memory
+it replaces the old connection. A phone that has gone keeps its seat for ``PHONE_SEAT_GRACE_SECONDS``; after that any
+scan may join and gets a new secret. Rooms live in memory
 and end after ``PHONE_ROOM_HOURS``, or ``PHONE_IDLE_MINUTES`` with nobody in them; the room code is 8 characters and
 each side has its own random token.
 """
@@ -94,6 +95,8 @@ class Room:
         now = time.monotonic()
         self.expires = now + settings.phone_room_hours * 3600
         self.idle_seconds = settings.phone_idle_minutes * 60
+        self.grace_seconds = settings.phone_seat_grace_seconds
+        self.held_until = now  # until then the seat of a phone that left is its own
         self.opened = now
         self.last_active = now
 
@@ -103,13 +106,14 @@ class Room:
         return now < self.expires and (bool(self.sockets) or now - self.last_active < self.idle_seconds)
 
     def claim_phone(self, shown: str | None) -> str | None:
-        """The resume secret for a phone joining now, or None when the live phone holds the room.
+        """The resume secret for a phone joining now, or None when the seat is another phone's.
 
         A phone that shows the room's secret is the one it was given to (a reconnect) and keeps it. Any other phone is
-        admitted only when no phone is connected, and is then the room's phone with a new secret.
+        admitted only when no phone is connected and the last one's grace period is over, and is then the room's phone
+        with a new secret.
         """
         resumed = shown is not None and self.resume is not None and _same_secret(shown, self.resume)
-        if "phone" in self.sockets and not resumed:
+        if not resumed and ("phone" in self.sockets or time.monotonic() < self.held_until):
             return None
         if not resumed:
             self.resume = secrets.token_urlsafe(24)
@@ -118,7 +122,12 @@ class Room:
     def release_phone(self) -> WebSocket | None:
         """Free the room for a new singer: the live phone's connection (for the caller to close), and its secret goes."""
         self.resume = None
+        self.held_until = time.monotonic()
         return self.sockets.pop("phone", None)
+
+    def hold_seat(self) -> None:
+        """The phone has left: keep its seat for a while, for it to come back to."""
+        self.held_until = time.monotonic() + self.grace_seconds
 
     def touch(self) -> None:
         self.last_active = time.monotonic()
@@ -412,4 +421,6 @@ async def room_socket(
         if room.sockets.get(role) is websocket:  # not when a reconnect already replaced it
             del room.sockets[role]
             room.touch()
+            if role == "phone":
+                room.hold_seat()
             await _tell(room.other(role), "left")
