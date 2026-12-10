@@ -598,7 +598,7 @@ class TestRedpandaErrorHandling:
             await local_client.connect()
 
             # Test subscribing to non-existent topic
-            await local_client.subscribe([topic_name], "test-group")
+            await local_client.subscribe([topic_name], f"test-missing-{uuid.uuid4().hex[:8]}")
 
             # Should handle gracefully - no messages from non-existent topic
             messages = await local_client.poll_messages(timeout_ms=2000)

@@ -19,6 +19,12 @@ def servers_function() -> str:
     return text[text.index("servers() {") : text.index("compose_name() {")]
 
 
+def make_tls_dir_function() -> str:
+    text = SCRIPT.read_text()
+    start = text.index("make_tls_dir() {")
+    return text[start : text.index("\n}\n", start)]
+
+
 def test_the_args_script_prints_the_options_the_python_test_servers_use() -> None:
     """One definition (shared/testing/servers.py): the shell script asks for it instead of keeping a copy that drifts."""
     done = subprocess.run(  # noqa: S603
@@ -30,7 +36,8 @@ def test_the_args_script_prints_the_options_the_python_test_servers_use() -> Non
 
 def test_the_throwaway_test_servers_get_a_certificate_and_start_the_broker_with_the_shared_options() -> None:
     servers = servers_function()
-    assert "ops/redpanda-tls.sh" in servers
+    assert "make_tls_dir tls_dir" in servers
+    assert "ops/redpanda-tls.sh" in make_tls_dir_function()
     assert "redpanda_test_args.py" in servers
     assert '-v "$tls_dir:/tls:ro"' in servers
     assert "--set redpanda.enable_sasl=true" not in servers  # the options come from the shared definition, not a copy
@@ -75,8 +82,8 @@ def test_the_scripts_ask_rpk_for_the_cluster_health_over_tls() -> None:
 
 def test_the_e2e_step_makes_a_certificate_folder_before_it_starts_the_stack() -> None:
     step = e2e_step()
-    assert "ops/redpanda-tls.sh" in step
-    assert step.index("ops/redpanda-tls.sh") < step.index('"${COMPOSE[@]}" up')
+    assert "make_tls_dir e2e_tls" in step
+    assert step.index("make_tls_dir e2e_tls") < step.index('"${COMPOSE[@]}" up')
     assert "export REDPANDA_TLS_DIR=" in step
     assert "REDPANDA_TLS_CA=" in step  # the tests and the readiness probe trust it
 
