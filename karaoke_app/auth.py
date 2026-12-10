@@ -80,6 +80,10 @@ async def host_only(
     return await _host_session(request, accounts, "Sign in as a host")
 
 
+async def admin_only(request: Request) -> Actor:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No such page: {request.url.path}")
+
+
 async def host_if_any(request: Request, accounts: Annotated["Accounts | None", Depends(get_host_accounts)]) -> Actor | None:
     """The host signed in on this browser with a second factor, or None: for routes open to all that do more for a host."""
     return await _signed_in_host(request, accounts)

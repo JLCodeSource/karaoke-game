@@ -1,0 +1,160 @@
+"""The Admin page's routes (karaoke-admin-role; docs/security/hosts.md). Real Postgres.
+
+Every one needs an administrator's second-factor session, and every change goes into the host audit log by name.
+"""
+
+import secrets
+import uuid
+
+import httpx2
+import pytest
+from fastapi.testclient import TestClient
+from host_api import PASSWORD, App, OnAccounts, register, sign_in, turn_on_app
+from soft_authenticator import SoftAuthenticator
+
+ADMIN = "/api/v1/admin/players"
+DISABLED = "This account has been disabled."
+LAST_ADMIN = "This is the only administrator left: make another one first (host_cli promote-admin)."
+
+
+def signed_in_admin(api: TestClient, accounts: OnAccounts, name: str = "Root") -> App:
+    api.cookies.clear()
+    register(api, name)
+    app = turn_on_app(api)
+    accounts(lambda a: a.promote_admin(name))
+    sign_in(api, name, app.code())
+    return app
+
+
+def players(api: TestClient) -> dict[str, dict[str, object]]:
+    listed = api.get(ADMIN)
+    assert listed.status_code == 200, listed.text
+    return {p["name"]: p for p in listed.json()["players"]}
+
+
+def player_id(api: TestClient, name: str) -> str:
+    return str(players(api)[name]["player_id"])
+
+
+def act(api: TestClient, name: str, action: str) -> httpx2.Response:
+    return api.post(f"{ADMIN}/{player_id(api, name)}/{action}")
+
+
+def logged(api: TestClient) -> list[tuple[str, str, str | None]]:
+    """The audit log as the Admin's browser reads it, oldest first."""
+    actions = api.get("/api/v1/host-actions").json()["actions"]
+    return [(a["actor"], a["action"], a["target"]) for a in reversed(actions)]
+
+
+def other_browser(api: TestClient, name: str) -> str:
+    """Sign a new player up without touching the admin's browser: their session token."""
+    admins = api.cookies.get("karaoke_session")
+    api.cookies.clear()
+    register(api, name)
+    token = api.cookies.get("karaoke_session")
+    api.cookies.clear()
+    assert admins is not None
+    assert token is not None
+    api.cookies.set("karaoke_session", admins)
+    return token
+
+
+def me(api: TestClient, token: str) -> int:
+    admins = api.cookies.get("karaoke_session")
+    api.cookies.clear()
+    status = api.get("/api/v1/me", headers={"Cookie": f"karaoke_session={token}"}).status_code
+    api.cookies.clear()
+    assert admins is not None
+    api.cookies.set("karaoke_session", admins)
+    return status
+
+
+def password_sign_in(api: TestClient, name: str) -> httpx2.Response:
+    api.cookies.clear()
+    return api.post("/api/v1/sessions", json={"name": name, "password": PASSWORD})
+
+
+def test_the_list_says_each_players_role_status_and_last_sign_in(
+    api: TestClient, accounts: OnAccounts, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    signed_in_admin(api, accounts)
+    monkeypatch.setenv("SIGN_UP", "approval")
+    other_browser(api, "Ann")
+    listed = players(api)
+    assert (listed["Root"]["role"], listed["Root"]["status"], listed["Root"]["second_factor"]) == ("admin", "active", True)
+    assert (listed["Ann"]["role"], listed["Ann"]["status"], listed["Ann"]["second_factor"]) == ("player", "pending", False)
+    assert listed["Ann"]["last_sign_in"] is not None
+
+
+@pytest.mark.parametrize("role", ["host", "player"])
+def test_only_an_administrator_gets_in(api: TestClient, accounts: OnAccounts, role: str) -> None:
+    register(api, "Ann")
+    app = turn_on_app(api)
+    if role == "host":
+        accounts(lambda a: a.make_host("Ann"))
+    sign_in(api, "Ann", app.code())
+    assert api.get(ADMIN).status_code == 401
+
+
+def test_approving_lets_the_account_in(api: TestClient, accounts: OnAccounts, monkeypatch: pytest.MonkeyPatch) -> None:
+    signed_in_admin(api, accounts)
+    monkeypatch.setenv("SIGN_UP", "approval")
+    other_browser(api, "Ann")
+    assert act(api, "Ann", "approve").status_code == 204
+    assert players(api)["Ann"]["status"] == "active"
+    assert act(api, "Ann", "approve").status_code == 409
+    assert logged(api) == [("Root", "approve account", "Ann")]
+
+
+def test_refusing_deletes_a_waiting_account_and_no_other(
+    api: TestClient, accounts: OnAccounts, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    signed_in_admin(api, accounts)
+    monkeypatch.setenv("SIGN_UP", "approval")
+    token = other_browser(api, "Ann")
+    assert act(api, "Ann", "refuse").status_code == 204
+    assert "Ann" not in players(api)
+    assert me(api, token) == 401
+    assert act(api, "Root", "refuse").status_code == 409
+    assert logged(api) == [("Root", "refuse account", "Ann")]
+
+
+def test_a_disabled_account_is_signed_out_and_cannot_sign_in(api: TestClient, accounts: OnAccounts) -> None:
+    app = signed_in_admin(api, accounts)
+    token = other_browser(api, "Ann")
+    assert act(api, "Ann", "disable").status_code == 204
+    assert players(api)["Ann"]["status"] == "disabled"
+    assert me(api, token) == 401
+    refused = password_sign_in(api, "Ann")
+    assert (refused.status_code, refused.json()["detail"]) == (403, DISABLED)
+    sign_in(api, "Root", app.code())
+    assert act(api, "Ann", "enable").status_code == 204
+    assert password_sign_in(api, "Ann").status_code == 200
+    sign_in(api, "Root", app.code())
+    assert logged(api) == [("Root", "disable account", "Ann"), ("Root", "enable account", "Ann")]
+
+
+def test_the_last_administrator_cannot_be_disabled(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_admin(api, accounts)
+    refused = act(api, "Root", "disable")
+    assert (refused.status_code, refused.json()["detail"]) == (409, LAST_ADMIN)
+    assert players(api)["Root"]["status"] == "active"
+
+
+def test_an_unknown_account_is_not_found(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_admin(api, accounts)
+    for action in ("approve", "refuse", "disable", "enable"):
+        assert api.post(f"{ADMIN}/{uuid.uuid4()}/{action}").status_code == 404, action
+
+
+def test_a_disabled_accounts_passkey_is_refused(api: TestClient, accounts: OnAccounts) -> None:
+    register(api, "Ann")
+    options = api.post("/api/v1/me/passkeys/options").json()
+    device = SoftAuthenticator("http://localhost", "localhost")
+    assert api.post("/api/v1/me/passkeys", json={"credential": device.register(options)}).status_code == 200
+    signed_in_admin(api, accounts, secrets.token_hex(4))
+    assert act(api, "Ann", "disable").status_code == 204
+    api.cookies.clear()
+    challenge = api.post("/api/v1/passkeys/options").json()
+    refused = api.post("/api/v1/passkeys/sign-in", json={"credential": device.sign_in(challenge)})
+    assert (refused.status_code, refused.json()["detail"]) == (403, DISABLED)

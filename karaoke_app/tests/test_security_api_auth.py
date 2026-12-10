@@ -16,7 +16,7 @@ from fastapi.routing import APIRoute, APIWebSocketRoute
 from fastapi.testclient import TestClient
 
 import main
-from auth import host_only, host_or_key, require_api_key
+from auth import admin_only, host_only, host_or_key, require_api_key
 from deps import get_pitch_traces, get_recordings
 from pitch_traces import PitchTraceStore
 from players import PlayerInfo
@@ -132,6 +132,14 @@ HOST_ROUTES = [
     ("POST", "/api/v1/music/files/1/name"),
     ("POST", "/api/v1/music/files/1/name/undo"),
 ]
+# The Admin page's routes: an administrator's second-factor session only (not a host's, not the API key).
+ADMIN_ROUTES = [
+    ("GET", "/api/v1/admin/players"),
+    ("POST", f"/api/v1/admin/players/{SONG}/approve"),
+    ("POST", f"/api/v1/admin/players/{SONG}/refuse"),
+    ("POST", f"/api/v1/admin/players/{SONG}/disable"),
+    ("POST", f"/api/v1/admin/players/{SONG}/enable"),
+]
 SESSION_ROUTES = [
     ("POST", "/api/v1/ratings"),
     ("GET", "/api/v1/ratings"),
@@ -165,6 +173,12 @@ def test_key_routes_refuse_a_request_without_the_key(client: TestClient, method:
 @pytest.mark.parametrize(("method", "path"), HOST_ROUTES)
 def test_host_routes_refuse_the_api_key(client: TestClient, method: str, path: str) -> None:
     """Only the scripts' routes take the key (karaoke-security-api-key-scope): here it is no better than nothing."""
+    assert client.request(method, path).status_code == 401
+    assert client.request(method, path, headers={"X-API-Key": API_KEY}).status_code == 401
+
+
+@pytest.mark.parametrize(("method", "path"), ADMIN_ROUTES)
+def test_admin_routes_refuse_the_api_key_and_a_stranger(client: TestClient, method: str, path: str) -> None:
     assert client.request(method, path).status_code == 401
     assert client.request(method, path, headers={"X-API-Key": API_KEY}).status_code == 401
 
@@ -276,6 +290,11 @@ INVENTORY = {
     ("POST", "/api/v1/hosts"): "host+same-origin",
     ("DELETE", "/api/v1/hosts/{player_id}"): "host+same-origin",
     ("GET", "/api/v1/host-actions"): "host+same-origin",
+    ("GET", "/api/v1/admin/players"): "admin+same-origin",
+    ("POST", "/api/v1/admin/players/{player_id}/approve"): "admin+same-origin",
+    ("POST", "/api/v1/admin/players/{player_id}/refuse"): "admin+same-origin",
+    ("POST", "/api/v1/admin/players/{player_id}/disable"): "admin+same-origin",
+    ("POST", "/api/v1/admin/players/{player_id}/enable"): "admin+same-origin",
     ("GET", "/api/v1/me/totp"): "session",
     ("POST", "/api/v1/me/totp"): "session+same-origin",
     ("POST", "/api/v1/me/totp/confirm"): "session+same-origin",
@@ -307,6 +326,7 @@ GUARDS = (
     (require_api_key, "key"),
     (host_or_key, "host-or-key"),
     (host_only, "host"),
+    (admin_only, "admin"),
     (signed_in_account, "session"),  # current_player builds on it and also refuses a waiting account
     (same_origin, "same-origin"),
 )

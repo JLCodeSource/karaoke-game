@@ -53,6 +53,9 @@ class TestHosts:
             return PlayerInfo("", "Test host")
         return await self.real.host_for(token) if self.real is not None else None
 
+    async def admin_for(self, token: str | None) -> PlayerInfo | None:
+        return await self.real.admin_for(token) if self.real is not None else None
+
 
 def _test_hosts(request: Request) -> TestHosts:
     return TestHosts(getattr(request.app.state, "accounts", None))
