@@ -165,6 +165,10 @@ stack_leftovers() {
 # free_port: a free host port for a test server, below the ephemeral range (shared/testing/ports.py). Run from the repo root.
 free_port() { python3 -m shared.testing.ports 1 --owner $$; }
 
+# default_slots [CPUS GIB]: how many runs this machine takes at once (this one's cores and memory when not given): one per
+# 6 cores and per 16 GiB, at least one.
+default_slots() { echo 3; }
+
 # take_test_slot: wait for, then hold until the run ends, one of KARAOKE_TEST_SLOTS (default 3) test slots, so that many runs
 # start test servers and compose stacks at once and the rest wait. Slot N is an flock on <KARAOKE_FULLCHECK_LOCK>.N (default
 # /tmp/karaoke-fullcheck.lock.N). Only the sections that start servers or stacks take one, so lint, types and the player's

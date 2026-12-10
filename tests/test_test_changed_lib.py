@@ -1051,3 +1051,12 @@ def test_each_run_has_a_temporary_folder_of_its_own_and_removes_it(repo: Path, t
     assert first.name.startswith("karaoke-run.")
     assert first != second
     assert list(outer.iterdir()) == []
+
+
+@pytest.mark.parametrize(("machine", "slots"), [("20 61", 3), ("4 15", 1), ("2 4", 1), ("64 32", 2), ("64 256", 10)])
+def test_the_number_of_test_slots_follows_the_machines_cores_and_memory(repo: Path, machine: str, slots: int) -> None:
+    assert sh(repo, f"default_slots {machine}").stdout.strip() == str(slots)
+
+
+def test_this_machines_own_cores_and_memory_give_at_least_one_slot(repo: Path) -> None:
+    assert int(sh(repo, "default_slots").stdout) >= 1
