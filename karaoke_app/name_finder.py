@@ -338,3 +338,8 @@ async def find_name_candidates(
         return context
     online = await find_fingerprint_candidates(client or get_lookup_client(), _limiters, key, fingerprint, item.duration)
     return rank_candidates(context + online, item.duration)
+
+
+def limiters() -> Limiters:
+    """The limiters the finder asks AcoustID and MusicBrainz through."""
+    return _limiters

@@ -268,6 +268,12 @@ async def scan_status(job_id: str, jobs: Jobs) -> ScanStatusOut:
 
 MAX_LOOKUP = 100  # files in one lookup request: each waits its turn at LRCLIB's pace
 _lrclib_limiter = RateLimiter(1.1)  # one limiter for every request: LRCLIB is asked about one file a second at most
+
+
+def lrclib_limiter() -> RateLimiter:
+    return _lrclib_limiter
+
+
 LookupClient = Annotated[httpx.AsyncClient, Depends(get_lookup_client)]
 
 
