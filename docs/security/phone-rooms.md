@@ -37,7 +37,7 @@ phone's `release` is ignored. The same singer's next turn joins without it, and 
 | Per connection | Fixed: nothing limited frame rate. A connection may send `PHONE_MAX_MESSAGES_PER_SECOND` (100) frames and `PHONE_MAX_BYTES_PER_SECOND` (1 MiB) in any second; past that it is closed with 4429. Real traffic is far below this: a few signalling messages and small audio chunks. |
 | Per room | At most one connection per side, so two in all: fixed by the design, not a setting. A second *player* connection replaces the first. A second *phone* is refused while the first is live, unless it shows the resume secret (see below). |
 | Per address | Fixed: join attempts (right or wrong) are counted per client address, `PHONE_JOIN_ATTEMPTS_PER_WINDOW` (60) per `RATE_LIMIT_WINDOW_SECONDS`; past that even a correct token gets 4429. Opening rooms was already limited (#202). Live rooms are capped too: fixed, an address holds at most `PHONE_MAX_ROOMS_PER_ADDRESS` (20) rooms and opening another ends its own stalest, so it can no longer push other guests' rooms out of the table (it used to be able to reach the 200-room cap in four minutes). |
-| What's logged | The phone routes log nothing. uvicorn's access log did write the whole upgrade URL, `?token=` included: now redacted (see `logging-and-pii.md`). |
+| What's logged | The phone routes log only a count when the player reports a stalled or recovered stream (no room code, token or address). uvicorn's access log did write the whole upgrade URL, `?token=` included: now redacted (see `logging-and-pii.md`). |
 
 Close codes: 4400 bad message, 4401 wrong token, 4403 other site, 4404 no such room or ended, 4409 replaced,
 4410 released for the next singer, 4423 a phone is already in the room, 4429 too fast, 1009 too big.
@@ -56,7 +56,7 @@ A rogue **phone** is anyone who scanned the QR code (or saw the TV).
   score or a pitch.
 - **Forged messages:** fixed. The relay used to forward any text. Each side may now send only the types its page
   sends (`SIGNALS`; phone: `offer`, `answer`, `candidate`, `record`; player: `offer`, `answer`, `candidate`,
-  `record-state`), as JSON objects. Anything else closes the connection with 4400. A phone can no longer send the player
+  `record-state`, `stall`, `recovered`), as JSON objects. Anything else closes the connection with 4400. A phone can no longer send the player
   a `record-state`, nor the player a `record`.
 - **Floods:** a flood of frames, or of huge ones, is cut off (1009, 4429), and the other side is told the peer left.
 - **Binary to the phone:** the player's binary frames were already dropped; they still are.

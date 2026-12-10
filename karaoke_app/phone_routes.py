@@ -10,7 +10,8 @@
 
 The server only relays. Text frames (JSON: WebRTC ``offer``/``answer``/``candidate``) and binary frames (audio chunks,
 the WebSocket fallback when WebRTC cannot connect) from the phone go to the player, and text frames from the player
-go to the phone. It tells each side when the other joins or leaves: ``{"type": "peer", "state": "joined"|"left"}``.
+go to the phone; the player's ``stall`` and ``recovered`` are also counted in the log.
+It tells each side when the other joins or leaves: ``{"type": "peer", "state": "joined"|"left"}``.
 One phone per room: the first phone is given a resume secret (``{"type": "resume", "secret": ...}``, its first
 message). A phone that joins while it is live is refused with 4423 unless it shows that secret (``&resume=``), and then
 it replaces the old connection. A phone that has gone keeps its seat for ``PHONE_SEAT_GRACE_SECONDS``; after that any
@@ -22,6 +23,7 @@ each side has its own random token.
 import contextlib
 import ipaddress
 import json
+import logging
 import os
 import secrets
 import socket
@@ -41,6 +43,7 @@ from rate_limit import limit_by_address
 from settings import get_settings
 
 router = APIRouter()
+logger = logging.getLogger("karaoke")
 Role = Literal["player", "phone"]
 CLOSE_BAD_TOKEN = 4401
 CLOSE_NO_ROOM = 4404
@@ -54,7 +57,7 @@ CLOSE_BAD_MESSAGE = 4400
 OTHER_SIDE: dict[Role, Role] = {"phone": "player", "player": "phone"}
 SIGNALS: dict[Role, frozenset[str]] = {  # the JSON message types each side's page sends (frontend/js/phone.ts)
     "phone": frozenset({"offer", "answer", "candidate", "record"}),
-    "player": frozenset({"offer", "answer", "candidate", "record-state"}),
+    "player": frozenset({"offer", "answer", "candidate", "record-state", "stall", "recovered"}),
 }
 
 
@@ -99,6 +102,7 @@ class Room:
         self.held_until = now  # until then the seat of a phone that left is its own
         self.opened = now
         self.last_active = now
+        self.stalls = self.recoveries = 0  # how often the phone's media stopped, and moved again
 
     def alive(self) -> bool:
         """Not past its hours, and not idle: nobody in it for ``PHONE_IDLE_MINUTES``."""
@@ -131,6 +135,17 @@ class Room:
 
     def touch(self) -> None:
         self.last_active = time.monotonic()
+
+    def count_health(self, kind: str | None) -> None:
+        """Log a stall or a recovery the player reports: counts only, nothing that says whose room it is."""
+        if kind == "stall":
+            self.stalls += 1
+        elif kind == "recovered":
+            self.recoveries += 1
+        else:
+            return
+        word = "stalled" if kind == "stall" else "recovered"
+        logger.info("phone link %s (stalls in this room: %d, recoveries: %d)", word, self.stalls, self.recoveries)
 
     def other(self, role: Role) -> WebSocket | None:
         return self.sockets.get(OTHER_SIDE[role])
@@ -317,13 +332,14 @@ def _frame_size(text: str | None, data: bytes | None) -> int:
     return len(text.encode()) if text is not None else len(data or b"")
 
 
-def _is_signal(text: str, role: Role) -> bool:
-    """True when ``text`` is a JSON object whose ``type`` is one this side's page sends."""
+def _signal_type(text: str, role: Role) -> str | None:
+    """The ``type`` of ``text`` when it is a JSON object with one this side's page sends, else None."""
     try:
         message = json.loads(text)
     except ValueError:
-        return False
-    return isinstance(message, dict) and message.get("type") in SIGNALS[role]
+        return None
+    kind = message.get("type") if isinstance(message, dict) else None
+    return kind if kind in SIGNALS[role] else None
 
 
 async def _relay(room: Room, role: Role, websocket: WebSocket) -> None:
@@ -349,10 +365,12 @@ async def _relay(room: Room, role: Role, websocket: WebSocket) -> None:
         target = room.other(role)
         if target is None:
             continue
-        if text is not None and not _is_signal(text, role):
-            await websocket.close(CLOSE_BAD_MESSAGE)
-            return
         if text is not None:
+            kind = _signal_type(text, role)
+            if kind is None:
+                await websocket.close(CLOSE_BAD_MESSAGE)
+                return
+            room.count_health(kind)
             await target.send_text(text)
         elif data is not None and role == "phone":
             await target.send_bytes(data)
