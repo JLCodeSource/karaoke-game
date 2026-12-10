@@ -111,6 +111,10 @@ class SecondFactorNeededError(ValueError):
     """Only a player with an authenticator app or a passkey may be a host."""
 
 
+class AdminIsHostError(ValueError):
+    """An administrator is always a host: demote them before taking the host role away."""
+
+
 def tidy_name(name: str) -> str:
     return " ".join(str(name).split())[:MAX_NAME]
 
@@ -283,6 +287,24 @@ class Accounts:
             )
             player = done.scalar_one_or_none()
             return _info(player) if player else None
+
+    # --- the administrator role, above hosts ---------------------------------------------------------------------
+
+    async def is_admin(self, player_id: str) -> bool:
+        del player_id
+        return False
+
+    async def admin_for(self, token: str | None) -> PlayerInfo | None:
+        del token
+        return None
+
+    async def promote_admin(self, name: str) -> PlayerInfo | None:
+        del name
+        return None
+
+    async def demote_admin(self, name: str) -> PlayerInfo | None:
+        del name
+        return None
 
     # --- authenticator app (TOTP) -----------------------------------------------------------------------------
     # The secret is kept as JSON {"secret", "last_step"} in a credential of kind "totp-pending" until the player
