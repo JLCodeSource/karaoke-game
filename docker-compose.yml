@@ -338,6 +338,8 @@ services:
       - MUSIC_ROOT=/music
       - MUSIC_AUTO_ADD=${MUSIC_AUTO_ADD:-0}  # nothing is scanned until the host picks folders in the app
       - ENRICH_ONLINE=${ENRICH_ONLINE:-1}  # 0: never look up lyrics or covers online
+      - FIND_MISSING_BATCH=${FIND_MISSING_BATCH:-50}  # "Find what's missing": lookups between pauses, over 100
+      - FIND_MISSING_PAUSE_SECONDS=${FIND_MISSING_PAUSE_SECONDS:-60}
       - IMPORT_SEPARATION_OPTIONS=${IMPORT_SEPARATION_OPTIONS:-fast,melband,high,bsr368}  # an import's options, fastest first
       - ENRICH_USER_AGENT=${ENRICH_USER_AGENT:-}
       - ACOUSTID_KEY=${ACOUSTID_KEY:-}  # your AcoustID application key: finds names for "Track 01" files by their sound
