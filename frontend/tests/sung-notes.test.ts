@@ -20,7 +20,7 @@ test("a note just before a line or running on just after it still belongs to it"
 });
 
 test("the lines count where they are heard, with the song's lyric offset", () => {
-  const notes = [note(11), note(15)];
+  const notes = [note(10), note(15)];
   assert.deepEqual(starts(sungNotes(notes, lines, { timed: true, offset: 2 })), [15]);
 });
 
