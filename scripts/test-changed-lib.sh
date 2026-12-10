@@ -204,3 +204,7 @@ take_test_slot() {
     sleep 2
   done
 }
+
+# start_section NAME COMMAND...: run one section of the checks. finish_sections: wait for them all (stubs: one at a time).
+start_section() { shift; "$@"; }
+finish_sections() { :; }

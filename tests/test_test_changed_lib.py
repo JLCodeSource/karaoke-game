@@ -1064,3 +1064,65 @@ def test_the_number_of_test_slots_follows_the_machines_cores_and_memory(repo: Pa
 
 def test_this_machines_own_cores_and_memory_give_at_least_one_slot(repo: Path) -> None:
     assert int(sh(repo, "default_slots").stdout) >= 1
+
+
+# Sections of one run go side by side: start_section NAME COMMAND... and, at the end, finish_sections
+def sections(tmp_path: Path, script: str, **env: str) -> subprocess.CompletedProcess[str]:
+    return sh(tmp_path, f'set -euo pipefail; section_logs="{tmp_path}"; {script}', **env)
+
+
+# Waits (3 s at most) until the other section has started, so it only passes when both run at once
+MEET = 'meet() {{ touch "$1"; for _ in $(seq 1 30); do [ -f "$2" ] && return 0; sleep 0.1; done; return 1; }}; '
+BOTH = MEET.format() + "start_section one meet a b; start_section two meet b a; finish_sections"
+
+
+def test_two_sections_run_at_once(tmp_path: Path) -> None:
+    assert sections(tmp_path, BOTH, KARAOKE_TEST_JOBS="2").returncode == 0
+
+
+def test_no_more_sections_run_at_once_than_karaoke_test_jobs_says(tmp_path: Path) -> None:
+    assert sections(tmp_path, BOTH, KARAOKE_TEST_JOBS="1").returncode != 0
+
+
+def test_each_sections_output_is_printed_whole_under_its_name_with_its_time(tmp_path: Path) -> None:
+    talk = 'talk() { echo "$1 first"; sleep 0.3; echo "$1 last"; }; '
+    script = talk + "start_section one talk a; start_section two talk b; finish_sections"
+    result = sections(tmp_path, script, KARAOKE_TEST_JOBS="2")
+    assert result.returncode == 0, result.stderr
+    for name, word in (("one", "a"), ("two", "b")):
+        assert re.search(rf"== \[[0-9:]+\] {name}\n{word} first\n{word} last\n-- {name} took \d+s", result.stdout)
+
+
+def test_a_failing_section_fails_the_run_by_name_with_its_log_and_the_others_finish(tmp_path: Path) -> None:
+    script = (
+        'bad() { echo "the reason"; false; echo "not reached"; }; good() { sleep 0.5; touch finished; }; '
+        "start_section broken bad; start_section fine good; finish_sections; echo went on"
+    )
+    result = sections(tmp_path, script, KARAOKE_TEST_JOBS="2")
+    assert result.returncode != 0
+    assert "the reason" in result.stdout
+    assert "not reached" not in result.stdout
+    assert "went on" not in result.stdout
+    assert "test-changed: failed sections: broken" in result.stderr
+    assert (tmp_path / "finished").exists()
+
+
+def test_a_run_tests_its_services_side_by_side(repo: Path, tmp_path: Path) -> None:
+    branch_changing_all(repo, "notes_service/x.py", "separation_service/x.py")
+    bin_dir, log = logging_stubs(tmp_path, (*STUBS, "docker", "curl"))
+    stub_tool(
+        bin_dir,
+        "uv",
+        'case "$*" in *pytest*"not api"*) here=$(basename "$PWD"); touch "$TOGETHER/$here"\n'
+        '  for _ in $(seq 1 50); do [ -f "$TOGETHER/notes_service" ] && [ -f "$TOGETHER/separation_service" ] && exit 0\n'
+        "  sleep 0.1; done; exit 1 ;; esac",
+    )
+    env = clean_env(
+        PATH=path_with(bin_dir),
+        TEST_MINIO_ENDPOINT="x:1",
+        TEST_REDPANDA_BROKERS="x:2",
+        KARAOKE_TEST_JOBS="3",
+        TOGETHER=str(tmp_path),
+    )
+    result = subprocess.run(["bash", "scripts/test-changed.sh"], cwd=repo, capture_output=True, text=True, env=env)  # noqa: S607
+    assert result.returncode == 0, result.stdout + result.stderr
