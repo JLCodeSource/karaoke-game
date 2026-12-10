@@ -198,6 +198,12 @@ function createBackoff(): { later(open: () => void): void; worked(): void; cance
   };
 }
 
+/** The counters of `peer` for the media `stream` carries, one way. */
+async function callCounters(peer: RTCPeerConnection, stream: MediaStream | null, direction: "inbound" | "outbound"): Promise<Record<string, number>> {
+  const reports = [...(await peer.getStats()).values()] as MediaStats[];
+  return mediaCounters(reports, direction, [...new Set((stream?.getTracks() ?? []).map((track) => track.kind))]);
+}
+
 /** A watch that repeats for as long as a call lasts must not hold the process open (Node's timers, as the tests run on,
  * can be told so; a browser's are plain numbers). */
 function background(timer: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>): void {
@@ -277,10 +283,9 @@ export async function openPhoneLink({
   const check = async (): Promise<void> => {
     const peer = pc;
     if (!peer || (!live && !watch.stalled)) return;
-    const reports = [...(await peer.getStats()).values()] as MediaStats[];
+    const counters = await callCounters(peer, incoming, "inbound");
     if (peer !== pc) return; // replaced while we looked
-    const kinds = [...new Set((incoming?.getTracks() ?? []).map((track) => track.kind))];
-    const event = watch.sample(mediaCounters(reports, "inbound", kinds));
+    const event = watch.sample(counters);
     if (event === "stall") onHealth?.("reconnecting");
     if (event === "stall" || event === "retry") socket.send({ type: "stall" });
     if (event === "recovered") {
@@ -517,11 +522,10 @@ export async function joinAsPhone({
     const peer = pc;
     if (hidden()) return watch.restart();
     if (!peer || (!live && !watch.stalled)) return;
-    const reports = [...(await peer.getStats()).values()] as MediaStats[];
+    const counters = await callCounters(peer, stream, "outbound");
     if (peer !== pc || stopped) return; // replaced while we looked
     const failed = peer.connectionState === "failed" || peer.connectionState === "disconnected";
-    const kinds = [...new Set(stream.getTracks().map((track) => track.kind))];
-    const event = watch.sample(failed ? { call: 0 } : mediaCounters(reports, "outbound", kinds));
+    const event = watch.sample(failed ? { call: 0 } : counters);
     if (event === "stall") callAgain();
     else if (event === "retry") socket.close(); // a new call did not help: join the room again, with the same seat
     else if (event === "recovered") onState("connected");
