@@ -120,3 +120,15 @@ test("back in front with a microphone the browser ended, the phone takes a new o
   session.stop();
   assert.equal(listeners.length, 0);
 });
+
+test("a phone the server has let go ends its call and watches nothing", async () => {
+  const { socket, states, session } = await connected();
+  const pc = FakePc.last;
+  socket.closed = true;
+  socket.onclose?.({ code: 4410 });
+  await play(10, () => 7);
+  assert.equal(pc.closed, true);
+  assert.equal(states.at(-1), "released");
+  assert.deepEqual(timers.pending, []);
+  session.stop();
+});

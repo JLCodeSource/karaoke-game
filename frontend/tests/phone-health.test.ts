@@ -120,3 +120,15 @@ test("stop() ends the watching", async () => {
   await settle();
   assert.deepEqual(timers.pending, []);
 });
+
+test("a player the server has replaced stops watching its call and says nothing more", async () => {
+  const { pc, socket, link } = await connected();
+  socket.closed = true;
+  socket.onclose?.({ code: 4409 });
+  const sent = socket.sent.length;
+  await play(pc, 10, () => ({ audio: 1, video: 1 }));
+  assert.equal(pc.closed, true);
+  assert.equal(socket.sent.length, sent);
+  assert.deepEqual(timers.pending, []);
+  link.stop();
+});
