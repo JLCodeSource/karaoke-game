@@ -1,14 +1,33 @@
 """The find-missing runs in Postgres: one row per run and one per lookup, so a run survives a restart."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from sqlalchemy import (
+    BigInteger,
+    ColumnElement,
+    DateTime,
+    ForeignKey,
+    Identity,
+    Integer,
+    String,
+    func,
+    insert,
+    select,
+    update,
+)
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import Mapped, mapped_column
 
-from find_missing import Lookup
+from catalog import Base
+from find_missing import Item, Kind, Lookup, Target
 
 RunState = Literal["running", "cancelled", "done"]
+ItemState = Literal["pending", "found", "not_found", "failed"]
+Outcome = Literal["found", "not_found", "failed"]
 
 
 class RunInProgressError(Exception):
@@ -34,24 +53,141 @@ class Progress:
         return self.queued - self.done
 
 
+class RunRow(Base):
+    __tablename__ = "find_missing_runs"
+
+    run_id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
+    state: Mapped[RunState] = mapped_column(String(16), server_default="running")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    paused_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ItemRow(Base):
+    __tablename__ = "find_missing_items"
+
+    item_id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("find_missing_runs.run_id", ondelete="CASCADE"))
+    target: Mapped[Target] = mapped_column(String(8))
+    target_id: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[Kind] = mapped_column(String(8))
+    state: Mapped[ItemState] = mapped_column(String(16), server_default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    not_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+def _pending(run_id: int) -> ColumnElement[bool]:
+    return (ItemRow.run_id == run_id) & (ItemRow.state == "pending")
+
+
 class RunStore:
+    """One short session per call. Only one run is "running" at a time (a unique index says so)."""
+
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self.sessions = sessions
 
     async def create(self, lookups: list[Lookup]) -> int:
-        del lookups
-        return 0
+        """A new running run with these lookups; ``RunInProgressError`` while another is going."""
+        try:
+            async with self.sessions() as session, session.begin():
+                run = RunRow()
+                session.add(run)
+                await session.flush()
+                if lookups:
+                    rows = [
+                        {"run_id": run.run_id, "target": x.target, "target_id": x.target_id, "kind": x.kind} for x in lookups
+                    ]
+                    await session.execute(insert(ItemRow), rows)
+        except IntegrityError as err:
+            raise RunInProgressError from err
+        return run.run_id
 
     async def latest(self) -> Progress | None:
-        return None
+        """The newest run and its counts, or None when there never was one."""
+        async with self.sessions() as session:
+            run = (await session.execute(select(RunRow).order_by(RunRow.run_id.desc()).limit(1))).scalar_one_or_none()
+            if run is None:
+                return None
+            query = select(ItemRow.state, func.count()).where(ItemRow.run_id == run.run_id).group_by(ItemRow.state)
+            counts: dict[str, int] = dict((await session.execute(query)).tuples().all())
+        return Progress(
+            run_id=run.run_id,
+            state=run.state,
+            queued=sum(counts.values()),
+            found=counts.get("found", 0),
+            not_found=counts.get("not_found", 0),
+            failed=counts.get("failed", 0),
+            paused_until=run.paused_until,
+        )
 
     async def active(self) -> int | None:
-        return None
+        async with self.sessions() as session:
+            return (await session.execute(select(RunRow.run_id).where(RunRow.state == "running"))).scalar_one_or_none()
+
+    async def is_running(self, run_id: int) -> bool:
+        return await self.active() == run_id
+
+    async def total(self, run_id: int) -> int:
+        async with self.sessions() as session:
+            return (await session.execute(select(func.count()).where(ItemRow.run_id == run_id))).scalar_one()
+
+    async def next_due(self, run_id: int, now: datetime) -> Item | None:
+        """The first pending lookup whose time has come."""
+        due = ItemRow.not_before.is_(None) | (ItemRow.not_before <= now)
+        query = select(ItemRow).where(_pending(run_id), due).order_by(ItemRow.item_id).limit(1)
+        async with self.sessions() as session:
+            row = (await session.execute(query)).scalar_one_or_none()
+        return Item(row.item_id, Lookup(row.target, row.target_id, row.kind), row.attempts) if row else None
+
+    async def next_wait(self, run_id: int) -> datetime | None:
+        """When the next pending lookup may be tried (a past time when one is due now); None when none is left."""
+        query = select(func.min(func.coalesce(ItemRow.not_before, func.to_timestamp(0)))).where(_pending(run_id))
+        async with self.sessions() as session:
+            return (await session.execute(query)).scalar_one()
+
+    async def record(self, item_id: int, outcome: Outcome) -> None:
+        await self._set_item(item_id, state=outcome)
+
+    async def retry(self, item_id: int, not_before: datetime) -> None:
+        await self._set_item(item_id, attempts=ItemRow.attempts + 1, not_before=not_before)
+
+    async def hold(self, run_id: int, kinds: Sequence[str], until: datetime) -> None:
+        """No lookup of these kinds before ``until``."""
+        statement = update(ItemRow).where(_pending(run_id), ItemRow.kind.in_(kinds))
+        async with self.sessions() as session, session.begin():
+            await session.execute(statement.values(not_before=func.greatest(ItemRow.not_before, until)))
+
+    async def set_pause(self, run_id: int, until: datetime | None) -> None:
+        await self._set_run(run_id, paused_until=until)
+
+    async def finish(self, run_id: int) -> None:
+        await self._set_run(run_id, state="done", paused_until=None)
 
     async def cancel(self, run_id: int) -> bool:
-        del run_id
-        return False
+        """Stop a running run; False when it is not running."""
+        statement = update(RunRow).where(RunRow.run_id == run_id, RunRow.state == "running")
+        async with self.sessions() as session, session.begin():
+            result = await session.execute(statement.values(state="cancelled", paused_until=None))
+            return bool(result.rowcount)  # type: ignore[attr-defined]
 
     async def resume(self, run_id: int) -> bool:
-        del run_id
-        return False
+        """Carry on with what a run has left, its failed lookups included; False when there is nothing to do."""
+        try:
+            async with self.sessions() as session, session.begin():
+                left = select(func.count()).where(ItemRow.run_id == run_id, ItemRow.state.in_(("pending", "failed")))
+                if not (await session.execute(left)).scalar_one():
+                    return False
+                again = update(ItemRow).where(ItemRow.run_id == run_id, ItemRow.state == "failed")
+                await session.execute(again.values(state="pending", attempts=0))
+                await session.execute(update(ItemRow).where(_pending(run_id)).values(not_before=None))
+                changed = update(RunRow).where(RunRow.run_id == run_id, RunRow.state != "running").values(state="running")
+                return bool((await session.execute(changed)).rowcount)  # type: ignore[attr-defined]
+        except IntegrityError as err:
+            raise RunInProgressError from err
+
+    async def _set_item(self, item_id: int, **values: object) -> None:
+        async with self.sessions() as session, session.begin():
+            await session.execute(update(ItemRow).where(ItemRow.item_id == item_id).values(**values))
+
+    async def _set_run(self, run_id: int, **values: object) -> None:
+        async with self.sessions() as session, session.begin():
+            await session.execute(update(RunRow).where(RunRow.run_id == run_id).values(**values))
