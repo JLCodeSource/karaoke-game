@@ -3,8 +3,8 @@ import { byId as $ } from "./dom.js";
 import { showQr } from "./qr-svg.js";
 import { describeError } from "./errors.js";
 import {
-  AccountError, type PasskeyInfo, addPasskey, confirmTotp, createAccount, deleteAccount, deleteAccountWithPasskey, listPasskeys, passkeysAvailable, removePasskey, removeTotp, signIn,
-  signInWithPasskey, signOut, startTotp, totpState, whoAmI,
+  AccountError, type PasskeyInfo, addPasskey, changePassword, confirmTotp, createAccount, deleteAccount, deleteAccountWithPasskey, listPasskeys, passkeysAvailable, removePasskey, removeTotp, signIn,
+  signInWithPasskey, signOut, signedInAccount, startTotp, totpState,
 } from "./account.js";
 import { claimGuestScores } from "./performances.js";
 import { sameSiteBack } from "./back-link.js";
@@ -15,14 +15,17 @@ const isCancel = (err: unknown): boolean => err instanceof Error && err.name ===
 const whatWentWrong = (err: unknown): string => (isCancel(err) ? "Cancelled." : describeError(err));
 
 async function show(): Promise<void> {
-  const me = await whoAmI();
+  const me = await signedInAccount();
   $("signed-in").hidden = !me;
+  $("waiting").hidden = !me?.pending;
+  $("new-password-box").hidden = !me?.must_change_password;
   $("form").hidden = Boolean(me);
   if (me) {
     $("heading").textContent = "Your account";
     document.title = "Your account";
     $("me").textContent = me.name;
-    const claimed = await claimGuestScores().catch(() => 0);
+    // a waiting or reset account takes nothing yet: this browser's guest scores stay for later
+    const claimed = me.pending || me.must_change_password ? 0 : await claimGuestScores().catch(() => 0);
     if (claimed) $("claimed").textContent = `${claimed} score${claimed === 1 ? "" : "s"} you sang as a guest ${claimed === 1 ? "is" : "are"} now yours.`;
     await showTotp();
     await showPasskeys();
@@ -122,6 +125,20 @@ $("create").onclick = () => void attempt(createAccount);
 $("sign-out").onclick = async () => {
   await signOut().catch(() => {});
   await show();
+};
+
+$("new-password-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const current = $<HTMLInputElement>("current-password");
+  const chosen = $<HTMLInputElement>("new-password");
+  $("new-password-error").textContent = "";
+  try {
+    await changePassword(current.value, chosen.value);
+    current.value = chosen.value = "";
+    await show();
+  } catch (err: unknown) {
+    $("new-password-error").textContent = describeError(err);
+  }
 };
 
 // --- deleting the account ---------------------------------------------------------------------------------------------
