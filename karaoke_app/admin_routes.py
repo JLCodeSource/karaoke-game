@@ -5,8 +5,13 @@
 * ``POST /api/v1/admin/players/{id}/approve``      let a waiting account in (204; 409 when it is not waiting)
 * ``POST /api/v1/admin/players/{id}/refuse``       delete a waiting account (204; 409 when it is not waiting)
 * ``POST /api/v1/admin/players/{id}/disable``      sign the account out and shut it out; ``enable`` lets it back in
+* ``POST /api/v1/admin/players/{id}/host``         make them a host (409 without a second factor); ``DELETE`` ends it
+* ``DELETE /api/v1/admin/players/{id}/admin``      end their administrator role (they stay a host)
+* ``DELETE /api/v1/admin/players/{id}/second-factor``  remove their authenticator app and passkeys, and sign them out
+* ``DELETE /api/v1/admin/players/{id}``            delete the account and its data, as deleting it oneself does
 
-Each change is logged in the host audit log with the player's name. The only administrator left cannot be shut out.
+Each change is logged in the host audit log with the player's name. The only administrator left cannot be shut out,
+demoted, deleted or stripped of their second factor.
 """
 
 import uuid
@@ -17,15 +22,13 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 
 from auth import admin_only, get_host_audit
-from host_audit import Actor, HostAudit, log_host_action
-from players import LastAdminError, PlayerInfo
-from players_routes import AccountsDep, PlayerDataDep
+from host_audit import Actor, HostAudit, grant_host, log_host_action, revoke_host
+from players import AdminIsHostError, LastAdminError, NotApprovedError, PlayerInfo, SecondFactorNeededError
+from players_routes import LAST_ADMIN, AccountsDep, PlayerDataDep
 
 router = APIRouter(prefix="/api/v1/admin/players", dependencies=[Depends(admin_only)])
 ActorDep = Annotated[Actor, Depends(admin_only)]
 AuditDep = Annotated[HostAudit | None, Depends(get_host_audit)]
-
-LAST_ADMIN = "This is the only administrator left: make another one first (host_cli promote-admin)."
 
 
 class AccountOut(BaseModel):
@@ -101,3 +104,63 @@ async def disable(target: Target, accounts: AccountsDep, actor: ActorDep, audit:
 @router.post("/{player_id}/enable", status_code=status.HTTP_204_NO_CONTENT)
 async def enable(target: Target, accounts: AccountsDep, actor: ActorDep, audit: AuditDep) -> Response:
     return await _set_disabled(target, accounts, actor, audit, disabled=False)
+
+
+@router.post("/{player_id}/host", status_code=status.HTTP_204_NO_CONTENT)
+async def make_host(target: Target, accounts: AccountsDep, actor: ActorDep, audit: AuditDep) -> Response:
+    try:
+        await grant_host(accounts, audit, actor, target.name)
+    except NotApprovedError as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Approve the account first") from err
+    except SecondFactorNeededError as err:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "A host needs an authenticator app or a passkey on their account first"
+        ) from err
+    return _done()
+
+
+@router.delete("/{player_id}/host", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_host(target: Target, accounts: AccountsDep, actor: ActorDep, audit: AuditDep) -> Response:
+    try:
+        former = await revoke_host(accounts, audit, actor, target.player_id)
+    except AdminIsHostError as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, "An administrator is always a host") from err
+    if former is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That player is not a host")
+    return _done()
+
+
+@router.delete("/{player_id}/admin", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_admin(target: Target, accounts: AccountsDep, actor: ActorDep, audit: AuditDep) -> Response:
+    try:
+        removed = await accounts.remove_admin(target.player_id)
+    except LastAdminError as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, LAST_ADMIN) from err
+    if not removed:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That player is not an administrator")
+    await log_host_action(audit, actor, "demote admin", target.name)
+    return _done()
+
+
+@router.delete("/{player_id}/second-factor", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_second_factor(target: Target, accounts: AccountsDep, actor: ActorDep, audit: AuditDep) -> Response:
+    try:
+        await accounts.remove_second_factor(target.player_id)
+    except LastAdminError as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, LAST_ADMIN) from err
+    await log_host_action(audit, actor, "remove second factor", target.name)
+    return _done()
+
+
+@router.delete("/{player_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_account(
+    target: Target, accounts: AccountsDep, data: PlayerDataDep, actor: ActorDep, audit: AuditDep
+) -> Response:
+    try:  # shut out first: no new sign-in or upload while the data goes, and the only administrator is refused here
+        await accounts.set_disabled(target.player_id, disabled=True)
+    except LastAdminError as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, LAST_ADMIN) from err
+    await data.erase(target.player_id)
+    await accounts.delete_account(target.player_id)
+    await log_host_action(audit, actor, "delete account", target.name)
+    return _done()

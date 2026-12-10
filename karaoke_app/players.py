@@ -418,6 +418,32 @@ class Accounts:
         if list((await session.execute(query)).scalars()) == [uuid.UUID(player_id)]:
             raise LastAdminError(player_id)
 
+    async def spare_the_last_admin(self, player_id: str) -> None:
+        """LastAdminError when removing the player would leave no administrator."""
+        async with self.sessions() as session, session.begin():
+            await self._spare_the_last_admin(session, player_id)
+
+    async def remove_admin(self, player_id: str) -> bool:
+        """End the player's administrator role (they stay a host): False when they were not one."""
+        async with self.sessions() as session, session.begin():
+            await self._spare_the_last_admin(session, player_id)
+            done = await session.execute(
+                update(Player)
+                .where(Player.player_id == uuid.UUID(player_id), Player.is_admin)
+                .values(is_admin=False)
+                .returning(Player.player_id)
+            )
+            return done.scalar_one_or_none() is not None
+
+    async def remove_second_factor(self, player_id: str) -> None:
+        """Take away the authenticator app and every passkey (a lost phone), and sign the player out."""
+        owner = uuid.UUID(player_id)
+        async with self.sessions() as session, session.begin():
+            await self._spare_the_last_admin(session, player_id)
+            kinds = (*SECOND_FACTORS, "totp-pending")
+            await session.execute(delete(Credential).where(Credential.player_id == owner, Credential.kind.in_(kinds)))
+            await session.execute(delete(PlayerSession).where(PlayerSession.player_id == owner))
+
     async def set_disabled(self, player_id: str, *, disabled: bool) -> None:
         """Shut the account out (ending its sessions) or let it back in. LastAdminError for the only administrator."""
         async with self.sessions() as session, session.begin():

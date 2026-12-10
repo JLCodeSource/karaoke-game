@@ -30,7 +30,15 @@ from deps import get_pitch_traces, get_recordings, get_shares
 from error_handlers import refusal
 from performances import Performances
 from pitch_traces import PitchTraceStore
-from players import SESSION_DAYS, Accounts, BadInputError, NameTakenError, PlayerInfo, RuleBrokenError
+from players import (
+    SESSION_DAYS,
+    Accounts,
+    BadInputError,
+    LastAdminError,
+    NameTakenError,
+    PlayerInfo,
+    RuleBrokenError,
+)
 from rate_limit import same_origin_and_limited
 from recordings import RecordingStore
 from settings import get_settings
@@ -38,6 +46,7 @@ from shares import ShareStore
 
 router = APIRouter()
 COOKIE = "karaoke_session"
+LAST_ADMIN = "This is the only administrator left: make another one first (host_cli promote-admin)."
 
 
 class LoginLimiter:
@@ -342,6 +351,10 @@ PlayerDataDep = Annotated[PlayerData, Depends(player_data)]
 
 async def erase_account(player: PlayerInfo, accounts: Accounts, data: PlayerData) -> Response:
     """Remove everything of the player's, the account last, so a store that fails leaves them able to try again."""
+    try:
+        await accounts.spare_the_last_admin(player.player_id)
+    except LastAdminError as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, LAST_ADMIN) from err
     await data.erase(player.player_id)
     await accounts.delete_account(player.player_id)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
