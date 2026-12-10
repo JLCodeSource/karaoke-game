@@ -124,6 +124,7 @@ class Me(BaseModel):
     name: str
     host: bool = False  # this session has host powers (docs/security/hosts.md); /me fills it in
     pending: bool = False  # waiting for an administrator's approval: nothing is kept for them yet
+    admin: bool = False  # this session has the Admin page's powers; /me fills it in
     must_change_password: bool = False  # the password was reset: the Account page asks for a new one
 
 
@@ -162,11 +163,12 @@ def refuse_if_disabled(player: PlayerInfo) -> None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This account has been disabled.")
 
 
-def _me(player: PlayerInfo, *, host: bool = False) -> Me:
+def _me(player: PlayerInfo, *, host: bool = False, admin: bool = False) -> Me:
     return Me(
         player_id=player.player_id,
         name=player.name,
         host=host,
+        admin=admin,
         pending=player.pending,
         must_change_password=player.must_change_password,
     )
@@ -243,7 +245,11 @@ async def who_am_i(request: Request, accounts: AccountsDep) -> Me:
     player = await accounts.player_for(token)
     if player is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in")
-    return _me(player, host=await accounts.host_for(token) is not None)
+    return _me(
+        player,
+        host=await accounts.host_for(token) is not None,
+        admin=await accounts.admin_for(token) is not None,
+    )
 
 
 async def signed_in_account(request: Request, accounts: AccountsDep) -> PlayerInfo:
