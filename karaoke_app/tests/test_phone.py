@@ -40,6 +40,7 @@ from settings import (
     DEFAULT_PHONE_MAX_ROOMS,
     DEFAULT_PHONE_MAX_ROOMS_PER_ADDRESS,
     DEFAULT_PHONE_ROOM_HOURS,
+    DEFAULT_PHONE_SEAT_GRACE_SECONDS,
     get_settings,
 )
 
@@ -283,15 +284,46 @@ def test_a_phone_that_shows_its_secret_replaces_its_own_dead_connection(client: 
         assert host.receive_json() == {"type": "peer", "state": "left"}
 
 
-def test_once_the_first_phone_has_gone_a_new_scan_is_admitted_with_a_new_secret(client: TestClient) -> None:
+def test_a_phone_that_left_keeps_its_seat_for_a_grace_period(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A dropped or disconnected phone is not replaced by another scan at once: its singer may be coming back."""
+    clock = Clock(monkeypatch)
+    room, player, phone = _open(client)
+    with client.websocket_connect(PEER.format(room, "player", player)):
+        with client.websocket_connect(PEER.format(room, "phone", phone)) as first:
+            secret = _resume_secret(first)
+        clock.now += DEFAULT_PHONE_SEAT_GRACE_SECONDS - 1
+        assert _refusal(client, PEER.format(room, "phone", phone)) == CLOSE_TAKEN
+        with client.websocket_connect(PEER.format(room, "phone", phone) + f"&resume={secret}") as again:
+            assert _resume_secret(again) == secret
+        clock.now += DEFAULT_PHONE_SEAT_GRACE_SECONDS - 1  # counted from the last time it left, not the first
+        assert _refusal(client, PEER.format(room, "phone", phone)) == CLOSE_TAKEN
+
+
+def test_once_the_grace_period_is_over_a_new_scan_is_admitted_with_a_new_secret(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = Clock(monkeypatch)
     room, player, phone = _open(client)
     with client.websocket_connect(PEER.format(room, "player", player)):
         with client.websocket_connect(PEER.format(room, "phone", phone)) as first:
             first_secret = _resume_secret(first)
+        clock.now += DEFAULT_PHONE_SEAT_GRACE_SECONDS + 1
         with client.websocket_connect(PEER.format(room, "phone", phone)) as second:  # a fresh scan, no secret
             assert _resume_secret(second) != first_secret
             url = PEER.format(room, "phone", phone) + f"&resume={first_secret}"
             assert _refusal(client, url) == CLOSE_TAKEN  # the first phone's secret no longer opens the room
+
+
+def test_a_new_singers_player_frees_a_seat_still_held_for_a_dropped_phone(client: TestClient) -> None:
+    room, player, phone = _open(client)
+    with client.websocket_connect(PEER.format(room, "player", player)):
+        with client.websocket_connect(PEER.format(room, "phone", phone)) as first:
+            secret = _resume_secret(first)
+        with (
+            client.websocket_connect(PEER.format(room, "player", player) + "&release=1"),
+            client.websocket_connect(PEER.format(room, "phone", phone)) as next_singer,
+        ):
+            assert _resume_secret(next_singer) != secret
 
 
 def test_a_player_for_a_new_singer_releases_the_last_singers_phone(client: TestClient) -> None:
