@@ -12,7 +12,6 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from host_api import PASSWORD, App, OnAccounts, register, sign_in, turn_on_app
-from soft_authenticator import SoftAuthenticator
 from test_host_routes import add_passkey
 
 ADMIN = "/api/v1/admin/players"
@@ -156,9 +155,7 @@ def test_an_unknown_account_is_not_found(api: TestClient, accounts: OnAccounts) 
 
 def test_a_disabled_accounts_passkey_is_refused(api: TestClient, accounts: OnAccounts) -> None:
     register(api, "Ann")
-    options = api.post("/api/v1/me/passkeys/options").json()
-    device = SoftAuthenticator("http://localhost", "localhost")
-    assert api.post("/api/v1/me/passkeys", json={"credential": device.register(options)}).status_code == 200
+    device = add_passkey(api)
     signed_in_admin(api, accounts, secrets.token_hex(4))
     assert act(api, "Ann", "disable").status_code == 204
     api.cookies.clear()
