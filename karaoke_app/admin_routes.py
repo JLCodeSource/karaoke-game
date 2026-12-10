@@ -170,6 +170,8 @@ async def delete_account(
         await accounts.set_disabled(target.player_id, disabled=True)
     await data.erase(target.player_id)
     await accounts.delete_account(target.player_id)
+    if actor.player_id == target.player_id:  # the log keeps a deleted player's name, and no id
+        actor = Actor(actor.name)
     await log_host_action(audit, actor, "delete account", target.name)
     return _done()
 
