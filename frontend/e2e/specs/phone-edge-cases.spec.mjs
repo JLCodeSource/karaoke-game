@@ -8,6 +8,7 @@ const TV = {
   waiting: TV_WAITING,
   connected: "Phone connected.",
   left: "Phone disconnected. Scan again to reconnect.",
+  reconnecting: "Reconnecting to the phone...",
 };
 const PHONE = {
   connected: /^Connected: your voice is going to the player/,
@@ -124,15 +125,15 @@ test("one phone per room: a second is turned away, the first resumes after a rel
   await expect(first.page.locator("#status")).toHaveText(PHONE.connected);
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
 
-  // once the first phone has stopped, the second one's scan takes the room; the first's old secret no longer does
+  // the first phone has stopped: its seat is held for it (PHONE_SEAT_GRACE_SECONDS), so another scan is still turned away
   await first.page.locator("#stop").tap();
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.left);
   await second.page.reload();
   await second.page.locator("#start-mic").tap();
-  await expect(second.page.locator("#status")).toHaveText(PHONE.connected);
-  await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
+  await expect(second.page.locator("#status")).toHaveText(PHONE.taken);
   await first.page.locator("#start-mic").tap();
-  await expect(first.page.locator("#status")).toHaveText(PHONE.taken); // turned away, as the second was above
+  await expect(first.page.locator("#status")).toHaveText(PHONE.connected);
+  await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
 
   // the next singer's turn: its player joins the room with release=1, as the TV page's handover does, and the phone is let go
   const joined = await tv.page.evaluate(({ code, token }) => new Promise((done) => {
@@ -144,8 +145,11 @@ test("one phone per room: a second is turned away, the first resumes after a rel
     socket.onclose = ({ code }) => done(`closed ${code}`);
   }), { code: room.room, token: room.player_token });
   expect(joined).toBe("open");
-  await expect(second.page.locator("#status")).toHaveText(PHONE.released);
-  await expect(second.page.locator("#start-mic"), "a released phone does not offer to start again").toBeHidden();
+  await expect(first.page.locator("#status")).toHaveText(PHONE.released);
+  await expect(first.page.locator("#start-mic"), "a released phone does not offer to start again").toBeHidden();
+  await second.page.reload(); // the seat is free at once for the new singer
+  await second.page.locator("#start-mic").tap();
+  await expect(second.page.locator("#status")).toHaveText(PHONE.connected);
 });
 
 test("the phone's connection drops: both screens say so, and once the network is back the phone rejoins by itself", async ({ open, seed }) => {
@@ -172,6 +176,59 @@ test("the phone's connection drops: both screens say so, and once the network is
   await tv.page.locator("#play").click();
   await expect(tv.page.locator("#results")).toBeVisible({ timeout: 60_000 });
   expect(parseInt(await tv.page.locator("#final-score").textContent(), 10)).toBeGreaterThan(60);
+});
+
+/** In a page, before its own scripts: keep each call it makes in `window.calls`. */
+function keepCalls() {
+  const Peer = window.RTCPeerConnection;
+  window.calls = [];
+  window.RTCPeerConnection = class extends Peer {
+    constructor(...args) {
+      super(...args);
+      window.calls.push(this);
+    }
+  };
+}
+
+test("the phone's media stops mid-call: both screens say so, a new call is made by itself, and the TV hears the singer", async ({ open, seed }) => {
+  const { tv, path } = await tvWithRoom(open, seed, { onePitch: true });
+  const phone = await phoneOn(open, path, { init: keepCalls, mic: held() });
+  await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
+
+  // the sender goes quiet with the call still "connected", as a frozen phone's does
+  await phone.page.evaluate(() => Promise.all(window.calls.at(-1).getSenders().map((sender) => sender.replaceTrack(null))));
+  await expect(tv.page.locator("#phone-status")).toHaveText(TV.reconnecting);
+  await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected, { timeout: 30_000 });
+  await expect(phone.page.locator("#status")).toHaveText(PHONE.connected);
+  expect(await phone.page.evaluate(() => window.calls.length), "a new call replaced the stopped one").toBeGreaterThan(1);
+
+  await tv.page.locator("#play").click();
+  await expect(tv.page.locator("#results")).toBeVisible({ timeout: 60_000 });
+  expect(parseInt(await tv.page.locator("#final-score").textContent(), 10)).toBeGreaterThan(60);
+});
+
+test("after Disconnect the phone reconnects to its seat without the QR code, from the page or from a new tab", async ({ open, seed }) => {
+  const { tv, path } = await tvWithRoom(open, seed);
+  const phone = await phoneOn(open, path);
+  await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
+
+  await phone.page.locator("#disconnect").tap();
+  await expect(phone.page.locator("#status")).toHaveText("Disconnected.");
+  await expect(phone.page.locator("#home-link a")).toBeVisible();
+  await expect(tv.page.locator("#phone-status")).toHaveText(TV.left);
+  await expect(phone.page.locator("#start-mic")).toHaveText("Reconnect");
+  await phone.page.locator("#start-mic").tap();
+  await expect(phone.page.locator("#status")).toHaveText(PHONE.connected);
+  await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
+
+  // the tab is closed and the page opened again with no code in its address: the phone kept its seat
+  const again = await phone.context.newPage();
+  await phone.page.close();
+  await expect(tv.page.locator("#phone-status")).toHaveText(TV.left);
+  await again.goto("/phone.html");
+  await again.locator("#start-mic").tap();
+  await expect(again.locator("#status")).toHaveText(PHONE.connected);
+  await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
 });
 
 test("an address's rooms are capped: its stalest empty room ends, and too many openings are refused", async ({ open, seed }) => {
