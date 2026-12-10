@@ -309,20 +309,21 @@ function setup(loaded: Song): void {
   // Hit effects: particles on a canvas over the roll, drawn only while some are alive (see effects.ts)
   const fxCanvas = $<HTMLCanvasElement>("fx");
   const fxCtx = fxCanvas.getContext("2d");
-  const effectsBox = $<HTMLInputElement>("effects");
-  const soundBox = $<HTMLInputElement>("effects-sound");
-  effectsBox.checked = loadEffects();
-  soundBox.checked = loadEffectsSound();
-  effectsBox.onchange = () => saveEffects(effectsBox.checked);
-  // Low motion: fewer, larger steps (see motion.ts); the system's own request for less motion stills the same things
-  const lowMotionBox = $<HTMLInputElement>("low-motion");
-  lowMotionBox.checked = loadLowMotion();
-  lowMotionBox.onchange = () => {
-    saveLowMotion(lowMotionBox.checked);
-    render(songTime());
+  /** A checkbox remembered in this browser: shown as saved, saved on every change, then `changed` runs. */
+  const keptBox = (id: string, load: () => boolean, save: (on: boolean) => void, changed?: () => void): HTMLInputElement => {
+    const box = $<HTMLInputElement>(id);
+    box.checked = load();
+    box.onchange = () => {
+      save(box.checked);
+      changed?.();
+    };
+    return box;
   };
+  const effectsBox = keptBox("effects", loadEffects, saveEffects);
+  const soundBox = keptBox("effects-sound", loadEffectsSound, saveEffectsSound);
+  // Low motion: fewer, larger steps (see motion.ts); the system's own request for less motion stills the same things
+  const lowMotionBox = keptBox("low-motion", loadLowMotion, saveLowMotion, () => render(songTime()));
   const lessMotion = (): boolean => lowMotionBox.checked || prefersReducedMotion();
-  soundBox.onchange = () => saveEffectsSound(soundBox.checked);
   let fxAudio: AudioContext | undefined; // made at the first chime, long after the player's first click
   const effects = createEffects({
     ctx: fxCtx,
