@@ -36,3 +36,16 @@ test("lyrics that no note falls in are not timed to this song: every note stays"
   const notes = [note(1), note(2)];
   assert.deepEqual(sungNotes(notes, squeezed, { timed: true }), notes);
 });
+
+test("a line stamped to last through a solo ends when its words could have been sung", () => {
+  // an LRC line with no end stamp lasts until the next one starts
+  const long = [{ start: 10, end: 60, text: "paper lanterns drifting" }, line(60, 64)];
+  const notes = [note(11), note(17, 3), note(19), note(40), note(61)];
+  assert.deepEqual(starts(sungNotes(notes, long, { timed: true })), [11, 17, 61]);
+});
+
+test("a wordy line is given a second a word", () => {
+  const wordy = [{ start: 10, end: 60, text: "one two three four five six seven eight nine ten eleven twelve" }];
+  const notes = [note(11), note(21), note(30)];
+  assert.deepEqual(starts(sungNotes(notes, wordy, { timed: true })), [11, 21]);
+});
