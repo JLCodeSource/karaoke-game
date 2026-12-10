@@ -131,6 +131,9 @@ HOST_ROUTES = [
     ("GET", "/api/v1/music/files/1/names"),
     ("POST", "/api/v1/music/files/1/name"),
     ("POST", "/api/v1/music/files/1/name/undo"),
+    ("POST", "/api/v1/find-missing"),
+    ("POST", "/api/v1/find-missing/cancel"),
+    ("POST", "/api/v1/find-missing/resume"),
 ]
 SESSION_ROUTES = [
     ("POST", "/api/v1/ratings"),
@@ -218,6 +221,10 @@ INVENTORY = {
     ("POST", "/api/v1/songs/{song_id}/reprocess"): "host-or-key+same-origin",
     ("POST", "/api/v1/reprocess"): "host-or-key+same-origin",
     ("DELETE", "/api/v1/songs/{song_id}"): "host+same-origin",
+    ("GET", "/api/v1/find-missing"): "open",  # counts only, so every device can follow the job
+    ("POST", "/api/v1/find-missing"): "host+same-origin",
+    ("POST", "/api/v1/find-missing/cancel"): "host+same-origin",
+    ("POST", "/api/v1/find-missing/resume"): "host+same-origin",
     ("GET", "/api/v1/music"): "open",
     ("GET", "/api/v1/music/art"): "open",
     ("POST", "/api/v1/music/enrich"): "same-origin",
