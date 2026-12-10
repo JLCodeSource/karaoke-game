@@ -6,10 +6,66 @@ export const STALL_MS = 4000;
 export const CHECK_MS = 1000;
 /** The longest wait between two tries at getting a stalled stream going again. */
 export const RETRY_CAP_MS = 30_000;
-export function createStallWatch(_now) {
-    return { stalled: false, sample: () => null, restart: () => { } };
+export function createStallWatch(now) {
+    const seen = new Map();
+    let stalled = false;
+    let wait = STALL_MS;
+    let nextTry = 0;
+    return {
+        get stalled() {
+            return stalled;
+        },
+        sample(counters) {
+            const time = now();
+            const names = Object.keys(counters);
+            if (!names.length)
+                return null;
+            let progressing = true;
+            let still = false;
+            for (const name of seen.keys())
+                if (!(name in counters))
+                    seen.delete(name);
+            for (const name of names) {
+                const value = counters[name] ?? 0;
+                const last = seen.get(name) ?? { value: 0, moved: time };
+                if (value > last.value)
+                    seen.set(name, { value, moved: time });
+                else {
+                    seen.set(name, last);
+                    progressing = false;
+                    still ||= time - last.moved >= STALL_MS;
+                }
+            }
+            if (stalled && progressing) {
+                stalled = false;
+                return "recovered";
+            }
+            if (!stalled && still) {
+                stalled = true;
+                wait = STALL_MS;
+                nextTry = time + wait;
+                return "stall";
+            }
+            if (stalled && time >= nextTry) {
+                nextTry = time + wait * 2 > time + RETRY_CAP_MS ? time + RETRY_CAP_MS : time + wait * 2;
+                wait *= 2;
+                return "retry";
+            }
+            return null;
+        },
+        restart: () => seen.clear(),
+    };
 }
 /** The counters of the `kinds` expected to be flowing, one way; a kind with no report yet counts 0. */
-export function mediaCounters(_reports, _direction, _kinds) {
-    return {};
+export function mediaCounters(reports, direction, kinds) {
+    const counters = Object.fromEntries(kinds.map((kind) => [kind, 0]));
+    for (const report of reports) {
+        const { type, kind } = report;
+        if (type !== `${direction}-rtp` || kind === undefined || !(kind in counters))
+            continue;
+        // a frozen picture can still receive packets: for video received, count the frames that came out
+        const count = direction === "outbound" ? report.packetsSent : (kind === "video" ? report.framesDecoded : undefined) ?? report.packetsReceived;
+        counters[kind] = count ?? 0;
+    }
+    return counters;
 }
