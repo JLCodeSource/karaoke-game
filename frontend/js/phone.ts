@@ -3,6 +3,8 @@
 // relays the signalling (see karaoke_app/phone_routes.py). The player gets a plain MediaStream, the same kind a local
 // getUserMedia gives, so `startMic(onFrame, { stream })` and the recorder (`createRecorder(stream)`) work on it as is.
 
+import type { RejoinStore } from "./rejoin.js";
+
 /** What the two pages say to each other through the server's relay. */
 export type SignalMessage =
   | { type: "offer" | "answer"; description: RTCSessionDescriptionInit }
@@ -305,11 +307,14 @@ export async function joinAsPhone({
   origin = location.origin,
   mediaDevices = navigator.mediaDevices,
   storage = sessionStorageOrNull(),
+  rejoin: _rejoin,
   ...impls
 }: {
   room: string;
   token: string;
   storage?: ResumeStorage | null;
+  /** The seat kept for later, so the phone can come back without scanning again. */
+  rejoin?: RejoinStore;
   onState: (state: PhoneState) => void;
   onRecording?: (state: RecordingState) => void;
   origin?: string;
