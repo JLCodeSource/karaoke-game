@@ -340,21 +340,19 @@ class MusicLibrary:
 
     async def set_name(self, file_id: int, title: str, artist: str) -> None:
         """Keep the title and artist a host chose for a file; a rescan does not replace them."""
-        async with self.sessions() as session, session.begin():
-            await session.execute(
-                update(MusicFileRow).where(MusicFileRow.file_id == file_id).values(chosen_title=title, chosen_artist=artist)
-            )
+        await self._update_file(file_id, chosen_title=title, chosen_artist=artist)
 
     async def rename_file(self, file_id: int, new_path: str, renamed_from: str | None) -> None:
         """The file now has another name in its folder (``renamed_from``: its name before, None after an undo)."""
+        await self._update_file(file_id, path=new_path, renamed_from=renamed_from)
+
+    async def _update_file(self, file_id: int, **values: object) -> None:
+        """Change some columns of one file's row."""
         async with self.sessions() as session, session.begin():
-            await session.execute(
-                update(MusicFileRow).where(MusicFileRow.file_id == file_id).values(path=new_path, renamed_from=renamed_from)
-            )
+            await session.execute(update(MusicFileRow).where(MusicFileRow.file_id == file_id).values(**values))
 
     async def mark_imported(self, file_id: int, song_id: str) -> None:
-        async with self.sessions() as session, session.begin():
-            await session.execute(update(MusicFileRow).where(MusicFileRow.file_id == file_id).values(song_id=song_id))
+        await self._update_file(file_id, song_id=song_id)
 
     async def online_cover(self, file_id: int) -> bytes | None:
         """The cover a lookup found for a file that has none of its own."""
@@ -370,8 +368,7 @@ class MusicLibrary:
         if album:
             values["album"] = func.coalesce(MusicFileRow.album, album)
         if values:
-            async with self.sessions() as session, session.begin():
-                await session.execute(update(MusicFileRow).where(MusicFileRow.file_id == file_id).values(**values))
+            await self._update_file(file_id, **values)
 
     async def due_for_lookup(self, folder_id: int | None, limit: int) -> tuple[list[IndexedFile], int]:
         """Up to ``limit`` files with no timed lyrics that LRCLIB has not been asked about lately, and how many there are."""
@@ -403,6 +400,5 @@ class MusicLibrary:
                 "lyrics_source": LRCLIB_SOURCE,
                 "has_word_timing": bool(lyrics.word_lines),
             }
-        async with self.sessions() as session, session.begin():
-            await session.execute(update(MusicFileRow).where(MusicFileRow.file_id == file_id).values(**values))
+        await self._update_file(file_id, **values)
         return int(timed)
