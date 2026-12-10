@@ -33,6 +33,7 @@ ACCOUNT_ACTIONS = (  # changes to accounts and to who may do what
     "enable account",
     "delete account",
     "remove second factor",
+    "reset password",
 )  # kept longer than the route changes
 
 

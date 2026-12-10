@@ -8,6 +8,7 @@
 * ``POST /api/v1/admin/players/{id}/host``         make them a host (409 without a second factor); ``DELETE`` ends it
 * ``DELETE /api/v1/admin/players/{id}/admin``      end their administrator role (they stay a host)
 * ``DELETE /api/v1/admin/players/{id}/second-factor``  remove their authenticator app and passkeys, and sign them out
+* ``POST /api/v1/admin/players/{id}/password``     reset it: ``{"password"}``, to hand over, to be changed at once
 * ``DELETE /api/v1/admin/players/{id}``            delete the account and its data, as deleting it oneself does
 
 Each change is logged in the host audit log with the player's name. The only administrator left cannot be shut out,
@@ -40,6 +41,10 @@ class AccountOut(BaseModel):
     status: str
     second_factor: bool
     last_sign_in: datetime | None
+
+
+class TemporaryPassword(BaseModel):
+    password: str
 
 
 class AccountsOut(BaseModel):
@@ -167,3 +172,12 @@ async def delete_account(
     await accounts.delete_account(target.player_id)
     await log_host_action(audit, actor, "delete account", target.name)
     return _done()
+
+
+@router.post("/{player_id}/password")
+async def reset_password(target: Target, accounts: AccountsDep, actor: ActorDep, audit: AuditDep) -> TemporaryPassword:
+    if target.player_id == actor.player_id:  # it would sign them out before they could use the new one
+        raise HTTPException(status.HTTP_409_CONFLICT, "Change your own password on the Account page")
+    temporary = await accounts.reset_password(target.player_id)
+    await log_host_action(audit, actor, "reset password", target.name)
+    return TemporaryPassword(password=temporary)

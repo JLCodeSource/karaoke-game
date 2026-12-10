@@ -66,6 +66,7 @@ class Player(Base):
     approved: Mapped[bool] = mapped_column(Boolean, server_default=true(), default=True)  # False: waiting for an admin
     disabled: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
     last_sign_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    must_change_password: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)  # after a reset
 
 
 class Credential(Base):
@@ -96,6 +97,7 @@ class PlayerInfo:
     name: str
     pending: bool = field(default=False, compare=False)  # waiting for an administrator's approval
     disabled: bool = field(default=False, compare=False)  # shut out by an administrator
+    must_change_password: bool = field(default=False, compare=False)  # signed in with a password that was reset
 
 
 class NameTakenError(ValueError):
@@ -161,7 +163,13 @@ def _has_second_factor(player_id: QueryableAttribute[uuid.UUID] | uuid.UUID) -> 
 
 
 def _info(player: Player) -> PlayerInfo:
-    return PlayerInfo(str(player.player_id), player.name, pending=not player.approved, disabled=player.disabled)
+    return PlayerInfo(
+        str(player.player_id),
+        player.name,
+        pending=not player.approved,
+        disabled=player.disabled,
+        must_change_password=player.must_change_password,
+    )
 
 
 def _tidy_new_account(name: str, password: str) -> str:
@@ -170,10 +178,14 @@ def _tidy_new_account(name: str, password: str) -> str:
     if not name:
         msg = "A name is needed"
         raise RuleBrokenError(msg)
+    _require_long_enough(password)
+    return name
+
+
+def _require_long_enough(password: str) -> None:
     if not MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
         msg = f"The password needs at least {MIN_PASSWORD} characters"
         raise RuleBrokenError(msg)
-    return name
 
 
 class Accounts:
@@ -273,6 +285,7 @@ class Accounts:
                 role,
                 Player.approved,
                 ~Player.disabled,
+                ~Player.must_change_password,
                 _has_second_factor(Player.player_id),
             )
         )
@@ -384,6 +397,32 @@ class Accounts:
             )
             player = done.scalar_one_or_none()
             return _info(player) if player else None
+
+    # --- passwords after sign-up -----------------------------------------------------------------------------------
+
+    async def set_password(self, player_id: str, password: str, *, keep_session: str | None) -> None:
+        """The player's own new password: ends every session but ``keep_session``. RuleBrokenError if too short."""
+        _require_long_enough(password)
+        await self._replace_password(player_id, password, keep_session=keep_session, must_change=False)
+
+    async def reset_password(self, player_id: str) -> str:
+        """A random password to hand to the player, who must choose another once signed in; every session ends."""
+        temporary = secrets.token_urlsafe(12)
+        await self._replace_password(player_id, temporary, keep_session=None, must_change=True)
+        return temporary
+
+    async def _replace_password(self, player_id: str, password: str, *, keep_session: str | None, must_change: bool) -> None:
+        owner = uuid.UUID(player_id)
+        secret = _hasher.hash(password)
+        async with self.sessions() as session, session.begin():
+            await session.execute(
+                update(Credential).where(Credential.player_id == owner, Credential.kind == "password").values(secret=secret)
+            )
+            await session.execute(update(Player).where(Player.player_id == owner).values(must_change_password=must_change))
+            others = delete(PlayerSession).where(PlayerSession.player_id == owner)
+            if keep_session:
+                others = others.where(PlayerSession.token_hash != _token_hash(keep_session))
+            await session.execute(others)
 
     # --- what the Admin page does ----------------------------------------------------------------------------------
 

@@ -104,6 +104,11 @@ class DeleteAccount(BaseModel):
     code: str | None = Field(default=None, max_length=12)  # from an authenticator app, when the player has one
 
 
+class ChangePassword(BaseModel):
+    current_password: str = Field(min_length=1, max_length=1024)
+    password: str = Field(min_length=1, max_length=1024)
+
+
 class TotpState(BaseModel):
     state: str  # "on", "pending" or "off"
 
@@ -119,6 +124,7 @@ class Me(BaseModel):
     name: str
     host: bool = False  # this session has host powers (docs/security/hosts.md); /me fills it in
     pending: bool = False  # waiting for an administrator's approval: nothing is kept for them yet
+    must_change_password: bool = False  # the password was reset: the Account page asks for a new one
 
 
 def get_accounts(request: Request) -> Accounts:
@@ -157,7 +163,13 @@ def refuse_if_disabled(player: PlayerInfo) -> None:
 
 
 def _me(player: PlayerInfo, *, host: bool = False) -> Me:
-    return Me(player_id=player.player_id, name=player.name, host=host, pending=player.pending)
+    return Me(
+        player_id=player.player_id,
+        name=player.name,
+        host=host,
+        pending=player.pending,
+        must_change_password=player.must_change_password,
+    )
 
 
 @router.post(
@@ -246,9 +258,11 @@ AccountDep = Annotated[PlayerInfo, Depends(signed_in_account)]
 
 
 async def current_player(player: AccountDep) -> PlayerInfo:
-    """The signed-in player, once their account is approved: for everything kept under an account."""
+    """The signed-in player, once approved and on a password of their own: for everything kept under an account."""
     if player.pending:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Your account is waiting for an administrator's approval.")
+    if player.must_change_password:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Choose a new password first, on the Account page.")
     return player
 
 
@@ -256,10 +270,10 @@ PlayerDep = Annotated[PlayerInfo, Depends(current_player)]
 
 
 async def signed_in_player(request: Request) -> PlayerInfo | None:
-    """Who is signed in, or None: for open routes that do a little more for a player. A waiting account is a guest."""
+    """Who is signed in, or None: for open routes that do a little more for a player. A waiting or reset account is a guest."""
     accounts: Accounts | None = getattr(request.app.state, "accounts", None)
     player = await accounts.player_for(request.cookies.get(COOKIE)) if accounts else None
-    return None if player is None or player.pending else player
+    return None if player is None or player.pending or player.must_change_password else player
 
 
 MaybePlayerDep = Annotated[PlayerInfo | None, Depends(signed_in_player)]
@@ -311,6 +325,24 @@ async def totp_remove(body: Code, player: AccountDep, accounts: AccountsDep) -> 
         record_failed_change(player)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "That code is not right")
     return TotpState(state="off")
+
+
+@router.post("/api/v1/me/password", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(same_origin)])
+async def change_password(body: ChangePassword, request: Request, player: AccountDep, accounts: AccountsDep) -> Response:
+    """Choose a new password, proving the current one; every other session of the player's ends."""
+    keys = (f"name:{player.name.casefold()}", address_key(request))
+    refuse_if_limited(*keys)
+    if await accounts.check_password(player.name, body.current_password) is None:
+        limiter.failed(*keys)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Wrong password")
+    limiter.succeeded(keys[0])
+    if body.password == body.current_password:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose a password different from the current one")
+    try:
+        await accounts.set_password(player.player_id, body.password, keep_session=request.cookies.get(COOKIE))
+    except RuleBrokenError as err:
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, str(err), err, "password change") from err
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 def _performances(request: Request) -> Performances:
