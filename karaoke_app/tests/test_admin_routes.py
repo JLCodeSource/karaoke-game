@@ -329,3 +329,14 @@ def test_who_am_i_says_when_this_session_is_an_administrators(api: TestClient, a
     api.cookies.clear()
     api.cookies.set("karaoke_session", password_only)
     assert api.get("/api/v1/me").json()["admin"] is False, "no second factor, no powers"
+
+
+def test_an_administrator_may_delete_their_own_account_while_there_is_another(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_admin(api, accounts)
+    root = player_id(api, "Root")
+    host_player(api, "Ann")
+    accounts(lambda a: a.promote_admin("Ann"))
+    assert api.delete(f"{ADMIN}/{root}").status_code == 204
+    assert api.get(ADMIN).status_code == 401
+    deleted = accounts(lambda a: a.find(root))
+    assert deleted is None
