@@ -184,6 +184,20 @@ function resumeSecret(storage: ResumeStorage | null, room: string): { value: str
   };
 }
 
+/** Opening a dropped socket again: each try waits twice as long as the last, up to the longest, until one works. */
+function createBackoff(): { later(open: () => void): void; worked(): void; cancel(): void } {
+  let wait = RETRY_FIRST_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    later(open) {
+      timer = setTimeout(open, wait);
+      wait = Math.min(wait * 2, RETRY_LONGEST_MS);
+    },
+    worked: () => void (wait = RETRY_FIRST_MS),
+    cancel: () => clearTimeout(timer),
+  };
+}
+
 /** A watch that repeats for as long as a call lasts must not hold the process open (Node's timers, as the tests run on,
  * can be told so; a browser's are plain numbers). */
 function background(timer: ReturnType<typeof setTimeout>): void {
@@ -306,8 +320,7 @@ export async function openPhoneLink({
     return peer;
   };
   let stopped = false;
-  let wait = RETRY_FIRST_MS;
-  let retry: ReturnType<typeof setTimeout> | undefined;
+  const backoff = createBackoff();
   /** The player's socket; a dropped one is opened again after a wait (without releasing the phone a second time). */
   const connect = (releasing: boolean) => {
     const url = new URL(roomSocketUrl(origin, room, "player", token));
@@ -318,11 +331,10 @@ export async function openPhoneLink({
         onClosed?.(code);
         if (stopped || FINAL_CLOSES.has(code)) return;
         closePc(); // the server forgets this player: the phone offers anew when it joins again
-        retry = setTimeout(() => (socket = connect(false)), wait);
-        wait = Math.min(wait * 2, RETRY_LONGEST_MS);
+        backoff.later(() => (socket = connect(false)));
       },
       onPeer: (state) => {
-        wait = RETRY_FIRST_MS;
+        backoff.worked();
         if (state === "left" && live) {
           lost = true;
           onHealth?.("reconnecting");
@@ -358,7 +370,7 @@ export async function openPhoneLink({
     recordingState: (state) => socket.send({ type: "record-state", state }),
     stop() {
       stopped = true;
-      clearTimeout(retry);
+      backoff.cancel();
       closePc();
       socket.close();
     },
@@ -430,15 +442,14 @@ export async function joinAsPhone({
   const seat = rejoin?.load();
   const keptSecret = seat?.room === room ? seat.secret : undefined; // a new tab has no secret of its own
   let stopped = false;
-  let wait = RETRY_FIRST_MS;
-  let retry: ReturnType<typeof setTimeout> | undefined;
+  const backoff = createBackoff();
   /** The room's socket; a dropped one is opened again after a wait, showing the resume secret. */
   const connect = () => openSocket(roomSocketUrl(origin, room, "phone", token, resume.value ?? keptSecret), {
     WebSocketImpl: impls.WebSocketImpl,
     onResume: (secret) => {
       resume.keep(secret);
       rejoin?.save({ room, token, secret });
-      wait = RETRY_FIRST_MS; // this join worked
+      backoff.worked(); // this join worked
     },
     onPeer: (state) => {
       onRecording?.("off"); // a player that comes or goes knows nothing of an earlier say-so: every performance starts unrecorded
@@ -454,8 +465,7 @@ export async function joinAsPhone({
       if (code in CLOSE_STATES) rejoin?.forget(); // the room is gone, or the seat is no longer this phone's
       if (stopped || FINAL_CLOSES.has(code)) return onState(CLOSE_STATES[code] ?? "closed");
       onState("reconnecting");
-      retry = setTimeout(() => (socket = connect()), wait);
-      wait = Math.min(wait * 2, RETRY_LONGEST_MS);
+      backoff.later(() => (socket = connect()));
     },
   });
   let socket = connect();
@@ -484,7 +494,7 @@ export async function joinAsPhone({
     stop() {
       stopped = true;
       rejoin?.touch();
-      clearTimeout(retry);
+      backoff.cancel();
       pc?.close();
       socket.close();
       stream.getTracks().forEach((track) => track.stop());
