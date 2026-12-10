@@ -37,6 +37,7 @@ MAX_BODY_BYTES = 5 * 1024 * 1024  # largest answer read, any lookup
 DEADLINE_SECONDS = 30.0  # for one safe_get, redirects and body included
 # Hosts the server may fetch from; a name also covers its subdomains (the Cover Art Archive redirects to archive.org).
 ALLOWED_HOSTS = ("lrclib.net", "musicbrainz.org", "coverartarchive.org", "archive.org", "acoustid.org")
+SWITCHED_OFF = "Online lookups are switched off (ENRICH_ONLINE=0)"  # what a route answers (503) then
 MAX_RETRY_WAIT = 5.0  # seconds; longer Retry-After asks are capped
 
 Fit = Literal["synced", "approx"]

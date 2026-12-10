@@ -19,6 +19,7 @@ from catalog import Catalog
 from find_missing_job import FindMissingJob
 from find_missing_lookups import Lookups, plan
 from find_missing_store import Progress, RunInProgressError, RunState
+from lookups import SWITCHED_OFF
 from music_folders_routes import Library
 from music_routes import Scanner
 
@@ -71,7 +72,7 @@ def _need_online(job: FindMissingJob | None, catalog: Catalog | None, *, online:
     if job is None or catalog is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "the song catalog is not configured")
     if not online:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Online lookups are switched off (ENRICH_ONLINE=0)")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, SWITCHED_OFF)
     return job, catalog
 
 

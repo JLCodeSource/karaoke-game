@@ -37,7 +37,7 @@ from catalog import Catalog
 from cover_backfill import usable_cover
 from deps import get_lookup_client, get_music_library
 from enrich import Enricher, Enrichment
-from lookups import plain_lines
+from lookups import SWITCHED_OFF, plain_lines
 from lyric_formats import parse_lrc
 from music_library import MusicLibrary
 from music_scan import MusicFile, MusicScanner, OutsideFolderError, inside
@@ -171,7 +171,7 @@ async def enrich_file(
 ) -> EnrichResult:
     folder = _folder(scanner)
     if not settings.enrich_online:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Online lookups are switched off (ENRICH_ONLINE=0)")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, SWITCHED_OFF)
     try:
         found = await _enricher(folder).enrich(body.path)
     except OutsideFolderError as err:

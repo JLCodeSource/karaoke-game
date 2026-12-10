@@ -29,7 +29,7 @@ from api import Cat, Config, Pub, Store
 from auth import require_host, require_host_or_key
 from deps import get_lookup_client, get_music_jobs, get_music_library
 from host_audit import Actor
-from lookups import LRCLIB, RateLimiter
+from lookups import LRCLIB, SWITCHED_OFF, RateLimiter
 from lyrics_jobs import BackfillJob, BackfillJobs, BackfillRunning, JobState, Progress
 from music_index import ScanCounts, scan_all, scan_folder
 from music_library import MAX_PAGE_SIZE, FolderExistsError, FolderInfo, IndexedFile, MusicLibrary, ScanStatus
@@ -301,7 +301,7 @@ async def lookup_lyrics(
     """Ask LRCLIB for timed lyrics of files that have none; ENRICH_ONLINE=0 stops it."""
     index = _need_library(library)
     if not settings.enrich_online:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Online lookups are switched off (ENRICH_ONLINE=0)")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, SWITCHED_OFF)
     if body.folder_id is not None and await index.folder(body.folder_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such folder")
     counts = await look_up_lyrics(index, client, lrclib_limiter(), folder_id=body.folder_id, limit=body.limit)
