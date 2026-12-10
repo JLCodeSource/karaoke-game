@@ -305,6 +305,13 @@ async def _tell(socket: WebSocket | None, state: str) -> None:
             await socket.send_json({"type": "peer", "state": state})
 
 
+async def _close(socket: WebSocket | None, code: int) -> None:
+    """Close another connection of the room with ``code``, if there is one still open."""
+    if socket is not None:
+        with contextlib.suppress(RuntimeError):  # already closed
+            await socket.close(code)
+
+
 def _frame_size(text: str | None, data: bytes | None) -> int:
     """A frame's size in bytes (a text frame's characters can take several each)."""
     return len(text.encode()) if text is not None else len(data or b"")
@@ -398,14 +405,10 @@ async def room_socket(
         return
     await websocket.accept()
     released = room.release_phone() if role == "player" and release else None  # a new singer's turn
-    if released is not None:
-        with contextlib.suppress(RuntimeError):  # already closed
-            await released.close(CLOSE_RELEASED)
+    await _close(released, CLOSE_RELEASED)
     previous = room.sockets.get(role)
     room.sockets[role] = websocket
-    if previous is not None:
-        with contextlib.suppress(RuntimeError):  # already closed
-            await previous.close(CLOSE_REPLACED)
+    await _close(previous, CLOSE_REPLACED)
     if secret is not None:
         with contextlib.suppress(RuntimeError, WebSocketDisconnect):  # already gone: the handler below cleans up
             await websocket.send_json({"type": "resume", "secret": secret})
