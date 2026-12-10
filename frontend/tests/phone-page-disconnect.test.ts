@@ -1,30 +1,16 @@
-// The phone page's Disconnect button: the microphone stops, the room is left, and the device goes back to the app.
+// The phone page's Disconnect button: the microphone stops, the room is left, and the page offers to Reconnect.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { FakeWakeLock, installPage, setGlobal, settle } from "./fake-dom.ts";
-import { FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
+import { setGlobal, settle } from "./fake-dom.ts";
+import { installPhonePage, phonePageIds as ids } from "./phone-page-fake.ts";
+import { FakeSocket } from "./fake-rtc.ts";
 import { memoryStorage, missingIds } from "./helpers.ts";
 
-const ids = ["status", "start-box", "start-mic", "camera-box", "camera-toggle", "camera-flip", "camera-note", "record-box", "record-toggle", "record-overlay", "record-badge", "record-note", "stop", "preview", "level", "wake-note", "wake-video", "disconnect", "home-link"];
-const page = installPage(ids, { preview: "video", "wake-video": "video", "record-overlay": "input", disconnect: "button" });
-page.el("level").append(page.document.createElement("div"));
+const page = installPhonePage();
 const navigated: string[] = [];
 setGlobal("location", { hash: "#room=r1&token=t1", origin: "https://game.test", assign: (url: string) => void navigated.push(url) });
-setGlobal("navigator", { mediaDevices: { getUserMedia: async () => fakeStream(["audio"]) }, wakeLock: new FakeWakeLock() });
-setGlobal("AudioContext", class {
-  createAnalyser() {
-    return { fftSize: 4, getFloatTimeDomainData: (a: Float32Array) => a.fill(0.1) };
-  }
-  createMediaStreamSource() {
-    return { connect() {} };
-  }
-  close() {}
-});
-setGlobal("requestAnimationFrame", () => 0);
 setGlobal("localStorage", memoryStorage());
-setGlobal("WebSocket", FakeSocket);
-setGlobal("RTCPeerConnection", FakePc);
 await import("../js/phone-page.js");
 
 test("the page declares a Disconnect button, in plain words", () => {
