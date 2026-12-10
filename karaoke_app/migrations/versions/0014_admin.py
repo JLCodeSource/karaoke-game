@@ -1,4 +1,4 @@
-"""administrators: a role above hosts
+"""administrators: a role above hosts, and approval of new accounts
 
 Revision ID: 0014
 Revises: 0013
@@ -18,7 +18,10 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     op.add_column("players", sa.Column("is_admin", sa.Boolean(), nullable=False, server_default=sa.false()))
+    # accounts that predate approval count as approved
+    op.add_column("players", sa.Column("approved", sa.Boolean(), nullable=False, server_default=sa.true()))
 
 
 def downgrade() -> None:
+    op.drop_column("players", "approved")
     op.drop_column("players", "is_admin")

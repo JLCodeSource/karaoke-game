@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from auth import get_host_audit, host_only
 from host_audit import Actor, HostAudit, grant_host, revoke_host
-from players import AdminIsHostError, SecondFactorNeededError, UnknownPlayerError
+from players import AdminIsHostError, NotApprovedError, SecondFactorNeededError, UnknownPlayerError
 from players_routes import AccountsDep, Me
 
 router = APIRouter(dependencies=[Depends(host_only)])
@@ -56,6 +56,8 @@ async def grant(body: HostName, accounts: AccountsDep, actor: ActorDep, audit: A
         host = await grant_host(accounts, audit, actor, body.name)
     except UnknownPlayerError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No player has that name") from err
+    except NotApprovedError as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Approve the account first") from err
     except SecondFactorNeededError as err:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "A host needs an authenticator app or a passkey on their account first"

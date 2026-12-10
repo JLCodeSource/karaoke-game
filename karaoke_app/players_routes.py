@@ -33,6 +33,7 @@ from pitch_traces import PitchTraceStore
 from players import SESSION_DAYS, Accounts, BadInputError, NameTakenError, PlayerInfo, RuleBrokenError
 from rate_limit import same_origin_and_limited
 from recordings import RecordingStore
+from settings import get_settings
 from shares import ShareStore
 
 router = APIRouter()
@@ -108,6 +109,7 @@ class Me(BaseModel):
     player_id: str
     name: str
     host: bool = False  # this session has host powers (docs/security/hosts.md); /me fills it in
+    pending: bool = False  # waiting for an administrator's approval: nothing is kept for them yet
 
 
 def get_accounts(request: Request) -> Accounts:
@@ -140,7 +142,7 @@ async def sign_in_as(
 
 
 def _me(player: PlayerInfo, *, host: bool = False) -> Me:
-    return Me(player_id=player.player_id, name=player.name, host=host)
+    return Me(player_id=player.player_id, name=player.name, host=host, pending=player.pending)
 
 
 @router.post(
@@ -150,7 +152,7 @@ def _me(player: PlayerInfo, *, host: bool = False) -> Me:
 )
 async def create_player(body: Credentials, request: Request, response: Response, accounts: AccountsDep) -> Me:
     try:
-        player = await accounts.register(body.name, body.password)
+        player = await accounts.register(body.name, body.password, pending=get_settings().sign_up_approval)
     except NameTakenError as err:
         raise HTTPException(status.HTTP_409_CONFLICT, "That name is taken") from err
     except BadInputError as err:
@@ -216,10 +218,21 @@ async def who_am_i(request: Request, accounts: AccountsDep) -> Me:
     return _me(player, host=await accounts.host_for(token) is not None)
 
 
-async def current_player(request: Request, accounts: AccountsDep) -> PlayerInfo:
+async def signed_in_account(request: Request, accounts: AccountsDep) -> PlayerInfo:
+    """Who is signed in, waiting accounts included: for the routes that manage the account itself."""
     player = await accounts.player_for(request.cookies.get(COOKIE))
     if player is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in")
+    return player
+
+
+AccountDep = Annotated[PlayerInfo, Depends(signed_in_account)]
+
+
+async def current_player(player: AccountDep) -> PlayerInfo:
+    """The signed-in player, once their account is approved: for everything kept under an account."""
+    if player.pending:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your account is waiting for an administrator's approval.")
     return player
 
 
@@ -227,21 +240,22 @@ PlayerDep = Annotated[PlayerInfo, Depends(current_player)]
 
 
 async def signed_in_player(request: Request) -> PlayerInfo | None:
-    """Who is signed in, or None: for open routes that do a little more for a player."""
+    """Who is signed in, or None: for open routes that do a little more for a player. A waiting account is a guest."""
     accounts: Accounts | None = getattr(request.app.state, "accounts", None)
-    return await accounts.player_for(request.cookies.get(COOKIE)) if accounts else None
+    player = await accounts.player_for(request.cookies.get(COOKIE)) if accounts else None
+    return None if player is None or player.pending else player
 
 
 MaybePlayerDep = Annotated[PlayerInfo | None, Depends(signed_in_player)]
 
 
 @router.get("/api/v1/me/totp")
-async def totp_state(player: PlayerDep, accounts: AccountsDep) -> TotpState:
+async def totp_state(player: AccountDep, accounts: AccountsDep) -> TotpState:
     return TotpState(state=await accounts.totp_state(player.player_id))
 
 
 @router.post("/api/v1/me/totp", dependencies=[Depends(same_origin)])
-async def totp_start(player: PlayerDep, accounts: AccountsDep) -> TotpSetup:
+async def totp_start(player: AccountDep, accounts: AccountsDep) -> TotpSetup:
     secret, uri = await accounts.start_totp(player.player_id, player.name)
     qr = segno.make(uri, error="m").svg_inline(scale=4, omitsize=True, dark="#111827", light="#ffffff")
     return TotpSetup(secret=secret, uri=uri, qr_svg=qr)
@@ -266,7 +280,7 @@ def refuse_if_too_many_changes(player: PlayerInfo) -> None:
 
 
 @router.post("/api/v1/me/totp/confirm", dependencies=[Depends(same_origin)])
-async def totp_confirm(body: Code, player: PlayerDep, accounts: AccountsDep) -> TotpState:
+async def totp_confirm(body: Code, player: AccountDep, accounts: AccountsDep) -> TotpState:
     refuse_if_too_many_changes(player)
     if not await accounts.confirm_totp(player.player_id, body.code):
         record_failed_change(player)
@@ -275,7 +289,7 @@ async def totp_confirm(body: Code, player: PlayerDep, accounts: AccountsDep) -> 
 
 
 @router.post("/api/v1/me/totp/remove", dependencies=[Depends(same_origin)])
-async def totp_remove(body: Code, player: PlayerDep, accounts: AccountsDep) -> TotpState:
+async def totp_remove(body: Code, player: AccountDep, accounts: AccountsDep) -> TotpState:
     refuse_if_too_many_changes(player)
     if not await accounts.remove_totp(player.player_id, body.code):
         record_failed_change(player)
@@ -332,7 +346,7 @@ async def erase_account(player: PlayerInfo, accounts: Accounts, data: PlayerData
 async def delete_account(
     body: DeleteAccount,
     request: Request,
-    player: PlayerDep,
+    player: AccountDep,
     accounts: AccountsDep,
     data: PlayerDataDep,
 ) -> Response:

@@ -32,6 +32,7 @@ from sqlalchemy import (
     false,
     func,
     select,
+    true,
     update,
 )
 from sqlalchemy.dialects.postgresql import UUID
@@ -62,6 +63,7 @@ class Player(Base):
     is_host: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     is_admin: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)  # always a host as well
+    approved: Mapped[bool] = mapped_column(Boolean, server_default=true(), default=True)  # False: waiting for an admin
 
 
 class Credential(Base):
@@ -140,7 +142,7 @@ def _has_second_factor(player_id: QueryableAttribute[uuid.UUID] | uuid.UUID) -> 
 
 
 def _info(player: Player) -> PlayerInfo:
-    return PlayerInfo(str(player.player_id), player.name)
+    return PlayerInfo(str(player.player_id), player.name, pending=not player.approved)
 
 
 def _tidy_new_account(name: str, password: str) -> str:
@@ -165,9 +167,8 @@ class Accounts:
 
         RuleBrokenError for a bad name or password; NameTakenError if the name (ignoring case) is in use.
         """
-        del pending
         name = _tidy_new_account(name, password)
-        player = Player(player_id=uuid.uuid4(), name=name, name_key=name_key(name))
+        player = Player(player_id=uuid.uuid4(), name=name, name_key=name_key(name), approved=not pending)
         secret = _hasher.hash(password)
         try:
             async with self.sessions() as session, session.begin():
@@ -244,6 +245,7 @@ class Accounts:
                 PlayerSession.expires_at > func.now(),
                 PlayerSession.second_factor,
                 role,
+                Player.approved,
                 _has_second_factor(Player.player_id),
             )
         )
@@ -290,6 +292,8 @@ class Accounts:
         """Make the named player (ignoring case) a host. They need an authenticator app or a passkey first."""
         async with self.sessions() as session, session.begin():
             player = await self._eligible(session, name)
+            if not player.approved:
+                raise NotApprovedError(player.name)
             player.is_host = True
             return _info(player)
 
@@ -323,6 +327,7 @@ class Accounts:
         """Make the named player an administrator, and so a host. They need a second factor first, as a host does."""
         async with self.sessions() as session, session.begin():
             player = await self._eligible(session, name)
+            player.approved = True  # whoever runs the server has vouched for them
             player.is_admin = True
             player.is_host = True
             return _info(player)
@@ -342,8 +347,16 @@ class Accounts:
     # --- approval -------------------------------------------------------------------------------------------------
 
     async def approve(self, player_id: str) -> PlayerInfo | None:
-        del player_id
-        return None
+        """Let a waiting account in: the player, or None when there was nothing to approve."""
+        async with self.sessions() as session, session.begin():
+            done = await session.execute(
+                update(Player)
+                .where(Player.player_id == uuid.UUID(player_id), ~Player.approved)
+                .values(approved=True)
+                .returning(Player)
+            )
+            player = done.scalar_one_or_none()
+            return _info(player) if player else None
 
     # --- authenticator app (TOTP) -----------------------------------------------------------------------------
     # The secret is kept as JSON {"secret", "last_step"} in a credential of kind "totp-pending" until the player

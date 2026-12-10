@@ -63,6 +63,7 @@ class Settings:
     pitch_trace_max_count: int  # how many pitch traces are kept (the oldest go first)
     pitch_trace_max_age_days: float  # how long a pitch trace is kept
     cors_origins: list[str]
+    sign_up_approval: bool  # SIGN_UP=approval: a new account waits for an administrator (default: open)
     host_audit_keep_days: float  # HOST_AUDIT_KEEP_DAYS
     host_audit_keep_grants_days: float  # HOST_AUDIT_KEEP_GRANTS_DAYS
     database_url: str | None
@@ -119,6 +120,15 @@ def _fastest_first(names: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(option.name for option in ordered))
 
 
+def _sign_up_approval() -> bool:
+    """Whether SIGN_UP is "approval"; anything but that or "open" is a ValueError, not a silently open door."""
+    value = os.getenv("SIGN_UP", "").strip().casefold() or "open"
+    if value not in ("open", "approval"):
+        msg = f'SIGN_UP must be "open" or "approval", not {value!r}'
+        raise ValueError(msg)
+    return value == "approval"
+
+
 def get_settings() -> Settings:
     return Settings(
         source_bucket=os.getenv("MINIO_SOURCE_BUCKET", config.SOURCE_BUCKET),
@@ -135,6 +145,7 @@ def get_settings() -> Settings:
         pitch_trace_max_bytes=_int_env("PITCH_TRACE_MAX_BYTES", DEFAULT_PITCH_TRACE_MAX_BYTES),
         pitch_trace_max_count=_int_env("PITCH_TRACE_MAX_COUNT", DEFAULT_MAX_COUNT),
         pitch_trace_max_age_days=_float_env("PITCH_TRACE_MAX_AGE_DAYS", DEFAULT_MAX_AGE_DAYS),
+        sign_up_approval=_sign_up_approval(),
         host_audit_keep_days=_float_env("HOST_AUDIT_KEEP_DAYS", DEFAULT_HOST_AUDIT_KEEP_DAYS),
         host_audit_keep_grants_days=_float_env("HOST_AUDIT_KEEP_GRANTS_DAYS", DEFAULT_HOST_AUDIT_KEEP_GRANTS_DAYS),
         database_url=os.getenv("DATABASE_URL") or None,

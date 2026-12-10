@@ -20,7 +20,7 @@ from auth import host_only, host_or_key, require_api_key
 from deps import get_pitch_traces, get_recordings
 from pitch_traces import PitchTraceStore
 from players import PlayerInfo
-from players_routes import current_player, get_accounts, same_origin
+from players_routes import get_accounts, same_origin, signed_in_account
 from recordings import RecordingStore
 
 SONG = "00000000-0000-4000-8000-000000000001"
@@ -307,7 +307,7 @@ GUARDS = (
     (require_api_key, "key"),
     (host_or_key, "host-or-key"),
     (host_only, "host"),
-    (current_player, "session"),
+    (signed_in_account, "session"),  # current_player builds on it and also refuses a waiting account
     (same_origin, "same-origin"),
 )
 
