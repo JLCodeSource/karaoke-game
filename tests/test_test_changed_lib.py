@@ -3,6 +3,7 @@
 import contextlib
 import os
 import re
+import signal
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -845,7 +846,9 @@ def slots_held(slot_base: Path, tmp_path: Path, *slots: int) -> Iterator[None]:
     holders = []
     for slot in slots:
         ready = tmp_path / f"holding-{slot}"
-        holders.append(subprocess.Popen(["flock", f"{slot_base}.{slot}", "sh", "-c", f'touch "{ready}"; sleep 60']))  # noqa: S603, S607
+        script = f'touch "{ready}"; sleep 60'
+        command = ["flock", f"{slot_base}.{slot}", "sh", "-c", script]
+        holders.append(subprocess.Popen(command, start_new_session=True))  # noqa: S603
         for _ in range(100):
             if ready.exists():
                 break
@@ -854,13 +857,14 @@ def slots_held(slot_base: Path, tmp_path: Path, *slots: int) -> Iterator[None]:
         yield
     finally:
         for holder in holders:
-            holder.kill()
+            os.killpg(holder.pid, signal.SIGKILL)  # its sh and sleep too, which hold the lock as flock does
             holder.wait()
 
 
 @pytest.fixture
-def all_slots_held(slot_base: Path, tmp_path: Path) -> Iterator[None]:
-    """Other runs holding every one of the default three test slots until the test ends."""
+def all_slots_held(slot_base: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Other runs holding every one of three test slots until the test ends."""
+    monkeypatch.setenv("KARAOKE_TEST_SLOTS", "3")  # not what this machine would pick
     with slots_held(slot_base, tmp_path, 0, 1, 2):
         yield
 

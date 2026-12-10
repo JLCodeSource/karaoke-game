@@ -84,7 +84,7 @@ def reap_temp_folders(max_age: timedelta = MAX_AGE, folders: list[Path] | None =
 
 
 def _temp_folder_abandoned(temp: Path, max_age: timedelta) -> bool:
-    parts = temp.name.split(".")  # <name>..<pid>.<pid namespace inode>.<random>; older homes have no owner
+    parts = temp.name.split(".")  # <name>.<pid>.<pid namespace inode>.<random>; older homes have no owner
     owner = (parts[1], parts[2]) if len(parts) == 4 else (None, None)
     return too_old(datetime.fromtimestamp(temp.stat().st_mtime, UTC), max_age) or owner_dead(*owner)
 
