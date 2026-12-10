@@ -45,7 +45,7 @@ function detailMessage(detail: Detail | undefined): string | null {
   return detail?.message ?? null;
 }
 
-async function call<T = unknown>(
+export async function call<T = unknown>(
   path: string,
   { method = "GET", body, fetchImpl = defaultFetch }: { method?: string; body?: unknown } & CallOptions = {},
 ): Promise<T> {
