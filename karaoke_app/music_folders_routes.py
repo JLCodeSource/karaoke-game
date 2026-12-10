@@ -29,7 +29,7 @@ from api import Cat, Config, Pub, Store
 from auth import require_host, require_host_or_key
 from deps import get_lookup_client, get_music_jobs, get_music_library
 from host_audit import Actor
-from lookups import RateLimiter
+from lookups import LRCLIB, RateLimiter
 from lyrics_jobs import BackfillJob, BackfillJobs, BackfillRunning, JobState, Progress
 from music_index import ScanCounts, scan_all, scan_folder
 from music_library import MAX_PAGE_SIZE, FolderExistsError, FolderInfo, IndexedFile, MusicLibrary, ScanStatus
@@ -267,11 +267,10 @@ async def scan_status(job_id: str, jobs: Jobs) -> ScanStatusOut:
 
 
 MAX_LOOKUP = 100  # files in one lookup request: each waits its turn at LRCLIB's pace
-_lrclib_limiter = RateLimiter(1.1)  # one limiter for every request: LRCLIB is asked about one file a second at most
 
 
 def lrclib_limiter() -> RateLimiter:
-    return _lrclib_limiter
+    return LRCLIB
 
 
 LookupClient = Annotated[httpx.AsyncClient, Depends(get_lookup_client)]
@@ -305,7 +304,7 @@ async def lookup_lyrics(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Online lookups are switched off (ENRICH_ONLINE=0)")
     if body.folder_id is not None and await index.folder(body.folder_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such folder")
-    counts = await look_up_lyrics(index, client, _lrclib_limiter, folder_id=body.folder_id, limit=body.limit)
+    counts = await look_up_lyrics(index, client, lrclib_limiter(), folder_id=body.folder_id, limit=body.limit)
     return LookupResult.of(counts)
 
 

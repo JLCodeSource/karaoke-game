@@ -441,6 +441,6 @@ async def find_cover(
 
 
 # One limiter for each service, shared by every lookup in the process.
-MUSICBRAINZ = RateLimiter(0)  # MusicBrainz asks for at most one request a second
-ACOUSTID = RateLimiter(0)  # AcoustID allows at most 3 requests a second
-LRCLIB = RateLimiter(0)  # a courtesy: LRCLIB has no published limit
+MUSICBRAINZ = RateLimiter(1.1)  # MusicBrainz asks for at most one request a second
+ACOUSTID = RateLimiter(0.34)  # AcoustID allows at most 3 requests a second
+LRCLIB = RateLimiter(1.1)  # a courtesy: LRCLIB has no published limit

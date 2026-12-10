@@ -15,7 +15,7 @@ from typing import Literal
 import httpx
 
 from catalog import CatalogStore, Song
-from lookups import RateLimiter, find_cover
+from lookups import MUSICBRAINZ, RateLimiter, find_cover
 from music_scan import MusicScanner
 from settings import get_settings
 from shared.utils.logger import logger
@@ -59,7 +59,6 @@ class CoverSummary:
 
 CoverProgress = Callable[[CoverSummary, int, int], None]
 COVER_FAILED = "The cover could not be fetched; the server log says why"  # never the exception: it can name hosts and paths
-MUSICBRAINZ_INTERVAL = 1.1  # seconds between lookups: MusicBrainz asks for at most one request a second
 
 
 async def backfill_covers(
@@ -68,7 +67,7 @@ async def backfill_covers(
     client: httpx.AsyncClient | None,
     scanner: MusicScanner | None,
     *,
-    interval: float = MUSICBRAINZ_INTERVAL,
+    interval: float | None = None,
     on_progress: CoverProgress | None = None,
 ) -> CoverSummary:
     """
@@ -76,7 +75,7 @@ async def backfill_covers(
 
     ``on_progress(summary so far, songs done, songs in all)`` is called up front and after each song.
     """
-    limiter = RateLimiter(interval)
+    limiter = MUSICBRAINZ if interval is None else RateLimiter(interval)
     summary = CoverSummary()
     rows = await catalog.all_songs()
     if on_progress:
