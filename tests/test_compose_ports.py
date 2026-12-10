@@ -87,8 +87,10 @@ def test_e2e_ports_picks_free_distinct_ports_and_points_the_tests_at_them() -> N
 
 
 def e2e_step() -> str:
+    """The body of the function that runs the e2e section."""
     script = (ROOT / "scripts" / "test-changed.sh").read_text()
-    return script[script.index("e2e pipeline") :]
+    start = script.index("e2e_section() {")
+    return script[start : script.index("\n}\n", start)]
 
 
 def test_the_e2e_step_chooses_its_ports_before_it_starts_the_stack() -> None:

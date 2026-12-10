@@ -785,7 +785,8 @@ def test_the_browser_tests_reach_the_stack_on_the_hosts_published_port(tmp_path:
 def test_the_e2e_step_runs_the_browser_tests_on_its_stack() -> None:
     """After the pipeline tests, on the same stack, before it is taken down."""
     script = (SCRIPTS / "test-changed.sh").read_text()
-    step = script[script.index('section "e2e pipeline') : script.index('elif [ -n "$images" ]')]
+    start = script.index("e2e_section() {")
+    step = script[start : script.index("\n}\n", start)]
     assert step.index("pytest -m e2e tests/e2e") < step.index('browser_e2e "$PWD/frontend"')
 
 
@@ -981,11 +982,10 @@ SCRIPT = SCRIPTS / "test-changed.sh"
 
 
 def section_text(name: str) -> str:
-    """The script's text from `section "NAME` to the next section."""
+    """The script's text from the condition that starts section NAME up to its start."""
     text = SCRIPT.read_text()
-    start = text.index(f'section "{name}')
-    end = text.find("\n  section ", start + 1)
-    return text[start:end]
+    start = text.index(f'start_section "{name}')
+    return text[text.rindex("\nif ", 0, start) : start]
 
 
 @pytest.mark.parametrize("name", ["e2e pipeline", "root tests"])
