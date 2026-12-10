@@ -27,7 +27,7 @@ from store import SongStore
 if TYPE_CHECKING:
     from players import Accounts
 
-pytest_plugins = ("shared.testing.servers", "pg")  # real servers for the integration tests, and the throwaway database
+pytest_plugins = ("shared.testing.servers", "pg", "host_api")  # real servers, a throwaway database, the app on them
 
 os.environ["KARAOKE_DISABLE_TRACKER"] = "1"  # the status tracker needs Redpanda; its logic is tested directly
 os.environ["KARAOKE_DISABLE_BACKFILL"] = "1"  # the startup backfill needs MinIO; backfill() is tested directly
@@ -106,6 +106,7 @@ SETTINGS_ENV = (
     "PHONE_MAX_MESSAGES_PER_SECOND",
     "PHONE_MAX_BYTES_PER_SECOND",
     "PHONE_JOIN_ATTEMPTS_PER_WINDOW",
+    "SIGN_UP",
 )
 
 

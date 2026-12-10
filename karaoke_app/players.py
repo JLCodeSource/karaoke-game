@@ -12,7 +12,7 @@ import secrets
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -90,6 +90,7 @@ class PlayerSession(Base):
 class PlayerInfo:
     player_id: str
     name: str
+    pending: bool = field(default=False, compare=False)  # waiting for an administrator's approval
 
 
 class NameTakenError(ValueError):
@@ -110,6 +111,10 @@ class UnknownPlayerError(LookupError):
 
 class SecondFactorNeededError(ValueError):
     """Only a player with an authenticator app or a passkey may be a host."""
+
+
+class NotApprovedError(ValueError):
+    """The account is still waiting for an administrator's approval."""
 
 
 class AdminIsHostError(ValueError):
@@ -155,11 +160,12 @@ class Accounts:
         self.sessions = sessions
         self.clock = clock  # seconds since the epoch, for the authenticator codes' time steps
 
-    async def register(self, name: str, password: str) -> PlayerInfo:
+    async def register(self, name: str, password: str, *, pending: bool = False) -> PlayerInfo:
         """A new player with a password.
 
         RuleBrokenError for a bad name or password; NameTakenError if the name (ignoring case) is in use.
         """
+        del pending
         name = _tidy_new_account(name, password)
         player = Player(player_id=uuid.uuid4(), name=name, name_key=name_key(name))
         secret = _hasher.hash(password)
@@ -332,6 +338,12 @@ class Accounts:
             )
             player = done.scalar_one_or_none()
             return _info(player) if player else None
+
+    # --- approval -------------------------------------------------------------------------------------------------
+
+    async def approve(self, player_id: str) -> PlayerInfo | None:
+        del player_id
+        return None
 
     # --- authenticator app (TOTP) -----------------------------------------------------------------------------
     # The secret is kept as JSON {"secret", "last_step"} in a credential of kind "totp-pending" until the player

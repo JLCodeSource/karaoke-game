@@ -9,7 +9,14 @@ import pytest_asyncio
 from sqlalchemy import text
 
 from db import make_engine, make_sessions
-from players import Accounts, AdminIsHostError, PlayerInfo, SecondFactorNeededError, UnknownPlayerError
+from players import (
+    Accounts,
+    AdminIsHostError,
+    NotApprovedError,
+    PlayerInfo,
+    SecondFactorNeededError,
+    UnknownPlayerError,
+)
 
 PASSWORD = secrets.token_urlsafe(16)
 pytestmark = pytest.mark.asyncio
@@ -81,3 +88,40 @@ async def test_an_administrators_host_role_cannot_be_revoked(accounts: Accounts)
     with pytest.raises(AdminIsHostError):
         await accounts.revoke_host(ann.player_id)
     assert await accounts.is_host(ann.player_id)
+
+
+async def test_a_pending_account_waits_until_it_is_approved(accounts: Accounts) -> None:
+    ann = await accounts.register("Ann", PASSWORD, pending=True)
+    session = await accounts.start_session(ann.player_id)
+    waiting = await accounts.player_for(session)
+    assert waiting is not None
+    assert waiting.pending
+    assert await accounts.approve(ann.player_id) == ann
+    approved = await accounts.player_for(session)
+    assert approved is not None
+    assert not approved.pending
+    assert await accounts.approve(ann.player_id) is None, "nothing left to approve"
+
+
+async def test_an_account_is_approved_unless_asked_otherwise(accounts: Accounts) -> None:
+    ann = await accounts.register("Ann", PASSWORD)
+    assert not ann.pending
+    assert await accounts.approve(ann.player_id) is None
+
+
+async def test_a_pending_player_cannot_be_made_a_host(accounts: Accounts) -> None:
+    player = await accounts.register("Ann", PASSWORD, pending=True)
+    await accounts.add_passkey(player.player_id, "credential-1", "public-key", 0)
+    with pytest.raises(NotApprovedError):
+        await accounts.make_host("Ann")
+    assert not await accounts.is_host(player.player_id)
+
+
+async def test_promoting_a_pending_account_approves_it(accounts: Accounts) -> None:
+    ann = await accounts.register("Ann", PASSWORD, pending=True)
+    await accounts.add_passkey(ann.player_id, "credential-1", "public-key", 0)
+    await accounts.promote_admin("Ann")
+    session = await accounts.start_session(ann.player_id, second_factor=True)
+    found = await accounts.admin_for(session)
+    assert found is not None
+    assert not found.pending
