@@ -3,14 +3,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { manualTimers, setGlobal, settle } from "./fake-dom.ts";
 import { backdropPage } from "./backdrop-page.ts";
-import { fetchStub, reply } from "./helpers.ts";
-import { manualIntervals, singThrough, songPayload } from "./player-page.ts";
+import { manualIntervals, serveSong, singThrough, songPayload } from "./player-page.ts";
 
 const { player, roll } = backdropPage("?id=s1&fakemic=1", { saved: "none" });
 const { page } = player;
 const song = songPayload();
 const outro = { pitch: 64, start: 20, duration: 1 };
-setGlobal("fetch", fetchStub((url) => (url === "/songs/s1" ? reply({ ...song, melody_notes: [...(song["melody_notes"] as object[]), outro] }) : reply({}, { status: 404 }))));
+serveSong({ ...song, melody_notes: [...(song["melody_notes"] as object[]), outro] });
 setGlobal("prompt", () => null);
 manualTimers();
 const singer = manualIntervals();
