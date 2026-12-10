@@ -3,8 +3,10 @@
 Every one needs an administrator's second-factor session, and every change goes into the host audit log by name.
 """
 
+import contextlib
 import secrets
 import uuid
+from collections.abc import Iterator
 
 import httpx2
 import pytest
@@ -47,27 +49,31 @@ def logged(api: TestClient) -> list[tuple[str, str, str | None]]:
     return [(a["actor"], a["action"], a["target"]) for a in reversed(actions)]
 
 
+@contextlib.contextmanager
+def another_browser(api: TestClient) -> Iterator[None]:
+    """Work as a browser of its own inside the block; the administrator's cookie comes back afterwards."""
+    admins = api.cookies.get("karaoke_session")
+    assert admins is not None
+    api.cookies.clear()
+    try:
+        yield
+    finally:
+        api.cookies.clear()
+        api.cookies.set("karaoke_session", admins)
+
+
 def other_browser(api: TestClient, name: str) -> str:
     """Sign a new player up without touching the admin's browser: their session token."""
-    admins = api.cookies.get("karaoke_session")
-    api.cookies.clear()
-    register(api, name)
-    token = api.cookies.get("karaoke_session")
-    api.cookies.clear()
-    assert admins is not None
+    with another_browser(api):
+        register(api, name)
+        token = api.cookies.get("karaoke_session")
     assert token is not None
-    api.cookies.set("karaoke_session", admins)
     return token
 
 
 def me(api: TestClient, token: str) -> int:
-    admins = api.cookies.get("karaoke_session")
-    api.cookies.clear()
-    status = api.get("/api/v1/me", headers={"Cookie": f"karaoke_session={token}"}).status_code
-    api.cookies.clear()
-    assert admins is not None
-    api.cookies.set("karaoke_session", admins)
-    return status
+    with another_browser(api):
+        return api.get("/api/v1/me", headers={"Cookie": f"karaoke_session={token}"}).status_code
 
 
 def password_sign_in(api: TestClient, name: str) -> httpx2.Response:
@@ -167,15 +173,11 @@ def roles(api: TestClient) -> dict[str, object]:
 
 def host_player(api: TestClient, name: str) -> str:
     """A player with a passkey (so they may take a role), signed up in another browser: their session token."""
-    admins = api.cookies.get("karaoke_session")
-    api.cookies.clear()
-    register(api, name)
-    add_passkey(api)
-    token = api.cookies.get("karaoke_session")
-    api.cookies.clear()
-    assert admins is not None
+    with another_browser(api):
+        register(api, name)
+        add_passkey(api)
+        token = api.cookies.get("karaoke_session")
     assert token is not None
-    api.cookies.set("karaoke_session", admins)
     return token
 
 
