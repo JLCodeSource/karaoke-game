@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from auth import get_host_audit, host_only
 from host_audit import Actor, HostAudit, grant_host, revoke_host
-from players import SecondFactorNeededError, UnknownPlayerError
+from players import AdminIsHostError, SecondFactorNeededError, UnknownPlayerError
 from players_routes import AccountsDep, Me
 
 router = APIRouter(dependencies=[Depends(host_only)])
@@ -65,7 +65,11 @@ async def grant(body: HostName, accounts: AccountsDep, actor: ActorDep, audit: A
 
 @router.delete("/api/v1/hosts/{player_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def revoke(player_id: uuid.UUID, accounts: AccountsDep, actor: ActorDep, audit: AuditDep) -> Response:
-    if await revoke_host(accounts, audit, actor, str(player_id)) is None:
+    try:
+        former = await revoke_host(accounts, audit, actor, str(player_id))
+    except AdminIsHostError as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, "An administrator is always a host") from err
+    if former is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That player is not a host")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

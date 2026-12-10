@@ -61,6 +61,7 @@ class Player(Base):
     name_key: Mapped[str] = mapped_column(String(MAX_NAME), unique=True)
     is_host: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    is_admin: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)  # always a host as well
 
 
 class Credential(Base):
@@ -277,8 +278,11 @@ class Accounts:
             return _info(player)
 
     async def revoke_host(self, player_id: str) -> PlayerInfo | None:
-        """End the player's host role: the player, or None when they were not a host."""
+        """End the player's host role: the player, or None when they were not a host. AdminIsHostError for an admin."""
         async with self.sessions() as session, session.begin():
+            found = await session.get(Player, uuid.UUID(player_id))
+            if found is not None and found.is_admin:
+                raise AdminIsHostError(found.name)
             done = await session.execute(
                 update(Player)
                 .where(Player.player_id == uuid.UUID(player_id), Player.is_host)
@@ -291,20 +295,53 @@ class Accounts:
     # --- the administrator role, above hosts ---------------------------------------------------------------------
 
     async def is_admin(self, player_id: str) -> bool:
-        del player_id
-        return False
+        async with self.sessions() as session:
+            player = await session.get(Player, uuid.UUID(player_id))
+            return player is not None and player.is_admin
 
     async def admin_for(self, token: str | None) -> PlayerInfo | None:
-        del token
-        return None
+        """The administrator a session token belongs to, under the same second-factor rule as a host."""
+        if not token:
+            return None
+        query = (
+            select(Player)
+            .join(PlayerSession, PlayerSession.player_id == Player.player_id)
+            .where(
+                PlayerSession.token_hash == _token_hash(token),
+                PlayerSession.expires_at > func.now(),
+                PlayerSession.second_factor,
+                Player.is_admin,
+                _has_second_factor(Player.player_id),
+            )
+        )
+        async with self.sessions() as session:
+            row = (await session.execute(query)).scalar_one_or_none()
+            return _info(row) if row else None
 
-    async def promote_admin(self, name: str) -> PlayerInfo | None:
-        del name
-        return None
+    async def promote_admin(self, name: str) -> PlayerInfo:
+        """Make the named player an administrator, and so a host. They need a second factor first, as a host does."""
+        async with self.sessions() as session, session.begin():
+            found = await session.execute(select(Player).where(Player.name_key == name_key(name)))
+            player = found.scalar_one_or_none()
+            if player is None:
+                raise UnknownPlayerError(name)
+            if not await session.scalar(select(_has_second_factor(player.player_id))):
+                raise SecondFactorNeededError(player.name)
+            player.is_admin = True
+            player.is_host = True
+            return _info(player)
 
     async def demote_admin(self, name: str) -> PlayerInfo | None:
-        del name
-        return None
+        """End the administrator role (they stay a host): the player, or None when they were not an administrator."""
+        async with self.sessions() as session, session.begin():
+            done = await session.execute(
+                update(Player)
+                .where(Player.name_key == name_key(name), Player.is_admin)
+                .values(is_admin=False)
+                .returning(Player)
+            )
+            player = done.scalar_one_or_none()
+            return _info(player) if player else None
 
     # --- authenticator app (TOTP) -----------------------------------------------------------------------------
     # The secret is kept as JSON {"secret", "last_step"} in a credential of kind "totp-pending" until the player
