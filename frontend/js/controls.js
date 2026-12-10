@@ -1,11 +1,39 @@
-// The controls of a playing page, shared with the phone remote (stub).
-export const CONTROLS = [];
-export function controlsFor(_role) {
-    return [];
+// The controls of a playing page (pure: no DOM). The one list the playing page draws from and the phone remote mirrors:
+// import it, never redefine it. A phone sends a control as a ControlMessage over the night's phone room.
+export const CONTROLS = [
+    { id: "play", label: "Play", role: "singer", kind: "button" },
+    { id: "pause", label: "Pause", role: "singer", kind: "button" },
+    { id: "back5", label: "Back 5 s", role: "singer", kind: "button" },
+    { id: "forward5", label: "Forward 5 s", role: "singer", kind: "button" },
+    { id: "vocals", label: "Vocals", role: "singer", kind: "toggle" },
+    { id: "vocalsLevel", label: "Vocals level", role: "singer", kind: "level" },
+    { id: "voiceLevel", label: "Voice level", role: "singer", kind: "level" },
+    { id: "backingLevel", label: "Music level", role: "anyone", kind: "level" },
+    { id: "scene", label: "Background", role: "anyone", kind: "choice" },
+    { id: "next", label: "Next turn", role: "anyone", kind: "button" },
+    { id: "skip", label: "Skip", role: "anyone", kind: "button" },
+];
+const RANK = { anyone: 0, singer: 1, host: 2 };
+/** The controls a person with this role may use, in the list's order. */
+export function controlsFor(role) {
+    return CONTROLS.filter((control) => RANK[control.role] <= RANK[role]);
 }
-export function controlMessage(_id, _value) {
-    return null;
+const FITS = {
+    button: (value) => value === undefined,
+    toggle: (value) => typeof value === "boolean",
+    level: (value) => typeof value === "number" && value >= 0 && value <= 1,
+    choice: (value) => typeof value === "string" && value !== "",
+};
+export function controlMessage(id, value) {
+    return value === undefined ? { type: "control", id } : { type: "control", id, value };
 }
-export function parseControl(_data) {
-    return null;
+/** The control a received message asks for, or null for anything else. */
+export function parseControl(data) {
+    if (typeof data !== "object" || data === null)
+        return null;
+    const { type, id, value } = data;
+    const control = CONTROLS.find((c) => c.id === id);
+    if (type !== "control" || !control || !FITS[control.kind](value))
+        return null;
+    return controlMessage(control.id, value);
 }
