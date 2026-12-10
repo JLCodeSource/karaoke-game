@@ -56,7 +56,7 @@ export function createStallWatch(now: () => number): StallWatch {
         return "stall";
       }
       if (stalled && time >= nextTry) {
-        nextTry = time + wait * 2 > time + RETRY_CAP_MS ? time + RETRY_CAP_MS : time + wait * 2;
+        nextTry = time + Math.min(wait * 2, RETRY_CAP_MS);
         wait *= 2;
         return "retry";
       }
