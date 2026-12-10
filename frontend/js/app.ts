@@ -112,8 +112,9 @@ function setup(loaded: Song): void {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("This browser cannot draw the roll (no 2D canvas).");
   // Key change: the note targets move at once; the audio goes through a pitch shifter, loaded the first time.
-  // only what is sung in a line is drawn and scored; the nudge is the one this browser had when the song opened
-  const heardOffset = loaded.lyricOffset + loadNudge(loaded.id);
+  let nudge = loadNudge(loaded.id); // this browser's adjustment, on top of the song's own lyric offset
+  // only what is sung in a line is drawn and scored, by the offset as it was when the song opened
+  const heardOffset = loaded.lyricOffset + nudge;
   const song: Song = { ...loaded, notes: sungNotes(loaded.notes, loaded.lines, { timed: loaded.lyricsTimed, offset: heardOffset }) };
   let shift = loadKey(song.id);
   const originalPitches = applyShift(song.notes, shift); // the pitches as stored, before any shift
@@ -157,7 +158,6 @@ function setup(loaded: Song): void {
   };
   let lastComboTime = 0;
   const trail = createTrail({ tolerance: scorer.options.tolerance, octaveForgiving: scorer.options.octaveForgiving });
-  let nudge = loadNudge(song.id); // this browser's adjustment, on top of the song's own lyric offset
   const showOffset = () => ($("lyrics-offset").textContent = formatOffset(clampOffset(song.lyricOffset + nudge)));
   showOffset();
   let micLatency = 0; // the capture window's own delay, known once the microphone is open
@@ -370,8 +370,9 @@ function setup(loaded: Song): void {
       }
     }
     drawRoll(ctx, song.notes, t, { ...dims, range, ...rollOverlay(t), scene: scene() });
-    view.update(lyricTime(t, song.lyricOffset + nudge));
-    showCue(song.lyricsTimed ? cueAt(song.lines, lyricTime(t, song.lyricOffset + nudge)) : null);
+    const inLyrics = lyricTime(t, song.lyricOffset + nudge);
+    view.update(inLyrics);
+    showCue(song.lyricsTimed ? cueAt(song.lines, inLyrics) : null);
     setText($("time"), `${t.toFixed(1)}s`);
     canvas.dataset.time = t.toFixed(2);
     if (mic && !audio.paused) {
