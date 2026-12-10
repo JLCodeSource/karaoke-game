@@ -128,7 +128,7 @@ function draw(): void {
     ctx.fillStyle = ROLL.playhead;
     ctx.fillRect(g.x(vocal.currentTime) - 1, 0, 2, g.height);
   }
-  $("where").textContent = `${view.toFixed(1)}-${(view + SPAN).toFixed(1)} s of ${songLength.toFixed(0)} s`;
+  $("where").textContent = `${view.toFixed(1)}-${Math.min(view + SPAN, songLength).toFixed(1)} s of ${songLength.toFixed(0)} s`;
   refreshButtons();
 }
 
