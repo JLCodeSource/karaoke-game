@@ -353,6 +353,11 @@ class MusicLibrary:
         async with self.sessions() as session, session.begin():
             await session.execute(update(MusicFileRow).where(MusicFileRow.file_id == file_id).values(song_id=song_id))
 
+    async def online_cover(self, file_id: int) -> bytes | None:
+        """The cover a lookup found for a file that has none of its own."""
+        del file_id
+        return None
+
     async def due_for_lookup(self, folder_id: int | None, limit: int) -> tuple[list[IndexedFile], int]:
         """Up to ``limit`` files with no timed lyrics that LRCLIB has not been asked about lately, and how many there are."""
         where = [
