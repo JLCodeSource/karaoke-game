@@ -14,6 +14,7 @@ from store import SongStore
 
 RATE = 16000
 DECODE_TIMEOUT = 120
+CRUSHED_LINE = 0.1  # seconds: no sung line is this short, so one that is has been squeezed by the clamping
 
 
 class AlignError(RuntimeError):
@@ -65,6 +66,10 @@ def _retimed(words: list[LyricItem], old: tuple[float, float], new: tuple[float,
 
 
 def _aligned(result: Alignment, known_words: WordTimedLyrics | None) -> AlignedLyrics:
+    crushed = sum(line.duration < CRUSHED_LINE for line in result.lines)
+    if crushed * 4 > len(result.lines):  # an odd overlapping line may be short; a quarter of the song may not
+        msg = f"the aligner squeezed {crushed} of {len(result.lines)} lines to nothing, so the original times are kept"
+        raise AlignError(msg)
     lines: list[AlignedLine] = []
     for i, line in enumerate(result.lines):
         words = [LyricItem(text=w.text, start=round(w.start, 3), duration=round(w.duration, 3)) for w in line.words]
