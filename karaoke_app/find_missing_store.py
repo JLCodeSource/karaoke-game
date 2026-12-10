@@ -13,6 +13,7 @@ from sqlalchemy import (
     Identity,
     Integer,
     String,
+    Update,
     func,
     insert,
     select,
@@ -145,29 +146,27 @@ class RunStore:
             return (await session.execute(query)).scalar_one()
 
     async def record(self, item_id: int, outcome: Outcome) -> None:
-        await self._set_item(item_id, state=outcome)
+        await self._write(update(ItemRow).where(ItemRow.item_id == item_id).values(state=outcome))
 
     async def retry(self, item_id: int, not_before: datetime) -> None:
-        await self._set_item(item_id, attempts=ItemRow.attempts + 1, not_before=not_before)
+        statement = update(ItemRow).where(ItemRow.item_id == item_id)
+        await self._write(statement.values(attempts=ItemRow.attempts + 1, not_before=not_before))
 
     async def hold(self, run_id: int, kinds: Sequence[str], until: datetime) -> None:
         """No lookup of these kinds before ``until``."""
         statement = update(ItemRow).where(_pending(run_id), ItemRow.kind.in_(kinds))
-        async with self.sessions() as session, session.begin():
-            await session.execute(statement.values(not_before=func.greatest(ItemRow.not_before, until)))
+        await self._write(statement.values(not_before=func.greatest(ItemRow.not_before, until)))
 
     async def set_pause(self, run_id: int, until: datetime | None) -> None:
-        await self._set_run(run_id, paused_until=until)
+        await self._write(update(RunRow).where(RunRow.run_id == run_id).values(paused_until=until))
 
     async def finish(self, run_id: int) -> None:
-        await self._set_run(run_id, state="done", paused_until=None)
+        await self._write(update(RunRow).where(RunRow.run_id == run_id).values(state="done", paused_until=None))
 
     async def cancel(self, run_id: int) -> bool:
         """Stop a running run; False when it is not running."""
         statement = update(RunRow).where(RunRow.run_id == run_id, RunRow.state == "running")
-        async with self.sessions() as session, session.begin():
-            result = await session.execute(statement.values(state="cancelled", paused_until=None))
-            return bool(result.rowcount)  # type: ignore[attr-defined]
+        return bool(await self._write(statement.values(state="cancelled", paused_until=None)))
 
     async def resume(self, run_id: int) -> bool:
         """Carry on with what a run has left, its failed lookups included; False when there is nothing to do."""
@@ -184,10 +183,8 @@ class RunStore:
         except IntegrityError as err:
             raise RunInProgressError from err
 
-    async def _set_item(self, item_id: int, **values: object) -> None:
+    async def _write(self, statement: Update) -> int:
+        """Run one update in its own transaction; how many rows it changed."""
         async with self.sessions() as session, session.begin():
-            await session.execute(update(ItemRow).where(ItemRow.item_id == item_id).values(**values))
-
-    async def _set_run(self, run_id: int, **values: object) -> None:
-        async with self.sessions() as session, session.begin():
-            await session.execute(update(RunRow).where(RunRow.run_id == run_id).values(**values))
+            result = await session.execute(statement)
+            return int(result.rowcount)  # type: ignore[attr-defined]
