@@ -121,10 +121,14 @@ if (!join) {
     if (state === "released" || state === "refused" || state === "taken") return finish(MESSAGES[state], false);
     say(MESSAGES[state], state);
   };
+  /** After Disconnect there is nothing to disconnect, and a way back to the app instead. */
+  const showLeft = (left: boolean): void => {
+    $("disconnect").hidden = left;
+    $("home-link").hidden = !left;
+  };
   const start = async (): Promise<void> => {
     $("start-box").hidden = true;
-    $("home-link").hidden = true;
-    $("disconnect").hidden = false;
+    showLeft(false);
     const mine = ++session;
     const current = (): boolean => mine === session;
     try {
@@ -165,8 +169,7 @@ if (!join) {
     if (!link) return false;
     finish("Disconnected.", true);
     $("start-mic").textContent = "Reconnect";
-    $("disconnect").hidden = true;
-    $("home-link").hidden = false;
+    showLeft(true);
     return true;
   };
 }
