@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from host_api import PASSWORD, App, OnAccounts, register, sign_in, turn_on_app
 from soft_authenticator import SoftAuthenticator
+from test_host_routes import add_passkey
 
 ADMIN = "/api/v1/admin/players"
 DISABLED = "This account has been disabled."
@@ -158,3 +159,81 @@ def test_a_disabled_accounts_passkey_is_refused(api: TestClient, accounts: OnAcc
     challenge = api.post("/api/v1/passkeys/options").json()
     refused = api.post("/api/v1/passkeys/sign-in", json={"credential": device.sign_in(challenge)})
     assert (refused.status_code, refused.json()["detail"]) == (403, DISABLED)
+
+
+def roles(api: TestClient) -> dict[str, object]:
+    return {name: p["role"] for name, p in players(api).items()}
+
+
+def host_player(api: TestClient, name: str) -> str:
+    """A player with a passkey (so they may take a role), signed up in another browser: their session token."""
+    admins = api.cookies.get("karaoke_session")
+    api.cookies.clear()
+    register(api, name)
+    add_passkey(api)
+    token = api.cookies.get("karaoke_session")
+    api.cookies.clear()
+    assert admins is not None
+    assert token is not None
+    api.cookies.set("karaoke_session", admins)
+    return token
+
+
+def test_making_and_removing_a_host(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_admin(api, accounts)
+    host_player(api, "Ann")
+    assert act(api, "Ann", "host").status_code == 204
+    assert roles(api)["Ann"] == "host"
+    ann = player_id(api, "Ann")
+    assert api.delete(f"{ADMIN}/{ann}/host").status_code == 204
+    assert roles(api)["Ann"] == "player"
+    assert api.delete(f"{ADMIN}/{ann}/host").status_code == 404
+    assert logged(api) == [("Root", "grant host", "Ann"), ("Root", "revoke host", "Ann")]
+
+
+def test_a_host_needs_a_second_factor_and_an_approved_account(
+    api: TestClient, accounts: OnAccounts, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    signed_in_admin(api, accounts)
+    other_browser(api, "Bob")
+    monkeypatch.setenv("SIGN_UP", "approval")
+    host_player(api, "Ann")
+    for name, reason in (("Bob", "authenticator app or a passkey"), ("Ann", "Approve the account first")):
+        refused = act(api, name, "host")
+        assert refused.status_code == 409
+        assert reason in refused.json()["detail"]
+
+
+def test_an_administrator_stays_a_host_until_the_role_is_removed(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_admin(api, accounts)
+    root = player_id(api, "Root")
+    assert api.delete(f"{ADMIN}/{root}/host").status_code == 409
+    refused = api.delete(f"{ADMIN}/{root}/admin")
+    assert (refused.status_code, refused.json()["detail"]) == (409, LAST_ADMIN)
+
+    host_player(api, "Ann")
+    accounts(lambda a: a.promote_admin("Ann"))
+    assert api.delete(f"{ADMIN}/{player_id(api, 'Ann')}/admin").status_code == 204
+    assert roles(api)["Ann"] == "host"
+    assert api.delete(f"{ADMIN}/{player_id(api, 'Ann')}/admin").status_code == 404
+    assert logged(api)[-1] == ("Root", "demote admin", "Ann")
+
+
+def test_removing_the_second_factor_signs_the_player_out(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_admin(api, accounts)
+    token = host_player(api, "Ann")
+    act(api, "Ann", "host")
+    assert api.delete(f"{ADMIN}/{player_id(api, 'Ann')}/second-factor").status_code == 204
+    assert players(api)["Ann"]["second_factor"] is False
+    assert me(api, token) == 401
+    assert logged(api)[-1] == ("Root", "remove second factor", "Ann")
+    refused = api.delete(f"{ADMIN}/{player_id(api, 'Root')}/second-factor")
+    assert (refused.status_code, refused.json()["detail"]) == (409, LAST_ADMIN)
+
+
+def test_deleting_is_logged_by_name(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_admin(api, accounts)
+    other_browser(api, "Ann")
+    assert api.delete(f"{ADMIN}/{player_id(api, 'Ann')}").status_code == 204
+    assert "Ann" not in players(api)
+    assert logged(api) == [("Root", "delete account", "Ann")]

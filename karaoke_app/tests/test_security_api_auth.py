@@ -139,6 +139,11 @@ ADMIN_ROUTES = [
     ("POST", f"/api/v1/admin/players/{SONG}/refuse"),
     ("POST", f"/api/v1/admin/players/{SONG}/disable"),
     ("POST", f"/api/v1/admin/players/{SONG}/enable"),
+    ("POST", f"/api/v1/admin/players/{SONG}/host"),
+    ("DELETE", f"/api/v1/admin/players/{SONG}/host"),
+    ("DELETE", f"/api/v1/admin/players/{SONG}/admin"),
+    ("DELETE", f"/api/v1/admin/players/{SONG}/second-factor"),
+    ("DELETE", f"/api/v1/admin/players/{SONG}"),
 ]
 SESSION_ROUTES = [
     ("POST", "/api/v1/ratings"),
@@ -295,6 +300,11 @@ INVENTORY = {
     ("POST", "/api/v1/admin/players/{player_id}/refuse"): "admin+same-origin",
     ("POST", "/api/v1/admin/players/{player_id}/disable"): "admin+same-origin",
     ("POST", "/api/v1/admin/players/{player_id}/enable"): "admin+same-origin",
+    ("POST", "/api/v1/admin/players/{player_id}/host"): "admin+same-origin",
+    ("DELETE", "/api/v1/admin/players/{player_id}/host"): "admin+same-origin",
+    ("DELETE", "/api/v1/admin/players/{player_id}/admin"): "admin+same-origin",
+    ("DELETE", "/api/v1/admin/players/{player_id}/second-factor"): "admin+same-origin",
+    ("DELETE", "/api/v1/admin/players/{player_id}"): "admin+same-origin",
     ("GET", "/api/v1/me/totp"): "session",
     ("POST", "/api/v1/me/totp"): "session+same-origin",
     ("POST", "/api/v1/me/totp/confirm"): "session+same-origin",
