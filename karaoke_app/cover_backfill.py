@@ -44,17 +44,7 @@ class CoverSummary:
     def add(self, result: CoverResult) -> None:
         """Record what became of one song."""
         self.results.append(result)
-        match result.outcome:
-            case "from_folder":
-                self.from_folder += 1
-            case "found_online":
-                self.found_online += 1
-            case "not_found":
-                self.not_found += 1
-            case "skipped":
-                self.skipped += 1
-            case "failed":
-                self.failed += 1
+        setattr(self, result.outcome, getattr(self, result.outcome) + 1)  # each outcome names its count
 
 
 CoverProgress = Callable[[CoverSummary, int, int], None]
