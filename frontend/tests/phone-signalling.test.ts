@@ -86,7 +86,7 @@ test("phone: it offers its tracks whenever the player joins, and replaces its co
   await settle();
   const first = FakePc.last;
   assert.equal(first.tracks.length, 1, "the microphone only: the camera starts off");
-  assert.deepEqual(socket.sent.at(-1), { type: "offer", description: { type: "offer", sdp: "o" } });
+  assert.deepEqual(socket.sent.at(-1), { type: "offer", description: { type: "offer", sdp: "o" }, fresh: true });
   first.onicecandidate?.({ candidate: { candidate: "c" } });
   first.onicecandidate?.({ candidate: null });
   assert.equal(socket.sent.length, 2);

@@ -9,6 +9,17 @@ import { joinAsPhone, type PhoneState } from "../js/phone.js";
 import { CHECK_MS, STALL_MS } from "../js/stall.js";
 
 const timers = manualTimers();
+// the phone's watch repeats: each round is a timer of its own here, run by hand like the others
+setGlobal("setInterval", (fn: () => void, ms: number) => {
+  const handle = { id: 0 as unknown as ReturnType<typeof setTimeout> };
+  const round = (): void => {
+    fn();
+    handle.id = setTimeout(round, ms);
+  };
+  handle.id = setTimeout(round, ms);
+  return handle;
+});
+setGlobal("clearInterval", (handle: { id: ReturnType<typeof setTimeout> }) => clearTimeout(handle.id));
 const listeners: (() => void)[] = [];
 const page = { visibilityState: "visible", addEventListener: (_: string, fn: () => void) => void listeners.push(fn), removeEventListener: (_: string, fn: () => void) => void listeners.splice(listeners.indexOf(fn), 1) };
 setGlobal("document", page);
