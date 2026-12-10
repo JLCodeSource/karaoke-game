@@ -960,3 +960,17 @@ def test_the_test_servers_are_started_under_the_lock() -> None:
     text = SCRIPT.read_text()
     servers = text[text.index("servers() {") :]
     assert "take_fullcheck_lock" in servers[: servers.index("\n}\n")]
+
+
+def test_the_browser_tests_can_be_one_spec_in_approval_mode(tmp_path: Path, docker_log: Path) -> None:
+    """The sign-up approval spec runs on its own, after the stack is restarted with SIGN_UP=approval."""
+    work = tmp_path / "frontend"
+    work.mkdir()
+    path = fake_on_path(docker_log.parent, "docker", FAKE_DOCKER)
+    result = sh(
+        tmp_path, f'browser_e2e "{work}" approval.spec.mjs', PATH=path, DOCKER_LOG=str(docker_log), E2E_SIGN_UP="approval"
+    )
+    assert result.returncode == 0, result.stderr
+    (call,) = docker_calls(docker_log)
+    assert call[-1].endswith("playwright test -c e2e/playwright.config.mjs approval.spec.mjs")
+    assert "E2E_SIGN_UP" in option_values(call, "-e")
