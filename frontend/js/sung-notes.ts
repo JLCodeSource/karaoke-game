@@ -21,6 +21,8 @@ const sungEnd = (line: Line): number => Math.min(line.end, line.start + Math.max
  */
 export function sungNotes(notes: readonly Note[], lines: readonly Line[], { timed, offset = 0 }: { timed: boolean; offset?: number }): Note[] {
   if (!timed || lines.length === 0) return [...notes];
-  const sung = notes.filter((n) => lines.some((line) => n.start < sungEnd(line) + offset + LINE_MARGIN && noteEnd(n) > line.start + offset - LINE_MARGIN));
+  // each line's span as heard, worked out once rather than once per note
+  const spans = lines.map((line) => ({ from: line.start + offset - LINE_MARGIN, to: sungEnd(line) + offset + LINE_MARGIN }));
+  const sung = notes.filter((n) => spans.some(({ from, to }) => n.start < to && noteEnd(n) > from));
   return sung.length ? sung : [...notes]; // lines with no note in any of them are timed to something else
 }
