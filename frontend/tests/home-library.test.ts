@@ -88,3 +88,15 @@ test("a queued song says whether it waits, is being prepared, failed, or is read
   assert.equal(state("completed"), "ready");
   assert.equal(state(null), "queued", "a song whose status is unknown waits");
 });
+
+test("a file whose name is unknown says so, and the filter keeps only those", () => {
+  const unknown: MusicFile = { file_id: 5, path: "m/Track 01.mp3", title: "Track 01", name_unknown: true, renamed_from: "Track 01.mp3", song_id: null };
+  const known: MusicFile = { file_id: 6, path: "m/e.mp3", title: "Echo", name_unknown: false, song_id: null };
+  const items = mergeLibrary([], [unknown, known]);
+  assert.deepEqual(items.map((i) => [i.key, i.nameUnknown, i.renamedFrom]), [
+    ["file:5", true, "Track 01.mp3"],
+    ["file:6", false, null],
+  ]);
+  assert.deepEqual(filterItems(items, { lyrics: false, pitch: false, unknown: true }).map((i) => i.key), ["file:5"]);
+  assert.equal(filterItems(items, { lyrics: false, pitch: false }).length, 2);
+});

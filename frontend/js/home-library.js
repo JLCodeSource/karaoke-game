@@ -1,6 +1,8 @@
 // The home page's library: catalog songs and music-folder files in one list (pure functions; home-page.ts draws it).
 import { coverUrl } from "./library.js";
 import { artUrl } from "./music.js";
+/** What an item says about its name until a folder file tells otherwise: nothing is unknown or renamed. */
+const NAME_KNOWN = { nameUnknown: false, renamedFrom: null };
 function songItem(song) {
     return {
         key: `song:${song.song_id}`,
@@ -14,6 +16,7 @@ function songItem(song) {
         hasLyrics: song.has_lyrics === true,
         hasPitch: song.difficulty ? true : null, // a rating exists only once the song has sung notes
         cover: coverUrl(song),
+        ...NAME_KNOWN,
     };
 }
 /** Put a folder file on an item: it is in the folders, and brings its pitch, lyrics and (without a cover) its art. */
@@ -21,6 +24,8 @@ function addFile(item, file) {
     item.inFolder = true;
     item.fileId = Number(file.file_id);
     item.hasLyrics ||= Boolean(file.lyrics);
+    item.nameUnknown = file.name_unknown === true;
+    item.renamedFrom = typeof file.renamed_from === "string" ? file.renamed_from : null;
     if (item.hasPitch !== true)
         item.hasPitch = typeof file.has_pitch === "boolean" ? file.has_pitch : null; // a song with notes keeps its pitch
     item.cover ??= artUrl(file);
@@ -39,6 +44,7 @@ function fileItem(file) {
         hasLyrics: false,
         hasPitch: null,
         cover: null,
+        ...NAME_KNOWN,
     };
     addFile(item, file);
     return item;
@@ -58,8 +64,8 @@ export function mergeLibrary(songs, files) {
     return [...items.values()];
 }
 /** The items that pass every chosen filter. */
-export function filterItems(items, { lyrics, pitch }) {
-    return items.filter((i) => (!lyrics || i.hasLyrics) && (!pitch || i.hasPitch === true));
+export function filterItems(items, { lyrics, pitch, unknown = false }) {
+    return items.filter((i) => (!lyrics || i.hasLyrics) && (!pitch || i.hasPitch === true) && (!unknown || i.nameUnknown));
 }
 export function splitLibrary(items) {
     const split = { ready: [], pool: [], queue: [] };

@@ -122,3 +122,33 @@ test("a host finds lyrics online from the library page (the lookup is stubbed: n
 
   await expectNoAxeProblems(page);
 });
+
+test("a host names a Track 01 file from the library: the filter, the candidates from its folder, and Use this", async ({ open, seed }) => {
+  const host = await open("host");
+  const { page } = host;
+  await seed.host(host.context);
+  await page.goto("/music.html");
+  await rescanAll(page);
+
+  // "Unnamed/Track 01.wav" has a placeholder name; "mix.m3u" beside it names it (tests/e2e/music_stub.py)
+  await page.goto("/");
+  await page.getByRole("tab", { name: /^Your music, not yet processed \(\d+\)$/ }).click();
+  await page.getByLabel("Name unknown").check();
+  const rows = page.locator("#library-rows tr");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("Track 01");
+  await rows.getByRole("button", { name: "Find the name of Track 01" }).click();
+  await expect(rows).toContainText("E2E Unnamed - Picked Name (playlist)");
+
+  // the stack mounts the music folder read-only, so renaming the file is explained, not offered
+  await expect(rows).toContainText("mounted read-only");
+  await expect(rows.getByLabel("Also rename the file")).toHaveCount(0);
+  await expectNoAxeProblems(page);
+
+  // Use this keeps the name in the game: the file is no longer "Name unknown", and the library shows the chosen name
+  await rows.getByRole("button", { name: /^Use E2E Unnamed - Picked Name/ }).click();
+  await expect(page.locator("#status")).toContainText("Saved the name E2E Unnamed - Picked Name");
+  await expect(rows).toHaveCount(0);
+  await page.getByLabel("Name unknown").uncheck();
+  await expect(rows.filter({ hasText: "E2E Unnamed - Picked Name" })).toHaveCount(1);
+});

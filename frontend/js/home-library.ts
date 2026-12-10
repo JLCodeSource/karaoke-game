@@ -17,12 +17,21 @@ export interface LibraryItem {
   /** Whether the file has a pitch trace; null when nobody knows. */
   hasPitch: boolean | null;
   cover: string | null;
+  /** The file's tags hold a placeholder ("Track 01", "Unknown Artist") and no name was chosen for it. */
+  nameUnknown: boolean;
+  /** The file's path in its folder before the game renamed it, which Undo puts back; null when it was not renamed. */
+  renamedFrom: string | null;
 }
 
 export interface Filters {
   lyrics: boolean;
   pitch: boolean;
+  /** Only files whose name is unknown. */
+  unknown?: boolean;
 }
+
+/** What an item says about its name until a folder file tells otherwise: nothing is unknown or renamed. */
+const NAME_KNOWN = { nameUnknown: false, renamedFrom: null } as const;
 
 function songItem(song: SongSummary): LibraryItem {
   return {
@@ -37,6 +46,7 @@ function songItem(song: SongSummary): LibraryItem {
     hasLyrics: song.has_lyrics === true,
     hasPitch: song.difficulty ? true : null, // a rating exists only once the song has sung notes
     cover: coverUrl(song),
+    ...NAME_KNOWN,
   };
 }
 
@@ -45,6 +55,8 @@ function addFile(item: LibraryItem, file: MusicFile): void {
   item.inFolder = true;
   item.fileId = Number(file.file_id);
   item.hasLyrics ||= Boolean(file.lyrics);
+  item.nameUnknown = file.name_unknown === true;
+  item.renamedFrom = typeof file.renamed_from === "string" ? file.renamed_from : null;
   if (item.hasPitch !== true) item.hasPitch = typeof file.has_pitch === "boolean" ? file.has_pitch : null; // a song with notes keeps its pitch
   item.cover ??= artUrl(file);
 }
@@ -63,6 +75,7 @@ function fileItem(file: MusicFile): LibraryItem {
     hasLyrics: false,
     hasPitch: null,
     cover: null,
+    ...NAME_KNOWN,
   };
   addFile(item, file);
   return item;
@@ -83,8 +96,8 @@ export function mergeLibrary(songs: readonly SongSummary[], files: readonly Musi
 }
 
 /** The items that pass every chosen filter. */
-export function filterItems(items: readonly LibraryItem[], { lyrics, pitch }: Filters): LibraryItem[] {
-  return items.filter((i) => (!lyrics || i.hasLyrics) && (!pitch || i.hasPitch === true));
+export function filterItems(items: readonly LibraryItem[], { lyrics, pitch, unknown = false }: Filters): LibraryItem[] {
+  return items.filter((i) => (!lyrics || i.hasLyrics) && (!pitch || i.hasPitch === true) && (!unknown || i.nameUnknown));
 }
 
 /** Where a song stands in the processing queue. */

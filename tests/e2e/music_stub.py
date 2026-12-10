@@ -9,6 +9,7 @@ this stack's CA (SSL_CERT_FILE), so the app's online lookups come here and never
     Ready/E2E Synth - One Note Ready.wav    a timed .lrc beside it and a cover.png in its folder: nothing to look up
     Lookups/E2E Lookup - Found Online.wav   nothing; the lookups find timed lyrics and a cover
     Lookups/E2E Lookup - Nothing Online.wav nothing; the lookups find nothing either
+    Unnamed/Track 01.wav                    a placeholder name; mix.m3u beside it names it "E2E Unnamed - Picked Name"
     not-audio.wav                           text named .wav, which the folder's scan skips
     Escape.wav                              a link out of the folder, which the scan skips too
 
@@ -83,6 +84,8 @@ def write_folder(root: Path) -> None:
     (root / "Ready" / "cover.png").write_bytes(png((40, 120, 200)))
     write_wav(root / "Lookups" / "E2E Lookup - Found Online.wav", FOUND_SECONDS)
     write_wav(root / "Lookups" / "E2E Lookup - Nothing Online.wav", 6.5)
+    write_wav(root / "Unnamed" / "Track 01.wav", 5.5)
+    (root / "Unnamed" / "mix.m3u").write_text("#EXTM3U\n#EXTINF:5,E2E Unnamed - Picked Name\nTrack 01.wav\n")
     (root / "not-audio.wav").write_text("this is not audio\n")
     escape = root / "Escape.wav"
     if not escape.is_symlink():

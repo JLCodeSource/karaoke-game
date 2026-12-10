@@ -79,3 +79,11 @@ def test_make_up_creates_the_default_music_folder_as_the_invoking_user(tmp_path:
 def test_make_up_leaves_the_home_folder_alone_when_music_is_set_elsewhere(tmp_path: Path) -> None:
     run_make_up(tmp_path, MUSIC_HOST_ROOT=str(tmp_path / "songs"))
     assert not (tmp_path / "home" / "Music").exists()
+
+
+def test_music_read_only_false_makes_the_mount_writable_and_tells_the_app() -> None:
+    """The one opt-in for renaming files: the mount and the app have to agree."""
+    [mount] = music_mounts(MUSIC_READ_ONLY="false")
+    assert not mount.get("read_only")
+    assert service_environment("karaoke-app", MUSIC_READ_ONLY="false")["MUSIC_READ_ONLY"] == "false"
+    assert service_environment("karaoke-app")["MUSIC_READ_ONLY"] == "true"

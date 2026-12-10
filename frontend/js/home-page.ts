@@ -4,6 +4,7 @@ import { describeError } from "./errors.js";
 import { byId as $, coverImage, make, makeButton } from "./dom.js";
 import { filterItems, mergeLibrary, queueState, splitLibrary, type LibraryItem, type QueueState, type Filters, type Split } from "./home-library.js";
 import { isHost } from "./account.js";
+import { nameControls } from "./home-names.js";
 import { changeSong, explainStatus, fetchStatus, listAllSongs } from "./ingest.js";
 import { debounce, libraryParams, songPage } from "./library.js";
 import {
@@ -81,12 +82,20 @@ function pickBox(item: LibraryItem): HTMLInputElement {
   return pick;
 }
 
+/** A name was kept or a rename undone: read the library again, then say what happened. */
+async function namedWith(words: string): Promise<void> {
+  await refresh(true);
+  $("status").textContent = words;
+}
+
 function row(item: LibraryItem): ItemRow {
   const tr = Object.assign(document.createElement("tr"), { item, pick: null as HTMLInputElement | null, state: make("td") });
   const cover = make("td", "cover");
   if (item.cover) cover.append(coverImage(item.cover));
   const what = make("td");
   what.append(make("div", "", titleOf(item)));
+  const naming = host ? nameControls(item, { done: namedWith, failed: (err) => showImportFailure($("status"), err) }) : null;
+  if (naming) what.append(naming);
   const lyrics = make("td", item.hasLyrics ? "good" : "none", item.hasLyrics ? "Lyrics" : "No lyrics");
   const pitch = make("td", item.hasPitch ? "good" : "none", pitchLabel(item));
   tr.append(cover, what, lyrics, pitch, tr.state);
@@ -114,7 +123,7 @@ function showChosen(): void {
 }
 
 function filters(): Filters {
-  return { lyrics: $<HTMLInputElement>("has-lyrics").checked, pitch: $<HTMLInputElement>("has-pitch").checked };
+  return { lyrics: $<HTMLInputElement>("has-lyrics").checked, pitch: $<HTMLInputElement>("has-pitch").checked, unknown: $<HTMLInputElement>("name-unknown").checked };
 }
 
 /** "4 songs", or "1 of 4 songs" when the filters hide some. */
@@ -325,7 +334,7 @@ async function findLyrics(): Promise<void> {
 
 const search = debounce(() => void refresh(), 250);
 $("search").addEventListener("input", search);
-for (const id of ["has-lyrics", "has-pitch"]) $(id).addEventListener("change", draw);
+for (const id of ["has-lyrics", "has-pitch", "name-unknown"]) $(id).addEventListener("change", draw);
 VIEWS.forEach((name, i) => {
   const tab = $(`tab-${name}`);
   tab.onclick = () => showView(name);
@@ -356,4 +365,5 @@ void refresh();
 void isHost().then((yes) => {
   host = yes;
   $("lookup-bar").hidden = !yes; // looking lyrics up is the host's
+  if (yes && items.length) draw(); // and so is naming songs: the rows read before the session was known get their controls
 });
