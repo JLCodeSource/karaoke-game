@@ -20,6 +20,7 @@ export const installHomePage = () => {
     "cancel-missing": "button",
     "resume-missing": "button",
   });
-  page.el("name-unknown").checked = false; // a real checkbox starts unticked; the fake's starts ticked
+  // a real checkbox starts unticked; the fake's starts ticked
+  for (const id of ["has-lyrics", "has-pitch", "name-unknown", "select-all"]) page.el(id).checked = false;
   return page;
 };

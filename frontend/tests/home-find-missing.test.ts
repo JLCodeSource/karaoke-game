@@ -6,7 +6,6 @@ import { memoryStorage, reply } from "./helpers.ts";
 
 const page = installHomePage();
 setGlobal("sessionStorage", memoryStorage({}));
-for (const id of ["has-lyrics", "has-pitch", "select-all"]) page.el(id).checked = false;
 for (const id of ["missing-bar", "find-missing", "cancel-missing", "resume-missing"]) page.el(id).hidden = true; // as in the markup
 const timers = manualTimers();
 
