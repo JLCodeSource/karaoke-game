@@ -77,6 +77,8 @@ $("totp-start").onclick = async () => {
   $("totp-secret").textContent = setup.secret;
   $("totp-setup").hidden = false;
   $("totp-off").hidden = true;
+  // A phone's two-row navigation leaves the QR code running past the bottom of the screen.
+  $("totp-setup").scrollIntoView({ block: "start" });
 };
 $("totp-confirm").onclick = async () => {
   try {
