@@ -169,7 +169,8 @@ def test_a_run_the_last_process_left_going_carries_on(
         asked.append(lookup)
         return True
 
-    def make() -> Perform:
+    def make(given: FastAPI) -> Perform:
+        assert given.state.catalog is not None  # the lookups of a restarted run use the new app's database
         return perform
 
     async def leave_a_run() -> None:
