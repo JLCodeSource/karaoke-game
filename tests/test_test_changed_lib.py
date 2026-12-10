@@ -1007,3 +1007,26 @@ def test_what_a_hooks_run_starts_never_sees_the_pushing_repo(repo: Path, tmp_pat
         env=clean_env(PATH=path_with(bin_dir), GIT_DIR=str(repo / ".git")),
     )  # fmt: skip
     assert "GIT_DIR=unset" in logged_calls(log)
+
+
+@pytest.mark.parametrize("service", ["notes_service", "separation_service"])
+def test_the_service_suites_run_with_no_gpu_so_they_need_no_gpu_lock(repo: Path, tmp_path: Path, service: str) -> None:
+    """The checks never use the GPU, so hiding it replaces taking turns on its lock with every other run and GPU job."""
+    branch_changing(repo, f"{service}/x.py")
+    bin_dir, log = logging_stubs(tmp_path, (*STUBS, "docker", "curl", "timeout"))
+    stub_tool(bin_dir, "uv", f'echo "uv gpus=${{CUDA_VISIBLE_DEVICES-all}} $*" >> "{log}"')
+    stub_tool(bin_dir, "timeout", 'shift; exec "$@"')
+    result = subprocess.run(
+        ["bash", "scripts/test-changed.sh"],  # noqa: S607
+        cwd=repo, capture_output=True, text=True,
+        env=clean_env(PATH=path_with(bin_dir), TEST_MINIO_ENDPOINT="x:1", TEST_REDPANDA_BROKERS="x:2"),
+    )  # fmt: skip
+    (suite,) = [c for c in logged_calls(log) if "pytest" in c]
+    assert suite.startswith("uv gpus= "), result.stderr
+
+
+def test_the_checks_take_no_lock_that_serialises_whole_runs() -> None:
+    """Each run has its own project, ports and folders, so nothing is left to take turns on but the test slots."""
+    script = SCRIPT.read_text()
+    assert "karaoke-gpu.lock" not in script
+    assert "karaoke-e2e.lock" not in script
