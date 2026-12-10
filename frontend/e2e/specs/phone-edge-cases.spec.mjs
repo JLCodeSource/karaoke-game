@@ -27,14 +27,14 @@ async function tvWithRoom(open, seed, { allow = [], onePitch = false } = {}) {
   return { tv, room, path: joinPath(room.join_url) };
 }
 
-/** In a page, before its own scripts: keep each WebSocket it opens in `window.openSockets`. */
-function keepSockets() {
-  const Socket = window.WebSocket;
-  window.openSockets = [];
-  window.WebSocket = class extends Socket {
+/** In a page, before its own scripts: keep each object it makes with the browser class `name` in `window[list]`. */
+function keep([name, list]) {
+  const Base = window[name];
+  window[list] = [];
+  window[name] = class extends Base {
     constructor(...args) {
       super(...args);
-      window.openSockets.push(this);
+      window[list].push(this);
     }
   };
 }
@@ -42,7 +42,7 @@ function keepSockets() {
 /** A phone with the join link open, its microphone started from a tap; `init` runs in its pages before theirs. */
 async function phoneOn(open, path, { init, ...options } = {}) {
   const phone = await open("phone", options);
-  if (init) await phone.context.addInitScript(init);
+  if (init) await phone.context.addInitScript(...[init].flat()); // a function, or a function and its argument
   await phone.page.goto(path);
   await phone.page.locator("#start-mic").tap();
   return phone;
@@ -158,7 +158,7 @@ test("the phone's connection drops: both screens say so, and once the network is
   const { tv, path } = await tvWithRoom(open, seed, { onePitch: true });
   // Playwright's offline mode leaves open sockets and WebRTC alone, so the drop also closes the page's socket to the
   // server, as a lost network does: the page's sockets are kept where the test can reach them
-  const phone = await phoneOn(open, path, { init: keepSockets, mic: held() });
+  const phone = await phoneOn(open, path, { init: [keep, ["WebSocket", "openSockets"]], mic: held() });
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
 
   await phone.context.setOffline(true);
@@ -178,21 +178,9 @@ test("the phone's connection drops: both screens say so, and once the network is
   expect(parseInt(await tv.page.locator("#final-score").textContent(), 10)).toBeGreaterThan(60);
 });
 
-/** In a page, before its own scripts: keep each call it makes in `window.calls`. */
-function keepCalls() {
-  const Peer = window.RTCPeerConnection;
-  window.calls = [];
-  window.RTCPeerConnection = class extends Peer {
-    constructor(...args) {
-      super(...args);
-      window.calls.push(this);
-    }
-  };
-}
-
 test("the phone's media stops mid-call: both screens say so, a new call is made by itself, and the TV hears the singer", async ({ open, seed }) => {
   const { tv, path } = await tvWithRoom(open, seed, { onePitch: true });
-  const phone = await phoneOn(open, path, { init: keepCalls, mic: held() });
+  const phone = await phoneOn(open, path, { init: [keep, ["RTCPeerConnection", "calls"]], mic: held() });
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
 
   // the sender goes quiet with the call still "connected", as a frozen phone's does
