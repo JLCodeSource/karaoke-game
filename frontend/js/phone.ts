@@ -433,6 +433,7 @@ export async function joinAsPhone({
   };
   let unoffered: RTCPeerConnection | null = null; // a new connection whose first offer is still to go
   const openCamera = (facing: CameraFacing) => mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 640 } } });
+  const anyEnded = (): boolean => stream.getTracks().some((track) => track.readyState === "ended");
   /** A phone's browser may end the tracks of a page in the background: take them again. */
   const revive = async (): Promise<void> => {
     for (const old of stream.getTracks().filter((track) => track.readyState === "ended")) {
@@ -449,7 +450,7 @@ export async function joinAsPhone({
     offered = now();
     live = false;
     watch.restart();
-    if (stream.getTracks().some((track) => track.readyState === "ended")) {
+    if (anyEnded()) {
       await revive();
       if (mine !== calls || stopped) return;
     }
@@ -545,7 +546,7 @@ export async function joinAsPhone({
   const shown = (): void => {
     if (hidden()) return;
     watch.restart();
-    if (stream.getTracks().some((track) => track.readyState === "ended")) callAgain();
+    if (anyEnded()) callAgain();
   };
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", shown);
   onState("waiting");
