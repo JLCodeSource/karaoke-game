@@ -123,7 +123,7 @@ if (!join) {
   };
   const start = async (): Promise<void> => {
     $("start-box").hidden = true;
-    note("home-link", null);
+    $("home-link").hidden = true;
     $("disconnect").hidden = false;
     const mine = ++session;
     const current = (): boolean => mine === session;
