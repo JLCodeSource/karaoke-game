@@ -37,10 +37,10 @@ NPM_HOME = "karaoke-npm-home"
 
 def owner_labels() -> dict[str, str]:
     """This process and its pid namespace, as the owner labels of a test server it starts."""
-    return {OWNER_PID: str(os.getpid()), OWNER_PIDNS: _pid_namespace()}
+    return {OWNER_PID: str(os.getpid()), OWNER_PIDNS: pid_namespace()}
 
 
-def _pid_namespace() -> str:
+def pid_namespace() -> str:
     return os.readlink("/proc/self/ns/pid")
 
 
@@ -84,7 +84,7 @@ def reap_npm_homes(max_age: timedelta = MAX_AGE, folders: list[Path] | None = No
 def _npm_home_abandoned(home: Path, max_age: timedelta) -> bool:
     parts = home.name.split(".")  # karaoke-npm-home.<pid>.<pid namespace inode>.<random>; older homes have no owner
     owner = (parts[1], parts[2]) if len(parts) == 4 else (None, None)
-    return _too_old(datetime.fromtimestamp(home.stat().st_mtime, UTC), max_age) or _owner_dead(*owner)
+    return too_old(datetime.fromtimestamp(home.stat().st_mtime, UTC), max_age) or owner_dead(*owner)
 
 
 def _run(docker: str, *args: str) -> subprocess.CompletedProcess[str]:
@@ -97,17 +97,17 @@ def _abandoned(container: dict[str, object], max_age: timedelta) -> bool:
     if LABEL not in labels:
         return False
     created = datetime.fromisoformat(str(container["Created"]))
-    return _too_old(created, max_age) or _owner_dead(labels.get(OWNER_PID), labels.get(OWNER_PIDNS))
+    return too_old(created, max_age) or owner_dead(labels.get(OWNER_PID), labels.get(OWNER_PIDNS))
 
 
-def _too_old(created: datetime, max_age: timedelta) -> bool:
+def too_old(created: datetime, max_age: timedelta) -> bool:
     return datetime.now(UTC) - created > max_age
 
 
-def _owner_dead(pid: str | None, pidns: str | None) -> bool:
+def owner_dead(pid: str | None, pidns: str | None) -> bool:
     """Whether the owning process is gone. Judged only in this process's own pid namespace, which a label gives as
     ``pid:[<inode>]`` and an npm home's name as the bare inode; elsewhere a pid means nothing, so it counts as alive."""
-    if not pid or not pid.isdigit() or not pidns or _inode(pidns) != _inode(_pid_namespace()):
+    if not pid or not pid.isdigit() or not pidns or _inode(pidns) != _inode(pid_namespace()):
         return False
     return not _alive(int(pid))
 

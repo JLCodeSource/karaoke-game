@@ -29,7 +29,7 @@ from contextlib import ExitStack
 from datetime import UTC, datetime
 from pathlib import Path
 
-from shared.testing.reaper import MAX_AGE, _owner_dead, _too_old
+from shared.testing.reaper import MAX_AGE, owner_dead, pid_namespace, too_old
 
 LOWEST = 30000
 
@@ -65,7 +65,7 @@ def free_ports(count: int, owner: int | None = None) -> list[int]:
     for OWNER (default: this process) until that process ends, since docker may bind it only minutes later."""
     folder = claims_dir()
     folder.mkdir(parents=True, exist_ok=True)
-    claim = f"{owner or os.getpid()} {os.readlink('/proc/self/ns/pid')}"
+    claim = f"{owner or os.getpid()} {pid_namespace()}"
     picked: list[int] = []
     with (folder / ".lock").open("a") as lock, ExitStack() as held:
         fcntl.flock(lock, fcntl.LOCK_EX)  # one chooser at a time, so a claim is never taken twice
@@ -91,7 +91,7 @@ def _claimed(path: Path) -> bool:
         made = datetime.fromtimestamp(path.stat().st_mtime, UTC)
     except (OSError, ValueError):
         return False
-    return not (_owner_dead(pid, pidns) or _too_old(made, MAX_AGE))
+    return not (owner_dead(pid, pidns) or too_old(made, MAX_AGE))
 
 
 def free_subnet(taken: list[str]) -> str:
