@@ -1030,3 +1030,24 @@ def test_the_checks_take_no_lock_that_serialises_whole_runs() -> None:
     script = SCRIPT.read_text()
     assert "karaoke-gpu.lock" not in script
     assert "karaoke-e2e.lock" not in script
+
+
+def run_tmpdir(repo: Path, tmp_path: Path, outer: Path) -> Path:
+    """The TMPDIR a run with TMPDIR=OUTER gave the tools it called."""
+    bin_dir, log = logging_stubs(tmp_path, STUBS)
+    stub_tool(bin_dir, "uvx", f'echo "tmp=$TMPDIR" >> "{log}"')
+    stubbed = clean_env(PATH=path_with(bin_dir), TMPDIR=str(outer), TEST_RERUN="1")
+    subprocess.run(["bash", "scripts/test-changed.sh"], cwd=repo, capture_output=True, text=True, check=True, env=stubbed)  # noqa: S607
+    (found,) = {c.removeprefix("tmp=") for c in logged_calls(log) if c.startswith("tmp=")}
+    return Path(found)
+
+
+def test_each_run_has_a_temporary_folder_of_its_own_and_removes_it(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    first, second = run_tmpdir(repo, tmp_path, outer), run_tmpdir(repo, tmp_path, outer)
+    assert first.parent == second.parent == outer
+    assert first.name.startswith("karaoke-run.")
+    assert first != second
+    assert list(outer.iterdir()) == []

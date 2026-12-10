@@ -266,3 +266,16 @@ def test_npm_homes_are_looked_for_in_tmpdir_and_in_tmp(tmp_path: Path, monkeypat
     monkeypatch.setenv("TMPDIR", str(tmp_path))
     monkeypatch.setattr("tempfile.tempdir", None)  # gettempdir() caches its answer
     assert reaper.npm_home_folders() == [tmp_path, Path("/tmp")]  # noqa: S108 - the folder looked in, not written to
+
+
+def test_the_temporary_folder_of_a_run_that_died_is_removed(tmp_path: Path) -> None:
+    """scripts/test-changed.sh names each run's folder karaoke-run.<pid>.<pid namespace inode>.<random>."""
+    gone = subprocess.Popen(["true"])  # noqa: S607
+    gone.wait()
+    namespace = "".join(c for c in os.readlink("/proc/self/ns/pid") if c.isdigit())
+    dead = tmp_path / f"karaoke-run.{gone.pid}.{namespace}.abc123"
+    alive = tmp_path / f"karaoke-run.{os.getpid()}.{namespace}.abc123"
+    for folder in (dead, alive):
+        folder.mkdir()
+    assert reaper.reap_npm_homes(folders=[tmp_path]) == [str(dead)]
+    assert alive.exists()
