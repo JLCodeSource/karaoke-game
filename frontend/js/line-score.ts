@@ -1,7 +1,7 @@
 // Scores per lyric line (pure: no DOM). Each melody note is assigned to the line it is sung in; a line's score is
 // the duration-weighted coverage of its notes (score.js), judged once its last note has ended.
 
-import { DEFAULTS as SCORE, gradeFor, type Grade, type Grades, type Scorer } from "./score.js";
+import { DEFAULTS as SCORE, gradeFor, noteEnd, type Grade, type Grades, type Scorer } from "./score.js";
 import { activeLineIndex } from "./sync.js";
 import type { Line, Note } from "./types.js";
 
@@ -38,6 +38,15 @@ export function linesOfNotes(notes: readonly Note[], lines: readonly { start: nu
   return out;
 }
 
+/** When the last of these notes is over, or null for none. */
+export function latestEnd(notes: readonly Note[], noteIdxs: readonly number[]): number | null {
+  const ends = noteIdxs.flatMap((i) => {
+    const note = notes[i];
+    return note ? [noteEnd(note)] : [];
+  });
+  return ends.length ? Math.max(...ends) : null;
+}
+
 export function percentOf(noteIdxs: readonly number[], notes: readonly Note[], scorer: Scorer): number {
   let total = 0;
   let hit = 0;
@@ -52,9 +61,7 @@ export function percentOf(noteIdxs: readonly number[], notes: readonly Note[], s
 /** Judges each line as playback passes its last note; update(t) returns the lines finished since the last call. */
 export function createLineJudge(lines: readonly { start: number }[], notes: readonly Note[], scorer: Scorer): LineJudge {
   const members = linesOfNotes(notes, lines);
-  const ends: (number | null)[] = members.map((idxs) =>
-    idxs.length ? Math.max(...idxs.map((i) => (notes[i]?.start ?? 0) + (notes[i]?.duration ?? 0))) : null,
-  );
+  const ends = members.map((idxs) => latestEnd(notes, idxs));
   const judged = new Set<number>();
   return {
     update(t: number) {

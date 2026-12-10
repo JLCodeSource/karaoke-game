@@ -27,7 +27,7 @@ setGlobal(
   "fetch",
   fetchStub((url, init) => {
     if (init?.method === "POST") posted.push({ url, body: String(init.body ?? "") });
-    if (url === "/songs/s1") return reply(songPayload({ vocal_audio_url: null, lyrics: [{ text: "la la", start: 9, duration: 2 }] }));
+    if (url === "/songs/s1") return reply(songPayload({ vocal_audio_url: null, lyrics: [{ text: "la la", start: 6, duration: 2 }] }));
     if (url === "/api/v1/guest-performances") return reply({ claim_token: "ct" }, { status: guestStatus });
     if (url === "/api/v1/queue") return reply({ version: 1, turns: [] });
     return reply({}, { status: 401 });

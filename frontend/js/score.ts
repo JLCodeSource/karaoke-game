@@ -81,6 +81,9 @@ const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 export const hzToMidi = (hz: number): number | null => (hz > 0 ? 69 + 12 * Math.log2(hz / 440) : null);
 export const midiName = (m: number): string => `${NAMES[((Math.round(m) % 12) + 12) % 12] ?? "?"}${Math.floor(Math.round(m) / 12) - 1}`;
 
+/** The song time at which a note is over. */
+export const noteEnd = (note: Note): number => note.start + note.duration;
+
 /** Signed distance in semitones from `note` to `midi`; folded into [-6, 6) when octaves are forgiven. */
 export function pitchError(midi: number, note: number, octaveForgiving = true): number {
   const d = midi - note;
