@@ -232,7 +232,7 @@ for service in karaoke_app separation_service notes_service; do
     (cd "$service" && uv run pytest -q --cov --cov-report=)
   else
     # The suite's MINIO_* and REDPANDA_BROKERS come from the TEST_* servers (shared/testing/servers.py)
-    (cd "$service" && FORCE_CPU_MODE=1 timeout 1500 flock /tmp/karaoke-gpu.lock uv run pytest -q -m "not api and not slow" --cov --cov-report=)
+    (cd "$service" && CUDA_VISIBLE_DEVICES= FORCE_CPU_MODE=1 timeout 1500 uv run pytest -q -m "not api and not slow" --cov --cov-report=)
   fi
   gate "$service" "$service"
   built+=("$(compose_name "$service")")
@@ -273,9 +273,7 @@ if [ -n "$e2e" ] && pipeline_changed; then
   section "e2e pipeline (builds the images)"
   take_test_slot
   # The stack publishes host ports (8000, 9000, ...) that the live stack may hold, so it publishes free ones instead
-  # (docker-compose.yml reads HOST_PORT_*). Runs in other worktrees still take turns, each on its own project.
-  exec 8>/tmp/karaoke-e2e.lock
-  flock 8
+  # (docker-compose.yml reads HOST_PORT_*). Runs at once each have their own project, ports and folders.
   e2e_ports
   stack_up=1
   # The broker's Kafka listener is TLS: a throwaway CA and certificate for this run, in a folder only it mounts (compose
@@ -302,7 +300,7 @@ if [ -n "$e2e" ] && pipeline_changed; then
     "${COMPOSE[@]}" logs --tail 40 redpanda >&2 || true
     exit 1
   }
-  REDPANDA_TLS_CA="$e2e_tls/ca.pem" FORCE_CPU_MODE=1 timeout 1200 flock /tmp/karaoke-gpu.lock \
+  REDPANDA_TLS_CA="$e2e_tls/ca.pem" CUDA_VISIBLE_DEVICES= FORCE_CPU_MODE=1 timeout 1200 \
     uv run --no-project --with pytest --with httpx --with kafka-python --with minio --with numpy \
     pytest -m e2e tests/e2e -ra -p no:cacheprovider
   section "e2e browsers (frontend/e2e/specs)"
