@@ -189,3 +189,13 @@ async def test_an_unexpected_error_fails_one_lookup_and_the_run_goes_on(store: R
     await runner(store, clock, services).run(await store.create(lyrics("a", "b")))
     done = await progress(store)
     assert (done.state, done.failed, done.found) == ("done", 1, 1)
+
+
+@pytest.mark.asyncio
+async def test_an_unexpected_error_is_logged_without_its_message(store: RunStore, caplog: pytest.LogCaptureFixture) -> None:
+    clock = Clock()
+    services = Services(clock, a=[RuntimeError("cannot read Paper Lanterns.wav")])
+    await runner(store, clock, services).run(await store.create(lyrics("a")))
+    assert "lyrics lookup failed" in caplog.text
+    assert "RuntimeError" in caplog.text
+    assert "Lanterns" not in caplog.text
