@@ -1,6 +1,6 @@
 // The phone's page (phone.html): one tap to start the microphone (and camera), then it stays connected to the player
 // until Disconnect, which leaves the room and goes back to the app.
-import { byId as $ } from "./dom.js";
+import { byId as $, say as note } from "./dom.js";
 import { describeError } from "./errors.js";
 import { createWakeLock } from "./wake-lock.js";
 import { joinAsPhone, parseJoinHash, type CameraFacing, type PhoneSession, type PhoneState, type RecordingState } from "./phone.js";
@@ -44,10 +44,7 @@ if (!join) {
   $("start-box").hidden = false;
   say("Tap Start microphone to sing through this phone.", "ready");
   let link: PhoneSession | null = null;
-  const wake = createWakeLock((text) => {
-    $("wake-note").textContent = text ?? "";
-    $("wake-note").hidden = text === null;
-  }, $<HTMLVideoElement>("wake-video"));
+  const wake = createWakeLock((text) => note("wake-note", text), $<HTMLVideoElement>("wake-video"));
   let facing: CameraFacing = "user";
   let cameraOn = false;
   let wanted = false; // the singer has asked for this performance to be recorded (the TV confirms with "on")
@@ -55,12 +52,8 @@ if (!join) {
   const showRecording = (): void => {
     $("record-box").hidden = !(cameraOn && link); // a recording is a video: there is nothing to record without the camera
     $("record-toggle").textContent = wanted ? "Stop recording" : "Record this performance";
-    const show = (id: string, visible: boolean, text: string): void => {
-      $(id).hidden = !visible;
-      $(id).textContent = visible ? text : "";
-    };
-    show("record-badge", asked === "on", "\u25CF Recording this performance: your camera, your voice and the song are being kept for your account.");
-    show("record-note", asked === "needs-account" || asked === "needs-host", RECORD_NOTES[asked] ?? "");
+    note("record-badge", asked === "on" ? "\u25CF Recording this performance: your camera, your voice and the song are being kept for your account." : null);
+    note("record-note", RECORD_NOTES[asked] ?? null);
   };
   const heard = (state: RecordingState): void => {
     asked = state;
@@ -82,15 +75,14 @@ if (!join) {
   };
   /** Switch the camera (on or off, front or back); a camera that cannot start is explained and left off. */
   const setCamera = async (on: boolean, to: CameraFacing): Promise<void> => {
-    $("camera-note").hidden = true;
+    note("camera-note", null);
     try {
       await link?.setCamera(on, to);
       cameraOn = on;
       facing = to;
       if (!on) withdraw(); // no camera, no video: the say-so ends with it
     } catch (e) {
-      $("camera-note").textContent = `Could not start the camera: ${describeError(e)}`;
-      $("camera-note").hidden = false;
+      note("camera-note", `Could not start the camera: ${describeError(e)}`);
     }
     showCamera();
   };
@@ -105,7 +97,7 @@ if (!join) {
     $("level").hidden = true;
     cameraOn = false;
     $("camera-box").hidden = true;
-    $("camera-note").hidden = true;
+    note("camera-note", null);
     link = null;
     showCamera();
     say(message, startAgain ? "stopped" : "released");
