@@ -6,10 +6,10 @@ export const JUMP_SECONDS = 5;
 
 /** Where a jump of `delta` seconds from `from` lands, inside the song (`duration` is NaN until the audio knows it). */
 export function jumpTarget(from: number, delta: number, duration: number): number {
-  return from;
+  return Math.max(0, Math.min(from + delta, Number.isFinite(duration) ? duration : Infinity));
 }
 
 /** The notes still to be sung at song time `t`: what is sung again after a jump back there, so its score starts over. */
 export function notesAfter(notes: readonly Note[], t: number): number[] {
-  return [];
+  return notes.flatMap((n, i) => (n.start + n.duration > t ? [i] : []));
 }
