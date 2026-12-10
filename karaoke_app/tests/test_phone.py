@@ -212,6 +212,7 @@ def test_a_flood_closes_the_connection_after_the_allowance(client: TestClient, k
         ("phone", '{"no":"type"}'),
         ("phone", '{"type":"pitch","hz":440}'),  # the phone sends no pitch: the player works it out from the audio
         ("phone", '{"type":"record-state","state":"on"}'),  # the player's word, not the phone's
+        ("phone", '{"type":"stall"}'),  # the player says when the media has stopped
         ("player", '{"type":"record","on":true}'),  # the phone's word, not the player's
         ("player", '{"type":"shell","cmd":"x"}'),
     ],
@@ -828,3 +829,19 @@ def test_an_ended_room_is_not_listed(client: TestClient, monkeypatch: pytest.Mon
 def test_a_guest_cannot_list_the_rooms(client: TestClient) -> None:
     _open(client)
     assert client.get(ROOMS).status_code == 401
+
+
+def test_a_stall_and_its_recovery_reach_the_phone_and_are_counted_in_the_log(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level("INFO", logger="karaoke"), _paired(client) as (host, guest):
+        for message in ({"type": "stall"}, {"type": "stall"}, {"type": "recovered"}):
+            host.send_json(message)
+            assert guest.receive_json() == message
+    counted = [record.getMessage() for record in caplog.records if "phone link" in record.getMessage()]
+    assert counted == [
+        "phone link stalled (stalls in this room: 1, recoveries: 0)",
+        "phone link stalled (stalls in this room: 2, recoveries: 0)",
+        "phone link recovered (stalls in this room: 2, recoveries: 1)",
+    ]
+    assert get_rooms().open_rooms()[-1].code not in caplog.text
