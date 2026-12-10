@@ -56,18 +56,21 @@ function row(file: MusicFile): FileRow {
   const length = make("td", "", formatDuration(file.duration));
   const lyrics = make("td", file.lyrics === "synced" ? "good" : file.lyrics ? "some" : "none", lyricsLabel(file));
   const action = make("td");
-  if (needsLookup(file)) {
-    const button = make("button", "", "Find missing");
-    button.title = file.art_from ? "Look for timed lyrics online" : "Look for timed lyrics and cover art online";
-    button.onclick = () => lookUp(tr);
-    action.append(button);
-    tr.dataset.lookup = "1";
-  }
+  if (needsLookup(file)) offerLookup(tr, action);
   const chosen = make("td");
   chosen.append(pick);
   tr.parts = { cover, lyrics, action, chosen };
   tr.append(cover, what, length, lyrics, action, chosen);
   return tr;
+}
+
+/** The row's button to look for what its file is missing; the row is marked for "Find all missing". */
+function offerLookup(tr: FileRow, cell: HTMLElement): void {
+  const button = make("button", "", "Find missing");
+  button.title = tr.file.art_from ? "Look for timed lyrics online" : "Look for timed lyrics and cover art online";
+  button.onclick = () => lookUp(tr);
+  cell.append(button);
+  tr.dataset.lookup = "1";
 }
 
 /** Ask the server to fill this file's gaps and show what came back in its row. */
