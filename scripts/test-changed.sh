@@ -102,6 +102,7 @@ trap 'rm -rf "$run_tmp"' EXIT
 section lint
 uvx ruff@0.12.9 check .
 uvx ruff@0.12.9 format --check .
+section ''
 
 MINIO_IMAGE=pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
 # v25.3.18, as docker-compose.yml and shared/testing/servers.py
@@ -113,12 +114,11 @@ case "${KARAOKE_BUILD_CACHE:-}" in
   read) COMPOSE+=(-f docker-compose.cache.yml) ;;
   write) COMPOSE+=(-f docker-compose.cache.yml -f docker-compose.cache-write.yml) ;;
 esac
-started=() stack_up=''
+started=()
 covdir=$(mktemp -d)  # each suite's coverage report, read by the gate at the end
 section_logs=$run_tmp
 stack_env=$run_tmp/stack.env  # what compose needs to take the e2e stack down, written before it comes up
 gate_areas=()
-tls_dirs=()
 # On a failed or killed run, print what the stack was doing before cleanup removes it: CI's "Logs on failure" step comes
 # after this script has torn the stack down.
 stack_evidence() {
@@ -134,9 +134,9 @@ trap 'exit 143' TERM INT  # a cancelled job's signal still runs the EXIT trap be
 cleanup() {
   local status=$?
   stop_sections
+  local stack_up=''
   if [ -f "$stack_env" ]; then source "$stack_env"; stack_up=1; fi
   if [ "$status" -ne 0 ] && [ -n "$stack_up" ]; then stack_evidence; fi
-  rm -rf "$covdir" "${tls_dirs[@]}"
   remove_test_servers "${started[@]}" >/dev/null 2>&1 || true
   rm -rf "$run_tmp" || true
   if [ -n "$stack_up" ]; then
@@ -146,11 +146,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# make_tls_dir VAR: a throwaway CA and broker certificate in a new folder, named in VAR and removed when the run ends.
+# make_tls_dir VAR: a throwaway CA and broker certificate in a new folder, named in VAR.
 make_tls_dir() {
   local made
-  made=$(mktemp -d)
-  tls_dirs+=("$made")
+  made=$(mktemp -d)  # inside this run's TMPDIR, which goes when the run ends
   ops/redpanda-tls.sh "$made" >/dev/null
   printf -v "$1" '%s' "$made"
 }
