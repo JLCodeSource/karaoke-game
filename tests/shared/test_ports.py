@@ -4,6 +4,7 @@ port-0 binds, so it can be taken between the pick and docker's bind (a full chec
 holding 1,500 ephemeral ports)."""
 
 import ipaddress
+import os
 import socket
 import subprocess
 import sys
@@ -15,6 +16,13 @@ import pytest
 from shared.testing import ports, servers
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture(autouse=True)
+def claims(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Claims of this test's own, so ports other runs hold (and the ones it takes) never meet."""
+    monkeypatch.setenv("KARAOKE_PORT_CLAIMS", str(tmp_path / "claims"))
+    return tmp_path / "claims"
 
 
 def in_band(port: int) -> bool:
@@ -111,3 +119,30 @@ def test_a_free_subnet_overlaps_none_taken_nor_dockers_own_pools() -> None:
         assert subnet.prefixlen == 24
         assert subnet.subnet_of(ipaddress.IPv4Network("10.0.0.0/8"))
         assert not any(subnet.overlaps(ipaddress.ip_network(t)) for t in taken)
+
+
+def only(monkeypatch: pytest.MonkeyPatch, *offered: int) -> None:
+    monkeypatch.setattr(ports, "candidates", lambda: iter(offered))
+
+
+def test_a_port_a_live_run_holds_is_not_picked_again_before_docker_binds_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An e2e run builds its images for minutes between picking its ports and binding them: another run must not pick
+    them meanwhile, though nothing listens on them yet."""
+    first, second = 31001, 31002
+    only(monkeypatch, first, second)
+    assert ports.free_ports(1, owner=os.getpid()) == [first]
+    assert ports.free_ports(1, owner=os.getpid()) == [second]
+
+
+def test_a_dead_runs_ports_are_picked_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    gone = subprocess.Popen(["true"])  # noqa: S607
+    gone.wait()
+    only(monkeypatch, 31001)
+    assert ports.free_ports(1, owner=gone.pid) == [31001]
+    assert ports.free_ports(1, owner=os.getpid()) == [31001]
+
+
+def test_the_scripts_ports_are_claimed_for_the_script(claims: Path) -> None:
+    """The python that picks them exits at once: the run that publishes them is the shell."""
+    port, shell = lib("free_port; echo $$")
+    assert (claims / str(port)).read_text().split()[0] == str(shell)

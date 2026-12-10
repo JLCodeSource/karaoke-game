@@ -49,8 +49,9 @@ def candidates() -> Iterator[int]:
     return iter(pool)
 
 
-def free_ports(count: int) -> list[int]:
+def free_ports(count: int, owner: int | None = None) -> list[int]:
     """COUNT distinct ports that could be bound on 127.0.0.1 just now; each is held until all are chosen."""
+    _ = owner  # not used yet
     picked: list[int] = []
     with ExitStack() as held:
         for port in candidates():
