@@ -52,6 +52,8 @@ const useMock = params.has("mock");
 const fakeMic = params.has("fakemic");
 /** How much bigger the hit effects are on the TV, seen from across a room. */
 const TV_EFFECTS_SCALE = 2;
+/** The level the Vocals toggle brings the original singer in at, before the singer has chosen one. */
+const VOCALS_ON = 0.5;
 const tvMode = params.has("tv"); // inside the TV page's frame (tv.html): starts by itself and reports to that page
 const report = createReporter(tvMode && window.parent !== window ? window.parent : null, location.origin);
 /** One report of what the singer is doing: the microphone's, or the pretend singer's (which has no pitch details). */
@@ -213,11 +215,24 @@ function setup(song: Song): void {
       else applyLevels();
       remember();
       mixMode.value = mixModeOf(levels);
+      showVocals();
       after?.(levels[name]);
     };
   };
+  /** The Vocals toggle is pressed while any of the original singer is mixed in. */
+  const showVocals = (): void => $("vocals").setAttribute("aria-pressed", String(levels.guide > 0));
+  let vocalsLevel = levels.guide || VOCALS_ON; // what the toggle brings back
   bindLevel("music-level", "music");
-  bindLevel("guide", "guide");
+  bindLevel("guide", "guide", (level) => (vocalsLevel = level || vocalsLevel));
+  showVocals();
+  $("vocals").onclick = () => {
+    levels.guide = levels.guide > 0 ? 0 : vocalsLevel;
+    $<HTMLInputElement>("guide").value = String(levels.guide);
+    remember();
+    applyLevels();
+    mixMode.value = mixModeOf(levels);
+    showVocals();
+  };
   mixMode.value = mixModeOf(levels);
   mixMode.onchange = () => {
     if (mixMode.value === "custom") return;
@@ -228,6 +243,7 @@ function setup(song: Song): void {
     }
     remember();
     applyLevels();
+    showVocals();
   };
   $("mix-mode-box").hidden = !guideAudio;
   bindLevel("monitor-level", "monitor", (v) => ($("headphones").hidden = v === 0 || $("monitor-box").hidden));
