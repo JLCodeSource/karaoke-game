@@ -332,6 +332,13 @@ def _frame_size(text: str | None, data: bytes | None) -> int:
     return len(text.encode()) if text is not None else len(data or b"")
 
 
+def _size_refusal(size: int, max_frame: int, flood: Flood) -> int | None:
+    """The close code for a frame of ``size`` bytes that is too big or one too many, else None."""
+    if size > max_frame:
+        return CLOSE_TOO_BIG
+    return None if flood.allows(size) else CLOSE_RATE_LIMITED
+
+
 def _signal_type(text: str, role: Role) -> str | None:
     """The ``type`` of ``text`` when it is a JSON object with one this side's page sends, else None."""
     try:
@@ -355,12 +362,9 @@ async def _relay(room: Room, role: Role, websocket: WebSocket) -> None:
             return
         room.touch()
         text, data = message.get("text"), message.get("bytes")
-        size = _frame_size(text, data)
-        if size > max_frame:
-            await websocket.close(CLOSE_TOO_BIG)
-            return
-        if not flood.allows(size):
-            await websocket.close(CLOSE_RATE_LIMITED)
+        refused = _size_refusal(_frame_size(text, data), max_frame, flood)
+        if refused is not None:
+            await websocket.close(refused)
             return
         target = room.other(role)
         if target is None:
