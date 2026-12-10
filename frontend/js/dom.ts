@@ -42,6 +42,8 @@ export function coverImage(src: string, title = ""): HTMLImageElement {
   img.alt = "";
   img.loading = "lazy";
   if (title) img.title = title;
+  // art that cannot be read leaves the cell empty, as for a song with none, not the browser's broken-image icon
+  img.addEventListener("error", () => img.remove());
   return img;
 }
 
