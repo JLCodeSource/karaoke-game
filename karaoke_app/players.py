@@ -224,6 +224,10 @@ class Accounts:
 
     async def host_for(self, token: str | None) -> PlayerInfo | None:
         """The host a session token belongs to, when it was started with a second factor the host still has."""
+        return await self._holder(token, Player.is_host)
+
+    async def _holder(self, token: str | None, role: Mapped[bool]) -> PlayerInfo | None:
+        """The holder of ``role`` whose second-factor session this is."""
         if not token:
             return None
         query = (
@@ -233,7 +237,7 @@ class Accounts:
                 PlayerSession.token_hash == _token_hash(token),
                 PlayerSession.expires_at > func.now(),
                 PlayerSession.second_factor,
-                Player.is_host,
+                role,
                 _has_second_factor(Player.player_id),
             )
         )
@@ -265,15 +269,21 @@ class Accounts:
             rows = (await session.execute(select(Player).where(Player.is_host).order_by(Player.name_key))).scalars()
             return [_info(player) for player in rows]
 
+    @staticmethod
+    async def _eligible(session: AsyncSession, name: str) -> Player:
+        """The named player (ignoring case), who may take a role: they have a second factor."""
+        found = await session.execute(select(Player).where(Player.name_key == name_key(name)))
+        player = found.scalar_one_or_none()
+        if player is None:
+            raise UnknownPlayerError(name)
+        if not await session.scalar(select(_has_second_factor(player.player_id))):
+            raise SecondFactorNeededError(player.name)
+        return player
+
     async def make_host(self, name: str) -> PlayerInfo:
         """Make the named player (ignoring case) a host. They need an authenticator app or a passkey first."""
         async with self.sessions() as session, session.begin():
-            found = await session.execute(select(Player).where(Player.name_key == name_key(name)))
-            player = found.scalar_one_or_none()
-            if player is None:
-                raise UnknownPlayerError(name)
-            if not await session.scalar(select(_has_second_factor(player.player_id))):
-                raise SecondFactorNeededError(player.name)
+            player = await self._eligible(session, name)
             player.is_host = True
             return _info(player)
 
@@ -301,32 +311,12 @@ class Accounts:
 
     async def admin_for(self, token: str | None) -> PlayerInfo | None:
         """The administrator a session token belongs to, under the same second-factor rule as a host."""
-        if not token:
-            return None
-        query = (
-            select(Player)
-            .join(PlayerSession, PlayerSession.player_id == Player.player_id)
-            .where(
-                PlayerSession.token_hash == _token_hash(token),
-                PlayerSession.expires_at > func.now(),
-                PlayerSession.second_factor,
-                Player.is_admin,
-                _has_second_factor(Player.player_id),
-            )
-        )
-        async with self.sessions() as session:
-            row = (await session.execute(query)).scalar_one_or_none()
-            return _info(row) if row else None
+        return await self._holder(token, Player.is_admin)
 
     async def promote_admin(self, name: str) -> PlayerInfo:
         """Make the named player an administrator, and so a host. They need a second factor first, as a host does."""
         async with self.sessions() as session, session.begin():
-            found = await session.execute(select(Player).where(Player.name_key == name_key(name)))
-            player = found.scalar_one_or_none()
-            if player is None:
-                raise UnknownPlayerError(name)
-            if not await session.scalar(select(_has_second_factor(player.player_id))):
-                raise SecondFactorNeededError(player.name)
+            player = await self._eligible(session, name)
             player.is_admin = True
             player.is_host = True
             return _info(player)
