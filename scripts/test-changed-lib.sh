@@ -167,14 +167,18 @@ free_port() { python3 -m shared.testing.ports 1 --owner $$; }
 
 # default_slots [CPUS GIB]: how many runs this machine takes at once (this one's cores and memory when not given): one per
 # 6 cores and per 16 GiB, at least one.
-default_slots() { echo 3; }
+default_slots() {
+  local cpus=${1:-$(nproc)} gib=${2:-$(awk '/^MemTotal:/ { printf "%.0f", $2 / 1048576 }' /proc/meminfo)} slots
+  slots=$((cpus / 6 < gib / 16 ? cpus / 6 : gib / 16))
+  echo $((slots > 1 ? slots : 1))
+}
 
-# take_test_slot: wait for, then hold until the run ends, one of KARAOKE_TEST_SLOTS (default 3) test slots, so that many runs
+# take_test_slot: wait for, then hold until the run ends, one of KARAOKE_TEST_SLOTS (default: default_slots) test slots, so that many runs
 # start test servers and compose stacks at once and the rest wait. Slot N is an flock on <KARAOKE_FULLCHECK_LOCK>.N (default
 # /tmp/karaoke-fullcheck.lock.N). Only the sections that start servers or stacks take one, so lint, types and the player's
 # unit tests never wait.
 take_test_slot() {
-  local base=${KARAOKE_FULLCHECK_LOCK:-/tmp/karaoke-fullcheck.lock} slots=${KARAOKE_TEST_SLOTS:-3} slot said=''
+  local base=${KARAOKE_FULLCHECK_LOCK:-/tmp/karaoke-fullcheck.lock} slots=${KARAOKE_TEST_SLOTS:-$(default_slots)} slot said=''
   [ -z "${test_slot:-}" ] || return 0
   while :; do
     for ((slot = 0; slot < slots; slot++)); do
