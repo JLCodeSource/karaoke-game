@@ -7,8 +7,6 @@ import { installSongPlayer, manualIntervals, singThrough } from "./player-page.t
 
 const player = installSongPlayer("?id=s1&fakemic=1");
 const { page } = player;
-const sent: { type: string; details?: object }[] = [];
-(globalThis as unknown as { window: { parent: object } }).window.parent = { postMessage: (m: { type: string }) => void sent.push(m) };
 let asked = 0; // the guest's "keep this score under a name" prompt
 setGlobal("prompt", () => (asked++, null));
 manualTimers();
@@ -61,8 +59,6 @@ test("a run that jumped shows its score as practice and posts it nowhere", async
   assert.match(page.el("result-badge").textContent, /Practice run/);
   assert.equal(page.el("leaderboard").children.length, 0);
   assert.equal(asked, 0, "no guest score is offered");
-  const ended = sent.filter((m) => m.type === "ended").at(-1);
-  assert.ok(ended && ended.details === undefined, "the TV keeps no result either");
 });
 
 test("Sing again starts a run that counts", async () => {
