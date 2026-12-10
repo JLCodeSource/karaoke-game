@@ -14,6 +14,7 @@ the audit log as "command line". Exit status: 0 done, 1 refused, 2 no database.
 import argparse
 import asyncio
 import sys
+from collections.abc import Awaitable
 
 from db import make_engine, make_sessions
 from host_audit import Actor, HostAudit, grant_host, log_host_action, revoke_host
@@ -21,6 +22,7 @@ from players import (
     Accounts,
     AdminIsHostError,
     NotApprovedError,
+    PlayerInfo,
     SecondFactorNeededError,
     UnknownPlayerError,
     name_key,
@@ -35,17 +37,22 @@ def _refuse(message: str) -> int:
     return 1
 
 
-async def _grant(accounts: Accounts, audit: HostAudit, name: str) -> int:
+async def _give_role(name: str, change: Awaitable[PlayerInfo], role: str) -> int:
+    """Wait for the change that gives the named player a role, and say how it went."""
     try:
-        host = await grant_host(accounts, audit, COMMAND_LINE, name)
-    except NotApprovedError:
-        return _refuse(f"{name} is waiting for approval")
+        player = await change
     except UnknownPlayerError:
         return _refuse(f"No player is called {name}")
+    except NotApprovedError:
+        return _refuse(f"{name} is waiting for approval")
     except SecondFactorNeededError:
         return _refuse(f"{name} needs an authenticator app or a passkey on their account first")
-    print(f"{host.name} is now a host")
+    print(f"{player.name} is now {role}")
     return 0
+
+
+async def _grant(accounts: Accounts, audit: HostAudit, name: str) -> int:
+    return await _give_role(name, grant_host(accounts, audit, COMMAND_LINE, name), "a host")
 
 
 async def _revoke(accounts: Accounts, audit: HostAudit, name: str) -> int:
@@ -60,15 +67,12 @@ async def _revoke(accounts: Accounts, audit: HostAudit, name: str) -> int:
 
 
 async def _promote(accounts: Accounts, audit: HostAudit, name: str) -> int:
-    try:
+    async def promote() -> PlayerInfo:
         admin = await accounts.promote_admin(name)
-    except UnknownPlayerError:
-        return _refuse(f"No player is called {name}")
-    except SecondFactorNeededError:
-        return _refuse(f"{name} needs an authenticator app or a passkey on their account first")
-    await log_host_action(audit, COMMAND_LINE, "promote admin", admin.name)
-    print(f"{admin.name} is now an administrator")
-    return 0
+        await log_host_action(audit, COMMAND_LINE, "promote admin", admin.name)
+        return admin
+
+    return await _give_role(name, promote(), "an administrator")
 
 
 async def _demote(accounts: Accounts, audit: HostAudit, name: str) -> int:
