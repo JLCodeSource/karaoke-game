@@ -334,8 +334,9 @@ export async function openPhoneLink({
       WebSocketImpl: impls.WebSocketImpl,
       onClose: (code) => {
         onClosed?.(code);
-        if (stopped || FINAL_CLOSES.has(code)) return;
+        if (stopped) return;
         closePc(); // the server forgets this player: the phone offers anew when it joins again
+        if (FINAL_CLOSES.has(code)) return;
         backoff.later(() => (socket = connect(false)));
       },
       onPeer: (state) => {
@@ -510,11 +511,20 @@ export async function joinAsPhone({
     },
     onClose: (code) => {
       if (code in CLOSE_STATES) rejoin?.forget(); // the room is gone, or the seat is no longer this phone's
-      if (stopped || FINAL_CLOSES.has(code)) return onState(CLOSE_STATES[code] ?? "closed");
+      if (stopped || FINAL_CLOSES.has(code)) {
+        endCall(); // this phone is out of the room: nothing more to send, and nothing to watch
+        return onState(CLOSE_STATES[code] ?? "closed");
+      }
       onState("reconnecting");
       backoff.later(() => (socket = connect()));
     },
   });
+  /** Close the call and stop watching it. */
+  const endCall = (): void => {
+    clearInterval(watching);
+    pc?.close();
+    pc = null;
+  };
   let socket = connect();
   /** In the background a page's timers crawl and its media may stop: it is judged again once it is in front. */
   const hidden = (): boolean => typeof document !== "undefined" && document.visibilityState === "hidden";
@@ -565,9 +575,8 @@ export async function joinAsPhone({
       stopped = true;
       rejoin?.touch();
       backoff.cancel();
-      clearInterval(watching);
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", shown);
-      pc?.close();
+      endCall();
       socket.close();
       stream.getTracks().forEach((track) => track.stop());
     },
