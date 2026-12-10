@@ -16,6 +16,10 @@
 # area is below coverage-baseline.json. docs/testing.md says how to read and raise the baseline (COVERAGE_UPDATE=1).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+# The pre-push hook is given GIT_DIR and its kin, naming the repo being pushed: what this run starts must find its own
+# repo from where it runs (the tests make temp repos).
+# shellcheck disable=SC2046  # one variable name per word
+unset $(git rev-parse --local-env-vars)
 source scripts/test-changed-lib.sh
 
 images='' e2e='' plan=''
