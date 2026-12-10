@@ -41,6 +41,7 @@ import { createElementMixer, createMixer, loadLevels, mixModeOf, saveLevels, wit
 import { applyShift, clampShift, describeShift, loadKey, saveKey } from "./key.js";
 import { heldNote, loadRange, saveRange, suggestShift, type VoiceRange } from "./voice-range.js";
 import { SHOW, loadSingerName, loadBoard, recordScore, saveSingerName, type BoardEntry } from "./scores.js";
+import { readText, writeText } from "./number-storage.js";
 import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
 import { byId as $, makeBadge, makeButton, setText } from "./dom.js";
@@ -1053,10 +1054,10 @@ function renderBreakdown(rows: LineRow[]): void {
 
 /** A guest's result is kept under a name until they sign in and claim it (see account.html). */
 async function saveAsGuest(songId: string, summary: Summary, judgements: Tally, combo: ComboResult): Promise<void> {
-  const name = (prompt("Keep this score under a name (cancel to skip):", localStorage.getItem("karaoke.guest-name") ?? "") ?? "").trim();
+  const name = (prompt("Keep this score under a name (cancel to skip):", readText("karaoke.guest-name", globalThis.localStorage) ?? "") ?? "").trim();
   if (!name) return;
   try {
-    localStorage.setItem("karaoke.guest-name", name);
+    writeText("karaoke.guest-name", name, globalThis.localStorage);
     await saveGuestResult(name, songId, summary.score, resultDetails(summary, judgements, combo));
     $("saved").textContent = `Saved as ${name}: sign in later to claim your scores.`;
   } catch (err) {
