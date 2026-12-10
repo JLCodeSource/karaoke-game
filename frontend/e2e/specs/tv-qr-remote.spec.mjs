@@ -113,3 +113,23 @@ test("the remote fits a phone: no sideways scroll, one line per turn, thumb-size
   await mine.first().locator('button[aria-label^="Remove"]').click();
   await expect(mine).toHaveCount(0);
 });
+
+test("during a song with no host signed in, the join card and its code stay on the screen", async ({ open, seed }) => {
+  const title = "Night One Note B";
+  await seed.song(title, oneNote());
+  const tv = await open("tv-hd", { allow: SIGNED_OUT });
+  await tv.page.addInitScript(() => { navigator.getAutoplayPolicy = () => "allowed"; });
+  await tv.page.goto("/tv.html");
+  await expect(tv.page.locator("#tv-remote-link")).toHaveText(/\/remote\.html$/);
+  const remote = await open("remote", { allow: SIGNED_OUT });
+  await remote.page.goto(new URL(await tv.page.locator("#tv-remote-link").textContent()).pathname);
+  await queueSong(remote.page, title, "Eve");
+  await remote.page.locator("#remote-next").click();
+  if (await tv.page.locator("#tv-start-box").isVisible()) await tv.page.locator("#tv-start").click();
+  await expect(tv.page.locator("#tv-who")).toHaveText("Eve");
+  await expect(tv.page.locator("#tv-no-host"), "the note waits until the song is over").toBeHidden();
+  for (const [width, height] of [[1280, 720], [1920, 1080]]) {
+    await tv.page.setViewportSize({ width, height });
+    await expect(tv.page.locator(".join"), `${width}x${height}`).toBeInViewport({ ratio: 1 });
+  }
+});
