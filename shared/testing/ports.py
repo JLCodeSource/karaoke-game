@@ -65,10 +65,6 @@ def free_ports(count: int) -> list[int]:
     return picked
 
 
-if __name__ == "__main__":
-    print("\n".join(map(str, free_ports(int(sys.argv[1]) if len(sys.argv) > 1 else 1))))
-
-
 def free_subnet(taken: list[str]) -> str:
     """A random 10.x.y.0/24 that overlaps none of TAKEN (the subnets docker's networks hold: `docker network inspect`), for a
     compose project that must pin one. 10.0.0.0/8 is outside the pools docker hands out by itself (172.16.0.0/12,
@@ -78,3 +74,7 @@ def free_subnet(taken: list[str]) -> str:
         candidate = ipaddress.IPv4Network(f"10.{secrets.randbelow(256)}.{secrets.randbelow(256)}.0/24")
         if not any(candidate.overlaps(subnet) for subnet in held):
             return str(candidate)
+
+
+if __name__ == "__main__":
+    print("\n".join(map(str, free_ports(int(sys.argv[1]) if len(sys.argv) > 1 else 1))))
