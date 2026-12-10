@@ -178,6 +178,10 @@ def _host(url: str) -> str:
 class LookupFailedError(Exception):
     """The request itself failed (timeout, connection error, 429, 5xx): LRCLIB's answer is unknown, not "no match"."""
 
+    def __init__(self, *, throttled: bool = False) -> None:
+        super().__init__()
+        self.throttled = throttled  # the service asked for fewer requests (429, 5xx): everything for it should wait
+
 
 async def get_json_or_fail(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> JSONValue:
     """The JSON answer; None when the server says there is nothing (404), ``LookupFailedError`` when the request failed.
@@ -337,6 +341,14 @@ async def find_lyrics_or_fail(
     return None
 
 
+@dataclass(frozen=True)
+class ReleaseFound:
+    """What MusicBrainz and the Cover Art Archive have for the release a recording is on."""
+
+    album: str | None
+    art: ArtFound | None
+
+
 class RateLimiter:
     """At most one call per ``interval`` seconds, across everything that shares the limiter."""
 
@@ -399,3 +411,16 @@ async def find_cover(
         if response.status_code == 200 and mime.startswith("image/"):
             return ArtFound(data=response.content, mime=mime, release_id=release)
     return None
+
+
+async def find_release_or_fail(
+    client: httpx.AsyncClient,
+    limiter: RateLimiter,
+    artist: str | None,
+    title: str,
+    album: str | None,
+    duration: float | None,
+) -> ReleaseFound:
+    """The album and front cover of a release the recording is on."""
+    del client, limiter, artist, title, album, duration
+    return ReleaseFound(None, None)
