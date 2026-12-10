@@ -2,12 +2,28 @@
 // Everything from the server goes in as text (textContent, src), never as markup.
 import { byId as $, makeButton } from "./dom.js";
 import { whoAmI } from "./account.js";
+import { fetchSong } from "./api.js";
 import { describeError } from "./errors.js";
 import { createShare, listShares, revokeShare } from "./shares.js";
 import { deleteRecording, mediaPlayer, myRecordings, recordingUrl } from "./recordings.js";
 const KIND_NAMES = { audio: "Audio take", video: "Video" };
-/** "Video of night-tune": what the row is, also how its buttons are spoken. */
-const describe = (recording) => `${KIND_NAMES[recording.kind]} of ${recording.song_id}`;
+/** Song id to "Title - Artist", for the songs the listed recordings are of. */
+const songNames = new Map();
+/** "Video of Paper Moons - The Invented": what the row is, also how its buttons are spoken. */
+const describe = (recording) => `${KIND_NAMES[recording.kind]} of ${songNames.get(recording.song_id) ?? recording.song_id}`;
+/** Learn the names of songs not yet asked about. One that cannot be read (deleted, say) stays named by its id. */
+async function nameSongs(recordings) {
+    const unknown = new Set(recordings.map((r) => r.song_id).filter((id) => !songNames.has(id)));
+    await Promise.all([...unknown].map(async (id) => {
+        try {
+            const song = await fetchSong(id);
+            songNames.set(id, song.artist ? `${song.title} - ${song.artist}` : song.title);
+        }
+        catch {
+            songNames.set(id, id);
+        }
+    }));
+}
 /** A button that a style rule or test can find by class. */
 function classed(className, el) {
     el.className = className;
@@ -67,6 +83,7 @@ const chosenKind = () => {
 async function showList() {
     const kind = chosenKind();
     const recordings = await myRecordings(undefined, kind ? { kind } : {});
+    await nameSongs(recordings);
     $("recording-list").replaceChildren(...recordings.map(row));
     $("empty").hidden = recordings.length > 0;
 }
