@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### A damaged MP3 is no longer cut short
+
+* Separation and the notes decode the song with ffmpeg first, which skips frames it cannot read instead of stopping at
+  them (a 4.7-minute MP3 once came out 7 seconds long and still completed). If a stem or the vocals still end more than
+  3 seconds before the source, the song now fails with "The audio could not be read past 0:07: the file may be
+  damaged" rather than completing.
+
 ### Phone microphones over http
 
 * A TV or player page opened over plain `http://` now says up front that phone microphones need HTTPS (the browser has

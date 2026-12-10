@@ -6,6 +6,7 @@ audio and the matching reference MIDI file. The output is deterministic.
 """
 
 import argparse
+import subprocess
 import wave
 from pathlib import Path
 
@@ -49,6 +50,19 @@ def write_wav(path: str | Path, audio: np.ndarray | None = None, rate: int = SAM
         out.setsampwidth(2)
         out.setframerate(rate)
         out.writeframes(pcm.tobytes())
+    return Path(path)
+
+
+def write_damaged_mp3(path: str | Path, seconds: int = 40) -> Path:
+    """A tone as an MP3 whose middle holds a run of garbage bytes: frames a decoder such as libmpg123 gives up at."""
+    wav = write_wav(
+        Path(path).with_suffix(".wav"), np.tile(np.sin(np.linspace(0, 2000, SAMPLE_RATE)).astype("float32"), seconds)
+    )
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-b:a", "128k", str(path)], check=True)  # noqa: S603, S607
+    data = bytearray(Path(path).read_bytes())
+    middle = len(data) // 2
+    data[middle : middle + 600] = bytes(range(256)) * 2 + bytes(88)
+    Path(path).write_bytes(bytes(data))
     return Path(path)
 
 
