@@ -96,7 +96,7 @@ async def _cover_one(
     if row.doc.has_cover:
         return CoverResult(song_id, title, "skipped")
     try:
-        cover = await _folder_cover(row, scanner)
+        cover = await folder_cover(row, scanner)
         if cover is not None:
             outcome: Outcome = "from_folder"
             reason = None
@@ -113,7 +113,7 @@ async def _cover_one(
     return CoverResult(song_id, title, outcome)
 
 
-async def _folder_cover(row: Song, scanner: MusicScanner | None) -> bytes | None:
+async def folder_cover(row: Song, scanner: MusicScanner | None) -> bytes | None:
     """The cover of the folder file whose audio is this song's (the stored audio, or the file it was made from)."""
     if scanner is None:
         return None

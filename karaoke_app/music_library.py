@@ -17,6 +17,7 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -83,6 +84,7 @@ class MusicFileRow(Base):
     name_unknown: Mapped[bool] = mapped_column(Boolean, server_default="false")  # the tags hold a placeholder
     chosen_title: Mapped[str | None] = mapped_column(Text)  # what a host chose; a scan leaves these two alone
     chosen_artist: Mapped[str | None] = mapped_column(Text)
+    online_cover: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)  # found by a lookup (art_from "online")
     renamed_from: Mapped[str | None] = mapped_column(Text)  # the file's name before the game renamed it (for undo)
 
 
@@ -187,6 +189,7 @@ def _values(folder_id: int, file: MusicFile, mtime_ns: int) -> dict[str, object]
         "has_pitch": file.has_pitch,
         "name_unknown": has_placeholder_name(file.title, file.artist),
         "lrclib_checked_at": None,  # a changed file is looked up afresh
+        "online_cover": None,
     }
 
 
@@ -355,8 +358,20 @@ class MusicLibrary:
 
     async def online_cover(self, file_id: int) -> bytes | None:
         """The cover a lookup found for a file that has none of its own."""
-        del file_id
-        return None
+        async with self.sessions() as session:
+            query = select(MusicFileRow.online_cover).where(MusicFileRow.file_id == file_id)
+            return (await session.execute(query)).scalar_one_or_none()
+
+    async def record_art(self, file_id: int, cover: bytes | None, album: str | None) -> None:
+        """Keep the cover and album a lookup found for a file that lacks them."""
+        values: dict[str, object] = {}
+        if cover is not None:
+            values |= {"online_cover": cover, "art_from": "online"}
+        if album:
+            values["album"] = func.coalesce(MusicFileRow.album, album)
+        if values:
+            async with self.sessions() as session, session.begin():
+                await session.execute(update(MusicFileRow).where(MusicFileRow.file_id == file_id).values(**values))
 
     async def due_for_lookup(self, folder_id: int | None, limit: int) -> tuple[list[IndexedFile], int]:
         """Up to ``limit`` files with no timed lyrics that LRCLIB has not been asked about lately, and how many there are."""

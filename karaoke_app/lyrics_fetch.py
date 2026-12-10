@@ -65,6 +65,13 @@ async def fetch_lyrics(
         return LyricsOutcome(song_id, "already_has")
     manifest = song.manifest
     found = await find_lyrics(client, manifest.artist, manifest.title, await song_length(catalog, song_id, manifest.duration))
+    return await keep_lyrics(store, catalog, song_id, found)
+
+
+async def keep_lyrics(
+    store: SongStore, catalog: CatalogStore | None, song_id: str, found: LyricsFound | None
+) -> LyricsOutcome:
+    """Keep what LRCLIB answered for a song that has no lyrics: the lines, word timing, or that it had none."""
     if found is None:
         await _record(catalog, song_id, "not_found", NOT_FOUND)
         return LyricsOutcome(song_id, "not_found", NOT_FOUND)

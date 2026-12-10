@@ -1,4 +1,4 @@
-"""find_missing_runs and find_missing_items: the "find what's missing" job
+"""the "find what's missing" job: its runs and lookups, and a cover a lookup found for a folder file
 
 Revision ID: 0014
 Revises: 0013
@@ -17,6 +17,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    op.add_column("music_files", sa.Column("online_cover", sa.LargeBinary(), nullable=True))
     op.create_table(
         "find_missing_runs",
         sa.Column("run_id", sa.Integer(), sa.Identity(), primary_key=True),
@@ -44,3 +45,4 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_table("find_missing_items")
     op.drop_table("find_missing_runs")
+    op.drop_column("music_files", "online_cover")
