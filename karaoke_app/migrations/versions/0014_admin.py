@@ -20,8 +20,12 @@ def upgrade() -> None:
     op.add_column("players", sa.Column("is_admin", sa.Boolean(), nullable=False, server_default=sa.false()))
     # accounts that predate approval count as approved
     op.add_column("players", sa.Column("approved", sa.Boolean(), nullable=False, server_default=sa.true()))
+    op.add_column("players", sa.Column("disabled", sa.Boolean(), nullable=False, server_default=sa.false()))
+    op.add_column("players", sa.Column("last_sign_in_at", sa.DateTime(timezone=True), nullable=True))
 
 
 def downgrade() -> None:
+    op.drop_column("players", "last_sign_in_at")
+    op.drop_column("players", "disabled")
     op.drop_column("players", "approved")
     op.drop_column("players", "is_admin")

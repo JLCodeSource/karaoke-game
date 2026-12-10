@@ -22,7 +22,16 @@ from players import MAX_NAME, Accounts, PlayerInfo
 from shared.utils.logger import logger
 
 MAX_LISTED = 500
-GRANT_ACTIONS = ("grant host", "revoke host", "promote admin", "demote admin")  # kept longer than the route changes
+GRANT_ACTIONS = (  # changes to who may do what
+    "grant host",
+    "revoke host",
+    "promote admin",
+    "demote admin",
+    "approve account",
+    "refuse account",
+    "disable account",
+    "enable account",
+)  # kept longer than the route changes
 
 
 class HostAction(Base):

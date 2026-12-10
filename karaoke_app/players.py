@@ -64,6 +64,8 @@ class Player(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     is_admin: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)  # always a host as well
     approved: Mapped[bool] = mapped_column(Boolean, server_default=true(), default=True)  # False: waiting for an admin
+    disabled: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
+    last_sign_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Credential(Base):
@@ -93,6 +95,7 @@ class PlayerInfo:
     player_id: str
     name: str
     pending: bool = field(default=False, compare=False)  # waiting for an administrator's approval
+    disabled: bool = field(default=False, compare=False)  # shut out by an administrator
 
 
 class NameTakenError(ValueError):
@@ -113,6 +116,22 @@ class UnknownPlayerError(LookupError):
 
 class SecondFactorNeededError(ValueError):
     """Only a player with an authenticator app or a passkey may be a host."""
+
+
+@dataclass(frozen=True)
+class Account:
+    """What the Admin page shows of a player."""
+
+    player_id: str
+    name: str
+    role: str  # "admin", "host" or "player"
+    status: str  # "disabled", "pending" or "active"
+    second_factor: bool
+    last_sign_in: datetime | None
+
+
+class LastAdminError(ValueError):
+    """The change would leave no administrator who can sign in."""
 
 
 class NotApprovedError(ValueError):
@@ -142,7 +161,7 @@ def _has_second_factor(player_id: QueryableAttribute[uuid.UUID] | uuid.UUID) -> 
 
 
 def _info(player: Player) -> PlayerInfo:
-    return PlayerInfo(str(player.player_id), player.name, pending=not player.approved)
+    return PlayerInfo(str(player.player_id), player.name, pending=not player.approved, disabled=player.disabled)
 
 
 def _tidy_new_account(name: str, password: str) -> str:
@@ -205,6 +224,9 @@ class Accounts:
         token = secrets.token_urlsafe(32)
         async with self.sessions() as session, session.begin():
             await session.execute(delete(PlayerSession).where(PlayerSession.expires_at <= func.now()))
+            await session.execute(
+                update(Player).where(Player.player_id == uuid.UUID(player_id)).values(last_sign_in_at=func.now())
+            )
             session.add(
                 PlayerSession(
                     token_hash=_token_hash(token),
@@ -224,7 +246,11 @@ class Accounts:
                 await session.execute(
                     select(Player)
                     .join(PlayerSession, PlayerSession.player_id == Player.player_id)
-                    .where(PlayerSession.token_hash == _token_hash(token), PlayerSession.expires_at > func.now())
+                    .where(
+                        PlayerSession.token_hash == _token_hash(token),
+                        PlayerSession.expires_at > func.now(),
+                        ~Player.disabled,
+                    )
                 )
             ).scalar_one_or_none()
             return _info(row) if row else None
@@ -246,6 +272,7 @@ class Accounts:
                 PlayerSession.second_factor,
                 role,
                 Player.approved,
+                ~Player.disabled,
                 _has_second_factor(Player.player_id),
             )
         )
@@ -357,6 +384,47 @@ class Accounts:
             )
             player = done.scalar_one_or_none()
             return _info(player) if player else None
+
+    # --- what the Admin page does ----------------------------------------------------------------------------------
+
+    async def accounts_list(self) -> list[Account]:
+        """Every account, by name."""
+        query = select(Player, _has_second_factor(Player.player_id)).order_by(Player.name_key)
+        async with self.sessions() as session:
+            return [
+                Account(
+                    player_id=str(p.player_id),
+                    name=p.name,
+                    role="admin" if p.is_admin else "host" if p.is_host else "player",
+                    status="disabled" if p.disabled else "active" if p.approved else "pending",
+                    second_factor=second_factor,
+                    last_sign_in=p.last_sign_in_at,
+                )
+                for p, second_factor in (await session.execute(query)).all()
+            ]
+
+    async def find(self, player_id: str) -> PlayerInfo | None:
+        async with self.sessions() as session:
+            player = await session.get(Player, uuid.UUID(player_id))
+            return _info(player) if player else None
+
+    @staticmethod
+    async def _spare_the_last_admin(session: AsyncSession, player_id: str) -> None:
+        """LastAdminError when the player is the only administrator who can sign in.
+
+        The rows are locked, so two administrators shutting each other out at once cannot both succeed.
+        """
+        query = select(Player.player_id).where(Player.is_admin, ~Player.disabled).with_for_update()
+        if list((await session.execute(query)).scalars()) == [uuid.UUID(player_id)]:
+            raise LastAdminError(player_id)
+
+    async def set_disabled(self, player_id: str, *, disabled: bool) -> None:
+        """Shut the account out (ending its sessions) or let it back in. LastAdminError for the only administrator."""
+        async with self.sessions() as session, session.begin():
+            if disabled:
+                await self._spare_the_last_admin(session, player_id)
+                await session.execute(delete(PlayerSession).where(PlayerSession.player_id == uuid.UUID(player_id)))
+            await session.execute(update(Player).where(Player.player_id == uuid.UUID(player_id)).values(disabled=disabled))
 
     # --- authenticator app (TOTP) -----------------------------------------------------------------------------
     # The secret is kept as JSON {"secret", "last_step"} in a credential of kind "totp-pending" until the player

@@ -80,8 +80,16 @@ async def host_only(
     return await _host_session(request, accounts, "Sign in as a host")
 
 
-async def admin_only(request: Request) -> Actor:
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No such page: {request.url.path}")
+async def admin_only(
+    request: Request,
+    _from_this_site: Annotated[None, Depends(same_origin)],
+    accounts: Annotated["Accounts | None", Depends(get_host_accounts)],
+) -> Actor:
+    """Let through a signed-in administrator's second-factor session, and nothing else."""
+    admin = await accounts.admin_for(request.cookies.get(COOKIE)) if accounts is not None else None
+    if admin is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sign in as an administrator")
+    return Actor(admin.name, admin.player_id)
 
 
 async def host_if_any(request: Request, accounts: Annotated["Accounts | None", Depends(get_host_accounts)]) -> Actor | None:

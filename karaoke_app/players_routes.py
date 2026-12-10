@@ -141,6 +141,12 @@ async def sign_in_as(
     )
 
 
+def refuse_if_disabled(player: PlayerInfo) -> None:
+    """Called once the person has proved who they are, so it says nothing about an account to anyone else."""
+    if player.disabled:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This account has been disabled.")
+
+
 def _me(player: PlayerInfo, *, host: bool = False) -> Me:
     return Me(player_id=player.player_id, name=player.name, host=host, pending=player.pending)
 
@@ -197,6 +203,7 @@ async def sign_in(body: Credentials, request: Request, response: Response, accou
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong name or password")
     second_factor = await require_authenticator_code(accounts, player.player_id, body.code, keys, status.HTTP_401_UNAUTHORIZED)
     limiter.succeeded(keys[0])
+    refuse_if_disabled(player)
     await sign_in_as(response, request, accounts, player.player_id, second_factor=second_factor)
     return _me(player)
 
