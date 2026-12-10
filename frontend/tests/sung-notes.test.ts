@@ -29,3 +29,10 @@ test("a song with no lyrics, or untimed ones, keeps all its notes", () => {
   assert.deepEqual(sungNotes(notes, [], { timed: true }), notes);
   assert.deepEqual(sungNotes(notes, lines, { timed: false }), notes);
 });
+
+test("lyrics that no note falls in are not timed to this song: every note stays", () => {
+  // as seen from the server's alignment: every line squeezed into the first tenth of a second
+  const squeezed = [line(0, 0.01), line(0.01, 0.02)];
+  const notes = [note(1), note(2)];
+  assert.deepEqual(sungNotes(notes, squeezed, { timed: true }), notes);
+});
