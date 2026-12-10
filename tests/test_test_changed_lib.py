@@ -993,3 +993,17 @@ def test_the_test_servers_are_started_in_a_slot() -> None:
     text = SCRIPT.read_text()
     servers = text[text.index("servers() {") :]
     assert "take_test_slot" in servers[: servers.index("\n}\n")]
+
+
+def test_what_a_hooks_run_starts_never_sees_the_pushing_repo(repo: Path, tmp_path: Path) -> None:
+    """Git exports GIT_DIR to the pre-push hook; a test run started with it reads the pushing repo instead of its own
+    temp repos (33 check_cycles and commit message tests failed so)."""
+    clean_branch(repo)
+    bin_dir, log = logging_stubs(tmp_path, STUBS)
+    stub_tool(bin_dir, "uvx", f'echo "GIT_DIR=${{GIT_DIR-unset}}" >> "{log}"')
+    subprocess.run(
+        ["bash", "scripts/test-changed.sh"],  # noqa: S607
+        cwd=repo, capture_output=True, text=True, check=True,
+        env=clean_env(PATH=path_with(bin_dir), GIT_DIR=str(repo / ".git")),
+    )  # fmt: skip
+    assert "GIT_DIR=unset" in logged_calls(log)
