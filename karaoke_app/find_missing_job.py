@@ -6,7 +6,7 @@ import contextlib
 from fastapi import FastAPI
 
 from deps import get_lookup_client
-from find_missing import Perform, Runner
+from find_missing import Perform, Runner, log_failure
 from find_missing_lookups import Lookups
 from find_missing_store import RunStore
 from music_routes import scanner_for
@@ -68,5 +68,5 @@ class FindMissingJob:
                     done.not_found,
                     done.failed,
                 )
-        except Exception:  # a background task nobody awaits: a restart or a resume carries on
-            logger.exception("find missing run %d stopped", run_id)
+        except Exception as err:  # noqa: BLE001 - a task nobody awaits: a restart, or cancel and resume, carries on
+            log_failure(f"run {run_id}", err)

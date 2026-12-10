@@ -45,6 +45,11 @@ def same_service(kind: Kind) -> list[Kind]:
     return [other for other, service in SERVICE.items() if service == SERVICE[kind]]
 
 
+def log_failure(what: str, err: Exception) -> None:
+    """Log that something failed by its type alone: a message or traceback can name a song, and the logs carry none."""
+    logger.error("find missing: %s failed (%s)", what, type(err).__name__)
+
+
 def utc_now() -> datetime:
     return datetime.now(UTC)
 
@@ -94,8 +99,7 @@ class Runner:
         except LookupFailedError as err:
             await self._failed(run_id, item, throttled=err.throttled)
         except Exception as err:  # noqa: BLE001 - one lookup's trouble must not stop the rest
-            # never the target, the message or the traceback: any of them can name a song
-            logger.error("find missing: a %s lookup failed (%s)", item.lookup.kind, type(err).__name__)  # noqa: TRY400
+            log_failure(f"a {item.lookup.kind} lookup", err)
             await self.store.record(item.item_id, "failed")
         else:
             await self.store.record(item.item_id, "found" if found else "not_found")
