@@ -15,6 +15,8 @@ import { mockRaw, synthWavBlobUrl, createFakeSinger } from "./mock.js";
 import { DEFAULTS as ROLL, drawRoll, pitchRange } from "./roll.js";
 import { createTrail, trailPath } from "./trail.js";
 import { createTraceSession, toTraceFrame, traceDownload, traceRequested, type TraceOutcome, type TraceSource } from "./pitch-trace.js";
+import { JUMP_SECONDS, jumpTarget, notesAfter } from "./jump.js";
+import { sungNotes } from "./sung-notes.js";
 import { createRecorder, ghostRuns, loadGhost, saveIfBest } from "./ghost.js";
 import { COMBO_SHOW_AT, comboOf, formatCombo, formatComboResult, type ComboResult } from "./combo.js";
 import { SCENES, loadScene, saveScene, sceneColors, sceneMaker, type SceneId } from "./backdrop.js";
@@ -38,7 +40,7 @@ import { createStemRig, type StemRig } from "./stem-rig.js";
 import { createElementMixer, createMixer, loadLevels, mixModeOf, saveLevels, withMixMode, type Channel, type Mixer } from "./mix.js";
 import { applyShift, clampShift, describeShift, loadKey, saveKey } from "./key.js";
 import { heldNote, loadRange, saveRange, suggestShift, type VoiceRange } from "./voice-range.js";
-import { SHOW, loadSingerName, recordScore, saveSingerName, type BoardEntry } from "./scores.js";
+import { SHOW, loadSingerName, loadBoard, recordScore, saveSingerName, type BoardEntry } from "./scores.js";
 import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
 import { byId as $, makeBadge, makeButton, setText } from "./dom.js";
@@ -52,6 +54,10 @@ const useMock = params.has("mock");
 const fakeMic = params.has("fakemic");
 /** How much bigger the hit effects are on the TV, seen from across a room. */
 const TV_EFFECTS_SCALE = 2;
+/** The jump each arrow key makes. */
+const JUMP_KEYS: Readonly<Record<string, number>> = { ArrowLeft: -JUMP_SECONDS, ArrowRight: JUMP_SECONDS };
+/** The level the Vocals toggle brings the original singer in at, before the singer has chosen one. */
+const VOCALS_ON = 0.5;
 const tvMode = params.has("tv"); // inside the TV page's frame (tv.html): starts by itself and reports to that page
 const report = createReporter(tvMode && window.parent !== window ? window.parent : null, location.origin);
 /** One report of what the singer is doing: the microphone's, or the pretend singer's (which has no pitch details). */
@@ -100,12 +106,16 @@ async function setupStems(songId: string, music: HTMLAudioElement, guide: HTMLAu
   $("stems-box").hidden = false;
 }
 
-function setup(song: Song): void {
+function setup(loaded: Song): void {
   const audio = $<HTMLAudioElement>("audio");
   const canvas = $<HTMLCanvasElement>("roll");
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("This browser cannot draw the roll (no 2D canvas).");
   // Key change: the note targets move at once; the audio goes through a pitch shifter, loaded the first time.
+  let nudge = loadNudge(loaded.id); // this browser's adjustment, on top of the song's own lyric offset
+  // only what is sung in a line is drawn and scored, by the offset as it was when the song opened
+  const heardOffset = loaded.lyricOffset + nudge;
+  const song: Song = { ...loaded, notes: sungNotes(loaded.notes, loaded.lines, { timed: loaded.lyricsTimed, offset: heardOffset }) };
   let shift = loadKey(song.id);
   const originalPitches = applyShift(song.notes, shift); // the pitches as stored, before any shift
   let shiftDelay = 0; // seconds the shifter holds the sound back; the song clock is moved back by as much
@@ -120,6 +130,7 @@ function setup(song: Song): void {
   };
   showGhostToggle();
   $<HTMLInputElement>("ghost").onchange = () => render(audio.currentTime);
+  let jumped = false; // this run skipped or repeated a stretch: practice, which goes on no board
   const judge = createLineJudge(song.lines, song.notes, scorer);
   /** A flash on the stage: shows `text` with the CSS class `kind`, and fades it after `holdMs`. */
   const makeFlash = (id: string, holdMs: number): ((text: string, kind: string) => void) => {
@@ -147,7 +158,6 @@ function setup(song: Song): void {
   };
   let lastComboTime = 0;
   const trail = createTrail({ tolerance: scorer.options.tolerance, octaveForgiving: scorer.options.octaveForgiving });
-  let nudge = loadNudge(song.id); // this browser's adjustment, on top of the song's own lyric offset
   const showOffset = () => ($("lyrics-offset").textContent = formatOffset(clampOffset(song.lyricOffset + nudge)));
   showOffset();
   let micLatency = 0; // the capture window's own delay, known once the microphone is open
@@ -213,21 +223,30 @@ function setup(song: Song): void {
       else applyLevels();
       remember();
       mixMode.value = mixModeOf(levels);
+      showVocals();
       after?.(levels[name]);
     };
   };
-  bindLevel("music-level", "music");
-  bindLevel("guide", "guide");
-  mixMode.value = mixModeOf(levels);
-  mixMode.onchange = () => {
-    if (mixMode.value === "custom") return;
-    const chosen = withMixMode(levels, mixMode.value as "backing" | "vocals" | "both");
-    for (const [name, id] of [["music", "music-level"], ["guide", "guide"]] as const) {
-      levels[name] = chosen[name];
-      $<HTMLInputElement>(id).value = String(chosen[name]);
-    }
+  /** The Vocals toggle is pressed while any of the original singer is mixed in. */
+  const showVocals = (): void => $("vocals").setAttribute("aria-pressed", String(levels.guide > 0));
+  let vocalsLevel = levels.guide || VOCALS_ON; // what the toggle brings back
+  /** The levels were set by a button or a picker: show them on the sliders and on both controls, hear and keep them. */
+  const setSongLevels = ({ music, guide }: { music: number; guide: number }): void => {
+    Object.assign(levels, { music, guide });
+    $<HTMLInputElement>("music-level").value = String(music);
+    $<HTMLInputElement>("guide").value = String(guide);
     remember();
     applyLevels();
+    mixMode.value = mixModeOf(levels);
+    showVocals();
+  };
+  bindLevel("music-level", "music");
+  bindLevel("guide", "guide", (level) => (vocalsLevel = level || vocalsLevel));
+  showVocals();
+  $("vocals").onclick = () => setSongLevels({ music: levels.music, guide: levels.guide > 0 ? 0 : vocalsLevel });
+  mixMode.value = mixModeOf(levels);
+  mixMode.onchange = () => {
+    if (mixMode.value !== "custom") setSongLevels(withMixMode(levels, mixMode.value as "backing" | "vocals" | "both"));
   };
   $("mix-mode-box").hidden = !guideAudio;
   bindLevel("monitor-level", "monitor", (v) => ($("headphones").hidden = v === 0 || $("monitor-box").hidden));
@@ -290,20 +309,21 @@ function setup(song: Song): void {
   // Hit effects: particles on a canvas over the roll, drawn only while some are alive (see effects.ts)
   const fxCanvas = $<HTMLCanvasElement>("fx");
   const fxCtx = fxCanvas.getContext("2d");
-  const effectsBox = $<HTMLInputElement>("effects");
-  const soundBox = $<HTMLInputElement>("effects-sound");
-  effectsBox.checked = loadEffects();
-  soundBox.checked = loadEffectsSound();
-  effectsBox.onchange = () => saveEffects(effectsBox.checked);
-  // Low motion: fewer, larger steps (see motion.ts); the system's own request for less motion stills the same things
-  const lowMotionBox = $<HTMLInputElement>("low-motion");
-  lowMotionBox.checked = loadLowMotion();
-  lowMotionBox.onchange = () => {
-    saveLowMotion(lowMotionBox.checked);
-    render(songTime());
+  /** A checkbox remembered in this browser: shown as saved, saved on every change, then `changed` runs. */
+  const keptBox = (id: string, load: () => boolean, save: (on: boolean) => void, changed?: () => void): HTMLInputElement => {
+    const box = $<HTMLInputElement>(id);
+    box.checked = load();
+    box.onchange = () => {
+      save(box.checked);
+      changed?.();
+    };
+    return box;
   };
+  const effectsBox = keptBox("effects", loadEffects, saveEffects);
+  const soundBox = keptBox("effects-sound", loadEffectsSound, saveEffectsSound);
+  // Low motion: fewer, larger steps (see motion.ts); the system's own request for less motion stills the same things
+  const lowMotionBox = keptBox("low-motion", loadLowMotion, saveLowMotion, () => render(songTime()));
   const lessMotion = (): boolean => lowMotionBox.checked || prefersReducedMotion();
-  soundBox.onchange = () => saveEffectsSound(soundBox.checked);
   let fxAudio: AudioContext | undefined; // made at the first chime, long after the player's first click
   const effects = createEffects({
     ctx: fxCtx,
@@ -351,8 +371,9 @@ function setup(song: Song): void {
       }
     }
     drawRoll(ctx, song.notes, t, { ...dims, range, ...rollOverlay(t), scene: scene() });
-    view.update(lyricTime(t, song.lyricOffset + nudge));
-    showCue(song.lyricsTimed ? cueAt(song.lines, lyricTime(t, song.lyricOffset + nudge)) : null);
+    const inLyrics = lyricTime(t, song.lyricOffset + nudge);
+    view.update(inLyrics);
+    showCue(song.lyricsTimed ? cueAt(song.lines, inLyrics) : null);
     setText($("time"), `${t.toFixed(1)}s`);
     canvas.dataset.time = t.toFixed(2);
     if (mic && !audio.paused) {
@@ -549,30 +570,42 @@ function setup(song: Song): void {
     return { summary: scorer.summary(), judgements: tallyJudgements(song.notes, scorer), combo: { best, score } };
   };
   /** What is kept of this run's result: nothing when nothing was sung. */
-  const keptResult = (): ReturnType<typeof resultNow> | null => (mic && !useMock && singerVoiced() ? resultNow() : null);
+  const keptResult = (): ReturnType<typeof resultNow> | null => (mic && !useMock && !jumped && singerVoiced() ? resultNow() : null);
   const showResults = () => {
     if (!mic) return;
     const { summary: r, judgements, combo } = resultNow();
-    const recorded = recordScore(song.id, { name: $<HTMLInputElement>("singer").value, score: r.score, judgements, combo });
-    showBoard(recorded.board, recorded.rank ? recorded.board[recorded.rank - 1] : null);
-    $("result-badge").textContent = recorded.best && recorded.board.length > 1
-      ? "New best for this song!"
-      : recorded.personalBest ? "Your best yet!" : "";
     $("final-score").textContent = String(r.score);
     $("judgement-tally").textContent = formatTally(judgements);
     $("combo-result").textContent = formatComboResult(combo);
     $("result-detail").textContent = formatCounts(r);
-    const kept = saveIfBest(song.id, recorder.points(), r.score);
-    if (kept.saved) {
-      ghost = loadGhost(song.id);
-      showGhostToggle();
-      $("result-detail").textContent += " - your best yet: its line is your ghost next time";
-    }
+    if (jumped) showPractice();
+    else keepRun(r, judgements, combo);
     renderBreakdown(breakdown(song.lines, song.notes, scorer));
     $("results").hidden = false;
     if (!tvMode) { // on the TV nobody presses anything, and its frame shows the results where they are
       $("results").scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
       $("again").focus(); // Enter sings again
+    }
+  };
+  /** A run that jumped: the boards as they were, and no word of anything saved. */
+  const showPractice = (): void => {
+    showBoard(loadBoard(song.id));
+    $("result-badge").textContent = "Practice run (you jumped): not on the leaderboard";
+    $("saved").textContent = "";
+    $("board-box").hidden = true;
+  };
+  /** A whole run: onto this browser's board, its line kept if it is the best, and saved on the server. */
+  const keepRun = (r: Summary, judgements: Tally, combo: ComboResult): void => {
+    const recorded = recordScore(song.id, { name: $<HTMLInputElement>("singer").value, score: r.score, judgements, combo });
+    showBoard(recorded.board, recorded.rank ? recorded.board[recorded.rank - 1] : null);
+    $("result-badge").textContent = recorded.best && recorded.board.length > 1
+      ? "New best for this song!"
+      : recorded.personalBest ? "Your best yet!" : "";
+    const kept = saveIfBest(song.id, recorder.points(), r.score);
+    if (kept.saved) {
+      ghost = loadGhost(song.id);
+      showGhostToggle();
+      $("result-detail").textContent += " - your best yet: its line is your ghost next time";
     }
     if (!useMock && !tvMode && singerVoiced()) { // nothing sung: nothing to keep; on the TV, its page keeps it
       if (signedIn) saveAndShowBoard(song.id, r, judgements, combo);
@@ -621,6 +654,7 @@ function setup(song: Song): void {
   practiseLine = (index: number) => loopLines(index, { play: true });
 
   const restart = () => {
+    jumped = false;
     takes.discard();
     scorer.reset();
     trail.reset();
@@ -632,6 +666,27 @@ function setup(song: Song): void {
     $("results").hidden = true;
     transport.seek(0);
   };
+
+  /** Back or forward through the song; the audio is the clock, so the roll, the lyrics and the guide go with it. */
+  const jump = (delta: number): void => {
+    const to = jumpTarget(audio.currentTime, delta, audio.duration);
+    if (to === audio.currentTime) return;
+    jumped = true;
+    takes.discard(); // a take is laid over the song from its start: a jump would put it out of step
+    if (delta < 0) scorer.forget(notesAfter(song.notes, to));
+    $("results").hidden = true;
+    transport.seek(to);
+  };
+  $("back").onclick = () => jump(-JUMP_SECONDS);
+  $("forward").onclick = () => jump(JUMP_SECONDS);
+  window.addEventListener("keydown", (event) => {
+    const delta = JUMP_KEYS[event.key];
+    const target = event.target as Element | null;
+    // a slider, a picker or a text box uses the arrows itself, and with a modifier they are the browser's
+    if (delta === undefined || event.altKey || event.ctrlKey || event.metaKey || /^(input|select|textarea)$/i.test(target?.tagName ?? "")) return;
+    event.preventDefault();
+    jump(delta);
+  });
 
   const togglePlay = async (): Promise<void> => {
     if (!audio.paused) return audio.pause();

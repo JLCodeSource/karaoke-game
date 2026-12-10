@@ -11,6 +11,15 @@
 * Players can change their password (`POST /api/v1/me/password`), and must after an administrator resets it.
 * Database migration 0014 adds the columns; existing accounts stay approved.
 
+### Vocals, 5 s jumps and a livelier player
+
+* **Vocals** is a button with its own level in the player's main controls, no longer inside More.
+* **Back 5 s** and **Forward 5 s** buttons, and the left and right arrow keys, move the song for practice. A run that
+  jumped shows its score as practice and goes on no leaderboard.
+* For songs with timed lyrics, notes outside the sung lines (intros, solos, outros) are no longer drawn or scored. A
+  lyric file whose lines run on until the next one still includes a break inside a line.
+* The **Background** picker is in the main controls, and "City at night" is the default scene. A saved choice is kept.
+
 ### A damaged MP3 is no longer cut short
 
 * Separation and the notes decode the song with ffmpeg first, which skips frames it cannot read instead of stopping at

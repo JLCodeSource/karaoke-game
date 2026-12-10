@@ -100,8 +100,13 @@ export function installSongPlayer(search: string, { reducedMotion = false }: { r
   const window = { ...(globalThis as unknown as { window: object }).window, matchMedia: () => ({ matches: reducedMotion }), parent: { postMessage: () => {} } };
   setGlobal("window", window);
   setGlobal("navigator", {});
-  setGlobal("fetch", fetchStub((url) => (url === "/songs/s1" ? reply(songPayload()) : reply({}, { status: 404 }))));
+  serveSong(songPayload());
   return player;
+}
+
+/** Answer for song s1 with `payload`; any other request is a 404. */
+export function serveSong(payload: Record<string, unknown>): void {
+  setGlobal("fetch", fetchStub((url) => (url === "/songs/s1" ? reply(payload) : reply({}, { status: 404 }))));
 }
 
 /** A song as the server sends it: six short notes and three timed lines (invented). */
