@@ -77,9 +77,17 @@ test("the timing nudges and Calibrate are folded away in a Timing drawer", () =>
 test("effects and the finer mix are folded away in a More drawer", () => {
   const more = group('<details id="more"', "</details>");
   assert.match(more, /<summary>More<\/summary>/);
-  for (const id of ["effects", "effects-sound", "mix-mode", "guide", "stems", "stem-mixer", "monitor-level"]) {
+  for (const id of ["effects", "effects-sound", "mix-mode", "stems", "stem-mixer", "monitor-level"]) {
     assert.ok(ids(more).includes(id), `${id} is not in the More drawer`);
   }
+});
+
+// The guide vocals were folded away in More and a singer could not find them
+test("the Vocals toggle and its level are in the main controls, with Music and Key, not in More", () => {
+  const row = ids(group('<div class="controls mix"', "</div>"));
+  for (const id of ["guide-box", "vocals", "guide"]) assert.ok(row.includes(id), `${id} is not in the row`);
+  const more = ids(group('<details id="more"', "</details>"));
+  assert.ok(!more.includes("guide") && !more.includes("vocals"), "Vocals is folded away");
 });
 
 test("Play is the biggest control under the song, the microphone next", () => {
