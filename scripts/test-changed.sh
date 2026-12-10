@@ -144,6 +144,15 @@ wait_for() {  # wait_for WHAT SECONDS COMMAND...
   return 1
 }
 
+# make_tls_dir VAR: a throwaway CA and broker certificate in a new folder, named in VAR and removed when the run ends.
+make_tls_dir() {
+  local made
+  made=$(mktemp -d)
+  tls_dirs+=("$made")
+  ops/redpanda-tls.sh "$made" >/dev/null
+  printf -v "$1" '%s' "$made"
+}
+
 servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so karaoke_app's tests use them too)
   [ -z "${servers_ready:-}" ] || return 0
   take_test_slot
@@ -163,9 +172,7 @@ servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so kar
   # As the game's broker: a SCRAM login, TLS on the Kafka listener and a login on the registry, proxy and admin API. The
   # first user is created at startup from RP_BOOTSTRAP_USER; the options are shared/testing/redpanda_options.py's.
   local tls_dir proxy_port admin_port
-  tls_dir=$(mktemp -d)
-  tls_dirs+=("$tls_dir")
-  ops/redpanda-tls.sh "$tls_dir" >/dev/null
+  make_tls_dir tls_dir
   proxy_port=$(free_port)
   admin_port=$(free_port)
   mapfile -t broker_args < <(python3 scripts/redpanda_test_args.py "$kafka_port" "$registry_port" "$proxy_port" \
@@ -278,9 +285,7 @@ if [ -n "$e2e" ] && pipeline_changed; then
   stack_up=1
   # The broker's Kafka listener is TLS: a throwaway CA and certificate for this run, in a folder only it mounts (compose
   # stops rather than creating one). The tests and the readiness probe trust the CA through REDPANDA_TLS_CA.
-  e2e_tls=$(mktemp -d)
-  tls_dirs+=("$e2e_tls")
-  ops/redpanda-tls.sh "$e2e_tls" >/dev/null
+  make_tls_dir e2e_tls
   export REDPANDA_TLS_DIR=$e2e_tls
   # Caddy and the MCP server too (tests/e2e/test_mcp_http.py). Exported, so the clean-up's `down -v` takes them as well
   export COMPOSE_PROFILES=https,mcp
