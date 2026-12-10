@@ -13,8 +13,7 @@ main { position: relative; border-radius: 1.2vw; overflow: hidden; background: v
 #tv-root[data-video="box"] #tv-video-box { grid-row: 1; grid-column: 2; align-self: start; aspect-ratio: 4 / 3; background: var(--bg-deep); }
 #tv-root[data-video="background"] #tv-video-box { position: absolute; inset: 0; pointer-events: none; opacity: .35; mix-blend-mode: screen; z-index: 1; }
 #tv-video-mode { font: inherit; font-size: clamp(1rem, 1.6vw, 2rem); background: var(--bg); color: var(--ink); border: 1px solid var(--dim); border-radius: .4em; padding: .2em .5em; }
-#tv-rec { margin-left: auto; font-size: clamp(1rem, 1.8vw, 2.4rem); font-weight: 700; color: var(--on-strong); background: var(--danger-strong); border-radius: .4em; padding: .15em .6em; }
-#tv-link { font-size: clamp(1rem, 1.8vw, 2.4rem); font-weight: 700; color: var(--on-strong); background: var(--danger-strong); border-radius: .4em; padding: .15em .6em; }
+#tv-rec, #tv-link { /* the header's status badges, at its right */ margin-left: auto; font-size: clamp(1rem, 1.8vw, 2.4rem); font-weight: 700; color: var(--on-strong); background: var(--danger-strong); border-radius: .4em; padding: .15em .6em; }
 #tv-idle { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 1.5vw; padding: 4vw; }
 #tv-idle strong { font-size: clamp(2rem, 5vw, 6rem); color: var(--accent); }
 /* Between turns: the night's ranking and the song's all-time board, over the player's results. */
