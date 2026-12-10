@@ -35,16 +35,17 @@ from api import (
 from auth import require_host_or_key
 from catalog import Catalog
 from cover_backfill import usable_cover
-from deps import get_lookup_client
+from deps import get_lookup_client, get_music_library
 from enrich import Enricher, Enrichment
 from lookups import plain_lines
 from lyric_formats import parse_lrc
+from music_library import MusicLibrary
 from music_scan import MusicFile, MusicScanner, OutsideFolderError, inside
 from players_routes import same_origin
 from publisher import Publisher
 from settings import Settings, get_settings
 from shared.schemas.song_package import SONG_ID_PATTERN, LyricItem, SongManifest
-from store import SongStore
+from store import SongStore, image_type
 
 router = APIRouter()
 MAX_LISTED = 2000
@@ -112,12 +113,19 @@ async def list_music(scanner: Scanner, q: Annotated[str | None, Query(max_length
 
 
 @router.get("/api/v1/music/art")
-async def music_art(scanner: Scanner, path: QueryPath) -> Response:
+async def music_art(
+    scanner: Scanner, path: QueryPath, library: Annotated[MusicLibrary | None, Depends(get_music_library)]
+) -> Response:
+    """The file's own cover art, else the one a lookup found for it."""
     folder = _folder(scanner)
     try:
         found = await asyncio.to_thread(folder.art, path)
     except OutsideFolderError as err:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, NOT_INSIDE) from err
+    if found is None and library is not None:
+        stored = await library.online_cover_at(path)
+        kind = image_type(stored) if stored else None
+        found = (stored, kind) if stored and kind else None
     if found is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No cover art")
     data, media_type = found
@@ -228,13 +236,13 @@ def _lyrics_of(text: str | None, found: Enrichment | None) -> tuple[list[LyricIt
     return None, (plain_lines(online.text) or None) if online else None
 
 
-async def _package_of(file: MusicFile, audio: bytes, scanner: MusicScanner, option: str) -> Package:
+async def _package_of(file: MusicFile, audio: bytes, scanner: MusicScanner, option: str, found_cover: bytes | None) -> Package:
     """The checked package for one music file's audio; HTTPException (the upload's own checks) if not acceptable."""
     ext = audio_ext_or_415(file.path)
     await check_content(audio, ext, "audio")
     found = _enricher(scanner).cached(file)
     art = await asyncio.to_thread(scanner.art, file.path)
-    cover = usable_cover(art[0] if art else found.art.data if found and found.art else None)
+    cover = usable_cover(art[0] if art else found.art.data if found and found.art else found_cover)
     manifest = SongManifest(
         title=file.title[:200],
         artist=file.artist[:200] if file.artist else None,
@@ -257,7 +265,14 @@ async def _read_audio(file: MusicFile, scanner: MusicScanner, max_bytes: int) ->
 
 
 async def import_one(
-    path: str, scanner: MusicScanner, store: SongStore, publisher: Publisher, settings: Settings, catalog: Catalog
+    path: str,
+    scanner: MusicScanner,
+    store: SongStore,
+    publisher: Publisher,
+    settings: Settings,
+    catalog: Catalog,
+    *,
+    found_cover: bytes | None = None,
 ) -> ImportResult:
     try:
         file = await asyncio.to_thread(scanner.get, path)
@@ -270,7 +285,7 @@ async def import_one(
         if known is not None:
             return ImportResult(path=path, status="already_there", song_id=known.song_id)
         ingested = await ingest_package(
-            await _package_of(file, audio, scanner, settings.first_import_option),
+            await _package_of(file, audio, scanner, settings.first_import_option, found_cover),
             source_ref,
             store=store,
             publisher=publisher,

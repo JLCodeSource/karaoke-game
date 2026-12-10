@@ -422,7 +422,8 @@ async def import_files(
         if file is None:
             results.append(ImportedFile(file_id=file_id, path="", status="failed", reason="No such indexed file"))
             continue
-        done = await import_one(file.root_path, scanner, store, publisher, settings, catalog)
+        cover = await index.online_cover(file_id)  # one a lookup found, for a file with none of its own
+        done = await import_one(file.root_path, scanner, store, publisher, settings, catalog, found_cover=cover)
         if done.song_id and done.status != "failed":
             await index.mark_imported(file_id, done.song_id)
         results.append(ImportedFile(file_id=file_id, **done.model_dump()))

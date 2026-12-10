@@ -360,6 +360,19 @@ class MusicLibrary:
             query = select(MusicFileRow.online_cover).where(MusicFileRow.file_id == file_id)
             return (await session.execute(query)).scalar_one_or_none()
 
+    async def online_cover_at(self, root_path: str) -> bytes | None:
+        """``online_cover`` for the file at this path of the music root."""
+        in_root = (MusicFolder.path == ".") & (MusicFileRow.path == root_path)
+        below = func.concat(MusicFolder.path, "/", MusicFileRow.path) == root_path
+        query = (
+            select(MusicFileRow.online_cover)
+            .join(MusicFolder, MusicFolder.folder_id == MusicFileRow.folder_id)
+            .where(in_root | below, MusicFileRow.online_cover.is_not(None))
+            .limit(1)
+        )
+        async with self.sessions() as session:
+            return (await session.execute(query)).scalar_one_or_none()
+
     async def record_art(self, file_id: int, cover: bytes | None, album: str | None) -> None:
         """Keep the cover and album a lookup found for a file that lacks them."""
         values: dict[str, object] = {}
