@@ -93,6 +93,12 @@ section() {  # section NAME: ends the previous section (printing its time) and s
 # A killed run (kill -9, OOM) never reaches its EXIT trap: remove the test servers it left before starting new ones
 reap_test_servers
 
+# Everything this run writes outside the worktree goes in a folder of its own, removed when it ends (the reaper takes a
+# killed run's)
+run_tmp=$(mktemp -d "${TMPDIR:-/tmp}/karaoke-run.$$.$(pid_namespace | tr -dc 0-9).XXXXXX")
+export TMPDIR=$run_tmp
+trap 'rm -rf "$run_tmp"' EXIT
+
 section lint
 uvx ruff@0.12.9 check .
 uvx ruff@0.12.9 format --check .
@@ -128,6 +134,7 @@ cleanup() {
   if [ "$status" -ne 0 ] && [ -n "$stack_up" ]; then stack_evidence; fi
   rm -rf "$covdir" "${tls_dirs[@]}"
   remove_test_servers "${started[@]}" >/dev/null 2>&1 || true
+  rm -rf "$run_tmp" || true
   if [ -n "$stack_up" ]; then
     "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
     stack_leftovers "$project" || exit 1  # the run fails rather than leaving containers or volumes behind

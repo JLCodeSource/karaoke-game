@@ -33,6 +33,7 @@ OWNER_PID = f"{LABEL}.pid"
 OWNER_PIDNS = f"{LABEL}.pidns"
 MAX_AGE = timedelta(hours=12)
 NPM_HOME = "karaoke-npm-home"
+RUN_FOLDER = "karaoke-run"  # one per run of scripts/test-changed.sh, its TMPDIR; named as an npm home is
 
 
 def owner_labels() -> dict[str, str]:
@@ -70,7 +71,7 @@ def reap_npm_homes(max_age: timedelta = MAX_AGE, folders: list[Path] | None = No
     """Remove the abandoned npm homes in ``folders`` (default: npm_home_folders()); return their paths."""
     reaped = []
     for folder in npm_home_folders() if folders is None else folders:
-        for home in sorted(folder.glob(f"{NPM_HOME}.*")):
+        for home in sorted(path for prefix in (NPM_HOME, RUN_FOLDER) for path in folder.glob(f"{prefix}.*")):
             if not home.is_dir() or home.is_symlink() or not _npm_home_abandoned(home, max_age):
                 continue
             try:
