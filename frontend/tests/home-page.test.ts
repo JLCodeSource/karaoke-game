@@ -137,12 +137,25 @@ test("Add to queue puts a ready song in the night's queue, the signed-in player 
   await settle(3);
   const sent = must(calls.find((c) => c.url === "/api/v1/queue"));
   assert.equal(sent.init?.method, "POST");
-  assert.deepEqual(JSON.parse(String(sent.init?.body)), { song_id: "s1", singers: ["Ann"], fair: false });
+  assert.deepEqual(JSON.parse(String(sent.init?.body)), { song_id: "s1", singers: ["Ann"], fair: true });
   assert.equal(page.el("status").textContent, "Added Alpha to the queue.");
   handler = (url, init) => (url === "/api/v1/queue" ? reply({ detail: "no catalog" }, { status: 503 }) : baseHandler(url, init));
   await add.fire("click");
   await settle(3);
   assert.equal(page.el("status").textContent, "The shared queue needs the catalog database.");
+  handler = baseHandler;
+});
+
+test("the singers named beside the queue take the turn, and fair rotation can be turned off", async () => {
+  page.el("tonight-singer").value = "Bob & Cat";
+  page.el("tonight-fair").checked = false;
+  calls = [];
+  handler = (url, init) => (url === "/api/v1/queue" ? reply({ entry_id: "e2", song_id: "s1", title: "Alpha" }, { status: 201 }) : baseHandler(url, init));
+  await must(cell(0, 4)?.children[1]).fire("click");
+  await settle(3);
+  assert.deepEqual(JSON.parse(String(must(calls.find((c) => c.url === "/api/v1/queue")).init?.body)), { song_id: "s1", singers: ["Bob", "Cat"], fair: false });
+  page.el("tonight-singer").value = "";
+  page.el("tonight-fair").checked = true;
   handler = baseHandler;
 });
 

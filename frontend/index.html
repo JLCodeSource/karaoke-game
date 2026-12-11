@@ -82,9 +82,12 @@
 <aside>
   <details id="tonight" open>
     <summary id="tonight-title">Tonight's queue</summary>
+    <label>Who sings? <input id="tonight-singer" maxlength="100" placeholder="Ann, Bob - blank for you"></label>
+    <label title="Put a singer's turn where nobody gets a second turn before everyone has had one"><input id="tonight-fair" type="checkbox" checked> Fair rotation</label>
     <ol id="tonight-list"></ol>
     <p id="tonight-empty" class="hint" hidden>Nobody is waiting. Add a song with Add to queue.</p>
     <p id="tonight-error" role="alert" hidden></p>
+    <button id="tonight-next" type="button" class="btn" disabled>Start the first turn</button>
   </details>
 </aside>
 </main>
