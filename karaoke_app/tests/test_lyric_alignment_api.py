@@ -82,3 +82,26 @@ def test_unknown_song_is_404(client: TestClient, song_id: str) -> None:
 async def test_no_lyrics_or_no_stem_is_409(client: TestClient, store: SongStore, song_id: str) -> None:
     await add_song(store, song_id)
     assert client.post(f"/api/v1/songs/{song_id}/align-lyrics", headers=HEADERS).status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_a_result_that_crushes_the_lines_is_refused_and_the_times_kept(
+    client: TestClient,
+    store: SongStore,
+    storage: FakeStorage,
+    song_id: str,
+    melody_notes: list[dict[str, float]],
+) -> None:
+    lyrics = [LyricItem(text=f"word {i}", start=1.0 + i, duration=1.0) for i in range(8)]
+    await add_song(store, song_id, lyrics=lyrics)
+    await finish(storage, song_id, melody_notes)
+    # all the singing the stem has is a blip at its very start, so the best global shift moves every line before it
+    blip = wav_bytes(voice([("oh", 0.0, 0.5)]))
+    await storage.put_bytes(VOCALS_BUCKET, f"{song_id}_high_vocals.mp3", blip)
+
+    response = client.post(f"/api/v1/songs/{song_id}/align-lyrics", headers=HEADERS)
+
+    assert response.status_code == 409
+    after = client.get(f"/songs/{song_id}").json()
+    assert after["lyrics_aligned"] is False
+    assert [line["start"] for line in after["lyrics"]] == [item.start for item in lyrics]
