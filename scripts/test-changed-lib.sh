@@ -244,6 +244,9 @@ take_test_slot() {
   done
 }
 
+# take_shard_slots: set e2e_shards, how many stacks the browser tests run on.
+take_shard_slots() { e2e_shards=''; }
+
 # Sections that don't depend on each other run side by side, KARAOKE_TEST_JOBS at once (default: default_slots). Each one
 # writes its own log under $section_logs, printed whole when it ends, so the logs never interleave.
 section_pids=() section_names=() section_began=() failed_sections=()

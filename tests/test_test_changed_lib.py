@@ -1109,6 +1109,52 @@ def test_a_run_waits_until_the_load_of_one_just_admitted_can_show(slot_base: Pat
         assert take_slot(slot_base, seconds=1.5, KARAOKE_TEST_SLOTS=THREE_SLOTS, KARAOKE_SETTLE_SECONDS="600") is None
 
 
+# The e2e browser tests go in shards, each on a stack of its own, so each shard holds a slot: as many as are free and
+# the machine has room for when the e2e section starts, three at most
+def shard_count(slot_base: Path, folder: Path, load: float = 0.5, free_gib: int = 48, **env: str) -> int:
+    script = f'source "{LIB}"; take_test_slot; take_shard_slots; echo "$e2e_shards"'
+    env = {**machine(folder, load, free_gib), "KARAOKE_TEST_SLOTS": THREE_SLOTS, "KARAOKE_SETTLE_SECONDS": "0", **env}
+    command = ["bash", "-c", script]
+    result = subprocess.run(  # noqa: S603 -- arguments from the tests
+        command, capture_output=True, text=True, timeout=10, env=clean_env(KARAOKE_FULLCHECK_LOCK=str(slot_base), **env)
+    )
+    return int(result.stdout)
+
+
+@pytest.mark.parametrize(
+    ("load", "free_gib", "env", "shards"),
+    [
+        (0.5, 48, {}, 3),
+        (999, 48, {}, 1),
+        (0.5, 30, {}, 2),
+        (0.5, 48, {"KARAOKE_TEST_SLOTS": "1"}, 1),
+        (0.5, 48, {"KARAOKE_TEST_SLOTS": "9"}, 3),
+        (999, 2, {"KARAOKE_E2E_SHARDS": "2"}, 2),
+    ],
+    ids=["calm", "loaded", "memory for two", "one slot", "never more than three", "set by hand"],
+)
+def test_the_number_of_shards_follows_the_free_slots_and_the_load(
+    slot_base: Path, tmp_path: Path, load: float, free_gib: int, env: dict[str, str], shards: int
+) -> None:
+    assert shard_count(slot_base, tmp_path, load, free_gib, **env) == shards
+
+
+def test_a_shard_takes_only_a_slot_no_other_run_holds(slot_base: Path, tmp_path: Path) -> None:
+    with slots_held(slot_base, tmp_path, 0):
+        assert shard_count(slot_base, tmp_path) == 2
+
+
+def test_the_shards_slots_stay_held_so_another_run_waits(slot_base: Path, tmp_path: Path) -> None:
+    other = f"""timeout 2 bash -c 'source "{LIB}"; take_test_slot'"""
+    script = f'source "{LIB}"; take_test_slot; take_shard_slots; {other}'
+    env = {**machine(tmp_path), "KARAOKE_TEST_SLOTS": THREE_SLOTS, "KARAOKE_SETTLE_SECONDS": "0"}
+    command = ["bash", "-c", script]
+    result = subprocess.run(  # noqa: S603 -- arguments from the tests
+        command, capture_output=True, text=True, timeout=10, env=clean_env(KARAOKE_FULLCHECK_LOCK=str(slot_base), **env)
+    )
+    assert result.returncode == 124, result.stdout + result.stderr
+
+
 # Sections of one run go side by side: start_section NAME COMMAND... and, at the end, finish_sections
 def sections(tmp_path: Path, script: str, **env: str) -> subprocess.CompletedProcess[str]:
     return sh(tmp_path, f'set -euo pipefail; section_logs="{tmp_path}"; {script}', **env)
