@@ -1,15 +1,18 @@
 """scripts/test-changed-lib.sh: which base a run diffs against, how a run is named, and when its checks may be skipped."""
 
+import contextlib
 import os
 import re
+import signal
 import subprocess
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from tests.git_support import without_git_env
-from tests.script_support import fake_on_path
+from tests.script_support import fake_on_path, script_function
 
 LIB = Path(__file__).resolve().parent.parent / "scripts" / "test-changed-lib.sh"
 
@@ -782,8 +785,7 @@ def test_the_browser_tests_reach_the_stack_on_the_hosts_published_port(tmp_path:
 
 def test_the_e2e_step_runs_the_browser_tests_on_its_stack() -> None:
     """After the pipeline tests, on the same stack, before it is taken down."""
-    script = (SCRIPTS / "test-changed.sh").read_text()
-    step = script[script.index('section "e2e pipeline') : script.index('elif [ -n "$images" ]')]
+    step = script_function("e2e_section")
     assert step.index("pytest -m e2e tests/e2e") < step.index('browser_e2e "$PWD/frontend"')
 
 
@@ -833,68 +835,118 @@ def test_the_e2e_step_names_its_stacks_network_for_the_browser_tests() -> None:
 
 
 @pytest.fixture
-def lock(tmp_path: Path) -> Path:
-    """The full-check lock file, private to the test (KARAOKE_FULLCHECK_LOCK)."""
+def slot_base(tmp_path: Path) -> Path:
+    """Where the test slots' lock files start, private to the test (KARAOKE_FULLCHECK_LOCK): slot N is `<slot_base>.N`."""
     return tmp_path / "fullcheck.lock"
 
 
+# A slot count the tests set, so they never depend on what this machine would pick
+THREE_SLOTS = "3"
+
+
+@contextlib.contextmanager
+def slots_held(slot_base: Path, tmp_path: Path, *slots: int) -> Iterator[None]:
+    """Other runs holding test slots SLOTS until the block ends."""
+    holders = []
+    for slot in slots:
+        ready = tmp_path / f"holding-{slot}"
+        script = f'touch "{ready}"; sleep 60'
+        command = ["flock", f"{slot_base}.{slot}", "sh", "-c", script]
+        holders.append(subprocess.Popen(command, start_new_session=True))  # noqa: S603
+        for _ in range(100):
+            if ready.exists():
+                break
+            subprocess.run(["sleep", "0.05"], check=True)  # noqa: S607
+    try:
+        yield
+    finally:
+        for holder in holders:
+            os.killpg(holder.pid, signal.SIGKILL)  # its sh and sleep too, which hold the lock as flock does
+            holder.wait()
+
+
 @pytest.fixture
-def lock_held(lock: Path, tmp_path: Path) -> Iterator[subprocess.Popen[bytes]]:
-    """Another run holding the lock until the test ends."""
-    ready = tmp_path / "holding"
-    holder = subprocess.Popen(["flock", str(lock), "sh", "-c", f'touch "{ready}"; sleep 60'])  # noqa: S603, S607
-    for _ in range(100):
-        if ready.exists():
-            break
-        subprocess.run(["sleep", "0.05"], check=True)  # noqa: S607
-    yield holder
-    holder.kill()
-    holder.wait()
+def all_slots_held(slot_base: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Other runs holding every one of three test slots until the test ends."""
+    monkeypatch.setenv("KARAOKE_TEST_SLOTS", THREE_SLOTS)
+    with slots_held(slot_base, tmp_path, 0, 1, 2):
+        yield
 
 
-def take_lock(lock: Path, *, under: str = "", seconds: float = 3) -> subprocess.CompletedProcess[str] | None:
-    """Run take_fullcheck_lock (inside UNDER, a command prefix, when given) and say "took"; None if it was still waiting
-    after SECONDS."""
-    script = f'source "{LIB}"; take_fullcheck_lock; echo took'
+def machine(folder: Path, load: float = 0.5, free_gib: int = 48) -> dict[str, str]:
+    """The environment naming a pretend machine's load average and free memory, so no test depends on the real one's."""
+    loadavg, meminfo = folder / "loadavg", folder / "meminfo"
+    loadavg.write_text(f"{load} {load} {load} 1/100 1\n")
+    meminfo.write_text(f"MemTotal:       64000000 kB\nMemAvailable:   {free_gib * 1048576} kB\n")
+    return {"KARAOKE_LOADAVG": str(loadavg), "KARAOKE_MEMINFO": str(meminfo)}
+
+
+def take_slot(slot_base: Path, *, under: str = "", seconds: float = 3, **env: str) -> subprocess.CompletedProcess[str] | None:
+    """Run take_test_slot (inside UNDER, a command prefix, when given) and say "took"; None if it was still waiting after
+    SECONDS."""
+    script = f'source "{LIB}"; take_test_slot; echo took'
+    if "KARAOKE_LOADAVG" not in env:
+        env = {**machine(slot_base.parent), **env}
+    env.setdefault("KARAOKE_SETTLE_SECONDS", "0")
     try:
         return subprocess.run(  # noqa: S603 -- arguments from the tests
             [*under.split(), "bash", "-c", script],
             capture_output=True, text=True, timeout=seconds,
-            env=clean_env(KARAOKE_FULLCHECK_LOCK=str(lock)),
+            env=clean_env(KARAOKE_FULLCHECK_LOCK=str(slot_base), **env),
         )  # fmt: skip
     except subprocess.TimeoutExpired:
         return None
 
 
-def test_the_full_check_lock_is_taken_at_once_when_free(lock: Path) -> None:
-    result = take_lock(lock)
+def test_a_run_takes_a_free_slot_while_other_runs_hold_the_rest(slot_base: Path, tmp_path: Path) -> None:
+    with slots_held(slot_base, tmp_path, 0, 2):
+        result = take_slot(slot_base, KARAOKE_TEST_SLOTS=THREE_SLOTS)
     assert result is not None
     assert result.stdout.strip() == "took"
 
 
-@pytest.mark.usefixtures("lock_held")
-def test_the_full_check_lock_waits_while_another_run_holds_it(lock: Path) -> None:
-    assert take_lock(lock, seconds=1.5) is None
+def test_with_one_slot_a_run_waits_while_another_holds_it(slot_base: Path, tmp_path: Path) -> None:
+    with slots_held(slot_base, tmp_path, 0):
+        assert take_slot(slot_base, seconds=1.5, KARAOKE_TEST_SLOTS="1") is None
 
 
-def test_the_full_check_lock_is_not_taken_twice_under_a_caller_that_holds_it(lock: Path) -> None:
-    """Callers used to wrap the whole script in `flock` of this lock: until they all stop, that must not deadlock."""
-    result = take_lock(lock, under=f"flock {lock}")
+@pytest.mark.parametrize(("slots", "held"), [("2", (0,)), ("4", (0, 1, 2))])
+def test_karaoke_test_slots_sets_how_many_runs_go_at_once(
+    slot_base: Path, tmp_path: Path, slots: str, held: tuple[int, ...]
+) -> None:
+    with slots_held(slot_base, tmp_path, *held):
+        assert take_slot(slot_base, seconds=1.5, KARAOKE_TEST_SLOTS=slots) is not None
+
+
+def test_a_slot_is_taken_at_once_when_all_are_free(slot_base: Path) -> None:
+    result = take_slot(slot_base)
+    assert result is not None
+    assert result.stdout.strip() == "took"
+
+
+@pytest.mark.usefixtures("all_slots_held")
+def test_a_run_waits_while_other_runs_hold_every_slot(slot_base: Path) -> None:
+    assert take_slot(slot_base, seconds=1.5) is None
+
+
+def test_a_caller_still_wrapping_the_script_in_flock_does_not_block_a_slot(slot_base: Path) -> None:
+    """Callers used to wrap the whole script in `flock` of the old single lock: until they all stop, that must not deadlock."""
+    result = take_slot(slot_base, under=f"flock {slot_base}")
     assert result is not None
     assert result.stdout.strip().endswith("took")
 
 
-LOCK_STUBS = (*STUBS, "docker", "npm", "node")  # the browser tests only run in the image now: no host Chrome to stub
+SLOT_STUBS = (*STUBS, "docker", "npm", "node")  # the browser tests only run in the image now: no host Chrome to stub
 
 
-def run_while_locked(repo: Path, tmp_path: Path, lock: Path, seconds: float = 4) -> tuple[bool, list[str]]:
-    """Run the real script with every tool it calls stubbed to log its command line, while another run holds LOCK. Return
+def run_while_slots_held(repo: Path, tmp_path: Path, slot_base: Path, seconds: float = 4) -> tuple[bool, list[str]]:
+    """Run the real script with every tool it calls stubbed to log its command line, while other runs hold every slot. Return
     whether it finished within SECONDS, and the tools it called."""
-    bin_dir, log = logging_stubs(tmp_path, LOCK_STUBS)
+    bin_dir, log = logging_stubs(tmp_path, SLOT_STUBS)
     run = subprocess.Popen(
         ["bash", "scripts/test-changed.sh"],  # noqa: S607
         cwd=repo, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
-        env=clean_env(PATH=path_with(bin_dir), KARAOKE_FULLCHECK_LOCK=str(lock)),
+        env=clean_env(PATH=path_with(bin_dir), KARAOKE_FULLCHECK_LOCK=str(slot_base)),
     )  # fmt: skip
     try:
         run.wait(timeout=seconds)
@@ -913,30 +965,30 @@ def branch_changing_all(repo: Path, *changed_files: str) -> None:
     install_scripts(repo)
 
 
-@pytest.mark.usefixtures("lock_held")
+@pytest.mark.usefixtures("all_slots_held")
 @pytest.mark.parametrize("changed_file", ["mcp_service/x.py", "frontend/src/x.ts", ".github/workflows/x.yml"])
-def test_sections_that_start_no_servers_run_while_another_run_holds_the_lock(
-    repo: Path, tmp_path: Path, lock: Path, changed_file: str
+def test_sections_that_start_no_servers_run_while_every_slot_is_held(
+    repo: Path, tmp_path: Path, slot_base: Path, changed_file: str
 ) -> None:
     branch_changing(repo, changed_file)
-    finished, calls = run_while_locked(repo, tmp_path, lock)
+    finished, calls = run_while_slots_held(repo, tmp_path, slot_base)
     assert finished, calls
     assert any(c.startswith("uvx ruff") for c in calls)
 
 
-@pytest.mark.usefixtures("lock_held")
+@pytest.mark.usefixtures("all_slots_held")
 @pytest.mark.parametrize("changed_file", ["notes_service/x.py", "karaoke_app/x.py", "tests/test_new_thing.py"])
-def test_sections_that_start_servers_wait_for_the_lock_after_the_rest(
-    repo: Path, tmp_path: Path, lock: Path, changed_file: str
+def test_sections_that_start_servers_wait_for_a_slot_after_the_rest(
+    repo: Path, tmp_path: Path, slot_base: Path, changed_file: str
 ) -> None:
     """Lint, the MCP server's suite and the player run first, so a run waits only once the rest is done."""
     branch_changing_all(repo, "mcp_service/x.py", "frontend/src/x.ts", changed_file)
-    finished, calls = run_while_locked(repo, tmp_path, lock)
+    finished, calls = run_while_slots_held(repo, tmp_path, slot_base)
     assert not finished
     assert any(c.startswith("uvx ruff") for c in calls)
     assert any("pytest" in c for c in calls), "the MCP server's suite runs before the wait"
     assert any(c.startswith(("npm", "docker run")) for c in calls), "the player runs before the wait"
-    assert not [c for c in calls if "docker run" in c and "karaoke-test" in c], "no test server starts before the lock"
+    assert not [c for c in calls if "docker run" in c and "karaoke-test" in c], "no test server starts before a slot"
     assert not [c for c in calls if "pytest" in c and "mcp" not in c and "--cov" in c and "tests " in f"{c} "]
 
 
@@ -944,19 +996,203 @@ SCRIPT = SCRIPTS / "test-changed.sh"
 
 
 def section_text(name: str) -> str:
-    """The script's text from `section "NAME` to the next section."""
+    """The script's text from the condition that starts section NAME up to its start."""
     text = SCRIPT.read_text()
-    start = text.index(f'section "{name}')
-    end = text.find("\n  section ", start + 1)
-    return text[start:end]
+    start = text.index(f'start_section "{name}')
+    return text[text.rindex("\nif ", 0, start) : start]
 
 
 @pytest.mark.parametrize("name", ["e2e pipeline", "root tests"])
-def test_the_sections_that_start_servers_or_stacks_take_the_lock(name: str) -> None:
-    assert "take_fullcheck_lock" in section_text(name)
+def test_the_sections_that_start_servers_or_stacks_take_a_slot(name: str) -> None:
+    assert "take_test_slot" in section_text(name)
 
 
-def test_the_test_servers_are_started_under_the_lock() -> None:
+def test_the_test_servers_are_started_in_a_slot() -> None:
     text = SCRIPT.read_text()
     servers = text[text.index("servers() {") :]
-    assert "take_fullcheck_lock" in servers[: servers.index("\n}\n")]
+    assert "take_test_slot" in servers[: servers.index("\n}\n")]
+
+
+def test_what_a_hooks_run_starts_never_sees_the_pushing_repo(repo: Path, tmp_path: Path) -> None:
+    """Git exports GIT_DIR to the pre-push hook; a test run started with it reads the pushing repo instead of its own
+    temp repos (33 check_cycles and commit message tests failed so)."""
+    clean_branch(repo)
+    bin_dir, log = logging_stubs(tmp_path, STUBS)
+    stub_tool(bin_dir, "uvx", f'echo "GIT_DIR=${{GIT_DIR-unset}}" >> "{log}"')
+    subprocess.run(
+        ["bash", "scripts/test-changed.sh"],  # noqa: S607
+        cwd=repo, capture_output=True, text=True, check=True,
+        env=clean_env(PATH=path_with(bin_dir), GIT_DIR=str(repo / ".git")),
+    )  # fmt: skip
+    assert "GIT_DIR=unset" in logged_calls(log)
+
+
+@pytest.mark.parametrize("service", ["notes_service", "separation_service"])
+def test_the_service_suites_run_with_no_gpu_so_they_need_no_gpu_lock(repo: Path, tmp_path: Path, service: str) -> None:
+    """The checks never use the GPU, so hiding it replaces taking turns on its lock with every other run and GPU job."""
+    branch_changing(repo, f"{service}/x.py")
+    bin_dir, log = logging_stubs(tmp_path, (*STUBS, "docker", "curl", "timeout"))
+    stub_tool(bin_dir, "uv", f'echo "uv gpus=${{CUDA_VISIBLE_DEVICES-all}} $*" >> "{log}"')
+    stub_tool(bin_dir, "timeout", 'shift; exec "$@"')
+    result = subprocess.run(
+        ["bash", "scripts/test-changed.sh"],  # noqa: S607
+        cwd=repo, capture_output=True, text=True,
+        env=clean_env(PATH=path_with(bin_dir), TEST_MINIO_ENDPOINT="x:1", TEST_REDPANDA_BROKERS="x:2"),
+    )  # fmt: skip
+    (suite,) = [c for c in logged_calls(log) if "pytest" in c]
+    assert suite.startswith("uv gpus= "), result.stderr
+
+
+def test_the_checks_take_no_lock_that_serialises_whole_runs() -> None:
+    """Each run has its own project, ports and folders, so nothing is left to take turns on but the test slots."""
+    script = SCRIPT.read_text()
+    assert "karaoke-gpu.lock" not in script
+    assert "karaoke-e2e.lock" not in script
+
+
+def run_tmpdir(repo: Path, tmp_path: Path, outer: Path) -> Path:
+    """The TMPDIR a run with TMPDIR=OUTER gave the tools it called."""
+    bin_dir, log = logging_stubs(tmp_path, STUBS)
+    stub_tool(bin_dir, "uvx", f'echo "tmp=$TMPDIR" >> "{log}"')
+    stubbed = clean_env(PATH=path_with(bin_dir), TMPDIR=str(outer), TEST_RERUN="1")
+    subprocess.run(["bash", "scripts/test-changed.sh"], cwd=repo, capture_output=True, text=True, check=True, env=stubbed)  # noqa: S607
+    (found,) = {c.removeprefix("tmp=") for c in logged_calls(log) if c.startswith("tmp=")}
+    return Path(found)
+
+
+def test_each_run_has_a_temporary_folder_of_its_own_and_removes_it(repo: Path, tmp_path: Path) -> None:
+    clean_branch(repo)
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    first, second = run_tmpdir(repo, tmp_path, outer), run_tmpdir(repo, tmp_path, outer)
+    assert first.parent == second.parent == outer
+    assert first.name.startswith("karaoke-run.")
+    assert first != second
+    assert list(outer.iterdir()) == []
+
+
+@pytest.mark.parametrize(("machine", "slots"), [("20 61", 3), ("4 15", 1), ("2 4", 1), ("64 32", 2), ("64 256", 10)])
+def test_the_number_of_test_slots_follows_the_machines_cores_and_memory(repo: Path, machine: str, slots: int) -> None:
+    assert sh(repo, f"default_slots {machine}").stdout.strip() == str(slots)
+
+
+def test_this_machines_own_cores_and_memory_give_at_least_one_slot(repo: Path) -> None:
+    assert int(sh(repo, "default_slots").stdout) >= 1
+
+
+# Admission: how many runs go at once follows the machine's load and free memory at the time, under the slot count
+@pytest.mark.parametrize(("load", "free_gib"), [(999, 48), (0.5, 2)], ids=["loaded", "short of memory"])
+def test_a_second_run_waits_while_the_machine_has_no_room(slot_base: Path, tmp_path: Path, load: float, free_gib: int) -> None:
+    with slots_held(slot_base, tmp_path, 0):
+        busy = machine(tmp_path, load, free_gib)
+        assert take_slot(slot_base, seconds=1.5, KARAOKE_TEST_SLOTS=THREE_SLOTS, **busy) is None
+
+
+def test_the_only_run_starts_however_loaded_the_machine_is(slot_base: Path, tmp_path: Path) -> None:
+    assert take_slot(slot_base, seconds=3, **machine(tmp_path, load=999, free_gib=0)) is not None
+
+
+def test_a_waiting_run_starts_once_the_load_falls(slot_base: Path, tmp_path: Path) -> None:
+    busy = machine(tmp_path, load=999)
+    with slots_held(slot_base, tmp_path, 0):
+        calm_later = subprocess.Popen(["bash", "-c", f'sleep 1.5; echo "0.5 0.5 0.5 1/9 1" > "{busy["KARAOKE_LOADAVG"]}"'])  # noqa: S603, S607
+        started = time.monotonic()
+        result = take_slot(slot_base, seconds=15, KARAOKE_TEST_SLOTS=THREE_SLOTS, **busy)
+        waited = time.monotonic() - started
+        calm_later.wait()
+    assert result is not None
+    assert waited >= 1.5
+
+
+def test_a_run_waits_until_the_load_of_one_just_admitted_can_show(slot_base: Path, tmp_path: Path) -> None:
+    with slots_held(slot_base, tmp_path, 0):
+        assert take_slot(slot_base, seconds=1.5, KARAOKE_TEST_SLOTS=THREE_SLOTS, KARAOKE_SETTLE_SECONDS="600") is None
+
+
+# Sections of one run go side by side: start_section NAME COMMAND... and, at the end, finish_sections
+def sections(tmp_path: Path, script: str, **env: str) -> subprocess.CompletedProcess[str]:
+    return sh(tmp_path, f'set -euo pipefail; section_logs="{tmp_path}"; {script}', **env)
+
+
+# Waits (3 s at most) until the other section has started, so it only passes when both run at once
+MEET = 'meet() {{ touch "$1"; for _ in $(seq 1 30); do [ -f "$2" ] && return 0; sleep 0.1; done; return 1; }}; '
+BOTH = MEET.format() + "start_section one meet a b; start_section two meet b a; finish_sections"
+
+
+def test_two_sections_run_at_once(tmp_path: Path) -> None:
+    assert sections(tmp_path, BOTH, KARAOKE_TEST_JOBS="2").returncode == 0
+
+
+def test_no_more_sections_run_at_once_than_karaoke_test_jobs_says(tmp_path: Path) -> None:
+    assert sections(tmp_path, BOTH, KARAOKE_TEST_JOBS="1").returncode != 0
+
+
+def test_each_sections_output_is_printed_whole_under_its_name_with_its_time(tmp_path: Path) -> None:
+    talk = 'talk() { echo "$1 first"; sleep 0.3; echo "$1 last"; }; '
+    script = talk + "start_section one talk a; start_section two talk b; finish_sections"
+    result = sections(tmp_path, script, KARAOKE_TEST_JOBS="2")
+    assert result.returncode == 0, result.stderr
+    for name, word in (("one", "a"), ("two", "b")):
+        assert re.search(rf"== \[[0-9:]+\] {name}\n{word} first\n{word} last\n-- {name} took \d+s", result.stdout)
+
+
+def test_a_failing_section_fails_the_run_by_name_with_its_log_and_the_others_finish(tmp_path: Path) -> None:
+    script = (
+        'bad() { echo "the reason"; false; echo "not reached"; }; good() { sleep 0.5; touch finished; }; '
+        "start_section broken bad; start_section fine good; finish_sections; echo went on"
+    )
+    result = sections(tmp_path, script, KARAOKE_TEST_JOBS="2")
+    assert result.returncode != 0
+    assert "the reason" in result.stdout
+    assert "not reached" not in result.stdout
+    assert "went on" not in result.stdout
+    assert "test-changed: failed sections: broken" in result.stderr
+    assert (tmp_path / "finished").exists()
+
+
+def test_a_run_tests_its_services_side_by_side(repo: Path, tmp_path: Path) -> None:
+    branch_changing_all(repo, "notes_service/x.py", "separation_service/x.py")
+    bin_dir, log = logging_stubs(tmp_path, (*STUBS, "docker", "curl"))
+    stub_tool(
+        bin_dir,
+        "uv",
+        'case "$*" in *pytest*"not api"*) here=$(basename "$PWD"); touch "$TOGETHER/$here"\n'
+        '  for _ in $(seq 1 50); do [ -f "$TOGETHER/notes_service" ] && [ -f "$TOGETHER/separation_service" ] && exit 0\n'
+        "  sleep 0.1; done; exit 1 ;; esac",
+    )
+    env = clean_env(
+        PATH=path_with(bin_dir),
+        TEST_MINIO_ENDPOINT="x:1",
+        TEST_REDPANDA_BROKERS="x:2",
+        KARAOKE_TEST_JOBS="3",
+        TOGETHER=str(tmp_path),
+    )
+    result = subprocess.run(["bash", "scripts/test-changed.sh"], cwd=repo, capture_output=True, text=True, env=env)  # noqa: S607
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+# Benchmarks (@pytest.mark.slow) assert wall-clock time, which a shared machine can't promise: only the release level
+# (--images, as CI's full job runs it) takes them in.
+def pytest_selections(repo: Path, tmp_path: Path, *flags: str) -> list[str]:
+    """The pytest -m expression of each suite a run of every area starts."""
+    areas = ("karaoke_app", "separation_service", "notes_service", "mcp_service", "frontend")
+    branch_changing_all(repo, "shared/x.py", *(f"{area}/x.py" for area in areas))  # shared/ means every suite runs
+    bin_dir, log = logging_stubs(tmp_path, (*STUBS, "docker", "curl"))
+    env = clean_env(PATH=path_with(bin_dir), TEST_MINIO_ENDPOINT="x:1", TEST_REDPANDA_BROKERS="x:2")
+    command = ["bash", "scripts/test-changed.sh", *flags]
+    subprocess.run(command, cwd=repo, capture_output=True, text=True, env=env)  # noqa: S603 - the script under test
+    suites = [x for x in logged_calls(log) if "pytest" in x and ("--cov-report=" in x or "tests/shared tests/utils" in x)]
+    marked = [re.search(r" -m (?!pytest)(.*)", line) for line in suites]
+    return [found[1] if found else "" for found in marked]
+
+
+def test_a_run_below_the_release_level_leaves_the_benchmarks_out(repo: Path, tmp_path: Path) -> None:
+    selections = pytest_selections(repo, tmp_path)
+    assert len(selections) == 5, selections  # four services and shared
+    assert all("not slow" in selected for selected in selections), selections
+
+
+def test_the_release_level_runs_the_benchmarks(repo: Path, tmp_path: Path) -> None:
+    selections = pytest_selections(repo, tmp_path, "--images")
+    assert len(selections) == 5, selections
+    assert not any("slow" in selected for selected in selections), selections

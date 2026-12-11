@@ -12,7 +12,7 @@ import pytest
 
 pytestmark = pytest.mark.e2e
 
-MCP_URL = os.getenv("E2E_MCP_URL", "https://localhost:8443/mcp")
+MCP_URL = os.environ["E2E_MCP_URL"]
 TOKEN = os.getenv("KARAOKE_MCP_TOKEN", "e2e-mcp-token")
 HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
 STARTUP = 120  # seconds the MCP server and Caddy may take to answer after `up`

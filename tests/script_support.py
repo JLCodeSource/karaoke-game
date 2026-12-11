@@ -19,6 +19,13 @@ def load_script(name: str) -> ModuleType:
     return module
 
 
+def script_function(name: str, script: str = "test-changed.sh") -> str:
+    """The text of the shell function NAME in scripts/SCRIPT, up to its closing brace."""
+    text = (SCRIPTS / script).read_text()
+    start = text.index(f"{name}() {{")
+    return text[start : text.index("\n}\n", start)]
+
+
 def fake_on_path(folder: Path, name: str, script: str) -> str:
     """Write ``script`` as an executable ``name`` in ``folder``/bin; return a PATH that finds it before the real one."""
     bin_dir = folder / "bin"

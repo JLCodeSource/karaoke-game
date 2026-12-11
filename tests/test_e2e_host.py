@@ -28,7 +28,7 @@ def test_the_host_is_granted_with_the_apps_own_command_line() -> None:
 
 def test_the_e2e_step_makes_the_host_before_the_browser_tests() -> None:
     script = (SCRIPTS / "test-changed.sh").read_text()
-    step = script[script.index('section "e2e browsers') :]
+    step = script[script.index("e2e browsers (frontend/e2e/specs)") :]
     assert step.index("scripts/e2e_host.py") < step.index("browser_e2e")
 
 
