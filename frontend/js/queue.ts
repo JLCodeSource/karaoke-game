@@ -18,6 +18,8 @@ export interface Turn {
   mine?: boolean;
   /** A signed-in singer queued it for themself: its result and video go to their account (never says whose). */
   has_account?: boolean;
+  /** How long another phone may still join it as a duet. */
+  duet_seconds?: number | null;
 }
 
 /** The whole queue as GET /api/v1/queue answers. */

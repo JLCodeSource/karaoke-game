@@ -28,6 +28,8 @@ export interface RemoteView {
   now: Turn | null;
   waiting: WaitingRow[];
   next: NextButton;
+  /** "Join as duet" is on offer on this phone. */
+  duet: boolean;
 }
 
 /** One song in the search results. */
@@ -57,6 +59,8 @@ export interface Remote {
   search(text: string): Promise<void>;
   add(song: SongChoice, singersText: string, fair: boolean): Promise<void>;
   skip(): Promise<void>;
+  /** Join the turn being sung, under the first name typed. */
+  join(singersText: string): Promise<void>;
   move(entryId: string, by: -1 | 1): Promise<void>;
   remove(entryId: string): Promise<void>;
   /** Ask the TV to show a mic (phone) join code. */
@@ -89,7 +93,7 @@ export function remoteView(turns: readonly Turn[], host = false): RemoteView {
       ? { text: "Finish this turn", disabled: false }
       : { text: "Nobody is waiting", disabled: true }
     : { text: now ? "Skip to the next turn" : "Start the first turn", disabled: false };
-  return { now, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1, canChange: mayChange(turn, host) })), next };
+  return { now, duet: false, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1, canChange: mayChange(turn, host) })), next };
 }
 
 export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h as ReturnType<typeof setTimeout>) }: RemoteOptions): Remote {
@@ -160,6 +164,7 @@ export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, m
         return turn ? `Next turn: ${turn.title}` : "That was the last turn";
       });
     },
+    join: async () => {},
     move: (entryId, by) => change(async () => (await queue.move(entryId, by), null)),
     remove: (entryId) => change(async () => (await queue.remove(entryId), null)),
     async addMic() {
