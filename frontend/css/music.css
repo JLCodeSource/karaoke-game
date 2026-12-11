@@ -18,3 +18,16 @@ td.cover.found img { outline: 2px solid var(--link); }
 #folder-list, #browse-list { list-style: none; padding: 0; margin: 8px 0; }
 #folder-list li, #browse-list li { padding: 4px 0; display: flex; gap: 8px; align-items: center; }
 #folder-status { min-height: 1.4em; color: var(--dim); }
+td.found > button { margin-left: 8px; }
+/* The library with the night's queue beside it; one column on a narrow screen, the queue first and foldable. */
+main.library-layout { max-width: 1300px; display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 20px; align-items: start; }
+.library-layout aside { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
+#tonight summary { cursor: pointer; font-weight: 600; }
+#tonight-list { padding-left: 1.5rem; }
+#tonight-list li { padding: 4px 0; }
+#tonight-list li.singing { color: var(--link); }
+#tonight-list button { margin-left: 6px; }
+@media (max-width: 800px) {
+  main.library-layout { grid-template-columns: minmax(0, 1fr); }
+  .library-layout aside { order: -1; position: static; max-height: none; }
+}
