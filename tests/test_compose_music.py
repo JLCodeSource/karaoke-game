@@ -6,7 +6,7 @@ from pathlib import Path
 
 import yaml
 
-from tests.compose_support import ROOT, base_resolved, environ_without, service_environment, stack_environment
+from tests.compose_support import ROOT, environ_without, service_environment, service_settings, stack_environment
 
 MUSIC_SETTINGS = ("MUSIC_DIR", "MUSIC_HOST_ROOT", "KARAOKE_DATA_DIR")
 
@@ -19,8 +19,7 @@ def environ_without_music() -> dict[str, str]:
 def music_mounts(**env: str) -> list[dict[str, object]]:
     """The karaoke-app's bind mounts that end up at /music, under an environment with no music settings but ENV."""
     clean = environ_without_music() | stack_environment(**env)
-    services = base_resolved(clean)["services"]
-    volumes = services["karaoke-app"]["volumes"]  # type: ignore[index]
+    volumes = service_settings("karaoke-app", clean)["volumes"]
     assert isinstance(volumes, list)
     return [v for v in volumes if v["target"] == "/music"]
 
