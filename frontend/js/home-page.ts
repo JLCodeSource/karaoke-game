@@ -50,6 +50,8 @@ const queueClient = createQueueClient();
 let working = false;
 let pollTimer: ReturnType<typeof setTimeout> | undefined;
 
+/** The line under the tabs that tells what just happened. */
+const say = (words: string): void => void ($("status").textContent = words);
 const pitchLabel = (item: LibraryItem): string => (item.hasPitch === null ? "Not known" : item.hasPitch ? "Pitch" : "No pitch");
 /** Only a folder file that is not in the game yet can be chosen. */
 const choosable = (item: LibraryItem): boolean => item.fileId !== null && item.songId === null;
@@ -77,9 +79,9 @@ function drawState(tr: ItemRow): void {
 async function addToQueue(songId: string, title: string): Promise<void> {
   try {
     await queueClient.add(songId, myName ? [myName] : []);
-    $("status").textContent = `Added ${title} to the queue.`;
+    say(`Added ${title} to the queue.`);
   } catch (err) {
-    $("status").textContent = describeQueueError(err);
+    say(describeQueueError(err));
   }
 }
 
@@ -100,7 +102,7 @@ function pickBox(item: LibraryItem): HTMLInputElement {
 /** A name was kept or a rename undone: read the library again, then say what happened. */
 async function namedWith(words: string): Promise<void> {
   await refresh(true);
-  $("status").textContent = words;
+  say(words);
 }
 
 function row(item: LibraryItem): ItemRow {
@@ -188,10 +190,10 @@ async function retry(item: LibraryItem): Promise<void> {
   try {
     await changeSong(item.songId, "retry");
     reasons.delete(item.songId);
-    $("status").textContent = `${item.title} is queued again: it can be sung once it is ready.`;
+    say(`${item.title} is queued again: it can be sung once it is ready.`);
     await refresh(true);
   } catch (err) {
-    $("status").textContent = describeError(err);
+    say(describeError(err));
   }
 }
 
@@ -231,7 +233,7 @@ function draw(): void {
   $("library-rows").replaceChildren(...shown.map(row));
   $<HTMLInputElement>("select-all").checked = false;
   showChosen();
-  $("status").textContent = countLabel(shown.length, split[view].length);
+  say(countLabel(shown.length, split[view].length));
 }
 
 let latest = 0;
@@ -239,7 +241,7 @@ let latest = 0;
 async function refresh(quietly = false): Promise<void> {
   const ask = ++latest;
   const q = $<HTMLInputElement>("search").value;
-  if (!quietly) $("status").textContent = "Reading the library…";
+  if (!quietly) say("Reading the library…");
   try {
     const [songs, music] = await Promise.all([
       listAllSongs({ params: libraryParams({ q }) }),
@@ -256,7 +258,7 @@ async function refresh(quietly = false): Promise<void> {
     draw();
   } catch (err) {
     if (ask === latest) {
-      $("status").textContent = describeError(err);
+      say(describeError(err));
       if (quietly) followQueue(queueOf()); // a failed read is not the end of the wait
     }
   }
@@ -274,7 +276,7 @@ async function processChosen(): Promise<void> {
     for (const [i, tr] of rows.entries()) {
       notes.set(tr.item.key, "Adding…");
       drawState(tr);
-      $("status").textContent = `Adding ${i + 1} of ${rows.length}…`;
+      say(`Adding ${i + 1} of ${rows.length}…`);
       const result = await importOneSong(Number(tr.item.fileId), tr.item.title, { host });
       results.push(result);
       settle(tr, result);
@@ -291,7 +293,7 @@ async function processChosen(): Promise<void> {
   chosen.clear();
   showChosen();
   await refresh(true); // the queue is the server's: the songs just added are in it now
-  $("status").textContent = importSummary(results);
+  say(importSummary(results));
 }
 
 /** Show what became of one file: one that is in the game now leaves the pool for the queue, which the next read shows. */
@@ -328,19 +330,19 @@ let stopLookup = false;
 async function findLyrics(): Promise<void> {
   const find = $<HTMLButtonElement>("find-lyrics");
   const stop = $("stop-lookup");
-  const say = (words: string): void => void ($("lookup-status").textContent = words);
+  const progress = (words: string): void => void ($("lookup-status").textContent = words);
   stopLookup = false;
   find.disabled = true;
   stop.hidden = false;
-  say("Asking LRCLIB…");
+  progress("Asking LRCLIB…");
   try {
     const totals = await runLookup(() => lookupLyrics({ limit: LOOKUP_BATCH }, { host: true }), {
       stopped: () => stopLookup,
-      onProgress: (so) => say(`${lookupSums(so)}…`),
+      onProgress: (so) => progress(`${lookupSums(so)}…`),
     });
-    say(lookupWords(totals));
+    progress(lookupWords(totals));
   } catch (err) {
-    say(describeError(err)); // including "Online lookups are switched off (ENRICH_ONLINE=0)"
+    progress(describeError(err)); // including "Online lookups are switched off (ENRICH_ONLINE=0)"
   }
   find.disabled = false;
   stop.hidden = true;
