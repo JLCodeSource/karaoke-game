@@ -36,6 +36,7 @@ js/mic.js
 js/phone.js
 js/phone-box.js
 js/phone-page.js
+js/phone-sign-in.js
 js/dom.js
 js/music-page.js
 js/first-run.js
