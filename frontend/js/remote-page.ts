@@ -1,4 +1,5 @@
 // The phone remote's page (remote.html). Wiring only: remote.ts decides, this draws.
+import { whoAmI } from "./account.js";
 import { byId as $, makeBadge, makeButton, say } from "./dom.js";
 import { listSongs } from "./ingest.js";
 import { debounce } from "./library.js";
@@ -79,4 +80,9 @@ $("remote-disconnect").onclick = () => remote.disconnect();
 $("remote-form").onsubmit = (event) => event.preventDefault(); // Enter in a field must not reload the page
 $("remote-search").oninput = debounce(() => void remote.search($<HTMLInputElement>("remote-search").value), 250);
 remote.start();
+// a signed-in singer sings what they queue, unless the box says otherwise (emptied: anyone)
+void whoAmI().then((me) => {
+  const singers = $<HTMLInputElement>("remote-singers");
+  if (me && !singers.value) singers.value = me.name;
+});
 void remote.search("");
