@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* The library can be sorted by newest, title or artist, and shows each rated song's difficulty stars.
+
 ### Administrators, sign-up approval and an Admin page
 
 * A new role above hosts: `host_cli promote-admin <name>` (and `demote-admin`). The **Admin** page lists every account

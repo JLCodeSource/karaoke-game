@@ -1,5 +1,6 @@
 // The home page's library: catalog songs and music-folder files in one list (pure functions; home-page.ts draws it).
 import { BY_NAME, coverUrl, type SongSummary } from "./library.js";
+import type { Difficulty } from "./difficulty.js";
 import { artUrl, type MusicFile } from "./music.js";
 
 /** One song of the library: in the game, in your folders, or both (an imported file is both, shown once). */
@@ -17,6 +18,8 @@ export interface LibraryItem {
   /** Whether the file has a pitch trace; null when nobody knows. */
   hasPitch: boolean | null;
   cover: string | null;
+  /** The rating of its sung notes; null when it has none. */
+  difficulty: Difficulty | null;
   /** The file's tags hold a placeholder ("Track 01", "Unknown Artist") and no name was chosen for it. */
   nameUnknown: boolean;
   /** The file's path in its folder before the game renamed it, which Undo puts back; null when it was not renamed. */
@@ -46,6 +49,7 @@ function songItem(song: SongSummary): LibraryItem {
     hasLyrics: song.has_lyrics === true,
     hasPitch: song.difficulty ? true : null, // a rating exists only once the song has sung notes
     cover: coverUrl(song),
+    difficulty: song.difficulty ?? null,
     ...NAME_KNOWN,
   };
 }
@@ -75,6 +79,7 @@ function fileItem(file: MusicFile): LibraryItem {
     hasLyrics: false,
     hasPitch: null,
     cover: null,
+    difficulty: null,
     ...NAME_KNOWN,
   };
   addFile(item, file);
