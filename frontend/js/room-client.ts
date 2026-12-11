@@ -2,7 +2,7 @@
 // The server's side of the messages is karaoke_app/phone_routes.py (docs/api.md).
 
 import {
-  createBackoff, createPlayerCall, FINAL_CLOSES, openRoom, openSocket, roomSocketUrl, type PhoneRoom, type RecordingRequest, type RecordingState, type SeatInfo, type SignalMessage,
+  createBackoff, createPlayerCall, FINAL_CLOSES, followTracks, openRoom, openSocket, roomSocketUrl, type PhoneRoom, type RecordingRequest, type RecordingState, type SeatInfo, type SignalMessage,
 } from "./phone.js";
 
 /** How many sing at once: the server lets no more than this many phones have their mic on. */
@@ -112,19 +112,11 @@ export async function openRoomClient({
   };
   const sit = (info: SeatInfo): Member => {
     const seat: Seat = { ...info, audio: null, camera: null };
-    const watched = new WeakSet<MediaStream>(); // streams whose track changes we follow
     const call = createPlayerCall({
       RTC: RTCPeerConnectionImpl ?? RTCPeerConnection,
       now,
       send: (message) => send(seat.id, message),
-      onStream: (media) => {
-        if (!watched.has(media)) {
-          watched.add(media);
-          // the phone switching its camera on or off changes the stream's tracks
-          for (const type of ["addtrack", "removetrack"]) media.addEventListener(type, () => take(seat, media));
-        }
-        take(seat, media);
-      },
+      onStream: followTracks((media) => take(seat, media)),
       onConnected: () => {},
       onHealth: (health) => tell({ type: "seat-health", seat, health }),
       onRecordingRequest: (request) => recordingRequested(seat.id, request),

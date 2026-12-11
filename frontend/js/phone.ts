@@ -248,6 +248,18 @@ export async function openRoom(fetchImpl: typeof fetch): Promise<PhoneRoom> {
   return { room: body.room, playerToken: body.player_token, joinUrl: body.join_url, qrSvg: body.qr_svg };
 }
 
+/** A stream handler that runs `onChange` now, and again whenever the phone adds or removes a track (its camera). */
+export function followTracks(onChange: (stream: MediaStream) => void): (stream: MediaStream) => void {
+  const followed = new WeakSet<MediaStream>();
+  return (stream) => {
+    if (!followed.has(stream)) {
+      followed.add(stream);
+      for (const type of ["addtrack", "removetrack"]) stream.addEventListener(type, () => onChange(stream));
+    }
+    onChange(stream);
+  };
+}
+
 /** The player's end of the call with one phone: it answers the phone's offers and watches that its media keeps moving.
  * `send` takes what is for that phone. */
 export function createPlayerCall({
