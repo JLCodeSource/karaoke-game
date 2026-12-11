@@ -1,9 +1,16 @@
 // The TV page's hold on the night's phone room: each turn's player in the frame gets a link to it that behaves like
 // the one a player of its own opens (phone.ts), while the room and the call with the phone stay with this page.
 import type { openPhoneLink, PhoneLink } from "./phone.js";
+import type { SingerFeed } from "./second-singer.js";
 import { openRoomClient, type RoomClientOptions, type RoomClient, type SeatEvent } from "./room-client.js";
 
-export type LinkRequest = Pick<Parameters<typeof openPhoneLink>[0], "room" | "release" | "onStream" | "onState" | "onHealth" | "onRecordingRequest" | "onClosed">;
+export type LinkRequest = Pick<Parameters<typeof openPhoneLink>[0], "room" | "release" | "onStream" | "onState" | "onHealth" | "onRecordingRequest" | "onClosed"> & {
+  /** The turn's second singer, as their phone's sound arrives; null when there is none any more. */
+  onSecond?: (feed: SingerFeed | null) => void;
+};
+
+/** A link for each turn's player, and the TV page's say on who the turn's singers are. */
+export type TvRoom = ((request: LinkRequest) => Promise<PhoneLink>) & { singers(names: readonly string[]): void };
 
 export interface TvRoomOptions {
   openClient?: (options: RoomClientOptions) => Promise<RoomClient>;
@@ -17,7 +24,7 @@ interface Player {
   media: MediaStream | null;
 }
 
-export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks) => new MediaStream(tracks) }: TvRoomOptions = {}): (request: LinkRequest) => Promise<PhoneLink> {
+export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks) => new MediaStream(tracks) }: TvRoomOptions = {}): TvRoom {
   let client: RoomClient | null = null;
   let player: Player | null = null; // only the latest player hears the room
   let connected = false;
@@ -108,9 +115,10 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
       },
     };
   };
-  return (request) => {
-    const link = opening.then(() => open(request));
-    opening = link.catch(() => {}); // a room that failed to open does not block the next player
-    return link;
+  const link = (request: LinkRequest): Promise<PhoneLink> => {
+    const opened = opening.then(() => open(request));
+    opening = opened.catch(() => {}); // a room that failed to open does not block the next player
+    return opened;
   };
+  return Object.assign(link, { singers: (_names: readonly string[]) => {} });
 }
