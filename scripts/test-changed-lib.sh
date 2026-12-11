@@ -92,7 +92,7 @@ on_error() {
 e2e_ports() {
   local names=(KAFKA SCHEMA PROXY ADMIN CONSOLE MINIO MINIO_CONSOLE SEPARATION NOTES API) ports i
   # Distinct, and below the kernel's ephemeral range so nothing takes them before docker binds them (shared/testing/ports.py)
-  mapfile -t ports < <(python3 -m shared.testing.ports "$((${#names[@]} + 2))")  # + Caddy's two
+  mapfile -t ports < <(python3 -m shared.testing.ports "$((${#names[@]} + 2))" --owner $$)  # + Caddy's two
   for i in "${!names[@]}"; do export "HOST_PORT_${names[$i]}=${ports[$i]}"; done
   # Caddy's (the https profile, in front of the MCP server): the last two
   export HTTPS_PORT=${ports[${#names[@]}]} HTTP_PORT=${ports[$((${#names[@]} + 1))]}
@@ -162,31 +162,106 @@ stack_leftovers() {
   [ -z "$left" ] || { echo "test-changed: compose project $1 left behind:" >&2; echo "$left" >&2; return 1; }
 }
 
-# take_fullcheck_lock: wait for, then hold until the run ends, the lock that serialises test servers and compose stacks
-# between runs (KARAOKE_FULLCHECK_LOCK, default /tmp/karaoke-fullcheck.lock). Only the sections that start them take it, so
-# lint, types and the player's unit tests run while another run holds it. A caller that still wraps the whole script in
-# flock of the same file already holds it for this run: waiting on it then would never end.
-take_fullcheck_lock() {
-  local lock=${KARAOKE_FULLCHECK_LOCK:-/tmp/karaoke-fullcheck.lock}
-  [ -z "${fullcheck_locked:-}" ] || return 0
-  fullcheck_locked=1
-  exec 9>>"$lock"
-  if flock -n 9 || lock_held_by_caller "$lock"; then return 0; fi
-  echo "test-changed: waiting for $lock (another run's test servers)"
-  flock 9
-}
+# free_port: a free host port for a test server, below the ephemeral range (shared/testing/ports.py). Run from the repo root.
+free_port() { python3 -m shared.testing.ports 1 --owner $$; }
 
-# lock_held_by_caller FILE: succeeds when a process this shell descends from holds an flock on FILE (/proc/locks).
-lock_held_by_caller() {
-  local inode holders pid=$$
-  inode=$(stat -c %i "$1") || return 1
-  holders=" $(awk -v inode="$inode" '$2 == "FLOCK" { split($6, id, ":"); if (id[3] == inode) printf "%s ", $5 }' /proc/locks)"
-  while [ "$pid" -gt 1 ]; do
-    if [[ $holders == *" $pid "* ]]; then return 0; fi
-    pid=$(awk '{ print $4 }' "/proc/$pid/stat" 2>/dev/null) || return 1
+# wait_for WHAT SECONDS COMMAND...: run COMMAND once a second until it succeeds, SECONDS times at most.
+wait_for() {
+  for _ in $(seq 1 "$2"); do
+    if "${@:3}" >/dev/null 2>&1; then return 0; fi
+    sleep 1
   done
+  echo "test-changed: $1 did not become ready" >&2
   return 1
 }
 
-# free_port: a free host port for a test server, below the ephemeral range (shared/testing/ports.py). Run from the repo root.
-free_port() { python3 -m shared.testing.ports 1; }
+# default_slots [CPUS GIB]: how many runs this machine takes at once (this one's cores and memory when not given): one per
+# 6 cores and per 16 GiB, at least one and at most two. Each run also builds images and drives browsers: four at once took
+# a 20-core machine to a load of 72, where timing-sensitive browser tests fail. KARAOKE_TEST_SLOTS overrides it.
+default_slots() {
+  local cpus=${1:-$(nproc)} gib=${2:-$(awk '/^MemTotal:/ { printf "%.0f", $2 / 1048576 }' /proc/meminfo)} slots
+  local least=1 most=2
+  slots=$((cpus / 6 < gib / 16 ? cpus / 6 : gib / 16))
+  slots=$((slots < least ? least : slots))
+  echo $((slots < most ? slots : most))
+}
+
+# take_test_slot: wait for, then hold until the run ends, one of KARAOKE_TEST_SLOTS (default: default_slots) test
+# slots, so that many runs start test servers and compose stacks at once and the rest wait. Slot N is an flock on <KARAOKE_FULLCHECK_LOCK>.N (default
+# /tmp/karaoke-fullcheck.lock.N). Only the sections that start servers or stacks take one, so lint, types and the player's
+# unit tests never wait.
+take_test_slot() {
+  local base=${KARAOKE_FULLCHECK_LOCK:-/tmp/karaoke-fullcheck.lock} slots=${KARAOKE_TEST_SLOTS:-$(default_slots)} slot said=''
+  [ -z "${test_slot:-}" ] || return 0
+  while :; do
+    for ((slot = 0; slot < slots; slot++)); do
+      exec 9>>"$base.$slot"
+      if flock -n 9; then
+        test_slot=$slot
+        return 0
+      fi
+      exec 9>&-
+    done
+    [ -n "$said" ] || echo "test-changed: waiting for one of $slots test slots ($base.N), all held by other runs"
+    said=1
+    sleep 2
+  done
+}
+
+# Sections that don't depend on each other run side by side, KARAOKE_TEST_JOBS at once (default: default_slots). Each one
+# writes its own log under $section_logs, printed whole when it ends, so the logs never interleave.
+section_pids=() section_names=() section_began=() failed_sections=()
+
+# start_section NAME COMMAND...: run COMMAND as the section NAME, in a shell of its own, once there is room for it.
+start_section() {
+  local name=$1 limit=${KARAOKE_TEST_JOBS:-$(default_slots)} log
+  shift
+  while [ "${#section_pids[@]}" -ge "$limit" ]; do reap_section; done
+  log="$section_logs/section-${#section_began[@]}.log"
+  echo "== [$(date -u +%H:%M:%S)] started: $name"
+  (
+    set -eE
+    current=$name
+    trap 'on_error "$?" "$BASH_COMMAND" "$LINENO"' ERR
+    "$@"
+  ) >"$log" 2>&1 &
+  section_pids[${#section_began[@]}]=$!
+  section_names[${#section_began[@]}]=$name
+  section_began[${#section_began[@]}]=$SECONDS
+}
+
+# reap_section: wait for whichever section ends next, print its log under its name, and note it when it failed.
+reap_section() {
+  local done_pid='' status=0 n
+  wait -n -p done_pid "${section_pids[@]}" || status=$?
+  for n in "${!section_pids[@]}"; do
+    [ "${section_pids[$n]}" = "$done_pid" ] || continue
+    echo "== [$(date -u +%H:%M:%S)] ${section_names[$n]}"
+    cat "$section_logs/section-$n.log"
+    echo "-- ${section_names[$n]} took $((SECONDS - section_began[n]))s"
+    [ "$status" -eq 0 ] || failed_sections+=("${section_names[$n]}")
+    unset "section_pids[$n]"
+  done
+}
+
+# finish_sections: wait for every section still running; fail, naming them, when any section failed.
+finish_sections() {
+  while [ "${#section_pids[@]}" -gt 0 ]; do reap_section; done
+  [ "${#failed_sections[@]}" -eq 0 ] || {
+    local IFS=,
+    echo "test-changed: failed sections: ${failed_sections[*]}" >&2
+    return 1
+  }
+}
+
+# stop_sections: end the sections still running, and all they started, when the run is cut short.
+stop_sections() {
+  local pid
+  for pid in "${section_pids[@]}"; do kill_tree "$pid"; done
+  section_pids=()
+}
+kill_tree() {
+  local child
+  for child in $(pgrep -P "$1" || true); do kill_tree "$child"; done
+  kill "$1" 2>/dev/null || true
+}

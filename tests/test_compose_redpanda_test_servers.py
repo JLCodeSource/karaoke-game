@@ -8,15 +8,11 @@ import sys
 
 from shared.testing.redpanda_options import broker_options, container_options
 from tests.compose_support import ROOT
+from tests.script_support import script_function
 from tests.test_compose_ports import e2e_step
 
 SCRIPT = ROOT / "scripts" / "test-changed.sh"
 ARGS_SCRIPT = ROOT / "scripts" / "redpanda_test_args.py"
-
-
-def servers_function() -> str:
-    text = SCRIPT.read_text()
-    return text[text.index("servers() {") : text.index("compose_name() {")]
 
 
 def test_the_args_script_prints_the_options_the_python_test_servers_use() -> None:
@@ -29,21 +25,22 @@ def test_the_args_script_prints_the_options_the_python_test_servers_use() -> Non
 
 
 def test_the_throwaway_test_servers_get_a_certificate_and_start_the_broker_with_the_shared_options() -> None:
-    servers = servers_function()
-    assert "ops/redpanda-tls.sh" in servers
+    servers = script_function("servers")
+    assert "make_tls_dir tls_dir" in servers
+    assert "ops/redpanda-tls.sh" in script_function("make_tls_dir")
     assert "redpanda_test_args.py" in servers
     assert '-v "$tls_dir:/tls:ro"' in servers
     assert "--set redpanda.enable_sasl=true" not in servers  # the options come from the shared definition, not a copy
 
 
 def test_the_throwaway_test_servers_tell_the_suites_about_the_ca_and_the_http_apis() -> None:
-    servers = servers_function()
+    servers = script_function("servers")
     for name in ("TEST_REDPANDA_TLS_CA", "TEST_REDPANDA_PROXY_URL", "TEST_REDPANDA_ADMIN_URL"):
         assert name in servers
 
 
 def test_the_throwaway_test_servers_wait_for_the_registry_with_its_login_over_https() -> None:
-    servers = servers_function()
+    servers = script_function("servers")
     wait = next(line for line in servers.splitlines() if 'wait_for "the schema registry"' in line)
     assert "-u " in wait
     assert "--cacert" in wait
@@ -75,8 +72,8 @@ def test_the_scripts_ask_rpk_for_the_cluster_health_over_tls() -> None:
 
 def test_the_e2e_step_makes_a_certificate_folder_before_it_starts_the_stack() -> None:
     step = e2e_step()
-    assert "ops/redpanda-tls.sh" in step
-    assert step.index("ops/redpanda-tls.sh") < step.index('"${COMPOSE[@]}" up')
+    assert "make_tls_dir e2e_tls" in step
+    assert step.index("make_tls_dir e2e_tls") < step.index('"${COMPOSE[@]}" up')
     assert "export REDPANDA_TLS_DIR=" in step
     assert "REDPANDA_TLS_CA=" in step  # the tests and the readiness probe trust it
 
@@ -111,6 +108,6 @@ def test_the_args_script_prints_the_container_options_when_asked() -> None:
 
 
 def test_the_throwaway_test_broker_is_started_with_the_container_options() -> None:
-    servers = servers_function()
+    servers = script_function("servers")
     assert "redpanda_test_args.py --container" in servers
     assert servers.index('"${container_args[@]}"') < servers.index('"$REDPANDA_IMAGE" redpanda start')
