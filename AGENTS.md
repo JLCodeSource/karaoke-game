@@ -98,11 +98,13 @@ refactor.
 ## Checks
 
 - **While working:** `make check` (seconds).
-- **Before every push:** run the full checks, meaning the formatter, the linters with warnings treated as errors, the
-  type checks and the whole test suite:
+- **Before every push:** the pre-push hook runs the checks for the areas the branch changed.
+- **Once per PR, before you ask for review:** run the full checks, meaning the formatter, the linters with warnings
+  treated as errors, the type checks and the whole test suite. Run them after your last change, and again only if you
+  change something after that. Add `--e2e` only when `scripts/test-changed.sh --plan` says `e2e=run`:
 
   ```bash
-  pre-commit run --all-files && TEST_EVERYTHING=1 scripts/test-changed.sh
+  uvx pre-commit run --all-files && TEST_EVERYTHING=1 scripts/test-changed.sh
   ```
 
   - `TEST_EVERYTHING=1` runs every service's suite and the player's tests, not just the ones the branch changed.
@@ -110,9 +112,8 @@ refactor.
   - A tree that already passed is not run again: `scripts/test-changed.sh` records each pass by git tree and mode,
     and a later run of the same tree in a mode it covers (the push, a review) prints that pass and runs nothing.
     `TEST_RERUN=1` runs it anyway. `docs/testing.md` has the rules.
-  - GPU tests take `/tmp/karaoke-gpu.lock`, so a run may wait for another job.
-  - Test servers and compose stacks take `/tmp/karaoke-fullcheck.lock` inside the script, so a run may wait there too.
-    Don't wrap the script or `scripts/push.sh` in `flock` of it.
+  - Full checks run side by side. Test servers and compose stacks take a test slot inside the script, so a run may wait
+    for one. Run the script and `scripts/push.sh` directly, in no `flock` (`docs/testing.md`).
 - **Types:** `mypy --strict` must pass in every service and in `utils/`, `prototypes/`, `scripts/`, `tests/e2e/` and `tests/test_coverage_gate.py`.
   - Per service: `make types-<service>`, with settings in each `pyproject.toml`. Repo scripts: `uv run mypy` from the
     repo root, with settings in the root `pyproject.toml`.
@@ -178,8 +179,7 @@ refactor.
 - Keep the 4 GB RTX A1000 in mind: models must stay small and fast.
 - Only the separator uses the GPU. Everything else runs on the CPU.
 - Never run the full stack on the GPU while another job is: use `flock /tmp/karaoke-gpu.lock <command>` for GPU work.
-  - **Never wrap `scripts/test-changed.sh` in a manual `flock` of `/tmp/karaoke-gpu.lock`.** The script takes that lock
-    itself, so wrapping it deadlocks.
+  - The checks run on the CPU and take no GPU lock.
 
 ## The coordinator
 

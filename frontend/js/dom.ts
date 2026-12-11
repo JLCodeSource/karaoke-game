@@ -52,3 +52,9 @@ export function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = 
   if (text) el.textContent = text;
   return el;
 }
+
+/** Whether a key press is not the page's to handle: it goes with a modifier (the browser's), or the element it lands on
+ * (a tag matching `ownedBy`) uses it itself. */
+export function keyIsTaken(event: KeyboardEvent, ownedBy: RegExp): boolean {
+  return event.altKey || event.ctrlKey || event.metaKey || ownedBy.test((event.target as Element | null)?.tagName ?? "");
+}

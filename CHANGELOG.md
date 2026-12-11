@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+* On the TV, the phone's singer is now heard through the speakers: evened out, limited, and set with **Voice level**
+  (kept on that device). Recorded performances use the same voice mix. If the room howls, turn the Voice level down.
+
+* A keyboard or presenter's clicker at the TV works the song: left and right arrows jump 5 s, space plays and pauses.
+
 ### Find what's missing
 
 * A host can press **Find what's missing** on the library page. It looks up every missing name, lyric, word timing,
@@ -18,7 +23,10 @@
 * **Back 5 s** and **Forward 5 s** buttons, and the left and right arrow keys, move the song for practice. A run that
   jumped shows its score as practice and goes on no leaderboard.
 * For songs with timed lyrics, notes outside the sung lines (intros, solos, outros) are no longer drawn or scored. A
-  lyric file whose lines run on until the next one still includes a break inside a line.
+  lyric line is taken to be sung for at most 8 seconds (or a second a word), so a lyric file whose lines run on until
+  the next one no longer scores the break inside a line.
+* The intro is cued from the first frame of a song with a positive lyric offset.
+* On the TV, the sidebar's notes wait until the song is over, so the join card stays on the screen.
 * The **Background** picker is in the main controls, and "City at night" is the default scene. A saved choice is kept.
 
 ### A damaged MP3 is no longer cut short

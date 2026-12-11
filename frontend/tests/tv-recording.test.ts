@@ -290,3 +290,16 @@ test("a singer who agrees once the song is playing starts the video at once", as
   assert.equal(b.composed.length, 1);
   assert.equal(b.composed[0]?.started, 1);
 });
+
+test("the recording's voice goes through the same levelling and Voice level as the speakers", async () => {
+  const b = bench();
+  const voiced: MediaStream[] = [];
+  const audio = b.env.makeAudio?.();
+  assert.ok(audio);
+  const voice = singer();
+  const backing = fakeStream(["audio"]);
+  const env: ComposerEnv = { ...b.env, makeAudio: () => ({ ...audio, connectVoice: (from) => void voiced.push(from) }) };
+  await createPerformanceRecorder({ singer: voice, backing, overlay: null }, env).start();
+  assert.deepEqual(voiced, [voice]);
+  assert.deepEqual(b.connected.map((c) => c.from), [backing], "the backing stays as it is");
+});

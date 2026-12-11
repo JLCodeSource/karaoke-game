@@ -52,6 +52,9 @@ js/errors.js
 services/frame-capture.js
 services/pitch-worklet.js
 js/account-page.js
+js/controls.js
+js/play-controls.js
+js/voice-stage.js
 
 coverage/
 js/audio-delay.js
