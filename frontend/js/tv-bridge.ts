@@ -62,11 +62,6 @@ export function tvPlayerSearch(turn: Pick<Turn, "song_id" | "singers">, { debug 
   return `?${params}`;
 }
 
-/** The player's address for a turn on the TV. */
-export function tvPlayerUrl(turn: Pick<Turn, "song_id" | "singers">, options: { debug?: string | null; fakemic?: boolean } = {}): string {
-  return `player.html${tvPlayerSearch(turn, options)}`;
-}
-
 /** Put `value` on `target` (a window) under `name`, for the other page (TV or player, same origin) to call. */
 function offer(target: object, name: string, value: unknown): void {
   (target as Record<string, unknown>)[name] = value;
