@@ -884,7 +884,7 @@ def take_slot(slot_base: Path, *, under: str = "", seconds: float = 3, **env: st
 
 def test_a_run_takes_a_free_slot_while_other_runs_hold_the_rest(slot_base: Path, tmp_path: Path) -> None:
     with slots_held(slot_base, tmp_path, 0, 2):
-        result = take_slot(slot_base)
+        result = take_slot(slot_base, KARAOKE_TEST_SLOTS="3")  # not what this machine would pick
     assert result is not None
     assert result.stdout.strip() == "took"
 
