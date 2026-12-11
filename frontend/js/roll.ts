@@ -39,6 +39,7 @@ export interface RollColors {
   playhead: string;
   text: string;
   singer: string;
+  other: string;
 }
 
 export interface RollOptions extends ViewOptions {
@@ -49,6 +50,8 @@ export interface RollOptions extends ViewOptions {
   grades?: readonly (Grade | "pending")[];
   singer?: { midi: number | null } | null;
   trail?: readonly PathRun[] | null;
+  /** The other singers, each drawn in the one `other` colour so the lines can be told apart. */
+  others?: readonly { midi: number | null; trail: readonly PathRun[] }[];
   ghost?: readonly PathRun[] | null;
   padPitches?: number;
   /** A parallax scene behind the notes (backdrop.ts), held still for reduced motion. */
@@ -147,9 +150,9 @@ export function drawRoll(
   ctx: CanvasRenderingContext2D,
   notes: readonly Note[],
   t: number,
-  { width, height, colors = {}, range, grades, singer, trail, ghost, scene, ...opts }: RollOptions,
+  { width, height, colors = {}, range, grades, singer, trail, others = [], ghost, scene, ...opts }: RollOptions,
 ): void {
-  const c: RollColors = { bg: "#111827", grid: "#1f2937", note: "#818cf8", active: "#f472b6", playhead: "#fbbf24", text: "#6b7280", singer: "#f9fafb", ...colors };
+  const c: RollColors = { bg: "#111827", grid: "#1f2937", note: "#818cf8", active: "#f472b6", playhead: "#fbbf24", text: "#6b7280", singer: "#f9fafb", other: "#5eead4", ...colors };
   const { lo, hi } = range ?? pitchRange(notes);
   const geom = { width, height, lo, hi, ...opts };
   ctx.fillStyle = c.bg;
@@ -176,15 +179,19 @@ export function drawRoll(
     ctx.fillRect(r.x, r.y, r.w, r.h);
   });
   if (ghost) drawTrail(ctx, ghost, GHOST_COLORS, null);
+  for (const other of others) drawTrail(ctx, other.trail, { free: c.other }); // one colour, whatever the grade
   if (trail) drawTrail(ctx, trail);
   const px = width * (opts.playheadFrac ?? DEFAULTS.playheadFrac);
   ctx.fillStyle = c.playhead;
   ctx.fillRect(px - 1, 0, 2, height);
-  if (singer && singer.midi !== null && Number.isFinite(singer.midi)) {
-    const y = height - (singer.midi - lo + 0.5) * rowH; // fractional pitch: the dot slides between rows
-    ctx.fillStyle = c.singer;
+  const dot = (midi: number | null | undefined, color: string): void => {
+    if (midi === null || midi === undefined || !Number.isFinite(midi)) return;
+    const y = height - (midi - lo + 0.5) * rowH; // fractional pitch: the dot slides between rows
+    ctx.fillStyle = color;
     ctx.beginPath();
     ctx.arc(px, Math.max(4, Math.min(height - 4, y)), 5, 0, 2 * Math.PI);
     ctx.fill();
-  }
+  };
+  for (const other of others) dot(other.midi, c.other);
+  dot(singer?.midi, c.singer); // last, on top
 }

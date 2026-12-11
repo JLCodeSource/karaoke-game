@@ -56,6 +56,16 @@ built-in demo tune. The pages never ask for `KARAOKE_API_KEY`: a signed-in host 
 scripts and the API only ([uploading a file](docs/quick-start.md#6-your-host-account-your-music-and-your-first-song),
 `POST /api/v1/songs`).
 
+To make yourself the administrator (a host who also manages the accounts), sign up on the account page, turn on an
+authenticator app or a passkey, then run:
+
+```bash
+docker compose exec karaoke-app /app/.venv/bin/python -m host_cli promote-admin <your name>
+```
+
+With `SIGN_UP=approval` in `.env`, new accounts wait until you approve them on the Admin page
+([docs/security/admins.md](docs/security/admins.md)).
+
 Phones need HTTPS for the microphone: `docker compose --profile https up -d` adds Caddy ([docs/https.md](docs/https.md)).
 The compose network uses `COMPOSE_SUBNET` (default `10.201.164.0/24`); change it in `.env` if it clashes with yours.
 

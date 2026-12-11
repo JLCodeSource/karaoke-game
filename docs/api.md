@@ -292,7 +292,9 @@ or address in 15 minutes the answer is `429` with `Retry-After`.
 | `POST /api/v1/players` | register `{name, password}` and sign in: `201 {player_id, name}`; `409` name taken, `422` bad input |
 | `POST /api/v1/sessions` | sign in `{name, password, code?}`; `401` for a wrong name or password, or (with `code_required: true`) a missing or wrong authenticator code |
 | `DELETE /api/v1/sessions` | sign out (`204`) |
-| `GET /api/v1/me` | the signed-in player, `401` otherwise |
+| `GET /api/v1/me` | the signed-in player `{player_id, name, host, admin, pending, must_change_password}`, `401` otherwise |
+| `POST /api/v1/me/password` | `{current_password, password}`: a new password, ending every other session (`403` wrong current one, `422` too short or unchanged) |
+| `/api/v1/admin/players` and below | the Admin page's routes, administrators only ([security/admins.md](security/admins.md)) |
 | `GET /api/v1/me/totp` | `{"state": ...}`, `on`, `pending` or `off` |
 | `POST /api/v1/me/totp` | start authenticator-app setup: `{secret, uri, qr_svg}` |
 | `POST /api/v1/me/totp/confirm`, `/remove` | `{code}` confirms or removes it (`400` for a wrong code) |
@@ -361,6 +363,9 @@ codes 4401 wrong token, 4404 unknown or expired room, 4409 replaced by a newer c
 
 The server relays WebRTC signalling (JSON text frames: `offer`, `answer`, `candidate`, `record`, `record-state`, `stall`, `recovered`). The
 phone also may send binary audio chunks, relayed to the player. Rooms are in memory and last 6 hours.
+
+`POST /api/v1/phone/rooms/{room}/join-code` with `{token, singer}` (the player token) returns `{join_url, qr_svg}` for
+the same room with `&singer=<name>` in the fragment: the phone fills the name into its sign-in box. It signs nobody in.
 
 **Seats.** Each phone in a room has a seat: `{id, name, account, mic, video}`. A room holds `PHONE_MAX_SEATS` phones (1
 until the player pages keep a call per seat; a further one is closed with 4423), and at most two have their mic on.

@@ -39,6 +39,14 @@ export function libraryParams({ q = "", sort = "newest" }: LibraryChoice = {}): 
 
 const fold = (text: string | null | undefined): string => (text ?? "").toLocaleLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
 
+type Named = { title: string; artist?: string | null };
+
+/** The orders that go by a song's name, ignoring case and accents. */
+export const BY_NAME: Record<string, (a: Named, b: Named) => number> = {
+  title: (a, b) => fold(a.title).localeCompare(fold(b.title)),
+  artist: (a, b) => fold(a.artist).localeCompare(fold(b.artist)) || fold(a.title).localeCompare(fold(b.title)),
+};
+
 /** Filter and sort a song list the way the server would (title or artist contains every word of q). */
 export function applyLibrary(songs: readonly SongSummary[], { q = "", sort = "newest" }: LibraryChoice = {}): SongSummary[] {
   const words = fold(q).split(/\s+/).filter(Boolean);
@@ -48,8 +56,7 @@ export function applyLibrary(songs: readonly SongSummary[], { q = "", sort = "ne
   });
   const comparers: Record<string, (a: SongSummary, b: SongSummary) => number> = {
     newest: (a, b) => (b.created_at ?? 0) - (a.created_at ?? 0),
-    title: (a, b) => fold(a.title).localeCompare(fold(b.title)),
-    artist: (a, b) => fold(a.artist).localeCompare(fold(b.artist)) || fold(a.title).localeCompare(fold(b.title)),
+    ...BY_NAME,
   };
   const by = comparers[sort in SORTS ? sort : "newest"] ?? comparers.newest!;
   return [...matches].sort(by);

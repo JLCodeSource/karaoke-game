@@ -1,3 +1,5 @@
+import { createSecondSinger } from "./second-singer.js";
+import { resultOf, voicedAny, type SingerResult } from "./singer-track.js";
 import { partyUrl, playMode } from "./play-mode.js";
 import { fetchSong, normalizeSong } from "./api.js";
 import { needHost, showNeedHost } from "./host-key.js";
@@ -5,7 +7,7 @@ import { describeSaved, saveGuestResult, saveResult, songBoard } from "./perform
 import { whoAmI, type Player } from "./account.js";
 import { wordTimingOutcome } from "./word-timing.js";
 import { songPage } from "./library.js";
-import { createReporter, installBackingHook, installControlHook } from "./tv-bridge.js";
+import { createReporter, installBackingHook, installControlHook, installSecondSingerHook } from "./tv-bridge.js";
 import { applyControl, type PlayingPage } from "./play-controls.js";
 import { loadVoiceLevel, saveVoiceLevel } from "./voice-stage.js";
 import { createQueueClient, describeTurn, nextWaiting, turnUrl } from "./queue.js";
@@ -23,7 +25,7 @@ import { COMBO_SHOW_AT, comboOf, formatCombo, formatComboResult, type ComboResul
 import { SCENES, loadScene, saveScene, sceneColors, sceneMaker, type SceneId } from "./backdrop.js";
 import { createEffects, loadEffects, loadEffectsSound, saveEffects, saveEffectsSound } from "./effects.js";
 import { LOW_MOTION_FRAME_MS, loadLowMotion, prefersReducedMotion, saveLowMotion } from "./motion.js";
-import { JUDGEMENT_LABELS, createJudgementTracker, formatTally, judgementsUpTo, tallyJudgements, type Judgement, type Tally } from "./judgement.js";
+import { JUDGEMENT_LABELS, createJudgementTracker, formatTally, judgementsUpTo, type Judgement, type Tally } from "./judgement.js";
 import { breakdown, createLineJudge, type LineRow } from "./line-score.js";
 import { SPEEDS, createPractice, describeLoop, loopFor, playFrom, type PassResult } from "./practice.js";
 import { createLyricsView } from "./lyrics-view.js";
@@ -348,19 +350,37 @@ function setup(loaded: Song): void {
     render(songTime());
   };
   const practice = createPractice(scorer, song.notes, song.lines);
+  const second = createSecondSinger(song.notes, { latency: () => scorer.options.latency, songTime: () => songTime(), playing: () => !audio.paused });
   /** What the singer adds to the roll at song time t: grades, their pitch trail, the best attempt's line and the dot. */
   const rollOverlay = (t: number) => {
-    if (!mic) return {};
     const behind = (dims.width * ROLL.playheadFrac) / ROLL.pxPerSec; // seconds visible left of the playhead
     const ahead = (dims.width - dims.width * ROLL.playheadFrac) / ROLL.pxPerSec;
+    /** Where the runs of a pitch line lie on the roll at t. */
+    const onRoll = (runs: Parameters<typeof trailPath>[0]) => trailPath(runs, t, { ...dims, ...range });
+    const other = second.track();
+    const others = other ? [{ midi: other.midi(), trail: onRoll(other.trail.runs(t - behind, t)) }] : [];
+    if (!mic) return { others };
     const newest = trail.last();
     return {
+      others,
       grades: scorer.grades(t),
-      trail: trailPath(trail.runs(t - behind, t), t, { ...dims, ...range }),
-      ghost: ghost && $<HTMLInputElement>("ghost").checked ? trailPath(ghostRuns(ghost.points, t - behind, t + ahead), t, { ...dims, ...range }) : undefined,
+      trail: onRoll(trail.runs(t - behind, t)),
+      ghost: ghost && $<HTMLInputElement>("ghost").checked ? onRoll(ghostRuns(ghost.points, t - behind, t + ahead)) : undefined,
       // the dot shows the pitch in the same octave as the line, once there is a line
       singer: { midi: newest && newest.midi !== null && singerMidi !== null ? newest.midi : singerMidi },
     };
+  };
+  const showSecondScore = (t: number): void => {
+    const other = second.track();
+    $("second-score").hidden = other === null;
+    if (other) setText($("second-score"), `${other.name} ${other.result(t).summary.score}`);
+  };
+  /** The second singer's part of the results, when they sang. */
+  const showSecondResult = (): void => {
+    const other = second.track();
+    const sung = other?.voiced() ? other : null;
+    $("second-result").textContent = sung ? `${sung.name}: ${sung.result().summary.score}` : "";
+    if (sung) $("results").hidden = false;
   };
   const render = (t: number): void => {
     if (!audio.paused) {
@@ -376,6 +396,7 @@ function setup(loaded: Song): void {
     view.update(inLyrics);
     showCue(song.lyricsTimed ? cueAt(song.lines, inLyrics) : null);
     setText($("time"), `${t.toFixed(1)}s`);
+    showSecondScore(t);
     canvas.dataset.time = t.toFixed(2);
     if (mic && !audio.paused) {
       const finished = judge.update(t).at(-1);
@@ -579,13 +600,8 @@ function setup(loaded: Song): void {
       list.append(li);
     }
   };
-  /** Whether the singer voiced any note this run (the summary counts unsung notes as done, so it cannot say). */
-  const singerVoiced = (): boolean => song.notes.some((_, i) => scorer.noteResult(i).meanError !== null);
-  /** This run's result, from the scorer: the summary, the judgement tally and the combo. */
-  const resultNow = (): { summary: Summary; judgements: Tally; combo: ComboResult } => {
-    const { best, score } = comboOf(judgementsUpTo(song.notes, scorer));
-    return { summary: scorer.summary(), judgements: tallyJudgements(song.notes, scorer), combo: { best, score } };
-  };
+  const singerVoiced = (): boolean => voicedAny(song.notes, scorer);
+  const resultNow = (): SingerResult => resultOf(song.notes, scorer);
   /** What is kept of this run's result: nothing when nothing was sung. */
   const keptResult = (): ReturnType<typeof resultNow> | null => (mic && !useMock && !jumped && singerVoiced() ? resultNow() : null);
   const showResults = () => {
@@ -682,6 +698,7 @@ function setup(loaded: Song): void {
 
   const restart = () => {
     jumped = false;
+    second.reset();
     takes.discard();
     scorer.reset();
     trail.reset();
@@ -737,6 +754,7 @@ function setup(loaded: Song): void {
       },
     };
     installControlHook(window, (message) => applyControl(page, message));
+    installSecondSingerHook(window, (feed) => void second.take(feed).then(() => render(songTime()), (e: unknown) => ($("status").textContent = micProblem("Second microphone", e))));
   }
   /** Show whether the song is playing: the Play button's label, and the mark player.css reads to put the singing first. */
   const showPlaying = (playing: boolean): void => {
@@ -761,6 +779,7 @@ function setup(loaded: Song): void {
     takes.finish().then((saved) => saved && ($("saved").textContent += " Your take was saved."));
     const kept = keptResult(); // on the TV, the TV page saves it for the turn's singers
     report.ended(mic ? scorer.summary().score : 0, kept && resultDetails(kept.summary, kept.judgements, kept.combo));
+    showSecondResult();
     return showResults();
   });
   audio.addEventListener("ended", async () => {

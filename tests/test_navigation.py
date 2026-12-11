@@ -70,6 +70,7 @@ DESKTOP_PAGES = [
     "recordings.html",
     "account.html",
     "welcome.html",
+    "admin.html",
 ]
 NAV = ["./", "player.html", "tv.html", "add.html", "recordings.html", "account.html"]
 

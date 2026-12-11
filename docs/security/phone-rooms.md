@@ -70,6 +70,11 @@ A rogue **phone** is anyone who scanned the QR code (or saw the TV).
   *What remains:* after that grace period, a fresh scan is admitted and gets a new secret, so someone with the QR code
   can take the place of a phone that stayed away. That is the price of letting a guest whose browser lost its storage back in. It still does
   not reach the player's pitch or score, another room or any song: it can only send audio in the singer's place.
+- **Signing in from the TV's code (decided: no impersonation).** A join code never signs anyone in. It opens the phone
+  page in the room with the sign-in box showing, and the person proves who they are on their own phone (passkey, or
+  password and authenticator code). `POST /api/v1/phone/rooms/{code}/join-code`, which only the room's player can call
+  (its token in the body), may add a `singer` name to the link's fragment: it fills in the name field and nothing else.
+  No route lets a host sign in as, or for, another player.
 - **Filling the room table:** fixed by the per-address quota above. An address that keeps opening rooms only loses its
   own stalest room, never another address's.
 

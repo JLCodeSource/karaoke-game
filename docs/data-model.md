@@ -66,7 +66,8 @@ The shared singing queue: one row per turn.
 ### `players`, `credentials`, `player_sessions` (`players.py`, migration 0003)
 
 - `players`: `player_id` (primary key), `name` (up to 24 characters), `name_key` (the case-folded name, **unique**),
-  `created_at`.
+  `created_at`, `is_host` (0007), and from 0014 `is_admin`, `approved`, `disabled`, `must_change_password` and
+  `last_sign_in_at` ([security/admins.md](security/admins.md)).
 - `credentials`: `credential_id` (primary key), `player_id` (foreign key, cascade), `kind`, `secret`, `created_at`;
   index on `(player_id, kind)`. `kind` is `password` (`secret` is an Argon2id hash), `totp` or `totp-pending`
   (an authenticator app's secret, in use or not yet confirmed) or `passkey` (`secret` is JSON

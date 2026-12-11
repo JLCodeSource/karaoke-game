@@ -22,7 +22,19 @@ from players import MAX_NAME, Accounts, PlayerInfo
 from shared.utils.logger import logger
 
 MAX_LISTED = 500
-GRANT_ACTIONS = ("grant host", "revoke host")  # kept longer than the route changes
+ACCOUNT_ACTIONS = (  # changes to accounts and to who may do what
+    "grant host",
+    "revoke host",
+    "promote admin",
+    "demote admin",
+    "approve account",
+    "refuse account",
+    "disable account",
+    "enable account",
+    "delete account",
+    "remove second factor",
+    "reset password",
+)  # kept longer than the route changes
 
 
 class HostAction(Base):
@@ -81,9 +93,9 @@ class HostAudit:
             return [LoggedAction(r.at, r.actor, r.action, r.target) for r in rows]
 
     @staticmethod
-    async def _delete_older(session: AsyncSession, grant_actions: tuple[str, ...], days: float, *, grants: bool) -> int:
-        """Delete the grant/revoke rows (or all the others) older than ``days``; how many went."""
-        kind = HostAction.action.in_(grant_actions) if grants else HostAction.action.not_in(grant_actions)
+    async def _delete_older(session: AsyncSession, actions: tuple[str, ...], days: float, *, listed: bool) -> int:
+        """Delete the rows of ``actions`` (``listed``), or all the others, older than ``days``; how many went."""
+        kind = HostAction.action.in_(actions) if listed else HostAction.action.not_in(actions)
         result = await session.execute(delete(HostAction).where(kind, HostAction.at < func.now() - timedelta(days=days)))
         return int(result.rowcount or 0)  # type: ignore[attr-defined]
 
@@ -95,9 +107,9 @@ class HostAudit:
         removed = 0
         async with self.sessions() as session, session.begin():
             if grant_days > 0:
-                removed += await self._delete_older(session, GRANT_ACTIONS, grant_days, grants=True)
+                removed += await self._delete_older(session, ACCOUNT_ACTIONS, grant_days, listed=True)
             if route_days > 0:
-                removed += await self._delete_older(session, GRANT_ACTIONS, route_days, grants=False)
+                removed += await self._delete_older(session, ACCOUNT_ACTIONS, route_days, listed=False)
         return removed
 
 
