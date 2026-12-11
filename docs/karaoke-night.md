@@ -38,6 +38,10 @@ The singer's voice reaches the TV the way it does for the player: the TV's song 
 ("Use phone"; scan it, tap Start microphone). The microphone needs HTTPS on the phone: see [https.md](https.md).
 The score is shown big on the TV while the singer sings, and the final score stays up before the next turn.
 
+To sing hands-free, plug a clip mic or headset into the phone: the page picks it by itself, and the **Microphone**
+list changes it (the phone remembers the choice). A USB-C clip mic sounds best; a Bluetooth headset's mic records
+at call quality, with extra delay.
+
 ### The remote's address and QR code
 
 The server works the address out (`GET /api/v1/phone/remote`) from what is really served, the way the phone link
