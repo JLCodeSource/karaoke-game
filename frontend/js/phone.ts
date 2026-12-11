@@ -355,6 +355,13 @@ export async function joinAsPhone({
     cameraSender = null;
     return true;
   };
+  /** A new track from the microphone or the camera; `missing` says what there is none of. */
+  const capture = async (constraints: MediaStreamConstraints, missing: "No microphone" | "No camera"): Promise<MediaStreamTrack> => {
+    const media = await mediaDevices.getUserMedia(constraints);
+    const track = constraints.audio ? media.getAudioTracks()[0] : media.getVideoTracks()[0];
+    if (!track) throw new Error(missing);
+    return track;
+  };
   const resume = resumeSecret(storage, room);
   let stopped = false;
   let wait = RETRY_FIRST_MS;
@@ -388,9 +395,7 @@ export async function joinAsPhone({
   return {
     stream,
     async setMicrophone(deviceId) {
-      const media = await mediaDevices.getUserMedia({ audio: { ...RAW_AUDIO, deviceId: { exact: deviceId } }, video: false });
-      const track = media.getAudioTracks()[0];
-      if (!track) throw new Error("No microphone");
+      const track = await capture({ audio: { ...RAW_AUDIO, deviceId: { exact: deviceId } }, video: false }, "No microphone");
       if (stopped) return track.stop();
       const old = stream.getAudioTracks();
       stream.addTrack(track);
@@ -403,9 +408,7 @@ export async function joinAsPhone({
         if (dropCamera() && pc) await sendOffer(pc);
         return;
       }
-      const media = await mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 640 } } });
-      const track = media.getVideoTracks()[0];
-      if (!track) throw new Error("No camera");
+      const track = await capture({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 640 } } }, "No camera");
       dropCamera();
       stream.addTrack(track);
       camera = track;
