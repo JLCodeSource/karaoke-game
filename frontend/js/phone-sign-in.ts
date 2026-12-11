@@ -1,14 +1,30 @@
 // Signing in on the phone page, before it joins the room: the session cookie is what names the phone's singer, so this
 // comes first. A guest just starts the microphone.
-import { byId as $ } from "./dom.js";
+import { byId as $, makeButton } from "./dom.js";
 import { AccountError, createAccount, passkeysAvailable, signIn, signInWithPasskey, signOut, whatWentWrong, whoAmI } from "./account.js";
 import { claimGuestScores } from "./performances.js";
 import { parseJoinHash } from "./phone.js";
+import { forgetSingers, recentSingers, rememberSinger } from "./recent-singers.js";
 
 const input = (id: string): HTMLInputElement => $<HTMLInputElement>(id);
 const fail = (text: string): void => {
   $("sign-in-error").textContent = text;
 };
+
+/** A tap on a name this phone has seen fills it in; the password or passkey still has to be given. */
+function offer(): void {
+  const names = recentSingers();
+  $("recent-box").hidden = names.length === 0;
+  $("recent").replaceChildren(
+    ...names.map((name) =>
+      makeButton(name, `Sign in as ${name}`, () => {
+        input("account-name").value = name;
+        input("account-password").value = "";
+        input("account-password").focus();
+      }),
+    ),
+  );
+}
 
 /** Offer the form, or say who is signed in (whose guest scores from this phone then become theirs). */
 async function show(): Promise<void> {
@@ -16,7 +32,11 @@ async function show(): Promise<void> {
   $("signed-in").hidden = !me;
   $("sign-in").hidden = Boolean(me);
   $("account").textContent = me?.name ?? "";
-  if (me) await claimGuestScores().catch(() => 0);
+  if (me) {
+    rememberSinger(me.name);
+    await claimGuestScores().catch(() => 0);
+  }
+  offer();
 }
 
 async function attempt(enter: () => Promise<unknown>): Promise<void> {
@@ -45,6 +65,10 @@ $("passkey-sign-in").onclick = () => attempt(() => signInWithPasskey());
 $("sign-out").onclick = async () => {
   await signOut().catch(() => {});
   await show();
+};
+$("forget-recent").onclick = () => {
+  forgetSingers();
+  offer();
 };
 // the box makes way once the phone is in the room (the page's own handlers are `onclick`, so listen beside them)
 $("start-mic").addEventListener("click", () => ($("sign-in-box").hidden = true));
