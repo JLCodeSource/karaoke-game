@@ -5,6 +5,7 @@ import os
 import re
 import signal
 import subprocess
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -872,10 +873,21 @@ def all_slots_held(slot_base: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPa
         yield
 
 
+def machine(folder: Path, load: float = 0.5, free_gib: int = 48) -> dict[str, str]:
+    """The environment naming a pretend machine's load average and free memory, so no test depends on the real one's."""
+    loadavg, meminfo = folder / "loadavg", folder / "meminfo"
+    loadavg.write_text(f"{load} {load} {load} 1/100 1\n")
+    meminfo.write_text(f"MemTotal:       64000000 kB\nMemAvailable:   {free_gib * 1048576} kB\n")
+    return {"KARAOKE_LOADAVG": str(loadavg), "KARAOKE_MEMINFO": str(meminfo)}
+
+
 def take_slot(slot_base: Path, *, under: str = "", seconds: float = 3, **env: str) -> subprocess.CompletedProcess[str] | None:
     """Run take_test_slot (inside UNDER, a command prefix, when given) and say "took"; None if it was still waiting after
     SECONDS."""
     script = f'source "{LIB}"; take_test_slot; echo took'
+    if "KARAOKE_LOADAVG" not in env:
+        env = {**machine(slot_base.parent), **env}
+    env.setdefault("KARAOKE_SETTLE_SECONDS", "0")
     try:
         return subprocess.run(  # noqa: S603 -- arguments from the tests
             [*under.split(), "bash", "-c", script],
@@ -1059,13 +1071,42 @@ def test_each_run_has_a_temporary_folder_of_its_own_and_removes_it(repo: Path, t
     assert list(outer.iterdir()) == []
 
 
-@pytest.mark.parametrize(("machine", "slots"), [("20 61", 2), ("4 15", 1), ("2 4", 1), ("64 32", 2), ("64 256", 2)])
+@pytest.mark.parametrize(("machine", "slots"), [("20 61", 3), ("4 15", 1), ("2 4", 1), ("64 32", 2), ("64 256", 10)])
 def test_the_number_of_test_slots_follows_the_machines_cores_and_memory(repo: Path, machine: str, slots: int) -> None:
     assert sh(repo, f"default_slots {machine}").stdout.strip() == str(slots)
 
 
 def test_this_machines_own_cores_and_memory_give_at_least_one_slot(repo: Path) -> None:
     assert int(sh(repo, "default_slots").stdout) >= 1
+
+
+# Admission: how many runs go at once follows the machine's load and free memory at the time, under the slot count
+@pytest.mark.parametrize(("load", "free_gib"), [(999, 48), (0.5, 2)], ids=["loaded", "short of memory"])
+def test_a_second_run_waits_while_the_machine_has_no_room(slot_base: Path, tmp_path: Path, load: float, free_gib: int) -> None:
+    with slots_held(slot_base, tmp_path, 0):
+        busy = machine(tmp_path, load, free_gib)
+        assert take_slot(slot_base, seconds=1.5, KARAOKE_TEST_SLOTS=THREE_SLOTS, **busy) is None
+
+
+def test_the_only_run_starts_however_loaded_the_machine_is(slot_base: Path, tmp_path: Path) -> None:
+    assert take_slot(slot_base, seconds=3, **machine(tmp_path, load=999, free_gib=0)) is not None
+
+
+def test_a_waiting_run_starts_once_the_load_falls(slot_base: Path, tmp_path: Path) -> None:
+    busy = machine(tmp_path, load=999)
+    with slots_held(slot_base, tmp_path, 0):
+        calm_later = subprocess.Popen(["bash", "-c", f'sleep 1.5; echo "0.5 0.5 0.5 1/9 1" > "{busy["KARAOKE_LOADAVG"]}"'])  # noqa: S603, S607
+        started = time.monotonic()
+        result = take_slot(slot_base, seconds=15, KARAOKE_TEST_SLOTS=THREE_SLOTS, **busy)
+        waited = time.monotonic() - started
+        calm_later.wait()
+    assert result is not None
+    assert waited >= 1.5
+
+
+def test_a_run_waits_until_the_load_of_one_just_admitted_can_show(slot_base: Path, tmp_path: Path) -> None:
+    with slots_held(slot_base, tmp_path, 0):
+        assert take_slot(slot_base, seconds=1.5, KARAOKE_TEST_SLOTS=THREE_SLOTS, KARAOKE_SETTLE_SECONDS="600") is None
 
 
 # Sections of one run go side by side: start_section NAME COMMAND... and, at the end, finish_sections
