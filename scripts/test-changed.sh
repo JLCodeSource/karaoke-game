@@ -316,7 +316,8 @@ e2e_stack_up() {
 # e2e_browsers SHARD SPECS: the browser tests SPECS against the stack this shell brought up.
 e2e_browsers() {
   eval "$(python3 scripts/e2e_host.py "$E2E_API_URL" -- "${COMPOSE[@]}")"  # the host the night's tests sign in as
-  E2E_SHARD=$1 E2E_SPECS=$2 E2E_ONLY=tests E2E_NETWORK="${project}_default" browser_e2e "$PWD/frontend"
+  # shellcheck disable=SC2086 # one argument per spec
+  E2E_SHARD=$1 E2E_ONLY=tests E2E_NETWORK="${project}_default" browser_e2e "$PWD/frontend" $2
 }
 
 # finish_shards PID...: wait for the shards from the second on, print each one's log, and fail if any of them failed.

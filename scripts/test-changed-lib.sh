@@ -139,7 +139,7 @@ reap_test_servers() {
   python3 -m shared.testing.reaper || echo "test-changed: the test server reaper failed; carrying on" >&2
 }
 
-# browser_e2e FRONTEND_DIR (E2E_SPECS: only those specs; E2E_ONLY=install or tests: only that half): the browser workflow tests (frontend/e2e/specs, Playwright Test) against the stack at E2E_API_URL.
+# browser_e2e FRONTEND_DIR [SPEC...] (E2E_ONLY=install or tests: only that half): the browser workflow tests (frontend/e2e/specs, Playwright Test) against the stack at E2E_API_URL.
 # Playwright Test is PLAYWRIGHT_VERSION, installed for the run only (the hand-run scripts in frontend/e2e use the same).
 # It runs in the pinned Playwright image, against E2E_API_URL.
 PLAYWRIGHT_VERSION=1.49.1
@@ -151,7 +151,7 @@ browser_e2e() {
   # limits (e2e/playwright.config.mjs: per test, globalTimeout 45 minutes) are inside the 50 minutes given to the run.
   local stamp='echo "[$(date -u +%H:%M:%S)] e2e browsers:' # one line: the tests read the command's last line
   local install="$stamp npm ci\" && timeout 600 npm ci --silent && $stamp installing @playwright/test@$version\" && timeout 300 npm i --no-save --no-package-lock @playwright/test@$version @axe-core/playwright@$AXE_VERSION --loglevel=error"
-  local tests="$stamp starting Playwright against \${E2E_API_URL:-?}\" && timeout -k 30 3000 npx playwright test -c e2e/playwright.config.mjs${E2E_SPECS:+ $E2E_SPECS}${*:+ $*}"
+  local tests="$stamp starting Playwright against \${E2E_API_URL:-?}\" && timeout -k 30 3000 npx playwright test -c e2e/playwright.config.mjs${*:+ $*}"
   case "${E2E_ONLY:-}" in
     install) run=$install ;;
     tests) run=$tests ;;
