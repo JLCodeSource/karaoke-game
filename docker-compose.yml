@@ -339,6 +339,8 @@ services:
       - MUSIC_ROOT=/music
       - MUSIC_AUTO_ADD=${MUSIC_AUTO_ADD:-0}  # nothing is scanned until the host picks folders in the app
       - ENRICH_ONLINE=${ENRICH_ONLINE:-1}  # 0: never look up lyrics or covers online
+      - FIND_MISSING_BATCH=${FIND_MISSING_BATCH:-50}  # "Find what's missing": lookups between pauses, over 100
+      - FIND_MISSING_PAUSE_SECONDS=${FIND_MISSING_PAUSE_SECONDS:-60}
       - IMPORT_SEPARATION_OPTIONS=${IMPORT_SEPARATION_OPTIONS:-fast,melband,high,bsr368}  # an import's options, fastest first
       - ENRICH_USER_AGENT=${ENRICH_USER_AGENT:-}
       - ACOUSTID_KEY=${ACOUSTID_KEY:-}  # your AcoustID application key: finds names for "Track 01" files by their sound
@@ -350,15 +352,15 @@ services:
     volumes:
       # One host folder, read-only, at /music: the app picks folders inside it, so no setting is needed. The default is
       # your Music folder; MUSIC_HOST_ROOT in .env points elsewhere (MUSIC_DIR, the older name, still works). If the
-      # default does not exist `make up` creates it as you; a bare `docker compose up` stops with an error rather than
-      # let Docker make it owned by root. See docs/storage.md. Read-only unless MUSIC_READ_ONLY=false in .env: then a
+      # default does not exist `make up` creates it as you; a bare `docker compose up` lets Docker make it, empty and
+      # owned by root, so a fresh clone still starts. See docs/storage.md. Read-only unless MUSIC_READ_ONLY=false in .env: then a
       # host may rename a file to the name found for it, and that is the only write.
       - type: bind
         source: ${MUSIC_HOST_ROOT:-${MUSIC_DIR:-${HOME}/Music}}
         target: /music
         read_only: ${MUSIC_READ_ONLY:-true}
         bind:
-          create_host_path: false
+          create_host_path: true
       - *redpanda-ca
     depends_on:
       <<: *after-init

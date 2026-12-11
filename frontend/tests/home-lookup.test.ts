@@ -6,7 +6,6 @@ import { memoryStorage, reply } from "./helpers.ts";
 
 const page = installHomePage();
 setGlobal("sessionStorage", memoryStorage({}));
-for (const id of ["has-lyrics", "has-pitch", "select-all"]) page.el(id).checked = false;
 page.el("lookup-bar").hidden = true; // the page's markup hides it until the session is a host's
 page.el("stop-lookup").hidden = true;
 

@@ -11,7 +11,7 @@
 <body>
 <header class="site-header">
   <a class="site-name" href="./">Karaoke</a>
-  <nav aria-label="Main"><a href="./" aria-current="page">Library</a><a href="player.html">Sing</a><a href="tv.html">Tonight</a><a href="add.html">Add a song</a><a href="recordings.html">Recordings</a><a href="account.html">Account</a></nav>
+  <nav aria-label="Main"><a href="./" aria-current="page">Library</a><a href="tv.html">Play</a><a href="account.html">Account</a></nav>
   <span id="site-who" class="site-who" hidden></span>
 </header>
 <main class="library-layout">
@@ -62,6 +62,12 @@
     <button id="find-lyrics" class="btn" title="Ask LRCLIB for timed lyrics of the folder files that have none">Find lyrics online</button>
     <button id="stop-lookup" class="btn" hidden>Stop</button>
     <span id="lookup-status" role="status"></span>
+  </div>
+  <div class="bar" id="missing-bar" hidden>
+    <button id="find-missing" class="btn" hidden title="Look up every missing name, lyric, word timing, cover and album, a batch at a time">Find what's missing</button>
+    <button id="cancel-missing" class="btn" hidden>Cancel</button>
+    <button id="resume-missing" class="btn" hidden title="Carry on with what is left, and try the failed lookups again">Resume</button>
+    <span id="missing-status" role="status"></span>
   </div>
   <section id="queue" aria-labelledby="queue-title" hidden>
     <h2 id="queue-title">Processing queue</h2>

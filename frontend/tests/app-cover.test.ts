@@ -6,7 +6,7 @@ import { setGlobal, settle } from "./fake-dom.ts";
 import { fetchStub, reply, readCss } from "./helpers.ts";
 import { installPlayer, songPayload } from "./player-page.ts";
 
-const { page } = installPlayer("");
+const { page } = installPlayer("?debug=1"); // the song-id box, for opening songs by hand
 setGlobal("navigator", {});
 setGlobal(
   "fetch",

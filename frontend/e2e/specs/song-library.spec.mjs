@@ -80,6 +80,13 @@ test("the site opens on the song library: search, filters, and adding a folder f
   const sung = rows.filter({ hasText: NOTHING }).getByRole("link", { name: "Sing now" });
   await expect(sung).toBeVisible({ timeout: 20 * 60_000 });
   await expect(page.locator("#queue-list li", { hasText: NOTHING })).toHaveCount(0);
+
+  // queued for the night from its row: it appears beside the list, and the host takes it out again
+  const turn = page.locator("#tonight-list li", { hasText: NOTHING });
+  await rows.filter({ hasText: NOTHING }).getByRole("button", { name: /^Add .* to the queue$/ }).click();
+  await expect(turn).toHaveCount(1);
+  await turn.getByRole("button", { name: /^Remove: / }).click();
+  await expect(turn).toHaveCount(0);
   const href = await sung.getAttribute("href");
   await page.goto(`/${href}`);
   await expect(page.locator("#player")).toBeVisible();
