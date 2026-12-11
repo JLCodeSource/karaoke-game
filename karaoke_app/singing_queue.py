@@ -11,7 +11,7 @@ import contextlib
 import math
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from sqlalchemy import DateTime, Float, ForeignKey, String, func, select, update
@@ -55,6 +55,17 @@ class Turn:
     added_by: str | None = None  # who queued it (never sent to pages: the routes say "mine" instead)
     has_account: bool = False  # a signed-in singer queued it for themself: its result and video go to their account
     duet_seconds: int | None = None  # how long another phone may still join it as a duet
+    takeover_seconds: int | None = None  # how long another phone may still ask to take it over
+    takeover_by: str | None = None  # who is asking (the routes tell only the queuer and hosts)
+
+
+@dataclass(frozen=True)
+class Asking:
+    """A take-over waiting for the queuer's answer: the new singer, their account if signed in, and their browser."""
+
+    name: str
+    player_id: str | None
+    added_by: str | None
 
 
 class UnknownTurnError(LookupError):
@@ -63,6 +74,10 @@ class UnknownTurnError(LookupError):
 
 class NoPlaceError(ValueError):
     """Not a turn that can be joined: not being sung, open to anyone, full, already joined, or too late."""
+
+
+class NothingAskedError(ValueError):
+    """No take-over is waiting for an answer on this turn."""
 
 
 class UnknownSongError(LookupError):
@@ -77,7 +92,7 @@ class NotYourTurnError(PermissionError):
     """A guest tried to move or remove a turn someone else queued: only hosts manage anyone's."""
 
 
-def _turn(entry: QueueEntry, song: Song, duet_seconds: int | None = None) -> Turn:
+def _turn(entry: QueueEntry, song: Song) -> Turn:
     return Turn(
         entry_id=str(entry.entry_id),
         song_id=str(entry.song_id),
@@ -87,7 +102,6 @@ def _turn(entry: QueueEntry, song: Song, duet_seconds: int | None = None) -> Tur
         status=entry.status,
         added_by=entry.added_by,
         has_account=entry.player_id is not None,
-        duet_seconds=duet_seconds,
     )
 
 
@@ -121,12 +135,62 @@ class SingingQueue:
         self._changed = asyncio.Condition()
         self._started: dict[str, float] = {}  # when the turn being sung started (monotonic); gone after a restart
 
-    def _duet_seconds(self, entry: QueueEntry) -> int | None:
+        self._asking: dict[str, Asking] = {}
+
+    def _offer_seconds(self, entry: QueueEntry) -> int | None:
+        """How long the turn being sung is still open to other phones; a turn for anyone never is."""
         started = self._started.get(str(entry.entry_id))
-        if entry.status != "singing" or started is None or not 0 < len(entry.singers) < DUET_SINGERS:
+        if entry.status != "singing" or started is None or not entry.singers:
             return None
         left = math.ceil(started + OFFER_SECONDS - time.monotonic())
         return left if left > 0 else None
+
+    def _duet_seconds(self, entry: QueueEntry) -> int | None:
+        return self._offer_seconds(entry) if len(entry.singers) < DUET_SINGERS else None
+
+    def _now(self, entry: QueueEntry, song: Song) -> Turn:
+        """The turn with what other phones may do with it at this moment."""
+        asking = self._asking.get(str(entry.entry_id)) if entry.status == "singing" else None
+        return replace(
+            _turn(entry, song),
+            duet_seconds=self._duet_seconds(entry),
+            takeover_seconds=self._offer_seconds(entry),
+            takeover_by=asking.name if asking else None,
+        )
+
+    async def ask_takeover(self, entry_id: str, asking: Asking) -> Turn:
+        """Ask for the turn being sung; the queuer answers (answer_takeover)."""
+        async with self.sessions() as session:
+            entry = await _entry(session, entry_id)
+            if entry is None:
+                raise UnknownTurnError(entry_id)
+            if (
+                self._offer_seconds(entry) is None
+                or entry_id in self._asking
+                or same_owner(entry.added_by, asking.added_by)
+                or asking.name.casefold() in (name.casefold() for name in entry.singers)
+            ):
+                raise NoPlaceError(entry_id)
+            self._asking[entry_id] = asking
+            turn = self._now(entry, await _song_of(session, entry))
+        await self._bump()
+        return turn
+
+    async def answer_takeover(self, entry_id: str, *, accept: bool, owner: str | None = None) -> None:
+        """The queuer's yes or no. ``owner`` as for move: only a turn they added, or any for a host."""
+        async with self.sessions() as session, session.begin():
+            entry = await _entry(session, entry_id, lock=True)
+            if entry is None:
+                raise UnknownTurnError(entry_id)
+            _check_owner(entry, owner)
+            asking = self._asking.pop(entry_id, None)
+            if asking is None or entry.status != "singing":
+                raise NothingAskedError(entry_id)
+            if accept:
+                entry.singers = [asking.name]
+                entry.player_id = uuid.UUID(asking.player_id) if asking.player_id else None
+                entry.added_by = asking.added_by
+        await self._bump()
 
     async def _bump(self) -> None:
         async with self._changed:
@@ -153,7 +217,7 @@ class SingingQueue:
             .order_by((QueueEntry.status == "waiting").asc(), QueueEntry.position)
         )
         async with self.sessions() as session:
-            return [_turn(entry, song, self._duet_seconds(entry)) for entry, song in (await session.execute(query)).all()]
+            return [self._now(entry, song) for entry, song in (await session.execute(query)).all()]
 
     async def add(
         self,
@@ -239,7 +303,8 @@ class SingingQueue:
             if waiting:
                 waiting[0].status = "singing"
                 self._started = {str(waiting[0].entry_id): time.monotonic()}
-                turn = _turn(waiting[0], await _song_of(session, waiting[0]), self._duet_seconds(waiting[0]))
+                self._asking = {}
+                turn = self._now(waiting[0], await _song_of(session, waiting[0]))
         await self._bump()
         return turn
 
@@ -253,6 +318,6 @@ class SingingQueue:
             if self._duet_seconds(entry) is None or len(names) == len(entry.singers):
                 raise NoPlaceError(entry_id)
             entry.singers = names
-            turn = _turn(entry, await _song_of(session, entry), self._duet_seconds(entry))
+            turn = self._now(entry, await _song_of(session, entry))
         await self._bump()
         return turn
