@@ -32,6 +32,10 @@ for arg in "$@"; do
   esac
 done
 
+# Benchmarks (@pytest.mark.slow) assert wall-clock time, which a shared machine can't promise: only the release level
+# (--images, as CI's full job runs it) takes them in.
+not_slow='and not slow'
+if [ -n "$images" ]; then not_slow=''; fi
 level=quick
 if [ -n "$images$e2e" ]; then level=full; fi
 # A tree that already passed in a mode covering this one is not run again (test-changed-lib.sh): the pre-push hook after
@@ -207,7 +211,7 @@ built=()
 mcp_section() {  # the MCP server is a client of the game's HTTP API: its tests run on a fake of it, with no test servers
   (cd mcp_service && uv run mypy .)
   measure mcp_service
-  (cd mcp_service && uv run pytest -q --cov --cov-report=)
+  (cd mcp_service && uv run pytest -q -m "not e2e $not_slow" --cov --cov-report=)
   report mcp_service mcp_service
 }
 
@@ -226,10 +230,10 @@ service_section() {  # service_section SERVICE
   # --cov reads [tool.coverage] in the service's pyproject.toml (line and branch, test code not counted)
   measure "$1"
   if [ "$1" = karaoke_app ]; then
-    (cd "$1" && uv run pytest -q --cov --cov-report=)
+    (cd "$1" && uv run pytest -q -m "not e2e $not_slow" --cov --cov-report=)
   else
     # The suite's MINIO_* and REDPANDA_BROKERS come from the TEST_* servers (shared/testing/servers.py)
-    (cd "$1" && CUDA_VISIBLE_DEVICES= FORCE_CPU_MODE=1 timeout 1500 uv run pytest -q -m "not api and not slow" --cov --cov-report=)
+    (cd "$1" && CUDA_VISIBLE_DEVICES= FORCE_CPU_MODE=1 timeout 1500 uv run pytest -q -m "not api $not_slow" --cov --cov-report=)
   fi
   report "$1" "$1"
 }
@@ -240,7 +244,7 @@ service_section() {  # service_section SERVICE
 shared_section() {
   uv run mypy
   measure shared
-  uv run coverage run -m pytest -q --noconftest -p shared.testing.servers tests/shared tests/utils \
+  uv run coverage run -m pytest -q --noconftest -p shared.testing.servers -m "not e2e $not_slow" tests/shared tests/utils \
     karaoke_app/tests/shared karaoke_app/tests/test_lyric_align.py karaoke_app/tests/test_schema_registry.py
   report shared .
 }
