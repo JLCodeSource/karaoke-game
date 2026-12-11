@@ -66,3 +66,13 @@ test("no lines renders nothing and update is harmless", () => {
   view.update(5);
   assert.equal(view.lineEls.length, 0);
 });
+
+test("each line is a button the keyboard can reach", () => {
+  const page = installPage(["lyrics"]);
+  const view = createLyricsView(page.el("lyrics") as unknown as HTMLElement, lines);
+  for (const line of view.lineEls as unknown as { attributes: Record<string, string> }[]) {
+    assert.equal(line.attributes["tabindex"], "0");
+    assert.equal(line.attributes["role"], "button");
+    assert.equal(line.attributes["aria-pressed"], "false");
+  }
+});
