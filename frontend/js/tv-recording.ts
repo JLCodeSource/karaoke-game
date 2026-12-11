@@ -37,6 +37,8 @@ export interface ComposeVideo {
 export interface ComposeAudio {
   createMediaStreamSource(stream: MediaStream): { connect(node: unknown): void };
   createMediaStreamDestination(): { stream: MediaStream };
+  /** The singer's voice into `to`, with the voice's stages (stub: unused). */
+  connectVoice?(from: MediaStream, to: unknown): void;
   close(): Promise<void>;
 }
 
