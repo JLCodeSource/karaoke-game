@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* On the TV, the singer's video box sits at the top edge of the notes, over the ones already sung, instead of taking
+  a column beside the song.
 * On the TV, the phone's singer is now heard through the speakers: evened out, limited, and set with **Voice level**
   (kept on that device). Recorded performances use the same voice mix. If the room howls, turn the Voice level down.
 
