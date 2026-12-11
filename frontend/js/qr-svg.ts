@@ -5,8 +5,14 @@
 /** Elements that can run code or load a page inside the SVG (`parsererror` is what a parser puts where the XML broke). */
 const REFUSED_ELEMENTS = new Set(["script", "foreignobject", "parsererror"]);
 
+/** The schemes of a link that would run or carry a script (data: can hold a whole page). */
+const SCRIPT_SCHEMES = ["javascript:", "data:", "vbscript:"];
+
 /** A value a browser would run as a script link: it ignores spaces, tabs and newlines in the scheme, and its case. */
-const runsScript = (value: string): boolean => value.replace(/[\u0000- ]/g, "").toLowerCase().startsWith("javascript:");
+const runsScript = (value: string): boolean => {
+  const bare = value.replace(/[\u0000- ]/g, "").toLowerCase();
+  return SCRIPT_SCHEMES.some((scheme) => bare.startsWith(scheme));
+};
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
