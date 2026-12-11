@@ -27,9 +27,9 @@ type ItemRow = HTMLTableRowElement & { item: LibraryItem; pick: HTMLInputElement
 /** What a row says while its file has not been sent yet, or is being sent. */
 const PENDING = new Set(["Waiting…", "Adding…"]);
 /** A queued song's place, in words. */
-const QUEUE_WORDS: Record<QueueState, string> = { queued: "waiting in line", processing: "being prepared", ready: "ready to sing", failed: "failed" };
+const PROCESSING_WORDS: Record<QueueState, string> = { queued: "waiting in line", processing: "being prepared", ready: "ready to sing", failed: "failed" };
 /** How long to wait before asking the server how the queue is getting on. */
-const QUEUE_POLL_MS = 3000;
+const PROCESSING_POLL_MS = 3000;
 
 type View = "ready" | "pool";
 const VIEWS: readonly View[] = ["ready", "pool"];
@@ -170,7 +170,7 @@ function showView(name: View, focus = false): void {
 }
 
 /** The game songs that are not ready yet. */
-const queueOf = (): LibraryItem[] => splitLibrary(items).queue;
+const processingOf = (): LibraryItem[] => splitLibrary(items).queue;
 
 /** Why a failed song failed, asked once; the queue is drawn again when the server has answered. */
 async function explainFailure(item: LibraryItem): Promise<void> {
@@ -181,7 +181,7 @@ async function explainFailure(item: LibraryItem): Promise<void> {
   } catch (err) {
     reasons.set(item.songId, describeError(err));
   }
-  drawQueue(queueOf());
+  drawProcessing(processingOf());
 }
 
 /** Try a failed song again, from its original; the queue is read again to show it waiting. */
@@ -198,14 +198,14 @@ async function retry(item: LibraryItem): Promise<void> {
 }
 
 /** The processing queue: every game song that is not ready yet, from the songs' own statuses, so it is the same on every device. */
-function drawQueue(queue: readonly LibraryItem[]): void {
+function drawProcessing(queue: readonly LibraryItem[]): void {
   $("queue").hidden = queue.length === 0;
   $("queue-title").textContent = `Processing queue (${queue.length})`;
   $("queue-list").replaceChildren(
     ...queue.map((item) => {
       const li = document.createElement("li");
       const state = queueState(item);
-      li.append(make("span", state === "failed" ? "none" : "", `${titleOf(item)}: ${QUEUE_WORDS[state]}`));
+      li.append(make("span", state === "failed" ? "none" : "", `${titleOf(item)}: ${PROCESSING_WORDS[state]}`));
       if (state === "failed") {
         void explainFailure(item);
         const why = reasons.get(item.songId ?? "");
@@ -218,17 +218,17 @@ function drawQueue(queue: readonly LibraryItem[]): void {
 }
 
 /** While a song is waiting or being prepared, ask the server again soon, so it moves to Ready to sing without a reload. */
-function followQueue(queue: readonly LibraryItem[]): void {
+function followProcessing(queue: readonly LibraryItem[]): void {
   clearTimeout(pollTimer);
-  pollTimer = queue.some((item) => queueState(item) !== "failed") ? setTimeout(() => void refresh(true), QUEUE_POLL_MS) : undefined;
+  pollTimer = queue.some((item) => queueState(item) !== "failed") ? setTimeout(() => void refresh(true), PROCESSING_POLL_MS) : undefined;
 }
 
 /** Draw the queue and the chosen view with the filters applied. */
 function draw(): void {
   const split = splitLibrary(items);
   drawTabs(split);
-  drawQueue(split.queue);
-  followQueue(split.queue);
+  drawProcessing(split.queue);
+  followProcessing(split.queue);
   const shown = filterItems(split[view], filters());
   $("library-rows").replaceChildren(...shown.map(row));
   $<HTMLInputElement>("select-all").checked = false;
@@ -259,7 +259,7 @@ async function refresh(quietly = false): Promise<void> {
   } catch (err) {
     if (ask === latest) {
       say(describeError(err));
-      if (quietly) followQueue(queueOf()); // a failed read is not the end of the wait
+      if (quietly) followProcessing(processingOf()); // a failed read is not the end of the wait
     }
   }
 }
