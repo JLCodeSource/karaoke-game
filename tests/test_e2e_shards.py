@@ -43,3 +43,10 @@ def test_the_command_prints_a_line_per_shard_covering_every_spec_in_the_folder()
     assert len(groups) == 3
     on_disk = sorted(f"e2e/specs/{p.name}" for p in (ROOT / "frontend/e2e/specs").glob("*.spec.mjs"))
     assert sorted(chain.from_iterable(groups)) == on_disk
+
+
+def test_each_shard_writes_its_results_to_its_own_folder() -> None:
+    """Playwright empties its output folder before a run, so shards sharing one would delete each other's traces."""
+    config = (ROOT / "frontend/e2e/playwright.config.mjs").read_text()
+    (results,) = [line for line in config.splitlines() if line.startswith("const results = ")]
+    assert "process.env.E2E_SHARD" in results
