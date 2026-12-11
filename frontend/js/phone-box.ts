@@ -3,12 +3,18 @@ import { byId as $ } from "./dom.js";
 import { showQr } from "./qr-svg.js";
 import { describeError } from "./errors.js";
 import { installRecordingStateHook, tvRecordingRequester, tvRoomKeeper, tvVideoPublisher, type RoomKeeper } from "./tv-bridge.js";
-import { CLOSE_NO_ROOM, openPhoneLink, type LinkState, type PhoneLink, type RecordingRequest, type RecordingState } from "./phone.js";
+import { CLOSE_NO_ROOM, openPhoneLink, type LinkHealth, type LinkState, type PhoneLink, type RecordingRequest, type RecordingState } from "./phone.js";
 
 const STATES: Record<LinkState, string> = {
   waiting: "Scan with your phone's camera, then tap Start microphone.",
   connected: "Phone connected.",
   left: "Phone disconnected. Scan again to reconnect.",
+};
+
+/** What the player says while the phone's media is not arriving, and once it is again. */
+const HEALTH: Record<LinkHealth, string> = {
+  reconnecting: "Reconnecting to the phone...",
+  back: "Phone connected.",
 };
 
 /** `hook(search, parent)` for this page's player: one of tv-bridge's ways to the TV page that frames it, if any. */
@@ -92,6 +98,10 @@ export function setupPhoneBox(
           $("phone-status").textContent = STATES[state];
           if (state === "left") showVideo(null);
           if (state !== "waiting") phone(state === "connected");
+        },
+        onHealth: (health) => {
+          $("phone-status").textContent = HEALTH[health];
+          rooms?.health(health); // the TV page says it too: on the TV the player's box is hidden
         },
         onStream: (stream) => {
           if (!watched.has(stream)) {

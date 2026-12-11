@@ -34,6 +34,8 @@ js/account.js
 js/recordings.js
 js/mic.js
 js/phone.js
+js/rejoin.js
+js/stall.js
 js/phone-box.js
 js/phone-page.js
 js/dom.js
@@ -54,6 +56,7 @@ services/pitch-worklet.js
 js/account-page.js
 js/controls.js
 js/play-controls.js
+js/play-mode.js
 js/voice-stage.js
 
 coverage/
@@ -91,3 +94,4 @@ js/home-page.js
 js/home-library.js
 js/site-header.js
 js/home-tonight.js
+js/home-folders.js

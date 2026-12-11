@@ -4,6 +4,7 @@ import { settle } from "./fake-dom.ts";
 import { fakeImpls, FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
 import { brokenStorage, memoryStorage } from "./helpers.ts";
 import { joinAsPhone, roomSocketUrl, type PhoneState } from "../js/phone.js";
+import { createRejoinStore, type RejoinStore } from "../js/rejoin.js";
 
 const mediaDevices = { getUserMedia: async () => fakeStream(["audio"]) } as unknown as MediaDevices;
 
@@ -47,4 +48,33 @@ test("phone: a second scan while another phone is live is told so, not that the 
   const { states, socket } = await join(memoryStorage());
   socket.onclose?.({ code: 4423 });
   assert.deepEqual(states, ["waiting", "taken"]);
+});
+
+async function joinKeeping(rejoin: RejoinStore, room = "r", storage = memoryStorage()) {
+  const session = await joinAsPhone({ ...fakeImpls, room, token: "t", origin: "https://192.0.2.10", onState: () => {}, mediaDevices, storage, rejoin });
+  return { session, socket: FakeSocket.last };
+}
+
+test("phone: the seat it is given is kept for later, and a tab with no secret of its own shows it", async () => {
+  const rejoin = createRejoinStore(memoryStorage());
+  const first = await joinKeeping(rejoin);
+  first.socket.receive({ type: "resume", secret: "s3cret" });
+  await settle();
+  assert.deepEqual(rejoin.load(), { room: "r", token: "t", secret: "s3cret" });
+  first.session.stop();
+  assert.deepEqual(rejoin.load(), { room: "r", token: "t", secret: "s3cret" }, "Stop or Disconnect keeps the seat");
+  assert.match((await joinKeeping(rejoin)).socket.url, /&resume=s3cret$/);
+  assert.doesNotMatch((await joinKeeping(rejoin, "other")).socket.url, /resume=/);
+});
+
+test("phone: a seat the server refuses is forgotten, a dropped connection is not a refusal", async () => {
+  for (const [code, kept] of [[4401, false], [4404, false], [4410, false], [4423, false], [1006, true]] as const) {
+    const rejoin = createRejoinStore(memoryStorage());
+    const { session, socket } = await joinKeeping(rejoin);
+    socket.receive({ type: "resume", secret: "s3cret" });
+    await settle();
+    socket.onclose?.({ code });
+    assert.equal(rejoin.load() !== null, kept, `close ${code}`);
+    session.stop();
+  }
 });

@@ -24,7 +24,7 @@ test("the site opens on the song library: search, filters, and adding a folder f
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Song library" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "page");
-  await page.getByRole("link", { name: "manage your music folders" }).click();
+  await page.getByRole("link", { name: "look up lyrics and import from your music" }).click();
   await expect(page).toHaveURL(/\/music\.html$/);
   await rescanAll(page);
 

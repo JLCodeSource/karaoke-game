@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { setGlobal, settle } from "./fake-dom.ts";
-import { fetchStub, reply } from "./helpers.ts";
+import { fetchStub, reply, readCss } from "./helpers.ts";
 import { installPlayer, manualIntervals, songPayload } from "./player-page.ts";
 
 const player = installPlayer("?id=s1&fakemic=1&tv=1&singer=Ann");
@@ -29,7 +29,7 @@ test("on the TV the combo shows after a few good notes in a row", async () => {
 
 test("the TV styles keep the combo visible and make it larger", () => {
   const html = readFileSync(new URL("../player.html", import.meta.url), "utf8");
-  const css = readFileSync(new URL("../css/player.css", import.meta.url), "utf8"); // the page's rules
+  const css = readCss("player"); // the page's rules
   assert.match(css, /body\.tv #combo-flash \{[^}]*font-size/);
   assert.doesNotMatch(css, /body\.tv[^{]*#combo-flash[^{]*\{[^}]*display:\s*none/);
 });
