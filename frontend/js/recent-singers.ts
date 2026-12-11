@@ -1,19 +1,10 @@
 // The names that have signed in on this phone, so the next singer can tap theirs instead of typing it. Names only: a
 // password is never kept, and a tap signs nobody in.
-import { readText, writeText } from "./number-storage.js";
-import type { KeyValueStorage } from "./types.js";
+import { pageStorage, readText, writeText } from "./number-storage.js";
 
 const KEY = "phone-singers";
 const MOST = 5;
-
-/** The page's `localStorage`, or undefined where the browser blocks it. */
-function storage(): KeyValueStorage | undefined {
-  try {
-    return globalThis.localStorage;
-  } catch {
-    return undefined;
-  }
-}
+const storage = (): Storage | undefined => pageStorage("localStorage") ?? undefined;
 
 /** The latest first. */
 export function recentSingers(): string[] {
