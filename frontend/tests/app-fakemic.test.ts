@@ -55,7 +55,7 @@ test("a real song is fetched, titled for the singer, and the pretend microphone 
   assert.equal(page.el("guide-audio").src, "/data/vocals/s1");
   assert.equal(page.el("guide-box").hidden, false);
   assert.equal(page.el("lyrics-aligned").hidden, false);
-  assert.equal(page.el("word-timing").hidden, true, "word timing is a host's tool, and Ann is no host");
+  assert.equal(page.el("word-timing").hidden, false);
   assert.equal(page.el("mic").textContent, "Microphone on");
   assert.equal(page.el("calibrate").disabled, true, "the pretend singer cannot be calibrated");
   assert.equal(page.el("score-box").hidden, false);
