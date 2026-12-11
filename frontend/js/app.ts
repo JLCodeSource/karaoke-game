@@ -1,3 +1,4 @@
+import { partyUrl, playMode } from "./play-mode.js";
 import { fetchSong, normalizeSong } from "./api.js";
 import { needHost, showNeedHost } from "./host-key.js";
 import { describeSaved, saveGuestResult, saveResult, songBoard } from "./performances.js";
@@ -997,7 +998,8 @@ async function init(): Promise<void> {
   if (useMock || params.get("id")) void go();
   else void showSongList();
 }
-void init();
+if (playMode(location.search) === "party") location.replace(partyUrl(location.search));
+else void init();
 
 /** What is saved with a score besides the number: the grade counts, the longest streak, the tally and the combo. */
 const resultDetails = (summary: Summary, judgements: Tally, combo: ComboResult): object => ({

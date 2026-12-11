@@ -5,11 +5,14 @@ import type { Turn } from "./queue.js";
 export type PlayMode = "solo" | "party";
 
 /** The mode the address asks for. */
-export function playMode(_search: string): PlayMode {
-  return "solo";
+export function playMode(search: string): PlayMode {
+  return new URLSearchParams(search).get("mode") === "party" ? "party" : "solo";
 }
 
 /** The party screen, with whatever else the address carried. */
-export function partyUrl(_search: string): string {
-  return "";
+export function partyUrl(search: string): string {
+  const params = new URLSearchParams(search);
+  params.delete("mode");
+  const query = params.toString();
+  return query ? `tv.html?${query}` : "tv.html";
 }
