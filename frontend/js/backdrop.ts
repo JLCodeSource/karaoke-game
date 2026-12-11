@@ -2,7 +2,7 @@
 // layer scrolls left with the song, slower than the notes (far layers slowest), and wraps round. A frame is only rect
 // fills on the roll's own canvas, which the roll repaints anyway, so a scene adds no repaint area.
 
-import { readText, writeText } from "./number-storage.js";
+import { readChoice, writeText } from "./number-storage.js";
 import type { KeyValueStorage } from "./types.js";
 
 export type SceneId = "none" | "hills" | "skyline" | "stars";
@@ -21,8 +21,7 @@ export const DEFAULT_SCENE: SceneId = "skyline";
 
 /** The scene the player chose last time; the default one when none was chosen, storage is blocked or the scene is gone. */
 export function loadScene(storage: KeyValueStorage | undefined = globalThis.localStorage): SceneId {
-  const saved = readText(SCENE_KEY, storage);
-  return SCENES.find((s) => s.id === saved)?.id ?? DEFAULT_SCENE;
+  return readChoice(SCENE_KEY, SCENES.map((s) => s.id), storage) ?? DEFAULT_SCENE;
 }
 
 export const saveScene = (id: string, storage: KeyValueStorage | undefined = globalThis.localStorage): void => writeText(SCENE_KEY, id, storage);
