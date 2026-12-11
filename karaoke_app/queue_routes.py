@@ -200,11 +200,17 @@ async def next_turn(request: Request, queue: Queue) -> NextTurn:
     return NextTurn(turn=_out(turn, browser_owner(request)) if turn else None)
 
 
+def singer_name(player: PlayerInfo | None, typed: str, doing: str) -> str:
+    """Whose turn it would be: the signed-in player, else the guest's typed name (422 without one)."""
+    name = player.name if player else next(iter(clean_singers([typed])), "")
+    if not name:
+        raise HTTPException(422, f"{doing} needs your name")
+    return name
+
+
 @router.post("/api/v1/queue/{entry_id}/duet", dependencies=queue_changes)
 async def join_turn(entry_id: str, body: Duet, queue: Queue, player: MaybePlayerDep, request: Request) -> QueueTurn:
-    name = player.name if player else next(iter(clean_singers([body.name])), "")
-    if not name:
-        raise HTTPException(422, "A duet needs your name")
+    name = singer_name(player, body.name, "A duet")
     try:
         return _out(await queue.join(entry_id, name), browser_owner(request))
     except UnknownTurnError as err:
@@ -217,9 +223,7 @@ async def join_turn(entry_id: str, body: Duet, queue: Queue, player: MaybePlayer
 async def ask_takeover(
     entry_id: str, body: Duet, queue: Queue, player: MaybePlayerDep, request: Request, response: Response
 ) -> QueueTurn:
-    name = player.name if player else next(iter(clean_singers([body.name])), "")
-    if not name:
-        raise HTTPException(422, "Taking over needs your name")
+    name = singer_name(player, body.name, "Taking over")
     me = browser_owner(request) or name_this_browser(request, response)
     try:
         asking = Asking(name, player.player_id if player else None, me)
