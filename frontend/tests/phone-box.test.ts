@@ -34,7 +34,7 @@ test("the QR box shows the link without its secret, then the phone's stream reac
   assert.equal(page.el("phone-link").textContent, "https://game.test:8443/phone.html");
   assert.equal(page.el("phone-box").hidden, false);
   assert.equal(page.el("phone-status").textContent, "Scan with your phone's camera, then tap Start microphone.");
-  assert.match(FakeSocket.last.url, /^wss:\/\/game\.test:8443\/api\/v1\/phone\/rooms\/r1\/ws\?role=player&token=tk$/);
+  assert.match(FakeSocket.last.url, /^wss:\/\/game\.test:8443\/api\/v1\/phone\/rooms\/r1\/ws\?role=player&token=tk&seats=1$/);
 
   FakeSocket.last.receive({ type: "offer", description: { type: "offer", sdp: "x" } });
   await settle();

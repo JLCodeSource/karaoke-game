@@ -9,10 +9,10 @@ const night: PhoneRoom = { room: "r9", playerToken: "pk", joinUrl: "https://x/ph
 
 test("a player for a new singer joins the night's room asking for the last singer's phone to be released", async () => {
   const link = await openPhoneLink({ ...fakeImpls, room: night, release: true, origin: "https://x", onState() {}, onStream() {} });
-  assert.equal(FakeSocket.last.url, "wss://x/api/v1/phone/rooms/r9/ws?role=player&token=pk&release=1");
+  assert.equal(FakeSocket.last.url, "wss://x/api/v1/phone/rooms/r9/ws?role=player&token=pk&release=1&seats=1");
   link.stop();
   const same = await openPhoneLink({ ...fakeImpls, room: night, release: false, origin: "https://x", onState() {}, onStream() {} });
-  assert.equal(FakeSocket.last.url, "wss://x/api/v1/phone/rooms/r9/ws?role=player&token=pk");
+  assert.equal(FakeSocket.last.url, "wss://x/api/v1/phone/rooms/r9/ws?role=player&token=pk&seats=1");
   same.stop();
 });
 
