@@ -415,7 +415,7 @@ export async function openPhoneLink({
   const backoff = createBackoff();
   /** The player's socket; a dropped one is opened again after a wait (without releasing the phone a second time). */
   const connect = (releasing: boolean) => {
-    return openSocket(playerSocketUrl(origin, phoneRoom, releasing), {
+    return openSocket(`${playerSocketUrl(origin, phoneRoom, releasing)}&seats=1`, { // one call here, so one phone
       WebSocketImpl: impls.WebSocketImpl,
       onClose: (code) => {
         onClosed?.(code);
