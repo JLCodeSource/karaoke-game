@@ -3,6 +3,7 @@
 // relays the signalling (see karaoke_app/phone_routes.py). The player gets a plain MediaStream, the same kind a local
 // getUserMedia gives, so `startMic(onFrame, { stream })` and the recorder (`createRecorder(stream)`) work on it as is.
 
+import { pageStorage } from "./number-storage.js";
 import { RAW_AUDIO } from "./mic-picker.js";
 import type { RejoinStore } from "./rejoin.js";
 import { CHECK_MS, createStallWatch, mediaCounters, STALL_MS, type MediaStats } from "./stall.js";
@@ -162,15 +163,6 @@ export const FINAL_CLOSES: ReadonlySet<number> = new Set([...Object.keys(CLOSE_S
 /** How long a dropped phone waits before joining again: doubling from the first wait, up to the longest. */
 const RETRY_FIRST_MS = 1000;
 const RETRY_LONGEST_MS = 15000;
-
-/** The page's `sessionStorage`, or null where a browser blocks it. */
-function sessionStorageOrNull(): ResumeStorage | null {
-  try {
-    return globalThis.sessionStorage ?? null;
-  } catch {
-    return null; // storage blocked: the phone still joins, it just cannot resume
-  }
-}
 
 /** A room's resume secret: read from `storage` once, and kept there and in memory (for a reconnect where storage is
  * blocked) whenever the server sends one. A browser that blocks storage still joins; a reload just cannot resume. */
@@ -465,7 +457,7 @@ export async function joinAsPhone({
   onRecording,
   origin = location.origin,
   mediaDevices = navigator.mediaDevices,
-  storage = sessionStorageOrNull(),
+  storage = pageStorage("sessionStorage"), // blocked: the phone still joins, it just cannot resume
   rejoin,
   now = () => performance.now(),
   ...impls
