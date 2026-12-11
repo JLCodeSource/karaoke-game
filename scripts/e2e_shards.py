@@ -20,10 +20,14 @@ def split(specs: list[str], seconds: dict[str, int], count: int, head_start: int
     """SPECS in COUNT groups that finish together, by their recorded SECONDS. The first group starts HEAD_START late."""
     groups: list[list[str]] = [[] for _ in range(count)]
     busy = [head_start] + [0] * (count - 1)
-    for spec in sorted(specs, key=lambda name: (-seconds.get(name, UNKNOWN_SECONDS), name)):
+
+    def took(spec: str) -> int:
+        return seconds.get(spec, UNKNOWN_SECONDS)
+
+    for spec in sorted(specs, key=lambda name: (-took(name), name)):
         least = busy.index(min(busy))
         groups[least].append(spec)
-        busy[least] += seconds.get(spec, UNKNOWN_SECONDS)
+        busy[least] += took(spec)
     return [group for group in groups if group]
 
 
