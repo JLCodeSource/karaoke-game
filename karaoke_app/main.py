@@ -10,7 +10,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from admin_routes import router as admin_router
+from admin_settings_routes import router as admin_settings_router
 from api import router as api_router
+from app_settings import AppSettings
 from backfill import backfill
 from body_limit import BodyLimitMiddleware
 from catalog import Catalog
@@ -107,6 +109,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.queue = None
     app.state.accounts = None
     app.state.host_audit = None
+    app.state.app_settings = None
     app.state.performances = None
     app.state.ratings = None
     url = get_settings().database_url
@@ -117,6 +120,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.queue = SingingQueue(make_sessions(engine))
         app.state.accounts = Accounts(make_sessions(engine))
         app.state.host_audit = HostAudit(make_sessions(engine))
+        app.state.app_settings = AppSettings(make_sessions(engine))
         audit_pruner = HostAuditPruner(
             app.state.host_audit,
             route_days=get_settings().host_audit_keep_days,
@@ -192,6 +196,7 @@ def make_app(*, api_docs: bool) -> FastAPI:
     app.include_router(players_router)
     app.include_router(hosts_router)
     app.include_router(admin_router)
+    app.include_router(admin_settings_router)
     app.include_router(passkeys_router)
     app.include_router(performances_router)
     app.include_router(pitch_traces_router)
