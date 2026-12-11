@@ -16,13 +16,15 @@ real servers (one MinIO, one Redpanda, and karaoke_app's own Postgres).
   `tests/test_two_stacks.py` brings two stacks up at once to prove it, and `tests/test_test_isolation.py` keeps fixed
   ports out of the tests. No run takes the GPU: the suites run with `CUDA_VISIBLE_DEVICES=` empty, so the checks no
   longer take `/tmp/karaoke-gpu.lock` (still use it for real GPU work).
-- **Test slots.** `KARAOKE_TEST_SLOTS` runs start test servers and compose stacks at once; the rest wait for a slot.
-  By default there is one slot per 6 cores and per 16 GiB of memory, at least one and at most two (`default_slots`).
-  The cap is there because the formula alone gave 3 on a 20-core, 61 GiB machine, and four full checks at once (one of
-  them taking no slot) reached a load of 72 there, where timing-sensitive browser tests fail. Slot N is an `flock` on `/tmp/karaoke-fullcheck.lock.N` (`KARAOKE_FULLCHECK_LOCK` sets the part before
-  `.N`). Lint, the MCP server's suite and the player's unit tests need none and start first. A run that must wait prints
-  `test-changed: waiting for one of N test slots` once, and holds its slot to the end. Run the script directly, in no
-  `flock`.
+- **Test slots, and admission by load.** Runs take a slot before they start test servers or compose stacks, and how many
+  do at once follows the machine at the time. A run on its own always starts. Another starts beside it only while the
+  1-minute load average is below 1 per core, 12 GiB of memory is free, and the last run was admitted at least 60 seconds
+  ago, so that its load shows (`machine_has_room`, `may_start`). `KARAOKE_TEST_SLOTS` is the hard upper bound, by default
+  one per 6 cores and per 16 GiB of memory, at least one (`default_slots`). Slot N is an `flock` on
+  `/tmp/karaoke-fullcheck.lock.N` (`KARAOKE_FULLCHECK_LOCK` sets the part before `.N`). Lint, the MCP server's suite and
+  the player's unit tests need no slot and start first. A run that must wait prints
+  `test-changed: waiting for room to start` once, and holds its slot to the end. Run the script directly, in no `flock`.
+  The load limit is there because two runs passed at about 1.25 per core and four failed browser tests at 3.5.
 - **Benchmarks.** A test that asserts how long something takes (the Redpanda throughput tests) is marked
   `@pytest.mark.slow`: a machine shared with other runs can't promise a time. Only the release level (`--images`, as CI's
   full job runs it on a quiet runner) runs them; the runs below it, `--e2e` on its own included, leave them out.
