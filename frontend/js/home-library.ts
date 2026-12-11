@@ -1,5 +1,5 @@
 // The home page's library: catalog songs and music-folder files in one list (pure functions; home-page.ts draws it).
-import { coverUrl, type SongSummary } from "./library.js";
+import { BY_NAME, coverUrl, type SongSummary } from "./library.js";
 import { artUrl, type MusicFile } from "./music.js";
 
 /** One song of the library: in the game, in your folders, or both (an imported file is both, shown once). */
@@ -100,15 +100,11 @@ export function filterItems(items: readonly LibraryItem[], { lyrics, pitch, unkn
   return items.filter((i) => (!lyrics || i.hasLyrics) && (!pitch || i.hasPitch === true) && (!unknown || i.nameUnknown));
 }
 
-const folded = (text: string | null): string => (text ?? "").toLocaleLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
-
 /** The items in the chosen order: "title", "artist", or anything else for the order they came in (newest first). */
-export function sortItems(items: readonly LibraryItem[], order: string): LibraryItem[] {
-  const by = (a: string | null, b: string | null): number => folded(a).localeCompare(folded(b));
-  if (order === "title") return [...items].sort((a, b) => by(a.title, b.title));
-  if (order === "artist") return [...items].sort((a, b) => by(a.artist, b.artist) || by(a.title, b.title));
-  return [...items];
-}
+export const sortItems = (items: readonly LibraryItem[], order: string): LibraryItem[] => {
+  const by = BY_NAME[order];
+  return by ? [...items].sort(by) : [...items];
+};
 
 /** Where a song stands in the processing queue. */
 export type QueueState = "queued" | "processing" | "ready" | "failed";
