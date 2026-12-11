@@ -422,8 +422,9 @@ export async function joinAsPhone({
   origin?: string;
   mediaDevices?: MediaDevices;
 } & Impls): Promise<PhoneSession> {
+  let chosen: string | null = null; // the mic the singer is on, once they have switched
   const microphone = () => mediaDevices.getUserMedia({
-    audio: RAW_AUDIO,
+    audio: chosen === null ? RAW_AUDIO : { ...RAW_AUDIO, deviceId: { ideal: chosen } }, // gone: any mic is better than none
     video: false,
   });
   const stream = await microphone();
@@ -574,6 +575,7 @@ export async function joinAsPhone({
     async setMicrophone(deviceId) {
       const track = await capture({ audio: { ...RAW_AUDIO, deviceId: { exact: deviceId } }, video: false }, "No microphone");
       if (stopped) return track.stop();
+      chosen = deviceId;
       const old = stream.getAudioTracks();
       stream.addTrack(track);
       old.forEach((previous) => stream.removeTrack(previous));
