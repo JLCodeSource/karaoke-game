@@ -699,10 +699,8 @@ function setup(loaded: Song): void {
   };
   practiseLine = (index: number) => loopLines(index, { play: true });
 
-  /** Another phone took the turn over: their score starts from nothing, in the same song. */
-  const newSinger = (name: string): void => {
-    singer = name;
-    $("title").textContent = `${singer} singing ${songTitle}`;
+  /** Forget what was sung and scored, and what was drawn for it. */
+  const resetScoring = (): void => {
     takes.discard();
     scorer.reset();
     trail.reset();
@@ -713,17 +711,17 @@ function setup(loaded: Song): void {
     $("combo-flash").className = "";
   };
 
+  /** Another phone took the turn over: their score starts from nothing, in the same song. */
+  const newSinger = (name: string): void => {
+    singer = name;
+    $("title").textContent = `${singer} singing ${songTitle}`;
+    resetScoring();
+  };
+
   const restart = () => {
     jumped = false;
     second.reset();
-    takes.discard();
-    scorer.reset();
-    trail.reset();
-    judge.reset();
-    noteJudge.reset();
-    recorder.reset();
-    effects.reset();
-    $("combo-flash").className = "";
+    resetScoring();
     $("results").hidden = true;
     transport.seek(0);
   };
