@@ -194,10 +194,10 @@ async def choose_name(
     index, file = await _file(library, file_id)
     new_path: str | None = None
     if body.rename:
-        if not await renaming_allowed(stored):
-            raise HTTPException(status.HTTP_409_CONFLICT, RENAMING_OFF)
         if not _can_write(folder, file, settings):
             raise HTTPException(status.HTTP_409_CONFLICT, READ_ONLY)
+        if not await renaming_allowed(stored):
+            raise HTTPException(status.HTTP_409_CONFLICT, RENAMING_OFF)
         try:
             new_filename = filename_for(file.path, body.artist, body.title)
         except InvalidNameError as err:
@@ -225,10 +225,10 @@ async def undo_rename(
     index, file = await _file(library, file_id)
     if file.renamed_from is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "This file was not renamed by the game, so there is nothing to undo")
-    if not await renaming_allowed(stored):
-        raise HTTPException(status.HTTP_409_CONFLICT, RENAMING_OFF)
     if not _can_write(folder, file, settings):
         raise HTTPException(status.HTTP_409_CONFLICT, READ_ONLY)
+    if not await renaming_allowed(stored):
+        raise HTTPException(status.HTTP_409_CONFLICT, RENAMING_OFF)
     old_root_path = _rename(folder, file, posixpath.basename(file.renamed_from), exact=True)
     await index.rename_file(file_id, _renamed_path(file, old_root_path), None)
     await log_host_action(audit, actor, "undo rename", f"{file.root_path} -> {old_root_path}")
