@@ -21,6 +21,9 @@ export interface OpenedPage {
   shareRefusal: number | null;
 }
 
+/** What the fake server knows of a song; a song it was not given answers 404, as a deleted one does. */
+export type FakeSongs = Record<string, { title: string; artist?: string }>;
+
 export interface FakeShare {
   share_id: string;
   recording_id: string;
@@ -37,13 +40,18 @@ function listed(url: string, recordings: Recording[]): Recording[] {
 }
 
 /** Install the page's elements and a fake API, then load the page module. */
-export async function openRecordingsPage({ signedIn = true, recordings = [] }: { signedIn?: boolean; recordings?: Recording[] } = {}): Promise<OpenedPage> {
+export async function openRecordingsPage({ signedIn = true, recordings = [], songs = {} }: { signedIn?: boolean; recordings?: Recording[]; songs?: FakeSongs } = {}): Promise<OpenedPage> {
   const opened: OpenedPage = { page: installPage(RECORDINGS_IDS, { kind: "select" }), sent: [], recordings, deleteStatus: 204, shares: [], bodies: [], shareRefusal: null };
   setGlobal("location", { origin: "https://game.test", hash: "", search: "" });
   setGlobal("fetch", async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     opened.sent.push(`${method} ${url}`);
     if (url === "/api/v1/me") return signedIn ? reply({ player_id: "p1", name: "Ann" }) : reply({ detail: "Not signed in" }, { status: 401 });
+    const song = url.match(/^\/songs\/([^/]+)$/);
+    if (song && method === "GET") {
+      const known = songs[decodeURIComponent(song[1] ?? "")];
+      return known ? reply({ song_id: song[1], ...known }) : reply({ detail: "Not found" }, { status: 404 });
+    }
     if (url.startsWith("/api/v1/me/recordings") && method === "GET") return reply({ recordings: listed(url, opened.recordings) });
     if (init?.body) opened.bodies.push(JSON.parse(String(init.body)));
     if (opened.shareRefusal !== null && /\/shares(\/|$)/.test(url)) return reply({ detail: "No" }, { status: opened.shareRefusal });
