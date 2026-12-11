@@ -55,12 +55,17 @@ def browser_runs(calls: list[str]) -> list[str]:
     return [call for call in calls if call.startswith("docker run") and "playwright test -c" in call]
 
 
+def shard_runs(calls: list[str]) -> list[str]:
+    """The browser runs of the shards themselves, without the sign-up approval run that follows the first."""
+    return [run for run in browser_runs(calls) if "approval" not in run]
+
+
 def test_each_shard_runs_its_own_specs_against_its_own_stack(repo: Path, tmp_path: Path) -> None:
     result, calls = sharded_run(repo, tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
     stacks = projects(calls, "up -d")
     assert len(stacks) == 3, stacks
-    runs = browser_runs(calls)
+    runs = shard_runs(calls)
     assert sorted(spec for run in runs for spec in SPECS if spec in run) == sorted(SPECS)
     assert len({run.split("--network ")[1].split()[0] for run in runs}) == 3, runs  # each in its own stack's network
 
@@ -81,7 +86,7 @@ def test_every_shards_stack_is_taken_down(repo: Path, tmp_path: Path) -> None:
 def test_a_failing_shard_fails_the_run_and_the_stacks_still_go_down(repo: Path, tmp_path: Path, spec: str) -> None:
     result, calls = sharded_run(repo, tmp_path, failing_spec=spec)
     assert result.returncode != 0
-    assert len([run for run in browser_runs(calls) if "approval" not in run]) == 3, "the other shards finish"
+    assert len(shard_runs(calls)) == 3, "the other shards finish"
     assert len(projects(calls, "down -v")) == 3, calls
 
 
