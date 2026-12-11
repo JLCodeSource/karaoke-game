@@ -127,7 +127,7 @@ reap_test_servers() {
   python3 -m shared.testing.reaper || echo "test-changed: the test server reaper failed; carrying on" >&2
 }
 
-# browser_e2e FRONTEND_DIR: the browser workflow tests (frontend/e2e/specs, Playwright Test) against the stack at E2E_API_URL.
+# browser_e2e FRONTEND_DIR (E2E_SPECS: only those specs; E2E_ONLY=install or tests: only that half): the browser workflow tests (frontend/e2e/specs, Playwright Test) against the stack at E2E_API_URL.
 # Playwright Test is PLAYWRIGHT_VERSION, installed for the run only (the hand-run scripts in frontend/e2e use the same).
 # It runs in the pinned Playwright image, against E2E_API_URL.
 PLAYWRIGHT_VERSION=1.49.1
@@ -137,7 +137,13 @@ browser_e2e() {
   # Each step is bounded and says where it is: a hung install or browser start must fail, not sit silent. The suite's own
   # limits (e2e/playwright.config.mjs: per test, globalTimeout 45 minutes) are inside the 50 minutes given to the run.
   local stamp='echo "[$(date -u +%H:%M:%S)] e2e browsers:' # one line: the tests read the command's last line
-  run="$stamp npm ci\" && timeout 600 npm ci --silent && $stamp installing @playwright/test@$version\" && timeout 300 npm i --no-save --no-package-lock @playwright/test@$version @axe-core/playwright@$AXE_VERSION --loglevel=error && $stamp starting Playwright against \${E2E_API_URL:-?}\" && timeout -k 30 3000 npx playwright test -c e2e/playwright.config.mjs"
+  local install="$stamp npm ci\" && timeout 600 npm ci --silent && $stamp installing @playwright/test@$version\" && timeout 300 npm i --no-save --no-package-lock @playwright/test@$version @axe-core/playwright@$AXE_VERSION --loglevel=error"
+  local tests="$stamp starting Playwright against \${E2E_API_URL:-?}\" && timeout -k 30 3000 npx playwright test -c e2e/playwright.config.mjs${E2E_SPECS:+ $E2E_SPECS}"
+  case "${E2E_ONLY:-}" in
+    install) run=$install ;;
+    tests) run=$tests ;;
+    *) run="$install && $tests" ;;
+  esac
   # Always in the pinned Playwright image, the path every passing run takes. GitHub's runner has Node 24 and Chrome, and
   # Playwright run there on the host printed nothing for 50 minutes (karaoke-ci-browsers-in-image).
   # In the stack's own network (E2E_NETWORK) when named: on the host network Chrome sees every other run's Docker
@@ -148,7 +154,7 @@ browser_e2e() {
     where=(--network "$E2E_NETWORK" -e E2E_API_URL=http://localhost:5000)
     run="node -e 'require(\"net\").createServer((c) => { const s = require(\"net\").connect(5000, \"karaoke-app\"); s.on(\"error\", () => c.destroy()); c.on(\"error\", () => s.destroy()); c.pipe(s).pipe(c); }).listen(5000)' & $run"
   fi
-  node_docker "${where[@]}" -e KARAOKE_API_KEY -e E2E_HOST_NAME -e E2E_HOST_PASSWORD -e E2E_HOST_TOTP -e CI "mcr.microsoft.com/playwright:v$version-jammy" "$dir" bash -c "$run"
+  node_docker "${where[@]}" -e E2E_SHARD -e KARAOKE_API_KEY -e E2E_HOST_NAME -e E2E_HOST_PASSWORD -e E2E_HOST_TOTP -e CI "mcr.microsoft.com/playwright:v$version-jammy" "$dir" bash -c "$run"
 }
 
 # stack_leftovers PROJECT: fail, naming them, when containers, volumes or networks of compose project PROJECT remain.

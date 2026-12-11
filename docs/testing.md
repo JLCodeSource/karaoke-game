@@ -25,6 +25,12 @@ real servers (one MinIO, one Redpanda, and karaoke_app's own Postgres).
   the player's unit tests need no slot and start first. A run that must wait prints
   `test-changed: waiting for room to start` once, and holds its slot to the end. Run the script directly, in no `flock`.
   The load limit is there because two runs passed at about 1.25 per core and four failed browser tests at 3.5.
+- **Browser shards.** The browser specs share one stack's state, so to run side by side they get a stack each: up to
+  three, each taking a slot as a run does (`take_shard_slots`: a free slot, and load and memory room for it), one on a
+  small CI runner. `KARAOKE_E2E_SHARDS` sets the number. `scripts/e2e_shards.py` splits the specs by the time each took
+  (`frontend/e2e/durations.json`; update it when a spec's time changes much), giving the first shard less because its
+  stack runs the Python pipeline tests first. The browser tools are installed once, each shard writes
+  `frontend/e2e-results/<shard>/`, and a failing shard fails the run after the others finish.
 - **Benchmarks.** A test that asserts how long something takes (the Redpanda throughput tests) is marked
   `@pytest.mark.slow`: a machine shared with other runs can't promise a time. Only the release level (`--images`, as CI's
   full job runs it on a quiet runner) runs them; the runs below it, `--e2e` on its own included, leave them out.
