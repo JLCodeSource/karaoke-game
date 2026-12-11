@@ -7,7 +7,16 @@ from pathlib import Path
 import pytest
 
 from tests.script_support import SCRIPTS, script_function
-from tests.test_test_changed_lib import branch_changing_all, clean_env, logged_calls, logging_stubs, path_with, repo, stub_tool
+from tests.test_test_changed_lib import (
+    branch_changing_all,
+    clean_env,
+    logged_calls,
+    logging_stubs,
+    machine,
+    path_with,
+    repo,
+    stub_tool,
+)
 
 __all__ = ["repo"]  # the fixture: a clone whose origin has main and dev
 
@@ -32,10 +41,16 @@ def sharded_run(repo: Path, tmp_path: Path, failing_spec: str = "") -> Run:
     host = '*e2e_host*) echo "export E2E_HOST_NAME=host" ;;'
     stub_tool(bin_dir, "python3", f'case "$*" in *e2e_shards*) {lines};; {ports} {host} esac')
     stub_tool(bin_dir, "npm", f'echo "npm $*" >> "{log}"; exit 1')  # a runner with no player to build
+    scratch = tmp_path / "scratch"  # the run's folders: no other run's reaper or clean-up shares it
+    scratch.mkdir()
     env = clean_env(
         PATH=path_with(bin_dir),
         KARAOKE_E2E_SHARDS="3",
+        KARAOKE_TEST_SLOTS="3",
+        KARAOKE_SETTLE_SECONDS="0",
         KARAOKE_FULLCHECK_LOCK=str(tmp_path / "lock"),
+        TMPDIR=str(scratch),
+        **machine(tmp_path),  # the load and memory of a quiet machine, not of whichever one runs the tests
         TEST_MINIO_ENDPOINT="x:1",
         TEST_REDPANDA_BROKERS="x:2",
     )
@@ -64,7 +79,7 @@ def test_each_shard_runs_its_own_specs_against_its_own_stack(repo: Path, tmp_pat
     result, calls = sharded_run(repo, tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
     stacks = projects(calls, "up -d")
-    assert len(stacks) == 3, stacks
+    assert len(stacks) == 3, (stacks, calls)
     runs = shard_runs(calls)
     assert sorted(spec for run in runs for spec in SPECS if spec in run) == sorted(SPECS)
     assert len({run.split("--network ")[1].split()[0] for run in runs}) == 3, runs  # each in its own stack's network
@@ -73,7 +88,7 @@ def test_each_shard_runs_its_own_specs_against_its_own_stack(repo: Path, tmp_pat
 def test_the_browser_tools_are_installed_once_before_the_shards(repo: Path, tmp_path: Path) -> None:
     _, calls = sharded_run(repo, tmp_path)
     installs = [call for call in calls if call.startswith("docker run") and "@playwright/test@" in call]
-    assert len(installs) == 1, installs
+    assert len(installs) == 1, (installs, calls)
     assert "playwright test -c" not in installs[0]
 
 
