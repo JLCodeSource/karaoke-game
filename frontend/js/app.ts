@@ -639,7 +639,11 @@ function setup(loaded: Song): void {
   };
   const showLoop = (lap: PassResult | null): void => {
     const loop = practice.loop();
-    view.lineEls.forEach((el, i) => el.classList.toggle("looped", loop !== null && i >= loop.first && i <= loop.last));
+    view.lineEls.forEach((el, i) => {
+      const looped = loop !== null && i >= loop.first && i <= loop.last;
+      el.classList.toggle("looped", looped);
+      el.setAttribute("aria-pressed", String(looped));
+    });
     $("loop-clear").hidden = !loop;
     if (!loop) {
       $("loop-info").textContent = "Click a lyric line to loop it; Shift+click another to loop several.";
@@ -662,9 +666,15 @@ function setup(loaded: Song): void {
     if (looped) transport.seek(playFrom(looped));
     if (play) void audio.play();
   };
-  $("lyrics").addEventListener("click", (event) => {
+  /** Loop the line the event landed on (Shift: loop on to it); false when it landed on none. */
+  const loopFrom = (event: MouseEvent | KeyboardEvent): boolean => {
     const line = (event.target as Element | null)?.closest<HTMLElement>(".lyric-line");
     if (line) loopLines(Number(line.dataset.index), { extend: event.shiftKey });
+    return Boolean(line);
+  };
+  $("lyrics").addEventListener("click", loopFrom);
+  $("lyrics").addEventListener("keydown", (event) => {
+    if ((event.key === "Enter" || event.key === " ") && loopFrom(event)) event.preventDefault(); // space would scroll
   });
   $("loop-clear").onclick = () => {
     practice.clear();

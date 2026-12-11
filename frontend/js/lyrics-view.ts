@@ -14,6 +14,9 @@ export function createLyricsView(el: HTMLElement, lines: readonly LyricLine[], {
     const p = document.createElement("p");
     p.className = "lyric-line";
     p.dataset.index = String(i);
+    p.setAttribute("tabindex", "0");
+    p.setAttribute("role", "button"); // pressed: the line is in the practice loop
+    p.setAttribute("aria-pressed", "false");
     p.append(...l.words.flatMap((w, j) => {
       const s = document.createElement("span");
       s.className = "lyric-word";

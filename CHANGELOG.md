@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* Lyric lines can be reached with Tab and looped with Enter or space (Shift for a range), as with a click.
 * On the TV, the phone's singer is now heard through the speakers: evened out, limited, and set with **Voice level**
   (kept on that device). Recorded performances use the same voice mix. If the room howls, turn the Voice level down.
 
