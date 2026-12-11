@@ -10,5 +10,5 @@ test("the solo player's heading links to party mode", () => {
 });
 
 test("the party screen's header links to solo mode", () => {
-  assert.match(/<header>[\s\S]*<\/header>/.exec(page("tv.html"))?.[0] ?? "", /<a id="tv-solo"[^>]* href="player\.html">Solo mode<\/a>/);
+  assert.match(/<header>[\s\S]*<\/header>/.exec(page("player.html"))?.[0] ?? "", /<a id="tv-solo"[^>]* href="player\.html">Solo mode<\/a>/);
 });

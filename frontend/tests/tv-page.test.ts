@@ -69,7 +69,7 @@ const say = (data: unknown, origin = "http://localhost:8080") => windowHandlers[
 const player = (type: string, score: number) => ({ source: "karaoke-player", type, score });
 
 test("the page declares every element the script uses", () => {
-  const html = readFileSync(new URL("../tv.html", import.meta.url), "utf8");
+  const html = readFileSync(new URL("../player.html", import.meta.url), "utf8");
   assert.deepEqual(missingIds(html, tvPageIds), []);
 });
 
@@ -121,7 +121,7 @@ test("the TV offers a phone code for each singer on the turns, and says why when
 });
 
 test("the idle screen and the start screen carry no code", () => {
-  const html = readFileSync(new URL("../tv.html", import.meta.url), "utf8");
+  const html = readFileSync(new URL("../player.html", import.meta.url), "utf8");
   for (const gone of ["tv-idle-qr", "tv-start-qr", "tv-start-link", "tv-start-note"]) assert.equal(html.includes(`id="${gone}"`), false, gone);
 });
 
