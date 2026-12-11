@@ -155,3 +155,19 @@ test("a phone that drops out is said on the player and to the TV page, and so is
   assert.deepEqual(healths, ["reconnecting", "back"]);
   assert.equal(page.el("phone-status").textContent, "Phone connected.");
 });
+
+test("a TV page that holds the call gives the player its link: no room or socket of the player's own", async () => {
+  const asked: unknown[] = [];
+  Object.assign(tv.karaokeTvPhoneRoom, {
+    link: async (request: { room?: PhoneRoom; release?: boolean }) => {
+      asked.push([request.room?.room, request.release]);
+      return { room: nightRoom!, joinUrl: "https://game.test/phone.html#room=r1", qrSvg: "<svg/>", networkDelay: async () => 0, recordingState: () => {}, stop: () => {} };
+    },
+  });
+  const [sockets, rooms] = [FakeSocket.all.length, opened.length];
+  newSinger = true;
+  await newTurn();
+  await settle();
+  assert.deepEqual(asked, [[nightRoom?.room, true]]);
+  assert.deepEqual([FakeSocket.all.length, opened.length], [sockets, rooms]);
+});

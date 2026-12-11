@@ -6,3 +6,4 @@ services/frame-capture.js
 services/pitch-worklet.js
 
 coverage/
+js/tv-room.js

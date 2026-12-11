@@ -2,7 +2,7 @@
 // The server's side of the messages is karaoke_app/phone_routes.py (docs/api.md).
 
 import {
-  createBackoff, createPlayerCall, FINAL_CLOSES, followTracks, openRoom, openSocket, roomSocketUrl, type PhoneRoom, type RecordingRequest, type RecordingState, type SeatInfo, type SignalMessage,
+  createBackoff, createPlayerCall, FINAL_CLOSES, followTracks, openRoom, openSocket, playerSocketUrl, type PhoneRoom, type RecordingRequest, type RecordingState, type SeatInfo, type SignalMessage,
 } from "./phone.js";
 
 /** How many sing at once: the server lets no more than this many phones have their mic on. */
@@ -23,7 +23,7 @@ export interface Seat {
 }
 
 export type SeatEvent =
-  | { type: "seat-joined" | "seat-changed" | "seat-left"; seat: Seat }
+  | { type: "seat-joined" | "seat-changed" | "seat-left" | "seat-connected"; seat: Seat }
   | { type: "seat-health"; seat: Seat; health: "reconnecting" | "back" };
 
 export interface RoomClient {
@@ -36,6 +36,8 @@ export interface RoomClient {
   networkDelay(seatId: string): Promise<number>;
   onRecordingRequest(listener: (seatId: string, request: RecordingRequest) => void): void;
   recordingState(seatId: string, state: RecordingState): void;
+  /** A new singer: join the room again telling the server to let the phones in it go, so another can scan in. */
+  release(): void;
   stop(): void;
 }
 
@@ -117,7 +119,7 @@ export async function openRoomClient({
       now,
       send: (message) => send(seat.id, message),
       onStream: followTracks((media) => take(seat, media)),
-      onConnected: () => {},
+      onConnected: () => tell({ type: "seat-connected", seat }),
       onHealth: (health) => tell({ type: "seat-health", seat, health }),
       onRecordingRequest: (request) => recordingRequested(seat.id, request),
     });
@@ -138,10 +140,11 @@ export async function openRoomClient({
   let stopped = false;
   const backoff = createBackoff();
   /** The player's socket; a dropped one is opened again after a wait, and the server then says who is there. */
-  const connect = () =>
-    openSocket(roomSocketUrl(origin, room.room, "player", room.playerToken), {
+  const connect = (releasing = false) => {
+    const opened: ReturnType<typeof openSocket> = openSocket(playerSocketUrl(origin, room, releasing), {
       WebSocketImpl,
       onClose: (code) => {
+        if (socket !== opened) return; // replaced by release()
         onClosed?.(code);
         if (stopped) return;
         empty(); // the phones offer anew when this player joins again
@@ -167,6 +170,8 @@ export async function openRoomClient({
         }
       },
     });
+    return opened;
+  };
   let socket = connect();
 
   return {
@@ -179,6 +184,13 @@ export async function openRoomClient({
     networkDelay: async (seatId) => members.get(seatId)?.call.networkDelay() ?? 0,
     onRecordingRequest: (listener) => (recordingRequested = listener),
     recordingState: (seatId, state) => send(seatId, { type: "record-state", state }),
+    release() {
+      const last = socket;
+      backoff.cancel();
+      empty();
+      socket = connect(true);
+      last.close();
+    },
     stop() {
       stopped = true;
       backoff.cancel();
