@@ -6,6 +6,8 @@ export const VOICE_BOOST = 2;
 /** The Voice level where the voice plays unasked (the TV, with a phone for a microphone). */
 export const VOICE_DEFAULT = 0.7;
 const KEY = "voiceLevel";
+/** A level of the mix, kept between nothing and full. */
+export const clampLevel = (level) => Math.min(1, Math.max(0, level));
 /** A compressor with this threshold and ratio, or null where the browser has none. */
 function compressor(context, threshold, ratio) {
     if (!context.createDynamicsCompressor)
@@ -26,8 +28,8 @@ export function connectVoice(context, source, destination) {
 }
 export function loadVoiceLevel(storage = globalThis.localStorage) {
     const saved = Number(readText(KEY, storage) ?? NaN);
-    return Number.isFinite(saved) ? Math.min(1, Math.max(0, saved)) : VOICE_DEFAULT;
+    return Number.isFinite(saved) ? clampLevel(saved) : VOICE_DEFAULT;
 }
 export function saveVoiceLevel(level, storage = globalThis.localStorage) {
-    writeText(KEY, String(Math.min(1, Math.max(0, level))), storage);
+    writeText(KEY, String(clampLevel(level)), storage);
 }

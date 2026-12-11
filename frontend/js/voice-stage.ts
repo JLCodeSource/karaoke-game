@@ -11,6 +11,9 @@ export const VOICE_DEFAULT = 0.7;
 
 const KEY = "voiceLevel";
 
+/** A level of the mix, kept between nothing and full. */
+export const clampLevel = (level: number): number => Math.min(1, Math.max(0, level));
+
 /** A compressor with this threshold and ratio, or null where the browser has none. */
 function compressor(context: AudioContext, threshold: number, ratio: number): DynamicsCompressorNode | null {
   if (!context.createDynamicsCompressor) return null;
@@ -32,9 +35,9 @@ export function connectVoice(context: AudioContext, source: AudioNode, destinati
 
 export function loadVoiceLevel(storage: KeyValueStorage | undefined = globalThis.localStorage): number {
   const saved = Number(readText(KEY, storage) ?? NaN);
-  return Number.isFinite(saved) ? Math.min(1, Math.max(0, saved)) : VOICE_DEFAULT;
+  return Number.isFinite(saved) ? clampLevel(saved) : VOICE_DEFAULT;
 }
 
 export function saveVoiceLevel(level: number, storage: KeyValueStorage | undefined = globalThis.localStorage): void {
-  writeText(KEY, String(Math.min(1, Math.max(0, level))), storage);
+  writeText(KEY, String(clampLevel(level)), storage);
 }

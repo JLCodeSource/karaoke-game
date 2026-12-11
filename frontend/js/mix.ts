@@ -3,7 +3,7 @@
 // key change's pitch shifter can be put in; without it the media elements' own volume is used and there is no monitor.
 
 import type { KeyValueStorage } from "./types.js";
-import { VOICE_BOOST, connectVoice } from "./voice-stage.js";
+import { VOICE_BOOST, clampLevel, connectVoice } from "./voice-stage.js";
 
 export type Channel = "music" | "guide" | "monitor";
 export type Levels = Record<Channel, number>;
@@ -56,8 +56,6 @@ export function mixModeOf(levels: Levels): MixMode {
   return "custom";
 }
 
-const clamp = (v: number): number => Math.min(1, Math.max(0, v));
-
 const CHANNELS: readonly Channel[] = ["music", "guide", "monitor"];
 
 /** The storage key for a song's levels; without a song, the levels last used for any song. */
@@ -70,11 +68,11 @@ export function loadLevels(storage: KeyValueStorage | undefined = globalThis.loc
     const raw = storage?.getItem(keyFor(songId)) ?? storage?.getItem(KEY);
     const saved = JSON.parse(raw ?? "null") as Partial<Record<Channel, unknown>> | null;
     const old = storage?.getItem(OLD_GUIDE_KEY);
-    if (saved === null && old !== null && old !== undefined && Number.isFinite(Number(old))) levels.guide = clamp(Number(old));
+    if (saved === null && old !== null && old !== undefined && Number.isFinite(Number(old))) levels.guide = clampLevel(Number(old));
     if (saved && typeof saved === "object") {
       for (const name of CHANNELS) {
         const value = saved[name];
-        if (typeof value === "number" && Number.isFinite(value)) levels[name] = clamp(value);
+        if (typeof value === "number" && Number.isFinite(value)) levels[name] = clampLevel(value);
       }
     }
   } catch {
@@ -89,7 +87,7 @@ export function saveLevels(
   songId?: string,
 ): void {
   const tidy: Levels = { ...LEVELS };
-  for (const name of CHANNELS) tidy[name] = clamp(Number(levels[name] ?? LEVELS[name]));
+  for (const name of CHANNELS) tidy[name] = clampLevel(Number(levels[name] ?? LEVELS[name]));
   try {
     storage?.setItem(KEY, JSON.stringify(tidy));
     if (songId) storage?.setItem(keyFor(songId), JSON.stringify(tidy));
@@ -114,7 +112,7 @@ export function createMixer(context: AudioContext, elements: MixerElements, init
     const element = elements[name];
     if (!element) continue;
     const gain = context.createGain();
-    gain.gain.value = clamp(levels[name]);
+    gain.gain.value = clampLevel(levels[name]);
     context.createMediaElementSource(element).connect(gain).connect(bus);
     gains[name] = gain;
   }
@@ -129,7 +127,7 @@ export function createMixer(context: AudioContext, elements: MixerElements, init
     monitor = null;
     if (levels.monitor <= 0) return;
     monitor = connectVoice(context, micSource, context.destination);
-    monitor.gain.value = clamp(levels.monitor) * boost;
+    monitor.gain.value = clampLevel(levels.monitor) * boost;
   };
 
   return {
@@ -155,7 +153,7 @@ export function createMixer(context: AudioContext, elements: MixerElements, init
     },
     levels: () => ({ ...levels }),
     setLevel(name: Channel, value: number) {
-      levels[name] = clamp(value);
+      levels[name] = clampLevel(value);
       const gain = gains[name];
       if (name === "monitor") {
         routeMonitor();
@@ -163,9 +161,9 @@ export function createMixer(context: AudioContext, elements: MixerElements, init
     },
     addSource(element: HTMLMediaElement, level: number) {
       const gain = context.createGain();
-      gain.gain.value = clamp(level);
+      gain.gain.value = clampLevel(level);
       context.createMediaElementSource(element).connect(gain).connect(bus);
-      return (next: number) => void (gain.gain.value = clamp(next));
+      return (next: number) => void (gain.gain.value = clampLevel(next));
     },
     attachMic(stream: MediaStream) {
       micSource?.disconnect();
@@ -187,7 +185,7 @@ export function createElementMixer(elements: MixerElements, initial: Partial<Lev
   const levels: Levels = { ...LEVELS, ...initial };
   const apply = (name: Channel): void => {
     const element = name === "monitor" ? null : elements[name];
-    if (element) element.volume = clamp(levels[name]);
+    if (element) element.volume = clampLevel(levels[name]);
   };
   apply("music");
   apply("guide");
@@ -197,11 +195,11 @@ export function createElementMixer(elements: MixerElements, initial: Partial<Lev
     setShifter() {},
     levels: () => ({ ...levels }),
     setLevel(name: Channel, value: number) {
-      levels[name] = clamp(value);
+      levels[name] = clampLevel(value);
       apply(name);
     },
     addSource(element: HTMLMediaElement, level: number) {
-      const set = (next: number): void => void (element.volume = clamp(next));
+      const set = (next: number): void => void (element.volume = clampLevel(next));
       set(level);
       return set;
     },
