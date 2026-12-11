@@ -20,6 +20,10 @@ export interface Turn {
   has_account?: boolean;
   /** How long another phone may still join it as a duet. */
   duet_seconds?: number | null;
+  /** How long another phone may still ask to take it over. */
+  takeover_seconds?: number | null;
+  /** Who is asking; told only to the queuer and hosts. */
+  takeover_by?: string | null;
 }
 
 /** The whole queue as GET /api/v1/queue answers. */

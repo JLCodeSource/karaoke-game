@@ -30,6 +30,10 @@ export interface RemoteView {
   next: NextButton;
   /** "Join as duet" is on offer on this phone. */
   duet: boolean;
+  /** "Take over" is on offer on this phone. */
+  takeover: boolean;
+  /** Who wants this phone's turn, waiting for a yes or no. */
+  asking: string | null;
 }
 
 /** One song in the search results. */
@@ -61,6 +65,10 @@ export interface Remote {
   skip(): Promise<void>;
   /** Join the turn being sung, under the first name typed. */
   join(singersText: string): Promise<void>;
+  /** Ask for the turn being sung, for the first name typed. */
+  takeOver(singersText: string): Promise<void>;
+  /** The queuer's yes or no. */
+  answer(accept: boolean): Promise<void>;
   move(entryId: string, by: -1 | 1): Promise<void>;
   remove(entryId: string): Promise<void>;
   /** Ask the TV to show a mic (phone) join code. */
@@ -95,7 +103,7 @@ export function remoteView(turns: readonly Turn[], host = false): RemoteView {
     : { text: now ? "Skip to the next turn" : "Start the first turn", disabled: false };
   // not on the phone that queued it: that is its singer's
   const duet = Boolean(now?.duet_seconds) && !now?.mine;
-  return { now, duet, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1, canChange: mayChange(turn, host) })), next };
+  return { now, duet, takeover: false, asking: null, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1, canChange: mayChange(turn, host) })), next };
 }
 
 export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h as ReturnType<typeof setTimeout>) }: RemoteOptions): Remote {
@@ -170,6 +178,8 @@ export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, m
         return turn ? `Next turn: ${turn.title}` : "That was the last turn";
       });
     },
+    takeOver: async () => {},
+    answer: async () => {},
     async join(singersText) {
       const { now, duet } = view;
       if (!now || !duet) return;
