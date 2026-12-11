@@ -3,6 +3,7 @@
 // relays the signalling (see karaoke_app/phone_routes.py). The player gets a plain MediaStream, the same kind a local
 // getUserMedia gives, so `startMic(onFrame, { stream })` and the recorder (`createRecorder(stream)`) work on it as is.
 
+import { RAW_AUDIO } from "./mic-picker.js";
 import type { RejoinStore } from "./rejoin.js";
 import { CHECK_MS, createStallWatch, mediaCounters, STALL_MS, type MediaStats } from "./stall.js";
 
@@ -58,6 +59,8 @@ export type CameraFacing = "user" | "environment";
 
 export interface PhoneSession {
   stream: MediaStream;
+  /** Sing into this microphone instead, from now on. Rejects when it cannot start, and the old one stays. */
+  setMicrophone(deviceId: string): Promise<void>;
   /** Camera on or off (and which one), while the microphone stays connected. Rejects when the camera cannot start. */
   setCamera(on: boolean, facing?: CameraFacing): Promise<void>;
   /** Ask the TV to record this performance on video (or stop): only the singer's own tap does. */
@@ -419,8 +422,9 @@ export async function joinAsPhone({
   origin?: string;
   mediaDevices?: MediaDevices;
 } & Impls): Promise<PhoneSession> {
+  let chosen: string | null = null; // the mic the singer is on, once they have switched
   const microphone = () => mediaDevices.getUserMedia({
-    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    audio: chosen === null ? RAW_AUDIO : { ...RAW_AUDIO, deviceId: { ideal: chosen } }, // gone: any mic is better than none
     video: false,
   });
   const stream = await microphone();
@@ -428,6 +432,7 @@ export async function joinAsPhone({
   let pc: RTCPeerConnection | null = null;
   let camera: MediaStreamTrack | null = null;
   let cameraSender: RTCRtpSender | null = null;
+  let micSender: RTCRtpSender | null = null;
   let cameraFacing: CameraFacing = "user";
   const watch = createStallWatch(now);
   let live = false; // the call has connected
@@ -439,13 +444,12 @@ export async function joinAsPhone({
     if (peer === unoffered) unoffered = null;
   };
   let unoffered: RTCPeerConnection | null = null; // a new connection whose first offer is still to go
-  const openCamera = (facing: CameraFacing) => mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 640 } } });
+  const cameraRequest = (facing: CameraFacing): MediaStreamConstraints => ({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 640 } } });
   const anyEnded = (): boolean => stream.getTracks().some((track) => track.readyState === "ended");
   /** A phone's browser may end the tracks of a page in the background: take them again. */
   const revive = async (): Promise<void> => {
     for (const old of stream.getTracks().filter((track) => track.readyState === "ended")) {
-      const media = await (old === camera ? openCamera(cameraFacing) : microphone());
-      const track = media.getTracks()[0];
+      const track = (await (old === camera ? mediaDevices.getUserMedia(cameraRequest(cameraFacing)) : microphone())).getTracks()[0];
       if (!track) continue;
       stream.removeTrack(old);
       stream.addTrack(track);
@@ -468,6 +472,7 @@ export async function joinAsPhone({
     stream.getTracks().forEach((track) => {
       const sender = peer.addTrack(track, stream);
       if (track === camera) cameraSender = sender;
+      if (track.kind === "audio") micSender = sender;
     });
     wirePeer(peer, { send: (message) => socket.send(message) }, (state) => {
       live = true;
@@ -490,6 +495,13 @@ export async function joinAsPhone({
     camera = null;
     cameraSender = null;
     return true;
+  };
+  /** A new track the singer asked for, from the microphone or the camera; `missing` says what there is none of. */
+  const capture = async (constraints: MediaStreamConstraints, missing: "No microphone" | "No camera"): Promise<MediaStreamTrack> => {
+    const media = await mediaDevices.getUserMedia(constraints);
+    const track = constraints.audio ? media.getAudioTracks()[0] : media.getVideoTracks()[0];
+    if (!track) throw new Error(missing);
+    return track;
   };
   const resume = resumeSecret(storage, room);
   const seat = rejoin?.load();
@@ -559,15 +571,23 @@ export async function joinAsPhone({
   onState("waiting");
   return {
     stream,
+    async setMicrophone(deviceId) {
+      const track = await capture({ audio: { ...RAW_AUDIO, deviceId: { exact: deviceId } }, video: false }, "No microphone");
+      if (stopped) return track.stop();
+      chosen = deviceId;
+      const old = stream.getAudioTracks();
+      stream.addTrack(track);
+      old.forEach((previous) => stream.removeTrack(previous));
+      await micSender?.replaceTrack(track);
+      old.forEach((previous) => previous.stop());
+    },
     async setCamera(on, facing = "user") {
       cameraFacing = facing;
       if (!on) {
         if (dropCamera() && pc) await sendOffer(pc);
         return;
       }
-      const media = await openCamera(facing);
-      const track = media.getVideoTracks()[0];
-      if (!track) throw new Error("No camera");
+      const track = await capture(cameraRequest(facing), "No camera");
       dropCamera();
       stream.addTrack(track);
       camera = track;

@@ -4,15 +4,10 @@ import { showQr } from "./qr-svg.js";
 import { describeError } from "./errors.js";
 import {
   AccountError, type PasskeyInfo, addPasskey, confirmTotp, createAccount, deleteAccount, deleteAccountWithPasskey, listPasskeys, passkeysAvailable, removePasskey, removeTotp, signIn,
-  signInWithPasskey, signOut, startTotp, totpState, whoAmI,
+  signInWithPasskey, signOut, startTotp, totpState, whatWentWrong, whoAmI,
 } from "./account.js";
 import { claimGuestScores } from "./performances.js";
 import { sameSiteBack } from "./back-link.js";
-
-/** The browser's own "the person dismissed the passkey dialog". */
-const isCancel = (err: unknown): boolean => err instanceof Error && err.name === "NotAllowedError";
-/** What to tell the person: "Cancelled." when they dismissed the passkey dialog, otherwise the reason. */
-const whatWentWrong = (err: unknown): string => (isCancel(err) ? "Cancelled." : describeError(err));
 
 async function show(): Promise<void> {
   const me = await whoAmI();
