@@ -33,9 +33,13 @@ js/mock.js
 js/account.js
 js/recordings.js
 js/mic.js
+js/mic-picker.js
 js/phone.js
+js/rejoin.js
+js/stall.js
 js/phone-box.js
 js/phone-page.js
+js/phone-sign-in.js
 js/dom.js
 js/music-page.js
 js/first-run.js
@@ -54,6 +58,7 @@ services/pitch-worklet.js
 js/account-page.js
 js/controls.js
 js/play-controls.js
+js/play-mode.js
 js/voice-stage.js
 
 coverage/
@@ -72,6 +77,7 @@ js/tv.js
 js/tv-page.js
 js/tv-video.js
 js/remote.js
+js/room-client.js
 js/remote-page.js
 js/judgement.js
 js/combo.js
@@ -91,3 +97,4 @@ js/home-page.js
 js/home-library.js
 js/site-header.js
 js/home-tonight.js
+js/home-folders.js

@@ -34,9 +34,16 @@ One screen shows the night, and phones run it. Nobody needs to touch the TV afte
 
 ## Singing
 
+Before starting the microphone, the phone page offers a sign-in (name and password, a passkey, or a new account), so
+scores and recordings land on the singer's account; the phone stays signed in. A guest just starts the microphone.
+
 The singer's voice reaches the TV the way it does for the player: the TV's song frame shows the phone QR code
 ("Use phone"; scan it, tap Start microphone). The microphone needs HTTPS on the phone: see [https.md](https.md).
 The score is shown big on the TV while the singer sings, and the final score stays up before the next turn.
+
+To sing hands-free, plug a clip mic or headset into the phone: the page picks it by itself, and the **Microphone**
+list changes it (the phone remembers the choice). A USB-C clip mic sounds best; a Bluetooth headset's mic records
+at call quality, with extra delay.
 
 ### The remote's address and QR code
 
@@ -56,8 +63,8 @@ at any time without the microphone dropping.
 
 - The video goes from the phone straight to the TV over the same phone link as the voice, on your own network. Nothing
   is sent anywhere else, and nothing is recorded: the player (scoring and the recorded take) only ever gets the audio.
-- The TV has a **Singer's video** setting: *in a box beside the song* (the default, so it never covers the lyrics or
-  the notes), *dimmed behind the song*, or *off*. On a keyboard, press **V** to cycle through them. The choice is
+- The TV has a **Singer's video** setting: *in a box at the top of the notes* (the default: top left, over notes
+  already sung, never the lyrics), *dimmed behind the song*, or *off*. On a keyboard, press **V** to cycle through them. The choice is
   remembered in that browser.
 - If the camera cannot start (the phone says why), or the video cannot play, the TV carries on with the voice only and
   the song is not interrupted. Each new turn starts without the last singer's video.

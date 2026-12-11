@@ -46,11 +46,17 @@ export class FakePc {
   constructor() {
     FakePc.all.push(this);
   }
-  senders: { track: unknown }[] = [];
+  senders: { track: unknown; replaceTrack(next: unknown): Promise<void> }[] = [];
   signalingState = "stable";
-  addTrack(track: unknown): { track: unknown } {
+  addTrack(track: unknown): { track: unknown; replaceTrack(next: unknown): Promise<void> } {
     this.tracks.push(track);
-    const sender = { track };
+    const sender = {
+      track,
+      replaceTrack: async (next: unknown) => {
+        this.tracks = this.tracks.map((t) => (t === sender.track ? next : t));
+        sender.track = next;
+      },
+    };
     this.senders.push(sender);
     return sender;
   }
@@ -73,8 +79,10 @@ export class FakePc {
   async addIceCandidate(c: unknown): Promise<void> {
     this.candidates.push(c);
   }
+  /** What getStats() answers; a test sets the media counters. */
+  stats: object[] = [{ type: "candidate-pair", nominated: true, currentRoundTripTime: 0.04 }];
   async getStats(): Promise<Map<number, object>> {
-    return new Map([[1, { type: "candidate-pair", nominated: true, currentRoundTripTime: 0.04 }]]);
+    return new Map(this.stats.map((report, i) => [i + 1, report]));
   }
   close(): void {
     this.closed = true;

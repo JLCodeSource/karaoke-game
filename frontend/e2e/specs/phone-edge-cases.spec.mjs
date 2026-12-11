@@ -8,6 +8,7 @@ const TV = {
   waiting: TV_WAITING,
   connected: "Phone connected.",
   left: "Phone disconnected. Scan again to reconnect.",
+  reconnecting: "Reconnecting to the phone...",
 };
 const PHONE = {
   connected: /^Connected: your voice is going to the player/,
@@ -26,22 +27,22 @@ async function tvWithRoom(open, seed, { allow = [], onePitch = false } = {}) {
   return { tv, room, path: joinPath(room.join_url) };
 }
 
-/** In a page, before its own scripts: keep each WebSocket it opens in `window.openSockets`. */
-function keepSockets() {
-  const Socket = window.WebSocket;
-  window.openSockets = [];
-  window.WebSocket = class extends Socket {
+/** In a page, before its own scripts: keep each object it makes with the browser class `name` in `window[list]`. */
+function keep([name, list]) {
+  const Base = window[name];
+  window[list] = [];
+  window[name] = class extends Base {
     constructor(...args) {
       super(...args);
-      window.openSockets.push(this);
+      window[list].push(this);
     }
   };
 }
 
 /** A phone with the join link open, its microphone started from a tap; `init` runs in its pages before theirs. */
-async function phoneOn(open, path, { init, ...options } = {}) {
-  const phone = await open("phone", options);
-  if (init) await phone.context.addInitScript(init);
+async function phoneOn(open, path, { init, allow = [], ...options } = {}) {
+  const phone = await open("phone", { ...options, allow: [...SIGNED_OUT, ...allow] });
+  if (init) await phone.context.addInitScript(...[init].flat()); // a function, or a function and its argument
   await phone.page.goto(path);
   await phone.page.locator("#start-mic").tap();
   return phone;
@@ -93,7 +94,7 @@ test("a phone whose microphone is refused says so and offers to try again; the T
   try {
     const page = await (await denying.newContext({ ...DEVICES.phone, baseURL })).newPage();
     const errors = [];
-    watch(page, "phone", errors);
+    watch(page, "phone", errors, SIGNED_OUT);
     await page.goto(path);
     await page.locator("#start-mic").tap();
     await expect(page.locator("#status")).toHaveText("Could not use the microphone: Permission denied");
@@ -124,15 +125,15 @@ test("one phone per room: a second is turned away, the first resumes after a rel
   await expect(first.page.locator("#status")).toHaveText(PHONE.connected);
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
 
-  // once the first phone has stopped, the second one's scan takes the room; the first's old secret no longer does
+  // the first phone has stopped: its seat is held for it (PHONE_SEAT_GRACE_SECONDS), so another scan is still turned away
   await first.page.locator("#stop").tap();
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.left);
   await second.page.reload();
   await second.page.locator("#start-mic").tap();
-  await expect(second.page.locator("#status")).toHaveText(PHONE.connected);
-  await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
+  await expect(second.page.locator("#status")).toHaveText(PHONE.taken);
   await first.page.locator("#start-mic").tap();
-  await expect(first.page.locator("#status")).toHaveText(PHONE.taken); // turned away, as the second was above
+  await expect(first.page.locator("#status")).toHaveText(PHONE.connected);
+  await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
 
   // the next singer's turn: its player joins the room with release=1, as the TV page's handover does, and the phone is let go
   const joined = await tv.page.evaluate(({ code, token }) => new Promise((done) => {
@@ -144,8 +145,12 @@ test("one phone per room: a second is turned away, the first resumes after a rel
     socket.onclose = ({ code }) => done(`closed ${code}`);
   }), { code: room.room, token: room.player_token });
   expect(joined).toBe("open");
-  await expect(second.page.locator("#status")).toHaveText(PHONE.released);
-  await expect(second.page.locator("#start-mic"), "a released phone does not offer to start again").toBeHidden();
+  await expect(first.page.locator("#status")).toHaveText(PHONE.released);
+  await expect(first.page.locator("#start-mic"), "a released phone does not offer to start again").toBeHidden();
+  await second.page.reload(); // the seat is free at once for the new singer
+  await second.page.locator("#start-mic").tap();
+  // admitted, not turned away; the stand-in player above answers no offer, so it gets no further than connecting
+  await expect(second.page.locator("#status")).toHaveText("Connecting to the player...");
 });
 
 test("the phone's connection drops: both screens say so, and once the network is back the phone rejoins by itself", async ({ open, seed }) => {
@@ -154,7 +159,7 @@ test("the phone's connection drops: both screens say so, and once the network is
   const { tv, path } = await tvWithRoom(open, seed, { onePitch: true });
   // Playwright's offline mode leaves open sockets and WebRTC alone, so the drop also closes the page's socket to the
   // server, as a lost network does: the page's sockets are kept where the test can reach them
-  const phone = await phoneOn(open, path, { init: keepSockets, mic: held() });
+  const phone = await phoneOn(open, path, { init: [keep, ["WebSocket", "openSockets"]], mic: held() });
   await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
 
   await phone.context.setOffline(true);
@@ -172,6 +177,52 @@ test("the phone's connection drops: both screens say so, and once the network is
   await tv.page.locator("#play").click();
   await expect(tv.page.locator("#results")).toBeVisible({ timeout: 60_000 });
   expect(parseInt(await tv.page.locator("#final-score").textContent(), 10)).toBeGreaterThan(60);
+});
+
+test("the phone's media stops mid-call: both screens say so, a new call is made by itself, and the TV hears the singer", async ({ open, seed }) => {
+  const { tv, path } = await tvWithRoom(open, seed, { onePitch: true });
+  const phone = await phoneOn(open, path, { init: [keep, ["RTCPeerConnection", "calls"]], mic: held() });
+  await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
+
+  // the sender goes quiet with the call still "connected", as a frozen phone's does
+  // a recovery can be quicker than a look at the screen: keep everything the status says
+  await tv.page.locator("#phone-status").evaluate((status) => {
+    window.said = [];
+    new MutationObserver(() => window.said.push(status.textContent)).observe(status, { childList: true });
+  });
+  await phone.page.evaluate(() => Promise.all(window.calls.at(-1).getSenders().map((sender) => sender.replaceTrack(null))));
+  await expect.poll(() => tv.page.evaluate(() => window.said), { timeout: 30_000 }).toContain(TV.reconnecting);
+  await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected, { timeout: 30_000 });
+  await expect(phone.page.locator("#status")).toHaveText(PHONE.connected);
+  expect(await phone.page.evaluate(() => window.calls.length), "a new call replaced the stopped one").toBeGreaterThan(1);
+
+  await tv.page.locator("#play").click();
+  await expect(tv.page.locator("#results")).toBeVisible({ timeout: 60_000 });
+  expect(parseInt(await tv.page.locator("#final-score").textContent(), 10)).toBeGreaterThan(60);
+});
+
+test("after Disconnect the phone reconnects to its seat without the QR code, from the page or from a new tab", async ({ open, seed }) => {
+  const { tv, path } = await tvWithRoom(open, seed);
+  const phone = await phoneOn(open, path);
+  await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
+
+  await phone.page.locator("#disconnect").tap();
+  await expect(phone.page.locator("#status")).toHaveText("Disconnected.");
+  await expect(phone.page.locator("#home-link a")).toBeVisible();
+  await expect(tv.page.locator("#phone-status")).toHaveText(TV.left);
+  await expect(phone.page.locator("#start-mic")).toHaveText("Reconnect");
+  await phone.page.locator("#start-mic").tap();
+  await expect(phone.page.locator("#status")).toHaveText(PHONE.connected);
+  await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
+
+  // the tab is closed and the page opened again with no code in its address: the phone kept its seat
+  const again = await phone.context.newPage();
+  await phone.page.close();
+  await expect(tv.page.locator("#phone-status")).toHaveText(TV.left);
+  await again.goto("/phone.html");
+  await again.locator("#start-mic").tap();
+  await expect(again.locator("#status")).toHaveText(PHONE.connected);
+  await expect(tv.page.locator("#phone-status")).toHaveText(TV.connected);
 });
 
 test("an address's rooms are capped: its stalest empty room ends, and too many openings are refused", async ({ open, seed }) => {
@@ -195,18 +246,22 @@ test("an address's rooms are capped: its stalest empty room ends, and too many o
   await expect(late.page.locator("#status")).toHaveText(PHONE.expired); // the room it scanned has ended
 
   // opening rooms is limited per address (RATE_LIMIT_PHONE_ROOMS a window): past it, the TV's phone button says so
-  let refused = null;
-  for (let i = 0; i < 100 && !refused; i++) if ((await openRoom()).status === 429) refused = Date.now();
-  expect(refused, "the allowance runs out").not.toBeNull();
+  const useUpTheAllowance = async () => {
+    for (let i = 0; i < 100; i++) if ((await openRoom()).status === 429) return Date.now();
+    throw new Error("the allowance never ran out");
+  };
+  await useUpTheAllowance();
   const other = await open("tv", { allow: [...SIGNED_OUT, ...tooMany] });
   await other.page.goto(tv.page.url());
   await expect(other.page.locator("#player")).toBeVisible();
+  // the window slides: openings made a minute ago, by earlier tests too, have come back while the page loaded
+  const refused = await useUpTheAllowance();
   await other.page.locator("#phone").click();
   await expect(other.page.locator("#status")).toHaveText("Could not open a phone link (429)"); // today: no reason given (bead karaoke-phone-room-limit-message)
   await expect(other.page.locator("#phone"), "the TV can try again").toBeEnabled();
 
   // every browser of the run shares this address's allowance, so later tests need it whole again: a refused opening
-  // is not counted, so a whole window (RATE_LIMIT_WINDOW_SECONDS, 60 s) after the first refusal it is all back
+  // is not counted, so a whole window (RATE_LIMIT_WINDOW_SECONDS, 60 s) after the last refusal it is all back
   await tv.page.waitForTimeout(Math.max(0, refused + 61_000 - Date.now()));
   expect((await openRoom()).status).toBe(201);
 });
