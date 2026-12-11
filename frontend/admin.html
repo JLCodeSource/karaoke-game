@@ -26,8 +26,21 @@
     </section>
     <ul id="players" class="list"></ul>
   </section>
+  <section id="settings" hidden>
+    <h2>Settings</h2>
+    <h3>Naming songs by their sound</h3>
+    <p class="hint">An AcoustID application key, free from <a href="https://acoustid.org/new-application">acoustid.org</a>.
+      It is kept encrypted on the server and never shown again.</p>
+    <p id="acoustid-state"></p>
+    <label class="field" for="acoustid-key">Key</label>
+    <input id="acoustid-key" type="password" autocomplete="off" maxlength="200">
+    <button id="acoustid-save">Save key</button>
+    <button id="acoustid-remove" hidden>Remove key</button>
+    <p id="settings-message" role="status"></p>
+  </section>
 </main>
 <script type="module" src="js/admin-page.js"></script>
+<script type="module" src="js/admin-settings-page.js"></script>
 <script type="module" src="js/site-header.js"></script>
 </body>
 </html>
