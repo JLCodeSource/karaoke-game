@@ -2,7 +2,7 @@
 // filters, with a way to send chosen folder files into processing and watch each one get ready.
 import { describeError } from "./errors.js";
 import { byId as $, coverImage, make, makeButton } from "./dom.js";
-import { filterItems, mergeLibrary, queueState, splitLibrary, type LibraryItem, type QueueState, type Filters, type Split } from "./home-library.js";
+import { filterItems, mergeLibrary, queueState, sortItems, splitLibrary, type LibraryItem, type QueueState, type Filters, type Split } from "./home-library.js";
 import { whoAmI } from "./account.js";
 import { showFolders } from "./home-folders.js";
 import { nameControls } from "./home-names.js";
@@ -237,7 +237,7 @@ function draw(): void {
   drawTabs(split);
   drawProcessing(split.queue);
   followProcessing(split.queue);
-  const shown = filterItems(split[view], filters());
+  const shown = sortItems(filterItems(split[view], filters()), $<HTMLSelectElement>("library-sort").value);
   $("library-rows").replaceChildren(...shown.map(row));
   $<HTMLInputElement>("select-all").checked = false;
   showChosen();
@@ -359,7 +359,7 @@ async function findLyrics(): Promise<void> {
 
 const search = debounce(() => void refresh(), 250);
 $("search").addEventListener("input", search);
-for (const id of ["has-lyrics", "has-pitch", "name-unknown"]) $(id).addEventListener("change", draw);
+for (const id of ["has-lyrics", "has-pitch", "name-unknown", "library-sort"]) $(id).addEventListener("change", draw);
 VIEWS.forEach((name, i) => {
   const tab = $(`tab-${name}`);
   tab.onclick = () => showView(name);
