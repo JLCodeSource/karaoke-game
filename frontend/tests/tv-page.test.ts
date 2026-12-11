@@ -339,3 +339,28 @@ test("a TV with no host signed in says so at each turn: scores stay off accounts
   await queueChanged(turns(["h2", "singing", ["Hal"]]));
   assert.equal(page.el("tv-no-host").hidden, true);
 });
+
+test("the TV's keyboard works the song: arrows jump 5 s, space plays and pauses", () => {
+  const sent: string[] = [];
+  let playing = true;
+  Object.assign(page.el("tv-frame"), {
+    contentWindow: {
+      karaokeControl: ({ id }: { id: string }) => {
+        sent.push(id);
+        return id !== "pause" || playing; // a paused song takes no pause
+      },
+    },
+  });
+  const press = (key: string, target: unknown = page.el("tv-root"), extra: object = {}): void => windowHandlers["keydown"]?.forEach((fn) => fn({ key, target, preventDefault() {}, ...extra }));
+  press("ArrowLeft");
+  press("ArrowRight");
+  press(" ");
+  playing = false;
+  press(" ");
+  assert.deepEqual(sent, ["back5", "forward5", "pause", "pause", "play"]);
+  sent.length = 0;
+  press("ArrowLeft", page.el("tv-video-mode")); // a picker uses the arrows itself
+  press("ArrowLeft", page.el("tv-root"), { ctrlKey: true });
+  press(" ", page.el("tv-start")); // space presses a focused button
+  assert.deepEqual(sent, []);
+});

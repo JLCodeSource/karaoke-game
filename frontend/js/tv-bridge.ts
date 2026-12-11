@@ -1,6 +1,7 @@
 // The TV page (tv.html) runs the existing player (player.html?tv=1) in a frame and hears from it here: the player
 // reports its live score and when the song has ended, as window messages to the page that frames it.
 
+import type { ControlMessage } from "./controls.js";
 import type { PhoneRoom, RecordingRequest, RecordingState } from "./phone.js";
 import { turnUrl, type Turn } from "./queue.js";
 
@@ -64,6 +65,16 @@ function offer(target: object, name: string, value: unknown): void {
   (target as Record<string, unknown>)[name] = value;
 }
 
+/** Call what the player in `frame` offered under `name`; `fallback` when it offers nothing, or is not a player of ours,
+ * or fails. */
+function ask<A extends unknown[], R>(frame: object | null, name: string, fallback: R, ...args: A): R {
+  try {
+    return (frame as Record<string, ((...a: A) => R) | undefined> | null)?.[name]?.(...args) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 /** The TV page that frames a TV player (`?tv=1`), or null for any other player: where the player's hooks reach. */
 function tvParent(search: string, parent: object | null): object | null {
   return new URLSearchParams(search).has("tv") ? parent : null;
@@ -109,11 +120,7 @@ export function installBackingHook(target: object, mixer: () => { tap?(): MediaS
 
 /** The TV page's side: the song's sound from the player in `frame`, or null when it cannot be had. */
 export function backingOf(frame: object | null): MediaStream | null {
-  try {
-    return (frame as { [BACKING_HOOK]?: () => MediaStream | null } | null)?.[BACKING_HOOK]?.() ?? null;
-  } catch {
-    return null; // the frame is not a player of ours, or it failed: the video is made without the backing
-  }
+  return ask<[], MediaStream | null>(frame, BACKING_HOOK, null); // null: the video is made without the backing
 }
 
 /**
@@ -141,11 +148,7 @@ export function installRecordingStateHook(target: object, send: (state: Recordin
 
 /** The TV page's side: tell the player in `frame` where recording stands, for it to pass on to the phone. */
 export function pushRecordingState(frame: object | null, state: RecordingState): void {
-  try {
-    (frame as { [RECORDING_STATE_HOOK]?: (state: RecordingState) => void } | null)?.[RECORDING_STATE_HOOK]?.(state);
-  } catch {
-    /* the player is gone or failed: the phone keeps showing what it last knew */
-  }
+  ask(frame, RECORDING_STATE_HOOK, undefined, state); // a gone player: the phone keeps showing what it last knew
 }
 
 /** What the TV page offers the player in its frame: the night's phone room, so every turn's player joins the same one. */
@@ -246,4 +249,17 @@ export function tvRoomKeeper(search: string, parent: object | null): RoomKeeper 
     onCode: (listen) => keeper()?.onCode?.(listen),
     joined: (on) => keeper()?.joined?.(on),
   };
+}
+
+/** What the TV page uses to work the player in its frame (controls.ts). */
+export const CONTROL_HOOK = "karaokeControl";
+
+/** The player's side: takes the TV page's controls; `apply` says whether one changed anything. */
+export function installControlHook(target: object, apply: (message: ControlMessage) => boolean): void {
+  offer(target, CONTROL_HOOK, apply);
+}
+
+/** The TV page's side: give the player in `frame` a control; false when it took none. */
+export function pushControl(frame: object | null, message: ControlMessage): boolean {
+  return ask(frame, CONTROL_HOOK, false, message);
 }

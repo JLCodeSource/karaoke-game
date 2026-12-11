@@ -6,7 +6,8 @@ import { describeDifficulty, stars } from "./difficulty.js";
 import { changeSong, explainStatus, fetchStatus, listSongs } from "./ingest.js";
 import { wordTimingOutcome } from "./word-timing.js";
 import { SORTS, applyLibrary, coverUrl, debounce, describeSong, libraryParams, songPage, type SongSummary } from "./library.js";
-import { createReporter, installBackingHook } from "./tv-bridge.js";
+import { createReporter, installBackingHook, installControlHook } from "./tv-bridge.js";
+import { applyControl, type PlayingPage } from "./play-controls.js";
 import { createQueueClient, describeQueueError, inOrder, describeTurn, mayChange, nextWaiting, parseSingers, turnUrl } from "./queue.js";
 
 const queue = createQueueClient();
@@ -41,9 +42,10 @@ import { createElementMixer, createMixer, loadLevels, mixModeOf, saveLevels, wit
 import { applyShift, clampShift, describeShift, loadKey, saveKey } from "./key.js";
 import { heldNote, loadRange, saveRange, suggestShift, type VoiceRange } from "./voice-range.js";
 import { SHOW, loadSingerName, loadBoard, recordScore, saveSingerName, type BoardEntry } from "./scores.js";
+import { readText, writeText } from "./number-storage.js";
 import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
-import { byId as $, makeBadge, makeButton, setText } from "./dom.js";
+import { byId as $, makeBadge, makeButton, setText, keyIsTaken } from "./dom.js";
 import { describeError } from "./errors.js";
 import { insecureNotice, showSecureNotice } from "./secure-context.js";
 import { remoteLink } from "./tv.js";
@@ -681,9 +683,8 @@ function setup(loaded: Song): void {
   $("forward").onclick = () => jump(JUMP_SECONDS);
   window.addEventListener("keydown", (event) => {
     const delta = JUMP_KEYS[event.key];
-    const target = event.target as Element | null;
-    // a slider, a picker or a text box uses the arrows itself, and with a modifier they are the browser's
-    if (delta === undefined || event.altKey || event.ctrlKey || event.metaKey || /^(input|select|textarea)$/i.test(target?.tagName ?? "")) return;
+    // a slider, a picker or a text box uses the arrows itself
+    if (delta === undefined || keyIsTaken(event, /^(input|select|textarea)$/i)) return;
     event.preventDefault();
     jump(delta);
   });
@@ -695,6 +696,23 @@ function setup(loaded: Song): void {
     return audio.play();
   };
   $("play").onclick = togglePlay;
+  if (tvMode) {
+    const page: PlayingPage = {
+      playing: () => !audio.paused,
+      togglePlay: () => void togglePlay(),
+      jump,
+      vocalsOn: () => levels.guide > 0,
+      toggleVocals: () => $("vocals").click(),
+      setLevel: (channel, value) => setSongLevels({ music: levels.music, guide: levels.guide, [channel]: value }),
+      setScene(id) {
+        if (!SCENES.some((option) => option.id === id)) return false;
+        backdropBox.value = id;
+        backdropBox.onchange?.(new Event("change"));
+        return true;
+      },
+    };
+    installControlHook(window, (message) => applyControl(page, message));
+  }
   /** Show whether the song is playing: the Play button's label, and the mark player.css reads to put the singing first. */
   const showPlaying = (playing: boolean): void => {
     $("play").textContent = playing ? "Pause" : "Play";
@@ -1053,10 +1071,10 @@ function renderBreakdown(rows: LineRow[]): void {
 
 /** A guest's result is kept under a name until they sign in and claim it (see account.html). */
 async function saveAsGuest(songId: string, summary: Summary, judgements: Tally, combo: ComboResult): Promise<void> {
-  const name = (prompt("Keep this score under a name (cancel to skip):", localStorage.getItem("karaoke.guest-name") ?? "") ?? "").trim();
+  const name = (prompt("Keep this score under a name (cancel to skip):", readText("karaoke.guest-name", globalThis.localStorage) ?? "") ?? "").trim();
   if (!name) return;
   try {
-    localStorage.setItem("karaoke.guest-name", name);
+    writeText("karaoke.guest-name", name, globalThis.localStorage);
     await saveGuestResult(name, songId, summary.score, resultDetails(summary, judgements, combo));
     $("saved").textContent = `Saved as ${name}: sign in later to claim your scores.`;
   } catch (err) {

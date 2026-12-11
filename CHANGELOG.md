@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* A keyboard or presenter's clicker at the TV works the song: left and right arrows jump 5 s, space plays and pauses.
+
 ### Vocals, 5 s jumps and a livelier player
 
 * **Vocals** is a button with its own level in the player's main controls, no longer inside More.
