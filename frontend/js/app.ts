@@ -852,7 +852,7 @@ function setup(loaded: Song): void {
   };
   render(0);
   releaseSong = async () => {
-    releaseSong = async () => {};
+    releaseSong = nothingToRelease;
     for (const release of releases.splice(0).reverse()) await release();
     await mic?.stop();
     mic = null;
@@ -920,7 +920,8 @@ async function showAccount(): Promise<void> {
 export async function stopPlayer(): Promise<void> {
   await releaseSong();
 }
-let releaseSong = async (): Promise<void> => {};
+const nothingToRelease = async (): Promise<void> => {};
+let releaseSong = nothingToRelease;
 
 async function init(): Promise<void> {
   accountShown = showAccount();
