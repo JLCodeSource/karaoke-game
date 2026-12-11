@@ -358,10 +358,12 @@ function setup(loaded: Song): void {
     const behind = (dims.width * ROLL.playheadFrac) / ROLL.pxPerSec; // seconds visible left of the playhead
     const ahead = (dims.width - dims.width * ROLL.playheadFrac) / ROLL.pxPerSec;
     const newest = trail.last();
+    /** Where the runs of a pitch line lie on the roll at t. */
+    const onRoll = (runs: Parameters<typeof trailPath>[0]) => trailPath(runs, t, { ...dims, ...range });
     return {
       grades: scorer.grades(t),
-      trail: trailPath(trail.runs(t - behind, t), t, { ...dims, ...range }),
-      ghost: ghost && $<HTMLInputElement>("ghost").checked ? trailPath(ghostRuns(ghost.points, t - behind, t + ahead), t, { ...dims, ...range }) : undefined,
+      trail: onRoll(trail.runs(t - behind, t)),
+      ghost: ghost && $<HTMLInputElement>("ghost").checked ? onRoll(ghostRuns(ghost.points, t - behind, t + ahead)) : undefined,
       // the dot shows the pitch in the same octave as the line, once there is a line
       singer: { midi: newest && newest.midi !== null && singerMidi !== null ? newest.midi : singerMidi },
     };
