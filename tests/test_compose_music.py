@@ -1,4 +1,4 @@
-"""The music mount: one host root, read-only, at a fixed container path (docs/storage.md)."""
+"""The music mount: one host root at a fixed container path, read-only only if asked (docs/storage.md)."""
 
 import os
 import subprocess
@@ -25,21 +25,21 @@ def music_mounts(**env: str) -> list[dict[str, object]]:
     return [v for v in volumes if v["target"] == "/music"]
 
 
-def test_the_default_is_the_music_folder_in_the_home_folder_mounted_read_only() -> None:
+def test_the_default_is_the_music_folder_in_the_home_folder_mounted_read_write() -> None:
     """No setting needed: the folder most people already keep their music in."""
     [mount] = music_mounts(HOME="/home/someone")
-    assert mount["read_only"] is True
+    assert not mount.get("read_only")
     assert mount["source"] == "/home/someone/Music"
 
 
 def test_an_existing_music_dir_still_decides_what_is_mounted() -> None:
     [mount] = music_mounts(MUSIC_DIR="/srv/songs")
-    assert (mount["source"], mount["read_only"]) == ("/srv/songs", True)
+    assert (mount["source"], mount.get("read_only", False)) == ("/srv/songs", False)
 
 
-def test_a_host_root_wins_over_music_dir_and_is_still_read_only() -> None:
+def test_a_host_root_wins_over_music_dir() -> None:
     [mount] = music_mounts(MUSIC_DIR="/srv/songs", MUSIC_HOST_ROOT="/home/someone")
-    assert (mount["source"], mount["target"], mount["read_only"]) == ("/home/someone", "/music", True)
+    assert (mount["source"], mount["target"]) == ("/home/someone", "/music")
 
 
 def test_the_app_always_sees_the_root_at_the_same_path() -> None:
@@ -94,9 +94,12 @@ def test_make_up_leaves_the_home_folder_alone_when_music_is_set_elsewhere(tmp_pa
     assert not (tmp_path / "home" / "Music").exists()
 
 
-def test_music_read_only_false_makes_the_mount_writable_and_tells_the_app() -> None:
-    """The one opt-in for renaming files: the mount and the app have to agree."""
-    [mount] = music_mounts(MUSIC_READ_ONLY="false")
-    assert not mount.get("read_only")
-    assert service_environment("karaoke-app", MUSIC_READ_ONLY="false")["MUSIC_READ_ONLY"] == "false"
-    assert service_environment("karaoke-app")["MUSIC_READ_ONLY"] == "true"
+def test_music_read_only_true_forces_a_read_only_mount_and_tells_the_app() -> None:
+    """The mount and the app have to agree: the app never offers a rename it cannot do."""
+    [mount] = music_mounts(MUSIC_READ_ONLY="true")
+    assert mount["read_only"] is True
+    assert service_environment("karaoke-app", MUSIC_READ_ONLY="true")["MUSIC_READ_ONLY"] == "true"
+
+
+def test_unset_the_app_is_told_nothing_so_the_admin_switch_decides() -> None:
+    assert service_environment("karaoke-app")["MUSIC_READ_ONLY"] == ""
