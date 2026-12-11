@@ -11,12 +11,14 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Identity,
+    Index,
     Integer,
     String,
     Update,
     func,
     insert,
     select,
+    text,
     update,
 )
 from sqlalchemy.exc import IntegrityError
@@ -56,6 +58,7 @@ class Progress:
 
 class RunRow(Base):
     __tablename__ = "find_missing_runs"
+    __table_args__ = (Index("uq_find_missing_running", "state", unique=True, postgresql_where=text("state = 'running'")),)
 
     run_id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
     state: Mapped[RunState] = mapped_column(String(16), server_default="running")
@@ -65,6 +68,7 @@ class RunRow(Base):
 
 class ItemRow(Base):
     __tablename__ = "find_missing_items"
+    __table_args__ = (Index("ix_find_missing_items_run", "run_id", "state", "item_id"),)
 
     item_id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     run_id: Mapped[int] = mapped_column(ForeignKey("find_missing_runs.run_id", ondelete="CASCADE"))
