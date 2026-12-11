@@ -158,3 +158,11 @@ export class FakeMediaStream {
 
 /** The socket and peer connection fakes, as the `WebSocketImpl` and `RTCPeerConnectionImpl` the phone link takes. */
 export const fakeImpls = { WebSocketImpl: FakeSocket as unknown as typeof WebSocket, RTCPeerConnectionImpl: FakePc as unknown as typeof RTCPeerConnection };
+
+/** The phone of this seat joins the player's socket and offers its call; the player's end of it, once answered. */
+export async function phoneJoins(socket: FakeSocket, seat: { id: string }): Promise<FakePc> {
+  socket.receive({ type: "peer", state: "joined", seat });
+  socket.receive({ type: "offer", description: { type: "offer", sdp: seat.id }, seat: seat.id });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  return FakePc.last;
+}
