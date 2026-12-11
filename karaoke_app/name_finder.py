@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import os
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -325,12 +324,11 @@ _limiters = Limiters(ACOUSTID, MUSICBRAINZ)
 
 
 async def find_name_candidates(
-    item: NameItem, audio: Path | None = None, client: httpx.AsyncClient | None = None
+    item: NameItem, audio: Path | None = None, client: httpx.AsyncClient | None = None, *, key: str = ""
 ) -> list[Candidate]:
-    """The best names for a song, best first: what sits around it, then (with ACOUSTID_KEY set, online lookups on and
+    """The best names for a song, best first: what sits around it, then (with an AcoustID ``key``, online lookups on and
     the audio file given) what its fingerprint matches. Raises ``LookupFailedError`` when an online request failed."""
     context = context_candidates(item)
-    key = os.getenv("ACOUSTID_KEY", "").strip()
     if not key or audio is None or not get_settings().enrich_online:
         return context
     fingerprint = await fingerprint_file(audio)

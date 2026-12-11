@@ -55,6 +55,12 @@ them.
 The log keeps these as long as host grants (`HOST_AUDIT_KEEP_GRANTS_DAYS`), with the account's name and never a
 password.
 
+**Settings.** The same page holds settings that used to be `.env` values. So far: the **AcoustID key**
+(`/api/v1/admin/settings`, administrator only). It is encrypted with a key derived from `KARAOKE_API_KEY` and stored in
+the database; no answer carries it back, and the page only says whether one is set. `ACOUSTID_KEY` in `.env` applies
+when none is saved. If `KARAOKE_API_KEY` changes, the stored key can no longer be read: save it again. The log records
+`set AcoustID key` and `remove AcoustID key`.
+
 **The only administrator is protected.** The last one who can sign in cannot be disabled, demoted, deleted (on the Admin
 page or the account page) or stripped of their second factor (`409`). Make another administrator first. An
 administrator cannot reset their own password here: they change it with `POST /api/v1/me/password`.

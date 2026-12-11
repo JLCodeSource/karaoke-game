@@ -1,7 +1,8 @@
 """HTTP API for naming songs whose tags hold a placeholder ("Track 01", "Unknown Artist"): all for hosts.
 
 * ``GET  /api/v1/music/files/{id}/names``       candidate names: from the folder around the file, and from its audio
-  fingerprint (AcoustID, then MusicBrainz) when ACOUSTID_KEY is set. Sends the fingerprint, not the file.
+  fingerprint (AcoustID, then MusicBrainz) when an AcoustID key is set.
+  Sends the fingerprint, not the file.
 * ``POST /api/v1/music/files/{id}/name``        ``{title, artist, rename?}``: keep the chosen name in the game's
   database; with ``rename`` also rename the file on disk (the folder must be mounted read-write: MUSIC_READ_ONLY=false)
 * ``POST /api/v1/music/files/{id}/name/undo``   rename the file back while its old name is free
@@ -18,6 +19,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, StringConstraints
 
+from admin_settings_routes import SettingsDep
+from app_settings import ACOUSTID_KEY, secret_and_source
 from auth import get_host_audit, require_host
 from file_rename import ClashError, InvalidNameError, ReadOnlyError, RenameError, filename_for, rename_in_folder
 from host_audit import Actor, HostAudit, log_host_action
@@ -45,7 +48,7 @@ class CandidateOut(BaseModel):
 
 class NameCandidates(BaseModel):
     candidates: list[CandidateOut]
-    online: bool  # fingerprint lookups are on (ACOUSTID_KEY is set and ENRICH_ONLINE is not 0)
+    online: bool  # fingerprint lookups are on (an AcoustID key is set and ENRICH_ONLINE is not 0)
     lookup_failed: bool  # an online request failed: the candidates are only what the folder gave
     can_rename: bool  # the music folder is mounted read-write
 
@@ -119,15 +122,21 @@ async def name_item(index: MusicLibrary, root: Path, file: IndexedFile) -> NameI
 
 @router.get("/api/v1/music/files/{file_id}/names", dependencies=[Depends(require_host)])
 async def name_candidates(
-    file_id: int, root: Root, library: Library, client: LookupClient, settings: Annotated[Settings, Depends(get_settings)]
+    file_id: int,
+    root: Root,
+    library: Library,
+    client: LookupClient,
+    settings: Annotated[Settings, Depends(get_settings)],
+    stored: SettingsDep,
 ) -> NameCandidates:
     folder = _need_root(root)
     index, file = await _file(library, file_id)
     item = await name_item(index, folder, file)
-    online = bool(os.getenv("ACOUSTID_KEY", "").strip()) and settings.enrich_online
+    key, _ = await secret_and_source(stored, ACOUSTID_KEY, "ACOUSTID_KEY")
+    online = bool(key) and settings.enrich_online
     failed = False
     try:
-        found = await find_name_candidates(item, inside(folder, file.root_path), client)
+        found = await find_name_candidates(item, inside(folder, file.root_path), client, key=key)
     except LookupFailedError:
         failed = True
         found = context_candidates(item)  # what the folder gives, without the lookups
