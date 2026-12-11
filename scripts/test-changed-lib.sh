@@ -215,6 +215,20 @@ may_start() {
     { machine_has_room && [ $(($(date +%s) - newest)) -ge "${KARAOKE_SETTLE_SECONDS:-$SETTLE_SECONDS}" ]; }
 }
 
+# claim_slot FILE VAR: succeeds when no run holds the slot of FILE: holds it until this run ends, on a descriptor named
+# in VAR, and stamps the admission time.
+claim_slot() {
+  local fd
+  exec {fd}>>"$1"
+  if flock -n "$fd"; then
+    touch "$1"
+    printf -v "$2" '%s' "$fd"
+    return 0
+  fi
+  exec {fd}>&-
+  return 1
+}
+
 # take_test_slot: wait for, then hold until the run ends, one of KARAOKE_TEST_SLOTS (default: default_slots) test
 # slots, once may_start allows it, so that as many runs start test servers and compose stacks at once as the machine has
 # room for and the rest wait. Slot N is an flock on <KARAOKE_FULLCHECK_LOCK>.N (default /tmp/karaoke-fullcheck.lock.N);
@@ -228,13 +242,10 @@ take_test_slot() {
     flock "$admit"
     if may_start "$base" "$slots"; then
       for ((slot = 0; slot < slots; slot++)); do
-        exec {test_slot}>>"$base.$slot"
-        if flock -n "$test_slot"; then
-          touch "$base.$slot"
+        if claim_slot "$base.$slot" test_slot; then
           exec {admit}>&-
           return 0
         fi
-        exec {test_slot}>&-
       done
     fi
     exec {admit}>&-
@@ -250,19 +261,13 @@ take_test_slot() {
 MOST_SHARDS=3
 
 take_shard_slots() {
-  local base=${KARAOKE_FULLCHECK_LOCK:-/tmp/karaoke-fullcheck.lock} slots=${KARAOKE_TEST_SLOTS:-$(default_slots)} slot admit fd
+  local base=${KARAOKE_FULLCHECK_LOCK:-/tmp/karaoke-fullcheck.lock} slots=${KARAOKE_TEST_SLOTS:-$(default_slots)} slot admit shard_slot
   e2e_shards=1
   exec {admit}>>"$base.admit"
   flock "$admit"
   for ((slot = 0; slot < slots && e2e_shards < ${KARAOKE_E2E_SHARDS:-$MOST_SHARDS}; slot++)); do
     [ -n "${KARAOKE_E2E_SHARDS:-}" ] || machine_has_room "$((e2e_shards + 1))" || break
-    exec {fd}>>"$base.$slot"
-    if flock -n "$fd"; then
-      touch "$base.$slot"
-      e2e_shards=$((e2e_shards + 1))
-    else
-      exec {fd}>&-
-    fi
+    if claim_slot "$base.$slot" shard_slot; then e2e_shards=$((e2e_shards + 1)); fi
   done
   exec {admit}>&-
   e2e_shards=${KARAOKE_E2E_SHARDS:-$e2e_shards}
