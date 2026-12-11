@@ -2,19 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { installPage, setGlobal, settle } from "./fake-dom.ts";
-import { FOLDER_IDS } from "./fake-music.ts";
+import { FOLDER_IDS, FOLDER_TAGS } from "./fake-music.ts";
 import { must, reply } from "./helpers.ts";
 
-const page = installPage(FOLDER_IDS, {
-  "add-folder": "button",
-  "rescan-all": "button",
-  "browse-up": "button",
-  "browse-add": "button",
-  "browse-close": "button",
-  "folder-list": "ul",
-  "folder-signin-link": "a",
-  "browse-list": "ul",
-});
+const page = installPage(FOLDER_IDS, FOLDER_TAGS);
 const jazz = { folder_id: 1, path: "Jazz", label: "Jazz", file_count: 3, scan_status: "done", last_scan_at: null };
 let folders = [jazz];
 setGlobal("fetch", async (url: string, init?: RequestInit) => {
