@@ -146,11 +146,12 @@ PLAYWRIGHT_VERSION=1.49.1
 AXE_VERSION=4.10.1  # @axe-core/playwright, for the accessibility checks in the browser tests
 browser_e2e() {
   local dir=$1 version=$PLAYWRIGHT_VERSION run
+  shift # the rest, if any, are the specs to run (default: all of them)
   # Each step is bounded and says where it is: a hung install or browser start must fail, not sit silent. The suite's own
   # limits (e2e/playwright.config.mjs: per test, globalTimeout 45 minutes) are inside the 50 minutes given to the run.
   local stamp='echo "[$(date -u +%H:%M:%S)] e2e browsers:' # one line: the tests read the command's last line
   local install="$stamp npm ci\" && timeout 600 npm ci --silent && $stamp installing @playwright/test@$version\" && timeout 300 npm i --no-save --no-package-lock @playwright/test@$version @axe-core/playwright@$AXE_VERSION --loglevel=error"
-  local tests="$stamp starting Playwright against \${E2E_API_URL:-?}\" && timeout -k 30 3000 npx playwright test -c e2e/playwright.config.mjs${E2E_SPECS:+ $E2E_SPECS}"
+  local tests="$stamp starting Playwright against \${E2E_API_URL:-?}\" && timeout -k 30 3000 npx playwright test -c e2e/playwright.config.mjs${E2E_SPECS:+ $E2E_SPECS}${*:+ $*}"
   case "${E2E_ONLY:-}" in
     install) run=$install ;;
     tests) run=$tests ;;
@@ -166,7 +167,7 @@ browser_e2e() {
     where=(--network "$E2E_NETWORK" -e E2E_API_URL=http://localhost:5000)
     run="node -e 'require(\"net\").createServer((c) => { const s = require(\"net\").connect(5000, \"karaoke-app\"); s.on(\"error\", () => c.destroy()); c.on(\"error\", () => s.destroy()); c.pipe(s).pipe(c); }).listen(5000)' & $run"
   fi
-  node_docker "${where[@]}" -e E2E_SHARD -e KARAOKE_API_KEY -e E2E_HOST_NAME -e E2E_HOST_PASSWORD -e E2E_HOST_TOTP -e CI "mcr.microsoft.com/playwright:v$version-jammy" "$dir" bash -c "$run"
+  node_docker "${where[@]}" -e KARAOKE_API_KEY -e E2E_HOST_NAME -e E2E_HOST_PASSWORD -e E2E_HOST_TOTP -e E2E_SIGN_UP -e E2E_SHARD -e CI "mcr.microsoft.com/playwright:v$version-jammy" "$dir" bash -c "$run"
 }
 
 # stack_leftovers PROJECT: fail, naming them, when containers, volumes or networks of compose project PROJECT remain.

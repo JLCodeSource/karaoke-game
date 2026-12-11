@@ -273,6 +273,7 @@ e2e_environment() {
   export REDPANDA_BROKERS=redpanda:9092 KARAOKE_API_KEY=e2e-api-key KARAOKE_MCP_TOKEN=e2e-mcp-token
   export REDPANDA_SASL_USER=e2e REDPANDA_SASL_PASSWORD=e2e-redpanda-password-not-a-secret
   export POSTGRES_PASSWORD=e2e-postgres-password-not-a-secret
+  export SIGN_UP=open # the specs sign new players up and use them at once
 }
 
 # The Python pipeline tests take about this long on the first shard's stack before its browser tests start
@@ -355,6 +356,11 @@ e2e_section() {
       pytest -m e2e tests/e2e -ra -p no:cacheprovider
     echo "== [$(date -u +%H:%M:%S)] e2e browsers (frontend/e2e/specs)"
     e2e_browsers 1 "${specs[0]}"
+    echo "== [$(date -u +%H:%M:%S)] e2e browsers, sign-up approval"
+    SIGN_UP=approval "${COMPOSE[@]}" up -d karaoke-app
+    wait_for "the API (karaoke-app, approval mode)" 120 curl -sf "$E2E_API_URL/health"
+    "${COMPOSE[@]}" exec -T karaoke-app /app/.venv/bin/python -m host_cli promote-admin "$E2E_HOST_NAME"
+    E2E_SIGN_UP=approval E2E_SHARD=approval E2E_ONLY=tests E2E_NETWORK="${project}_default" browser_e2e "$PWD/frontend" approval.spec.mjs
   ) &
   wait "$!" || failed=1
   finish_shards "${shards[@]}" || failed=1

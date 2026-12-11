@@ -28,7 +28,9 @@ def sharded_run(repo: Path, tmp_path: Path, failing_spec: str = "") -> Run:
         bin_dir, "docker", f'echo "docker $*" >> "{log}"\n{fails}case "$*" in *"cluster health"*) echo "Healthy: true" ;; esac'
     )
     lines = "".join(f"echo {spec}; " for spec in SPECS)
-    stub_tool(bin_dir, "python3", f'case "$*" in *e2e_shards*) {lines};; *shared.testing.ports*) seq 40001 40012 ;; esac')
+    ports = "*shared.testing.ports*) seq 40001 40012 ;;"
+    host = '*e2e_host*) echo "export E2E_HOST_NAME=host" ;;'
+    stub_tool(bin_dir, "python3", f'case "$*" in *e2e_shards*) {lines};; {ports} {host} esac')
     env = clean_env(
         PATH=path_with(bin_dir),
         KARAOKE_E2E_SHARDS="3",
