@@ -77,6 +77,7 @@ from models import (
 )
 from publisher import Publisher
 from ranged import ranged_response
+from responses import lookups_off
 from settings import Settings, get_settings
 from shared.json_types import JSONObject
 from shared.schemas.audio_command import AudioProcessingCommandType
@@ -612,7 +613,7 @@ async def discard_alignment(song_id: str, store: Store) -> None:
 
 def _require_online(settings: Settings) -> None:
     if not settings.enrich_online:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Online lookups are switched off (ENRICH_ONLINE=0)")
+        raise lookups_off()
 
 
 class WordTimingSummary(BaseModel):

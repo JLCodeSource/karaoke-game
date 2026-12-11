@@ -36,6 +36,7 @@ from music_library import MAX_PAGE_SIZE, FolderExistsError, FolderInfo, IndexedF
 from music_lrclib import LookupCounts, look_up_lyrics
 from music_routes import MAX_IMPORT, NOT_INSIDE, ImportResult, Scanner, import_one
 from music_scan import OutsideFolderError, inside
+from responses import lookups_off
 from settings import Settings, get_settings
 
 router = APIRouter()
@@ -296,7 +297,7 @@ async def lookup_lyrics(
     """Ask LRCLIB for timed lyrics of files that have none; ENRICH_ONLINE=0 stops it."""
     index = _need_library(library)
     if not settings.enrich_online:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Online lookups are switched off (ENRICH_ONLINE=0)")
+        raise lookups_off()
     if body.folder_id is not None and await index.folder(body.folder_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such folder")
     counts = await look_up_lyrics(index, client, _lrclib_limiter, folder_id=body.folder_id, limit=body.limit)

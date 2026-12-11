@@ -42,6 +42,7 @@ from lyric_formats import parse_lrc
 from music_scan import MusicFile, MusicScanner, OutsideFolderError, inside
 from players_routes import same_origin
 from publisher import Publisher
+from responses import lookups_off
 from settings import Settings, get_settings
 from shared.schemas.song_package import SONG_ID_PATTERN, LyricItem, SongManifest
 from store import SongStore
@@ -163,7 +164,7 @@ async def enrich_file(
 ) -> EnrichResult:
     folder = _folder(scanner)
     if not settings.enrich_online:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Online lookups are switched off (ENRICH_ONLINE=0)")
+        raise lookups_off()
     try:
         found = await _enricher(folder).enrich(body.path)
     except OutsideFolderError as err:
