@@ -1,6 +1,6 @@
 // The second singer of a turn: their phone's sound, heard by its own pitch detector and scored on their own track.
 import { startMic, type MicFrame, type MicHandle } from "./mic.js";
-import type { SingerTrack } from "./singer-track.js";
+import { createSingerTrack, type SingerTrack } from "./singer-track.js";
 import type { Note } from "./types.js";
 
 /** What the page that holds the room hands over for a seat: who sings, their sound and its one-way delay in seconds. */
@@ -27,7 +27,27 @@ export interface SecondSingerOptions {
   listen?: (onFrame: (frame: MicFrame) => void, options: { stream: MediaStream }) => Promise<Pick<MicHandle, "windowDelay" | "stop">>;
 }
 
-export function createSecondSinger(_notes: readonly Note[], { listen = startMic }: SecondSingerOptions): SecondSinger {
-  void listen;
-  return { take: async () => {}, reset() {}, track: () => null };
+export function createSecondSinger(notes: readonly Note[], { latency, songTime, playing, listen = startMic }: SecondSingerOptions): SecondSinger {
+  let heard: { track: SingerTrack; stop(): void | Promise<void> } | null = null;
+  let job = 0; // only the latest hand-over may be listened to: a slow one can be overtaken
+  return {
+    async take(feed) {
+      const mine = ++job;
+      const last = heard;
+      heard = null;
+      await last?.stop();
+      if (!feed || mine !== job) return;
+      let delay = feed.delay;
+      const entry = { track: createSingerTrack(notes, feed.name, latency()), stop: (): void | Promise<void> => {} };
+      const mic = await listen(({ midi }) => playing() && heard === entry && entry.track.sample(songTime() - delay, midi), { stream: feed.audio });
+      if (mine !== job) return void (await mic.stop());
+      delay += mic.windowDelay;
+      entry.stop = () => mic.stop();
+      heard = entry;
+    },
+    reset() {
+      if (heard) heard.track = createSingerTrack(notes, heard.track.name, latency());
+    },
+    track: () => heard?.track ?? null,
+  };
 }
