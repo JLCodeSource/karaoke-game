@@ -35,5 +35,6 @@ export function partyScreen(search: string): boolean {
 export function partyAddress(search: string, hash: string): string {
   const params = new URLSearchParams(search);
   params.delete("mode");
-  return `player.html?${new URLSearchParams({ mode: "party" })}${params.size ? `&${params}` : ""}${hash}`;
+  const rest = params.toString();
+  return `player.html?mode=party${rest ? `&${rest}` : ""}${hash}`;
 }
