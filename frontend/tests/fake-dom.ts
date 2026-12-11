@@ -246,6 +246,7 @@ export interface FakeDocument {
   createElement(tag: string): FakeElement;
   querySelectorAll(selector: string): FakeElement[];
   addEventListener(type: string, handler: Handler): void;
+  removeEventListener(type: string, handler: Handler): void;
   visibilityState: "visible" | "hidden";
   /** The page goes to the background (screen off, another tab): browsers release a wake lock then. */
   hide(): Promise<void>;
@@ -309,6 +310,7 @@ export function installPage(ids: readonly string[], tags: Record<string, string>
     createElement: (tag: string) => new FakeElement(tag),
     querySelectorAll: (selector: string) => root.querySelectorAll(selector),
     addEventListener: (type: string, handler: Handler) => void (type === "visibilitychange" && listeners.push(handler)),
+    removeEventListener: (_: string, handler: Handler) => void (listeners.includes(handler) && listeners.splice(listeners.indexOf(handler), 1)),
     visibilityState: "visible",
     hide: () => fire("hidden"),
     show: () => fire("visible"),

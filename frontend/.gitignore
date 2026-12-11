@@ -34,6 +34,8 @@ js/account.js
 js/recordings.js
 js/mic.js
 js/phone.js
+js/rejoin.js
+js/stall.js
 js/phone-box.js
 js/phone-page.js
 js/dom.js
@@ -86,3 +88,9 @@ js/motion.js
 js/paging.js
 js/back-link.js
 js/scan-follow.js
+js/recordings-page.js
+js/shares.js
+js/home-page.js
+js/home-library.js
+js/site-header.js
+js/home-tonight.js

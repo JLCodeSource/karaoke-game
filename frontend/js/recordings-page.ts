@@ -1,15 +1,34 @@
 // The recordings page (recordings.html): a signed-in player's audio takes and videos, each with a player.
 // Everything from the server goes in as text (textContent, src), never as markup.
-import { byId as $, makeButton } from "./dom.js";
+import { byId as $, make, makeButton } from "./dom.js";
 import { whoAmI } from "./account.js";
+import { fetchSong } from "./api.js";
 import { describeError } from "./errors.js";
 import { createShare, listShares, revokeShare, type Share } from "./shares.js";
 import { deleteRecording, mediaPlayer, myRecordings, recordingUrl, type Recording, type RecordingKind } from "./recordings.js";
 
 const KIND_NAMES = { audio: "Audio take", video: "Video" } as const;
 
-/** "Video of night-tune": what the row is, also how its buttons are spoken. */
-const describe = (recording: Recording): string => `${KIND_NAMES[recording.kind]} of ${recording.song_id}`;
+/** Song id to "Title - Artist", for the songs the listed recordings are of. */
+const songNames = new Map<string, string>();
+
+/** "Video of Paper Moons - The Invented": what the row is, also how its buttons are spoken. */
+const describe = (recording: Recording): string => `${KIND_NAMES[recording.kind]} of ${songNames.get(recording.song_id) ?? recording.song_id}`;
+
+/** Learn the names of songs not yet asked about. One that cannot be read (deleted, say) stays named by its id. */
+async function nameSongs(recordings: readonly Recording[]): Promise<void> {
+  const unknown = new Set(recordings.map((r) => r.song_id).filter((id) => !songNames.has(id)));
+  await Promise.all(
+    [...unknown].map(async (id) => {
+      try {
+        const song = await fetchSong(id);
+        songNames.set(id, song.artist ? `${song.title} - ${song.artist}` : song.title);
+      } catch {
+        songNames.set(id, id);
+      }
+    }),
+  );
+}
 
 /** A button that a style rule or test can find by class. */
 function classed(className: string, el: HTMLButtonElement): HTMLButtonElement {
@@ -19,12 +38,8 @@ function classed(className: string, el: HTMLButtonElement): HTMLButtonElement {
 
 function row(recording: Recording): HTMLLIElement {
   const li = document.createElement("li");
-  const what = document.createElement("p");
-  what.className = "what";
-  const when = document.createElement("span");
-  when.className = "when";
-  when.textContent = ` · ${new Date(recording.created_at * 1000).toLocaleString()}`;
-  what.append(describe(recording), when);
+  const what = make("p", "what");
+  what.append(describe(recording), make("span", "when", ` · ${new Date(recording.created_at * 1000).toLocaleString()}`));
   const media = mediaPlayer(recording.kind, recordingUrl(recording.recording_id));
   li.append(what, media, ...deleteButtons(recording, li), ...sharing(recording));
   return li;
@@ -73,6 +88,7 @@ const chosenKind = (): RecordingKind | undefined => {
 async function showList(): Promise<void> {
   const kind = chosenKind();
   const recordings = await myRecordings(undefined, kind ? { kind } : {});
+  await nameSongs(recordings);
   $("recording-list").replaceChildren(...recordings.map(row));
   $("empty").hidden = recordings.length > 0;
 }
@@ -95,13 +111,11 @@ const dateOf = (seconds: number): string => new Date(seconds * 1000).toLocaleDat
 
 /** When a new link stops working: never, or after 1, 7 or 30 days ("" or the days). */
 function expirySelect(): HTMLSelectElement {
-  const expiry = document.createElement("select");
-  expiry.className = "expiry";
+  const expiry = make("select", "expiry");
   expiry.setAttribute("aria-label", "The link expires");
   for (const [value, text] of EXPIRY_CHOICES) {
-    const option = document.createElement("option");
+    const option = make("option", "", text);
     option.value = value;
-    option.textContent = text;
     expiry.append(option);
   }
   return expiry;
@@ -109,8 +123,7 @@ function expirySelect(): HTMLSelectElement {
 
 /** Where a new link is shown, once, to copy: read-only, hidden until there is one. */
 function linkField(): HTMLInputElement {
-  const link = document.createElement("input");
-  link.className = "link";
+  const link = make("input", "link");
   link.setAttribute("readonly", "");
   link.setAttribute("aria-label", "The new link: anyone with it can watch this recording");
   link.hidden = true;
@@ -120,22 +133,18 @@ function linkField(): HTMLInputElement {
 /** Share: a panel to make a private link to this recording, and to see and revoke its links. */
 function sharing(recording: Recording): HTMLElement[] {
   const name = describe(recording);
-  const panel = document.createElement("div");
-  panel.className = "share-panel";
+  const panel = make("div", "share-panel");
   panel.hidden = true;
   const expiry = expirySelect();
   const link = linkField();
-  const links = document.createElement("ul");
-  links.className = "links";
-  const none = document.createElement("p");
-  none.className = "no-links";
-  none.textContent = "No links yet.";
+  const links = make("ul", "links");
+  const none = make("p", "no-links", "No links yet.");
   const showLinks = (shares: Share[]): void => {
     links.replaceChildren(...shares.map((share) => linkRow(share, name, refresh)));
     none.hidden = shares.length > 0;
   };
   const refresh = async (): Promise<void> => showLinks(await listShares(recording.recording_id));
-  const make = classed("make-link", makeButton("Make a link", `Make a link to the ${name}`, async () => {
+  const makeLink = classed("make-link", makeButton("Make a link", `Make a link to the ${name}`, async () => {
     await reporting(async () => {
       const made = await createShare(recording.recording_id, expiry.value ? Number(expiry.value) : null);
       link.value = `${location.origin}${made.path}`;
@@ -143,7 +152,7 @@ function sharing(recording: Recording): HTMLElement[] {
       await refresh();
     });
   }));
-  panel.append(expiry, make, link, links, none);
+  panel.append(expiry, makeLink, link, links, none);
   const open = classed("share", makeButton("Share", `Share the ${name}`, async () => {
     panel.hidden = !panel.hidden;
     if (!panel.hidden) await reporting(refresh);
