@@ -359,11 +359,12 @@ the rest. See [testing.md](testing.md).
 `qr_svg` on the player. Both pages then open `WS /api/v1/phone/rooms/{room}/ws?role=player|phone&token=...` (close
 codes 4401 wrong token, 4404 unknown or expired room, 4409 replaced by a newer connection of the same role).
 
-The server relays WebRTC signalling (JSON text frames: `offer`, `answer`, `candidate`, `record`, `record-state`). The
+The server relays WebRTC signalling (JSON text frames: `offer`, `answer`, `candidate`, `record`, `record-state`, `stall`, `recovered`). The
 phone also may send binary audio chunks, relayed to the player. Rooms are in memory and last 6 hours.
 
 **Seats.** Each phone in a room has a seat: `{id, name, account, mic, video}`. A room holds `PHONE_MAX_SEATS` phones (1
 until the player pages keep a call per seat; a further one is closed with 4423), and at most two have their mic on.
+A phone that left keeps its seat and mic from other phones for `PHONE_SEAT_GRACE_SECONDS` (60).
 `name` is the signed-in player's, read from the phone's session cookie (`account: true`), else what the phone says.
 
 | From | Message |
