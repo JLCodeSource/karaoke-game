@@ -133,7 +133,7 @@ Uploads are not affected: an upload runs the one option its manifest names.
 * The rest of the player talks to the game server: `queue.js` (the shared singing queue), `account.js` and
   `performances.js` (sign-in, scores), `recordings.js`, `library.js` and `music.js` (song list, your music folder),
   `phone.js` and `phone-box.js` (the phone as microphone and camera over WebRTC, [api.md](api.md)), `melody-edit.js`
-  (correcting notes) and `pitch-trace.js` (the `?debug=pitch` capture, [testing.md](testing.md)). Pages: `index.html` (the home page: the song library, catalog songs and your music folders together; each ready song can be sung or queued, the night's queue sits beside it, and a panel manages the music folders), `add.html` (upload a song),
+  (correcting notes) and `pitch-trace.js` (the `?debug=pitch` capture, [testing.md](testing.md)). Pages: `index.html` (the home page: the song library, catalog songs and your music folders together; each ready song can be sung or queued, the night's queue sits beside it with who sings, fair rotation and Start/Next turn, and a panel manages the music folders), `add.html` (upload a song),
   `player.html`, `melody.html`, `music.html`, `lab.html` (blind A/B listening lab), `account.html` and `phone.html`.
 
 Scoring: each pitch sample counts for the time since the previous one (at most 0.1 s). It is a hit when it is

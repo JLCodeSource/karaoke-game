@@ -1,6 +1,7 @@
 // Microphone capture: getUserMedia -> AudioWorklet (services/pitch-worklet.js), which decimates, windows and runs
 // the McLeod pitch method itself, so nothing but small { hz, clarity, rms } messages reach the main thread.
 // Browser-only; the signal processing is unit tested through the worklet file's exports.
+import { RAW_AUDIO } from "./mic-picker.js";
 import { PHONE_MIC_NEEDS_HTTPS } from "./secure-context.js";
 
 /** One report from the pitch worklet: the singer's pitch (null when silent or unclear) and level. */
@@ -38,7 +39,7 @@ const midiOf = (hz: number): number => 69 + 12 * Math.log2(hz / 440);
 export async function startMic(onFrame: (frame: MicFrame) => void, { deviceId, stream: given }: { deviceId?: string; stream?: MediaStream } = {}): Promise<MicHandle> {
   // `stream`: a MediaStream from elsewhere (a phone over WebRTC) instead of this device's microphone
   const stream = given ?? await navigator.mediaDevices.getUserMedia({
-    audio: { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    audio: { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), ...RAW_AUDIO },
   });
   const context = new AudioContext({ latencyHint: "interactive" });
   if (context.state === "suspended") await context.resume();
