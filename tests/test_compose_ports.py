@@ -9,6 +9,7 @@ import subprocess
 import pytest
 
 from tests.compose_support import ROOT, e2e_config, environ_without, stack_environment
+from tests.script_support import script_function
 
 LIB = ROOT / "scripts" / "test-changed-lib.sh"
 LIVE_PORTS = {
@@ -87,8 +88,8 @@ def test_e2e_ports_picks_free_distinct_ports_and_points_the_tests_at_them() -> N
 
 
 def e2e_step() -> str:
-    script = (ROOT / "scripts" / "test-changed.sh").read_text()
-    return script[script.index("e2e pipeline") :]
+    """The body of the function that runs the e2e section."""
+    return script_function("e2e_section")
 
 
 def test_the_e2e_step_chooses_its_ports_before_it_starts_the_stack() -> None:

@@ -1,9 +1,10 @@
 // The TV page (tv.html): the night on a big screen. Wiring only: tv.ts decides, this draws.
 import { isHost } from "./account.js";
-import { byId as $, say } from "./dom.js";
+import { byId as $, keyIsTaken, say } from "./dom.js";
+import { controlMessage, type ControlId } from "./controls.js";
 import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
-import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
+import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushControl, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
 import { insecureNotice, showSecureNotice } from "./secure-context.js";
 import { createDirector, createJoinCodes, headline, HTTPS_NOTE, remoteLink, type JoinScreen, type RemoteLink, type Scoreboard, type TvScreen } from "./tv.js";
 import { watchDesk } from "./tv-desk.js";
@@ -50,10 +51,25 @@ videoSelect.onchange = () => {
   if (mode) video.setMode(mode);
 };
 videoElement.addEventListener("error", () => video.failed());
+/** The keys that work the song: a keyboard or a presenter's clicker at the TV. */
+const SONG_KEYS: Readonly<Record<string, ControlId>> = { ArrowLeft: "back5", ArrowRight: "forward5" };
+
 window.addEventListener("keydown", (event) => {
-  if ((event as KeyboardEvent).key !== "v") return;
-  video.setMode(nextVideoMode(video.mode()));
-  showMode();
+  const { key } = event as KeyboardEvent;
+  if (key === "v") {
+    video.setMode(nextVideoMode(video.mode()));
+    showMode();
+    return;
+  }
+  const space = key === " ";
+  // a picker uses the arrows itself, space presses a button, and with a modifier the keys are the browser's
+  const own = space ? /^(select|input|button|a)$/i : /^(select|input)$/i;
+  const id = SONG_KEYS[key];
+  if ((!space && !id) || keyIsTaken(event as KeyboardEvent, own)) return;
+  event.preventDefault();
+  const send = (control: ControlId): boolean => pushControl(frame.contentWindow, controlMessage(control));
+  if (id) send(id);
+  else if (!send("pause")) send("play"); // the player says whether pausing changed anything
 });
 
 /** The performance on video: only when the singer's phone asks, and only for a turn a signed-in singer queued for
