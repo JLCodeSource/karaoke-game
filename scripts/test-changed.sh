@@ -265,6 +265,9 @@ root_section() {
 
 # The compose stack needs these; the values only live as long as the run.
 e2e_environment() {
+  # Each stack's separator takes this many of the cores, so that stacks at once share the machine
+  local share=$(($(nproc) / $(default_slots)))
+  export E2E_SEPARATOR_CPUS=$((share < 1 ? 1 : share))
   export MINIO_ROOT_USER=e2e MINIO_ROOT_PASSWORD=e2e-password-not-a-secret MINIO_ACCESS_KEY=e2e
   export MINIO_SECRET_KEY=e2e-password-not-a-secret MINIO_ENDPOINT=minio:9000 MINIO_BUCKET=e2e
   export REDPANDA_BROKERS=redpanda:9092 KARAOKE_API_KEY=e2e-api-key KARAOKE_MCP_TOKEN=e2e-mcp-token
@@ -329,9 +332,10 @@ finish_shards() {
 
 e2e_section() {
   local specs shards=() n
-  specs=$(python3 scripts/e2e_shards.py "${e2e_shards:-1}" "$PIPELINE_SECONDS")
-  mapfile -t specs <<<"$specs"
   e2e_stack_up "$project" "$stack_env"
+  take_shard_slots  # by the load now that the first stack is up; held until this section's shell ends
+  specs=$(python3 scripts/e2e_shards.py "$e2e_shards" "$PIPELINE_SECONDS")
+  mapfile -t specs <<<"$specs"
   exec {npm_lock}>>"$run_tmp/npm.lock"
   flock "$npm_lock"
   E2E_ONLY=install browser_e2e "$PWD/frontend"  # once: the shards share frontend/node_modules
@@ -379,7 +383,6 @@ if [ ${#services[@]} -gt 0 ] || [ -n "$shared_wanted" ]; then
 fi
 if [ -n "$e2e" ] && pipeline_changed; then
   take_test_slot
-  take_shard_slots  # here, not in the section: this shell holds the slots to the end of the run
   start_section "e2e pipeline (builds the images)" e2e_section
 fi
 for service in "${services[@]}"; do

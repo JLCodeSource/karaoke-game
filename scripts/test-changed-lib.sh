@@ -190,20 +190,23 @@ default_slots() {
   echo $((slots < least ? least : slots))
 }
 
-# What another run needs to start beside the ones already going: a 1-minute load average below this per core (two runs
-# passed at about 1.25 per core, four failed browser tests at 3.5), this much memory free, and the last admission old
-# enough that its load shows in that average.
+# What another run, or another shard, needs to start beside the ones already going: room for the load it will add (its
+# stack's separator and browser, RUN_LOAD) under MOST_LOAD_PER_CORE of the 1-minute load average (two runs passed at about
+# 1.25 per core, four failed browser tests at 3.5), this much memory free, and the last admission old enough that its load
+# shows in that average.
 MOST_LOAD_PER_CORE=1
 FREE_GIB_PER_RUN=12
+RUN_LOAD=6
 SETTLE_SECONDS=60
 
-# machine_has_room [N]: succeeds when the load and free memory leave room for N runs' worth of work, 1 when not given
-# (KARAOKE_LOADAVG and KARAOKE_MEMINFO name other files to read, for tests).
+# machine_has_room [N]: succeeds when the load and free memory leave room for N more runs or shards, 1 when not given
+# (KARAOKE_LOADAVG, KARAOKE_MEMINFO and KARAOKE_CORES stand in for this machine's, for tests).
 machine_has_room() {
   local load free
   read -r load _ <"${KARAOKE_LOADAVG:-/proc/loadavg}"
   free=$(awk '/^MemAvailable:/ { printf "%d", $2 / 1048576 }' "${KARAOKE_MEMINFO:-/proc/meminfo}")
-  [ "${load%.*}" -lt "$(($(nproc) * MOST_LOAD_PER_CORE))" ] && [ "$free" -ge "$((FREE_GIB_PER_RUN * ${1:-1}))" ]
+  [ "$((${load%.*} + RUN_LOAD * ${1:-1}))" -le "$((${KARAOKE_CORES:-$(nproc)} * MOST_LOAD_PER_CORE))" ] &&
+    [ "$free" -ge "$((FREE_GIB_PER_RUN * ${1:-1}))" ]
 }
 
 # may_start BASE SLOTS: succeeds when no other run holds a slot (a run alone always starts, however busy the machine),
@@ -261,9 +264,10 @@ take_test_slot() {
   done
 }
 
-# take_shard_slots: set e2e_shards, how many stacks the browser tests run on, after take_test_slot. Each shard loads the
-# machine as a run does, so it takes a slot of its own (held until the run ends): as many as are free, and for which the
-# load and memory leave room, MOST_SHARDS at most. KARAOKE_E2E_SHARDS sets the number instead, whatever the machine does.
+# take_shard_slots: set e2e_shards, how many stacks the browser tests run on, once the first is up. Each further shard
+# loads the machine as a run does, so it is admitted as one, with a slot of its own held until this shell ends: the first
+# as a run would be (may_start), the next with room for it and those before it, MOST_SHARDS in all at most.
+# KARAOKE_E2E_SHARDS sets the number instead, whatever the machine does.
 MOST_SHARDS=3
 
 take_shard_slots() {
@@ -271,10 +275,12 @@ take_shard_slots() {
   e2e_shards=1
   exec {admit}>>"$base.admit"
   flock "$admit"
-  for ((slot = 0; slot < slots && e2e_shards < ${KARAOKE_E2E_SHARDS:-$MOST_SHARDS}; slot++)); do
-    [ -n "${KARAOKE_E2E_SHARDS:-}" ] || machine_has_room "$((e2e_shards + 1))" || break
-    if claim_slot "$base.$slot" shard_slot; then e2e_shards=$((e2e_shards + 1)); fi
-  done
+  if [ -n "${KARAOKE_E2E_SHARDS:-}" ] || may_start "$base" "$slots"; then
+    for ((slot = 0; slot < slots && e2e_shards < ${KARAOKE_E2E_SHARDS:-$MOST_SHARDS}; slot++)); do
+      [ -n "${KARAOKE_E2E_SHARDS:-}" ] || machine_has_room "$e2e_shards" || break
+      if claim_slot "$base.$slot" shard_slot; then e2e_shards=$((e2e_shards + 1)); fi
+    done
+  fi
   exec {admit}>&-
   e2e_shards=${KARAOKE_E2E_SHARDS:-$e2e_shards}
 }
