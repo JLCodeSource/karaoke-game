@@ -64,6 +64,11 @@ class Clone:
         self.ports = dict(zip(PORT_SETTINGS, free_ports(len(PORT_SETTINGS)), strict=True))
         self.subnet = free_subnet(docker_subnets())
         self.environment = {k: v for k, v in os.environ.items() if k in KEPT_ENVIRONMENT}
+        # a new machine's home has no Music folder; docker's own settings stay where they are
+        self.environment.setdefault("DOCKER_CONFIG", str(Path.home() / ".docker"))
+        home = root.parent / "home"
+        home.mkdir()
+        self.environment["HOME"] = str(home)
         self._copy_tree()
         self._write_env()
 

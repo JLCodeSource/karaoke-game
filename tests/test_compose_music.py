@@ -47,10 +47,10 @@ def test_no_folder_is_scanned_before_the_host_picks_one() -> None:
     assert service_environment("karaoke-app", MUSIC_DIR="/srv/songs")["MUSIC_AUTO_ADD"] == "0"
 
 
-def test_compose_never_creates_a_missing_music_folder_as_root() -> None:
-    """Docker would make a missing bind source owned by root; with this off it refuses to start instead."""
+def test_compose_creates_a_missing_music_folder_so_a_fresh_clone_starts() -> None:
+    """A machine with no ~/Music must still come up with a bare `docker compose up` (make up creates it as you first)."""
     [mount] = music_mounts(HOME="/home/someone")
-    assert not mount["bind"].get("create_host_path")  # compose config leaves a false out; the short form says True
+    assert mount["bind"].get("create_host_path")  # type: ignore[attr-defined]
 
 
 def run_make_up(tmp_path: Path, **env: str) -> list[str]:
