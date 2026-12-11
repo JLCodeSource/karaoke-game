@@ -53,8 +53,6 @@ from shared.testing.redpanda_options import broker_options, container_options
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import kafka_auth_settings, scram_settings
 
-pytest_plugins = ("shared.testing.timing",)  # the timing slot, in every suite that loads these servers
-
 MINIO_IMAGE = "pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329"  # as docker-compose.yml
 # v25.3.18, as docker-compose.yml
 REDPANDA_IMAGE = (
