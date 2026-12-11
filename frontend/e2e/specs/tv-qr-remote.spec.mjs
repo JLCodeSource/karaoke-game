@@ -13,6 +13,19 @@ const HOME = /\/$|\/index\.html/;
 /** Check the QR code in `selector` on `page` reads as `expected` and is at least `minWidth` px wide. */
 const checkQr = (page, selector, minWidth, expected, what) => expectQr(page.locator(`${selector} svg`), page.viewportSize(), { minWidth, expected, what });
 
+/** A signed-out TV whose browser lets it play sound (no Start the night screen can arrive late and cover what is
+ * checked), and the path of the remote it prints, once it knows its address. */
+async function openTv(open, path = "/tv.html") {
+  const tv = await open("tv-hd", { allow: SIGNED_OUT });
+  await tv.page.addInitScript(() => { navigator.getAutoplayPolicy = () => "allowed"; });
+  const roomsOpened = [];
+  tv.page.on("response", (r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/phone/rooms") && roomsOpened.push(r));
+  await tv.page.goto(path);
+  await expect(tv.page.locator("#tv-remote-link")).toHaveText(/^https?:\/\/.+\/remote\.html$/);
+  const remotePath = new URL(await tv.page.locator("#tv-remote-link").textContent()).pathname;
+  return { tv, remotePath, roomsOpened };
+}
+
 test("the TV's one unprompted code scans to the remote's address, and the start screen carries none", async ({ open }) => {
   const tv = await open("tv-hd", { allow: SIGNED_OUT });
   // a TV whose browser lets it play sound: no Start the night screen can arrive late and cover the code being read
@@ -41,18 +54,10 @@ test("the TV's one unprompted code scans to the remote's address, and the start 
 test("connect a remote, add a mic, a phone joins, disconnect: the TV shows a code only when one is needed", async ({ open, seed }) => {
   const title = "Night One Note A";
   await seed.song(title, oneNote());
-  const tv = await open("tv-hd", { allow: SIGNED_OUT });
-  // a TV whose browser lets it play sound: no Start the night screen can arrive late and cover what is checked
-  await tv.page.addInitScript(() => { navigator.getAutoplayPolicy = () => "allowed"; });
-  const roomsOpened = [];
-  tv.page.on("response", (r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/phone/rooms") && roomsOpened.push(r));
-  await tv.page.goto("/tv.html?results=120");
+  const { tv, remotePath, roomsOpened } = await openTv(open, "/tv.html?results=120");
   const join = tv.page.locator("#tv-join-status");
   await expect(tv.page.locator("#tv-remote-code")).toBeVisible();
   await expect(join).toHaveText(/connect a remote/i);
-  // the link is filled in once the TV knows its address: wait for it, as the first test does, before reading it
-  await expect(tv.page.locator("#tv-remote-link")).toHaveText(/^https?:\/\/.+\/remote\.html$/);
-  const remotePath = new URL(await tv.page.locator("#tv-remote-link").textContent()).pathname;
 
   // a remote connects: its code goes, and the TV says so
   const remote = await open("remote", { allow: SIGNED_OUT });
@@ -112,4 +117,21 @@ test("the remote fits a phone: no sideways scroll, one line per turn, thumb-size
   // tidy: the guest takes their turn off again (the stack is shared by the run's tests)
   await mine.first().locator('button[aria-label^="Remove"]').click();
   await expect(mine).toHaveCount(0);
+});
+
+test("during a song with no host signed in, the join card and its code stay on the screen", async ({ open, seed }) => {
+  const title = "Night One Note B";
+  await seed.song(title, oneNote());
+  const { tv, remotePath } = await openTv(open);
+  const remote = await open("remote", { allow: SIGNED_OUT });
+  await remote.page.goto(remotePath);
+  await queueSong(remote.page, title, "Eve");
+  await remote.page.locator("#remote-next").click();
+  if (await tv.page.locator("#tv-start-box").isVisible()) await tv.page.locator("#tv-start").click();
+  await expect(tv.page.locator("#tv-who")).toHaveText("Eve");
+  await expect(tv.page.locator("#tv-no-host"), "the note waits until the song is over").toBeHidden();
+  for (const [width, height] of [[1280, 720], [1920, 1080]]) {
+    await tv.page.setViewportSize({ width, height });
+    await expect(tv.page.locator(".join"), `${width}x${height}`).toBeInViewport({ ratio: 1 });
+  }
 });

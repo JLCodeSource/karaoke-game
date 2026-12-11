@@ -598,7 +598,7 @@ class TestRedpandaErrorHandling:
             await local_client.connect()
 
             # Test subscribing to non-existent topic
-            await local_client.subscribe([topic_name], "test-group")
+            await local_client.subscribe([topic_name], f"test-missing-{uuid.uuid4().hex[:8]}")
 
             # Should handle gracefully - no messages from non-existent topic
             messages = await local_client.poll_messages(timeout_ms=2000)
@@ -659,6 +659,7 @@ class TestRedpandaPerformance:
     @pytest.mark.asyncio
     @pytest.mark.integration
     @pytest.mark.performance
+    @pytest.mark.slow  # asserts durations: a benchmark, for a quiet machine
     async def test_high_throughput_real(self, redpanda_client: RedpandaClient, test_topic: str) -> None:
         """Test high-throughput message production/consumption."""
         await redpanda_client.connect()
@@ -698,6 +699,7 @@ class TestRedpandaPerformance:
     @pytest.mark.asyncio
     @pytest.mark.integration
     @pytest.mark.load
+    @pytest.mark.slow  # asserts durations: a benchmark, for a quiet machine
     async def test_concurrent_producers_real(self, redpanda_client: RedpandaClient, test_topic: str) -> None:
         """Test multiple concurrent producers."""
         await redpanda_client.connect()
