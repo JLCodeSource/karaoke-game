@@ -18,3 +18,15 @@ export const listAccounts = (options?: CallOptions) =>
 /** One change to one account: `what` is the path under the account ("" for the account itself). */
 export const changeAccount = <T = null>(id: string, what: string, method: "POST" | "DELETE", options?: CallOptions) =>
   call<T>(`${PLAYERS}/${encodeURIComponent(id)}${what}`, { method, ...options });
+
+const SETTINGS = "/api/v1/admin/settings";
+
+export interface Settings {
+  acoustid_key: { set: boolean; source: "app" | "env" | null };
+}
+
+export const readSettings = (options?: CallOptions) => call<Settings>(SETTINGS, options);
+export const saveAcoustidKey = (key: string, options?: CallOptions) =>
+  call<null>(`${SETTINGS}/acoustid-key`, { method: "PUT", body: { key }, ...options });
+export const removeAcoustidKey = (options?: CallOptions) =>
+  call<null>(`${SETTINGS}/acoustid-key`, { method: "DELETE", ...options });
