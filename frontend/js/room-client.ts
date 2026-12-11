@@ -119,7 +119,7 @@ export async function openRoomClient({
       now,
       send: (message) => send(seat.id, message),
       onStream: followTracks((media) => take(seat, media)),
-      onConnected: () => {},
+      onConnected: () => tell({ type: "seat-connected", seat }),
       onHealth: (health) => tell({ type: "seat-health", seat, health }),
       onRecordingRequest: (request) => recordingRequested(seat.id, request),
     });
@@ -140,10 +140,13 @@ export async function openRoomClient({
   let stopped = false;
   const backoff = createBackoff();
   /** The player's socket; a dropped one is opened again after a wait, and the server then says who is there. */
-  const connect = () =>
-    openSocket(roomSocketUrl(origin, room.room, "player", room.playerToken), {
+  const connect = (releasing = false) => {
+    const url = new URL(roomSocketUrl(origin, room.room, "player", room.playerToken));
+    if (releasing) url.searchParams.set("release", "1");
+    const opened: ReturnType<typeof openSocket> = openSocket(url.toString(), {
       WebSocketImpl,
       onClose: (code) => {
+        if (socket !== opened) return; // replaced by release()
         onClosed?.(code);
         if (stopped) return;
         empty(); // the phones offer anew when this player joins again
@@ -169,6 +172,8 @@ export async function openRoomClient({
         }
       },
     });
+    return opened;
+  };
   let socket = connect();
 
   return {
@@ -181,7 +186,13 @@ export async function openRoomClient({
     networkDelay: async (seatId) => members.get(seatId)?.call.networkDelay() ?? 0,
     onRecordingRequest: (listener) => (recordingRequested = listener),
     recordingState: (seatId, state) => send(seatId, { type: "record-state", state }),
-    release() {},
+    release() {
+      const last = socket;
+      backoff.cancel();
+      empty();
+      socket = connect(true);
+      last.close();
+    },
     stop() {
       stopped = true;
       backoff.cancel();
