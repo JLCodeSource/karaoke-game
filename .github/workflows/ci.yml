@@ -18,13 +18,16 @@ name: CI
 # or only worth doing per batch: the dependency audits (pip-audit, npm audit) and the secret scan of the whole history.
 #
 # A pull request always runs the fast level, even for beads, Markdown or docs alone: dev requires "Fast checks", and a
-# check that never reports would block the merge. Pushes of beads, Markdown or docs alone run nothing. A newer push
+# check that never reports would block the merge. The merge queue into dev runs the fast level on the queued result
+# (merge_group), compared with the queue's base. Pushes of beads, Markdown or docs alone run nothing. A newer push
 # cancels the run it replaces.
 
 on:
   pull_request:
     branches: [main, dev]
     types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+    branches: [dev]
   push:
     branches: [main, dev]
     paths-ignore: [".beads/**", "**/*.md", "docs/**", "LICENSE"]
@@ -58,11 +61,13 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
           DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           everything=false
           case "$EVENT" in
             pull_request) files=$(git diff --name-only "origin/$BASE...HEAD") ;;
+            merge_group) files=$(git diff --name-only "$QUEUE_BASE" HEAD) ;;
             push) files=$(git diff --name-only "$BEFORE" HEAD 2>/dev/null) || everything=true ;;
             *) everything=true ;;
           esac
@@ -120,9 +125,11 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
           case "$EVENT" in
             pull_request) range="origin/$BASE..HEAD" ;;
+            merge_group) range="$QUEUE_BASE..HEAD" ;;
             push) git cat-file -e "$BEFORE^{commit}" 2>/dev/null && range="$BEFORE..HEAD" || range="-n 20 HEAD" ;;
             *) range="-n 20 HEAD" ;;
           esac
@@ -188,7 +195,7 @@ jobs:
   full:
     name: Full (real servers, images, e2e)
     needs: fast
-    if: needs.fast.outputs.full == 'true'
+    if: needs.fast.outputs.full == 'true' && github.event_name != 'merge_group'  # dev's queue needs only the fast level
     runs-on: ubuntu-latest
     # A hang fails well inside this: the browser suite stops at 45 minutes (frontend/e2e/playwright.config.mjs) and says which test
     timeout-minutes: 90
