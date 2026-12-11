@@ -483,6 +483,15 @@ function setup(loaded: Song): void {
   /** The status line for a microphone that would not start: a page without audio worklets says what to do, not what broke. */
   const micProblem = (which: string, e: unknown): string => (e instanceof MicUnsupportedError ? e.message : `${which} unavailable: ${describeError(e)}`);
 
+  /** Give the mixer a microphone to monitor and show its Voice level; false where there is no Web Audio for it. */
+  const offerMonitor = (stream: MediaStream): boolean => {
+    const mix = getMixer();
+    if (!mix.canMonitor) return false;
+    mix.attachMic(stream);
+    $("monitor-box").hidden = false;
+    return true;
+  };
+
   async function enableMic() {
     $<HTMLButtonElement>("mic").disabled = true;
     try {
@@ -493,12 +502,7 @@ function setup(loaded: Song): void {
         traceSource = "laptop";
         mic = started;
         micLatency = started.windowDelay;
-        const mix = getMixer();
-        if (mix.canMonitor) {
-          mix.attachMic(started.stream);
-          $("monitor-box").hidden = false;
-          $("headphones").hidden = levels.monitor === 0;
-        }
+        if (offerMonitor(started.stream)) $("headphones").hidden = levels.monitor === 0;
       }
       $<HTMLButtonElement>("mic").textContent = "Microphone on";
       $<HTMLButtonElement>("calibrate").disabled = fakeMic;
@@ -512,11 +516,7 @@ function setup(loaded: Song): void {
   $<HTMLButtonElement>("mic").onclick = enableMic;
   /** On the TV the phone's singer is heard in the room, at the device's Voice level. */
   const playPhoneVoice = (stream: MediaStream): void => {
-    const mix = getMixer();
-    if (!mix.canMonitor) return;
-    $("monitor-box").hidden = false;
-    setVoiceLevel(loadVoiceLevel());
-    mix.attachMic(stream);
+    if (offerMonitor(stream)) setVoiceLevel(loadVoiceLevel());
   };
   /** The monitor's slider and sound, as one: the TV's level is the device's, not the song's. */
   const setVoiceLevel = (value: number): void => {
