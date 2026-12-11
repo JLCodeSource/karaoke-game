@@ -7,6 +7,17 @@
 
 * A keyboard or presenter's clicker at the TV works the song: left and right arrows jump 5 s, space plays and pauses.
 
+### A phone gets back in without the QR code, and a frozen stream recovers by itself
+
+* **Disconnect** now leaves the phone on its page with a **Reconnect** button, and a closed tab offers the same when
+  `phone.html` is opened again: for half an hour the phone keeps its seat. A phone that left keeps that seat from other
+  phones for a minute (`PHONE_SEAT_GRACE_SECONDS`); a new singer's turn frees it at once.
+* When a phone's video or sound stops arriving for 4 seconds, both ends start the call again by themselves (and rejoin
+  the room if that does not help). The TV says "Reconnecting to the phone..." and then "Phone is back."; the song keeps
+  playing. The TV's own connection to the server is opened again too when it drops.
+* A phone whose browser ended the microphone or camera in the background takes new ones when the page returns.
+* The server log counts stalls and recoveries (no names, codes or addresses).
+
 ### Vocals, 5 s jumps and a livelier player
 
 * **Vocals** is a button with its own level in the player's main controls, no longer inside More.
