@@ -20,20 +20,25 @@ export const FOLDER_IDS = [
   "browse-close",
 ];
 
+/** The folder tools' elements that are not plain divs. */
+export const FOLDER_TAGS: Record<string, string> = {
+  "add-folder": "button",
+  "rescan-all": "button",
+  "browse-up": "button",
+  "browse-add": "button",
+  "browse-close": "button",
+  "folder-list": "ul",
+  "folder-signin-link": "a",
+  "browse-list": "ul",
+};
+
 export const installMusicPage = () => {
   const page = installPage([...MUSIC_IDS, ...FOLDER_IDS], {
     "find-all": "button",
     filter: "input",
     "import-selected": "button",
     "select-all": "input",
-    "add-folder": "button",
-    "rescan-all": "button",
-    "browse-up": "button",
-    "browse-add": "button",
-    "browse-close": "button",
-    "folder-list": "ul",
-    "folder-signin-link": "a",
-    "browse-list": "ul",
+    ...FOLDER_TAGS,
   });
   page.el("folder-signin").hidden = true; // as in the markup, until the page says someone must sign in
   return page;

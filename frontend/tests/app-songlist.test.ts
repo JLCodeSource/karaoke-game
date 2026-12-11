@@ -62,7 +62,7 @@ const rows = (id: string) => page.el(id).children;
 
 test("with no song chosen the player shows the library and the queue, not the player", () => {
   assert.equal(page.el("player").hidden, true);
-  assert.equal(page.el("song-form").hidden, false);
+  assert.equal(page.el("song-form").hidden, true, "the song-id box is for debugging");
   assert.equal(page.el("status").textContent, "");
   assert.equal(page.el("account-link").title, "", "nobody is signed in");
   assert.deepEqual(page.el("song-sort").options.map((o) => o.textContent), ["Newest", "Title", "Artist"]);

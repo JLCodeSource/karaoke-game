@@ -5,6 +5,7 @@ import { byId as $, coverImage, make, makeButton } from "./dom.js";
 import { followFindMissing } from "./find-missing.js";
 import { filterItems, mergeLibrary, queueState, splitLibrary, type LibraryItem, type QueueState, type Filters, type Split } from "./home-library.js";
 import { whoAmI } from "./account.js";
+import { showFolders } from "./home-folders.js";
 import { nameControls } from "./home-names.js";
 import { changeSong, explainStatus, fetchStatus, listAllSongs } from "./ingest.js";
 import { debounce, libraryParams, songPage } from "./library.js";
@@ -381,6 +382,7 @@ $<HTMLInputElement>("select-all").onchange = () => {
 };
 void refresh();
 const findMissing = followFindMissing(() => void refresh(true)); // what it found shows on the rows
+showFolders(() => void refresh(true));
 void whoAmI().then((me) => {
   const yes = me?.host === true;
   myName = me?.name ?? null;

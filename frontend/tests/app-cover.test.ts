@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { setGlobal, settle } from "./fake-dom.ts";
-import { fetchStub, reply } from "./helpers.ts";
+import { fetchStub, reply, readCss } from "./helpers.ts";
 import { installPlayer, songPayload } from "./player-page.ts";
 
 const { page } = installPlayer("");
@@ -41,7 +41,7 @@ test("a song without cover art shows none, even after one that had it", async ()
 // TV mode (?tv=1): player.html hides the heading and every control, so the cover must not live in them ----------------
 
 const html = readFileSync(new URL("../player.html", import.meta.url), "utf8");
-const css = readFileSync(new URL("../css/player.css", import.meta.url), "utf8"); // the page's rules
+const css = readCss("player"); // the page's rules
 const tvRules = [...css.matchAll(/(body\.tv[^{]*)\{([^}]*)\}/g)].map(([, selector = "", body = ""]) => ({ selector, body }));
 
 test("the cover is not inside the heading that TV mode hides", () => {
