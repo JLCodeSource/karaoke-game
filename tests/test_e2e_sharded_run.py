@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.script_support import SCRIPTS, script_function
 from tests.test_test_changed_lib import branch_changing_all, clean_env, logged_calls, logging_stubs, path_with, repo, stub_tool
 
 __all__ = ["repo"]  # the fixture: a clone whose origin has main and dev
@@ -79,3 +80,10 @@ def test_a_failing_shard_fails_the_run_and_the_stacks_still_go_down(repo: Path, 
     assert result.returncode != 0
     assert len(browser_runs(calls)) == 3, "the other shards finish"
     assert len(projects(calls, "down -v")) == 3, calls
+
+
+def test_the_shards_are_admitted_once_the_first_stack_is_up_and_only_for_the_e2e_section() -> None:
+    """The load of that moment decides, and the extra slots are free again when the browser tests end."""
+    step = script_function("e2e_section")
+    assert step.index('e2e_stack_up "$project"') < step.index("take_shard_slots") < step.index("scripts/e2e_shards.py")
+    assert "take_shard_slots" not in (SCRIPTS / "test-changed.sh").read_text().replace(step, "")

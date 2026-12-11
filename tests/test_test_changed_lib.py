@@ -881,7 +881,7 @@ def machine(folder: Path, load: float = 0.5, free_gib: int = 48) -> dict[str, st
     loadavg, meminfo = folder / "loadavg", folder / "meminfo"
     loadavg.write_text(f"{load} {load} {load} 1/100 1\n")
     meminfo.write_text(f"MemTotal:       64000000 kB\nMemAvailable:   {free_gib * 1048576} kB\n")
-    return {"KARAOKE_LOADAVG": str(loadavg), "KARAOKE_MEMINFO": str(meminfo)}
+    return {"KARAOKE_LOADAVG": str(loadavg), "KARAOKE_MEMINFO": str(meminfo), "KARAOKE_CORES": "20"}
 
 
 def run_slot_script(
@@ -1120,9 +1120,13 @@ def test_a_run_waits_until_the_load_of_one_just_admitted_can_show(slot_base: Pat
 
 # The e2e browser tests go in shards, each on a stack of its own, so each shard holds a slot: as many as are free and
 # the machine has room for when the e2e section starts, three at most
-def shard_count(slot_base: Path, folder: Path, load: float = 0.5, free_gib: int = 48, **env: str) -> int:
+def shard_count(
+    slot_base: Path, folder: Path, load: float = 0.5, free_gib: int = 48, settle_after: str = "", **env: str
+) -> int:
+    """How many shards a run gets; SETTLE_AFTER sets the settling time once the run itself holds its slot."""
     env = {**machine(folder, load, free_gib), "KARAOKE_TEST_SLOTS": THREE_SLOTS, "KARAOKE_SETTLE_SECONDS": "0", **env}
-    return int(run_slot_script(slot_base, 'take_test_slot; take_shard_slots; echo "$e2e_shards"', env).stdout)
+    later = f"KARAOKE_SETTLE_SECONDS={settle_after}; " if settle_after else ""
+    return int(run_slot_script(slot_base, f'take_test_slot; {later}take_shard_slots; echo "$e2e_shards"', env).stdout)
 
 
 @pytest.mark.parametrize(
@@ -1130,12 +1134,13 @@ def shard_count(slot_base: Path, folder: Path, load: float = 0.5, free_gib: int 
     [
         (0.5, 48, {}, 3),
         (999, 48, {}, 1),
-        (0.5, 30, {}, 2),
+        (11, 48, {}, 2),
+        (0.5, 20, {}, 2),
         (0.5, 48, {"KARAOKE_TEST_SLOTS": "1"}, 1),
         (0.5, 48, {"KARAOKE_TEST_SLOTS": "9"}, 3),
         (999, 2, {"KARAOKE_E2E_SHARDS": "2"}, 2),
     ],
-    ids=["calm", "loaded", "memory for two", "one slot", "never more than three", "set by hand"],
+    ids=["calm", "loaded", "load for two", "memory for two", "one slot", "never more than three", "set by hand"],
 )
 def test_the_number_of_shards_follows_the_free_slots_and_the_load(
     slot_base: Path, tmp_path: Path, load: float, free_gib: int, env: dict[str, str], shards: int
@@ -1153,6 +1158,19 @@ def test_the_shards_slots_stay_held_so_another_run_waits(slot_base: Path, tmp_pa
     env = {**machine(tmp_path), "KARAOKE_TEST_SLOTS": THREE_SLOTS, "KARAOKE_SETTLE_SECONDS": "0"}
     result = run_slot_script(slot_base, f"take_test_slot; take_shard_slots; {other}", env)
     assert result.returncode == 124, result.stdout + result.stderr
+
+
+# Each stack to come adds about 6 to a 20-core machine's load, which must stay within it
+@pytest.mark.parametrize(("load", "starts"), [(13, True), (15, False)], ids=["room", "no room"])
+def test_a_second_run_counts_the_load_it_would_add(slot_base: Path, tmp_path: Path, load: float, *, starts: bool) -> None:
+    with slots_held(slot_base, tmp_path, 0):
+        result = take_slot(slot_base, seconds=1.5, KARAOKE_TEST_SLOTS=THREE_SLOTS, **machine(tmp_path, load))
+    assert (result is not None) is starts
+
+
+def test_a_shard_is_not_added_beside_a_run_admitted_a_moment_ago(slot_base: Path, tmp_path: Path) -> None:
+    with slots_held(slot_base, tmp_path, 0):
+        assert shard_count(slot_base, tmp_path, settle_after="600") == 1
 
 
 # Sections of one run go side by side: start_section NAME COMMAND... and, at the end, finish_sections

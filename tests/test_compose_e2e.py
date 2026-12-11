@@ -5,7 +5,8 @@ import re
 import pytest
 
 from shared.testing.redpanda_options import broker_options
-from tests.compose_support import ROOT, e2e_config, e2e_volumes, environ_without
+from tests.compose_support import ROOT, e2e_config, e2e_volumes, environ_without, stack_environment
+from tests.script_support import script_function
 
 HOST_FOLDER_SETTINGS = ("MUSIC_DIR", "MUSIC_HOST_ROOT", "KARAOKE_DATA_DIR", "MINIO_DATA_DIR", "POSTGRES_DATA_DIR")
 
@@ -66,3 +67,17 @@ def test_the_e2e_redpanda_data_volume_is_big_enough_that_redpanda_does_not_think
     match = re.search(r"size=(\d+)([mg])", options)
     assert match, options
     assert int(match[1]) * {"m": 1024**2, "g": GIB}[match[2]] >= 2 * GIB
+
+
+def test_the_e2e_separator_keeps_to_its_share_of_the_cores() -> None:
+    """Separation takes every core it is given: stacks at once would each grab the whole machine."""
+    env = stack_environment(E2E_SEPARATOR_CPUS="3", REDPANDA_TLS_DIR="/nonexistent/tls")
+    separator = e2e_config(env)["separation-service"]
+    assert float(str(separator["cpus"])) == 3
+    environment = separator["environment"]
+    assert isinstance(environment, dict)
+    assert environment["OMP_NUM_THREADS"] == "3"
+
+
+def test_the_e2e_step_gives_each_stack_the_cores_over_the_slot_count() -> None:
+    assert "export E2E_SEPARATOR_CPUS=" in script_function("e2e_environment")
