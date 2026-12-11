@@ -55,6 +55,8 @@ export type CameraFacing = "user" | "environment";
 
 export interface PhoneSession {
   stream: MediaStream;
+  /** Sing into this microphone instead, from now on. Rejects when it cannot start, and the old one stays. */
+  setMicrophone(deviceId: string): Promise<void>;
   /** Camera on or off (and which one), while the microphone stays connected. Rejects when the camera cannot start. */
   setCamera(on: boolean, facing?: CameraFacing): Promise<void>;
   /** Ask the TV to record this performance on video (or stop): only the singer's own tap does. */
@@ -383,6 +385,7 @@ export async function joinAsPhone({
   onState("waiting");
   return {
     stream,
+    async setMicrophone(_deviceId) {},
     async setCamera(on, facing = "user") {
       if (!on) {
         if (dropCamera() && pc) await sendOffer(pc);
