@@ -2,9 +2,12 @@
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 from test_phone import PEER, _hello, _open, _refusal
 
-from phone_routes import CLOSE_TAKEN
+from main import app
+from phone_routes import CLOSE_BAD_MESSAGE, CLOSE_TAKEN
+from players import PlayerInfo
 
 
 def test_two_phones_share_a_room_each_with_its_own_seat(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -59,3 +62,67 @@ def test_a_message_for_a_seat_that_is_not_there_goes_nowhere(client: TestClient,
         host.send_json({"type": "answer", "sdp": "lost", "seat": "nobody"})
         host.send_json({"type": "answer", "sdp": "found", "seat": one})
         assert guest.receive_json() == {"type": "answer", "sdp": "found"}
+
+
+class _Accounts:
+    """Stands in for the accounts: one signed-in player, by the session cookie "ann"."""
+
+    async def player_for(self, token: str | None) -> PlayerInfo | None:
+        return {"ann": PlayerInfo("p1", "Ann")}.get(token or "")
+
+
+def test_the_first_two_phones_get_a_mic_and_a_third_is_told_they_are_in_use(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PHONE_MAX_SEATS", "3")
+    room, _, phone = _open(client)
+    url = PEER.format(room, "phone", phone)
+    with (
+        client.websocket_connect(url) as first,
+        client.websocket_connect(url) as second,
+        client.websocket_connect(url) as third,
+    ):
+        seats = [guest.receive_json()["seat"] for guest in (first, second, third)]
+        assert [seat["mic"] for seat in seats] == [True, True, False]
+        third.send_json({"type": "seat", "mic": True})
+        assert third.receive_json() == {"type": "seat", "seat": seats[2], "refused": "mics-full"}
+        first.send_json({"type": "seat", "mic": False})
+        assert first.receive_json()["seat"]["mic"] is False
+        third.send_json({"type": "seat", "mic": True})
+        assert third.receive_json() == {"type": "seat", "seat": {**seats[2], "mic": True}}
+
+
+def test_the_player_hears_of_a_seats_mic_camera_and_guest_name(client: TestClient) -> None:
+    room, player, phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(room, "player", player)) as host,
+        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
+    ):
+        seat = guest.receive_json()["seat"]
+        assert seat == {"id": seat["id"], "name": "", "account": False, "mic": True, "video": False}
+        assert host.receive_json() == {"type": "peer", "state": "joined", "seat": seat}
+        guest.receive_json()
+        guest.send_json({"type": "seat", "video": True, "name": "  Bob  the   Singer "})
+        changed = {**seat, "video": True, "name": "Bob the Singer"}
+        assert host.receive_json() == guest.receive_json() == {"type": "seat", "seat": changed}
+
+
+def test_a_signed_in_phone_sings_under_its_account(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(app.state, "accounts", _Accounts(), raising=False)
+    room, _, phone = _open(client)
+    with client.websocket_connect(PEER.format(room, "phone", phone), headers={"cookie": "karaoke_session=ann"}) as guest:
+        seat = guest.receive_json()["seat"]
+        assert (seat["name"], seat["account"]) == ("Ann", True)
+        guest.send_json({"type": "seat", "name": "Bob"})  # an account's name is not the phone's to change
+        assert guest.receive_json()["seat"]["name"] == "Ann"
+
+
+@pytest.mark.parametrize("frame", ['{"type":"seat","mic":"yes"}', '{"type":"seat","name":7}'])
+def test_a_seat_message_of_the_wrong_shape_closes_the_connection(client: TestClient, frame: str) -> None:
+    room, _, phone = _open(client)
+    with client.websocket_connect(PEER.format(room, "phone", phone)) as guest:
+        guest.receive_json()
+        guest.send_text(frame)
+        with pytest.raises(WebSocketDisconnect) as closed:
+            guest.receive_json()
+        assert closed.value.code == CLOSE_BAD_MESSAGE
