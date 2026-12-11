@@ -66,10 +66,14 @@ def test_a_message_for_a_seat_that_is_not_there_goes_nowhere(client: TestClient,
 
 
 class _Accounts:
-    """Stands in for the accounts: one signed-in player, by the session cookie "ann"."""
+    """Stands in for the accounts: a signed-in player, by the session cookie "ann", and two who are held back."""
 
     async def player_for(self, token: str | None) -> PlayerInfo | None:
-        return {"ann": PlayerInfo("p1", "Ann")}.get(token or "")
+        return {
+            "ann": PlayerInfo("p1", "Ann"),
+            "waiting": PlayerInfo("p2", "Wes", pending=True),
+            "reset": PlayerInfo("p3", "Rae", must_change_password=True),
+        }.get(token or "")
 
 
 def test_the_first_two_phones_get_a_mic_and_a_third_is_told_they_are_in_use(
@@ -116,6 +120,17 @@ def test_a_signed_in_phone_sings_under_its_account(client: TestClient, monkeypat
         assert (seat["name"], seat["account"]) == ("Ann", True)
         guest.send_json({"type": "seat", "name": "Bob"})  # an account's name is not the phone's to change
         assert guest.receive_json()["seat"]["name"] == "Ann"
+
+
+@pytest.mark.parametrize("who", ["waiting", "reset"])
+def test_a_waiting_or_reset_accounts_phone_sings_as_a_guest(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, who: str
+) -> None:
+    monkeypatch.setattr(app.state, "accounts", _Accounts(), raising=False)
+    room, _, phone = _open(client)
+    with client.websocket_connect(PEER.format(room, "phone", phone), headers={"cookie": f"karaoke_session={who}"}) as g:
+        seat = g.receive_json()["seat"]
+        assert (seat["name"], seat["account"]) == ("", False)
 
 
 @pytest.mark.parametrize("frame", ['{"type":"seat","mic":"yes"}', '{"type":"seat","name":7}'])
