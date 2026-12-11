@@ -43,7 +43,7 @@ const buttons = (row: number) => rows()[row]?.querySelectorAll("button") ?? [];
 
 test("index.html has the queue's elements and loads its module", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  assert.deepEqual(missingIds(html, IDS), []);
+  assert.deepEqual(missingIds(html, [...IDS, "tonight-singer", "tonight-fair"]), []);
   assert.match(html, /<script type="module" src="js\/home-tonight.js"><\/script>/);
 });
 
