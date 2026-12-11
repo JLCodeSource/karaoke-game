@@ -50,7 +50,7 @@ from catalog import MAX_PAGE_SIZE, Catalog, SongDoc, Sort, StoredFile
 from cover_backfill import usable_cover
 from deps import get_backfill_jobs, get_catalog, get_lookup_client, get_publisher, get_store
 from error_handlers import refusal
-from lookups import find_lyrics
+from lookups import SWITCHED_OFF, find_lyrics
 from lyric_alignment import AlignError, align_song
 from lyric_formats import LyricFormatError, file_word_timing, parse_lyrics_file
 from lyrics_fetch import (
@@ -77,7 +77,6 @@ from models import (
 )
 from publisher import Publisher
 from ranged import ranged_response
-from responses import lookups_off
 from settings import Settings, get_settings
 from shared.json_types import JSONObject
 from shared.schemas.audio_command import AudioProcessingCommandType
@@ -613,7 +612,7 @@ async def discard_alignment(song_id: str, store: Store) -> None:
 
 def _require_online(settings: Settings) -> None:
     if not settings.enrich_online:
-        raise lookups_off()
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, SWITCHED_OFF)
 
 
 class WordTimingSummary(BaseModel):

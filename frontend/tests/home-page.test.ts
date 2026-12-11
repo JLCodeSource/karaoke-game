@@ -6,7 +6,6 @@ import { must, reply } from "./helpers.ts";
 
 const page = installHomePage();
 const timers = manualTimers();
-for (const id of ["has-lyrics", "has-pitch", "select-all"]) page.el(id).checked = false; // a real checkbox starts unticked; the fake's starts ticked
 
 interface Song {
   song_id: string;
