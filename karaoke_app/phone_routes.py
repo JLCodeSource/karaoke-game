@@ -334,6 +334,11 @@ def _origin(request: Request) -> str:
     return f"{proto}://{shown}" + (f":{port}" if port and port != default else "")
 
 
+def _join_url(request: Request, room: Room) -> str:
+    """The phone page's link into ``room``; all of it after the ``#``, so no server log sees the token."""
+    return f"{_origin(request)}/phone.html#room={room.code}&token={room.tokens['phone']}"
+
+
 @router.post(
     "/api/v1/phone/rooms",
     status_code=201,
@@ -341,7 +346,7 @@ def _origin(request: Request) -> str:
 )
 async def open_room(request: Request) -> RoomInfo:
     room = get_rooms().open(address_key(request))
-    join_url = f"{_origin(request)}/phone.html#room={room.code}&token={room.tokens['phone']}"
+    join_url = _join_url(request, room)
     return RoomInfo(room=room.code, player_token=room.tokens["player"], join_url=join_url, qr_svg=_qr_svg(join_url))
 
 
@@ -367,7 +372,7 @@ async def join_code(code: str, wanted: JoinCodeRequest, request: Request) -> Joi
     singer = next(iter(clean_singers([wanted.singer])), "")
     if not singer:
         raise HTTPException(422, "A code needs a name")
-    join_url = f"{_origin(request)}/phone.html#room={room.code}&token={room.tokens['phone']}&singer={quote(singer, safe='')}"
+    join_url = f"{_join_url(request, room)}&singer={quote(singer, safe='')}"
     return JoinCode(join_url=join_url, qr_svg=_qr_svg(join_url))
 
 
