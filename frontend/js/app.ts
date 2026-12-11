@@ -124,7 +124,8 @@ function setup(loaded: Song): void {
   const originalPitches = applyShift(song.notes, shift); // the pitches as stored, before any shift
   let shiftDelay = 0; // seconds the shifter holds the sound back; the song clock is moved back by as much
   let range = pitchRange(song.notes);
-  const view = createLyricsView($("lyrics"), song.lines, { timed: song.lyricsTimed });
+  const lyricsBox = $("lyrics");
+  const view = createLyricsView(lyricsBox, song.lines, { timed: song.lyricsTimed });
   const scorer = createScorer(song.notes, { latency: loadLatency() });
   const recorder = createRecorder(); // this attempt's whole line, kept if it beats your best
   let ghost = loadGhost(song.id);
@@ -324,7 +325,6 @@ function setup(loaded: Song): void {
     return box;
   };
   // how the lyrics are drawn on this device: their size and contrast (the stylesheet reads the two data attributes)
-  const lyricsBox = $("lyrics");
   const keptChoice = <T extends string>(id: string, attribute: "lyricSize" | "lyricContrast", choices: readonly T[], load: () => T, save: (choice: T) => void): void => {
     const picker = $<HTMLSelectElement>(id);
     picker.value = lyricsBox.dataset[attribute] = load();
@@ -704,8 +704,8 @@ function setup(loaded: Song): void {
     if (line) loopLines(Number(line.dataset.index), { extend: event.shiftKey });
     return Boolean(line);
   };
-  $("lyrics").addEventListener("click", loopFrom);
-  $("lyrics").addEventListener("keydown", (event) => {
+  lyricsBox.addEventListener("click", loopFrom);
+  lyricsBox.addEventListener("keydown", (event) => {
     if ((event.key === "Enter" || event.key === " ") && loopFrom(event)) event.preventDefault(); // space would scroll
   });
   $("loop-clear").onclick = () => {
