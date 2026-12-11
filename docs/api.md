@@ -368,7 +368,7 @@ phone also may send binary audio chunks, relayed to the player. Rooms are in mem
 the same room with `&singer=<name>` in the fragment: the phone fills the name into its sign-in box. It signs nobody in.
 
 **Seats.** Each phone in a room has a seat: `{id, name, account, mic, video}`. A room holds `PHONE_MAX_SEATS` phones (1
-until the player pages keep a call per seat; a further one is closed with 4423), and at most two have their mic on.
+until the player pages keep a call per seat; a further one is closed with 4423; a player that takes fewer joins with `&seats=n`), and at most two have their mic on.
 A phone that left keeps its seat and mic from other phones for `PHONE_SEAT_GRACE_SECONDS` (60).
 `name` is the signed-in player's, read from the phone's session cookie (`account: true`), else what the phone says.
 

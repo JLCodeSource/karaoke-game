@@ -2,10 +2,12 @@
 
 * ``POST /api/v1/phone/rooms``                   open a room: ``{room, player_token, join_url, qr_svg}``. The join URL
   carries the phone's token in its ``#`` fragment, so it never reaches a server log or a Referer header.
-* ``WS   /api/v1/phone/rooms/{room}/ws``         ``?role=player|phone&token=...[&resume=...][&release=1]``; closes with
+* ``WS   /api/v1/phone/rooms/{room}/ws``         ``?role=player|phone&token=...[&resume=...][&release=1][&seats=n]``;
+  closes with
   4401 for a wrong token, 4404 for an unknown or ended room, 4403 for a page on another site, 4423 for a second phone
   while the first is live, 4429 for too many joins or frames, 4400 for a frame its side does not send and 1009 for one
-  that is too big. A player that joins with ``release=1`` (the TV's turn for a new singer) closes the live phone with
+  that is too big. A player that joins with ``seats=n`` has at most that many seats
+  in the room. One that joins with ``release=1`` (the TV's turn for a new singer) closes the live phone with
   4410 and drops its secret. docs/security/phone-rooms.md says why.
 
 The server only relays. Text frames (JSON: WebRTC ``offer``/``answer``/``candidate``) and binary frames (audio chunks,
@@ -560,6 +562,7 @@ async def room_socket(
     resume: Annotated[str | None, Query()] = None,
     *,
     release: Annotated[bool, Query()] = False,
+    seats: Annotated[int | None, Query(ge=1)] = None,
 ) -> None:
     room = _admit(websocket, code, role, token)
     if isinstance(room, int):
@@ -573,6 +576,9 @@ async def room_socket(
             return
         seat.sign_in(await _signed_in(websocket))
     await websocket.accept()
+    if role == "player":  # a player with fewer calls to give than the server allows says how many
+        limit = get_settings().phone_max_seats
+        room.max_seats = limit if seats is None else min(seats, limit)
     if role == "player" and release:  # a new singer's turn
         for released in room.release_phones():
             await _close(released, CLOSE_RELEASED)
