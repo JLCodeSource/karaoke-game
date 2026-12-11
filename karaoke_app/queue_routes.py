@@ -29,10 +29,18 @@ from error_handlers import refusal
 from host_audit import Actor, HostAudit, log_route_change
 from players import Accounts, PlayerInfo
 from players_routes import COOKIE, MaybePlayerDep
-from queue_rules import same_owner
+from queue_rules import clean_singers, same_owner
 from rate_limit import same_origin_and_limited
 from shared.schemas.song_package import SONG_ID_PATTERN
-from singing_queue import NotYourTurnError, SingingQueue, SongNotReadyError, Turn, UnknownSongError
+from singing_queue import (
+    NoPlaceError,
+    NotYourTurnError,
+    SingingQueue,
+    SongNotReadyError,
+    Turn,
+    UnknownSongError,
+    UnknownTurnError,
+)
 
 router = APIRouter()
 queue_changes = same_origin_and_limited("queue", lambda settings: settings.rate_limit_queue)
@@ -51,6 +59,7 @@ class QueueTurn(BaseModel):
     status: str
     mine: bool = False  # this browser queued it, so it may move or remove it
     has_account: bool = False  # the turn is a signed-in singer's, so it can keep a video (never says whose)
+    duet_seconds: int | None = None  # how long another phone may still join it as a duet
 
 
 class QueueView(BaseModel):
@@ -63,6 +72,10 @@ class AddTurn(BaseModel):
     song_id: str = Field(pattern=SONG_ID_PATTERN)
     singers: list[str] = Field(default_factory=list, max_length=10)
     fair: bool = False
+
+
+class Duet(BaseModel):
+    name: str = Field(default="", max_length=100)  # a guest's; a signed-in singer joins under their own
 
 
 class Move(BaseModel):
@@ -142,6 +155,7 @@ def _out(turn: Turn, me: str | None) -> QueueTurn:
         status=turn.status,
         mine=same_owner(turn.added_by, me),
         has_account=turn.has_account,
+        duet_seconds=turn.duet_seconds,
     )
 
 
@@ -173,6 +187,19 @@ async def next_turn(request: Request, queue: Queue) -> NextTurn:
     return NextTurn(turn=_out(turn, browser_owner(request)) if turn else None)
 
 
+@router.post("/api/v1/queue/{entry_id}/duet", dependencies=queue_changes)
+async def join_turn(entry_id: str, body: Duet, queue: Queue, player: MaybePlayerDep, request: Request) -> QueueTurn:
+    name = player.name if player else next(iter(clean_singers([body.name])), "")
+    if not name:
+        raise HTTPException(422, "A duet needs your name")
+    try:
+        return _out(await queue.join(entry_id, name), browser_owner(request))
+    except UnknownTurnError as err:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such turn") from err
+    except NoPlaceError as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, "There is no place to join on this turn") from err
+
+
 @router.post("/api/v1/queue/{entry_id}/move", status_code=status.HTTP_204_NO_CONTENT, dependencies=queue_changes)
 async def move_turn(entry_id: str, body: Move, queue: Queue, owner: Owner) -> Response:
     try:
@@ -190,8 +217,6 @@ async def remove_turn(entry_id: str, queue: Queue, owner: Owner) -> Response:
         removed = await queue.remove(entry_id, owner=owner)
     except NotYourTurnError as err:
         raise not_yours() from err
-    except ValueError:  # not a UUID
-        removed = False
     if not removed:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such turn")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
