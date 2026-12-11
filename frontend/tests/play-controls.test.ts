@@ -53,3 +53,9 @@ test("the queue's controls are not the player's", () => {
   for (const message of [controlMessage("next"), controlMessage("skip")]) assert.equal(applyControl(page, message), false);
   assert.deepEqual(did, []);
 });
+
+test("the voice level is the microphone's channel", () => {
+  const { page, did } = fakePage();
+  assert.equal(applyControl(page, controlMessage("voiceLevel", 0.9)), true);
+  assert.deepEqual(did, ["monitor 0.9"]);
+});
