@@ -278,9 +278,14 @@ export function pushControl(frame: object | null, message: ControlMessage): bool
 /** What the player offers the TV page so it can hand over the second singer. */
 export const SECOND_SINGER_HOOK = "karaokeSecondSinger";
 
-export function installSecondSingerHook(_target: object, _take: (feed: SingerFeed | null) => void): void {}
+export function installSecondSingerHook(target: object, take: (feed: SingerFeed | null) => void): void {
+  offer(target, SECOND_SINGER_HOOK, (feed: SingerFeed | null): boolean => {
+    take(feed);
+    return true;
+  });
+}
 
 /** The TV page's side: who else is singing, to the player in `frame`. False when it takes no second singer. */
-export function pushSecondSinger(_frame: object | null, _feed: SingerFeed | null): boolean {
-  return false;
+export function pushSecondSinger(frame: object | null, feed: SingerFeed | null): boolean {
+  return ask<[SingerFeed | null], boolean>(frame, SECOND_SINGER_HOOK, false, feed);
 }

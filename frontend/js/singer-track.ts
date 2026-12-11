@@ -20,16 +20,17 @@ export interface SingerTrack {
   sample(at: number, midi: number | null): void;
   /** Whether any note has been voiced. */
   voiced(): boolean;
-  result(): SingerResult;
+  /** The result so far (the score over the part of the song up to `t`). */
+  result(t?: number): SingerResult;
 }
 
 /** Whether any note has been voiced (the summary counts unsung notes as done, so it cannot say). */
 export const voicedAny = (notes: readonly Note[], scorer: Scorer): boolean => notes.some((_, i) => scorer.noteResult(i).meanError !== null);
 
 /** What a run adds up to on one scorer: the summary, the judgement tally and the combo. */
-export function resultOf(notes: readonly Note[], scorer: Scorer): SingerResult {
+export function resultOf(notes: readonly Note[], scorer: Scorer, t = Infinity): SingerResult {
   const { best, score } = comboOf(judgementsUpTo(notes, scorer));
-  return { summary: scorer.summary(), judgements: tallyJudgements(notes, scorer), combo: { best, score } };
+  return { summary: scorer.summary(t), judgements: tallyJudgements(notes, scorer), combo: { best, score } };
 }
 
 export function createSingerTrack(notes: readonly Note[], name: string, latency: number): SingerTrack {
@@ -45,6 +46,6 @@ export function createSingerTrack(notes: readonly Note[], name: string, latency:
       trail.add(at - scorer.options.latency, midi, scorer.addSample(at, midi));
     },
     voiced: () => voicedAny(notes, scorer),
-    result: () => resultOf(notes, scorer),
+    result: (t) => resultOf(notes, scorer, t),
   };
 }
