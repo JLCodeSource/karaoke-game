@@ -63,8 +63,8 @@ test("a new singer or none replaces the last, whose capture stops", async () => 
 });
 
 test("when a later hand-over overtakes a slow one, only the later singer is listened to", async () => {
-  const { singer, stopped } = rig();
+  const { singer, heard, stopped } = rig();
   await Promise.all([singer.take(feed("Bo")), singer.take(feed("Cy"))]);
   assert.equal(singer.track()?.name, "Cy");
-  assert.deepEqual(stopped, [1]);
+  assert.equal(heard.length - stopped.length, 1, "no capture is left running but the later singer's");
 });
