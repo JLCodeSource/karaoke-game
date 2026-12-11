@@ -1,0 +1,47 @@
+// The night's room as the playing page and the TV see it: a seat for each phone, and which of them are singing.
+// The server's side of the messages is karaoke_app/phone_routes.py (docs/api.md).
+
+import type { PhoneRoom, RecordingRequest, RecordingState } from "./phone.js";
+
+/** How many sing at once: the server lets no more than this many phones have their mic on. */
+export const MAX_SINGERS = 2;
+
+/** One phone in the room. */
+export interface Seat {
+  id: string;
+  /** The signed-in singer's name, else what the phone calls itself ("" when it says nothing). */
+  name: string;
+  account: boolean;
+  mic: boolean;
+  video: boolean;
+  /** Its sound only: safe to record and score. */
+  audio: MediaStream | null;
+  /** Its picture only. */
+  camera: MediaStream | null;
+}
+
+export type SeatEvent =
+  | { type: "seat-joined" | "seat-changed" | "seat-left"; seat: Seat }
+  | { type: "seat-health"; seat: Seat; health: "reconnecting" | "back" };
+
+export interface RoomClient {
+  /** The room's join link and QR code. */
+  room: PhoneRoom;
+  /** The phones in the room, in the order they joined. */
+  seats(): readonly Seat[];
+  subscribe(listener: (event: SeatEvent) => void): () => void;
+  /** One-way delay of a phone's media, in seconds. */
+  networkDelay(seatId: string): Promise<number>;
+  onRecordingRequest(listener: (seatId: string, request: RecordingRequest) => void): void;
+  recordingState(seatId: string, state: RecordingState): void;
+  stop(): void;
+}
+
+/**
+ * Which seat sings each of a turn's singers (at most `MAX_SINGERS`): the one under the singer's name, ignoring case,
+ * else the next seat that is nobody else's, null when there is none. A turn open to anyone takes the first seats. Only
+ * a seat with its mic on sings.
+ */
+export function singerSeats(_seats: readonly Seat[], _singers: readonly string[]): (Seat | null)[] {
+  return [];
+}
