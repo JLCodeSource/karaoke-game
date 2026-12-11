@@ -576,13 +576,18 @@ async def room_socket(
             return
         seat.sign_in(await _signed_in(websocket))
     await websocket.accept()
-    if role == "player":  # a player with fewer calls to give than the server allows says how many
-        limit = get_settings().phone_max_seats
-        room.max_seats = limit if seats is None else min(seats, limit)
-    if role == "player" and release:  # a new singer's turn
+    if role == "player":
+        await _take_player(room, release=release, seats=seats)
+    await _serve(room, seat, websocket)
+
+
+async def _take_player(room: Room, *, release: bool, seats: int | None) -> None:
+    """What a joining player says about the room's phones."""
+    limit = get_settings().phone_max_seats
+    room.max_seats = limit if seats is None else min(seats, limit)  # one with fewer calls to give says how many
+    if release:  # a new singer's turn
         for released in room.release_phones():
             await _close(released, CLOSE_RELEASED)
-    await _serve(room, seat, websocket)
 
 
 async def _greet(room: Room, seat: Seat | None, websocket: WebSocket) -> None:
