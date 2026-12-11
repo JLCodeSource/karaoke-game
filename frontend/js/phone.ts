@@ -327,6 +327,7 @@ export async function joinAsPhone({
   let pc: RTCPeerConnection | null = null;
   let camera: MediaStreamTrack | null = null;
   let cameraSender: RTCRtpSender | null = null;
+  let micSender: RTCRtpSender | null = null;
   const sendOffer = async (peer: RTCPeerConnection): Promise<void> => {
     await peer.setLocalDescription(await peer.createOffer());
     socket.send({ type: "offer", description: peer.localDescription });
@@ -339,6 +340,7 @@ export async function joinAsPhone({
     stream.getTracks().forEach((track) => {
       const sender = peer.addTrack(track, stream);
       if (track === camera) cameraSender = sender;
+      if (track.kind === "audio") micSender = sender;
     });
     wirePeer(peer, socket, onState);
     await sendOffer(peer);
@@ -385,7 +387,17 @@ export async function joinAsPhone({
   onState("waiting");
   return {
     stream,
-    async setMicrophone(_deviceId) {},
+    async setMicrophone(deviceId) {
+      const media = await mediaDevices.getUserMedia({ audio: { ...RAW_AUDIO, deviceId: { exact: deviceId } }, video: false });
+      const track = media.getAudioTracks()[0];
+      if (!track) throw new Error("No microphone");
+      if (stopped) return track.stop();
+      const old = stream.getAudioTracks();
+      stream.addTrack(track);
+      old.forEach((previous) => stream.removeTrack(previous));
+      await micSender?.replaceTrack(track);
+      old.forEach((previous) => previous.stop());
+    },
     async setCamera(on, facing = "user") {
       if (!on) {
         if (dropCamera() && pc) await sendOffer(pc);
