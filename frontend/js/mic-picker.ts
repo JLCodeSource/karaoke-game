@@ -1,5 +1,8 @@
 // Which microphone this phone sings into.
 
+/** The sound as the microphone hears it: the browser's call processing bends a sung pitch. */
+export const RAW_AUDIO = { echoCancellation: false, noiseSuppression: false, autoGainControl: false } as const;
+
 export interface Mic {
   id: string;
   label: string;

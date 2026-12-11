@@ -1,4 +1,6 @@
 // Which microphone this phone sings into.
+/** The sound as the microphone hears it: the browser's call processing bends a sung pitch. */
+export const RAW_AUDIO = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
 /** How good each kind of plugged-in mic is to sing into, best first. A Bluetooth headset's mic records at call quality,
  * so a clip mic or a wired headset beats it. Android's "Headset earpiece" is the phone's own, and matches none. */
 const KINDS = [/usb|wireless|lavalier/i, /wired|external/i, /bluetooth/i];

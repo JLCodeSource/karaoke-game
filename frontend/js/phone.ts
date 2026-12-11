@@ -3,6 +3,8 @@
 // relays the signalling (see karaoke_app/phone_routes.py). The player gets a plain MediaStream, the same kind a local
 // getUserMedia gives, so `startMic(onFrame, { stream })` and the recorder (`createRecorder(stream)`) work on it as is.
 
+import { RAW_AUDIO } from "./mic-picker.js";
+
 /** What the two pages say to each other through the server's relay. */
 export type SignalMessage =
   | { type: "offer" | "answer"; description: RTCSessionDescriptionInit }
@@ -316,7 +318,7 @@ export async function joinAsPhone({
   mediaDevices?: MediaDevices;
 } & Impls): Promise<PhoneSession> {
   const stream = await mediaDevices.getUserMedia({
-    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    audio: RAW_AUDIO,
     video: false,
   });
   const RTC = impls.RTCPeerConnectionImpl ?? RTCPeerConnection;
