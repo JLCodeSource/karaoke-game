@@ -74,7 +74,7 @@ interface Frame {
 
 const debugParam = params.get("debug"); // carried through song choices so the flag survives the page change
 const debugSuffix = debugParam === null ? "" : `&debug=${encodeURIComponent(debugParam)}`;
-const debugPitch = debugParam !== null; // ?debug shows the raw pitch readings, for tuning the voicing gate
+const debugging = debugParam !== null; // ?debug: the raw pitch readings, the song id box, the host tools
 // ?debug=pitch also keeps every pitch frame of a run and uploads it when the run stops (docs/testing.md); the detector
 // runs here on the player whichever microphone the sound came from, so this is the one place that traces.
 const trace = createTraceSession({ enabled: traceRequested(location.search) });
@@ -412,7 +412,7 @@ function setup(loaded: Song): void {
     const { midi } = frame;
     levelSink?.(frame);
     singerMidi = midi;
-    if (debugPitch) {
+    if (debugging) {
       const { hz = null, clarity = 0, rms = 0 } = frame;
       $("pitch-debug").hidden = false;
       $("pitch-debug").textContent = `${hz === null ? "-" : hz.toFixed(1)} Hz  clarity ${clarity.toFixed(2)}  level ${rms.toFixed(3)}`;
@@ -640,7 +640,11 @@ function setup(loaded: Song): void {
   };
   const showLoop = (lap: PassResult | null): void => {
     const loop = practice.loop();
-    view.lineEls.forEach((el, i) => el.classList.toggle("looped", loop !== null && i >= loop.first && i <= loop.last));
+    view.lineEls.forEach((el, i) => {
+      const looped = loop !== null && i >= loop.first && i <= loop.last;
+      el.classList.toggle("looped", looped);
+      el.setAttribute("aria-pressed", String(looped));
+    });
     $("loop-clear").hidden = !loop;
     if (!loop) {
       $("loop-info").textContent = "Click a lyric line to loop it; Shift+click another to loop several.";
@@ -663,9 +667,15 @@ function setup(loaded: Song): void {
     if (looped) transport.seek(playFrom(looped));
     if (play) void audio.play();
   };
-  $("lyrics").addEventListener("click", (event) => {
+  /** Loop the line the event landed on (Shift: loop on to it); false when it landed on none. */
+  const loopFrom = (event: MouseEvent | KeyboardEvent): boolean => {
     const line = (event.target as Element | null)?.closest<HTMLElement>(".lyric-line");
     if (line) loopLines(Number(line.dataset.index), { extend: event.shiftKey });
+    return Boolean(line);
+  };
+  $("lyrics").addEventListener("click", loopFrom);
+  $("lyrics").addEventListener("keydown", (event) => {
+    if ((event.key === "Enter" || event.key === " ") && loopFrom(event)) event.preventDefault(); // space would scroll
   });
   $("loop-clear").onclick = () => {
     practice.clear();
@@ -960,7 +970,7 @@ async function showSongList(): Promise<void> {
       renderSongList(songs, refresh);
       $("song-list-box").hidden = false;
     } catch {
-      /* no backend or no songs yet: the id box still works */
+      /* no backend or no songs yet: ?debug has an id box */
     }
   };
   $<HTMLInputElement>("song-search").oninput = debounce(refresh, 250);
@@ -968,9 +978,11 @@ async function showSongList(): Promise<void> {
   await refresh();
 }
 
-/** The "Get word timing" button under the lyrics: asks LRCLIB (through the server) and says what came back. */
+/** The "Get word timing" button under the lyrics: asks LRCLIB (through the server) and says what came back. It is a
+ * host's tool (the server refuses anyone else), so only a host, or ?debug, sees it. */
 function setupWordTiming(songId: string): void {
-  $("word-timing").hidden = useMock;
+  $("word-timing").hidden = true;
+  void accountShown.then(() => ($("word-timing").hidden = useMock || (signedIn?.host !== true && !debugging)));
   $<HTMLButtonElement>("word-timing-get").onclick = () => {
     if (signedIn?.host !== true) return showNeedHost($("word-timing-result"), needHost("get word timing"));
     $("word-timing-result").textContent = "Looking…";
@@ -979,6 +991,7 @@ function setupWordTiming(songId: string): void {
 }
 
 let signedIn: Player | null = null; // the player, once known: their results are saved on the server
+let accountShown = Promise.resolve(); // settles once `signedIn` is known
 
 /** Who is signed in, in the corner. Accounts are optional: without a backend (mock mode) nothing is asked. */
 async function showAccount(): Promise<void> {
@@ -994,9 +1007,9 @@ async function showAccount(): Promise<void> {
 }
 
 async function init(): Promise<void> {
-  void showAccount();
+  accountShown = showAccount();
   $("status").textContent = useMock ? "Mock data mode (no backend)" : "";
-  $("song-form").hidden = useMock;
+  $("song-form").hidden = useMock || !debugging; // a singer picks from the song list
   const go = async () => {
     try {
       $("status").textContent = "Loading...";

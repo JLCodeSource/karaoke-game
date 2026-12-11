@@ -1,5 +1,6 @@
 // Player accounts from the page's side: who is signed in, create an account, sign in and out.
 
+import { describeError } from "./errors.js";
 import { defaultFetch } from "./http.js";
 
 export interface Player {
@@ -25,6 +26,9 @@ export class AccountError extends Error {
   status = 0;
   codeRequired = false;
 }
+
+/** What to tell the person: "Cancelled." when they dismissed the browser's passkey dialog, otherwise the reason. */
+export const whatWentWrong = (err: unknown): string => (err instanceof Error && err.name === "NotAllowedError" ? "Cancelled." : describeError(err));
 
 /** The part of a registered credential the page reports (a list entry on the account page). */
 export interface PasskeyInfo {

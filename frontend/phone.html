@@ -11,6 +11,18 @@
 <body>
 <h1>Use this phone as the microphone</h1>
 <p id="status">Open this page from the QR code on the player.</p>
+<div id="sign-in-box" hidden>
+  <p id="signed-in" hidden>Signed in as <strong id="account"></strong> <button id="sign-out" type="button">Not you?</button></p>
+  <form id="sign-in" hidden>
+    <p class="hint">Sign in to keep your scores and recordings, or just start as a guest.</p>
+    <p><button type="button" id="passkey-sign-in" class="btn" hidden>Sign in with a passkey</button></p>
+    <p><label>Name <input id="account-name" autocomplete="username" required></label></p>
+    <p><label>Password <input id="account-password" type="password" autocomplete="current-password" required></label></p>
+    <p id="account-code-box" hidden><label>Code <input id="account-code" inputmode="numeric" autocomplete="one-time-code"></label></p>
+    <p><button class="btn">Sign in</button> <button type="button" id="create">Create account</button></p>
+  </form>
+  <p id="sign-in-error" role="alert"></p>
+</div>
 <p id="start-box" hidden>
   <button id="start-mic" class="btn btn-primary">Start microphone</button>
 </p>
@@ -40,5 +52,6 @@
 <p><button id="disconnect" class="btn">Disconnect</button></p>
 <p id="home-link" hidden><a href="/">Back to the app</a></p>
 <script type="module" src="js/phone-page.js"></script>
+<script type="module" src="js/phone-sign-in.js"></script>
 </body>
 </html>

@@ -57,11 +57,15 @@ def _open(client: TestClient) -> tuple[str, str, str]:
     return body["room"], body["player_token"], fragment["token"][0]
 
 
-def _resume_secret(guest: WebSocketTestSession) -> str:
-    """The first message a phone is sent: the secret it must show to reconnect while it is the live phone."""
+def _hello(guest: WebSocketTestSession) -> tuple[str, str]:
+    """The first message a phone is sent: the secret it must show to take its seat again, and the seat's id."""
     hello = guest.receive_json()
     assert hello["type"] == "resume"
-    return str(hello["secret"])
+    return str(hello["secret"]), str(hello["seat"]["id"])
+
+
+def _resume_secret(guest: WebSocketTestSession) -> str:
+    return _hello(guest)[0]
 
 
 def _refusal(client: TestClient, url: str) -> int:
@@ -69,6 +73,13 @@ def _refusal(client: TestClient, url: str) -> int:
     with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect(url) as turned_away:
         turned_away.receive_text()
     return refused.value.code
+
+
+def _heard(host: WebSocketTestSession) -> dict[str, object]:
+    """The player's next message, without the seat it is about (test_phone_seats.py checks that)."""
+    message: dict[str, object] = host.receive_json()
+    assert message.pop("seat")
+    return message
 
 
 @contextmanager
@@ -129,7 +140,7 @@ def test_a_turned_away_page_hears_why(client: TestClient) -> None:
                     turned_away.receive_text()  # ...and closed with the reason, before anything is sent
                 assert closed.value.code == code
         guest.send_text('{"type":"candidate"}')  # the live phone was not disturbed
-        assert host.receive_json() == {"type": "candidate"}
+        assert _heard(host) == {"type": "candidate"}
 
 
 @pytest.mark.parametrize("origin", ["https://evil.example", "null", "http://testserver.evil.example"])
@@ -149,7 +160,7 @@ def test_a_same_origin_upgrade_and_one_without_an_origin_are_accepted(client: Te
         client.websocket_connect(PEER.format(room, "player", player), headers={"origin": "http://testserver"}) as host,
         client.websocket_connect(PEER.format(room, "phone", phone)) as guest,  # a script sends no Origin
     ):
-        assert host.receive_json() == {"type": "peer", "state": "joined"}
+        assert _heard(host) == {"type": "peer", "state": "joined"}
         _resume_secret(guest)
         assert guest.receive_json() == {"type": "peer", "state": "joined"}
 
@@ -158,16 +169,16 @@ def test_signalling_and_audio_are_relayed_and_joins_announced(client: TestClient
     room, player, phone = _open(client)
     with client.websocket_connect(PEER.format(room, "player", player)) as host:
         with client.websocket_connect(PEER.format(room, "phone", phone)) as guest:
-            assert host.receive_json() == {"type": "peer", "state": "joined"}
+            assert _heard(host) == {"type": "peer", "state": "joined"}
             _resume_secret(guest)
             assert guest.receive_json() == {"type": "peer", "state": "joined"}
             host.send_text('{"type":"offer","sdp":"x"}')
             assert guest.receive_json() == {"type": "offer", "sdp": "x"}
             guest.send_text('{"type":"answer","sdp":"y"}')
-            assert host.receive_json() == {"type": "answer", "sdp": "y"}
+            assert _heard(host) == {"type": "answer", "sdp": "y"}
             guest.send_bytes(b"\x1aE\xdf\xa3 chunk")
             assert host.receive_bytes() == b"\x1aE\xdf\xa3 chunk"
-        assert host.receive_json() == {"type": "peer", "state": "left"}
+        assert _heard(host) == {"type": "peer", "state": "left"}
 
 
 @pytest.mark.parametrize("oversized", ["text", "bytes"])
@@ -178,7 +189,7 @@ def test_an_oversized_message_closes_the_connection_and_is_not_relayed(client: T
         else:
             guest.send_bytes(b"x" * (DEFAULT_PHONE_MAX_FRAME_BYTES + 1))
         guest.send_text('{"type":"candidate"}')  # after the close: never relayed
-        assert host.receive_json() == {"type": "peer", "state": "left"}
+        assert _heard(host) == {"type": "peer", "state": "left"}
         with pytest.raises(WebSocketDisconnect) as closed:
             guest.receive_json()
         assert closed.value.code == CLOSE_TOO_BIG
@@ -198,7 +209,7 @@ def test_a_flood_closes_the_connection_after_the_allowance(client: TestClient, k
                 guest.send_bytes(b"x" * DEFAULT_PHONE_MAX_FRAME_BYTES)
             relayed = [host.receive_bytes() for _ in range(allowed)]
         assert len(relayed) == allowed
-        assert host.receive_json() == {"type": "peer", "state": "left"}  # the flood past the allowance was cut off
+        assert _heard(host) == {"type": "peer", "state": "left"}  # the flood past the allowance was cut off
         with pytest.raises(WebSocketDisconnect) as closed:
             guest.receive_json()
         assert closed.value.code == CLOSE_RATE_LIMITED
@@ -222,7 +233,7 @@ def test_a_frame_that_is_not_for_that_side_closes_the_connection(client: TestCli
         rogue, victim = (guest, host) if sender == "phone" else (host, guest)
         rogue.send_text(frame)
         rogue.send_text('{"type":"candidate"}')  # after the close: never relayed
-        assert victim.receive_json() == {"type": "peer", "state": "left"}
+        assert (_heard(victim) if sender == "phone" else victim.receive_json()) == {"type": "peer", "state": "left"}
         with pytest.raises(WebSocketDisconnect) as closed:
             rogue.receive_json()
         assert closed.value.code == CLOSE_BAD_MESSAGE
@@ -264,7 +275,7 @@ def test_a_second_scan_is_refused_while_the_first_phone_is_live(client: TestClie
         for url in (PEER.format(room, "phone", phone), PEER.format(room, "phone", phone) + "&resume=guess"):
             assert _refusal(client, url) == CLOSE_TAKEN
         guest.send_text('{"type":"candidate"}')  # the first phone is still the one in the room
-        assert host.receive_json() == {"type": "candidate"}
+        assert _heard(host) == {"type": "candidate"}
 
 
 def test_a_phone_that_shows_its_secret_replaces_its_own_dead_connection(client: TestClient) -> None:
@@ -281,8 +292,8 @@ def test_a_phone_that_shows_its_secret_replaces_its_own_dead_connection(client: 
                 assert replaced.value.code == CLOSE_REPLACED
                 assert _resume_secret(new) == secret, "the phone keeps the one secret it holds"
                 new.send_text('{"type":"candidate"}')
-                assert host.receive_json() == {"type": "candidate"}
-        assert host.receive_json() == {"type": "peer", "state": "left"}
+                assert _heard(host) == {"type": "candidate"}
+        assert _heard(host) == {"type": "peer", "state": "left"}
 
 
 def test_a_phone_that_left_keeps_its_seat_for_a_grace_period(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -357,7 +368,7 @@ def test_a_player_for_the_same_singer_keeps_the_phone(client: TestClient) -> Non
         _resume_secret(singer)
         singer.receive_json()
         with client.websocket_connect(PEER.format(room, "player", player)) as next_turn:
-            assert next_turn.receive_json() == {"type": "peer", "state": "joined"}
+            assert _heard(next_turn) == {"type": "peer", "state": "joined"}
             assert singer.receive_json() == {"type": "peer", "state": "joined"}
 
 
@@ -661,7 +672,7 @@ def test_a_room_in_use_is_not_idle(client: TestClient, monkeypatch: pytest.Monke
         guest.receive_json()
         clock.now += DEFAULT_PHONE_IDLE_MINUTES * 60 + 1
         guest.send_text('{"type":"candidate"}')
-        assert host.receive_json() == {"type": "candidate"}
+        assert _heard(host) == {"type": "candidate"}
     with client.websocket_connect(PEER.format(room, "player", player)):  # just left: the room is still there
         pass
 
@@ -671,7 +682,7 @@ def test_a_room_ends_after_its_hours_even_while_connected(client: TestClient, mo
     with _paired(client) as (host, guest):
         clock.now += DEFAULT_PHONE_ROOM_HOURS * 3600 + 1
         guest.send_text('{"type":"candidate"}')  # the room is over: not relayed
-        assert host.receive_json() == {"type": "peer", "state": "left"}
+        assert _heard(host) == {"type": "peer", "state": "left"}
         with pytest.raises(WebSocketDisconnect) as closed:
             guest.receive_json()
         assert closed.value.code == CLOSE_NO_ROOM
@@ -691,7 +702,7 @@ def test_phone_room_hours_setting_ends_a_room_sooner(client: TestClient, monkeyp
     with _paired(client) as (host, guest):
         clock.now += 3601  # well under the default six hours
         guest.send_text('{"type":"candidate"}')  # the room is over: not relayed
-        assert host.receive_json() == {"type": "peer", "state": "left"}
+        assert _heard(host) == {"type": "peer", "state": "left"}
         with pytest.raises(WebSocketDisconnect) as closed:
             guest.receive_json()
         assert closed.value.code == CLOSE_NO_ROOM
@@ -722,7 +733,7 @@ def test_phone_max_frame_bytes_setting_sets_the_frame_limit(client: TestClient, 
     with _paired(client) as (host, guest):
         guest.send_bytes(b"x" * 1025)  # far below the default limit
         guest.send_text('{"type":"candidate"}')  # after the close: never relayed
-        assert host.receive_json() == {"type": "peer", "state": "left"}
+        assert _heard(host) == {"type": "peer", "state": "left"}
         with pytest.raises(WebSocketDisconnect) as closed:
             guest.receive_json()
         assert closed.value.code == CLOSE_TOO_BIG
@@ -737,8 +748,8 @@ def test_phone_max_messages_per_second_setting_sets_the_message_allowance(
             DEFAULT_PHONE_MAX_MESSAGES_PER_SECOND + 20
         ):  # more than the default allowance, so a stuck setting still ends
             guest.send_text('{"type":"candidate"}')
-        assert [host.receive_json() for _ in range(3)] == [{"type": "candidate"}] * 3
-        assert host.receive_json() == {"type": "peer", "state": "left"}
+        assert [_heard(host) for _ in range(3)] == [{"type": "candidate"}] * 3
+        assert _heard(host) == {"type": "peer", "state": "left"}
         with pytest.raises(WebSocketDisconnect) as closed:
             guest.receive_json()
         assert closed.value.code == CLOSE_RATE_LIMITED
@@ -755,7 +766,7 @@ def test_phone_max_bytes_per_second_setting_sets_the_byte_allowance(
         ):  # more than the default allowance, so a stuck setting still ends
             guest.send_bytes(chunk)
         assert [host.receive_bytes() for _ in range(2)] == [chunk] * 2  # a third would pass 500000
-        assert host.receive_json() == {"type": "peer", "state": "left"}
+        assert _heard(host) == {"type": "peer", "state": "left"}
         with pytest.raises(WebSocketDisconnect) as closed:
             guest.receive_json()
         assert closed.value.code == CLOSE_RATE_LIMITED

@@ -361,9 +361,25 @@ the rest. See [testing.md](testing.md).
 `qr_svg` on the player. Both pages then open `WS /api/v1/phone/rooms/{room}/ws?role=player|phone&token=...` (close
 codes 4401 wrong token, 4404 unknown or expired room, 4409 replaced by a newer connection of the same role).
 
-The server relays WebRTC signalling (JSON text frames: `offer`, `answer`, `candidate`) and tells each side
-`{"type": "peer", "state": "joined"|"left"}`. The phone also may send binary audio chunks, relayed to the player.
-One phone per room; a phone that joins again replaces the old connection. Rooms are in memory and last 6 hours.
+The server relays WebRTC signalling (JSON text frames: `offer`, `answer`, `candidate`, `record`, `record-state`, `stall`, `recovered`). The
+phone also may send binary audio chunks, relayed to the player. Rooms are in memory and last 6 hours.
+
+**Seats.** Each phone in a room has a seat: `{id, name, account, mic, video}`. A room holds `PHONE_MAX_SEATS` phones (1
+until the player pages keep a call per seat; a further one is closed with 4423), and at most two have their mic on.
+A phone that left keeps its seat and mic from other phones for `PHONE_SEAT_GRACE_SECONDS` (60).
+`name` is the signed-in player's, read from the phone's session cookie (`account: true`), else what the phone says.
+
+| From | Message |
+| --- | --- |
+| server to phone | `{"type": "resume", "secret", "seat"}` first: show `&resume=<secret>` to take the same seat again |
+| server to either | `{"type": "peer", "state": "joined"\|"left"}`; the player's copy also carries `seat` |
+| phone to server | `{"type": "seat", "mic"?, "video"?, "name"?}` (not relayed) |
+| server to both | `{"type": "seat", "seat"}` after a change; the phone's has `"refused": "mics-full"` when both mics are in use |
+| phone to player | relayed with `"seat": id` added |
+| player to phone | goes to the phone named by `"seat"` (removed on the way), or to every phone without one |
+
+The playing page and the TV use these through `frontend/js/room-client.ts` (`Seat`, `SeatEvent`, `RoomClient`, and
+`singerSeats`, which picks the seat that sings each of a turn's singers).
 The phone's microphone needs HTTPS: see [https.md](https.md).
 
 ## Health

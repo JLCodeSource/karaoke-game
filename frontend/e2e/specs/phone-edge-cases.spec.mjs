@@ -40,8 +40,8 @@ function keep([name, list]) {
 }
 
 /** A phone with the join link open, its microphone started from a tap; `init` runs in its pages before theirs. */
-async function phoneOn(open, path, { init, ...options } = {}) {
-  const phone = await open("phone", options);
+async function phoneOn(open, path, { init, allow = [], ...options } = {}) {
+  const phone = await open("phone", { ...options, allow: [...SIGNED_OUT, ...allow] });
   if (init) await phone.context.addInitScript(...[init].flat()); // a function, or a function and its argument
   await phone.page.goto(path);
   await phone.page.locator("#start-mic").tap();
@@ -94,7 +94,7 @@ test("a phone whose microphone is refused says so and offers to try again; the T
   try {
     const page = await (await denying.newContext({ ...DEVICES.phone, baseURL })).newPage();
     const errors = [];
-    watch(page, "phone", errors);
+    watch(page, "phone", errors, SIGNED_OUT);
     await page.goto(path);
     await page.locator("#start-mic").tap();
     await expect(page.locator("#status")).toHaveText("Could not use the microphone: Permission denied");

@@ -38,6 +38,7 @@ js/rejoin.js
 js/stall.js
 js/phone-box.js
 js/phone-page.js
+js/phone-sign-in.js
 js/dom.js
 js/music-page.js
 js/first-run.js
@@ -75,6 +76,7 @@ js/tv.js
 js/tv-page.js
 js/tv-video.js
 js/remote.js
+js/room-client.js
 js/remote-page.js
 js/judgement.js
 js/combo.js
