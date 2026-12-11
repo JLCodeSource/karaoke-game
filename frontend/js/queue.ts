@@ -20,6 +20,10 @@ export interface Turn {
   has_account?: boolean;
   /** How long another phone may still join it as a duet. */
   duet_seconds?: number | null;
+  /** How long another phone may still ask to take it over. */
+  takeover_seconds?: number | null;
+  /** Who is asking; told only to the queuer and hosts. */
+  takeover_by?: string | null;
 }
 
 /** The whole queue as GET /api/v1/queue answers. */
@@ -38,6 +42,9 @@ export interface QueueClient {
   remove(entryId: string): Promise<null>;
   /** Join the turn being sung, as its second singer. */
   join(entryId: string, name: string): Promise<Turn | null>;
+  /** Ask for the turn being sung; its queuer answers. */
+  takeover(entryId: string, name: string): Promise<Turn | null>;
+  answer(entryId: string, accept: boolean): Promise<null>;
   next(): Promise<Turn | null>;
   subscribe(onChange: () => void): () => void;
 }
@@ -121,6 +128,8 @@ export function createQueueClient({ base = "", fetchImpl = (input, init) => fetc
     move: (entryId, by) => send(`/${encodeURIComponent(entryId)}/move`, { method: "POST", body: { by } }),
     remove: (entryId) => send(`/${encodeURIComponent(entryId)}`, { method: "DELETE" }),
     join: (entryId, name) => call<Turn>(`/${encodeURIComponent(entryId)}/duet`, { method: "POST", body: { name } }),
+    takeover: (entryId, name) => call<Turn>(`/${encodeURIComponent(entryId)}/takeover`, { method: "POST", body: { name } }),
+    answer: (entryId, accept) => send(`/${encodeURIComponent(entryId)}/takeover/answer`, { method: "POST", body: { accept } }),
     next: async () => (await call<{ turn: Turn | null }>("/next", { method: "POST" }))?.turn ?? null,
     /** Call `onChange` whenever the queue changes anywhere; returns a function that stops listening. */
     subscribe(onChange: () => void) {

@@ -33,7 +33,9 @@ from queue_rules import clean_singers, same_owner
 from rate_limit import same_origin_and_limited
 from shared.schemas.song_package import SONG_ID_PATTERN
 from singing_queue import (
+    Asking,
     NoPlaceError,
+    NothingAskedError,
     NotYourTurnError,
     SingingQueue,
     SongNotReadyError,
@@ -60,6 +62,8 @@ class QueueTurn(BaseModel):
     mine: bool = False  # this browser queued it, so it may move or remove it
     has_account: bool = False  # the turn is a signed-in singer's, so it can keep a video (never says whose)
     duet_seconds: int | None = None  # how long another phone may still join it as a duet
+    takeover_seconds: int | None = None  # how long another phone may still ask to take it over
+    takeover_by: str | None = None  # who is asking; only the queuer and hosts are told
 
 
 class QueueView(BaseModel):
@@ -76,6 +80,10 @@ class AddTurn(BaseModel):
 
 class Duet(BaseModel):
     name: str = Field(default="", max_length=100)  # a guest's; a signed-in singer joins under their own
+
+
+class Answer(BaseModel):
+    accept: bool
 
 
 class Move(BaseModel):
@@ -145,7 +153,8 @@ def name_this_browser(request: Request, response: Response) -> str:
     return _guest(name)
 
 
-def _out(turn: Turn, me: str | None) -> QueueTurn:
+def _out(turn: Turn, me: str | None, *, host: bool = False) -> QueueTurn:
+    mine = same_owner(turn.added_by, me)
     return QueueTurn(
         entry_id=turn.entry_id,
         song_id=turn.song_id,
@@ -153,9 +162,11 @@ def _out(turn: Turn, me: str | None) -> QueueTurn:
         artist=turn.artist,
         singers=turn.singers,
         status=turn.status,
-        mine=same_owner(turn.added_by, me),
+        mine=mine,
         has_account=turn.has_account,
         duet_seconds=turn.duet_seconds,
+        takeover_seconds=turn.takeover_seconds,
+        takeover_by=turn.takeover_by if mine or host else None,
     )
 
 
@@ -167,7 +178,9 @@ def not_yours() -> HTTPException:
 async def get_queue_view(request: Request, queue: Queue, host: Host) -> QueueView:
     version = queue.version
     me = browser_owner(request)
-    return QueueView(version=version, turns=[_out(t, me) for t in await queue.turns()], host=host is not None)
+    return QueueView(
+        version=version, turns=[_out(t, me, host=host is not None) for t in await queue.turns()], host=host is not None
+    )
 
 
 @router.post("/api/v1/queue", status_code=status.HTTP_201_CREATED, dependencies=queue_changes)
@@ -187,17 +200,51 @@ async def next_turn(request: Request, queue: Queue) -> NextTurn:
     return NextTurn(turn=_out(turn, browser_owner(request)) if turn else None)
 
 
+def singer_name(player: PlayerInfo | None, typed: str, doing: str) -> str:
+    """Whose turn it would be: the signed-in player, else the guest's typed name (422 without one)."""
+    name = player.name if player else next(iter(clean_singers([typed])), "")
+    if not name:
+        raise HTTPException(422, f"{doing} needs your name")
+    return name
+
+
 @router.post("/api/v1/queue/{entry_id}/duet", dependencies=queue_changes)
 async def join_turn(entry_id: str, body: Duet, queue: Queue, player: MaybePlayerDep, request: Request) -> QueueTurn:
-    name = player.name if player else next(iter(clean_singers([body.name])), "")
-    if not name:
-        raise HTTPException(422, "A duet needs your name")
+    name = singer_name(player, body.name, "A duet")
     try:
         return _out(await queue.join(entry_id, name), browser_owner(request))
     except UnknownTurnError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such turn") from err
     except NoPlaceError as err:
         raise HTTPException(status.HTTP_409_CONFLICT, "There is no place to join on this turn") from err
+
+
+@router.post("/api/v1/queue/{entry_id}/takeover", status_code=status.HTTP_202_ACCEPTED, dependencies=queue_changes)
+async def ask_takeover(
+    entry_id: str, body: Duet, queue: Queue, player: MaybePlayerDep, request: Request, response: Response
+) -> QueueTurn:
+    name = singer_name(player, body.name, "Taking over")
+    me = browser_owner(request) or name_this_browser(request, response)
+    try:
+        asking = Asking(name, player.player_id if player else None, me)
+        return _out(await queue.ask_takeover(entry_id, asking), me)
+    except UnknownTurnError as err:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such turn") from err
+    except NoPlaceError as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This turn cannot be asked for now") from err
+
+
+@router.post("/api/v1/queue/{entry_id}/takeover/answer", status_code=status.HTTP_204_NO_CONTENT, dependencies=queue_changes)
+async def answer_takeover(entry_id: str, body: Answer, queue: Queue, owner: Owner) -> Response:
+    try:
+        await queue.answer_takeover(entry_id, accept=body.accept, owner=owner)
+    except UnknownTurnError as err:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such turn") from err
+    except NotYourTurnError as err:
+        raise not_yours() from err
+    except NothingAskedError as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Nobody is asking for this turn") from err
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/api/v1/queue/{entry_id}/move", status_code=status.HTTP_204_NO_CONTENT, dependencies=queue_changes)
