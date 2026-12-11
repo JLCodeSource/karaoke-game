@@ -61,11 +61,11 @@ test("a host adds a song, watches it process, finds it in the catalog, and a pla
   // the catalog lists it, and a player in another browser picks it from there and sings it
   const player = await open("host", { mic: held() });
   await seed.account(player.context);
-  await player.page.goto("/player.html");
-  await player.page.locator("#song-search").fill(title);
-  const listed = player.page.locator("#song-list li", { hasText: title });
+  await player.page.goto("/");
+  await player.page.locator("#search").fill(title);
+  const listed = player.page.locator("#library-rows tr", { hasText: title });
   await expect(listed).toHaveCount(1);
-  await listed.locator("a").click();
+  await listed.getByRole("link", { name: "Sing now" }).click();
   await expect(player.page.locator("#player")).toBeVisible();
   await expect(player.page.locator("#title")).toContainText(title);
   const take = await sing(player.page);
