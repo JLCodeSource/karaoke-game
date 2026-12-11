@@ -1,6 +1,7 @@
 // What a playing page does with a control of the shared list (pure: the page's own actions are passed in). app.ts
 // gives the actions; the TV page, and later the phone remote through it, send the controls.
 import { JUMP_SECONDS } from "./jump.js";
+const LEVEL_CHANNELS = { vocalsLevel: "guide", backingLevel: "music", voiceLevel: "monitor" };
 /** Do what the control asks; false when it changed nothing, or is not the player's (the queue's next and skip). */
 export function applyControl(page, { id, value }) {
     switch (id) {
@@ -21,11 +22,12 @@ export function applyControl(page, { id, value }) {
             return true;
         case "vocalsLevel":
         case "backingLevel":
-            page.setLevel(id === "vocalsLevel" ? "guide" : "music", Number(value));
+        case "voiceLevel":
+            page.setLevel(LEVEL_CHANNELS[id], Number(value));
             return true;
         case "scene":
             return page.setScene(String(value));
         default:
-            return false; // next and skip are the queue's, voiceLevel the microphone's
+            return false; // next and skip are the queue's
     }
 }

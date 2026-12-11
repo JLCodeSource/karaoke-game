@@ -8,6 +8,7 @@ import { wordTimingOutcome } from "./word-timing.js";
 import { SORTS, applyLibrary, coverUrl, debounce, describeSong, libraryParams, songPage, type SongSummary } from "./library.js";
 import { createReporter, installBackingHook, installControlHook } from "./tv-bridge.js";
 import { applyControl, type PlayingPage } from "./play-controls.js";
+import { loadVoiceLevel, saveVoiceLevel } from "./voice-stage.js";
 import { createQueueClient, describeQueueError, inOrder, describeTurn, mayChange, nextWaiting, parseSingers, turnUrl } from "./queue.js";
 
 const queue = createQueueClient();
@@ -509,6 +510,21 @@ function setup(loaded: Song): void {
     }
   }
   $<HTMLButtonElement>("mic").onclick = enableMic;
+  /** On the TV the phone's singer is heard in the room, at the device's Voice level. */
+  const playPhoneVoice = (stream: MediaStream): void => {
+    const mix = getMixer();
+    if (!mix.canMonitor) return;
+    $("monitor-box").hidden = false;
+    setVoiceLevel(loadVoiceLevel());
+    mix.attachMic(stream);
+  };
+  /** The monitor's slider and sound, as one: the TV's level is the device's, not the song's. */
+  const setVoiceLevel = (value: number): void => {
+    const slider = $<HTMLInputElement>("monitor-level");
+    slider.value = String(value);
+    slider.oninput?.(new Event("input"));
+    if (tvMode) saveVoiceLevel(value);
+  };
   // A phone's stream stands in for the microphone: same detector, plus the network delay on the latency.
   const takes = createTakeKeeper(song.id, () => signedIn !== null);
   // Over plain http the browser has no audioWorklet: say so before any phone joins, and offer the https address.
@@ -518,6 +534,7 @@ function setup(loaded: Song): void {
       takes.setStream(stream);
       await mic?.stop();
       const started = await startMic(onFrame, { stream });
+      if (tvMode) playPhoneVoice(stream);
       traceSource = "phone";
       mic = started;
       micLatency = started.windowDelay + ((await link?.networkDelay()) ?? 0);
@@ -703,7 +720,7 @@ function setup(loaded: Song): void {
       jump,
       vocalsOn: () => levels.guide > 0,
       toggleVocals: () => $("vocals").click(),
-      setLevel: (channel, value) => setSongLevels({ music: levels.music, guide: levels.guide, [channel]: value }),
+      setLevel: (channel, value) => (channel === "monitor" ? setVoiceLevel(value) : setSongLevels({ music: levels.music, guide: levels.guide, [channel]: value })),
       setScene(id) {
         if (!SCENES.some((option) => option.id === id)) return false;
         backdropBox.value = id;

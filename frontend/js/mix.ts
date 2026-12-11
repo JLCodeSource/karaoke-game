@@ -3,6 +3,7 @@
 // key change's pitch shifter can be put in; without it the media elements' own volume is used and there is no monitor.
 
 import type { KeyValueStorage } from "./types.js";
+import { VOICE_BOOST, connectVoice } from "./voice-stage.js";
 
 export type Channel = "music" | "guide" | "monitor";
 export type Levels = Record<Channel, number>;
@@ -117,14 +118,18 @@ export function createMixer(context: AudioContext, elements: MixerElements, init
     context.createMediaElementSource(element).connect(gain).connect(bus);
     gains[name] = gain;
   }
-  const monitor = context.createGain();
-  monitor.gain.value = clamp(levels.monitor);
+  /** The gain a monitor level means: boosted where the voice stage can limit it. */
+  const boost = typeof context.createDynamicsCompressor === "function" ? VOICE_BOOST : 1;
+  let monitor: GainNode | null = null; // the end of the voice's stages, made when first heard
   let micSource: MediaStreamAudioSourceNode | null = null;
 
   const routeMonitor = () => {
     if (!micSource) return;
     micSource.disconnect();
-    if (levels.monitor > 0) micSource.connect(monitor).connect(context.destination);
+    monitor = null;
+    if (levels.monitor <= 0) return;
+    monitor = connectVoice(context, micSource, context.destination);
+    monitor.gain.value = clamp(levels.monitor) * boost;
   };
 
   return {
@@ -153,7 +158,6 @@ export function createMixer(context: AudioContext, elements: MixerElements, init
       levels[name] = clamp(value);
       const gain = gains[name];
       if (name === "monitor") {
-        monitor.gain.value = levels.monitor;
         routeMonitor();
       } else if (gain) gain.gain.value = levels[name];
     },
