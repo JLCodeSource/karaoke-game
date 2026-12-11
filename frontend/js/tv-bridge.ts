@@ -193,7 +193,7 @@ export interface NightRooms {
  * The TV page's side: keep the night's phone room on `target` (its window) for every turn's player. When a turn's singers
  * are not the last turn's, its player is told once (`handover()`) to release the last singer's phone.
  */
-export function installRoomKeeper(target: object, _link?: RoomKeeper["link"]): NightRooms {
+export function installRoomKeeper(target: object, link?: RoomKeeper["link"]): NightRooms {
   let kept: PhoneRoom | null = null;
   let singers: string | null = null;
   let handover = false;
@@ -221,6 +221,7 @@ export function installRoomKeeper(target: object, _link?: RoomKeeper["link"]): N
     },
     joined: (on) => joined(on),
     health: (now) => health(now),
+    ...(link ? { link } : {}),
   };
   offer(target, PHONE_ROOM, keeper);
   return {
@@ -262,6 +263,7 @@ export function tvRoomKeeper(search: string, parent: object | null): RoomKeeper 
     onCode: (listen) => keeper()?.onCode?.(listen),
     joined: (on) => keeper()?.joined?.(on),
     health: (now) => keeper()?.health?.(now),
+    ...(keeper()?.link ? { link: (request: LinkRequest) => keeper()!.link!(request) } : {}),
   };
 }
 
