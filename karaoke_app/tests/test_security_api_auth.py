@@ -145,6 +145,9 @@ ADMIN_ROUTES = [
     ("DELETE", f"/api/v1/admin/players/{SONG}/second-factor"),
     ("DELETE", f"/api/v1/admin/players/{SONG}"),
     ("POST", f"/api/v1/admin/players/{SONG}/password"),
+    ("GET", "/api/v1/admin/settings"),
+    ("PUT", "/api/v1/admin/settings/acoustid-key"),
+    ("DELETE", "/api/v1/admin/settings/acoustid-key"),
 ]
 SESSION_ROUTES = [
     ("POST", "/api/v1/ratings"),
@@ -308,6 +311,9 @@ INVENTORY = {
     ("DELETE", "/api/v1/admin/players/{player_id}/second-factor"): "admin+same-origin",
     ("DELETE", "/api/v1/admin/players/{player_id}"): "admin+same-origin",
     ("POST", "/api/v1/admin/players/{player_id}/password"): "admin+same-origin",
+    ("GET", "/api/v1/admin/settings"): "admin+same-origin",
+    ("PUT", "/api/v1/admin/settings/acoustid-key"): "admin+same-origin",
+    ("DELETE", "/api/v1/admin/settings/acoustid-key"): "admin+same-origin",
     ("POST", "/api/v1/me/password"): "session+same-origin",
     ("GET", "/api/v1/me/totp"): "session",
     ("POST", "/api/v1/me/totp"): "session+same-origin",
