@@ -1,10 +1,10 @@
 /* the page: its width, the heading, the status line and the plain controls */
-main { max-width: 1000px; margin: 0 auto; padding: 20px; }
+body > main { max-width: 1000px; margin: 0 auto; padding: 20px; }
 h1 { font-size: 1.5rem; margin: 0 0 12px; }
 h1 small { font-size: 1rem; font-weight: 400; color: var(--dim); }
 #status { color: var(--warn); min-height: 1.4em; }
 img#cover { float: right; width: 56px; height: 56px; object-fit: cover; border-radius: 6px; margin-left: 12px; }
-button, input, select { padding: 6px 14px; }
+:where(body > main) :is(button, input, select) { padding: 6px 14px; } /* the player, not the party screen around it */
 .account { float: right; font-size: .9rem; }
 .hint { font-size: .8rem; color: var(--warn); }
 
