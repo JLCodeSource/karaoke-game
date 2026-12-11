@@ -839,6 +839,10 @@ def slot_base(tmp_path: Path) -> Path:
     return tmp_path / "fullcheck.lock"
 
 
+# A slot count the tests set, so they never depend on what this machine would pick
+THREE_SLOTS = "3"
+
+
 @contextlib.contextmanager
 def slots_held(slot_base: Path, tmp_path: Path, *slots: int) -> Iterator[None]:
     """Other runs holding test slots SLOTS until the block ends."""
@@ -863,7 +867,7 @@ def slots_held(slot_base: Path, tmp_path: Path, *slots: int) -> Iterator[None]:
 @pytest.fixture
 def all_slots_held(slot_base: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Other runs holding every one of three test slots until the test ends."""
-    monkeypatch.setenv("KARAOKE_TEST_SLOTS", "3")  # not what this machine would pick
+    monkeypatch.setenv("KARAOKE_TEST_SLOTS", THREE_SLOTS)
     with slots_held(slot_base, tmp_path, 0, 1, 2):
         yield
 
@@ -884,7 +888,7 @@ def take_slot(slot_base: Path, *, under: str = "", seconds: float = 3, **env: st
 
 def test_a_run_takes_a_free_slot_while_other_runs_hold_the_rest(slot_base: Path, tmp_path: Path) -> None:
     with slots_held(slot_base, tmp_path, 0, 2):
-        result = take_slot(slot_base, KARAOKE_TEST_SLOTS="3")  # not what this machine would pick
+        result = take_slot(slot_base, KARAOKE_TEST_SLOTS=THREE_SLOTS)
     assert result is not None
     assert result.stdout.strip() == "took"
 
