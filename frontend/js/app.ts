@@ -959,7 +959,7 @@ async function showSongList(): Promise<void> {
       renderSongList(songs, refresh);
       $("song-list-box").hidden = false;
     } catch {
-      /* no backend or no songs yet: the id box still works */
+      /* no backend or no songs yet: ?debug has an id box */
     }
   };
   $<HTMLInputElement>("song-search").oninput = debounce(refresh, 250);
@@ -967,9 +967,11 @@ async function showSongList(): Promise<void> {
   await refresh();
 }
 
-/** The "Get word timing" button under the lyrics: asks LRCLIB (through the server) and says what came back. */
+/** The "Get word timing" button under the lyrics: asks LRCLIB (through the server) and says what came back. It is a
+ * host's tool (the server refuses anyone else), so only a host, or ?debug, sees it. */
 function setupWordTiming(songId: string): void {
-  $("word-timing").hidden = useMock;
+  $("word-timing").hidden = true;
+  void accountShown.then(() => ($("word-timing").hidden = useMock || (signedIn?.host !== true && debugParam === null)));
   $<HTMLButtonElement>("word-timing-get").onclick = () => {
     if (signedIn?.host !== true) return showNeedHost($("word-timing-result"), needHost("get word timing"));
     $("word-timing-result").textContent = "Looking…";
@@ -978,6 +980,7 @@ function setupWordTiming(songId: string): void {
 }
 
 let signedIn: Player | null = null; // the player, once known: their results are saved on the server
+let accountShown = Promise.resolve(); // settles once `signedIn` is known
 
 /** Who is signed in, in the corner. Accounts are optional: without a backend (mock mode) nothing is asked. */
 async function showAccount(): Promise<void> {
@@ -993,9 +996,9 @@ async function showAccount(): Promise<void> {
 }
 
 async function init(): Promise<void> {
-  void showAccount();
+  accountShown = showAccount();
   $("status").textContent = useMock ? "Mock data mode (no backend)" : "";
-  $("song-form").hidden = useMock;
+  $("song-form").hidden = useMock || debugParam === null; // a singer picks from the song list
   const go = async () => {
     try {
       $("status").textContent = "Loading...";

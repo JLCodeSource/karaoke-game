@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* The player no longer shows singers the song id box or the "Try mock data" link (open it with `?debug=1` for them),
+  and **Get word timing** shows only to a host.
 * On the TV, the phone's singer is now heard through the speakers: evened out, limited, and set with **Voice level**
   (kept on that device). Recorded performances use the same voice mix. If the room howls, turn the Voice level down.
 
