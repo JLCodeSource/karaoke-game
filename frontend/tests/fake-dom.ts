@@ -407,3 +407,22 @@ export class FakeDOMParser {
     return { documentElement: (!broken && (root.children[0] as FakeSvgElement | undefined)) || root };
   }
 }
+
+/**
+ * Install a page with an element for every id the HTML declares, of its tag, starting hidden or disabled as written.
+ */
+export function installDeclaredPage(html: string): FakePage {
+  const tags: Record<string, string> = {};
+  const hidden: string[] = [];
+  const disabled: string[] = [];
+  for (const [open, tag, id] of html.matchAll(/<([a-z0-9]+)\b[^>]*\bid="([^"]+)"[^>]*>/g)) {
+    if (!tag || !id) continue;
+    tags[id] = tag;
+    if (/\shidden[\s>]/.test(open)) hidden.push(id);
+    if (/\sdisabled[\s>]/.test(open)) disabled.push(id);
+  }
+  const page = installPage(Object.keys(tags), tags);
+  for (const id of hidden) page.el(id).hidden = true;
+  for (const id of disabled) page.el(id).disabled = true;
+  return page;
+}

@@ -2,6 +2,7 @@ html, body { height: 100%; }
 body { background: radial-gradient(120% 90% at 20% 0%, var(--bg-glow) 0%, var(--bg) 60%); color: var(--ink); overflow: hidden; }
 #tv-root { height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr) clamp(18rem, 26vw, 34rem); grid-template-rows: auto minmax(0, 1fr); gap: 1.2vw; padding: 3.5vh 3.5vw; }
 header { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 2vw; flex-wrap: wrap; }
+#tv-solo { margin-left: auto; color: var(--dim); }
 .tag { font-size: clamp(1rem, 1.6vw, 2rem); letter-spacing: .25em; text-transform: uppercase; color: var(--cool); }
 #tv-who { font-size: clamp(2.4rem, 5.4vw, 7rem); font-weight: 800; line-height: 1.05; color: var(--accent); }
 #tv-song { font-size: clamp(1.6rem, 3vw, 4rem); color: var(--ink); }
@@ -9,8 +10,8 @@ main { position: relative; border-radius: 1.2vw; overflow: hidden; background: v
 #tv-frame { width: 100%; height: 100%; border: 0; display: block; grid-row: 1; grid-column: 1; }
 /* The singer's video (a phone's camera): beside the song, so it never covers the lyrics or the notes, or dimmed over the whole screen. */
 #tv-video-box video { width: 100%; height: 100%; object-fit: cover; display: block; }
-#tv-root[data-video="box"] main { grid-template-columns: minmax(0, 1fr) clamp(14rem, 22vw, 32rem); }
-#tv-root[data-video="box"] #tv-video-box { grid-row: 1; grid-column: 2; align-self: start; aspect-ratio: 4 / 3; background: var(--bg-deep); }
+/* over the top left of the song: the playhead is a quarter of the way along the roll, so only sung notes are covered */
+#tv-root[data-video="box"] #tv-video-box { grid-row: 1; grid-column: 1; align-self: start; justify-self: start; z-index: 1; width: min(20%, 32rem); aspect-ratio: 4 / 3; margin: 8px 0 0 24px; border-radius: .6vw; overflow: hidden; pointer-events: none; background: var(--bg-deep); }
 #tv-root[data-video="background"] #tv-video-box { position: absolute; inset: 0; pointer-events: none; opacity: .35; mix-blend-mode: screen; z-index: 1; }
 #tv-video-mode { font: inherit; font-size: clamp(1rem, 1.6vw, 2rem); background: var(--bg); color: var(--ink); border: 1px solid var(--dim); border-radius: .4em; padding: .2em .5em; }
 #tv-rec, #tv-link { /* the header's status badges, at its right */ margin-left: auto; font-size: clamp(1rem, 1.8vw, 2.4rem); font-weight: 700; color: var(--on-strong); background: var(--danger-strong); border-radius: .4em; padding: .15em .6em; }

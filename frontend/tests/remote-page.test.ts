@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { FakeElement, installPage, manualTimers, setGlobal, settle } from "./fake-dom.ts";
-import { fetchStub, missingIds, reply } from "./helpers.ts";
+import { fetchStub, missingIds, reply, readCss } from "./helpers.ts";
 
 const ids = ["remote-who", "remote-song", "remote-next", "remote-queue", "remote-queue-empty", "remote-form", "remote-search", "remote-singers", "remote-fair", "remote-results", "remote-results-empty", "remote-notice", "remote-problem", "remote-add-mic", "remote-disconnect"];
 const page = installPage(ids, { "remote-next": "button", "remote-add-mic": "button", "remote-disconnect": "button", "remote-queue": "ol", "remote-results": "ul", "remote-search": "input", "remote-singers": "input", "remote-fair": "input" });
@@ -175,7 +175,7 @@ test("with no songs at all, the search says none are added yet rather than that 
 
 // design audit R1: with nobody waiting, the big button is a dead button that still looks pressable
 test("with nobody waiting, the big button reads as a line of text, not a button", () => {
-  const css = readFileSync(new URL("../css/remote.css", import.meta.url), "utf8");
+  const css = readCss("remote");
   const rule = css.slice(css.indexOf("#remote-next:disabled {"), css.indexOf("}", css.indexOf("#remote-next:disabled {")));
   // the page's own background, not none: the line stays fixed over the lists as they scroll under it
   for (const plain of ["background: var(--bg)", "border-color: transparent", "box-shadow: none"]) assert.ok(rule.includes(plain), `the idle button keeps its ${plain.split(":")[0]}`);

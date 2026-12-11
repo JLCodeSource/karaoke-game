@@ -1,3 +1,4 @@
+import { partyUrl, playMode } from "./play-mode.js";
 import { fetchSong, normalizeSong } from "./api.js";
 import { needHost, showNeedHost } from "./host-key.js";
 import { describeSaved, saveGuestResult, saveResult, songBoard } from "./performances.js";
@@ -73,7 +74,7 @@ interface Frame {
 
 const debugParam = params.get("debug"); // carried through song choices so the flag survives the page change
 const debugSuffix = debugParam === null ? "" : `&debug=${encodeURIComponent(debugParam)}`;
-const debugPitch = debugParam !== null; // ?debug shows the raw pitch readings, for tuning the voicing gate
+const debugging = debugParam !== null; // ?debug: the raw pitch readings, the song id box, the host tools
 // ?debug=pitch also keeps every pitch frame of a run and uploads it when the run stops (docs/testing.md); the detector
 // runs here on the player whichever microphone the sound came from, so this is the one place that traces.
 const trace = createTraceSession({ enabled: traceRequested(location.search) });
@@ -411,7 +412,7 @@ function setup(loaded: Song): void {
     const { midi } = frame;
     levelSink?.(frame);
     singerMidi = midi;
-    if (debugPitch) {
+    if (debugging) {
       const { hz = null, clarity = 0, rms = 0 } = frame;
       $("pitch-debug").hidden = false;
       $("pitch-debug").textContent = `${hz === null ? "-" : hz.toFixed(1)} Hz  clarity ${clarity.toFixed(2)}  level ${rms.toFixed(3)}`;
@@ -959,7 +960,7 @@ async function showSongList(): Promise<void> {
       renderSongList(songs, refresh);
       $("song-list-box").hidden = false;
     } catch {
-      /* no backend or no songs yet: the id box still works */
+      /* no backend or no songs yet: ?debug has an id box */
     }
   };
   $<HTMLInputElement>("song-search").oninput = debounce(refresh, 250);
@@ -967,9 +968,11 @@ async function showSongList(): Promise<void> {
   await refresh();
 }
 
-/** The "Get word timing" button under the lyrics: asks LRCLIB (through the server) and says what came back. */
+/** The "Get word timing" button under the lyrics: asks LRCLIB (through the server) and says what came back. It is a
+ * host's tool (the server refuses anyone else), so only a host, or ?debug, sees it. */
 function setupWordTiming(songId: string): void {
-  $("word-timing").hidden = useMock;
+  $("word-timing").hidden = true;
+  void accountShown.then(() => ($("word-timing").hidden = useMock || (signedIn?.host !== true && !debugging)));
   $<HTMLButtonElement>("word-timing-get").onclick = () => {
     if (signedIn?.host !== true) return showNeedHost($("word-timing-result"), needHost("get word timing"));
     $("word-timing-result").textContent = "Looking…";
@@ -978,6 +981,7 @@ function setupWordTiming(songId: string): void {
 }
 
 let signedIn: Player | null = null; // the player, once known: their results are saved on the server
+let accountShown = Promise.resolve(); // settles once `signedIn` is known
 
 /** Who is signed in, in the corner. Accounts are optional: without a backend (mock mode) nothing is asked. */
 async function showAccount(): Promise<void> {
@@ -993,9 +997,9 @@ async function showAccount(): Promise<void> {
 }
 
 async function init(): Promise<void> {
-  void showAccount();
+  accountShown = showAccount();
   $("status").textContent = useMock ? "Mock data mode (no backend)" : "";
-  $("song-form").hidden = useMock;
+  $("song-form").hidden = useMock || !debugging; // a singer picks from the song list
   const go = async () => {
     try {
       $("status").textContent = "Loading...";
@@ -1014,7 +1018,8 @@ async function init(): Promise<void> {
   if (useMock || params.get("id")) void go();
   else void showSongList();
 }
-void init();
+if (playMode(location.search) === "party") location.replace(partyUrl(location.search));
+else void init();
 
 /** What is saved with a score besides the number: the grade counts, the longest streak, the tally and the combo. */
 const resultDetails = (summary: Summary, judgements: Tally, combo: ComboResult): object => ({

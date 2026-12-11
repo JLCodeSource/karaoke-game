@@ -60,8 +60,8 @@ at any time without the microphone dropping.
 
 - The video goes from the phone straight to the TV over the same phone link as the voice, on your own network. Nothing
   is sent anywhere else, and nothing is recorded: the player (scoring and the recorded take) only ever gets the audio.
-- The TV has a **Singer's video** setting: *in a box beside the song* (the default, so it never covers the lyrics or
-  the notes), *dimmed behind the song*, or *off*. On a keyboard, press **V** to cycle through them. The choice is
+- The TV has a **Singer's video** setting: *in a box at the top of the notes* (the default: top left, over notes
+  already sung, never the lyrics), *dimmed behind the song*, or *off*. On a keyboard, press **V** to cycle through them. The choice is
   remembered in that browser.
 - If the camera cannot start (the phone says why), or the video cannot play, the TV carries on with the voice only and
   the song is not interrupted. Each new turn starts without the last singer's video.

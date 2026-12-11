@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { manualTimers, settle } from "./fake-dom.ts";
 import { effectsPage } from "./effects-page.ts";
+import { readCss } from "./helpers.ts";
 
 const { player, fx, start, singUntil } = effectsPage("?id=s1&fakemic=1&singer=Ann");
 const { page } = player;
@@ -42,7 +43,7 @@ test("the sound setting starts off and is remembered once turned on", async () =
 });
 
 const html = readFileSync(new URL("../player.html", import.meta.url), "utf8");
-const css = readFileSync(new URL("../css/player.css", import.meta.url), "utf8"); // the page's rules
+const css = readCss("player"); // the page's rules
 
 test("the effects canvas sits over the roll without catching the pointer, and the TV scales nothing away", () => {
   assert.ok(html.indexOf('id="fx"') > html.indexOf('id="roll"') && html.indexOf('id="fx"') < html.indexOf('id="lyrics"'));
