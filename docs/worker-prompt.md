@@ -55,7 +55,9 @@ The coordinator fills in the task section below and starts the worker with it.
      for the new route in that `test:` and goes green with the `feat:`. Never add the entry in a later commit.
 4. **Finish:**
    - Merge the latest `origin/dev` into your branch. Never rebase: merge commits only.
-   - Run the full checks: `uvx pre-commit run --all-files && TEST_EVERYTHING=1 scripts/test-changed.sh`, with a private
+   - Run the full checks once per PR, after your last change: `uvx pre-commit run --all-files && TEST_EVERYTHING=1 scripts/test-changed.sh`
+     (plus `--e2e` when `scripts/test-changed.sh --plan` says `e2e=run`). Earlier pushes rely on the pre-push hook's
+     run of the changed areas. Run the full set again only if you change something after it passed. Use a private
      `TMPDIR` that you delete afterwards: `TMPDIR=$(mktemp -d); trap 'rm -rf "$TMPDIR"' EXIT`.
      A pass is recorded for the tree, so the push afterwards (and the coordinator's review, if dev has not moved) prints
      that pass and runs nothing. Say in the PR which commit the full check passed on.
