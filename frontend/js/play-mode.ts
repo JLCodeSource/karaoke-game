@@ -1,5 +1,5 @@
-// The playing page's two modes: solo (player.html: one person at this device) and party (tv.html: the night's screen,
-// which runs the player in its frame).
+// The playing page's two modes, both in player.html: solo (one person at this device) and party (the night's screen,
+// which runs the player in its frame). tv.html is the party screen's old address and goes to player.html in party mode.
 import { turnUrl, type Turn } from "./queue.js";
 
 export type PlayMode = "solo" | "party";
