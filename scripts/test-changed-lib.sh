@@ -377,3 +377,6 @@ kill_tree() {
   for child in $(pgrep -P "$1" || true); do kill_tree "$child"; done
   kill "$1" 2>/dev/null || true
 }
+
+# remove_scratch DIR: stub
+remove_scratch() { :; }

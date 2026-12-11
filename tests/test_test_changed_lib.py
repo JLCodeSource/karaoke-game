@@ -1310,3 +1310,52 @@ def test_no_shard_is_added_while_another_run_waits_for_a_slot(slot_base: Path, t
         holding.__exit__(None, None, None)
         env = {**machine(tmp_path), "KARAOKE_SETTLE_SECONDS": "0", "KARAOKE_TEST_SLOTS": THREE_SLOTS}
         assert run_slot_script(slot_base, 'take_shard_slots; echo "$e2e_shards"', env).stdout.strip() == "1"
+
+
+# A recursive removal given a wrong or empty variable takes whatever it names: the harness removes only folders its own
+# mktemp made.
+@pytest.mark.parametrize("name", ["karaoke-run.1.2.Ab12Cd", "karaoke-npm-home.1.2.Ab12Cd"])
+def test_a_scratch_folder_of_a_run_is_removed(slot_base: Path, tmp_path: Path, name: str) -> None:
+    (tmp_path / name / "sub").mkdir(parents=True)
+    run_slot_script(slot_base, f'remove_scratch "{tmp_path / name}"', {})
+    assert not (tmp_path / name).exists()
+
+
+@pytest.mark.parametrize("name", ["plain", "karaoke-run.1.2.Ab12Cd/..", ""], ids=["any folder", "its parent", "empty"])
+def test_nothing_else_is_ever_removed(slot_base: Path, tmp_path: Path, name: str) -> None:
+    (tmp_path / "plain").mkdir()
+    (tmp_path / "karaoke-run.1.2.Ab12Cd").mkdir()
+    target = f"{tmp_path}/{name}" if name else ""
+    result = run_slot_script(slot_base, f'remove_scratch "{target}"', {})
+    assert result.returncode != 0
+    assert (tmp_path / "plain").exists()
+
+
+def test_the_script_removes_its_folders_only_through_that_guard() -> None:
+    for script in (SCRIPT, LIB):
+        text = script.read_text()
+        assert text.count("rm -rf") == text.count('rm -rf -- "$1"'), script.name
+
+
+# Something cleared /tmp while runs were going: lock and ticket files went from under their holders
+def test_a_slot_whose_lock_file_was_deleted_stays_held(slot_base: Path, tmp_path: Path) -> None:
+    holding = slots_held(slot_base, tmp_path, 0)
+    holding.__enter__()
+    try:
+        Path(f"{slot_base}.0").unlink()
+        assert take_slot(slot_base, seconds=2.5, KARAOKE_TEST_SLOTS="1") is None
+        busy = machine(tmp_path, load=999)
+        assert take_slot(slot_base, seconds=1.5, KARAOKE_TEST_SLOTS=THREE_SLOTS, **busy) is None
+    finally:
+        holding.__exit__(None, None, None)
+
+
+def test_a_waiting_run_whose_ticket_was_deleted_still_gets_its_slot(slot_base: Path, tmp_path: Path) -> None:
+    holding = slots_held(slot_base, tmp_path, 0)
+    holding.__enter__()
+    with waiting_run(slot_base, tmp_path) as waiter:
+        for ticket in slot_base.parent.glob(f"{slot_base.name}.ticket.*"):
+            ticket.unlink()
+        holding.__exit__(None, None, None)
+        os.killpg(waiter.pid, signal.SIGCONT)
+        assert waiter.wait(timeout=10) == 0
