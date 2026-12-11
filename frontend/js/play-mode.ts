@@ -16,3 +16,8 @@ export function partyUrl(search: string): string {
   const query = params.toString();
   return query ? `tv.html?${query}` : "tv.html";
 }
+
+/** The solo player, on the song on stage when there is one. */
+export function soloUrl(_turn: Pick<Turn, "song_id" | "singers"> | null): string {
+  return "";
+}
