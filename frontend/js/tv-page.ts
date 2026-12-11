@@ -1,4 +1,4 @@
-// The TV page (tv.html): the night on a big screen. Wiring only: tv.ts decides, this draws.
+// The TV page (the party screen: player.html in party mode): the night on a big screen. Wiring only: tv.ts decides, this draws.
 import { isHost } from "./account.js";
 import { byId as $, keyIsTaken, say } from "./dom.js";
 import { controlMessage, type ControlId } from "./controls.js";

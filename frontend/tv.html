@@ -6,80 +6,9 @@
 <title>Karaoke night</title>
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/ui.css">
-<link rel="stylesheet" href="css/tv.css">
+<script type="module" src="js/tv-alias.js"></script>
 </head>
 <body>
-<div id="tv-root">
-  <header>
-    <span id="tv-now-tag" class="tag">Now singing</span>
-    <span id="tv-who"></span>
-    <span id="tv-song"></span>
-    <span id="tv-rec" role="status" hidden></span>
-    <span id="tv-link" role="status" hidden></span>
-    <a id="tv-solo" href="player.html">Solo mode</a>
-  </header>
-  <main>
-    <iframe id="tv-frame" title="The song" allow="autoplay" hidden></iframe>
-    <div id="tv-video-box" data-layout="hidden" hidden><video id="tv-video" muted playsinline autoplay aria-label="The singer"></video></div>
-    <section id="tv-boards" aria-label="Scoreboard" hidden>
-      <div class="board">
-        <h2>Tonight</h2>
-        <ol id="tv-night"></ol>
-        <p id="tv-night-leaders"></p>
-      </div>
-      <div id="tv-song-board-box" class="board" hidden>
-        <h2 id="tv-song-board-title"></h2>
-        <ol id="tv-song-board"></ol>
-      </div>
-    </section>
-    <div id="tv-idle"><strong>Nobody is singing yet</strong></div>
-  </main>
-  <aside>
-    <div id="tv-score-box" class="card" hidden>
-      <h2 id="tv-score-label">Score</h2>
-      <div id="tv-score" aria-live="off"></div>
-    </div>
-    <div class="card">
-      <h2>Up next</h2>
-      <ol id="tv-upnext"></ol>
-      <p id="tv-upnext-empty"></p>
-      <p id="tv-more" hidden></p>
-    </div>
-    <div class="card">
-      <h2>Singer's video</h2>
-      <select id="tv-video-mode" aria-label="Where the singer's video shows (press V on a keyboard to change)">
-        <option value="box">In a box at the top of the notes</option>
-        <option value="background">Dimmed behind the song</option>
-        <option value="off">Off</option>
-      </select>
-    </div>
-    <div class="card join">
-      <div id="tv-remote-code" hidden>
-        <h2>Scan to connect a remote</h2>
-        <div id="tv-qr" class="qr" role="img" aria-label="QR code to connect a phone remote"></div>
-        <a id="tv-remote-link"></a>
-        <p id="tv-remote-note" class="note" role="note" hidden></p>
-      </div>
-      <div id="tv-code-box" hidden>
-        <h2>A phone for a singer</h2>
-        <select id="tv-code-singer" aria-label="Whose phone"></select>
-        <button id="tv-code-show" class="btn">Show a code</button>
-        <div id="tv-code-qr" class="qr" role="img" hidden></div>
-        <a id="tv-code-link" hidden></a>
-        <p id="tv-code-problem" role="status" hidden></p>
-      </div>
-      <p id="tv-secure-note" class="note" role="note" hidden></p>
-      <a id="tv-secure-switch" hidden></a>
-      <p id="tv-join-status" class="sr-only" role="status"></p>
-      <p id="tv-problem" role="status" hidden></p>
-      <p id="tv-no-host" class="note" role="note" hidden></p>
-    </div>
-  </aside>
-</div>
-<div id="tv-start-box" hidden>
-  <p>The browser needs one press before it lets the TV make sound.</p>
-  <button id="tv-start" class="btn btn-primary">Start the night</button>
-</div>
-<script type="module" src="js/tv-page.js"></script>
+<p>The party screen is now <a href="player.html?mode=party">player.html in party mode</a>.</p>
 </body>
 </html>

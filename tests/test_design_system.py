@@ -144,7 +144,6 @@ PRIMARY = {
     "index.html": "process-selected",
     "lab.html": "save",
     "phone.html": "start-mic",
-    "tv.html": "tv-start",
     "remote.html": "remote-next",
 }
 

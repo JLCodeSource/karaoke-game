@@ -1,8 +1,8 @@
-// The TV page (tv.html) as its tests need it: every element it declares, as it starts.
+// The TV page (the party screen, in player.html) as its tests need it: every element it declares, as it starts.
 import { readFileSync } from "node:fs";
 import { installDeclaredPage, setGlobal, type FakePage } from "./fake-dom.ts";
 
-const html = readFileSync(new URL("../tv.html", import.meta.url), "utf8");
+const html = readFileSync(new URL("../player.html", import.meta.url), "utf8");
 
 export const installTvPage = (): FakePage => installDeclaredPage(html);
 
