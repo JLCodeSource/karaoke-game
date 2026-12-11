@@ -5,14 +5,12 @@ import { fetchSong, normalizeSong } from "./api.js";
 import { needHost, showNeedHost } from "./host-key.js";
 import { describeSaved, saveGuestResult, saveResult, songBoard } from "./performances.js";
 import { whoAmI, type Player } from "./account.js";
-import { describeDifficulty, stars } from "./difficulty.js";
-import { changeSong, explainStatus, fetchStatus, listSongs } from "./ingest.js";
 import { wordTimingOutcome } from "./word-timing.js";
-import { SORTS, applyLibrary, coverUrl, debounce, describeSong, libraryParams, songPage, type SongSummary } from "./library.js";
+import { songPage } from "./library.js";
 import { createReporter, installBackingHook, installControlHook } from "./tv-bridge.js";
 import { applyControl, type PlayingPage } from "./play-controls.js";
 import { loadVoiceLevel, saveVoiceLevel } from "./voice-stage.js";
-import { createQueueClient, describeQueueError, inOrder, describeTurn, mayChange, nextWaiting, parseSingers, turnUrl } from "./queue.js";
+import { createQueueClient, describeTurn, nextWaiting, turnUrl } from "./queue.js";
 
 const queue = createQueueClient();
 
@@ -49,7 +47,7 @@ import { SHOW, loadSingerName, loadBoard, recordScore, saveSingerName, type Boar
 import { readText, writeText } from "./number-storage.js";
 import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
-import { byId as $, makeBadge, makeButton, setText, keyIsTaken } from "./dom.js";
+import { byId as $, setText, keyIsTaken } from "./dom.js";
 import { describeError } from "./errors.js";
 import { insecureNotice, showSecureNotice } from "./secure-context.js";
 import { remoteLink } from "./tv.js";
@@ -75,7 +73,6 @@ interface Frame {
 }
 
 const debugParam = params.get("debug"); // carried through song choices so the flag survives the page change
-const debugSuffix = debugParam === null ? "" : `&debug=${encodeURIComponent(debugParam)}`;
 const debugging = debugParam !== null; // ?debug: the raw pitch readings, the song id box, the host tools
 // ?debug=pitch also keeps every pitch frame of a run and uploads it when the run stops (docs/testing.md); the detector
 // runs here on the player whichever microphone the sound came from, so this is the one place that traces.
@@ -842,161 +839,11 @@ async function startNextTurn(): Promise<void> {
   }
 }
 
-async function renderQueue(): Promise<void> {
-  const box = $("queue-box");
-  let turns;
-  let host;
-  try {
-    ({ turns, host } = await queue.list());
-  } catch (err) {
-    box.hidden = false;
-    $("queue-list").textContent = "";
-    $("queue-error").textContent = describeQueueError(err);
-    $("queue-error").hidden = false;
-    $<HTMLButtonElement>("queue-start").disabled = true;
-    return;
-  }
-  $("queue-error").hidden = true;
-  const list = $("queue-list");
-  list.textContent = "";
-  for (const turn of turns) {
-    const li = document.createElement("li");
-    li.textContent = describeTurn(turn);
-    if (turn.status === "singing") {
-      li.className = "singing";
-      li.prepend("Now: ");
-    } else if (mayChange(turn, host)) {
-      const controls: [string, string, () => Promise<unknown>][] = [
-        ["\u2191", "Earlier", () => queue.move(turn.entry_id, -1)],
-        ["\u2193", "Later", () => queue.move(turn.entry_id, 1)],
-        ["\u2715", "Remove", () => queue.remove(turn.entry_id)],
-      ];
-      for (const [text, label, change] of controls) {
-        li.append(makeButton(text, `${label}: ${describeTurn(turn)}`, () => change().catch(showStatusError))); // the event redraws
-      }
-    }
-    list.append(li);
-  }
-  const waiting = nextWaiting(turns);
-  $<HTMLButtonElement>("queue-start").disabled = !waiting;
-  $<HTMLButtonElement>("queue-start").textContent = turns.some((t) => t.status === "singing") ? "Next turn" : "Start the first turn";
-  $<HTMLButtonElement>("queue-start").onclick = startNextTurn;
-  box.hidden = false;
-}
-const refreshQueue = inOrder(renderQueue);
-
 /** Show the song's cover in ``img``, or hide the image (without a src: an empty one would ask for the page itself). */
 function showCover(img: HTMLImageElement, url: string | null): void {
   if (url) img.src = url;
   else img.removeAttribute("src");
   img.hidden = url === null;
-}
-
-/**
- * Under a song that is not ready: what its status says (why it failed, or each step's progress), and for a failed one
- * Try again and Remove (a second press removes). `changed` lists the songs again after either.
- */
-async function explainSong(li: HTMLLIElement, song: SongSummary, changed: () => Promise<void>): Promise<void> {
-  li.querySelector(".song-problem")?.remove();
-  const box = document.createElement("p");
-  box.className = "song-problem";
-  const why = document.createElement("span");
-  why.className = "song-why";
-  box.append(why);
-  try {
-    const status = await fetchStatus(song.song_id);
-    why.textContent = explainStatus(status);
-    if (status.status === "failed") {
-      const act = (change: "retry" | "remove", done: string) => () =>
-        changeSong(song.song_id, change)
-          .then(() => {
-            $("status").textContent = done;
-            return changed();
-          })
-          .catch(showStatusError);
-      const remove = makeButton("Remove", `Remove ${song.title}`, () => {
-        if (remove.textContent !== "Remove") return act("remove", `${song.title} is removed.`)();
-        remove.textContent = "Press again to remove";
-      });
-      box.append(" ", makeButton("Try again", `Try ${song.title} again`, act("retry", `${song.title} is queued again: it can be sung once it is ready.`)), " ", remove);
-    }
-  } catch (err) {
-    why.textContent = describeError(err);
-  }
-  li.append(box);
-}
-
-function renderSongList(songs: SongSummary[], changed: () => Promise<void> = async () => {}): void {
-  const ul = $("song-list");
-  ul.textContent = "";
-  for (const song of songs) {
-    const { label, playable, badges } = describeSong(song);
-    const li = document.createElement("li");
-    const cover = coverUrl(song);
-    if (cover) {
-      const img = document.createElement("img");
-      img.className = "cover";
-      img.src = cover;
-      img.alt = "";
-      img.loading = "lazy";
-      li.append(img);
-    }
-    if (playable) {
-      const a = document.createElement("a");
-      a.href = `?id=${encodeURIComponent(song.song_id)}${debugSuffix}`;
-      a.textContent = label;
-      const add = document.createElement("button");
-      add.textContent = "Queue";
-      add.title = "Add a turn for the singers named above (nobody named: open to anyone)";
-      add.onclick = () =>
-        queue
-          .add(song.song_id, parseSingers($<HTMLInputElement>("queue-singer").value), { fair: $<HTMLInputElement>("queue-fair").checked })
-          .catch(showStatusError); // the queue event redraws the list
-      li.append(a, add);
-    } else {
-      li.className = "unplayable";
-      li.append(label);
-    }
-    const starText = stars(song.difficulty);
-    if (starText) {
-      const rating = document.createElement("span");
-      rating.className = "stars";
-      rating.textContent = starText;
-      rating.title = describeDifficulty(song.difficulty);
-      rating.setAttribute("aria-label", rating.title);
-      li.append(" ", rating);
-    }
-    for (const [i, text] of badges.entries()) {
-      // a song that is not ready ends on its state: pressing it says why, and what can be done
-      if (playable || i < badges.length - 1) li.append(makeBadge(text));
-      else li.append(Object.assign(makeButton(text, `${text}: why, and what next`, () => explainSong(li, song, changed)), { className: "badge" }));
-    }
-    ul.append(li);
-  }
-  $("song-empty").hidden = songs.length > 0;
-  $("song-count").textContent = songs.length ? `(${songs.length})` : "";
-}
-
-async function showSongList(): Promise<void> {
-  void refreshQueue();
-  queue.subscribe(() => void refreshQueue()); // every screen sees every change
-  const sort = $<HTMLSelectElement>("song-sort");
-  if (!sort.options.length) {
-    for (const [value, text] of Object.entries(SORTS)) sort.append(new Option(text, value));
-  }
-  const refresh = async () => {
-    const choice = { q: $<HTMLInputElement>("song-search").value, sort: sort.value };
-    try {
-      const songs = applyLibrary(await listSongs({ params: libraryParams(choice) }), choice);
-      renderSongList(songs, refresh);
-      $("song-list-box").hidden = false;
-    } catch {
-      /* no backend or no songs yet: ?debug has an id box */
-    }
-  };
-  $<HTMLInputElement>("song-search").oninput = debounce(refresh, 250);
-  sort.onchange = refresh;
-  await refresh();
 }
 
 /** The "Get word timing" button under the lyrics: asks LRCLIB (through the server) and says what came back. It is a
@@ -1047,7 +894,7 @@ async function init(): Promise<void> {
     void go();
   };
   if (useMock || params.get("id")) void go();
-  else void showSongList();
+  else if (!debugging) location.replace("./"); // the library lists the songs and runs the queue; ?debug has the id box
 }
 if (playMode(location.search) === "party") location.replace(partyUrl(location.search));
 else void init();

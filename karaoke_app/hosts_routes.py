@@ -20,6 +20,7 @@ from auth import get_host_audit, host_only
 from host_audit import Actor, HostAudit, grant_host, revoke_host
 from players import AdminIsHostError, NotApprovedError, SecondFactorNeededError, UnknownPlayerError
 from players_routes import AccountsDep, Me
+from responses import no_content
 
 router = APIRouter(dependencies=[Depends(host_only)])
 ActorDep = Annotated[Actor, Depends(host_only)]
@@ -73,7 +74,7 @@ async def revoke(player_id: uuid.UUID, accounts: AccountsDep, actor: ActorDep, a
         raise HTTPException(status.HTTP_409_CONFLICT, "An administrator is always a host") from err
     if former is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That player is not a host")
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return no_content()
 
 
 @router.get("/api/v1/host-actions")

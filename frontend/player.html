@@ -22,26 +22,6 @@
     <button type="submit">Load</button>
     <a href="?mock=1">Try mock data</a>
   </form>
-  <section id="queue-box" hidden>
-    <h2>Tonight's queue</h2>
-    <div class="controls">
-      <input id="queue-singer" maxlength="100" placeholder="Who sings? Ann, Bob - blank for anyone" aria-label="Singers to add">
-      <label title="Put a singer's turn where nobody gets a second turn before everyone has had one"><input id="queue-fair" type="checkbox" checked> Fair rotation</label>
-      <span class="hint">then press Queue next to a song</span>
-    </div>
-    <p id="queue-error" class="hint" hidden></p>
-    <ol id="queue-list"></ol>
-    <button id="queue-start" disabled>Start the first turn</button>
-  </section>
-  <section id="song-list-box" hidden>
-    <h2>Your songs <small id="song-count"></small></h2>
-    <div class="controls">
-      <input id="song-search" type="search" placeholder="Search title or artist" aria-label="Search songs">
-      <select id="song-sort" aria-label="Sort songs"></select>
-    </div>
-    <ul id="song-list"></ul>
-    <p id="song-empty" hidden>No songs match.</p>
-  </section>
   <div id="status" role="status"></div>
   <section id="player" hidden>
     <div id="stage">
