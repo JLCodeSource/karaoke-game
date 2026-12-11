@@ -4,6 +4,7 @@
 import {
   createBackoff, createPlayerCall, FINAL_CLOSES, followTracks, openRoom, openSocket, playerSocketUrl, type PhoneRoom, type RecordingRequest, type RecordingState, type SeatInfo, type SignalMessage,
 } from "./phone.js";
+import { sameName } from "./names.js";
 
 /** How many sing at once: the server lets no more than this many phones have their mic on. */
 export const MAX_SINGERS = 2;
@@ -49,7 +50,7 @@ export interface RoomClient {
 export function singerSeats(seats: readonly Seat[], singers: readonly string[]): (Seat | null)[] {
   const mics = seats.filter((seat) => seat.mic);
   if (!singers.length) return mics.slice(0, MAX_SINGERS);
-  const named = singers.slice(0, MAX_SINGERS).map((name) => mics.find((seat) => seat.name.toLowerCase() === name.toLowerCase()) ?? null);
+  const named = singers.slice(0, MAX_SINGERS).map((name) => mics.find((seat) => sameName(seat.name, name)) ?? null);
   const others = mics.filter((seat) => !named.includes(seat));
   return named.map((seat) => seat ?? others.shift() ?? null);
 }

@@ -3,6 +3,7 @@
 import type { ComboResult } from "./combo.js";
 import { JUDGEMENTS, type Tally } from "./judgement.js";
 import type { KeyValueStorage } from "./types.js";
+import { sameName } from "./names.js";
 
 /** One entry on a board; `at` is milliseconds since the epoch. */
 export interface BoardEntry {
@@ -89,7 +90,7 @@ export function recordScore(
 ): RecordedScore {
   const entry: BoardEntry = { name: cleanName(name), score: Math.round(score), at, ...(judgements && { judgements }), ...(combo && { combo }) };
   const before = loadBoard(songId, storage);
-  const mine = before.filter((e) => e.name.toLowerCase() === entry.name.toLowerCase());
+  const mine = before.filter((e) => sameName(e.name, entry.name));
   const board = [...before, entry].sort(byScore).slice(0, KEEP);
   write(storage, boardKey(songId), board);
   const index = board.indexOf(entry);
