@@ -265,7 +265,7 @@ e2e_environment() {
   export REDPANDA_BROKERS=redpanda:9092 KARAOKE_API_KEY=e2e-api-key KARAOKE_MCP_TOKEN=e2e-mcp-token
   export REDPANDA_SASL_USER=e2e REDPANDA_SASL_PASSWORD=e2e-redpanda-password-not-a-secret
   export POSTGRES_PASSWORD=e2e-postgres-password-not-a-secret
-    export SIGN_UP=open # the specs sign new players up and use them at once
+  export SIGN_UP=open # the specs sign new players up and use them at once
 }
 
 e2e_section() {
