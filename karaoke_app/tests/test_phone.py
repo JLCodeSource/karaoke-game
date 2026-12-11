@@ -56,11 +56,15 @@ def _open(client: TestClient) -> tuple[str, str, str]:
     return body["room"], body["player_token"], fragment["token"][0]
 
 
-def _resume_secret(guest: WebSocketTestSession) -> str:
-    """The first message a phone is sent: the secret it must show to reconnect while it is the live phone."""
+def _hello(guest: WebSocketTestSession) -> tuple[str, str]:
+    """The first message a phone is sent: the secret it must show to take its seat again, and the seat's id."""
     hello = guest.receive_json()
     assert hello["type"] == "resume"
-    return str(hello["secret"])
+    return str(hello["secret"]), str(hello["seat"]["id"])
+
+
+def _resume_secret(guest: WebSocketTestSession) -> str:
+    return _hello(guest)[0]
 
 
 def _refusal(client: TestClient, url: str) -> int:

@@ -2,17 +2,9 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from starlette.testclient import WebSocketTestSession
-from test_phone import PEER, _open, _refusal
+from test_phone import PEER, _hello, _open, _refusal
 
 from phone_routes import CLOSE_TAKEN
-
-
-def _hello(guest: WebSocketTestSession) -> str:
-    """A phone's first message: its resume secret and its seat. Returns the seat's id."""
-    hello = guest.receive_json()
-    assert hello["type"] == "resume"
-    return str(hello["seat"]["id"])
 
 
 def test_two_phones_share_a_room_each_with_its_own_seat(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -23,11 +15,11 @@ def test_two_phones_share_a_room_each_with_its_own_seat(client: TestClient, monk
         client.websocket_connect(PEER.format(room, "player", player)) as host,
         client.websocket_connect(url) as first,
     ):
-        one = _hello(first)
+        one = _hello(first)[1]
         assert host.receive_json()["seat"]["id"] == one
         first.receive_json()  # the player is there
         with client.websocket_connect(url) as second:
-            two = _hello(second)
+            two = _hello(second)[1]
             assert one != two
             assert host.receive_json()["seat"]["id"] == two
             second.receive_json()
@@ -48,7 +40,7 @@ def test_a_player_that_joins_hears_of_every_phone_already_there(client: TestClie
     room, player, phone = _open(client)
     url = PEER.format(room, "phone", phone)
     with client.websocket_connect(url) as first, client.websocket_connect(url) as second:
-        ids = [_hello(first), _hello(second)]
+        ids = [_hello(first)[1], _hello(second)[1]]
         with client.websocket_connect(PEER.format(room, "player", player)) as host:
             assert [host.receive_json()["seat"]["id"] for _ in ids] == ids
             assert first.receive_json() == second.receive_json() == {"type": "peer", "state": "joined"}
@@ -61,7 +53,7 @@ def test_a_message_for_a_seat_that_is_not_there_goes_nowhere(client: TestClient,
         client.websocket_connect(PEER.format(room, "player", player)) as host,
         client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
     ):
-        one = _hello(guest)
+        one = _hello(guest)[1]
         host.receive_json()
         guest.receive_json()
         host.send_json({"type": "answer", "sdp": "lost", "seat": "nobody"})
