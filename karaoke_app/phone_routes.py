@@ -492,11 +492,12 @@ async def room_socket(
     if isinstance(room, int):
         await _turn_away(websocket, room)
         return
-    seat = room.claim_seat(resume) if role == "phone" else None
-    if role == "phone" and seat is None:  # every seat is another phone's
-        await _turn_away(websocket, CLOSE_TAKEN)
-        return
-    if seat is not None:
+    seat = None
+    if role == "phone":
+        seat = room.claim_seat(resume)
+        if seat is None:  # every seat is another phone's
+            await _turn_away(websocket, CLOSE_TAKEN)
+            return
         seat.sign_in(await _signed_in(websocket))
     await websocket.accept()
     if role == "player" and release:  # a new singer's turn
