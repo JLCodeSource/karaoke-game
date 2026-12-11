@@ -8,7 +8,7 @@ import { showFolders } from "./home-folders.js";
 import { nameControls } from "./home-names.js";
 import { changeSong, explainStatus, fetchStatus, listAllSongs } from "./ingest.js";
 import { debounce, libraryParams, songPage } from "./library.js";
-import { createQueueClient, describeQueueError } from "./queue.js";
+import { createQueueClient, describeQueueError, parseSingers } from "./queue.js";
 import {
   importLabel,
   importOneSong,
@@ -76,10 +76,12 @@ function drawState(tr: ItemRow): void {
   }
 }
 
-/** Put a ready song in the night's queue. */
+/** Put a ready song in the night's queue, for the singers named beside it, else for whoever is signed in. */
 async function addToQueue(songId: string, title: string): Promise<void> {
   try {
-    await queueClient.add(songId, myName ? [myName] : []);
+    const named = parseSingers($<HTMLInputElement>("tonight-singer").value);
+    const singers = named.length ? named : myName ? [myName] : [];
+    await queueClient.add(songId, singers, { fair: $<HTMLInputElement>("tonight-fair").checked });
     say(`Added ${title} to the queue.`);
   } catch (err) {
     say(describeQueueError(err));
