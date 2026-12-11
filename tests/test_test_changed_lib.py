@@ -1055,7 +1055,7 @@ def test_each_run_has_a_temporary_folder_of_its_own_and_removes_it(repo: Path, t
     assert list(outer.iterdir()) == []
 
 
-@pytest.mark.parametrize(("machine", "slots"), [("20 61", 3), ("4 15", 1), ("2 4", 1), ("64 32", 2), ("64 256", 10)])
+@pytest.mark.parametrize(("machine", "slots"), [("20 61", 2), ("4 15", 1), ("2 4", 1), ("64 32", 2), ("64 256", 2)])
 def test_the_number_of_test_slots_follows_the_machines_cores_and_memory(repo: Path, machine: str, slots: int) -> None:
     assert sh(repo, f"default_slots {machine}").stdout.strip() == str(slots)
 
