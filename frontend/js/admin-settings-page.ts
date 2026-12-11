@@ -1,7 +1,7 @@
 // The Admin page's settings (admin.html). A stored secret never comes back: the page only says whether one is set.
 import { byId as $ } from "./dom.js";
 import { describeError } from "./errors.js";
-import { readSettings, removeAcoustidKey, saveAcoustidKey, type Settings } from "./admin.js";
+import { allowRenaming, readSettings, removeAcoustidKey, saveAcoustidKey, type Settings } from "./admin.js";
 
 const STATES = {
   app: "Set.",
@@ -9,7 +9,21 @@ const STATES = {
   none: "Not set.",
 } as const;
 
-function draw({ acoustid_key }: Settings): void {
+const RENAMING_STATES = {
+  off: "Renaming is off: no file is renamed.",
+  on: "Renaming is on: a host may rename a file from the library. Undo is offered for each rename.",
+  readOnly: "The music folder is mounted read-only (MUSIC_READ_ONLY=true in .env), so no file can be renamed. Remove that setting and restart to allow it.",
+} as const;
+
+function drawRenaming({ allowed, read_only }: Settings["renaming"]): void {
+  const box = $<HTMLInputElement>("renaming-allowed");
+  box.checked = allowed;
+  box.disabled = read_only;
+  $("renaming-state").textContent = RENAMING_STATES[read_only ? "readOnly" : allowed ? "on" : "off"];
+}
+
+function draw({ acoustid_key, renaming }: Settings): void {
+  drawRenaming(renaming);
   $("acoustid-state").textContent = STATES[acoustid_key.source ?? "none"];
   $("acoustid-save").textContent = acoustid_key.set ? "Replace key" : "Save key";
   $("acoustid-remove").hidden = acoustid_key.source !== "app";
@@ -44,6 +58,7 @@ $("acoustid-save").onclick = () => {
     box.value = "";
   });
 };
+$("renaming-allowed").onchange = () => change(() => allowRenaming($<HTMLInputElement>("renaming-allowed").checked));
 $("acoustid-remove").onclick = () => change(removeAcoustidKey);
 
 void showSettings();
