@@ -86,7 +86,8 @@ const keeper = createPerformanceKeeper({
     pushRecordingState(frame.contentWindow, state); // the phone shows it too
   },
 });
-const rooms = installRoomKeeper(window, createTvRoom()); // one phone room for the night, and the call with the singer's phone
+const room = createTvRoom(); // the night's phone room, and the calls with the singers' phones
+const rooms = installRoomKeeper(window, room);
 installVideoSink(window, {
   show(stream) {
     video.show(stream);
@@ -173,6 +174,7 @@ function drawUpNext(upcoming: readonly Turn[], more: number): void {
 
 const screen: TvScreen = {
   show({ now, upcoming, more }) {
+    room.singers(now?.singers ?? []); // a duet may be joined mid-song
     const text = now ? headline(now) : { who: "", song: "" };
     $("tv-now-tag").hidden = !now;
     $("tv-who").textContent = text.who;

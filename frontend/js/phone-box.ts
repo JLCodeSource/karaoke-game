@@ -3,6 +3,7 @@ import { byId as $ } from "./dom.js";
 import { showQr } from "./qr-svg.js";
 import { describeError } from "./errors.js";
 import { installRecordingStateHook, tvRecordingRequester, tvRoomKeeper, tvVideoPublisher, type RoomKeeper } from "./tv-bridge.js";
+import type { SingerFeed } from "./second-singer.js";
 import { CLOSE_NO_ROOM, followTracks, openPhoneLink, type LinkHealth, type LinkState, type PhoneLink, type RecordingRequest, type RecordingState } from "./phone.js";
 
 const STATES: Record<LinkState, string> = {
@@ -30,6 +31,8 @@ export interface PhoneBoxOptions {
   publishVideo?: (stream: MediaStream | null) => void;
   /** A stream of just these tracks (default `new MediaStream(tracks)`). */
   makeStream?: (tracks: MediaStreamTrack[]) => MediaStream;
+  /** A second singer's sound, from a TV page that holds their call (null: they have gone). */
+  onSecond?: (feed: SingerFeed | null) => void;
 }
 
 export function setupPhoneBox(
@@ -39,6 +42,7 @@ export function setupPhoneBox(
     requestRecording = fromFramingTv(tvRecordingRequester),
     rooms = fromFramingTv(tvRoomKeeper),
     makeStream = (tracks) => new MediaStream(tracks),
+    onSecond,
   }: PhoneBoxOptions = {},
 ): void {
   let link: PhoneLink | null = null;
@@ -89,6 +93,7 @@ export function setupPhoneBox(
       // the TV page holds the room and the call; a player of its own opens them itself
       link = await (rooms?.link ?? openPhoneLink)({
         ...(room ? { room } : {}),
+        ...(onSecond ? { onSecond } : {}),
         release,
         onClosed: (code) => {
           if (code === CLOSE_NO_ROOM && room) void startOver(); // the night's room has ended: a fresh one, which the next turns join

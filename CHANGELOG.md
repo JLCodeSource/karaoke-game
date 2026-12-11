@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* Two phones can sing a turn on the TV, each with their own line and score: a duet, or a second singer joining mid-song.
 * The library can be sorted by newest, title or artist, and shows each rated song's difficulty stars.
 
 ### Administrators, sign-up approval and an Admin page

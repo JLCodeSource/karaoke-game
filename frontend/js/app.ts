@@ -1,4 +1,4 @@
-import { createSecondSinger } from "./second-singer.js";
+import { createSecondSinger, type SingerFeed } from "./second-singer.js";
 import { resultOf, voicedAny, type SingerResult } from "./singer-track.js";
 import { partyUrl, playMode } from "./play-mode.js";
 import { fetchSong, normalizeSong } from "./api.js";
@@ -551,6 +551,9 @@ function setup(loaded: Song): void {
   const takes = createTakeKeeper(song.id, () => signedIn !== null);
   // Over plain http the browser has no audioWorklet: say so before any phone joins, and offer the https address.
   void remoteLink({ origin: location.origin }).then((remote) => showSecureNotice("secure-note", "secure-switch", insecureNotice(window.isSecureContext, location.href, remote)));
+  /** The TV page hands over (or takes back) the second singer. */
+  const takeSecond = (feed: SingerFeed | null): void =>
+    void second.take(feed).then(() => render(songTime()), (e: unknown) => ($("status").textContent = micProblem("Second microphone", e)));
   setupPhoneBox(async (stream, link) => {
     try {
       takes.setStream(stream);
@@ -568,7 +571,7 @@ function setup(loaded: Song): void {
     } catch (e) {
       $("status").textContent = micProblem("Phone microphone", e);
     }
-  });
+  }, { onSecond: takeSecond });
 
   $<HTMLButtonElement>("calibrate").onclick = async () => {
     if (!mic || fakeMic) return;
