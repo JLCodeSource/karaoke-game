@@ -15,6 +15,7 @@ from pydantic import BaseModel, StringConstraints
 from app_settings import ACOUSTID_KEY, AppSettings, NoEncryptionKeyError, Source, secret_and_source
 from auth import admin_only, get_host_audit
 from host_audit import Actor, HostAudit, log_host_action
+from responses import no_content
 
 router = APIRouter(prefix="/api/v1/admin/settings", dependencies=[Depends(admin_only)])
 ActorDep = Annotated[Actor, Depends(admin_only)]
@@ -61,11 +62,11 @@ async def store_acoustid_key(body: AcoustidKey, settings: SettingsDep, actor: Ac
     except NoEncryptionKeyError as err:
         raise HTTPException(status.HTTP_409_CONFLICT, "Set KARAOKE_API_KEY first: it encrypts stored secrets") from err
     await log_host_action(audit, actor, "set AcoustID key")
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return no_content()
 
 
 @router.delete("/acoustid-key", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_acoustid_key(settings: SettingsDep, actor: ActorDep, audit: AuditDep) -> Response:
     await _stored(settings).remove(ACOUSTID_KEY)
     await log_host_action(audit, actor, "remove AcoustID key")
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return no_content()
