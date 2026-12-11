@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { manualTimers, setGlobal, settle } from "./fake-dom.ts";
-import { fetchStub, reply } from "./helpers.ts";
+import { fetchStub, reply, readCss } from "./helpers.ts";
 import { installPlayer, manualIntervals, songPayload } from "./player-page.ts";
 
 const player = installPlayer("?id=s1&fakemic=1&singer=Ann");
@@ -71,7 +71,7 @@ test("the tally is kept on the local board and sent to the server with the score
 });
 
 const html = readFileSync(new URL("../player.html", import.meta.url), "utf8");
-const css = readFileSync(new URL("../css/player.css", import.meta.url), "utf8"); // the page's rules
+const css = readCss("player"); // the page's rules
 
 test("the flash sits in the stage above the lyrics and asks for no motion under reduced-motion", () => {
   const flash = html.indexOf('id="note-flash"');

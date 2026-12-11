@@ -4,10 +4,24 @@
 
 * The player no longer shows singers the song id box or the "Try mock data" link (open it with `?debug=1` for them),
   and **Get word timing** shows only to a host.
+* On the TV, the singer's video box sits at the top edge of the notes, over the ones already sung, instead of taking
+  a column beside the song.
+* The playing page has two modes with a switch between them: **Party mode** on the player opens the night's screen, and
+  **Solo mode** on that screen opens the song on stage in the player. `player.html?mode=party` is the party screen too.
 * On the TV, the phone's singer is now heard through the speakers: evened out, limited, and set with **Voice level**
   (kept on that device). Recorded performances use the same voice mix. If the room howls, turn the Voice level down.
-
 * A keyboard or presenter's clicker at the TV works the song: left and right arrows jump 5 s, space plays and pauses.
+
+### A phone gets back in without the QR code, and a frozen stream recovers by itself
+
+* **Disconnect** now leaves the phone on its page with a **Reconnect** button, and a closed tab offers the same when
+  `phone.html` is opened again: for half an hour the phone keeps its seat. A phone that left keeps that seat from other
+  phones for a minute (`PHONE_SEAT_GRACE_SECONDS`); a new singer's turn frees it at once.
+* When a phone's video or sound stops arriving for 4 seconds, both ends start the call again by themselves (and rejoin
+  the room if that does not help). The TV says "Reconnecting to the phone..." and then "Phone is back."; the song keeps
+  playing. The TV's own connection to the server is opened again too when it drops.
+* A phone whose browser ended the microphone or camera in the background takes new ones when the page returns.
+* The server log counts stalls and recoveries (no names, codes or addresses).
 
 ### Vocals, 5 s jumps and a livelier player
 

@@ -73,8 +73,10 @@ export class FakePc {
   async addIceCandidate(c: unknown): Promise<void> {
     this.candidates.push(c);
   }
+  /** What getStats() answers; a test sets the media counters. */
+  stats: object[] = [{ type: "candidate-pair", nominated: true, currentRoundTripTime: 0.04 }];
   async getStats(): Promise<Map<number, object>> {
-    return new Map([[1, { type: "candidate-pair", nominated: true, currentRoundTripTime: 0.04 }]]);
+    return new Map(this.stats.map((report, i) => [i + 1, report]));
   }
   close(): void {
     this.closed = true;

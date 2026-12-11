@@ -2,7 +2,7 @@
 // reports its live score and when the song has ended, as window messages to the page that frames it.
 
 import type { ControlMessage } from "./controls.js";
-import type { PhoneRoom, RecordingRequest, RecordingState } from "./phone.js";
+import type { LinkHealth, PhoneRoom, RecordingRequest, RecordingState } from "./phone.js";
 import { turnUrl, type Turn } from "./queue.js";
 
 export const REPORT_SOURCE = "karaoke-player";
@@ -162,6 +162,8 @@ export interface RoomKeeper {
   onCode(listen: (code: MicCode) => void): void;
   /** A phone joined (or left) this player as a mic. */
   joined(on: boolean): void;
+  /** The phone's media stopped, or is moving again. */
+  health(health: LinkHealth): void;
 }
 
 /** The TV page's say on the mic code: shown or hidden, and whether a shown one must be a new one. */
@@ -179,6 +181,8 @@ export interface NightRooms {
   code(show: boolean, fresh: boolean): void;
   /** Hear that a phone joined (or left) the player as a mic. */
   onJoined(listen: (on: boolean) => void): void;
+  /** Hear that the phone's media stopped, or is moving again. */
+  onHealth(listen: (health: LinkHealth) => void): void;
 }
 
 /**
@@ -192,6 +196,7 @@ export function installRoomKeeper(target: object): NightRooms {
   let asked: MicCode = { show: false, fresh: false }; // what the TV page last said about the mic code
   let listen: ((code: MicCode) => void) | null = null; // the player in the frame, hearing it as it changes
   let joined: (on: boolean) => void = () => {};
+  let health: (health: LinkHealth) => void = () => {};
   const keeper: RoomKeeper = {
     get: () => kept,
     set(room) {
@@ -211,6 +216,7 @@ export function installRoomKeeper(target: object): NightRooms {
       listen = next;
     },
     joined: (on) => joined(on),
+    health: (now) => health(now),
   };
   offer(target, PHONE_ROOM, keeper);
   return {
@@ -224,6 +230,9 @@ export function installRoomKeeper(target: object): NightRooms {
     },
     onJoined(next) {
       joined = next;
+    },
+    onHealth(next) {
+      health = next;
     },
     turn(next) {
       const key = JSON.stringify(next ?? []);
@@ -248,6 +257,7 @@ export function tvRoomKeeper(search: string, parent: object | null): RoomKeeper 
     code: () => keeper()?.code?.() ?? { show: false, fresh: false },
     onCode: (listen) => keeper()?.onCode?.(listen),
     joined: (on) => keeper()?.joined?.(on),
+    health: (now) => keeper()?.health?.(now),
   };
 }
 
