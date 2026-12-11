@@ -382,3 +382,8 @@ test("the TV's keyboard works the song: arrows jump 5 s, space plays and pauses"
   press(" ", page.el("tv-start")); // space presses a focused button
   assert.deepEqual(sent, []);
 });
+
+test("the TV page offers its players a link to the room, holding the call itself", () => {
+  const keeper = (window as unknown as { karaokeTvPhoneRoom: { link?: unknown } }).karaokeTvPhoneRoom;
+  assert.equal(typeof keeper.link, "function");
+});

@@ -12,7 +12,8 @@ and the table are updated.
 | **key** | `X-API-Key` header must equal `KARAOKE_API_KEY` (`hmac.compare_digest`; 503 when no key is configured, so unset means disabled, not open) | `auth.require_api_key` |
 | **host-or-key** | the key as above, or a signed-in **host's** session started with the authenticator code or a passkey ([hosts.md](hosts.md)); includes same-origin; a key that is sent is always checked. Only the routes scripts call (the batch runner, the MCP server). `require_host_or_key` also writes every change to the audit log | `auth.host_or_key`, `auth.require_host_or_key` |
 | **host** | a signed-in **host's** second-factor session and nothing else; includes same-origin. The API key does not open it (a key that is sent is ignored). Every other managing route. `require_host` also writes every change to the audit log | `auth.host_only`, `auth.require_host` |
-| **session** | the signed-in player's `karaoke_session` cookie (HttpOnly, SameSite=Lax); 401 without one. The API key is not a session | `players_routes.current_player` |
+| **admin** | a signed-in **administrator's** second-factor session ([admins.md](admins.md)); includes same-origin. The Admin page's routes, which log each change by name | `auth.admin_only` |
+| **session** | the signed-in player's `karaoke_session` cookie (HttpOnly, SameSite=Lax); 401 without one. The API key is not a session. A waiting or just-reset account is 403, except on the routes that manage the account itself | `players_routes.signed_in_account`, `current_player` |
 | **same-origin** | refuses (403) a request whose `Origin` is another site; stops a page a guest visits from driving the app (CSRF) | `players_routes.same_origin` |
 | **open** | no guard; the reason is in the last column | |
 
@@ -83,6 +84,8 @@ Files: `api` = `karaoke_app/api.py`, and so on. "Gap" means a bead has been rais
 | POST | `/api/v1/sessions` | players_routes | same-origin | sign-in |
 | DELETE | `/api/v1/sessions` | players_routes | same-origin | sign-out |
 | GET | `/api/v1/me` | players_routes | open | answers "not signed in" instead of 401, so the page can tell |
+| GET, POST, DELETE | `/api/v1/admin/players` and below | admin_routes | admin | list, approve, refuse, disable, enable, roles, password reset, second factor, delete ([admins.md](admins.md)) |
+| POST | `/api/v1/me/password` | players_routes | session + same-origin | the current password again; wrong ones are rate-limited like sign-ins |
 | GET | `/api/v1/me/totp` | players_routes | session | |
 | POST | `/api/v1/me/totp`, `/confirm`, `/remove` | players_routes | session + same-origin | |
 | POST | `/api/v1/passkeys/options`, `/api/v1/passkeys/sign-in` | passkeys_routes | same-origin | sign-in ceremony |

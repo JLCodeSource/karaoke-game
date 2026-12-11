@@ -1,0 +1,5 @@
+main { max-width: 720px; margin: 0 auto; padding: 20px; }
+h1 { font-size: 1.5rem; }
+#message { color: var(--danger); }
+#players button { margin: 0 8px 8px 0; }
+code { word-break: break-all; }

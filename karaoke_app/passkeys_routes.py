@@ -39,15 +39,16 @@ from webauthn.helpers.structs import (
 
 from client_guards import over_https
 from players_routes import (
+    AccountDep,
     AccountsDep,
     Me,
     PlayerDataDep,
-    PlayerDep,
     _me,
     address_key,
     erase_account,
     record_failed_change,
     record_failure,
+    refuse_if_disabled,
     refuse_if_limited,
     refuse_if_too_many_changes,
     same_origin,
@@ -124,7 +125,7 @@ async def _own_passkeys(accounts: AccountsDep, player_id: str) -> list[PublicKey
 
 
 @router.post("/api/v1/me/passkeys/options", dependencies=[Depends(same_origin)])
-async def passkey_registration_options(request: Request, player: PlayerDep, accounts: AccountsDep) -> Response:
+async def passkey_registration_options(request: Request, player: AccountDep, accounts: AccountsDep) -> Response:
     rp_id, _ = _relying_party(request)
     existing = await _own_passkeys(accounts, player.player_id)
     options = generate_registration_options(
@@ -142,7 +143,7 @@ async def passkey_registration_options(request: Request, player: PlayerDep, acco
 
 
 @router.post("/api/v1/me/passkeys", dependencies=[Depends(same_origin)])
-async def add_passkey(body: CredentialBody, request: Request, player: PlayerDep, accounts: AccountsDep) -> dict[str, Any]:
+async def add_passkey(body: CredentialBody, request: Request, player: AccountDep, accounts: AccountsDep) -> dict[str, Any]:
     rp_id, origin = _relying_party(request)
     expected = challenges.take(_challenge_in(body.credential), f"add:{player.player_id}")
     if expected is None:
@@ -163,12 +164,12 @@ async def add_passkey(body: CredentialBody, request: Request, player: PlayerDep,
 
 
 @router.get("/api/v1/me/passkeys")
-async def list_passkeys(player: PlayerDep, accounts: AccountsDep) -> dict[str, Any]:
+async def list_passkeys(player: AccountDep, accounts: AccountsDep) -> dict[str, Any]:
     return {"passkeys": await accounts.passkeys(player.player_id)}
 
 
 @router.post("/api/v1/me/passkeys/{row_id}/remove", dependencies=[Depends(same_origin)])
-async def remove_passkey(row_id: str, player: PlayerDep, accounts: AccountsDep) -> dict[str, Any]:
+async def remove_passkey(row_id: str, player: AccountDep, accounts: AccountsDep) -> dict[str, Any]:
     refuse_if_too_many_changes(player)
     try:
         removed = await accounts.remove_passkey(player.player_id, row_id)
@@ -214,12 +215,13 @@ async def passkey_sign_in(body: CredentialBody, request: Request, response: Resp
         record_failure(address)
         raise refused from err
     await accounts.update_sign_count(stored["row"], verified.new_sign_count)
+    refuse_if_disabled(player)
     await sign_in_as(response, request, accounts, player.player_id, second_factor=True)
     return _me(player)
 
 
 @router.post("/api/v1/me/delete/options", dependencies=[Depends(same_origin)])
-async def passkey_delete_options(request: Request, player: PlayerDep, accounts: AccountsDep) -> Response:
+async def passkey_delete_options(request: Request, player: AccountDep, accounts: AccountsDep) -> Response:
     owned = await _own_passkeys(accounts, player.player_id)
     if not owned:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "This account has no passkey")
@@ -237,7 +239,7 @@ async def passkey_delete_options(request: Request, player: PlayerDep, accounts: 
 async def delete_account_with_passkey(
     body: CredentialBody,
     request: Request,
-    player: PlayerDep,
+    player: AccountDep,
     accounts: AccountsDep,
     data: PlayerDataDep,
 ) -> Response:

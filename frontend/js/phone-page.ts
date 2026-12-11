@@ -3,8 +3,9 @@
 // tab can come back without scanning the QR code.
 import { byId as $, say as note } from "./dom.js";
 import { describeError } from "./errors.js";
+import { pageStorage } from "./number-storage.js";
 import { startMicPicker } from "./mic-picker.js";
-import { createRejoinStore, type RejoinStorage } from "./rejoin.js";
+import { createRejoinStore } from "./rejoin.js";
 import { createWakeLock } from "./wake-lock.js";
 import { joinAsPhone, parseJoinHash, type CameraFacing, type PhoneSession, type PhoneState, type RecordingState } from "./phone.js";
 
@@ -32,14 +33,7 @@ function say(text: string, state: PhoneState | "ready" | "stopped" | "failed"): 
 }
 
 /** The page's `localStorage`, or null where a browser blocks it. */
-function localStorageOrNull(): RejoinStorage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
-const rejoin = createRejoinStore(localStorageOrNull());
+const rejoin = createRejoinStore(pageStorage("localStorage"));
 
 /** Stop the microphone and leave the room, if this page has joined one (set once it can). */
 let leave = (): boolean => false;

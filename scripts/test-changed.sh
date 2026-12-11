@@ -265,6 +265,7 @@ e2e_environment() {
   export REDPANDA_BROKERS=redpanda:9092 KARAOKE_API_KEY=e2e-api-key KARAOKE_MCP_TOKEN=e2e-mcp-token
   export REDPANDA_SASL_USER=e2e REDPANDA_SASL_PASSWORD=e2e-redpanda-password-not-a-secret
   export POSTGRES_PASSWORD=e2e-postgres-password-not-a-secret
+  export SIGN_UP=open # the specs sign new players up and use them at once
 }
 
 e2e_section() {
@@ -303,6 +304,11 @@ e2e_section() {
   flock "$npm_lock"
   eval "$(python3 scripts/e2e_host.py "$E2E_API_URL" -- "${COMPOSE[@]}")"  # the host the night's tests sign in as
   E2E_NETWORK="${project}_default" browser_e2e "$PWD/frontend"
+  echo "== [$(date -u +%H:%M:%S)] e2e browsers, sign-up approval"
+  SIGN_UP=approval "${COMPOSE[@]}" up -d karaoke-app
+  wait_for "the API (karaoke-app, approval mode)" 120 curl -sf "$E2E_API_URL/health"
+  "${COMPOSE[@]}" exec -T karaoke-app /app/.venv/bin/python -m host_cli promote-admin "$E2E_HOST_NAME"
+  E2E_SIGN_UP=approval E2E_NETWORK="${project}_default" browser_e2e "$PWD/frontend" approval.spec.mjs
 }
 
 # Everything but the coverage gate runs side by side (KARAOKE_TEST_JOBS at once). The sections that start no test servers or

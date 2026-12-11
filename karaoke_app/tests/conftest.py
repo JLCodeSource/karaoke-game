@@ -27,7 +27,7 @@ from store import SongStore
 if TYPE_CHECKING:
     from players import Accounts
 
-pytest_plugins = ("shared.testing.servers", "pg")  # real servers for the integration tests, and the throwaway database
+pytest_plugins = ("shared.testing.servers", "pg", "host_api")  # real servers, a throwaway database, the app on them
 
 os.environ["KARAOKE_DISABLE_TRACKER"] = "1"  # the status tracker needs Redpanda; its logic is tested directly
 os.environ["KARAOKE_DISABLE_BACKFILL"] = "1"  # the startup backfill needs MinIO; backfill() is tested directly
@@ -52,6 +52,9 @@ class TestHosts:
             # No player row behind it: the audit keeps the name and no id, as for a host who deleted their account.
             return PlayerInfo("", "Test host")
         return await self.real.host_for(token) if self.real is not None else None
+
+    async def admin_for(self, token: str | None) -> PlayerInfo | None:
+        return await self.real.admin_for(token) if self.real is not None else None
 
 
 def _test_hosts(request: Request) -> TestHosts:
@@ -108,6 +111,7 @@ SETTINGS_ENV = (
     "PHONE_MAX_MESSAGES_PER_SECOND",
     "PHONE_MAX_BYTES_PER_SECOND",
     "PHONE_JOIN_ATTEMPTS_PER_WINDOW",
+    "SIGN_UP",
     "PHONE_MAX_SEATS",
     "PHONE_SEAT_GRACE_SECONDS",
 )

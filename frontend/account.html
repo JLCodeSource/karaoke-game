@@ -18,6 +18,20 @@
   <h1 id="heading">Sign in</h1>
   <section id="signed-in" hidden>
     <p>Signed in as <strong id="me"></strong>.</p>
+    <p id="waiting" class="warning" role="status" hidden>Your account is waiting for an administrator's approval. Until
+      then your scores are kept as a guest's.</p>
+    <section id="new-password-box" hidden>
+      <h2>Choose a new password</h2>
+      <p class="warning">Your password was reset. Choose one of your own to carry on.</p>
+      <form id="new-password-form">
+        <label class="field" for="current-password">The password you were given</label>
+        <input id="current-password" type="password" autocomplete="current-password" required>
+        <label class="field" for="new-password">New password (at least 10 characters)</label>
+        <input id="new-password" type="password" autocomplete="new-password" required>
+        <p id="new-password-error" role="alert"></p>
+        <button type="submit">Change password</button>
+      </form>
+    </section>
     <p id="claimed" role="status"></p>
     <button id="sign-out">Sign out</button> <a href="recordings.html">Your recordings</a>
     <section id="passkeys-box" hidden>

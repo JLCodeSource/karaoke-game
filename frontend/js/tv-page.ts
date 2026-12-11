@@ -7,6 +7,7 @@ import { soloUrl } from "./play-mode.js";
 import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
 import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushControl, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
+import { createTvRoom } from "./tv-room.js";
 import { insecureNotice, showSecureNotice } from "./secure-context.js";
 import { createDirector, createJoinCodes, headline, HTTPS_NOTE, remoteLink, type JoinScreen, type RemoteLink, type Scoreboard, type TvScreen } from "./tv.js";
 import { watchDesk } from "./tv-desk.js";
@@ -85,7 +86,7 @@ const keeper = createPerformanceKeeper({
     pushRecordingState(frame.contentWindow, state); // the phone shows it too
   },
 });
-const rooms = installRoomKeeper(window); // one phone room for the night: the singer's phone stays between turns
+const rooms = installRoomKeeper(window, createTvRoom()); // one phone room for the night, and the call with the singer's phone
 installVideoSink(window, {
   show(stream) {
     video.show(stream);
