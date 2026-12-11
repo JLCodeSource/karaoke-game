@@ -1,3 +1,4 @@
+import { resultOf, voicedAny, type SingerResult } from "./singer-track.js";
 import { partyUrl, playMode } from "./play-mode.js";
 import { fetchSong, normalizeSong } from "./api.js";
 import { needHost, showNeedHost } from "./host-key.js";
@@ -25,7 +26,7 @@ import { COMBO_SHOW_AT, comboOf, formatCombo, formatComboResult, type ComboResul
 import { SCENES, loadScene, saveScene, sceneColors, sceneMaker, type SceneId } from "./backdrop.js";
 import { createEffects, loadEffects, loadEffectsSound, saveEffects, saveEffectsSound } from "./effects.js";
 import { LOW_MOTION_FRAME_MS, loadLowMotion, prefersReducedMotion, saveLowMotion } from "./motion.js";
-import { JUDGEMENT_LABELS, createJudgementTracker, formatTally, judgementsUpTo, tallyJudgements, type Judgement, type Tally } from "./judgement.js";
+import { JUDGEMENT_LABELS, createJudgementTracker, formatTally, judgementsUpTo, type Judgement, type Tally } from "./judgement.js";
 import { breakdown, createLineJudge, type LineRow } from "./line-score.js";
 import { SPEEDS, createPractice, describeLoop, loopFor, playFrom, type PassResult } from "./practice.js";
 import { createLyricsView } from "./lyrics-view.js";
@@ -582,13 +583,8 @@ function setup(loaded: Song): void {
       list.append(li);
     }
   };
-  /** Whether the singer voiced any note this run (the summary counts unsung notes as done, so it cannot say). */
-  const singerVoiced = (): boolean => song.notes.some((_, i) => scorer.noteResult(i).meanError !== null);
-  /** This run's result, from the scorer: the summary, the judgement tally and the combo. */
-  const resultNow = (): { summary: Summary; judgements: Tally; combo: ComboResult } => {
-    const { best, score } = comboOf(judgementsUpTo(song.notes, scorer));
-    return { summary: scorer.summary(), judgements: tallyJudgements(song.notes, scorer), combo: { best, score } };
-  };
+  const singerVoiced = (): boolean => voicedAny(song.notes, scorer);
+  const resultNow = (): SingerResult => resultOf(song.notes, scorer);
   /** What is kept of this run's result: nothing when nothing was sung. */
   const keptResult = (): ReturnType<typeof resultNow> | null => (mic && !useMock && !jumped && singerVoiced() ? resultNow() : null);
   const showResults = () => {
