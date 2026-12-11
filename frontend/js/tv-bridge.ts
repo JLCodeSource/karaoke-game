@@ -1,6 +1,7 @@
 // The TV page (tv.html) runs the existing player (player.html?tv=1) in a frame and hears from it here: the player
 // reports its live score and when the song has ended, as window messages to the page that frames it.
 
+import type { ControlMessage } from "./controls.js";
 import type { PhoneRoom, RecordingRequest, RecordingState } from "./phone.js";
 import { turnUrl, type Turn } from "./queue.js";
 
@@ -246,4 +247,9 @@ export function tvRoomKeeper(search: string, parent: object | null): RoomKeeper 
     onCode: (listen) => keeper()?.onCode?.(listen),
     joined: (on) => keeper()?.joined?.(on),
   };
+}
+
+/** The TV page's side: a control for the player in `frame` (stub). */
+export function pushControl(_frame: object | null, _message: ControlMessage): boolean {
+  return false;
 }
