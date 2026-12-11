@@ -3,8 +3,10 @@
 import { byId as $, makeButton } from "./dom.js";
 import { AccountError, createAccount, passkeysAvailable, signIn, signInWithPasskey, signOut, whatWentWrong, whoAmI } from "./account.js";
 import { claimGuestScores } from "./performances.js";
+import { pageStorage } from "./number-storage.js";
 import { parseJoinHash } from "./phone.js";
 import { forgetSingers, recentSingers, rememberSinger } from "./recent-singers.js";
+import { createRejoinStore } from "./rejoin.js";
 
 const input = (id: string): HTMLInputElement => $<HTMLInputElement>(id);
 const fail = (text: string): void => {
@@ -74,7 +76,8 @@ $("forget-recent").onclick = () => {
 $("start-mic").addEventListener("click", () => ($("sign-in-box").hidden = true));
 $("stop").addEventListener("click", () => ($("sign-in-box").hidden = false));
 
-if (parseJoinHash(location.hash)) {
+// the page joins from a scanned code, or takes its kept seat again
+if (parseJoinHash(location.hash) ?? createRejoinStore(pageStorage("localStorage")).load()) {
   $("passkey-sign-in").hidden = !passkeysAvailable();
   $("sign-in-box").hidden = false;
   void show();
