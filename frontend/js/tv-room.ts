@@ -81,17 +81,18 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
     if (release || room?.room !== client.room.room) connected = lost = false;
     return client;
   };
+  /** Tell a new player what is already there: the phone that stayed from the last turn. */
+  const catchUp = (held: RoomClient, mine: Player): void => {
+    if (player !== mine || !held.seats().length) return;
+    tell((to) => to.onState(connected ? "connected" : "waiting"));
+    hand();
+  };
   const open = async (request: LinkRequest): Promise<PhoneLink> => {
     player = null; // the last player hears nothing of what this one asks
     const held = await roomFor(request);
     const mine: Player = { request, sound: null, media: null };
     player = mine;
-    // what is already there, once the player has its link in hand
-    setTimeout(() => {
-      if (player !== mine || !held.seats().length) return;
-      tell((to) => to.onState(connected ? "connected" : "waiting"));
-      hand();
-    });
+    setTimeout(() => catchUp(held, mine)); // once the player has its link in hand
     const seatId = (): string | undefined => held.seats()[0]?.id;
     return {
       room: held.room,
