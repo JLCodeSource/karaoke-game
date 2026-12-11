@@ -15,7 +15,7 @@ from typing import Literal
 import httpx
 
 from catalog import CatalogStore, Song
-from lookups import RateLimiter, find_cover
+from lookups import MUSICBRAINZ, RateLimiter, find_cover
 from music_scan import MusicScanner
 from settings import get_settings
 from shared.utils.logger import logger
@@ -44,22 +44,11 @@ class CoverSummary:
     def add(self, result: CoverResult) -> None:
         """Record what became of one song."""
         self.results.append(result)
-        match result.outcome:
-            case "from_folder":
-                self.from_folder += 1
-            case "found_online":
-                self.found_online += 1
-            case "not_found":
-                self.not_found += 1
-            case "skipped":
-                self.skipped += 1
-            case "failed":
-                self.failed += 1
+        setattr(self, result.outcome, getattr(self, result.outcome) + 1)  # each outcome names its count
 
 
 CoverProgress = Callable[[CoverSummary, int, int], None]
 COVER_FAILED = "The cover could not be fetched; the server log says why"  # never the exception: it can name hosts and paths
-MUSICBRAINZ_INTERVAL = 1.1  # seconds between lookups: MusicBrainz asks for at most one request a second
 
 
 async def backfill_covers(
@@ -68,7 +57,7 @@ async def backfill_covers(
     client: httpx.AsyncClient | None,
     scanner: MusicScanner | None,
     *,
-    interval: float = MUSICBRAINZ_INTERVAL,
+    interval: float | None = None,
     on_progress: CoverProgress | None = None,
 ) -> CoverSummary:
     """
@@ -76,7 +65,7 @@ async def backfill_covers(
 
     ``on_progress(summary so far, songs done, songs in all)`` is called up front and after each song.
     """
-    limiter = RateLimiter(interval)
+    limiter = MUSICBRAINZ if interval is None else RateLimiter(interval)
     summary = CoverSummary()
     rows = await catalog.all_songs()
     if on_progress:
@@ -107,7 +96,7 @@ async def _cover_one(
     if row.doc.has_cover:
         return CoverResult(song_id, title, "skipped")
     try:
-        cover = await _folder_cover(row, scanner)
+        cover = await folder_cover(row, scanner)
         if cover is not None:
             outcome: Outcome = "from_folder"
             reason = None
@@ -124,7 +113,7 @@ async def _cover_one(
     return CoverResult(song_id, title, outcome)
 
 
-async def _folder_cover(row: Song, scanner: MusicScanner | None) -> bytes | None:
+async def folder_cover(row: Song, scanner: MusicScanner | None) -> bytes | None:
     """The cover of the folder file whose audio is this song's (the stored audio, or the file it was made from)."""
     if scanner is None:
         return None

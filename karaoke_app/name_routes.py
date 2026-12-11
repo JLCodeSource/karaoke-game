@@ -97,7 +97,7 @@ def _playlists(root: Path, root_path: str) -> tuple[tuple[str, str], ...]:
     return tuple(found)
 
 
-async def _item(index: MusicLibrary, root: Path, file: IndexedFile) -> NameItem:
+async def name_item(index: MusicLibrary, root: Path, file: IndexedFile) -> NameItem:
     here = posixpath.dirname(file.root_path)  # the file's own directory: a subfolder of the registered folder, maybe
     neighbours = (await index.search(folder_id=file.folder_id, limit=200)).files
     siblings = tuple(
@@ -123,7 +123,7 @@ async def name_candidates(
 ) -> NameCandidates:
     folder = _need_root(root)
     index, file = await _file(library, file_id)
-    item = await _item(index, folder, file)
+    item = await name_item(index, folder, file)
     online = bool(os.getenv("ACOUSTID_KEY", "").strip()) and settings.enrich_online
     failed = False
     try:
