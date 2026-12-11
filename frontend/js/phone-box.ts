@@ -1,4 +1,5 @@
 // The player's "Use phone" box: shows the QR code, and hands the phone's stream to `onStream(stream, link)`.
+import { framing } from "./framing.js";
 import { byId as $ } from "./dom.js";
 import { showQr } from "./qr-svg.js";
 import { describeError } from "./errors.js";
@@ -19,8 +20,11 @@ const HEALTH: Record<LinkHealth, string> = {
 };
 
 /** `hook(search, parent)` for this page's player: one of tv-bridge's ways to the TV page that frames it, if any. */
-const fromFramingTv = <T>(hook: (search: string, parent: object | null) => T | undefined): T | undefined =>
-  typeof window === "undefined" ? undefined : hook(location.search, window.parent !== window ? window.parent : null);
+const fromFramingTv = <T>(hook: (search: string, parent: object | null) => T | undefined): T | undefined => {
+  if (typeof window === "undefined") return undefined;
+  const { search, parent } = framing();
+  return hook(search, parent);
+};
 
 export interface PhoneBoxOptions {
   /** Where the night's phone room is kept between turns. Default: the TV page that frames this player, if any. */
