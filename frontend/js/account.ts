@@ -1,5 +1,6 @@
 // Player accounts from the page's side: who is signed in, create an account, sign in and out.
 
+import { describeError } from "./errors.js";
 import { defaultFetch } from "./http.js";
 
 export interface Player {
@@ -7,6 +8,12 @@ export interface Player {
   name: string;
   /** This session has host powers: the managing pages work without the API key. */
   host?: boolean;
+  /** An administrator: the Admin page is theirs. */
+  admin?: boolean;
+  /** A new account an administrator has not approved yet. */
+  pending?: boolean;
+  /** The password was reset: it has to be changed before anything is kept under the account. */
+  must_change_password?: boolean;
 }
 
 /** Every call takes these; tests pass their own fetch. */
@@ -19,6 +26,9 @@ export class AccountError extends Error {
   status = 0;
   codeRequired = false;
 }
+
+/** What to tell the person: "Cancelled." when they dismissed the browser's passkey dialog, otherwise the reason. */
+export const whatWentWrong = (err: unknown): string => (err instanceof Error && err.name === "NotAllowedError" ? "Cancelled." : describeError(err));
 
 /** The part of a registered credential the page reports (a list entry on the account page). */
 export interface PasskeyInfo {
@@ -39,7 +49,7 @@ function detailMessage(detail: Detail | undefined): string | null {
   return detail?.message ?? null;
 }
 
-async function call<T = unknown>(
+export async function call<T = unknown>(
   path: string,
   { method = "GET", body, fetchImpl = defaultFetch }: { method?: string; body?: unknown } & CallOptions = {},
 ): Promise<T> {
@@ -61,8 +71,17 @@ async function call<T = unknown>(
   return json as T;
 }
 
-/** The signed-in player ({ player_id, name }), or null (also when accounts are not available). */
+/**
+ * The signed-in player ({ player_id, name }), or null (also when accounts are not available). A waiting or reset
+ * account is null too: the server keeps nothing for it yet, so the pages treat its browser as a guest's.
+ */
 export async function whoAmI(options?: CallOptions): Promise<Player | null> {
+  const me = await signedInAccount(options);
+  return me?.pending || me?.must_change_password ? null : me;
+}
+
+/** The signed-in account, waiting ones included (the account page and the header say what it is waiting for). */
+export async function signedInAccount(options?: CallOptions): Promise<Player | null> {
   try {
     return await call<Player>("/api/v1/me", options);
   } catch {
@@ -85,6 +104,10 @@ export const signIn = (name: string, password: string, options: CallOptions & { 
   return call<Player>("/api/v1/sessions", { method: "POST", body: withCode({ name, password }, code), ...rest });
 };
 export const signOut = (options?: CallOptions) => call<null>("/api/v1/sessions", { method: "DELETE", ...options });
+
+/** Choose a new password, proving the current one. */
+export const changePassword = (current: string, password: string, options?: CallOptions) =>
+  call<null>("/api/v1/me/password", { method: "POST", body: { current_password: current, password }, ...options });
 
 export const totpState = (options?: CallOptions) => call<{ state: string }>("/api/v1/me/totp", options).then((r) => r.state);
 /** What the server sends to set up an authenticator app: the key to type, the otpauth link and the QR drawn from it. */

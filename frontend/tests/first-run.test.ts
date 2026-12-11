@@ -15,7 +15,7 @@ test("a host exists but this browser is not signed in as one: sign in", () => {
   assert.equal(firstRunStep(state(true, true, false), false), "sign-in");
 });
 
-test("a signed-in host with nothing mounted is told what to set in .env", () => {
+test("a signed-in host with nothing mounted is shown the mount hint", () => {
   assert.equal(firstRunStep(state(true, false, false), true), "mount");
 });
 

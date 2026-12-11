@@ -11,32 +11,49 @@
 <body>
 <header class="site-header">
   <a class="site-name" href="./">Karaoke</a>
-  <nav aria-label="Main"><a href="./" aria-current="page">Library</a><a href="player.html">Sing</a><a href="tv.html">Tonight</a><a href="add.html">Add a song</a><a href="recordings.html">Recordings</a><a href="account.html">Account</a></nav>
+  <nav aria-label="Main"><a href="./" aria-current="page">Library</a><a href="tv.html">Play</a><a href="account.html">Account</a></nav>
   <span id="site-who" class="site-who" hidden></span>
 </header>
-<main>
+<main class="library-layout">
+<div class="library">
   <aside id="first-run" class="card" hidden>
     <p id="first-run-text"></p>
     <p><a class="btn btn-primary" href="welcome.html">Get started</a></p>
   </aside>
   <h1>Song library</h1>
-  <p class="hint">Every song you can sing, and the songs in your music folders that are not in the game yet. Choose folder
-    files and add them to the game: each is separated, its notes are found, and it is ready to sing. You can also
-    <a href="add.html">upload a song</a> or <a id="manage-folders" href="music.html">manage your music folders</a>.</p>
+  <p class="hint">The songs ready to sing, and the files in your music folders that are not in the game yet. Choose folder
+    files and add them to the game: each joins the processing queue, is separated, has its notes found, and then moves to Ready to sing. You can also
+    <a href="add.html">upload a song</a>, <a id="manage-folders" href="music.html">look up lyrics and import from your music</a> or
+    <a href="recordings.html">see your recordings</a>.</p>
+  <details id="folders-panel">
+    <summary>Music folders</summary>
+    <section id="folders" aria-labelledby="folders-title">
+      <h2 id="folders-title" hidden>Folders</h2>
+      <ul id="folder-list"></ul>
+      <p id="folder-signin" hidden><span id="folder-signin-text"></span> <a id="folder-signin-link" href="account.html">Sign in as a host</a></p>
+      <div id="folder-tools" hidden>
+        <button id="add-folder" title="Choose a folder of your music to add to the list">Add a folder</button>
+        <button id="rescan-all" title="Look through every folder again for new, changed and removed files">Rescan all</button>
+      </div>
+      <p id="folder-status" aria-live="polite"></p>
+      <div id="browser" hidden>
+        <p>Choose a folder: <code id="browse-path"></code> <button id="browse-up" hidden>Up</button></p>
+        <ul id="browse-list"></ul>
+        <button id="browse-add">Add this folder</button>
+        <button id="browse-close">Cancel</button>
+      </div>
+    </section>
+  </details>
   <div id="not-set" hidden>
     <p>No music folder is mounted, so only the songs already in the game are listed. Put
       <code>MUSIC_HOST_ROOT=/path/to/your/music</code> in <code>.env</code> and restart the game to add your own.</p>
   </div>
   <div class="bar" role="search">
     <label>Search <input id="search" type="search" placeholder="Title, artist, album or path" autocomplete="off"></label>
-    <label>Show
-      <select id="where">
-        <option value="all">Everything</option>
-        <option value="game">In the game</option>
-        <option value="folders">In your folders</option>
-      </select></label>
+    <label>Sort <select id="library-sort"><option value="newest">Newest</option><option value="title">Title</option><option value="artist">Artist</option></select></label>
     <label><input id="has-lyrics" type="checkbox"> Has lyrics</label>
     <label><input id="has-pitch" type="checkbox"> Has pitch</label>
+    <label><input id="name-unknown" type="checkbox"> Name unknown</label>
   </div>
   <div class="bar">
     <button id="process-selected" class="btn btn-primary" disabled title="Separate the voice from the music and find the notes of the chosen files">Add selected to the game</button>
@@ -46,14 +63,43 @@
     <button id="stop-lookup" class="btn" hidden>Stop</button>
     <span id="lookup-status" role="status"></span>
   </div>
+  <div class="bar" id="missing-bar" hidden>
+    <button id="find-missing" class="btn" hidden title="Look up every missing name, lyric, word timing, cover and album, a batch at a time">Find what's missing</button>
+    <button id="cancel-missing" class="btn" hidden>Cancel</button>
+    <button id="resume-missing" class="btn" hidden title="Carry on with what is left, and try the failed lookups again">Resume</button>
+    <span id="missing-status" role="status"></span>
+  </div>
+  <section id="queue" aria-labelledby="queue-title" hidden>
+    <h2 id="queue-title">Processing queue</h2>
+    <ul id="queue-list"></ul>
+  </section>
+  <div role="tablist" aria-label="Library" class="tabs">
+    <button id="tab-ready" type="button" role="tab" aria-selected="true" aria-controls="view-panel" tabindex="0">Ready to sing</button>
+    <button id="tab-pool" type="button" role="tab" aria-selected="false" aria-controls="view-panel" tabindex="-1">Your music, not yet processed</button>
+  </div>
   <p id="status" aria-live="polite"></p>
-  <table id="library-table" hidden>
-    <thead><tr><th>Cover</th><th>Song</th><th>Where</th><th>Lyrics</th><th>Pitch</th><th>State</th>
-      <th><input id="select-all" type="checkbox" aria-label="Choose every folder file"></th></tr></thead>
-    <tbody id="library-rows"></tbody>
-  </table>
+  <div id="view-panel" role="tabpanel" aria-labelledby="tab-ready">
+    <table id="library-table" hidden>
+      <thead><tr><th>Cover</th><th>Song</th><th>Lyrics</th><th>Pitch</th><th>State</th>
+        <th id="pick-head" hidden><input id="select-all" type="checkbox" aria-label="Choose every folder file"></th></tr></thead>
+      <tbody id="library-rows"></tbody>
+    </table>
+  </div>
+</div>
+<aside>
+  <details id="tonight" open>
+    <summary id="tonight-title">Tonight's queue</summary>
+    <label>Who sings? <input id="tonight-singer" maxlength="100" placeholder="Ann, Bob - blank for you"></label>
+    <label title="Put a singer's turn where nobody gets a second turn before everyone has had one"><input id="tonight-fair" type="checkbox" checked> Fair rotation</label>
+    <ol id="tonight-list"></ol>
+    <p id="tonight-empty" class="hint" hidden>Nobody is waiting. Add a song with Add to queue.</p>
+    <p id="tonight-error" role="alert" hidden></p>
+    <button id="tonight-next" type="button" class="btn" disabled>Start the first turn</button>
+  </details>
+</aside>
 </main>
 <script type="module" src="js/home-page.js"></script>
+<script type="module" src="js/home-tonight.js"></script>
 <script type="module" src="js/first-run-banner-page.js"></script>
 <script type="module" src="js/site-header.js"></script>
 </body>

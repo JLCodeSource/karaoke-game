@@ -15,6 +15,7 @@ let newSinger = false; // the TV page's say: this turn's singer is not the last 
 let asked: { show: boolean; fresh: boolean } = { show: false, fresh: false }; // the TV page's say on the mic code
 let hearAsk: ((code: { show: boolean; fresh: boolean }) => void) | null = null; // the player in the frame, listening
 const joined: boolean[] = []; // what the player told the TV page about a phone joining
+const healths: string[] = []; // ... and about its media stopping
 const tv = {
   karaokeTvVideo: { show: (stream: MediaStream | null) => void shown.push(stream) },
   karaokeTvPhoneRoom: {
@@ -24,6 +25,7 @@ const tv = {
     code: () => [asked, (asked = { ...asked, fresh: false })][0],
     onCode: (fn: (code: { show: boolean; fresh: boolean }) => void) => void (hearAsk = fn),
     joined: (on: boolean) => void joined.push(on),
+    health: (health: string) => void healths.push(health),
   },
 };
 setGlobal("window", { parent: tv });
@@ -139,4 +141,33 @@ test("asking again opens a fresh room: a new code, and the phone in the old one 
   assert.deepEqual(opened, ["/api/v1/phone/rooms", "/api/v1/phone/rooms"]);
   assert.ok(nightRoom && first && nightRoom !== first, "the night keeps the new room");
   assert.equal(page.el("phone-box").hidden, false);
+});
+
+test("a phone that drops out is said on the player and to the TV page, and so is its return", async () => {
+  asked = { show: false, fresh: false };
+  healths.length = 0;
+  await newTurn();
+  await phoneJoins();
+  FakeSocket.last.receive({ type: "peer", state: "left" });
+  assert.deepEqual(healths, ["reconnecting"]);
+  FakeSocket.last.receive({ type: "peer", state: "joined" });
+  await phoneJoins();
+  assert.deepEqual(healths, ["reconnecting", "back"]);
+  assert.equal(page.el("phone-status").textContent, "Phone connected.");
+});
+
+test("a TV page that holds the call gives the player its link: no room or socket of the player's own", async () => {
+  const asked: unknown[] = [];
+  Object.assign(tv.karaokeTvPhoneRoom, {
+    link: async (request: { room?: PhoneRoom; release?: boolean }) => {
+      asked.push([request.room?.room, request.release]);
+      return { room: nightRoom!, joinUrl: "https://game.test/phone.html#room=r1", qrSvg: "<svg/>", networkDelay: async () => 0, recordingState: () => {}, stop: () => {} };
+    },
+  });
+  const [sockets, rooms] = [FakeSocket.all.length, opened.length];
+  newSinger = true;
+  await newTurn();
+  await settle();
+  assert.deepEqual(asked, [[nightRoom?.room, true]]);
+  assert.deepEqual([FakeSocket.all.length, opened.length], [sockets, rooms]);
 });

@@ -246,6 +246,7 @@ export interface FakeDocument {
   createElement(tag: string): FakeElement;
   querySelectorAll(selector: string): FakeElement[];
   addEventListener(type: string, handler: Handler): void;
+  removeEventListener(type: string, handler: Handler): void;
   visibilityState: "visible" | "hidden";
   /** The page goes to the background (screen off, another tab): browsers release a wake lock then. */
   hide(): Promise<void>;
@@ -309,6 +310,7 @@ export function installPage(ids: readonly string[], tags: Record<string, string>
     createElement: (tag: string) => new FakeElement(tag),
     querySelectorAll: (selector: string) => root.querySelectorAll(selector),
     addEventListener: (type: string, handler: Handler) => void (type === "visibilitychange" && listeners.push(handler)),
+    removeEventListener: (_: string, handler: Handler) => void (listeners.includes(handler) && listeners.splice(listeners.indexOf(handler), 1)),
     visibilityState: "visible",
     hide: () => fire("hidden"),
     show: () => fire("visible"),
@@ -404,4 +406,23 @@ export class FakeDOMParser {
     const broken = open.length > 1 || markup.replace(/<[^>]*>/g, "").includes("<"); // an unclosed tag, as XML sees it
     return { documentElement: (!broken && (root.children[0] as FakeSvgElement | undefined)) || root };
   }
+}
+
+/**
+ * Install a page with an element for every id the HTML declares, of its tag, starting hidden or disabled as written.
+ */
+export function installDeclaredPage(html: string): FakePage {
+  const tags: Record<string, string> = {};
+  const hidden: string[] = [];
+  const disabled: string[] = [];
+  for (const [open, tag, id] of html.matchAll(/<([a-z0-9]+)\b[^>]*\bid="([^"]+)"[^>]*>/g)) {
+    if (!tag || !id) continue;
+    tags[id] = tag;
+    if (/\shidden[\s>]/.test(open)) hidden.push(id);
+    if (/\sdisabled[\s>]/.test(open)) disabled.push(id);
+  }
+  const page = installPage(Object.keys(tags), tags);
+  for (const id of hidden) page.el(id).hidden = true;
+  for (const id of disabled) page.el(id).disabled = true;
+  return page;
 }

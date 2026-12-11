@@ -339,3 +339,51 @@ test("a TV with no host signed in says so at each turn: scores stay off accounts
   await queueChanged(turns(["h2", "singing", ["Hal"]]));
   assert.equal(page.el("tv-no-host").hidden, true);
 });
+
+test("a phone whose media stops is said on screen, and its return for a moment; a new turn starts clean", async () => {
+  const keeper = tvWindow["karaokeTvPhoneRoom"] as { health(health: "reconnecting" | "back"): void };
+  setGlobal("fetch", fetchStub(answer));
+  assert.equal(page.el("tv-link").hidden, true);
+  keeper.health("reconnecting");
+  assert.equal(page.el("tv-link").hidden, false);
+  assert.match(page.el("tv-link").textContent, /Reconnecting to the phone/);
+  await timers.run();
+  assert.equal(page.el("tv-link").hidden, false, "it stays while the phone is away");
+  keeper.health("back");
+  assert.match(page.el("tv-link").textContent, /Phone is back/);
+  await timers.run();
+  assert.equal(page.el("tv-link").hidden, true);
+  keeper.health("reconnecting");
+  await queueChanged(turns(["y", "singing", ["Yan"]]));
+  assert.equal(page.el("tv-link").hidden, true);
+});
+
+test("the TV's keyboard works the song: arrows jump 5 s, space plays and pauses", () => {
+  const sent: string[] = [];
+  let playing = true;
+  Object.assign(page.el("tv-frame"), {
+    contentWindow: {
+      karaokeControl: ({ id }: { id: string }) => {
+        sent.push(id);
+        return id !== "pause" || playing; // a paused song takes no pause
+      },
+    },
+  });
+  const press = (key: string, target: unknown = page.el("tv-root"), extra: object = {}): void => windowHandlers["keydown"]?.forEach((fn) => fn({ key, target, preventDefault() {}, ...extra }));
+  press("ArrowLeft");
+  press("ArrowRight");
+  press(" ");
+  playing = false;
+  press(" ");
+  assert.deepEqual(sent, ["back5", "forward5", "pause", "pause", "play"]);
+  sent.length = 0;
+  press("ArrowLeft", page.el("tv-video-mode")); // a picker uses the arrows itself
+  press("ArrowLeft", page.el("tv-root"), { ctrlKey: true });
+  press(" ", page.el("tv-start")); // space presses a focused button
+  assert.deepEqual(sent, []);
+});
+
+test("the TV page offers its players a link to the room, holding the call itself", () => {
+  const keeper = (window as unknown as { karaokeTvPhoneRoom: { link?: unknown } }).karaokeTvPhoneRoom;
+  assert.equal(typeof keeper.link, "function");
+});

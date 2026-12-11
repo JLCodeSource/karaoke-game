@@ -8,6 +8,8 @@ from shared.separation_options import get_option
 
 DEFAULT_IMPORT_SEPARATION_OPTIONS = "fast,melband,high,bsr368"
 DEFAULT_MAX_UPLOAD_MB = 100
+DEFAULT_FIND_MISSING_BATCH = 50  # lookups between pauses, when a run has more than 100
+DEFAULT_FIND_MISSING_PAUSE_SECONDS = 60.0
 DEFAULT_PITCH_TRACE_MAX_BYTES = 2 * 1024 * 1024  # two minutes of 100 frames a second is about 1 MB
 DEFAULT_MAX_COUNT = 200  # pitch traces kept; saving another drops the oldest
 DEFAULT_MAX_AGE_DAYS = 7.0  # pitch traces older than this are dropped
@@ -36,6 +38,8 @@ DEFAULT_PHONE_MAX_FRAME_BYTES = 256 * 1024  # a larger frame closes the connecti
 DEFAULT_PHONE_MAX_MESSAGES_PER_SECOND = 100  # per connection
 DEFAULT_PHONE_MAX_BYTES_PER_SECOND = 1024 * 1024  # per connection
 DEFAULT_PHONE_JOIN_ATTEMPTS_PER_WINDOW = 60  # WebSocket joins (right or wrong) per address per rate-limit window
+DEFAULT_PHONE_MAX_SEATS = 1  # phones in one room at once; the player pages take one until they use room-client.ts
+DEFAULT_PHONE_SEAT_GRACE_SECONDS = 60.0  # how long a phone that left keeps its seat from other phones
 
 
 def _int_env(name: str, default: int) -> int:
@@ -63,10 +67,11 @@ class Settings:
     pitch_trace_max_count: int  # how many pitch traces are kept (the oldest go first)
     pitch_trace_max_age_days: float  # how long a pitch trace is kept
     cors_origins: list[str]
+    sign_up_approval: bool  # SIGN_UP=approval: a new account waits for an administrator (default: open)
     host_audit_keep_days: float  # HOST_AUDIT_KEEP_DAYS
     host_audit_keep_grants_days: float  # HOST_AUDIT_KEEP_GRANTS_DAYS
     database_url: str | None
-    music_root: str | None  # the music folder as the app sees it (docker-compose mounts MUSIC_DIR there)
+    music_root: str | None  # the music folder as the app sees it (docker-compose mounts the host music folder there)
     karaoke_host: str | None  # the name or LAN address phones use (KARAOKE_HOST); None or loopback: find it
     https: bool  # the Caddy https profile is on (KARAOKE_HTTPS): phone links are https on https_port
     https_port: int
@@ -87,14 +92,19 @@ class Settings:
     phone_max_messages_per_second: int  # PHONE_MAX_MESSAGES_PER_SECOND
     phone_max_bytes_per_second: int  # PHONE_MAX_BYTES_PER_SECOND
     phone_join_attempts_per_window: int  # PHONE_JOIN_ATTEMPTS_PER_WINDOW
+    phone_max_seats: int  # PHONE_MAX_SEATS
+    phone_seat_grace_seconds: float  # PHONE_SEAT_GRACE_SECONDS
     max_manifest_bytes: int
     max_lyrics_bytes: int
     max_audio_seconds: int
     max_sidecar_bytes: int
     max_cover_bytes: int
     enrich_online: bool  # look up missing lyrics and cover art on LRCLIB / MusicBrainz (ENRICH_ONLINE=0 to stop)
+    find_missing_batch: int = DEFAULT_FIND_MISSING_BATCH  # FIND_MISSING_BATCH
+    find_missing_pause_seconds: float = DEFAULT_FIND_MISSING_PAUSE_SECONDS  # FIND_MISSING_PAUSE_SECONDS
     # the separation options an import runs, fastest first: the first makes the song playable, the rest run later
     import_separation_options: tuple[str, ...] = ()
+    music_writable: bool = False  # mounted read-write (MUSIC_READ_ONLY=false): a host may rename files
 
     @property
     def first_import_option(self) -> str:
@@ -118,6 +128,15 @@ def _fastest_first(names: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(option.name for option in ordered))
 
 
+def _sign_up_approval() -> bool:
+    """Whether SIGN_UP is "approval"; anything but that or "open" is a ValueError, not a silently open door."""
+    value = os.getenv("SIGN_UP", "").strip().casefold() or "open"
+    if value not in ("open", "approval"):
+        msg = f'SIGN_UP must be "open" or "approval", not {value!r}'
+        raise ValueError(msg)
+    return value == "approval"
+
+
 def get_settings() -> Settings:
     return Settings(
         source_bucket=os.getenv("MINIO_SOURCE_BUCKET", config.SOURCE_BUCKET),
@@ -134,6 +153,7 @@ def get_settings() -> Settings:
         pitch_trace_max_bytes=_int_env("PITCH_TRACE_MAX_BYTES", DEFAULT_PITCH_TRACE_MAX_BYTES),
         pitch_trace_max_count=_int_env("PITCH_TRACE_MAX_COUNT", DEFAULT_MAX_COUNT),
         pitch_trace_max_age_days=_float_env("PITCH_TRACE_MAX_AGE_DAYS", DEFAULT_MAX_AGE_DAYS),
+        sign_up_approval=_sign_up_approval(),
         host_audit_keep_days=_float_env("HOST_AUDIT_KEEP_DAYS", DEFAULT_HOST_AUDIT_KEEP_DAYS),
         host_audit_keep_grants_days=_float_env("HOST_AUDIT_KEEP_GRANTS_DAYS", DEFAULT_HOST_AUDIT_KEEP_GRANTS_DAYS),
         database_url=os.getenv("DATABASE_URL") or None,
@@ -155,13 +175,18 @@ def get_settings() -> Settings:
         phone_max_messages_per_second=_int_env("PHONE_MAX_MESSAGES_PER_SECOND", DEFAULT_PHONE_MAX_MESSAGES_PER_SECOND),
         phone_max_bytes_per_second=_int_env("PHONE_MAX_BYTES_PER_SECOND", DEFAULT_PHONE_MAX_BYTES_PER_SECOND),
         phone_join_attempts_per_window=_int_env("PHONE_JOIN_ATTEMPTS_PER_WINDOW", DEFAULT_PHONE_JOIN_ATTEMPTS_PER_WINDOW),
+        phone_max_seats=_int_env("PHONE_MAX_SEATS", DEFAULT_PHONE_MAX_SEATS),
+        phone_seat_grace_seconds=_float_env("PHONE_SEAT_GRACE_SECONDS", DEFAULT_PHONE_SEAT_GRACE_SECONDS),
         max_manifest_bytes=_int_env("MAX_MANIFEST_BYTES", DEFAULT_MAX_MANIFEST_BYTES),
         max_lyrics_bytes=_int_env("MAX_LYRICS_BYTES", DEFAULT_MAX_LYRICS_BYTES),
         max_audio_seconds=config.max_audio_seconds(),
         max_sidecar_bytes=_int_env("MAX_SIDECAR_BYTES", DEFAULT_MAX_SIDECAR_BYTES),
         max_cover_bytes=_int_env("MAX_COVER_BYTES", DEFAULT_MAX_COVER_BYTES),
+        find_missing_batch=max(1, _int_env("FIND_MISSING_BATCH", DEFAULT_FIND_MISSING_BATCH)),
+        find_missing_pause_seconds=_float_env("FIND_MISSING_PAUSE_SECONDS", DEFAULT_FIND_MISSING_PAUSE_SECONDS),
         enrich_online=os.getenv("ENRICH_ONLINE", "1") != "0",
         import_separation_options=_fastest_first(os.getenv("IMPORT_SEPARATION_OPTIONS", DEFAULT_IMPORT_SEPARATION_OPTIONS)),
+        music_writable=os.getenv("MUSIC_READ_ONLY", "true").strip().lower() == "false",
         karaoke_host=os.getenv("KARAOKE_HOST", "").strip() or None,
         https=os.getenv("KARAOKE_HTTPS", "") not in ("", "0"),
         https_port=_int_env("HTTPS_PORT", 8443),

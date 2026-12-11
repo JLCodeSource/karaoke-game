@@ -16,11 +16,11 @@ from fastapi.routing import APIRoute, APIWebSocketRoute
 from fastapi.testclient import TestClient
 
 import main
-from auth import host_only, host_or_key, require_api_key
+from auth import admin_only, host_only, host_or_key, require_api_key
 from deps import get_pitch_traces, get_recordings
 from pitch_traces import PitchTraceStore
 from players import PlayerInfo
-from players_routes import current_player, get_accounts, same_origin
+from players_routes import get_accounts, same_origin, signed_in_account
 from recordings import RecordingStore
 
 SONG = "00000000-0000-4000-8000-000000000001"
@@ -128,9 +128,30 @@ HOST_ROUTES = [
     ("POST", "/api/v1/music/scan"),
     ("GET", "/api/v1/music/scan/abc"),
     ("POST", "/api/v1/music/lookup"),
+    ("GET", "/api/v1/music/files/1/names"),
+    ("POST", "/api/v1/music/files/1/name"),
+    ("POST", "/api/v1/music/files/1/name/undo"),
+    ("POST", "/api/v1/find-missing"),
+    ("POST", "/api/v1/find-missing/cancel"),
+    ("POST", "/api/v1/find-missing/resume"),
+]
+# The Admin page's routes: an administrator's second-factor session only (not a host's, not the API key).
+ADMIN_ROUTES = [
+    ("GET", "/api/v1/admin/players"),
+    ("POST", f"/api/v1/admin/players/{SONG}/approve"),
+    ("POST", f"/api/v1/admin/players/{SONG}/refuse"),
+    ("POST", f"/api/v1/admin/players/{SONG}/disable"),
+    ("POST", f"/api/v1/admin/players/{SONG}/enable"),
+    ("POST", f"/api/v1/admin/players/{SONG}/host"),
+    ("DELETE", f"/api/v1/admin/players/{SONG}/host"),
+    ("DELETE", f"/api/v1/admin/players/{SONG}/admin"),
+    ("DELETE", f"/api/v1/admin/players/{SONG}/second-factor"),
+    ("DELETE", f"/api/v1/admin/players/{SONG}"),
+    ("POST", f"/api/v1/admin/players/{SONG}/password"),
 ]
 SESSION_ROUTES = [
     ("POST", "/api/v1/ratings"),
+    ("POST", "/api/v1/me/password"),
     ("GET", "/api/v1/ratings"),
     ("POST", "/api/v1/debug/pitch-traces"),
     ("POST", f"/api/v1/recordings?song_id={SONG}"),
@@ -162,6 +183,12 @@ def test_key_routes_refuse_a_request_without_the_key(client: TestClient, method:
 @pytest.mark.parametrize(("method", "path"), HOST_ROUTES)
 def test_host_routes_refuse_the_api_key(client: TestClient, method: str, path: str) -> None:
     """Only the scripts' routes take the key (karaoke-security-api-key-scope): here it is no better than nothing."""
+    assert client.request(method, path).status_code == 401
+    assert client.request(method, path, headers={"X-API-Key": API_KEY}).status_code == 401
+
+
+@pytest.mark.parametrize(("method", "path"), ADMIN_ROUTES)
+def test_admin_routes_refuse_the_api_key_and_a_stranger(client: TestClient, method: str, path: str) -> None:
     assert client.request(method, path).status_code == 401
     assert client.request(method, path, headers={"X-API-Key": API_KEY}).status_code == 401
 
@@ -215,6 +242,10 @@ INVENTORY = {
     ("POST", "/api/v1/songs/{song_id}/reprocess"): "host-or-key+same-origin",
     ("POST", "/api/v1/reprocess"): "host-or-key+same-origin",
     ("DELETE", "/api/v1/songs/{song_id}"): "host+same-origin",
+    ("GET", "/api/v1/find-missing"): "open",  # counts only, so every device can follow the job
+    ("POST", "/api/v1/find-missing"): "host+same-origin",
+    ("POST", "/api/v1/find-missing/cancel"): "host+same-origin",
+    ("POST", "/api/v1/find-missing/resume"): "host+same-origin",
     ("GET", "/api/v1/music"): "open",
     ("GET", "/api/v1/music/art"): "open",
     ("POST", "/api/v1/music/enrich"): "same-origin",
@@ -229,6 +260,9 @@ INVENTORY = {
     ("GET", "/api/v1/music/scan/{job_id}"): "host+same-origin",
     ("POST", "/api/v1/music/lookup"): "host+same-origin",
     ("GET", "/api/v1/music/files"): "open",
+    ("GET", "/api/v1/music/files/{file_id}/names"): "host+same-origin",
+    ("POST", "/api/v1/music/files/{file_id}/name"): "host+same-origin",
+    ("POST", "/api/v1/music/files/{file_id}/name/undo"): "host+same-origin",
     ("POST", "/api/v1/music/files/import"): "host-or-key+same-origin",
     ("GET", "/api/v1/songs/{song_id}/cover"): "open",
     ("POST", "/api/v1/me/passkeys/options"): "session+same-origin",
@@ -251,6 +285,7 @@ INVENTORY = {
     ("POST", "/api/v1/phone/rooms"): "open",  # karaoke-security-phone-rooms-websocket
     ("GET", "/api/v1/phone/rooms"): "host-or-key+same-origin",  # the open rooms, never their tokens (the MCP server)
     ("WS", "/api/v1/phone/rooms/{code}/ws"): "open",  # the room's token is checked in the handler
+    ("POST", "/api/v1/phone/rooms/{code}/join-code"): "same-origin",  # and the room's player token, in the body
     ("POST", "/api/v1/debug/pitch-traces"): "session+same-origin",
     ("GET", "/api/v1/debug/pitch-traces"): "host+same-origin",
     ("GET", "/api/v1/debug/pitch-traces/{trace_id}"): "host+same-origin",
@@ -270,6 +305,18 @@ INVENTORY = {
     ("POST", "/api/v1/hosts"): "host+same-origin",
     ("DELETE", "/api/v1/hosts/{player_id}"): "host+same-origin",
     ("GET", "/api/v1/host-actions"): "host+same-origin",
+    ("GET", "/api/v1/admin/players"): "admin+same-origin",
+    ("POST", "/api/v1/admin/players/{player_id}/approve"): "admin+same-origin",
+    ("POST", "/api/v1/admin/players/{player_id}/refuse"): "admin+same-origin",
+    ("POST", "/api/v1/admin/players/{player_id}/disable"): "admin+same-origin",
+    ("POST", "/api/v1/admin/players/{player_id}/enable"): "admin+same-origin",
+    ("POST", "/api/v1/admin/players/{player_id}/host"): "admin+same-origin",
+    ("DELETE", "/api/v1/admin/players/{player_id}/host"): "admin+same-origin",
+    ("DELETE", "/api/v1/admin/players/{player_id}/admin"): "admin+same-origin",
+    ("DELETE", "/api/v1/admin/players/{player_id}/second-factor"): "admin+same-origin",
+    ("DELETE", "/api/v1/admin/players/{player_id}"): "admin+same-origin",
+    ("POST", "/api/v1/admin/players/{player_id}/password"): "admin+same-origin",
+    ("POST", "/api/v1/me/password"): "session+same-origin",
     ("GET", "/api/v1/me/totp"): "session",
     ("POST", "/api/v1/me/totp"): "session+same-origin",
     ("POST", "/api/v1/me/totp/confirm"): "session+same-origin",
@@ -301,7 +348,8 @@ GUARDS = (
     (require_api_key, "key"),
     (host_or_key, "host-or-key"),
     (host_only, "host"),
-    (current_player, "session"),
+    (admin_only, "admin"),
+    (signed_in_account, "session"),  # current_player builds on it and also refuses a waiting account
     (same_origin, "same-origin"),
 )
 

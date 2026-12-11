@@ -3,12 +3,18 @@ import { byId as $ } from "./dom.js";
 import { showQr } from "./qr-svg.js";
 import { describeError } from "./errors.js";
 import { installRecordingStateHook, tvRecordingRequester, tvRoomKeeper, tvVideoPublisher, type RoomKeeper } from "./tv-bridge.js";
-import { CLOSE_NO_ROOM, openPhoneLink, type LinkState, type PhoneLink, type RecordingRequest, type RecordingState } from "./phone.js";
+import { CLOSE_NO_ROOM, followTracks, openPhoneLink, type LinkHealth, type LinkState, type PhoneLink, type RecordingRequest, type RecordingState } from "./phone.js";
 
 const STATES: Record<LinkState, string> = {
   waiting: "Scan with your phone's camera, then tap Start microphone.",
   connected: "Phone connected.",
   left: "Phone disconnected. Scan again to reconnect.",
+};
+
+/** What the player says while the phone's media is not arriving, and once it is again. */
+const HEALTH: Record<LinkHealth, string> = {
+  reconnecting: "Reconnecting to the phone...",
+  back: "Phone connected.",
 };
 
 /** `hook(search, parent)` for this page's player: one of tv-bridge's ways to the TV page that frames it, if any. */
@@ -39,7 +45,6 @@ export function setupPhoneBox(
   let wanted = rooms?.code().show ?? false; // on the TV: someone asked for a mic code (otherwise the code stays off the screen)
   let joined = false; // a phone is in the room as the mic
   const forwarded = new WeakSet<MediaStream>(); // streams the app has been handed
-  const watched = new WeakSet<MediaStream>(); // streams whose track changes we follow
   const button = $<HTMLButtonElement>("phone");
   /** Ask the TV page to record (or stop) and tell the phone where that leaves it; without a TV page nothing is recorded. */
   const answerRecording = async (request: RecordingRequest): Promise<void> => {
@@ -81,7 +86,8 @@ export function setupPhoneBox(
     try {
       const room = rooms?.get() ?? undefined;
       const release = room !== undefined && (rooms?.handover() ?? false); // a new singer: the last one's phone goes
-      link = await openPhoneLink({
+      // the TV page holds the room and the call; a player of its own opens them itself
+      link = await (rooms?.link ?? openPhoneLink)({
         ...(room ? { room } : {}),
         release,
         onClosed: (code) => {
@@ -93,19 +99,18 @@ export function setupPhoneBox(
           if (state === "left") showVideo(null);
           if (state !== "waiting") phone(state === "connected");
         },
-        onStream: (stream) => {
-          if (!watched.has(stream)) {
-            watched.add(stream);
-            // the other side switching its camera on or off changes the stream's tracks
-            for (const type of ["addtrack", "removetrack"]) stream.addEventListener(type, () => showVideo(stream));
-          }
+        onHealth: (health) => {
+          $("phone-status").textContent = HEALTH[health];
+          rooms?.health(health); // the TV page says it too: on the TV the player's box is hidden
+        },
+        onStream: followTracks((stream) => {
           showVideo(stream);
           // The app records and scores this stream: it gets the sound only, so the video can never be recorded by it.
           if (!forwarded.has(stream) && stream.getAudioTracks().length > 0) {
             forwarded.add(stream);
             onStream(makeStream(stream.getAudioTracks()), link);
           }
-        },
+        }),
       });
       rooms?.set(link.room);
       showQr($("phone-qr"), link.qrSvg);

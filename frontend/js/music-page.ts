@@ -1,34 +1,23 @@
 // The "Your music" page: what is in the music folder and what each file already has.
 import { describeError } from "./errors.js";
-import { getFirstRun, signInPrompt } from "./first-run.js";
+import { showFolders } from "./home-folders.js";
 import { isHost } from "./account.js";
 import { byId as $, coverImage, make } from "./dom.js";
 import {
-  addFolder,
   artUrl,
-  browseFolders,
   describeFile,
   enrichFile,
-  folderLabel,
   formatDuration,
   foundLyricsLabel,
   importLabel,
   importOneSong,
   importSummary,
-  listFolders,
   listMusic,
   lyricsLabel,
   needsLookup,
-  removeFolder,
-  SCAN_POLL_MS,
-  scanLabel,
-  scanStatus,
-  startScan,
   showImportFailure,
-  type Browsing,
   type ImportResult,
   type MusicFile,
-  type MusicFolder,
 } from "./music.js";
 
 /** The cells of a row that the page changes after drawing it. */
@@ -57,18 +46,21 @@ function row(file: MusicFile): FileRow {
   const length = make("td", "", formatDuration(file.duration));
   const lyrics = make("td", file.lyrics === "synced" ? "good" : file.lyrics ? "some" : "none", lyricsLabel(file));
   const action = make("td");
-  if (needsLookup(file)) {
-    const button = make("button", "", "Find missing");
-    button.title = file.art_from ? "Look for timed lyrics online" : "Look for timed lyrics and cover art online";
-    button.onclick = () => lookUp(tr);
-    action.append(button);
-    tr.dataset.lookup = "1";
-  }
+  if (needsLookup(file)) offerLookup(tr, action);
   const chosen = make("td");
   chosen.append(pick);
   tr.parts = { cover, lyrics, action, chosen };
   tr.append(cover, what, length, lyrics, action, chosen);
   return tr;
+}
+
+/** The row's button to look for what its file is missing; the row is marked for "Find all missing". */
+function offerLookup(tr: FileRow, cell: HTMLElement): void {
+  const button = make("button", "", "Find missing");
+  button.title = tr.file.art_from ? "Look for timed lyrics online" : "Look for timed lyrics and cover art online";
+  button.onclick = () => lookUp(tr);
+  cell.append(button);
+  tr.dataset.lookup = "1";
 }
 
 /** Ask the server to fill this file's gaps and show what came back in its row. */
@@ -165,6 +157,7 @@ async function importChosen(): Promise<void> {
 /** A signed-in host imports on their session: no key to type. */
 let host = false;
 
+
 let latest = 0;
 async function refresh(): Promise<void> {
   const ask = ++latest;
@@ -188,148 +181,6 @@ async function refresh(): Promise<void> {
   }
 }
 
-// Folders ---------------------------------------------------------------------------------------------------------------
-
-let folderList: MusicFolder[] = [];
-let foldersConfigured = false;
-/** Whether the session has been asked yet: until then nobody is told they are not a host. */
-let hostKnown = false;
-let browsing: Browsing | null = null;
-const folderStatus = (text: string): void => void ($("folder-status").textContent = text);
-
-/** One folder: what it holds in words, and (for a host) buttons to scan it again or forget it. */
-function folderRow(folder: MusicFolder): HTMLElement {
-  const li = make("li");
-  li.append(make("span", "", folderLabel(folder)));
-  if (host) {
-    const rescan = make("button", "", "Rescan");
-    rescan.title = "Look through this folder again for new, changed and removed files";
-    rescan.onclick = () => void beginScan(folder.folder_id);
-    const remove = make("button", "", "Remove");
-    remove.title = "Forget this folder and its list of files; your files are not touched";
-    remove.onclick = () => void forgetFolder(folder);
-    li.append(rescan, remove);
-  }
-  return li;
-}
-
-/** Tell a visitor who is not a host why the folder tools are missing, and where to go (the account page, or the guide). */
-async function explainSignIn(): Promise<void> {
-  const hostExists = await getFirstRun().then((status) => status.host_exists, () => true);
-  const prompt = signInPrompt(hostExists);
-  $("folder-signin-text").textContent = prompt.text;
-  const link = $<HTMLAnchorElement>("folder-signin-link");
-  link.textContent = prompt.label;
-  link.href = prompt.href;
-  $("folder-signin").hidden = false;
-}
-
-function drawFolders(): void {
-  $("folder-list").replaceChildren(...folderList.map(folderRow));
-  $("folder-tools").hidden = !host;
-  $("folder-signin").hidden = true;
-  if (hostKnown && !host && foldersConfigured) void explainSignIn();
-}
-
-async function loadFolders(): Promise<void> {
-  try {
-    const listing = await listFolders();
-    folderList = listing.folders ?? [];
-    foldersConfigured = listing.configured;
-    drawFolders();
-  } catch (err) {
-    folderStatus(describeError(err));
-  }
-}
-
-async function forgetFolder(folder: MusicFolder): Promise<void> {
-  try {
-    await removeFolder(folder.folder_id);
-  } catch (err) {
-    folderStatus(describeError(err));
-    return;
-  }
-  folderStatus(`Removed ${folder.label}; your files are not touched.`);
-  await Promise.all([loadFolders(), refresh()]);
-}
-
-/** Show a scan's progress, check on it again soon while it runs, and show what it found when it is done. */
-function followScan(job: Awaited<ReturnType<typeof startScan>>): void {
-  folderStatus(scanLabel(job));
-  if (job.state === "running") {
-    setTimeout(() => void pollScan(job.job_id), SCAN_POLL_MS);
-    return;
-  }
-  void loadFolders();
-  void refresh();
-}
-
-async function pollScan(jobId: string): Promise<void> {
-  try {
-    followScan(await scanStatus(jobId));
-  } catch (err) {
-    folderStatus(describeError(err));
-  }
-}
-
-async function beginScan(folderId?: number): Promise<void> {
-  try {
-    followScan(await startScan(folderId));
-  } catch (err) {
-    folderStatus(describeError(err));
-  }
-}
-
-async function browseTo(path?: string): Promise<void> {
-  try {
-    browsing = await browseFolders(path);
-  } catch (err) {
-    folderStatus(describeError(err));
-    return;
-  }
-  const here = browsing;
-  $("browse-path").textContent = here.path;
-  $("browse-up").hidden = here.parent === null;
-  $("browse-list").replaceChildren(
-    ...here.folders.map((sub) => {
-      const li = make("li");
-      const open = make("button", "", sub.name);
-      open.onclick = () => void browseTo(sub.path);
-      li.append(open);
-      return li;
-    }),
-  );
-}
-
-async function addBrowsed(): Promise<void> {
-  if (!browsing) return;
-  try {
-    const added = await addFolder(browsing.path);
-    $("browser").hidden = true;
-    folderStatus(`Added ${added.label}.`);
-    await beginScan(added.folder_id);
-  } catch (err) {
-    folderStatus(describeError(err));
-  }
-}
-
-$("browser").hidden = true;
-$("add-folder").onclick = () => {
-  $("browser").hidden = false;
-  void browseTo();
-};
-/** Go up one folder; the music root is browsed with no path. */
-function browseUp(): void {
-  const parent = browsing?.parent;
-  if (parent === null || parent === undefined) return;
-  void browseTo(parent === "." ? undefined : parent);
-}
-
-$("browse-up").onclick = browseUp;
-$("browse-add").onclick = () => void addBrowsed();
-$("browse-close").onclick = () => void ($("browser").hidden = true);
-$("rescan-all").onclick = () => void beginScan();
-
 let timer: ReturnType<typeof setTimeout> | undefined;
 $("filter").addEventListener("input", () => {
   clearTimeout(timer);
@@ -342,9 +193,5 @@ $<HTMLInputElement>("select-all").onchange = () => {
   showChosen();
 };
 void refresh();
-void loadFolders();
-void isHost().then((yes) => {
-  host = yes;
-  hostKnown = true;
-  drawFolders();
-});
+showFolders(() => void refresh());
+void isHost().then((yes) => (host = yes));

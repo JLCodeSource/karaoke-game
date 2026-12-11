@@ -10,19 +10,34 @@ real servers (one MinIO, one Redpanda, and karaoke_app's own Postgres).
   `dev`, runs only the areas it changed. The full level (`--images` or `--e2e`, as CI runs it on the `dev` → `main` PR)
   diffs against `origin/main`. `scripts/test-changed.sh --plan` prints the base, the compose project and the areas
   without running anything.
-- **Parallel worktrees.** Each run gets its own compose project (`karaoke-ci-<worktree>-<pid>-<n>`) and its own throwaway
-  MinIO and Redpanda on free ports. The e2e stack publishes free host ports (`HOST_PORT_*` in `docker-compose.yml`, chosen by `e2e_ports`), so it runs beside
-  the live stack; e2e runs still take turns on `/tmp/karaoke-e2e.lock`; the GPU suites already take turns on `/tmp/karaoke-gpu.lock`.
-- **The full-check lock.** Runs take turns on `/tmp/karaoke-fullcheck.lock` (`KARAOKE_FULLCHECK_LOCK` overrides it) only
-  for what starts test servers or compose stacks: the service suites and shared tests (from their first `servers` call,
-  after their types), the root tests (some start containers) and the e2e pipeline with its browser tests. Lint, the MCP
-  server's suite and the player's unit tests take no lock and run first, so they go ahead while another run
-  holds it; a run that must wait prints `test-changed: waiting for <lock>`. Once taken, the lock is held to the end of the
-  run. Callers don't wrap the script, or `scripts/push.sh`, in `flock` of this lock any more: the script takes it itself.
-  A caller that still does is detected (its `flock` holds the lock for this run) and does not deadlock.
+- **Several runs at once.** Full checks, e2e included, run side by side on one machine: each has its own compose project
+  (`karaoke-ci-<worktree>-<pid>-<n>`) with Docker's own pick of subnet, its own throwaway MinIO and Redpanda, its own
+  host ports and its own `TMPDIR` (`karaoke-run.<pid>.<pid namespace inode>.<random>`, removed when the run ends).
+  `tests/test_two_stacks.py` brings two stacks up at once to prove it, and `tests/test_test_isolation.py` keeps fixed
+  ports out of the tests. No run takes the GPU: the suites run with `CUDA_VISIBLE_DEVICES=` empty, so the checks no
+  longer take `/tmp/karaoke-gpu.lock` (still use it for real GPU work).
+- **Test slots, and admission by load.** Runs take a slot before they start test servers or compose stacks, and how many
+  do at once follows the machine at the time. A run on its own always starts. Another starts beside it only while the
+  1-minute load average is below 1 per core, 12 GiB of memory is free, and the last run was admitted at least 60 seconds
+  ago, so that its load shows (`machine_has_room`, `may_start`). `KARAOKE_TEST_SLOTS` is the hard upper bound, by default
+  one per 6 cores and per 16 GiB of memory, at least one (`default_slots`). Slot N is an `flock` on
+  `/tmp/karaoke-fullcheck.lock.N` (`KARAOKE_FULLCHECK_LOCK` sets the part before `.N`). Lint, the MCP server's suite and
+  the player's unit tests need no slot and start first. A run that must wait prints
+  `test-changed: waiting for room to start` once, and holds its slot to the end. Run the script directly, in no `flock`.
+  The load limit is there because two runs passed at about 1.25 per core and four failed browser tests at 3.5.
+- **Benchmarks.** A test that asserts how long something takes (the Redpanda throughput tests) is marked
+  `@pytest.mark.slow`: a machine shared with other runs can't promise a time. Only the release level (`--images`, as CI's
+  full job runs it on a quiet runner) runs them; the runs below it, `--e2e` on its own included, leave them out.
+- **Sections side by side.** Inside one run, the MCP server's suite, the player, each service, shared and utils, the
+  root tests and the e2e pipeline run in parallel, `KARAOKE_TEST_JOBS` at once (default: the slot count; 1 runs them in
+  turn). Each section's output is kept in its own log and printed whole when it ends, with the time it took. Every
+  section finishes even when another fails; the run then ends with `test-changed: failed sections: <names>`. Lint runs
+  before them and the coverage gate after, per area as before.
 - **Ports below the ephemeral range.** Test servers and e2e stacks take their host ports from `shared/testing/ports.py`,
   which picks free ports from 30000 up to the kernel's ephemeral range (`/proc/sys/net/ipv4/ip_local_port_range`, 32768 by
-  default: about 2,700 ports). A port-0 pick comes from that range, which outgoing connections and other programs share, so
+  default: about 2,700 ports). Each picked port is claimed for its run (`/tmp/karaoke-ports-<uid>/<port>`,
+  `KARAOKE_PORT_CLAIMS` moves it) until that process dies, because an e2e run binds its ports only after building its
+  images. A port-0 pick comes from that range, which outgoing connections and other programs share, so
   it could be taken before docker bound it ("address already in use"), and on a busy machine it was. The bands below are
   shared out between the projects that test on the same machine; keep them apart:
 
@@ -68,6 +83,10 @@ and subnet, with the browsers inside the stack's own network (`E2E_NETWORK`; loc
 so the pages keep a secure origin for the microphone, and Chrome never sees other runs' networks come and go); the stack is taken down with `down -v --remove-orphans` and the run fails if any of its containers, volumes or
 networks are left (`stack_leftovers`). `@playwright/test` is pinned to `PLAYWRIGHT_VERSION` in `scripts/test-changed-lib.sh`.
 
+The seeded host's one-time code is used once per 30-second step. Every worker records the last step it used in a file
+under the OS temp folder (`harness/totp.mjs`), so a worker Playwright restarts after a failure waits for the next step
+instead of reusing a spent code.
+
 The fixtures (`frontend/e2e/harness/fixtures.mjs`):
 
 - `open(role, { allow })`: a browser context and page for a `tv` (1920x1080), `phone` or `remote` (mobile, touch) or
@@ -109,6 +128,10 @@ python3 scripts/check_cycles.py --range A..B         # any range, for example a 
 A `test:` that corrects the previous test inside a cycle is allowed. Files count as tests by name (`test_*.py`,
 `*_test.py`, `*.test.*`, `*.spec.*`) or by an `e2e/` folder. The tests (`tests/test_check_cycles.py`) build synthetic
 histories in temp repos with `tests/git_support.py`, which strips the `GIT_*` variables a hook exports.
+
+## The lint hooks by hand
+
+`pre-commit` need not be on `PATH`: run the hooks with `uvx pre-commit run --all-files`.
 
 ## Pushing when the checks are slow
 
@@ -157,6 +180,8 @@ and `scripts/test-changed.sh` through `test_server` in `scripts/test-changed-lib
   touches a container without the label (not the game's compose stack) and never removes a volume by itself. Run it by
   hand with `python3 -m shared.testing.reaper [--max-age-hours N]` from the checkout. `make test-services-clean` removes
   every `karaoke-test` container, a running test's included.
+- **Run folders too.** The reaper also removes the `karaoke-run.*` folder a killed run left in `$TMPDIR` or `/tmp`, by
+  the same rules.
 - **npm homes too.** Each node container in `test-changed.sh` gets its own npm home, made under `$TMPDIR` (default
   `/tmp`) as `karaoke-npm-home.<pid>.<pid namespace inode>.<random>` and removed when the container ends. The reaper's
   command line also removes a home left by a killed run, by the same rules, from `$TMPDIR` and `/tmp`. Point `TMPDIR`

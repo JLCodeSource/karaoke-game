@@ -328,6 +328,7 @@ services:
       - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-100}
       - HOST_AUDIT_KEEP_DAYS=${HOST_AUDIT_KEEP_DAYS:-180}  # host audit log retention (docs/security/hosts.md); 0 keeps all
       - HOST_AUDIT_KEEP_GRANTS_DAYS=${HOST_AUDIT_KEEP_GRANTS_DAYS:-720}
+      - SIGN_UP=${SIGN_UP:-open}  # "approval": a new account waits for an administrator (docs/security/hosts.md)
       - MAX_MANIFEST_BYTES=${MAX_MANIFEST_BYTES:-65536}
       - MAX_LYRICS_BYTES=${MAX_LYRICS_BYTES:-1048576}
       - MAX_SIDECAR_BYTES=${MAX_SIDECAR_BYTES:-1048576}
@@ -336,18 +337,30 @@ services:
       - API_DOCS=${API_DOCS:-0}  # 1: serve /docs, /redoc and /openapi.json (development only)
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-karaoke}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-karaoke}
       - MUSIC_ROOT=/music
-      - MUSIC_AUTO_ADD=${MUSIC_HOST_ROOT:+0}  # a chosen host root is not scanned until the host picks folders in it
+      - MUSIC_AUTO_ADD=${MUSIC_AUTO_ADD:-0}  # nothing is scanned until the host picks folders in the app
       - ENRICH_ONLINE=${ENRICH_ONLINE:-1}  # 0: never look up lyrics or covers online
+      - FIND_MISSING_BATCH=${FIND_MISSING_BATCH:-50}  # "Find what's missing": lookups between pauses, over 100
+      - FIND_MISSING_PAUSE_SECONDS=${FIND_MISSING_PAUSE_SECONDS:-60}
       - IMPORT_SEPARATION_OPTIONS=${IMPORT_SEPARATION_OPTIONS:-fast,melband,high,bsr368}  # an import's options, fastest first
       - ENRICH_USER_AGENT=${ENRICH_USER_AGENT:-}
+      - ACOUSTID_KEY=${ACOUSTID_KEY:-}  # your AcoustID application key: finds names for "Track 01" files by their sound
+      - MUSIC_READ_ONLY=${MUSIC_READ_ONLY:-true}  # false: a host may rename music files from the library
       # Phone links (docs/https.md): the laptop's LAN address, and https on HTTPS_PORT when the https profile is on
       - KARAOKE_HOST=${KARAOKE_HOST:-}
       - KARAOKE_HTTPS=${KARAOKE_HTTPS:-}
       - HTTPS_PORT=${HTTPS_PORT:-8443}
     volumes:
-      # One host folder, read-only, at /music: the library page picks folders inside it. MUSIC_HOST_ROOT in .env (a whole
-      # drive or home folder is fine); MUSIC_DIR, the older name, still works. See docs/storage.md.
-      - ${MUSIC_HOST_ROOT:-${MUSIC_DIR:-${KARAOKE_DATA_DIR:-./data}/music}}:/music:ro
+      # One host folder, read-only, at /music: the app picks folders inside it, so no setting is needed. The default is
+      # your Music folder; MUSIC_HOST_ROOT in .env points elsewhere (MUSIC_DIR, the older name, still works). If the
+      # default does not exist `make up` creates it as you; a bare `docker compose up` lets Docker make it, empty and
+      # owned by root, so a fresh clone still starts. See docs/storage.md. Read-only unless MUSIC_READ_ONLY=false in .env: then a
+      # host may rename a file to the name found for it, and that is the only write.
+      - type: bind
+        source: ${MUSIC_HOST_ROOT:-${MUSIC_DIR:-${HOME}/Music}}
+        target: /music
+        read_only: ${MUSIC_READ_ONLY:-true}
+        bind:
+          create_host_path: true
       - *redpanda-ca
     depends_on:
       <<: *after-init

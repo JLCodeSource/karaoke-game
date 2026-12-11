@@ -11,6 +11,23 @@
 <body>
 <h1>Use this phone as the microphone</h1>
 <p id="status">Open this page from the QR code on the player.</p>
+<div id="sign-in-box" hidden>
+  <p id="signed-in" hidden>Signed in as <strong id="account"></strong> <button id="sign-out" type="button">Not you?</button></p>
+  <form id="sign-in" hidden>
+    <p class="hint">Sign in to keep your scores and recordings, or just start as a guest.</p>
+    <div id="recent-box" hidden>
+      <p class="hint">Who's singing?</p>
+      <p id="recent"></p>
+      <p><button type="button" id="forget-recent">Forget these names</button></p>
+    </div>
+    <p><button type="button" id="passkey-sign-in" class="btn" hidden>Sign in with a passkey</button></p>
+    <p><label>Name <input id="account-name" autocomplete="username" required></label></p>
+    <p><label>Password <input id="account-password" type="password" autocomplete="current-password" required></label></p>
+    <p id="account-code-box" hidden><label>Code <input id="account-code" inputmode="numeric" autocomplete="one-time-code"></label></p>
+    <p><button class="btn">Sign in</button> <button type="button" id="create">Create account</button></p>
+  </form>
+  <p id="sign-in-error" role="alert"></p>
+</div>
 <p id="start-box" hidden>
   <button id="start-mic" class="btn btn-primary">Start microphone</button>
 </p>
@@ -28,6 +45,11 @@
 <p id="record-badge" role="status" hidden></p>
 <p id="record-note" role="status" hidden></p>
 <div id="level" role="meter" aria-label="Microphone level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><div></div></div>
+<div id="mic-box" hidden>
+  <p><label>Microphone <select id="mic-select"></select></label></p>
+  <p class="hint">A USB-C clip mic sounds best. A Bluetooth headset's mic records at call quality, with extra delay.</p>
+</div>
+<p id="mic-note" role="status" hidden></p>
 <video id="preview" muted playsinline hidden></video>
 <p id="wake-note" hidden></p>
 <!-- plays only where the Wake Lock API is missing: a moving video keeps the screen on. H.264 for the phones that lack
@@ -38,6 +60,8 @@
 </video>
 <p><button id="stop" hidden>Stop</button></p>
 <p><button id="disconnect" class="btn">Disconnect</button></p>
+<p id="home-link" hidden><a href="/">Back to the app</a></p>
 <script type="module" src="js/phone-page.js"></script>
+<script type="module" src="js/phone-sign-in.js"></script>
 </body>
 </html>

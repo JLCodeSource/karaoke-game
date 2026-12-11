@@ -1,3 +1,6 @@
+import { createSecondSinger } from "./second-singer.js";
+import { resultOf, voicedAny, type SingerResult } from "./singer-track.js";
+import { partyUrl, playMode } from "./play-mode.js";
 import { fetchSong, normalizeSong } from "./api.js";
 import { needHost, showNeedHost } from "./host-key.js";
 import { describeSaved, saveGuestResult, saveResult, songBoard } from "./performances.js";
@@ -6,7 +9,9 @@ import { describeDifficulty, stars } from "./difficulty.js";
 import { changeSong, explainStatus, fetchStatus, listSongs } from "./ingest.js";
 import { wordTimingOutcome } from "./word-timing.js";
 import { SORTS, applyLibrary, coverUrl, debounce, describeSong, libraryParams, songPage, type SongSummary } from "./library.js";
-import { createReporter, installBackingHook } from "./tv-bridge.js";
+import { createReporter, installBackingHook, installControlHook, installSecondSingerHook } from "./tv-bridge.js";
+import { applyControl, type PlayingPage } from "./play-controls.js";
+import { loadVoiceLevel, saveVoiceLevel } from "./voice-stage.js";
 import { createQueueClient, describeQueueError, inOrder, describeTurn, mayChange, nextWaiting, parseSingers, turnUrl } from "./queue.js";
 
 const queue = createQueueClient();
@@ -15,12 +20,14 @@ import { mockRaw, synthWavBlobUrl, createFakeSinger } from "./mock.js";
 import { DEFAULTS as ROLL, drawRoll, pitchRange } from "./roll.js";
 import { createTrail, trailPath } from "./trail.js";
 import { createTraceSession, toTraceFrame, traceDownload, traceRequested, type TraceOutcome, type TraceSource } from "./pitch-trace.js";
+import { JUMP_SECONDS, jumpTarget, notesAfter } from "./jump.js";
+import { sungNotes } from "./sung-notes.js";
 import { createRecorder, ghostRuns, loadGhost, saveIfBest } from "./ghost.js";
 import { COMBO_SHOW_AT, comboOf, formatCombo, formatComboResult, type ComboResult } from "./combo.js";
 import { SCENES, loadScene, saveScene, sceneColors, sceneMaker, type SceneId } from "./backdrop.js";
 import { createEffects, loadEffects, loadEffectsSound, saveEffects, saveEffectsSound } from "./effects.js";
 import { LOW_MOTION_FRAME_MS, loadLowMotion, prefersReducedMotion, saveLowMotion } from "./motion.js";
-import { JUDGEMENT_LABELS, createJudgementTracker, formatTally, judgementsUpTo, tallyJudgements, type Judgement, type Tally } from "./judgement.js";
+import { JUDGEMENT_LABELS, createJudgementTracker, formatTally, judgementsUpTo, type Judgement, type Tally } from "./judgement.js";
 import { breakdown, createLineJudge, type LineRow } from "./line-score.js";
 import { SPEEDS, createPractice, describeLoop, loopFor, playFrom, type PassResult } from "./practice.js";
 import { createLyricsView } from "./lyrics-view.js";
@@ -28,7 +35,7 @@ import { cueAt, type Cue as CountdownCue } from "./countdown.js";
 import { createTransport, heardDelay } from "./transport.js";
 import { formatAudioDelay, loadAudioDelay, saveAudioDelay, stepAudioDelay } from "./audio-delay.js";
 import { createScorer, formatCounts, midiName, type Summary } from "./score.js";
-import { startMic, playClicks, type MicHandle } from "./mic.js";
+import { MicUnsupportedError, startMic, playClicks, type MicHandle } from "./mic.js";
 import { setupPhoneBox } from "./phone-box.js";
 import { createTakeKeeper } from "./recordings.js";
 import { detectOnsets, estimateLatency, loadLatency, saveLatency } from "./calibration.js";
@@ -38,11 +45,14 @@ import { createStemRig, type StemRig } from "./stem-rig.js";
 import { createElementMixer, createMixer, loadLevels, mixModeOf, saveLevels, withMixMode, type Channel, type Mixer } from "./mix.js";
 import { applyShift, clampShift, describeShift, loadKey, saveKey } from "./key.js";
 import { heldNote, loadRange, saveRange, suggestShift, type VoiceRange } from "./voice-range.js";
-import { SHOW, loadSingerName, recordScore, saveSingerName, type BoardEntry } from "./scores.js";
+import { SHOW, loadSingerName, loadBoard, recordScore, saveSingerName, type BoardEntry } from "./scores.js";
+import { readText, writeText } from "./number-storage.js";
 import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
-import { byId as $, makeBadge, makeButton, setText } from "./dom.js";
+import { byId as $, makeBadge, makeButton, setText, keyIsTaken } from "./dom.js";
 import { describeError } from "./errors.js";
+import { insecureNotice, showSecureNotice } from "./secure-context.js";
+import { remoteLink } from "./tv.js";
 import type { StretchNode } from "../vendor/signalsmith-stretch/SignalsmithStretch.mjs";
 import type { Song } from "./types.js";
 const params = new URLSearchParams(location.search);
@@ -50,6 +60,10 @@ const useMock = params.has("mock");
 const fakeMic = params.has("fakemic");
 /** How much bigger the hit effects are on the TV, seen from across a room. */
 const TV_EFFECTS_SCALE = 2;
+/** The jump each arrow key makes. */
+const JUMP_KEYS: Readonly<Record<string, number>> = { ArrowLeft: -JUMP_SECONDS, ArrowRight: JUMP_SECONDS };
+/** The level the Vocals toggle brings the original singer in at, before the singer has chosen one. */
+const VOCALS_ON = 0.5;
 const tvMode = params.has("tv"); // inside the TV page's frame (tv.html): starts by itself and reports to that page
 const report = createReporter(tvMode && window.parent !== window ? window.parent : null, location.origin);
 /** One report of what the singer is doing: the microphone's, or the pretend singer's (which has no pitch details). */
@@ -62,7 +76,7 @@ interface Frame {
 
 const debugParam = params.get("debug"); // carried through song choices so the flag survives the page change
 const debugSuffix = debugParam === null ? "" : `&debug=${encodeURIComponent(debugParam)}`;
-const debugPitch = debugParam !== null; // ?debug shows the raw pitch readings, for tuning the voicing gate
+const debugging = debugParam !== null; // ?debug: the raw pitch readings, the song id box, the host tools
 // ?debug=pitch also keeps every pitch frame of a run and uploads it when the run stops (docs/testing.md); the detector
 // runs here on the player whichever microphone the sound came from, so this is the one place that traces.
 const trace = createTraceSession({ enabled: traceRequested(location.search) });
@@ -98,12 +112,16 @@ async function setupStems(songId: string, music: HTMLAudioElement, guide: HTMLAu
   $("stems-box").hidden = false;
 }
 
-function setup(song: Song): void {
+function setup(loaded: Song): void {
   const audio = $<HTMLAudioElement>("audio");
   const canvas = $<HTMLCanvasElement>("roll");
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("This browser cannot draw the roll (no 2D canvas).");
   // Key change: the note targets move at once; the audio goes through a pitch shifter, loaded the first time.
+  let nudge = loadNudge(loaded.id); // this browser's adjustment, on top of the song's own lyric offset
+  // only what is sung in a line is drawn and scored, by the offset as it was when the song opened
+  const heardOffset = loaded.lyricOffset + nudge;
+  const song: Song = { ...loaded, notes: sungNotes(loaded.notes, loaded.lines, { timed: loaded.lyricsTimed, offset: heardOffset }) };
   let shift = loadKey(song.id);
   const originalPitches = applyShift(song.notes, shift); // the pitches as stored, before any shift
   let shiftDelay = 0; // seconds the shifter holds the sound back; the song clock is moved back by as much
@@ -118,6 +136,7 @@ function setup(song: Song): void {
   };
   showGhostToggle();
   $<HTMLInputElement>("ghost").onchange = () => render(audio.currentTime);
+  let jumped = false; // this run skipped or repeated a stretch: practice, which goes on no board
   const judge = createLineJudge(song.lines, song.notes, scorer);
   /** A flash on the stage: shows `text` with the CSS class `kind`, and fades it after `holdMs`. */
   const makeFlash = (id: string, holdMs: number): ((text: string, kind: string) => void) => {
@@ -145,7 +164,6 @@ function setup(song: Song): void {
   };
   let lastComboTime = 0;
   const trail = createTrail({ tolerance: scorer.options.tolerance, octaveForgiving: scorer.options.octaveForgiving });
-  let nudge = loadNudge(song.id); // this browser's adjustment, on top of the song's own lyric offset
   const showOffset = () => ($("lyrics-offset").textContent = formatOffset(clampOffset(song.lyricOffset + nudge)));
   showOffset();
   let micLatency = 0; // the capture window's own delay, known once the microphone is open
@@ -211,21 +229,30 @@ function setup(song: Song): void {
       else applyLevels();
       remember();
       mixMode.value = mixModeOf(levels);
+      showVocals();
       after?.(levels[name]);
     };
   };
-  bindLevel("music-level", "music");
-  bindLevel("guide", "guide");
-  mixMode.value = mixModeOf(levels);
-  mixMode.onchange = () => {
-    if (mixMode.value === "custom") return;
-    const chosen = withMixMode(levels, mixMode.value as "backing" | "vocals" | "both");
-    for (const [name, id] of [["music", "music-level"], ["guide", "guide"]] as const) {
-      levels[name] = chosen[name];
-      $<HTMLInputElement>(id).value = String(chosen[name]);
-    }
+  /** The Vocals toggle is pressed while any of the original singer is mixed in. */
+  const showVocals = (): void => $("vocals").setAttribute("aria-pressed", String(levels.guide > 0));
+  let vocalsLevel = levels.guide || VOCALS_ON; // what the toggle brings back
+  /** The levels were set by a button or a picker: show them on the sliders and on both controls, hear and keep them. */
+  const setSongLevels = ({ music, guide }: { music: number; guide: number }): void => {
+    Object.assign(levels, { music, guide });
+    $<HTMLInputElement>("music-level").value = String(music);
+    $<HTMLInputElement>("guide").value = String(guide);
     remember();
     applyLevels();
+    mixMode.value = mixModeOf(levels);
+    showVocals();
+  };
+  bindLevel("music-level", "music");
+  bindLevel("guide", "guide", (level) => (vocalsLevel = level || vocalsLevel));
+  showVocals();
+  $("vocals").onclick = () => setSongLevels({ music: levels.music, guide: levels.guide > 0 ? 0 : vocalsLevel });
+  mixMode.value = mixModeOf(levels);
+  mixMode.onchange = () => {
+    if (mixMode.value !== "custom") setSongLevels(withMixMode(levels, mixMode.value as "backing" | "vocals" | "both"));
   };
   $("mix-mode-box").hidden = !guideAudio;
   bindLevel("monitor-level", "monitor", (v) => ($("headphones").hidden = v === 0 || $("monitor-box").hidden));
@@ -288,20 +315,21 @@ function setup(song: Song): void {
   // Hit effects: particles on a canvas over the roll, drawn only while some are alive (see effects.ts)
   const fxCanvas = $<HTMLCanvasElement>("fx");
   const fxCtx = fxCanvas.getContext("2d");
-  const effectsBox = $<HTMLInputElement>("effects");
-  const soundBox = $<HTMLInputElement>("effects-sound");
-  effectsBox.checked = loadEffects();
-  soundBox.checked = loadEffectsSound();
-  effectsBox.onchange = () => saveEffects(effectsBox.checked);
-  // Low motion: fewer, larger steps (see motion.ts); the system's own request for less motion stills the same things
-  const lowMotionBox = $<HTMLInputElement>("low-motion");
-  lowMotionBox.checked = loadLowMotion();
-  lowMotionBox.onchange = () => {
-    saveLowMotion(lowMotionBox.checked);
-    render(songTime());
+  /** A checkbox remembered in this browser: shown as saved, saved on every change, then `changed` runs. */
+  const keptBox = (id: string, load: () => boolean, save: (on: boolean) => void, changed?: () => void): HTMLInputElement => {
+    const box = $<HTMLInputElement>(id);
+    box.checked = load();
+    box.onchange = () => {
+      save(box.checked);
+      changed?.();
+    };
+    return box;
   };
+  const effectsBox = keptBox("effects", loadEffects, saveEffects);
+  const soundBox = keptBox("effects-sound", loadEffectsSound, saveEffectsSound);
+  // Low motion: fewer, larger steps (see motion.ts); the system's own request for less motion stills the same things
+  const lowMotionBox = keptBox("low-motion", loadLowMotion, saveLowMotion, () => render(songTime()));
   const lessMotion = (): boolean => lowMotionBox.checked || prefersReducedMotion();
-  soundBox.onchange = () => saveEffectsSound(soundBox.checked);
   let fxAudio: AudioContext | undefined; // made at the first chime, long after the player's first click
   const effects = createEffects({
     ctx: fxCtx,
@@ -325,19 +353,37 @@ function setup(song: Song): void {
     render(songTime());
   };
   const practice = createPractice(scorer, song.notes, song.lines);
+  const second = createSecondSinger(song.notes, { latency: () => scorer.options.latency, songTime: () => songTime(), playing: () => !audio.paused });
   /** What the singer adds to the roll at song time t: grades, their pitch trail, the best attempt's line and the dot. */
   const rollOverlay = (t: number) => {
-    if (!mic) return {};
     const behind = (dims.width * ROLL.playheadFrac) / ROLL.pxPerSec; // seconds visible left of the playhead
     const ahead = (dims.width - dims.width * ROLL.playheadFrac) / ROLL.pxPerSec;
+    /** Where the runs of a pitch line lie on the roll at t. */
+    const onRoll = (runs: Parameters<typeof trailPath>[0]) => trailPath(runs, t, { ...dims, ...range });
+    const other = second.track();
+    const others = other ? [{ midi: other.midi(), trail: onRoll(other.trail.runs(t - behind, t)) }] : [];
+    if (!mic) return { others };
     const newest = trail.last();
     return {
+      others,
       grades: scorer.grades(t),
-      trail: trailPath(trail.runs(t - behind, t), t, { ...dims, ...range }),
-      ghost: ghost && $<HTMLInputElement>("ghost").checked ? trailPath(ghostRuns(ghost.points, t - behind, t + ahead), t, { ...dims, ...range }) : undefined,
+      trail: onRoll(trail.runs(t - behind, t)),
+      ghost: ghost && $<HTMLInputElement>("ghost").checked ? onRoll(ghostRuns(ghost.points, t - behind, t + ahead)) : undefined,
       // the dot shows the pitch in the same octave as the line, once there is a line
       singer: { midi: newest && newest.midi !== null && singerMidi !== null ? newest.midi : singerMidi },
     };
+  };
+  const showSecondScore = (t: number): void => {
+    const other = second.track();
+    $("second-score").hidden = other === null;
+    if (other) setText($("second-score"), `${other.name} ${other.result(t).summary.score}`);
+  };
+  /** The second singer's part of the results, when they sang. */
+  const showSecondResult = (): void => {
+    const other = second.track();
+    const sung = other?.voiced() ? other : null;
+    $("second-result").textContent = sung ? `${sung.name}: ${sung.result().summary.score}` : "";
+    if (sung) $("results").hidden = false;
   };
   const render = (t: number): void => {
     if (!audio.paused) {
@@ -349,9 +395,11 @@ function setup(song: Song): void {
       }
     }
     drawRoll(ctx, song.notes, t, { ...dims, range, ...rollOverlay(t), scene: scene() });
-    view.update(lyricTime(t, song.lyricOffset + nudge));
-    showCue(song.lyricsTimed ? cueAt(song.lines, lyricTime(t, song.lyricOffset + nudge)) : null);
+    const inLyrics = lyricTime(t, song.lyricOffset + nudge);
+    view.update(inLyrics);
+    showCue(song.lyricsTimed ? cueAt(song.lines, inLyrics) : null);
     setText($("time"), `${t.toFixed(1)}s`);
+    showSecondScore(t);
     canvas.dataset.time = t.toFixed(2);
     if (mic && !audio.paused) {
       const finished = judge.update(t).at(-1);
@@ -385,7 +433,7 @@ function setup(song: Song): void {
     const { midi } = frame;
     levelSink?.(frame);
     singerMidi = midi;
-    if (debugPitch) {
+    if (debugging) {
       const { hz = null, clarity = 0, rms = 0 } = frame;
       $("pitch-debug").hidden = false;
       $("pitch-debug").textContent = `${hz === null ? "-" : hz.toFixed(1)} Hz  clarity ${clarity.toFixed(2)}  level ${rms.toFixed(3)}`;
@@ -454,6 +502,18 @@ function setup(song: Song): void {
   const applyLatency = (seconds: number): void => { scorer.options.latency = seconds; $("latency").textContent = `${Math.round(seconds * 1000)} ms`; };
   applyLatency(scorer.options.latency);
 
+  /** The status line for a microphone that would not start: a page without audio worklets says what to do, not what broke. */
+  const micProblem = (which: string, e: unknown): string => (e instanceof MicUnsupportedError ? e.message : `${which} unavailable: ${describeError(e)}`);
+
+  /** Give the mixer a microphone to monitor and show its Voice level; false where there is no Web Audio for it. */
+  const offerMonitor = (stream: MediaStream): boolean => {
+    const mix = getMixer();
+    if (!mix.canMonitor) return false;
+    mix.attachMic(stream);
+    $("monitor-box").hidden = false;
+    return true;
+  };
+
   async function enableMic() {
     $<HTMLButtonElement>("mic").disabled = true;
     try {
@@ -464,30 +524,39 @@ function setup(song: Song): void {
         traceSource = "laptop";
         mic = started;
         micLatency = started.windowDelay;
-        const mix = getMixer();
-        if (mix.canMonitor) {
-          mix.attachMic(started.stream);
-          $("monitor-box").hidden = false;
-          $("headphones").hidden = levels.monitor === 0;
-        }
+        if (offerMonitor(started.stream)) $("headphones").hidden = levels.monitor === 0;
       }
       $<HTMLButtonElement>("mic").textContent = "Microphone on";
       $<HTMLButtonElement>("calibrate").disabled = fakeMic;
       $("score-box").hidden = false;
       render(audio.currentTime);
     } catch (e) {
-      $("status").textContent = `Microphone unavailable: ${describeError(e)}`;
+      $("status").textContent = micProblem("Microphone", e);
       $<HTMLButtonElement>("mic").disabled = false;
     }
   }
   $<HTMLButtonElement>("mic").onclick = enableMic;
+  /** On the TV the phone's singer is heard in the room, at the device's Voice level. */
+  const playPhoneVoice = (stream: MediaStream): void => {
+    if (offerMonitor(stream)) setVoiceLevel(loadVoiceLevel());
+  };
+  /** The monitor's slider and sound, as one: the TV's level is the device's, not the song's. */
+  const setVoiceLevel = (value: number): void => {
+    const slider = $<HTMLInputElement>("monitor-level");
+    slider.value = String(value);
+    slider.oninput?.(new Event("input"));
+    if (tvMode) saveVoiceLevel(value);
+  };
   // A phone's stream stands in for the microphone: same detector, plus the network delay on the latency.
   const takes = createTakeKeeper(song.id, () => signedIn !== null);
+  // Over plain http the browser has no audioWorklet: say so before any phone joins, and offer the https address.
+  void remoteLink({ origin: location.origin }).then((remote) => showSecureNotice("secure-note", "secure-switch", insecureNotice(window.isSecureContext, location.href, remote)));
   setupPhoneBox(async (stream, link) => {
     try {
       takes.setStream(stream);
       await mic?.stop();
       const started = await startMic(onFrame, { stream });
+      if (tvMode) playPhoneVoice(stream);
       traceSource = "phone";
       mic = started;
       micLatency = started.windowDelay + ((await link?.networkDelay()) ?? 0);
@@ -497,7 +566,7 @@ function setup(song: Song): void {
       $("score-box").hidden = false;
       render(audio.currentTime);
     } catch (e) {
-      $("status").textContent = `Phone microphone unavailable: ${describeError(e)}`;
+      $("status").textContent = micProblem("Phone microphone", e);
     }
   });
 
@@ -534,38 +603,45 @@ function setup(song: Song): void {
       list.append(li);
     }
   };
-  /** Whether the singer voiced any note this run (the summary counts unsung notes as done, so it cannot say). */
-  const singerVoiced = (): boolean => song.notes.some((_, i) => scorer.noteResult(i).meanError !== null);
-  /** This run's result, from the scorer: the summary, the judgement tally and the combo. */
-  const resultNow = (): { summary: Summary; judgements: Tally; combo: ComboResult } => {
-    const { best, score } = comboOf(judgementsUpTo(song.notes, scorer));
-    return { summary: scorer.summary(), judgements: tallyJudgements(song.notes, scorer), combo: { best, score } };
-  };
+  const singerVoiced = (): boolean => voicedAny(song.notes, scorer);
+  const resultNow = (): SingerResult => resultOf(song.notes, scorer);
   /** What is kept of this run's result: nothing when nothing was sung. */
-  const keptResult = (): ReturnType<typeof resultNow> | null => (mic && !useMock && singerVoiced() ? resultNow() : null);
+  const keptResult = (): ReturnType<typeof resultNow> | null => (mic && !useMock && !jumped && singerVoiced() ? resultNow() : null);
   const showResults = () => {
     if (!mic) return;
     const { summary: r, judgements, combo } = resultNow();
-    const recorded = recordScore(song.id, { name: $<HTMLInputElement>("singer").value, score: r.score, judgements, combo });
-    showBoard(recorded.board, recorded.rank ? recorded.board[recorded.rank - 1] : null);
-    $("result-badge").textContent = recorded.best && recorded.board.length > 1
-      ? "New best for this song!"
-      : recorded.personalBest ? "Your best yet!" : "";
     $("final-score").textContent = String(r.score);
     $("judgement-tally").textContent = formatTally(judgements);
     $("combo-result").textContent = formatComboResult(combo);
     $("result-detail").textContent = formatCounts(r);
-    const kept = saveIfBest(song.id, recorder.points(), r.score);
-    if (kept.saved) {
-      ghost = loadGhost(song.id);
-      showGhostToggle();
-      $("result-detail").textContent += " - your best yet: its line is your ghost next time";
-    }
+    if (jumped) showPractice();
+    else keepRun(r, judgements, combo);
     renderBreakdown(breakdown(song.lines, song.notes, scorer));
     $("results").hidden = false;
     if (!tvMode) { // on the TV nobody presses anything, and its frame shows the results where they are
       $("results").scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
       $("again").focus(); // Enter sings again
+    }
+  };
+  /** A run that jumped: the boards as they were, and no word of anything saved. */
+  const showPractice = (): void => {
+    showBoard(loadBoard(song.id));
+    $("result-badge").textContent = "Practice run (you jumped): not on the leaderboard";
+    $("saved").textContent = "";
+    $("board-box").hidden = true;
+  };
+  /** A whole run: onto this browser's board, its line kept if it is the best, and saved on the server. */
+  const keepRun = (r: Summary, judgements: Tally, combo: ComboResult): void => {
+    const recorded = recordScore(song.id, { name: $<HTMLInputElement>("singer").value, score: r.score, judgements, combo });
+    showBoard(recorded.board, recorded.rank ? recorded.board[recorded.rank - 1] : null);
+    $("result-badge").textContent = recorded.best && recorded.board.length > 1
+      ? "New best for this song!"
+      : recorded.personalBest ? "Your best yet!" : "";
+    const kept = saveIfBest(song.id, recorder.points(), r.score);
+    if (kept.saved) {
+      ghost = loadGhost(song.id);
+      showGhostToggle();
+      $("result-detail").textContent += " - your best yet: its line is your ghost next time";
     }
     if (!useMock && !tvMode && singerVoiced()) { // nothing sung: nothing to keep; on the TV, its page keeps it
       if (signedIn) saveAndShowBoard(song.id, r, judgements, combo);
@@ -580,7 +656,11 @@ function setup(song: Song): void {
   };
   const showLoop = (lap: PassResult | null): void => {
     const loop = practice.loop();
-    view.lineEls.forEach((el, i) => el.classList.toggle("looped", loop !== null && i >= loop.first && i <= loop.last));
+    view.lineEls.forEach((el, i) => {
+      const looped = loop !== null && i >= loop.first && i <= loop.last;
+      el.classList.toggle("looped", looped);
+      el.setAttribute("aria-pressed", String(looped));
+    });
     $("loop-clear").hidden = !loop;
     if (!loop) {
       $("loop-info").textContent = "Click a lyric line to loop it; Shift+click another to loop several.";
@@ -603,9 +683,15 @@ function setup(song: Song): void {
     if (looped) transport.seek(playFrom(looped));
     if (play) void audio.play();
   };
-  $("lyrics").addEventListener("click", (event) => {
+  /** Loop the line the event landed on (Shift: loop on to it); false when it landed on none. */
+  const loopFrom = (event: MouseEvent | KeyboardEvent): boolean => {
     const line = (event.target as Element | null)?.closest<HTMLElement>(".lyric-line");
     if (line) loopLines(Number(line.dataset.index), { extend: event.shiftKey });
+    return Boolean(line);
+  };
+  $("lyrics").addEventListener("click", loopFrom);
+  $("lyrics").addEventListener("keydown", (event) => {
+    if ((event.key === "Enter" || event.key === " ") && loopFrom(event)) event.preventDefault(); // space would scroll
   });
   $("loop-clear").onclick = () => {
     practice.clear();
@@ -614,6 +700,8 @@ function setup(song: Song): void {
   practiseLine = (index: number) => loopLines(index, { play: true });
 
   const restart = () => {
+    jumped = false;
+    second.reset();
     takes.discard();
     scorer.reset();
     trail.reset();
@@ -626,6 +714,26 @@ function setup(song: Song): void {
     transport.seek(0);
   };
 
+  /** Back or forward through the song; the audio is the clock, so the roll, the lyrics and the guide go with it. */
+  const jump = (delta: number): void => {
+    const to = jumpTarget(audio.currentTime, delta, audio.duration);
+    if (to === audio.currentTime) return;
+    jumped = true;
+    takes.discard(); // a take is laid over the song from its start: a jump would put it out of step
+    if (delta < 0) scorer.forget(notesAfter(song.notes, to));
+    $("results").hidden = true;
+    transport.seek(to);
+  };
+  $("back").onclick = () => jump(-JUMP_SECONDS);
+  $("forward").onclick = () => jump(JUMP_SECONDS);
+  window.addEventListener("keydown", (event) => {
+    const delta = JUMP_KEYS[event.key];
+    // a slider, a picker or a text box uses the arrows itself
+    if (delta === undefined || keyIsTaken(event, /^(input|select|textarea)$/i)) return;
+    event.preventDefault();
+    jump(delta);
+  });
+
   const togglePlay = async (): Promise<void> => {
     if (!audio.paused) return audio.pause();
     await getMixer().resume();
@@ -633,6 +741,24 @@ function setup(song: Song): void {
     return audio.play();
   };
   $("play").onclick = togglePlay;
+  if (tvMode) {
+    const page: PlayingPage = {
+      playing: () => !audio.paused,
+      togglePlay: () => void togglePlay(),
+      jump,
+      vocalsOn: () => levels.guide > 0,
+      toggleVocals: () => $("vocals").click(),
+      setLevel: (channel, value) => (channel === "monitor" ? setVoiceLevel(value) : setSongLevels({ music: levels.music, guide: levels.guide, [channel]: value })),
+      setScene(id) {
+        if (!SCENES.some((option) => option.id === id)) return false;
+        backdropBox.value = id;
+        backdropBox.onchange?.(new Event("change"));
+        return true;
+      },
+    };
+    installControlHook(window, (message) => applyControl(page, message));
+    installSecondSingerHook(window, (feed) => void second.take(feed).then(() => render(songTime()), (e: unknown) => ($("status").textContent = micProblem("Second microphone", e))));
+  }
   /** Show whether the song is playing: the Play button's label, and the mark player.css reads to put the singing first. */
   const showPlaying = (playing: boolean): void => {
     $("play").textContent = playing ? "Pause" : "Play";
@@ -656,6 +782,7 @@ function setup(song: Song): void {
     takes.finish().then((saved) => saved && ($("saved").textContent += " Your take was saved."));
     const kept = keptResult(); // on the TV, the TV page saves it for the turn's singers
     report.ended(mic ? scorer.summary().score : 0, kept && resultDetails(kept.summary, kept.judgements, kept.combo));
+    showSecondResult();
     return showResults();
   });
   audio.addEventListener("ended", async () => {
@@ -862,7 +989,7 @@ async function showSongList(): Promise<void> {
       renderSongList(songs, refresh);
       $("song-list-box").hidden = false;
     } catch {
-      /* no backend or no songs yet: the id box still works */
+      /* no backend or no songs yet: ?debug has an id box */
     }
   };
   $<HTMLInputElement>("song-search").oninput = debounce(refresh, 250);
@@ -870,9 +997,11 @@ async function showSongList(): Promise<void> {
   await refresh();
 }
 
-/** The "Get word timing" button under the lyrics: asks LRCLIB (through the server) and says what came back. */
+/** The "Get word timing" button under the lyrics: asks LRCLIB (through the server) and says what came back. It is a
+ * host's tool (the server refuses anyone else), so only a host, or ?debug, sees it. */
 function setupWordTiming(songId: string): void {
-  $("word-timing").hidden = useMock;
+  $("word-timing").hidden = true;
+  void accountShown.then(() => ($("word-timing").hidden = useMock || (signedIn?.host !== true && !debugging)));
   $<HTMLButtonElement>("word-timing-get").onclick = () => {
     if (signedIn?.host !== true) return showNeedHost($("word-timing-result"), needHost("get word timing"));
     $("word-timing-result").textContent = "Looking…";
@@ -881,6 +1010,7 @@ function setupWordTiming(songId: string): void {
 }
 
 let signedIn: Player | null = null; // the player, once known: their results are saved on the server
+let accountShown = Promise.resolve(); // settles once `signedIn` is known
 
 /** Who is signed in, in the corner. Accounts are optional: without a backend (mock mode) nothing is asked. */
 async function showAccount(): Promise<void> {
@@ -896,9 +1026,9 @@ async function showAccount(): Promise<void> {
 }
 
 async function init(): Promise<void> {
-  void showAccount();
+  accountShown = showAccount();
   $("status").textContent = useMock ? "Mock data mode (no backend)" : "";
-  $("song-form").hidden = useMock;
+  $("song-form").hidden = useMock || !debugging; // a singer picks from the song list
   const go = async () => {
     try {
       $("status").textContent = "Loading...";
@@ -917,7 +1047,8 @@ async function init(): Promise<void> {
   if (useMock || params.get("id")) void go();
   else void showSongList();
 }
-void init();
+if (playMode(location.search) === "party") location.replace(partyUrl(location.search));
+else void init();
 
 /** What is saved with a score besides the number: the grade counts, the longest streak, the tally and the combo. */
 const resultDetails = (summary: Summary, judgements: Tally, combo: ComboResult): object => ({
@@ -991,10 +1122,10 @@ function renderBreakdown(rows: LineRow[]): void {
 
 /** A guest's result is kept under a name until they sign in and claim it (see account.html). */
 async function saveAsGuest(songId: string, summary: Summary, judgements: Tally, combo: ComboResult): Promise<void> {
-  const name = (prompt("Keep this score under a name (cancel to skip):", localStorage.getItem("karaoke.guest-name") ?? "") ?? "").trim();
+  const name = (prompt("Keep this score under a name (cancel to skip):", readText("karaoke.guest-name", globalThis.localStorage) ?? "") ?? "").trim();
   if (!name) return;
   try {
-    localStorage.setItem("karaoke.guest-name", name);
+    writeText("karaoke.guest-name", name, globalThis.localStorage);
     await saveGuestResult(name, songId, summary.score, resultDetails(summary, judgements, combo));
     $("saved").textContent = `Saved as ${name}: sign in later to claim your scores.`;
   } catch (err) {

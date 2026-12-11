@@ -124,7 +124,9 @@ class StemSeparator:
 
         except Exception as err:  # any failure becomes this service's own error, with its cause attached
             log_failure(f"Error separating audio for {song_id}", err)
-            msg = f"Failed to separate audio for song {song_id} ({type(err).__name__})"
+            # an engine error names a stem or a time, never a path, so its reason is kept for the song's status
+            reason = str(err) if isinstance(err, SeparationError) else type(err).__name__
+            msg = f"Failed to separate audio for song {song_id} ({reason})"
             raise StemSeparationError(msg) from err
         else:
             logger.info("Separated audio for %s into %d parts", song_id, len(result))
@@ -167,6 +169,14 @@ class StemSeparator:
             raise FileNotFoundError(msg)
         return audio_path
 
+    @staticmethod
+    def _move_to_temp_file(path: str, suffix: str) -> str:
+        """Move ``path`` to a new temporary file ending in ``suffix`` that outlives its directory; return its path."""
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as temp:
+            target = temp.name
+        os.replace(path, target)
+        return target
+
     async def perform_separation(self, song_id: str, audio_path: str, temp_dir: str, quality: str = "fast") -> tuple[str, str]:
         """Perform the actual audio separation."""
         logger.info("Performing separation for song_id: %s", song_id)
@@ -177,13 +187,8 @@ class StemSeparator:
         vocal_file, accompaniment_file = await asyncio.to_thread(self.separator.separate, audio_path, temp_dir, quality)
 
         # Move the results to permanent temporary locations (outside temp_dir)
-        with tempfile.NamedTemporaryFile(suffix="_vocals.mp3", delete=False) as vocal_temp:
-            vocal_temp_path = vocal_temp.name
-        os.replace(vocal_file, vocal_temp_path)
-
-        with tempfile.NamedTemporaryFile(suffix="_accompaniment.mp3", delete=False) as accompaniment_temp:
-            accompaniment_temp_path = accompaniment_temp.name
-        os.replace(accompaniment_file, accompaniment_temp_path)
+        vocal_temp_path = self._move_to_temp_file(vocal_file, "_vocals.mp3")
+        accompaniment_temp_path = self._move_to_temp_file(accompaniment_file, "_accompaniment.mp3")
 
         logger.info("Separation complete")
         return vocal_temp_path, accompaniment_temp_path

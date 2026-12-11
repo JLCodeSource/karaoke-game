@@ -2,24 +2,12 @@
 // script reads, and a hand-driven animation-frame loop. Each test file loads app.ts once (it starts itself on import),
 // so each sets its URL and fakes first, then imports the script.
 import { readFileSync } from "node:fs";
-import { FakeElement, FakeOption, installPage, setGlobal, type FakePage } from "./fake-dom.ts";
-import { fetchStub, memoryStorage, reply } from "./helpers.ts";
+import { FakeElement, FakeOption, installDeclaredPage, setGlobal, type FakePage } from "./fake-dom.ts";
+import { fetchStub, memoryStorage, reply, roomReply } from "./helpers.ts";
+import { installAudio } from "./fake-audio.ts";
+import { FakePc, FakeSocket } from "./fake-rtc.ts";
 
 const html = readFileSync(new URL("../player.html", import.meta.url), "utf8");
-
-/** Every element id in player.html, with its tag. */
-function declared(): { tags: Record<string, string>; hidden: string[]; disabled: string[] } {
-  const tags: Record<string, string> = {};
-  const hidden: string[] = [];
-  const disabled: string[] = [];
-  for (const [open, tag, id] of html.matchAll(/<([a-z0-9]+)\b[^>]*\bid="([^"]+)"[^>]*>/g)) {
-    if (!tag || !id) continue;
-    tags[id] = tag;
-    if (/\shidden[\s>]/.test(open)) hidden.push(id);
-    if (/\sdisabled[\s>]/.test(open)) disabled.push(id);
-  }
-  return { tags, hidden, disabled };
-}
 
 /** A canvas context that accepts any drawing call and records the names. */
 export function recordingContext(): { ctx: object; calls: string[] } {
@@ -53,10 +41,7 @@ export interface PlayerPage {
 
 /** Install the page and the browser globals; `search` is the URL's query ("?mock=1"). */
 export function installPlayer(search: string): PlayerPage {
-  const { tags, hidden, disabled } = declared();
-  const page = installPage(Object.keys(tags), tags);
-  for (const id of hidden) page.el(id).hidden = true;
-  for (const id of disabled) page.el(id).disabled = true;
+  const page = installDeclaredPage(html);
   const { ctx, calls } = recordingContext();
   page.el("roll").context = ctx;
   page.el("guide-audio").paused = true;
@@ -100,8 +85,13 @@ export function installSongPlayer(search: string, { reducedMotion = false }: { r
   const window = { ...(globalThis as unknown as { window: object }).window, matchMedia: () => ({ matches: reducedMotion }), parent: { postMessage: () => {} } };
   setGlobal("window", window);
   setGlobal("navigator", {});
-  setGlobal("fetch", fetchStub((url) => (url === "/songs/s1" ? reply(songPayload()) : reply({}, { status: 404 }))));
+  serveSong(songPayload());
   return player;
+}
+
+/** Answer for song s1 with `payload`; any other request is a 404. */
+export function serveSong(payload: Record<string, unknown>): void {
+  setGlobal("fetch", fetchStub((url) => (url === "/songs/s1" ? reply(payload) : reply({}, { status: 404 }))));
 }
 
 /** A song as the server sends it: six short notes and three timed lines (invented). */
@@ -149,3 +139,26 @@ export async function singThrough(audio: FakeElement, tick: () => void): Promise
   tick();
   await audio.fire("ended");
 }
+
+/**
+ * The player as the TV frames it (`?tv=1`) with song s1 and the night's phone room, Web Audio and WebRTC faked. Import
+ * app.js after this, then settle.
+ */
+export function installTvPlayer(): PlayerPage {
+  const player = installPlayer("?id=s1&tv=1&singer=Ann");
+  setGlobal("window", { ...(globalThis as unknown as { window: object }).window, parent: { postMessage() {} } });
+  installAudio(null);
+  setGlobal("WebSocket", FakeSocket);
+  setGlobal("RTCPeerConnection", FakePc);
+  setGlobal("MediaStream", class {});
+  setGlobal(
+    "fetch",
+    fetchStub((url) => {
+      if (url === "/songs/s1") return reply(songPayload());
+      if (url === "/api/v1/phone/rooms") return roomReply();
+      return reply({}, { status: 404 });
+    }),
+  );
+  return player;
+}
+

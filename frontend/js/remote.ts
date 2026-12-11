@@ -150,10 +150,7 @@ export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, m
     async skip() {
       if (view.next.disabled) return;
       if (view.now && confirm === null) {
-        confirm = setTimer(() => {
-          confirm = null;
-          screen.confirming(false);
-        }, CONFIRM_MS);
+        confirm = setTimer(stopConfirming, CONFIRM_MS);
         screen.confirming(true);
         return;
       }

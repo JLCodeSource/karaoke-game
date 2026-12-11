@@ -42,6 +42,9 @@ MIGRATION_TABLES["0009"] = MIGRATION_TABLES["0008"]  # who joined a turn, and wh
 MIGRATION_TABLES["0010"] = MIGRATION_TABLES["0009"]  # who added a queue turn is a column on queue_entries
 MIGRATION_TABLES["0011"] = MIGRATION_TABLES["0010"] | {"music_folders", "music_files"}
 MIGRATION_TABLES["0012"] = MIGRATION_TABLES["0011"]  # music file timing: columns on music_files
+MIGRATION_TABLES["0013"] = MIGRATION_TABLES["0012"]  # music file names: columns on music_files
+MIGRATION_TABLES["0014"] = MIGRATION_TABLES["0013"]  # administrators: columns on players
+MIGRATION_TABLES["0015"] = MIGRATION_TABLES["0014"] | {"find_missing_runs", "find_missing_items"}
 
 
 def _plain(url: str) -> str:
@@ -263,3 +266,33 @@ def test_the_mounted_music_folder_becomes_the_first_folder(
         monkeypatch.setenv(name, value)
     command.upgrade(alembic_config(fresh_database), "head")
     assert _fetch(fresh_database, "SELECT path, label, added_by FROM music_folders") == expected
+
+
+def test_migration_0013_flags_the_files_already_indexed_with_a_placeholder_name(fresh_database: str) -> None:
+    config = alembic_config(fresh_database)
+    command.upgrade(config, "0012")
+    _run(fresh_database, "INSERT INTO music_folders (path, label, added_by) VALUES ('Disc', 'Disc', 'tester')")
+    rows = [
+        ("a.mp3", "Track 01", "The Invented Band"),
+        ("b.mp3", "01 - Track 1", "The Invented Band"),
+        ("c.mp3", "Paper Lanterns", None),
+        ("d.mp3", "Paper Lanterns", "Unknown Artist"),
+        ("e.mp3", "Paper Lanterns", "The Invented Band"),
+        ("f.mp3", "Trackside Blues", "The Invented Band"),
+    ]
+
+    async def insert(conn: asyncpg.Connection) -> None:
+        for row in rows:
+            await conn.execute(
+                "INSERT INTO music_files (folder_id, path, size, mtime_ns, title, artist) "
+                "SELECT folder_id, $1, 1, 1, $2, $3 FROM music_folders",
+                *row,
+            )
+
+    _connected(fresh_database, insert)
+    command.upgrade(config, "0013")
+
+    async def flagged(conn: asyncpg.Connection) -> list[str]:
+        return [r["path"] for r in await conn.fetch("SELECT path FROM music_files WHERE name_unknown ORDER BY path")]
+
+    assert _connected(fresh_database, flagged) == ["a.mp3", "b.mp3", "c.mp3", "d.mp3"]

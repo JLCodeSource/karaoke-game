@@ -1,7 +1,11 @@
 // The TV page (tv.html) runs the existing player (player.html?tv=1) in a frame and hears from it here: the player
 // reports its live score and when the song has ended, as window messages to the page that frames it.
 
-import type { PhoneRoom, RecordingRequest, RecordingState } from "./phone.js";
+import type { LinkRequest } from "./tv-room.js";
+import type { PhoneLink } from "./phone.js";
+import type { ControlMessage } from "./controls.js";
+import type { SingerFeed } from "./second-singer.js";
+import type { LinkHealth, PhoneRoom, RecordingRequest, RecordingState } from "./phone.js";
 import { turnUrl, type Turn } from "./queue.js";
 
 export const REPORT_SOURCE = "karaoke-player";
@@ -64,6 +68,16 @@ function offer(target: object, name: string, value: unknown): void {
   (target as Record<string, unknown>)[name] = value;
 }
 
+/** Call what the player in `frame` offered under `name`; `fallback` when it offers nothing, or is not a player of ours,
+ * or fails. */
+function ask<A extends unknown[], R>(frame: object | null, name: string, fallback: R, ...args: A): R {
+  try {
+    return (frame as Record<string, ((...a: A) => R) | undefined> | null)?.[name]?.(...args) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 /** The TV page that frames a TV player (`?tv=1`), or null for any other player: where the player's hooks reach. */
 function tvParent(search: string, parent: object | null): object | null {
   return new URLSearchParams(search).has("tv") ? parent : null;
@@ -109,11 +123,7 @@ export function installBackingHook(target: object, mixer: () => { tap?(): MediaS
 
 /** The TV page's side: the song's sound from the player in `frame`, or null when it cannot be had. */
 export function backingOf(frame: object | null): MediaStream | null {
-  try {
-    return (frame as { [BACKING_HOOK]?: () => MediaStream | null } | null)?.[BACKING_HOOK]?.() ?? null;
-  } catch {
-    return null; // the frame is not a player of ours, or it failed: the video is made without the backing
-  }
+  return ask<[], MediaStream | null>(frame, BACKING_HOOK, null); // null: the video is made without the backing
 }
 
 /**
@@ -141,11 +151,7 @@ export function installRecordingStateHook(target: object, send: (state: Recordin
 
 /** The TV page's side: tell the player in `frame` where recording stands, for it to pass on to the phone. */
 export function pushRecordingState(frame: object | null, state: RecordingState): void {
-  try {
-    (frame as { [RECORDING_STATE_HOOK]?: (state: RecordingState) => void } | null)?.[RECORDING_STATE_HOOK]?.(state);
-  } catch {
-    /* the player is gone or failed: the phone keeps showing what it last knew */
-  }
+  ask(frame, RECORDING_STATE_HOOK, undefined, state); // a gone player: the phone keeps showing what it last knew
 }
 
 /** What the TV page offers the player in its frame: the night's phone room, so every turn's player joins the same one. */
@@ -159,6 +165,10 @@ export interface RoomKeeper {
   onCode(listen: (code: MicCode) => void): void;
   /** A phone joined (or left) this player as a mic. */
   joined(on: boolean): void;
+  /** The phone's media stopped, or is moving again. */
+  health(health: LinkHealth): void;
+  /** A link to the room through the TV page, which holds the call with the phone (tv-room.ts). */
+  link?: (request: LinkRequest) => Promise<PhoneLink>;
 }
 
 /** The TV page's say on the mic code: shown or hidden, and whether a shown one must be a new one. */
@@ -176,19 +186,22 @@ export interface NightRooms {
   code(show: boolean, fresh: boolean): void;
   /** Hear that a phone joined (or left) the player as a mic. */
   onJoined(listen: (on: boolean) => void): void;
+  /** Hear that the phone's media stopped, or is moving again. */
+  onHealth(listen: (health: LinkHealth) => void): void;
 }
 
 /**
  * The TV page's side: keep the night's phone room on `target` (its window) for every turn's player. When a turn's singers
  * are not the last turn's, its player is told once (`handover()`) to release the last singer's phone.
  */
-export function installRoomKeeper(target: object): NightRooms {
+export function installRoomKeeper(target: object, link?: RoomKeeper["link"]): NightRooms {
   let kept: PhoneRoom | null = null;
   let singers: string | null = null;
   let handover = false;
   let asked: MicCode = { show: false, fresh: false }; // what the TV page last said about the mic code
   let listen: ((code: MicCode) => void) | null = null; // the player in the frame, hearing it as it changes
   let joined: (on: boolean) => void = () => {};
+  let health: (health: LinkHealth) => void = () => {};
   const keeper: RoomKeeper = {
     get: () => kept,
     set(room) {
@@ -208,6 +221,8 @@ export function installRoomKeeper(target: object): NightRooms {
       listen = next;
     },
     joined: (on) => joined(on),
+    health: (now) => health(now),
+    ...(link ? { link } : {}),
   };
   offer(target, PHONE_ROOM, keeper);
   return {
@@ -221,6 +236,9 @@ export function installRoomKeeper(target: object): NightRooms {
     },
     onJoined(next) {
       joined = next;
+    },
+    onHealth(next) {
+      health = next;
     },
     turn(next) {
       const key = JSON.stringify(next ?? []);
@@ -245,5 +263,35 @@ export function tvRoomKeeper(search: string, parent: object | null): RoomKeeper 
     code: () => keeper()?.code?.() ?? { show: false, fresh: false },
     onCode: (listen) => keeper()?.onCode?.(listen),
     joined: (on) => keeper()?.joined?.(on),
+    health: (now) => keeper()?.health?.(now),
+    ...(keeper()?.link ? { link: (request: LinkRequest) => keeper()!.link!(request) } : {}),
   };
+}
+
+/** What the TV page uses to work the player in its frame (controls.ts). */
+export const CONTROL_HOOK = "karaokeControl";
+
+/** The player's side: takes the TV page's controls; `apply` says whether one changed anything. */
+export function installControlHook(target: object, apply: (message: ControlMessage) => boolean): void {
+  offer(target, CONTROL_HOOK, apply);
+}
+
+/** The TV page's side: give the player in `frame` a control; false when it took none. */
+export function pushControl(frame: object | null, message: ControlMessage): boolean {
+  return ask(frame, CONTROL_HOOK, false, message);
+}
+
+/** What the player offers the TV page so it can hand over the second singer. */
+export const SECOND_SINGER_HOOK = "karaokeSecondSinger";
+
+export function installSecondSingerHook(target: object, take: (feed: SingerFeed | null) => void): void {
+  offer(target, SECOND_SINGER_HOOK, (feed: SingerFeed | null): boolean => {
+    take(feed);
+    return true;
+  });
+}
+
+/** The TV page's side: who else is singing, to the player in `frame`. False when it takes no second singer. */
+export function pushSecondSinger(frame: object | null, feed: SingerFeed | null): boolean {
+  return ask<[SingerFeed | null], boolean>(frame, SECOND_SINGER_HOOK, false, feed);
 }

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 // Shared fakes for the player's tests.
 import type { KeyValueStorage } from "../js/types.js";
 import type { Recording } from "../js/recordings.js";
@@ -97,3 +98,6 @@ export function missingIds(html: string, ids: readonly string[]): string[] {
   const declared = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
   return ids.filter((id) => !declared.has(id));
 }
+
+/** The rules of one of the pages' stylesheets (css/NAME.css). */
+export const readCss = (name: string): string => readFileSync(new URL(`../css/${name}.css`, import.meta.url), "utf8");

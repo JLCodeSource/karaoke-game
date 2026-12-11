@@ -10,7 +10,7 @@
 // A judgement needs both. The best judgement whose pitch window and coverage are both met wins; none is a Miss.
 // Every boundary is inclusive.
 
-import type { Grades, Scorer } from "./score.js";
+import { noteEnd, type Grades, type Scorer } from "./score.js";
 import type { Note } from "./types.js";
 
 export type Judgement = "perfect" | "great" | "good" | "miss";
@@ -80,7 +80,7 @@ export const formatTally = (tally: Tally): string => JUDGEMENTS.map((j) => `${JU
 
 /** Song time t as the scorer hears it: the singer's own latency is taken off. */
 const heardAt = (t: number, scorer: Scorer): number => t - scorer.options.latency;
-const hasEnded = (note: Note, t: number, scorer: Scorer): boolean => heardAt(t, scorer) >= note.start + note.duration;
+const hasEnded = (note: Note, t: number, scorer: Scorer): boolean => heardAt(t, scorer) >= noteEnd(note);
 const judgementOf = (scorer: Scorer, i: number): Judgement => judgeNote(scorer.noteResult(i), scorer.options);
 
 /** The judgement of each note that has ended by song time t, in note order (every note if t is omitted). */

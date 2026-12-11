@@ -44,6 +44,11 @@ button, input, select { padding: 6px 14px; }
 .lyric-line { margin: 6px 0; font-size: 1.1rem; color: var(--lyric-unsung); transition: color .15s, font-size .15s; cursor: pointer; }
 .lyric-line.active { color: var(--ink); font-size: 1.8rem; font-weight: 700; }
 .lyric-line.active .sung { color: var(--sung); }
+/* the second singer: their score in the colour of their line on the roll (roll.ts `other`) */
+#second-score { position: absolute; right: 14px; bottom: 8px; padding: 2px 12px; border-radius: 999px; font-weight: 800; font-size: 1.6rem; color: var(--cool); background: var(--overlay-strong); pointer-events: none; }
+#second-result { font-size: 2rem; font-weight: 800; color: var(--cool); }
+body.tv #second-score { font-size: 2.2rem; }
+.lyric-line:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .lyric-line.looped { background: var(--loop-bg); border-left: 3px solid var(--warn); border-radius: 4px; }
 #loop-info { color: var(--dim); font-size: .9rem; }
 #loop-info strong { color: var(--warn); }
@@ -80,6 +85,7 @@ button, input, select { padding: 6px 14px; }
     background: var(--surface); box-shadow: 0 -4px 24px var(--shadow); }
   .transport #play { padding: .5rem 1.6rem; }
 }
+#vocals[aria-pressed="true"] { background: var(--pressed); border-color: var(--pressed-line); }
 .stem-mixer { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; }
 .stem-mixer legend { font-size: .8rem; opacity: .8; }
 .stem-mixer .stem { display: inline-flex; gap: 3px; align-items: center; }
@@ -112,7 +118,6 @@ button, input, select { padding: 6px 14px; }
 #again { min-height: var(--tap); font-size: 1.3rem; padding: .5rem 2rem; }
 #board { display: inline-block; text-align: left; margin: 4px 0; }
 #board li.me { color: var(--sung); font-weight: 700; }
-.stars { color: var(--warn); font-size: .85rem; letter-spacing: 1px; }
 
 /* The join QR code has a viewBox and no size of its own (phone_routes.py): this gives it one, whole and square */
 #phone-qr svg { display: block; width: 180px; height: auto; aspect-ratio: 1; background: var(--paper); border-radius: 6px; shape-rendering: crispEdges; }
@@ -140,7 +145,7 @@ body.tv .lyric-line.active { font-size: 3.2rem; }
 body.tv #cue-count { font-size: 4rem; }
 body.tv #line-flash { font-size: 3rem; }
 body.tv #note-flash { font-size: 2.2rem; padding: 4px 22px; }
-body.tv #combo-flash { font-size: 2.2rem; padding: 4px 22px; }
+body.tv #combo-flash { left: 27%; font-size: 2.2rem; padding: 4px 22px; } /* the TV page may put the singer's video over the left */
 body.tv #final-score { font-size: 7rem; }
 /* the song fills the frame, so the join box sits in a corner of it rather than below the fold where the frame cuts it off */
 body.tv #phone-box { position: fixed; right: 16px; bottom: 16px; margin: 0; padding: 10px; border-radius: 12px; background: var(--overlay-strong); box-shadow: 0 4px 24px var(--shadow); }

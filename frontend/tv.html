@@ -15,6 +15,8 @@
     <span id="tv-who"></span>
     <span id="tv-song"></span>
     <span id="tv-rec" role="status" hidden></span>
+    <span id="tv-link" role="status" hidden></span>
+    <a id="tv-solo" href="player.html">Solo mode</a>
   </header>
   <main>
     <iframe id="tv-frame" title="The song" allow="autoplay" hidden></iframe>
@@ -46,7 +48,7 @@
     <div class="card">
       <h2>Singer's video</h2>
       <select id="tv-video-mode" aria-label="Where the singer's video shows (press V on a keyboard to change)">
-        <option value="box">In a box beside the song</option>
+        <option value="box">In a box at the top of the notes</option>
         <option value="background">Dimmed behind the song</option>
         <option value="off">Off</option>
       </select>
@@ -58,6 +60,8 @@
         <a id="tv-remote-link"></a>
         <p id="tv-remote-note" class="note" role="note" hidden></p>
       </div>
+      <p id="tv-secure-note" class="note" role="note" hidden></p>
+      <a id="tv-secure-switch" hidden></a>
       <p id="tv-join-status" class="sr-only" role="status"></p>
       <p id="tv-problem" role="status" hidden></p>
       <p id="tv-no-host" class="note" role="note" hidden></p>

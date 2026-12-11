@@ -1,8 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { SCENES, SCENE_TOKENS, drawBackdrop, loadScene, saveScene, sceneColors, sceneLayers, type Layer } from "../js/backdrop.js";
-import { memoryStorage, storageWith } from "./helpers.ts";
+import { DEFAULT_SCENE, SCENES, SCENE_TOKENS, drawBackdrop, loadScene, saveScene, sceneColors, sceneLayers, type Layer } from "../js/backdrop.js";
+import { memoryStorage, storageWith, readCss } from "./helpers.ts";
 
 const W = 800;
 const H = 260;
@@ -81,7 +80,7 @@ test("a frame of any scene costs a bounded number of plain rect fills", () => {
 
 /** The dark theme's colour tokens in tokens.css (the roll is dark in both themes), read once. */
 const DARK_TOKENS: ReadonlyMap<string, string> = (() => {
-  const css = readFileSync(new URL("../css/tokens.css", import.meta.url), "utf8");
+  const css = readCss("tokens");
   const start = css.indexOf(":root");
   const root = css.slice(start, css.indexOf("}", start));
   return new Map([...root.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6})\b/gi)].map(([, name, value]) => [name!, value!]));
@@ -125,15 +124,18 @@ test("a token the page cannot read falls back to the scene's own colour", () => 
   assert.ok(Object.values(colors).every((c) => /^#[0-9a-f]{6}$/i.test(c)));
 });
 
-test("the chosen scene is kept per browser; a scene that is gone means the plain roll", () => {
+test("the chosen scene is kept per browser; with none chosen, or one that is gone, the city is shown", () => {
   const storage = memoryStorage();
-  assert.equal(loadScene(storage), "none");
+  assert.equal(loadScene(storage), DEFAULT_SCENE);
+  assert.equal(DEFAULT_SCENE, "skyline", "a drawn scene, not the plain roll");
+  saveScene("none", storage);
+  assert.equal(loadScene(storage), "none", "a singer who chose Plain keeps it");
   saveScene("hills", storage);
   assert.equal(loadScene(storage), "hills");
-  assert.equal(loadScene(memoryStorage({ "karaoke.backdrop": "volcano" })), "none");
+  assert.equal(loadScene(memoryStorage({ "karaoke.backdrop": "volcano" })), DEFAULT_SCENE);
 });
 
-test("with storage blocked the plain roll is shown and a choice lasts only for the page", () => {
+test("with storage blocked the default scene is shown and a choice lasts only for the page", () => {
   const blocked = storageWith({
     getItem: () => {
       throw new Error("SecurityError");
@@ -142,6 +144,6 @@ test("with storage blocked the plain roll is shown and a choice lasts only for t
       throw new Error("QuotaExceededError");
     },
   });
-  assert.equal(loadScene(blocked), "none");
+  assert.equal(loadScene(blocked), DEFAULT_SCENE);
   assert.doesNotThrow(() => saveScene("stars", blocked));
 });

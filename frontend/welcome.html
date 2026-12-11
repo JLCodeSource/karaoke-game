@@ -11,7 +11,7 @@
 <body>
 <header class="site-header">
   <a class="site-name" href="./">Karaoke</a>
-  <nav aria-label="Main"><a href="./">Library</a><a href="player.html">Sing</a><a href="tv.html">Tonight</a><a href="add.html">Add a song</a><a href="recordings.html">Recordings</a><a href="account.html">Account</a></nav>
+  <nav aria-label="Main"><a href="./">Library</a><a href="tv.html">Play</a><a href="account.html">Account</a></nav>
   <span id="site-who" class="site-who" hidden></span>
 </header>
 <main>
@@ -37,10 +37,10 @@
     <li id="step-music" data-state="todo">
       <h2>2. Point at your music</h2>
       <div id="music-mount" hidden>
-        <p>No music folder is mounted, so there is nothing to pick yet. In <code>.env</code>, set
-          <code>MUSIC_HOST_ROOT=/path/to/your/music</code>, then restart the game
-          (<code>docker compose up -d</code>). It is mounted read-only at <code>/music</code>: your files are never changed.
-          Reload this page afterwards.</p>
+        <p>The game cannot see a music folder yet. It looks in your <code>Music</code> folder by default: make sure it exists,
+          then restart the game (<code>docker compose up -d</code>) and reload this page. To look elsewhere, set
+          <code>MUSIC_HOST_ROOT=/path/to/your/music</code> in <code>.env</code> first. It is mounted read-only at
+          <code>/music</code>: your files are never changed.</p>
       </div>
       <div id="music-pick" hidden>
         <p>Your music is mounted at <code>/music</code>. Choose a folder in it to add to the game. It is scanned in the

@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { readCss } from "./helpers.ts";
 
 // The page is plain HTML, so the order of the elements in the source is the order on screen.
 const html = readFileSync(new URL("../player.html", import.meta.url), "utf8");
-const css = readFileSync(new URL("../css/player.css", import.meta.url), "utf8"); // the page's rules
+const css = readCss("player"); // the page's rules
 
 function position(marker: string): number {
   const at = html.indexOf(marker);
@@ -57,7 +58,7 @@ const ids = (markup: string): string[] => [...markup.matchAll(/\bid="([^"]+)"/g)
 // Design audit P3: about twenty controls of equal weight under the song, Play no easier to find than Calibrate
 test("Play and the microphone lead the controls, in a row of their own: nothing else to aim past", () => {
   const transport = ids(group('<div class="controls transport"', "</div>"));
-  assert.deepEqual(transport, ["play", "mic", "phone", "restart", "time"]);
+  assert.deepEqual(transport, ["play", "mic", "phone", "back", "forward", "restart", "time"]);
 });
 
 test("Music, Key and Speed share one row: what a singer changes before a song", () => {
@@ -77,9 +78,22 @@ test("the timing nudges and Calibrate are folded away in a Timing drawer", () =>
 test("effects and the finer mix are folded away in a More drawer", () => {
   const more = group('<details id="more"', "</details>");
   assert.match(more, /<summary>More<\/summary>/);
-  for (const id of ["effects", "effects-sound", "mix-mode", "guide", "stems", "stem-mixer", "monitor-level"]) {
+  for (const id of ["effects", "effects-sound", "mix-mode", "stems", "stem-mixer", "monitor-level"]) {
     assert.ok(ids(more).includes(id), `${id} is not in the More drawer`);
   }
+});
+
+// The guide vocals were folded away in More and a singer could not find them
+test("the Vocals toggle and its level are in the main controls, with Music and Key, not in More", () => {
+  const row = ids(group('<div class="controls mix"', "</div>"));
+  for (const id of ["guide-box", "vocals", "guide"]) assert.ok(row.includes(id), `${id} is not in the row`);
+  const more = ids(group('<details id="more"', "</details>"));
+  assert.ok(!more.includes("guide") && !more.includes("vocals"), "Vocals is folded away");
+});
+
+test("the Background picker is in the main controls, where a singer finds it", () => {
+  assert.ok(ids(group('<div class="controls mix"', "</div>")).includes("backdrop"));
+  assert.ok(!ids(group('<details id="more"', "</details>")).includes("backdrop"), "the picker is folded away");
 });
 
 test("Play is the biggest control under the song, the microphone next", () => {

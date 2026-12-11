@@ -292,7 +292,9 @@ or address in 15 minutes the answer is `429` with `Retry-After`.
 | `POST /api/v1/players` | register `{name, password}` and sign in: `201 {player_id, name}`; `409` name taken, `422` bad input |
 | `POST /api/v1/sessions` | sign in `{name, password, code?}`; `401` for a wrong name or password, or (with `code_required: true`) a missing or wrong authenticator code |
 | `DELETE /api/v1/sessions` | sign out (`204`) |
-| `GET /api/v1/me` | the signed-in player, `401` otherwise |
+| `GET /api/v1/me` | the signed-in player `{player_id, name, host, admin, pending, must_change_password}`, `401` otherwise |
+| `POST /api/v1/me/password` | `{current_password, password}`: a new password, ending every other session (`403` wrong current one, `422` too short or unchanged) |
+| `/api/v1/admin/players` and below | the Admin page's routes, administrators only ([security/admins.md](security/admins.md)) |
 | `GET /api/v1/me/totp` | `{"state": ...}`, `on`, `pending` or `off` |
 | `POST /api/v1/me/totp` | start authenticator-app setup: `{secret, uri, qr_svg}` |
 | `POST /api/v1/me/totp/confirm`, `/remove` | `{code}` confirms or removes it (`400` for a wrong code) |
@@ -324,7 +326,7 @@ A take is kept in the private `karaoke-recordings` bucket, readable only by its 
 
 ## Your music folder
 
-When `MUSIC_ROOT` is set (compose mounts `MUSIC_HOST_ROOT`, else `MUSIC_DIR`, there, read-only), the song library (the home page) and the "Your music" page (folders and lookups) use these. Hosts add folders under the root; their files are indexed in Postgres (`music_folders`, `music_files`).
+When `MUSIC_ROOT` is set (compose mounts `MUSIC_HOST_ROOT`, else `MUSIC_DIR`, else `~/Music`, there, read-only), the song library (the home page) and the "Your music" page (folders and lookups) use these. Hosts add folders under the root; their files are indexed in Postgres (`music_folders`, `music_files`).
 
 | Route | Does |
 |---|---|
@@ -341,6 +343,9 @@ When `MUSIC_ROOT` is set (compose mounts `MUSIC_HOST_ROOT`, else `MUSIC_DIR`, th
 | `GET /api/v1/music/art?path=` | the file's cover art (`404` if none, `400` for a path outside the folder) |
 | `POST /api/v1/music/enrich` | `{path}`: looks up timed lyrics on LRCLIB and cover art on the Cover Art Archive, answers `{path, looked_for, lyrics, art}`; `503` when `ENRICH_ONLINE=0` |
 | `GET /api/v1/music/found-art?path=` | the cover art `enrich` found |
+| `GET /api/v1/find-missing` | `{online, run: {state, queued, done, found, not_found, failed, remaining, paused_until} \| null}`: the latest "Find what's missing" run, counts only, for every device. `state` is `running`, `cancelled` or `done`; `paused_until` is set between batches |
+| `POST /api/v1/find-missing` (host) | starts a run (`202`): for folder files not yet in the game, a name for placeholder names (counted as found when there are candidates; a host still picks one with *Find name*), timed lyrics and word timing (LRCLIB), cover and album (MusicBrainz, Cover Art Archive); for catalog songs lyrics, word timing, cover and album. `409` while one runs, `503` when `ENRICH_ONLINE=0`. Over 100 lookups run in batches of `FIND_MISSING_BATCH` (50) with `FIND_MISSING_PAUSE_SECONDS` (60) between them. A lookup that fails is tried again later (the wait doubles; a 429 or 5xx holds every lookup of that service) and after five tries counts as `failed`, never `not_found`. The run is kept in Postgres and carries on after a restart. Only counts are logged |
+| `POST /api/v1/find-missing/cancel`, `/resume` (host) | cancel the run, or carry on with what it left, failed lookups included; `409` when there is nothing to do |
 | `POST /api/v1/music/import` (API key, same-origin) | `{paths: [1 to 50 music-folder paths]}`: puts each song in the catalog like an upload and answers `{results: [{path, status, song_id, reason}]}`, one per path. `status` is `imported` (stored, separation and notes queued: the fastest of `IMPORT_SEPARATION_OPTIONS` first, the others later, see [architecture.md](architecture.md#several-options-per-song)), `already_there` (the audio's hash is already a song's `source_ref`) or `failed` (`reason` says why: outside the folder, not readable audio, over `MAX_UPLOAD_MB`, longer than 30 minutes, ...). `source_ref` is `file:<sha256 of the audio>`, so importing a file twice (or a copy of it) returns the first song and queues nothing. Lyrics (the file's own, else those an earlier `enrich` found) and cover art (embedded, the folder's, else the one `enrich` found) go in with the song; an import never starts a lookup itself. `404` without a folder, `503` without the catalog |
 | `GET /api/v1/songs/{id}/cover` | the song's cover art (`404` if it has none) |
 
@@ -359,9 +364,28 @@ the rest. See [testing.md](testing.md).
 `qr_svg` on the player. Both pages then open `WS /api/v1/phone/rooms/{room}/ws?role=player|phone&token=...` (close
 codes 4401 wrong token, 4404 unknown or expired room, 4409 replaced by a newer connection of the same role).
 
-The server relays WebRTC signalling (JSON text frames: `offer`, `answer`, `candidate`) and tells each side
-`{"type": "peer", "state": "joined"|"left"}`. The phone also may send binary audio chunks, relayed to the player.
-One phone per room; a phone that joins again replaces the old connection. Rooms are in memory and last 6 hours.
+The server relays WebRTC signalling (JSON text frames: `offer`, `answer`, `candidate`, `record`, `record-state`, `stall`, `recovered`). The
+phone also may send binary audio chunks, relayed to the player. Rooms are in memory and last 6 hours.
+
+`POST /api/v1/phone/rooms/{room}/join-code` with `{token, singer}` (the player token) returns `{join_url, qr_svg}` for
+the same room with `&singer=<name>` in the fragment: the phone fills the name into its sign-in box. It signs nobody in.
+
+**Seats.** Each phone in a room has a seat: `{id, name, account, mic, video}`. A room holds `PHONE_MAX_SEATS` phones (1
+until the player pages keep a call per seat; a further one is closed with 4423), and at most two have their mic on.
+A phone that left keeps its seat and mic from other phones for `PHONE_SEAT_GRACE_SECONDS` (60).
+`name` is the signed-in player's, read from the phone's session cookie (`account: true`), else what the phone says.
+
+| From | Message |
+| --- | --- |
+| server to phone | `{"type": "resume", "secret", "seat"}` first: show `&resume=<secret>` to take the same seat again |
+| server to either | `{"type": "peer", "state": "joined"\|"left"}`; the player's copy also carries `seat` |
+| phone to server | `{"type": "seat", "mic"?, "video"?, "name"?}` (not relayed) |
+| server to both | `{"type": "seat", "seat"}` after a change; the phone's has `"refused": "mics-full"` when both mics are in use |
+| phone to player | relayed with `"seat": id` added |
+| player to phone | goes to the phone named by `"seat"` (removed on the way), or to every phone without one |
+
+The playing page and the TV use these through `frontend/js/room-client.ts` (`Seat`, `SeatEvent`, `RoomClient`, and
+`singerSeats`, which picks the seat that sings each of a turn's singers).
 The phone's microphone needs HTTPS: see [https.md](https.md).
 
 ## Health

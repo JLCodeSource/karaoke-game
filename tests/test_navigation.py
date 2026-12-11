@@ -11,7 +11,18 @@ import pytest
 from tests.frontend_support import PAGES
 
 # What the home page, the song library, has: the controls its script reads, and where else songs come from.
-LIBRARY_IDS = ["search", "where", "has-lyrics", "has-pitch", "library-rows", "process-selected", "select-all", "status"]
+LIBRARY_IDS = [
+    "search",
+    "tab-ready",
+    "tab-pool",
+    "queue-list",
+    "has-lyrics",
+    "has-pitch",
+    "library-rows",
+    "process-selected",
+    "select-all",
+    "status",
+]
 LIBRARY_LINKS = ["add.html", "music.html"]  # uploading and managing the music folders stay one click away
 
 
@@ -59,8 +70,13 @@ DESKTOP_PAGES = [
     "recordings.html",
     "account.html",
     "welcome.html",
+    "admin.html",
 ]
-NAV = ["./", "player.html", "tv.html", "add.html", "recordings.html", "account.html"]
+# The places site-header.js draws (docs/design/one-app.md); each page's own markup says the same, so nothing changes
+# under the reader when the script runs.
+NAV = ["./", "tv.html", "account.html"]
+# The place a page belongs to, when it belongs to one.
+PLACE_OF = {"index.html": "./", "player.html": "tv.html", "account.html": "account.html"}
 
 
 def _header(html: str) -> str:
@@ -85,7 +101,7 @@ def test_each_desktop_page_opens_with_the_shared_header(name: str) -> None:
 @pytest.mark.parametrize("name", DESKTOP_PAGES)
 def test_the_header_marks_the_page_you_are_on(name: str) -> None:
     current = re.findall(r'<a[^>]*href="([^"]+)"[^>]*aria-current="page"', _header(PAGES[name]))
-    want = ["./"] if name == "index.html" else [name] if name in NAV else []
+    want = [PLACE_OF[name]] if name in PLACE_OF else []
     assert current == want, f"{name}: aria-current on {current}, want {want}"
 
 

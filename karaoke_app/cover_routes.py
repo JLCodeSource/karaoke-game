@@ -24,7 +24,7 @@ from lyrics_jobs import BackfillJob, BackfillJobs, BackfillRunning, JobState, Pr
 from music_routes import Scanner
 
 router = APIRouter()
-LOOKUP_INTERVAL = 1.1  # seconds between online lookups: MusicBrainz asks for at most one request a second
+LOOKUP_INTERVAL: float | None = None  # None: the pace every MusicBrainz lookup shares (lookups.MUSICBRAINZ)
 CoverJobs = Annotated[BackfillJobs[CoverSummary], Depends(get_cover_jobs)]
 
 

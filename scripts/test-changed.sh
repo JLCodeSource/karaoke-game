@@ -16,6 +16,10 @@
 # area is below coverage-baseline.json. docs/testing.md says how to read and raise the baseline (COVERAGE_UPDATE=1).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+# The pre-push hook is given GIT_DIR and its kin, naming the repo being pushed: what this run starts must find its own
+# repo from where it runs (the tests make temp repos).
+# shellcheck disable=SC2046  # one variable name per word
+unset $(git rev-parse --local-env-vars)
 source scripts/test-changed-lib.sh
 
 images='' e2e='' plan=''
@@ -28,6 +32,10 @@ for arg in "$@"; do
   esac
 done
 
+# Benchmarks (@pytest.mark.slow) assert wall-clock time, which a shared machine can't promise: only the release level
+# (--images, as CI's full job runs it) takes them in.
+not_slow='and not slow'
+if [ -n "$images" ]; then not_slow=''; fi
 level=quick
 if [ -n "$images$e2e" ]; then level=full; fi
 # A tree that already passed in a mode covering this one is not run again (test-changed-lib.sh): the pre-push hook after
@@ -89,9 +97,16 @@ section() {  # section NAME: ends the previous section (printing its time) and s
 # A killed run (kill -9, OOM) never reaches its EXIT trap: remove the test servers it left before starting new ones
 reap_test_servers
 
+# Everything this run writes outside the worktree goes in a folder of its own, removed when it ends (the reaper takes a
+# killed run's)
+run_tmp=$(mktemp -d "${TMPDIR:-/tmp}/karaoke-run.$$.$(pid_namespace | tr -dc 0-9).XXXXXX")
+export TMPDIR=$run_tmp
+trap 'rm -rf "$run_tmp"' EXIT
+
 section lint
 uvx ruff@0.12.9 check .
 uvx ruff@0.12.9 format --check .
+section ''
 
 MINIO_IMAGE=pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
 # v25.3.18, as docker-compose.yml and shared/testing/servers.py
@@ -103,10 +118,11 @@ case "${KARAOKE_BUILD_CACHE:-}" in
   read) COMPOSE+=(-f docker-compose.cache.yml) ;;
   write) COMPOSE+=(-f docker-compose.cache.yml -f docker-compose.cache-write.yml) ;;
 esac
-started=() stack_up=''
+started=()
 covdir=$(mktemp -d)  # each suite's coverage report, read by the gate at the end
+section_logs=$run_tmp
+stack_env=$run_tmp/stack.env  # what compose needs to take the e2e stack down, written before it comes up
 gate_areas=()
-tls_dirs=()
 # On a failed or killed run, print what the stack was doing before cleanup removes it: CI's "Logs on failure" step comes
 # after this script has torn the stack down.
 stack_evidence() {
@@ -121,9 +137,12 @@ stack_evidence() {
 trap 'exit 143' TERM INT  # a cancelled job's signal still runs the EXIT trap below
 cleanup() {
   local status=$?
+  stop_sections
+  local stack_up=''
+  if [ -f "$stack_env" ]; then source "$stack_env"; stack_up=1; fi
   if [ "$status" -ne 0 ] && [ -n "$stack_up" ]; then stack_evidence; fi
-  rm -rf "$covdir" "${tls_dirs[@]}"
   remove_test_servers "${started[@]}" >/dev/null 2>&1 || true
+  rm -rf "$run_tmp" || true
   if [ -n "$stack_up" ]; then
     "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
     stack_leftovers "$project" || exit 1  # the run fails rather than leaving containers or volumes behind
@@ -131,18 +150,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
-wait_for() {  # wait_for WHAT SECONDS COMMAND...
-  for _ in $(seq 1 "$2"); do
-    if "${@:3}" >/dev/null 2>&1; then return 0; fi
-    sleep 1
-  done
-  echo "test-changed: $1 did not become ready" >&2
-  return 1
+# make_tls_dir VAR: a throwaway CA and broker certificate in a new folder, named in VAR.
+make_tls_dir() {
+  local made
+  made=$(mktemp -d)  # inside this run's TMPDIR, which goes when the run ends
+  ops/redpanda-tls.sh "$made" >/dev/null
+  printf -v "$1" '%s' "$made"
 }
 
 servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so karaoke_app's tests use them too)
   [ -z "${servers_ready:-}" ] || return 0
-  take_fullcheck_lock
+  take_test_slot
   servers_ready=1
   if [ -n "${TEST_MINIO_ENDPOINT:-}" ] && [ -n "${TEST_REDPANDA_BROKERS:-}" ]; then return 0; fi
   local tag minio_port kafka_port registry_port
@@ -159,9 +177,7 @@ servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so kar
   # As the game's broker: a SCRAM login, TLS on the Kafka listener and a login on the registry, proxy and admin API. The
   # first user is created at startup from RP_BOOTSTRAP_USER; the options are shared/testing/redpanda_options.py's.
   local tls_dir proxy_port admin_port
-  tls_dir=$(mktemp -d)
-  tls_dirs+=("$tls_dir")
-  ops/redpanda-tls.sh "$tls_dir" >/dev/null
+  make_tls_dir tls_dir
   proxy_port=$(free_port)
   admin_port=$(free_port)
   mapfile -t broker_args < <(python3 scripts/redpanda_test_args.py "$kafka_port" "$registry_port" "$proxy_port" \
@@ -183,105 +199,87 @@ servers() {  # one MinIO and one Redpanda for every suite (exports TEST_* so kar
   export TEST_SCHEMA_REGISTRY_URL=https://127.0.0.1:$registry_port
 }
 
-# measure AREA: the coverage.py data of the commands that follow go to AREA's file. gate AREA DIR [ARGS...]: the coverage
-# json report of that data, run in DIR with ARGS, and AREA added to what the gate checks.
+# measure AREA: the coverage.py data of the commands that follow go to AREA's file. report AREA DIR [ARGS...]: the coverage
+# json report of that data, run in DIR with ARGS. gated KIND AREA FILE: AREA is checked by the gate, from FILE.
 measure() { export COVERAGE_FILE="$covdir/$1.coverage"; }
-gate() {
-  (cd "$2" && uv run coverage json -q "${@:3}" -o "$covdir/$1.json")
-  gate_areas+=("$1=coveragepy:$covdir/$1.json")
-  unset COVERAGE_FILE
-}
+report() { (cd "$2" && uv run coverage json -q "${@:3}" -o "$covdir/$1.json"); }
+gated() { gate_areas+=("$1=coveragepy:$covdir/$1.json"); }
 
 compose_name() { echo "${1//_/-}"; }  # karaoke_app -> karaoke-app (the compose service)
 built=()
 
-# Sections that start no test servers or compose stacks come first and take no lock, so they run while another run holds it.
-# The rest take the full-check lock (take_fullcheck_lock) and hold it to the end of the run.
-# The MCP server is a client of the game's HTTP API: its tests run on a fake of that API, so it needs no test servers
-if wants mcp_service; then
-  section mcp_service
+mcp_section() {  # the MCP server is a client of the game's HTTP API: its tests run on a fake of it, with no test servers
   (cd mcp_service && uv run mypy .)
   measure mcp_service
-  (cd mcp_service && uv run pytest -q --cov --cov-report=)
-  gate mcp_service mcp_service
-  built+=("$(compose_name mcp_service)")
-fi
+  (cd mcp_service && uv run pytest -q -m "not e2e $not_slow" --cov --cov-report=)
+  report mcp_service mcp_service
+}
 
-if wants frontend; then
-  section player
+player_section() {
+  exec {npm_lock}>>"$run_tmp/npm.lock"  # the e2e section's browser tests install into frontend/ too
+  flock "$npm_lock"
   if command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 24 ]; then
     (cd frontend && npm ci --silent && npm run coverage)
   else
     node_docker node:24 "$PWD/frontend" bash -c "npm ci --silent && npm run coverage"
   fi
-  gate_areas+=("player=c8:$PWD/frontend/coverage/coverage-summary.json")
-fi
+}
 
-for service in karaoke_app separation_service notes_service; do
-  wants "$service" || continue
-  section "$service"
-  (cd "$service" && uv run mypy .)
-  servers  # the first section to call it waits for the full-check lock here, after its types
+service_section() {  # service_section SERVICE
+  (cd "$1" && uv run mypy .)
   # --cov reads [tool.coverage] in the service's pyproject.toml (line and branch, test code not counted)
-  measure "$service"
-  if [ "$service" = karaoke_app ]; then
-    (cd "$service" && uv run pytest -q --cov --cov-report=)
+  measure "$1"
+  if [ "$1" = karaoke_app ]; then
+    (cd "$1" && uv run pytest -q -m "not e2e $not_slow" --cov --cov-report=)
   else
     # The suite's MINIO_* and REDPANDA_BROKERS come from the TEST_* servers (shared/testing/servers.py)
-    (cd "$service" && FORCE_CPU_MODE=1 timeout 1500 flock /tmp/karaoke-gpu.lock uv run pytest -q -m "not api and not slow" --cov --cov-report=)
+    (cd "$1" && CUDA_VISIBLE_DEVICES= FORCE_CPU_MODE=1 timeout 1500 uv run pytest -q -m "not api $not_slow" --cov --cov-report=)
   fi
-  gate "$service" "$service"
-  built+=("$(compose_name "$service")")
-done
+  report "$1" "$1"
+}
 
 # shared/ and utils/ have no service of their own: the tests of that code run from the repo's own environment (pyproject.toml,
 # the dev group), under `coverage run` so the modules the test plugin imports early are measured too. --noconftest because
 # karaoke_app's conftest builds the game server, and these tests need only the test servers (shared/testing/servers.py).
-if wants shared || wants utils || echo "$files" | grep -qE '^(tests/(shared|utils)|karaoke_app/tests/shared)/'; then
-  section "shared and utils"
+shared_section() {
   uv run mypy
-  servers
   measure shared
-  uv run coverage run -m pytest -q --noconftest -p shared.testing.servers tests/shared tests/utils \
+  uv run coverage run -m pytest -q --noconftest -p shared.testing.servers -m "not e2e $not_slow" tests/shared tests/utils \
     karaoke_app/tests/shared karaoke_app/tests/test_lyric_align.py karaoke_app/tests/test_schema_registry.py
-  gate shared .
-fi
+  report shared .
+}
 
 # The root tests (tests/test_*.py: the coverage gate, this script's helpers, the batch runner, the commit-message hook, the
 # ruff and Caddy config checks) are the tests of scripts/. They run from the repo's own environment, measured for line and
 # branch coverage of scripts/ like every other area. tests/e2e needs the compose stack, tests/shared and tests/utils run above.
-if root_wanted; then
-  section "root tests (scripts/)"
-  take_fullcheck_lock  # tests/test_compose_* and tests/test_kafka_ready.py start containers
+root_section() {
   measure root
   uv run coverage run --source=scripts -m pytest -q tests --ignore=tests/e2e --ignore=tests/shared --ignore=tests/utils
-  gate root . --include='scripts/*'
-fi
+  report root . --include='scripts/*'
+}
 
 # The compose stack needs these; the values only live as long as the run.
-export MINIO_ROOT_USER=e2e MINIO_ROOT_PASSWORD=e2e-password-not-a-secret MINIO_ACCESS_KEY=e2e
-export MINIO_SECRET_KEY=e2e-password-not-a-secret MINIO_ENDPOINT=minio:9000 MINIO_BUCKET=e2e
-export REDPANDA_BROKERS=redpanda:9092 KARAOKE_API_KEY=e2e-api-key KARAOKE_MCP_TOKEN=e2e-mcp-token
-export REDPANDA_SASL_USER=e2e REDPANDA_SASL_PASSWORD=e2e-redpanda-password-not-a-secret
-export POSTGRES_PASSWORD=e2e-postgres-password-not-a-secret
+e2e_environment() {
+  export MINIO_ROOT_USER=e2e MINIO_ROOT_PASSWORD=e2e-password-not-a-secret MINIO_ACCESS_KEY=e2e
+  export MINIO_SECRET_KEY=e2e-password-not-a-secret MINIO_ENDPOINT=minio:9000 MINIO_BUCKET=e2e
+  export REDPANDA_BROKERS=redpanda:9092 KARAOKE_API_KEY=e2e-api-key KARAOKE_MCP_TOKEN=e2e-mcp-token
+  export REDPANDA_SASL_USER=e2e REDPANDA_SASL_PASSWORD=e2e-redpanda-password-not-a-secret
+  export POSTGRES_PASSWORD=e2e-postgres-password-not-a-secret
+  export SIGN_UP=open # the specs sign new players up and use them at once
+}
 
-if [ -n "$e2e" ] && pipeline_changed; then
-  section "e2e pipeline (builds the images)"
-  take_fullcheck_lock
+e2e_section() {
+  e2e_environment
   # The stack publishes host ports (8000, 9000, ...) that the live stack may hold, so it publishes free ones instead
-  # (docker-compose.yml reads HOST_PORT_*). Runs in other worktrees still take turns, each on its own project.
-  exec 8>/tmp/karaoke-e2e.lock
-  flock 8
+  # (docker-compose.yml reads HOST_PORT_*). Runs at once each have their own project, ports and folders.
   e2e_ports
-  stack_up=1
   # The broker's Kafka listener is TLS: a throwaway CA and certificate for this run, in a folder only it mounts (compose
   # stops rather than creating one). The tests and the readiness probe trust the CA through REDPANDA_TLS_CA.
-  e2e_tls=$(mktemp -d)
-  tls_dirs+=("$e2e_tls")
-  ops/redpanda-tls.sh "$e2e_tls" >/dev/null
+  make_tls_dir e2e_tls
   export REDPANDA_TLS_DIR=$e2e_tls
   # Caddy and the MCP server too (tests/e2e/test_mcp_http.py). Exported, so the clean-up's `down -v` takes them as well
   export COMPOSE_PROFILES=https,mcp
+  export -p >"$stack_env"
   timeout 2400 "${COMPOSE[@]}" up -d --build redpanda minio separation-service notes-service karaoke-app caddy mcp-service
   redpanda_healthy() { "${COMPOSE[@]}" exec -T redpanda rpk cluster health -X admin.tls.enabled=true -X admin.tls.ca=/tls/ca.pem | grep -q 'Healthy:.*true'; }
   # The API's /health says nothing about the broker, and Docker accepts on the published Kafka port before Redpanda
@@ -298,14 +296,64 @@ if [ -n "$e2e" ] && pipeline_changed; then
     "${COMPOSE[@]}" logs --tail 40 redpanda >&2 || true
     exit 1
   }
-  REDPANDA_TLS_CA="$e2e_tls/ca.pem" FORCE_CPU_MODE=1 timeout 1200 flock /tmp/karaoke-gpu.lock \
+  REDPANDA_TLS_CA="$e2e_tls/ca.pem" CUDA_VISIBLE_DEVICES= FORCE_CPU_MODE=1 timeout 1200 \
     uv run --no-project --with pytest --with httpx --with kafka-python --with minio --with numpy \
     pytest -m e2e tests/e2e -ra -p no:cacheprovider
-  section "e2e browsers (frontend/e2e/specs)"
+  echo "== [$(date -u +%H:%M:%S)] e2e browsers (frontend/e2e/specs)"
+  exec {npm_lock}>>"$run_tmp/npm.lock"
+  flock "$npm_lock"
   eval "$(python3 scripts/e2e_host.py "$E2E_API_URL" -- "${COMPOSE[@]}")"  # the host the night's tests sign in as
   E2E_NETWORK="${project}_default" browser_e2e "$PWD/frontend"
-elif [ -n "$images" ] && [ ${#built[@]} -gt 0 ]; then
+  echo "== [$(date -u +%H:%M:%S)] e2e browsers, sign-up approval"
+  SIGN_UP=approval "${COMPOSE[@]}" up -d karaoke-app
+  wait_for "the API (karaoke-app, approval mode)" 120 curl -sf "$E2E_API_URL/health"
+  "${COMPOSE[@]}" exec -T karaoke-app /app/.venv/bin/python -m host_cli promote-admin "$E2E_HOST_NAME"
+  E2E_SIGN_UP=approval E2E_NETWORK="${project}_default" browser_e2e "$PWD/frontend" approval.spec.mjs
+}
+
+# Everything but the coverage gate runs side by side (KARAOKE_TEST_JOBS at once). The sections that start no test servers or
+# compose stacks go first, so they run while another run holds every test slot.
+if wants mcp_service; then
+  start_section mcp_service mcp_section
+  gated mcp_service
+  built+=("$(compose_name mcp_service)")
+fi
+if wants frontend; then
+  start_section player player_section
+  gate_areas+=("player=c8:$PWD/frontend/coverage/coverage-summary.json")
+fi
+services=()
+for service in karaoke_app separation_service notes_service; do
+  wants "$service" && services+=("$service")
+done
+shared_wanted=''
+if wants shared || wants utils || echo "$files" | grep -qE '^(tests/(shared|utils)|karaoke_app/tests/shared)/'; then shared_wanted=1; fi
+if [ ${#services[@]} -gt 0 ] || [ -n "$shared_wanted" ]; then
+  servers  # waits for a test slot, then starts the MinIO and Redpanda every suite shares
+fi
+if [ -n "$e2e" ] && pipeline_changed; then
+  take_test_slot
+  start_section "e2e pipeline (builds the images)" e2e_section
+fi
+for service in "${services[@]}"; do
+  start_section "$service" service_section "$service"
+  gated "$service"
+  built+=("$(compose_name "$service")")
+done
+if [ -n "$shared_wanted" ]; then
+  start_section "shared and utils" shared_section
+  gated shared
+fi
+if root_wanted; then
+  take_test_slot  # tests/test_compose_*, tests/test_two_stacks.py and others start containers
+  start_section "root tests (scripts/)" root_section
+  gated root
+fi
+finish_sections
+
+if [ -n "$images" ] && ! { [ -n "$e2e" ] && pipeline_changed; } && [ ${#built[@]} -gt 0 ]; then
   section "images: ${built[*]}"
+  e2e_environment
   "${COMPOSE[@]}" build "${built[@]}"
 fi
 

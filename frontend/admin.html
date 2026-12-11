@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Manage accounts</title>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/ui.css">
+  <link rel="stylesheet" href="css/admin.css">
+</head>
+<body>
+<header class="site-header">
+  <a class="site-name" href="./">Karaoke</a>
+  <nav aria-label="Main"><a href="./">Library</a><a href="tv.html">Play</a><a href="account.html">Account</a></nav>
+  <span id="site-who" class="site-who" hidden></span>
+</header>
+<main>
+  <h1>Manage accounts</h1>
+  <p id="message" role="alert"></p>
+  <p id="signed-out" hidden><a href="account.html?back=admin.html">Sign in as an administrator</a>, with your authenticator
+    code or passkey, to manage accounts.</p>
+  <section id="accounts" hidden>
+    <section id="temporary" class="card" role="status" hidden>
+      <p>The new password for <strong id="temporary-name"></strong> is <code id="temporary-password"></code></p>
+      <p class="hint">It is shown only now. Pass it on: they choose their own when they sign in.</p>
+    </section>
+    <ul id="players" class="list"></ul>
+  </section>
+</main>
+<script type="module" src="js/admin-page.js"></script>
+<script type="module" src="js/site-header.js"></script>
+</body>
+</html>

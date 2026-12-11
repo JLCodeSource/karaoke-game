@@ -1,5 +1,144 @@
 # Release notes
 
+## Unreleased
+
+## 0.4.0 (2026-12-11)
+
+One place to find, queue and sing; one playing page with solo and party modes; and phones that sign in, pick their
+microphone and share a room, two singers at a time. Administrators get an Admin page and can make new accounts wait
+for approval. **Read "Upgrading from 0.3.0" at the end of this section.**
+
+### Find, sing and queue from the library
+
+* The library is the place to start a night: a ready song offers **Sing now** and **Add to queue**, and **tonight's
+  queue** sits beside the list, kept live, with **Who sings?**, **Fair rotation** and a **Start the first turn** /
+  **Next turn** button. Whoever queued a turn, or a host, can move or remove it.
+* A **Music folders** panel on the library adds, rescans and removes your music folders.
+* Every page's header shows **Library**, **Play** and **Account** from the moment it loads.
+* A player opened with no song goes to the library (its own song list and queue are gone).
+* The library can be sorted by newest, title or artist, and shows each rated song's difficulty stars.
+* A ticked song in the library stays ticked, with the keyboard's focus, when the list refreshes.
+
+### Phones: signing in, a microphone of your choice, and two singers
+
+* The phone page asks you to sign in before it joins (a passkey, a password with its code, or carry on as a guest), and
+  signing in claims the scores that phone made as a guest. It offers the singers who signed in on that phone before;
+  a tap fills in the name, and the password or passkey is still needed.
+* A song queued from a signed-in phone is sung by that phone's singer unless you change the name.
+* The phone page lists its microphones, prefers a clip-on or wired mic over a Bluetooth headset, remembers your choice,
+  and keeps it after the phone has been in the background. The microphone can be changed mid-song.
+* Groundwork for two singers, not yet switched on: rooms give each phone its own seat (name, microphone and camera,
+  kept while it reconnects), the player can draw and score a second singer in their own colour, and the server can
+  make a join link that fills in a singer's name (no password or session in it). A room still takes one phone in this
+  release (`PHONE_MAX_SEATS` defaults to 1); the TV side comes next.
+
+### Administrators, sign-up approval and an Admin page
+
+* A new role above hosts: `host_cli promote-admin <name>` (and `demote-admin`). The **Admin** page lists every account
+  and approves or refuses, disables or enables, makes or removes a host, resets a password, removes a lost second factor
+  and deletes accounts; each action goes into the host audit log.
+* `SIGN_UP=approval` in `.env` makes new accounts wait for an administrator. The default, `open`, is as before.
+* Players can change their password (`POST /api/v1/me/password`), and must after an administrator resets it.
+* Database migration 0014 adds the columns; existing accounts stay approved.
+
+* On the TV, the singer's phone stays connected from song to song: the TV screen holds the call, not the song's player.
+* Lyric lines can be reached with Tab and looped with Enter or space (Shift for a range), as with a click.
+* The player no longer shows singers the song id box or the "Try mock data" link (open it with `?debug=1` for them),
+  and **Get word timing** shows only to a host.
+* On the TV, the singer's video box sits at the top edge of the notes, over the ones already sung, instead of taking
+  a column beside the song.
+* The playing page has two modes with a switch between them: **Party mode** on the player opens the night's screen, and
+  **Solo mode** on that screen opens the song on stage in the player. `player.html?mode=party` is the party screen too.
+* On the TV, the phone's singer is now heard through the speakers: evened out, limited, and set with **Voice level**
+  (kept on that device). Recorded performances use the same voice mix. If the room howls, turn the Voice level down.
+* A keyboard or presenter's clicker at the TV works the song: left and right arrows jump 5 s, space plays and pauses.
+
+### Find what's missing
+
+* A host can press **Find what's missing** on the library page. It looks up every missing name, lyric, word timing,
+  cover and album for the folder files and the songs in the game, one lookup at a time, in batches of 50 with a pause
+  when there are more than 100 (`FIND_MISSING_BATCH`, `FIND_MISSING_PAUSE_SECONDS`).
+* Every device sees the progress; a host can cancel and resume it, and it carries on after a restart. A failed lookup
+  is tried again later and never recorded as "not found".
+* Covers and albums found for folder files are shown and go into the game when the file is added.
+* MusicBrainz, AcoustID and LRCLIB each have one request limit shared by every lookup.
+
+### A phone gets back in without the QR code, and a frozen stream recovers by itself
+
+* **Disconnect** now leaves the phone on its page with a **Reconnect** button, and a closed tab offers the same when
+  `phone.html` is opened again: for half an hour the phone keeps its seat. A phone that left keeps that seat from other
+  phones for a minute (`PHONE_SEAT_GRACE_SECONDS`); a new singer's turn frees it at once.
+* When a phone's video or sound stops arriving for 4 seconds, both ends start the call again by themselves (and rejoin
+  the room if that does not help). The TV says "Reconnecting to the phone..." and then "Phone is back."; the song keeps
+  playing. The TV's own connection to the server is opened again too when it drops.
+* A phone whose browser ended the microphone or camera in the background takes new ones when the page returns.
+* The server log counts stalls and recoveries (no names, codes or addresses).
+
+### Vocals, 5 s jumps and a livelier player
+
+* **Vocals** is a button with its own level in the player's main controls, no longer inside More.
+* **Back 5 s** and **Forward 5 s** buttons, and the left and right arrow keys, move the song for practice. A run that
+  jumped shows its score as practice and goes on no leaderboard.
+* For songs with timed lyrics, notes outside the sung lines (intros, solos, outros) are no longer drawn or scored. A
+  lyric line is taken to be sung for at most 8 seconds (or a second a word), so a lyric file whose lines run on until
+  the next one no longer scores the break inside a line.
+* The intro is cued from the first frame of a song with a positive lyric offset.
+* On the TV, the sidebar's notes wait until the song is over, so the join card stays on the screen.
+* The **Background** picker is in the main controls, and "City at night" is the default scene. A saved choice is kept.
+
+### A damaged MP3 is no longer cut short
+
+* Separation and the notes decode the song with ffmpeg first, which skips frames it cannot read instead of stopping at
+  them (a 4.7-minute MP3 once came out 7 seconds long and still completed). If a stem or the vocals still end more than
+  3 seconds before the source, the song now fails with "The audio could not be read past 0:07: the file may be
+  damaged" rather than completing.
+
+### Phone microphones over http
+
+* A TV or player page opened over plain `http://` now says up front that phone microphones need HTTPS (the browser has
+  no audio worklet there, which showed as "Cannot read properties of undefined (reading 'addModule')"), and offers a
+  "Switch to the secure address" link to the same page on the HTTPS address when the server has one.
+
+### Music needs no setting
+
+* Your `~/Music` folder is mounted read-only at `/music` by default, and the first-run guide and the "Your music" page
+  pick folders inside it: no `.env` value is needed. `MUSIC_HOST_ROOT` (or the older `MUSIC_DIR`) only points the mount
+  somewhere else. **If your songs lived in `data/music` and you set neither, set `MUSIC_DIR=./data/music`** (or move
+  them). If `~/Music` does not exist, `make up` creates it as you; a bare `docker compose up` still starts, and Docker
+  creates the folder empty and owned by root (run `mkdir -p ~/Music` first to keep it yours). A fresh clone on a
+  machine with no Music folder now comes up with no manual step.
+* Compose no longer registers the mounted folder by itself: nothing is scanned until a host picks folders in the app
+  (`MUSIC_AUTO_ADD=1` in `.env` brings the old behaviour back).
+
+### Ready to sing, and your music still to process
+
+* The library has two tabs, **Ready to sing** and **Your music, not yet processed**, each with a count. Songs you pick
+  from your music join a visible processing queue that survives a reload, and each finished song moves to Ready to
+  sing on its own.
+
+### Real names for "Track 01" files
+
+* The library has a **Name unknown** filter for music files whose title or artist is a placeholder (`Track 01`,
+  `AudioTrack 3`, `01 - Track 1`, `Unknown Artist`, or empty). A host can ask for candidate names: from the folder (a
+  `.cue` or `.m3u` beside the file, the other files' tags, an "Artist - Album" folder name), and by the sound of the
+  song with Chromaprint (`fpcalc`, now in the app image) and AcoustID, resolved through MusicBrainz. Set `ACOUSTID_KEY`
+  in `.env` to turn the sound lookup on; without it only the folder suggestions appear.
+* **Use this** keeps the chosen title and artist in the game's database; nothing changes without a host's choice.
+* Optionally, **Also rename the file** renames it on disk (same folder, never over another file, with an audit-log entry
+  and an Undo). It is off by default: it needs `MUSIC_READ_ONLY=false` in `.env`, which mounts your music folder read-write.
+  Read the warning in [docs/storage.md](docs/storage.md#renaming-files-optional) first: other apps see the new name.
+
+### Upgrading from 0.3.0
+
+* **Back up first** (`pg_dump`, see docs/storage.md). Two database migrations, 0014 (administrators and sign-up
+  approval) and 0015 (find what's missing), run by themselves when the API starts; existing accounts stay approved.
+* **Music:** your `~/Music` folder is now mounted by default. If your songs lived in `data/music` and you set neither
+  `MUSIC_HOST_ROOT` nor `MUSIC_DIR`, set `MUSIC_DIR=./data/music`. Folders are no longer scanned until a host picks them
+  (`MUSIC_AUTO_ADD=1` brings the old behaviour back).
+* **Administrators:** make yourself one with `host_cli promote-admin <name>` to see the Admin page. `SIGN_UP` stays
+  `open` unless you set `SIGN_UP=approval`.
+* Then `docker compose --profile https up -d --build` (leave out `--profile https` if you don't use it).
+
 ## 0.3.0 (2026-12-08)
 
 Your own music collection is now the way in: point the game at your music folders, and the library on the home page
