@@ -24,3 +24,13 @@ export function soloUrl(turn: Pick<Turn, "song_id" | "singers"> | null): string 
   params.delete("queue"); // solo does not move the night's queue on
   return `player.html?${params}`;
 }
+
+/** Whether this address is the party screen itself: party mode, and not the song inside its frame (`tv=1`). */
+export function partyScreen(_search: string): boolean {
+  return false;
+}
+
+/** Where tv.html, the party screen's old address, goes: player.html in party mode, with the query and hash it had. */
+export function partyAddress(_search: string, _hash: string): string {
+  return "";
+}
