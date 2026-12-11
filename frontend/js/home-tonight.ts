@@ -1,7 +1,7 @@
 // The night's queue beside the library: who sings what next, kept live. A turn can be moved or removed by whoever queued
 // it, and any turn by a host (the server enforces it).
 import { byId as $, make, makeButton, say } from "./dom.js";
-import { createQueueClient, describeQueueError, describeTurn, inOrder, mayChange, type Turn } from "./queue.js";
+import { createQueueClient, describeQueueError, describeTurn, inOrder, mayChange, nextWaiting, turnUrl, type Turn } from "./queue.js";
 
 const queue = createQueueClient();
 /** Below this width the queue starts folded away, so the song list comes first. */
@@ -26,6 +26,17 @@ function row(turn: Turn, host: boolean | undefined): HTMLLIElement {
   return li;
 }
 
+/** Finish the current turn on the server, start the next and open it in the player. */
+async function startNext(): Promise<void> {
+  try {
+    const turn = await queue.next();
+    if (turn) location.href = `player.html${turnUrl(turn)}`;
+    else say("tonight-error", "Nobody is waiting in the queue.");
+  } catch (err) {
+    fail(err);
+  }
+}
+
 async function draw(): Promise<void> {
   try {
     const { turns, host } = await queue.list();
@@ -33,14 +44,19 @@ async function draw(): Promise<void> {
     $("tonight-title").textContent = `Tonight's queue (${turns.length})`;
     $("tonight-list").replaceChildren(...turns.map((turn) => row(turn, host)));
     $("tonight-empty").hidden = turns.length > 0;
+    const start = $<HTMLButtonElement>("tonight-next");
+    start.textContent = turns.some((t) => t.status === "singing") ? "Next turn" : "Start the first turn";
+    start.disabled = !nextWaiting(turns);
   } catch (err) {
     $("tonight-list").replaceChildren();
     $("tonight-empty").hidden = true;
+    $<HTMLButtonElement>("tonight-next").disabled = true;
     fail(err);
   }
 }
 const refresh = inOrder(draw);
 
 $<HTMLDetailsElement>("tonight").open = !matchMedia(NARROW).matches;
+$<HTMLButtonElement>("tonight-next").onclick = () => void startNext();
 queue.subscribe(() => void refresh());
 void refresh();
