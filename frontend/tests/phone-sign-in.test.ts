@@ -37,6 +37,11 @@ async function submit(name: string, password: string): Promise<void> {
   await settle();
 }
 
+async function notYou(): Promise<void> {
+  await page.el("sign-out").fire("click");
+  await settle();
+}
+
 test("a phone nobody is signed in on offers the form", () => {
   assert.equal(page.el("sign-in-box").hidden, false);
   assert.equal(page.el("sign-in").hidden, false);
@@ -61,8 +66,7 @@ test("signing in names the singer, claims what they sang as a guest and forgets 
 });
 
 test("Not you? signs out and offers the form again", async () => {
-  await page.el("sign-out").fire("click");
-  await settle();
+  await notYou();
   assert.equal(page.el("sign-in").hidden, false);
   assert.equal(page.el("signed-in").hidden, true);
 });
@@ -77,8 +81,7 @@ test("an account with two-step codes is asked for one", async () => {
 });
 
 test("a new account can be made on the phone", async () => {
-  await page.el("sign-out").fire("click");
-  await settle();
+  await notYou();
   page.el("account-name").value = "Cat";
   page.el("account-password").value = "pw";
   await page.el("create").fire("click");
