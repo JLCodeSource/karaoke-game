@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { readCss } from "./helpers.ts";
 
 // The page is plain HTML, so the order of the elements in the source is the order on screen.
 const html = readFileSync(new URL("../player.html", import.meta.url), "utf8");
-const css = readFileSync(new URL("../css/player.css", import.meta.url), "utf8"); // the page's rules
+const css = readCss("player"); // the page's rules
 
 function position(marker: string): number {
   const at = html.indexOf(marker);

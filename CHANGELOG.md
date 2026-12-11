@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* On the TV, the singer's video box sits at the top edge of the notes, over the ones already sung, instead of taking
+  a column beside the song.
 * The playing page has two modes with a switch between them: **Party mode** on the player opens the night's screen, and
   **Solo mode** on that screen opens the song on stage in the player. `player.html?mode=party` is the party screen too.
 * On the TV, the phone's singer is now heard through the speakers: evened out, limited, and set with **Voice level**
