@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fetchStub, reply } from "./helpers.ts";
-import { fakeImpls, FakePc, FakeSocket, fakeStream, streamOf } from "./fake-rtc.ts";
+import { fakeImpls, FakePc, FakeSocket, fakeStream, fakeTrack, streamOf } from "./fake-rtc.ts";
 import { openRoomClient } from "../js/room-client.js";
 import { createTvRoom, type LinkRequest } from "../js/tv-room.js";
 
@@ -48,9 +48,12 @@ test("the player hears the phone join, send its sound and picture, and connect",
   assert.equal(link.qrSvg, "<svg/>");
   await settle();
   const pc = await join();
-  pc.ontrack?.({ streams: [fakeStream(["audio", "video"])] });
+  const media = fakeStream(["audio"]);
+  pc.ontrack?.({ streams: [media] });
+  media.addTrack(fakeTrack("video")); // the camera comes on
+  media.emit("addtrack");
   pc.connect();
-  assert.deepEqual(one.heard, ["waiting", "waiting", "stream audio", "stream audio+video", "connected"]);
+  assert.deepEqual(one.heard, ["waiting", "stream audio", "stream audio+video", "connected"]);
   assert.equal(one.streams[0], one.streams[1], "one stream, so the sound is not taken twice");
   assert.equal(await link.networkDelay(), 0.02);
 });
@@ -83,7 +86,7 @@ test("a new singer's player lets the last phone go, and hears nothing of it", as
   await settle();
   assert.equal(pc.closed, true);
   assert.match(FakeSocket.last.url, /release=1$/);
-  assert.deepEqual(two.heard, ["waiting"]);
+  assert.deepEqual(two.heard, []);
 });
 
 test("a phone that drops and comes back is told as reconnecting, then back", async () => {
