@@ -108,6 +108,18 @@ test("the only code the TV shows unprompted is the small one for connecting a re
   assert.deepEqual(micKeeper().code(), { show: false, fresh: false });
 });
 
+test("the TV offers a phone code for each singer on the turns, and says why when there is no room yet", async () => {
+  const select = page.el("tv-code-singer");
+  assert.deepEqual(select.options.map((option) => option.value), ["Ann", "Bob", "Cat"]);
+  assert.equal(page.el("tv-code-box").hidden, false);
+  select.value = "Cat";
+  await page.el("tv-code-show").fire("click");
+  await settle();
+  assert.match(page.el("tv-code-problem").textContent, /Could not make a code for Cat: No phone room yet/);
+  assert.equal(page.el("tv-code-problem").hidden, false);
+  assert.equal(page.el("tv-code-qr").hidden, true);
+});
+
 test("the idle screen and the start screen carry no code", () => {
   const html = readFileSync(new URL("../tv.html", import.meta.url), "utf8");
   for (const gone of ["tv-idle-qr", "tv-start-qr", "tv-start-link", "tv-start-note"]) assert.equal(html.includes(`id="${gone}"`), false, gone);

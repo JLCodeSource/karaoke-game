@@ -8,6 +8,7 @@ import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
 import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushControl, pushNewSinger, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
 import { createTvRoom } from "./tv-room.js";
+import { askForCode, singerNames, type CodeScreen } from "./singer-code.js";
 import { insecureNotice, showSecureNotice } from "./secure-context.js";
 import { createDirector, createJoinCodes, headline, HTTPS_NOTE, remoteLink, type JoinScreen, type RemoteLink, type Scoreboard, type TvScreen } from "./tv.js";
 import { watchDesk } from "./tv-desk.js";
@@ -182,10 +183,52 @@ function noteTakeOver(now: Turn | null): void {
   sung = now ? { entry: now.entry_id, first } : null;
 }
 
+/** Say it to screen readers, in the join card's status line. */
+const announce = (text: string): void => void ($("tv-join-status").textContent = text);
+
+const codeSinger = $<HTMLSelectElement>("tv-code-singer");
+
+/** The control for a named singer's phone: whose it can be for, the turns' singers (the picked one stays picked). */
+function drawCodePicker(turns: readonly Turn[]): void {
+  const names = singerNames(turns);
+  const picked = codeSinger.value;
+  codeSinger.replaceChildren(
+    ...names.map((name) => {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      return option;
+    }),
+  );
+  if (names.includes(picked)) codeSinger.value = picked;
+  $("tv-code-box").hidden = names.length === 0;
+}
+
+const codeScreen: CodeScreen = {
+  code(code, singer) {
+    showQr($("tv-code-qr"), code.qrSvg);
+    $("tv-code-qr").setAttribute("aria-label", `QR code that opens the phone for ${singer}`);
+    $("tv-code-qr").hidden = false;
+    const link = $<HTMLAnchorElement>("tv-code-link");
+    link.textContent = code.joinUrl;
+    link.href = code.joinUrl;
+    link.hidden = false;
+    $("tv-code-problem").hidden = true;
+    announce(`A code for ${singer}'s phone is on the screen.`);
+  },
+  problem(text) {
+    $("tv-code-qr").hidden = true;
+    $("tv-code-link").hidden = true;
+    say("tv-code-problem", text);
+  },
+};
+$("tv-code-show").onclick = () => void askForCode(codeSinger.value, room.joinCode, codeScreen);
+
 const screen: TvScreen = {
   show({ now, upcoming, more }) {
     room.singers(now?.singers ?? []); // a duet may be joined mid-song
     noteTakeOver(now);
+    drawCodePicker(now ? [now, ...upcoming] : upcoming);
     const text = now ? headline(now) : { who: "", song: "" };
     $("tv-now-tag").hidden = !now;
     $("tv-who").textContent = text.who;
@@ -242,7 +285,7 @@ function showRemote(link: RemoteLink): void {
 const joinScreen: JoinScreen = {
   remoteCode: (show) => void ($("tv-remote-code").hidden = !show),
   micCode: (show, fresh) => rooms.code(show, fresh),
-  announce: (text) => void ($("tv-join-status").textContent = text),
+  announce,
 };
 const joinCodes = createJoinCodes(joinScreen);
 rooms.onJoined((joined) => joinCodes.micJoined(joined));

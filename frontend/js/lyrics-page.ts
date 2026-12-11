@@ -1,4 +1,5 @@
 // The lyrics page: a host corrects a song's lyric lines (their words and start times); the player sings the saved ones.
+import { describeError } from "./errors.js";
 import { isHost } from "./account.js";
 import { byId as $ } from "./dom.js";
 import { songPage } from "./library.js";
@@ -123,4 +124,4 @@ async function init(): Promise<void> {
 
 $("save").onclick = save;
 $("revert").onclick = revert;
-init().catch((err: unknown) => ($("status").textContent = `Could not load the lyrics: ${err instanceof Error ? err.message : String(err)}`));
+init().catch((err: unknown) => ($("status").textContent = `Could not load the lyrics: ${describeError(err)}`));
