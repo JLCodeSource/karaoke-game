@@ -4,6 +4,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import yaml
+
 from tests.compose_support import ROOT, base_resolved, environ_without, service_environment, stack_environment
 
 MUSIC_SETTINGS = ("MUSIC_DIR", "MUSIC_HOST_ROOT", "KARAOKE_DATA_DIR")
@@ -48,9 +50,15 @@ def test_no_folder_is_scanned_before_the_host_picks_one() -> None:
 
 
 def test_compose_creates_a_missing_music_folder_so_a_fresh_clone_starts() -> None:
-    """A machine with no ~/Music must still come up with a bare `docker compose up` (make up creates it as you first)."""
-    [mount] = music_mounts(HOME="/home/someone")
-    assert mount["bind"].get("create_host_path")  # type: ignore[attr-defined]
+    """A machine with no ~/Music must still come up with a bare `docker compose up` (make up creates it as you first).
+
+    Read from the file itself: `compose config` shows or leaves out this setting depending on the compose version.
+    """
+    config: dict[str, dict[str, dict[str, object]]] = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
+    volumes = config["services"]["karaoke-app"]["volumes"]
+    assert isinstance(volumes, list)
+    [bind] = [v["bind"] for v in volumes if isinstance(v, dict) and v.get("target") == "/music"]
+    assert bind == {"create_host_path": True}
 
 
 def run_make_up(tmp_path: Path, **env: str) -> list[str]:
