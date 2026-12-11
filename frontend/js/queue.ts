@@ -110,17 +110,16 @@ export function createQueueClient({ base = "", fetchImpl = (input, init) => fetc
     }
     return res.status === 204 ? null : ((await res.json()) as T);
   }
+  /** A change the server answers 204. */
+  const send = async (path: string, options: { method: string; body?: unknown }): Promise<null> => {
+    await call(path, options);
+    return null;
+  };
   return {
     list: async () => (await call<QueueSnapshot>("")) ?? { version: 0, turns: [] },
     add: (songId, singers, { fair = false } = {}) => call<Turn>("", { method: "POST", body: { song_id: songId, singers, fair } }),
-    move: async (entryId, by) => {
-      await call(`/${encodeURIComponent(entryId)}/move`, { method: "POST", body: { by } });
-      return null;
-    },
-    remove: async (entryId) => {
-      await call(`/${encodeURIComponent(entryId)}`, { method: "DELETE" });
-      return null;
-    },
+    move: (entryId, by) => send(`/${encodeURIComponent(entryId)}/move`, { method: "POST", body: { by } }),
+    remove: (entryId) => send(`/${encodeURIComponent(entryId)}`, { method: "DELETE" }),
     join: (entryId, name) => call<Turn>(`/${encodeURIComponent(entryId)}/duet`, { method: "POST", body: { name } }),
     next: async () => (await call<{ turn: Turn | null }>("/next", { method: "POST" }))?.turn ?? null,
     /** Call `onChange` whenever the queue changes anywhere; returns a function that stops listening. */
