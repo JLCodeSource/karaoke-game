@@ -103,8 +103,3 @@ async def renaming_allowed(settings: AppSettings | None) -> bool:
     if stored is not None:
         return stored
     return os.getenv("MUSIC_READ_ONLY", "").strip().lower() == "false"
-
-
-def music_forced_read_only() -> bool:
-    """MUSIC_READ_ONLY says the music folder is mounted read-only (anything but unset or "false")."""
-    return os.getenv("MUSIC_READ_ONLY", "").strip().lower() not in ("", "false")

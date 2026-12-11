@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, StringConstraints
 
 from admin_settings_routes import SettingsDep
-from app_settings import ACOUSTID_KEY, secret_and_source
+from app_settings import ACOUSTID_KEY, renaming_allowed, secret_and_source
 from auth import get_host_audit, require_host
 from file_rename import ClashError, InvalidNameError, ReadOnlyError, RenameError, filename_for, rename_in_folder
 from host_audit import Actor, HostAudit, log_host_action
@@ -35,7 +35,8 @@ router = APIRouter()
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 PLAYLIST_SUFFIXES = (".cue", ".m3u", ".m3u8")
 MAX_PLAYLISTS = 10  # cue sheets and playlists read from one folder
-READ_ONLY = "The music folder is mounted read-only; MUSIC_READ_ONLY=false in .env turns file renaming on (docs/storage.md)"
+READ_ONLY = "The music folder is read-only for the app, so no file can be renamed (docs/storage.md)"
+RENAMING_OFF = "Renaming files is off; an administrator can turn it on in the Admin page's settings"
 
 
 class CandidateOut(BaseModel):
@@ -68,8 +69,8 @@ def _directory_of(root: Path, root_path: str) -> str | None:
     return os.path.dirname(source)
 
 
-def _can_rename(root: Path, file: IndexedFile, settings: Settings) -> bool:
-    """Renaming is on, and the app may write in the directory the file is in."""
+def _can_write(root: Path, file: IndexedFile, settings: Settings) -> bool:
+    """The mount is read-write, and the app may write in the directory the file is in."""
     directory = _directory_of(root, file.root_path)
     return settings.music_writable and directory is not None and os.access(directory, os.W_OK)
 
@@ -149,7 +150,7 @@ async def name_candidates(
         ],
         online=online,
         lookup_failed=failed,
-        can_rename=_can_rename(folder, file, settings),
+        can_rename=await renaming_allowed(stored) and _can_write(folder, file, settings),
     )
 
 
@@ -185,6 +186,7 @@ async def choose_name(
     root: Root,
     library: Library,
     settings: Annotated[Settings, Depends(get_settings)],
+    stored: SettingsDep,
     actor: Annotated[Actor, Depends(require_host)],
     audit: Annotated[HostAudit | None, Depends(get_host_audit)],
 ) -> FileOut:
@@ -192,7 +194,9 @@ async def choose_name(
     index, file = await _file(library, file_id)
     new_path: str | None = None
     if body.rename:
-        if not _can_rename(folder, file, settings):
+        if not await renaming_allowed(stored):
+            raise HTTPException(status.HTTP_409_CONFLICT, RENAMING_OFF)
+        if not _can_write(folder, file, settings):
             raise HTTPException(status.HTTP_409_CONFLICT, READ_ONLY)
         try:
             new_filename = filename_for(file.path, body.artist, body.title)
@@ -213,6 +217,7 @@ async def undo_rename(
     root: Root,
     library: Library,
     settings: Annotated[Settings, Depends(get_settings)],
+    stored: SettingsDep,
     actor: Annotated[Actor, Depends(require_host)],
     audit: Annotated[HostAudit | None, Depends(get_host_audit)],
 ) -> FileOut:
@@ -220,7 +225,9 @@ async def undo_rename(
     index, file = await _file(library, file_id)
     if file.renamed_from is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "This file was not renamed by the game, so there is nothing to undo")
-    if not _can_rename(folder, file, settings):
+    if not await renaming_allowed(stored):
+        raise HTTPException(status.HTTP_409_CONFLICT, RENAMING_OFF)
+    if not _can_write(folder, file, settings):
         raise HTTPException(status.HTTP_409_CONFLICT, READ_ONLY)
     old_root_path = _rename(folder, file, posixpath.basename(file.renamed_from), exact=True)
     await index.rename_file(file_id, _renamed_path(file, old_root_path), None)

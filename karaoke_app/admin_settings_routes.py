@@ -20,13 +20,13 @@ from app_settings import (
     AppSettings,
     NoEncryptionKeyError,
     Source,
-    music_forced_read_only,
     renaming_allowed,
     secret_and_source,
 )
 from auth import admin_only, get_host_audit
 from host_audit import Actor, HostAudit, log_host_action
 from responses import no_content
+from settings import music_forced_read_only
 
 router = APIRouter(prefix="/api/v1/admin/settings", dependencies=[Depends(admin_only)])
 ActorDep = Annotated[Actor, Depends(admin_only)]
