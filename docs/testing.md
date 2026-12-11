@@ -17,8 +17,9 @@ real servers (one MinIO, one Redpanda, and karaoke_app's own Postgres).
   ports out of the tests. No run takes the GPU: the suites run with `CUDA_VISIBLE_DEVICES=` empty, so the checks no
   longer take `/tmp/karaoke-gpu.lock` (still use it for real GPU work).
 - **Test slots.** `KARAOKE_TEST_SLOTS` runs start test servers and compose stacks at once; the rest wait for a slot.
-  By default there is one slot per 6 cores and per 16 GiB of memory, at least one (`default_slots`: 3 on a 20-core,
-  61 GiB machine). Slot N is an `flock` on `/tmp/karaoke-fullcheck.lock.N` (`KARAOKE_FULLCHECK_LOCK` sets the part before
+  By default there is one slot per 6 cores and per 16 GiB of memory, at least one and at most two (`default_slots`).
+  The cap is there because the formula alone gave 3 on a 20-core, 61 GiB machine, and four full checks at once (one of
+  them taking no slot) reached a load of 72 there, where timing-sensitive browser tests fail. Slot N is an `flock` on `/tmp/karaoke-fullcheck.lock.N` (`KARAOKE_FULLCHECK_LOCK` sets the part before
   `.N`). Lint, the MCP server's suite and the player's unit tests need none and start first. A run that must wait prints
   `test-changed: waiting for one of N test slots` once, and holds its slot to the end. Run the script directly, in no
   `flock`.

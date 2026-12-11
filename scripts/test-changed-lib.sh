@@ -176,11 +176,12 @@ wait_for() {
 }
 
 # default_slots [CPUS GIB]: how many runs this machine takes at once (this one's cores and memory when not given): one per
-# 6 cores and per 16 GiB, at least one.
+# 6 cores and per 16 GiB, at least one and at most two. Each run also builds images and drives browsers: four at once took
+# a 20-core machine to a load of 72, where timing-sensitive browser tests fail. KARAOKE_TEST_SLOTS overrides it.
 default_slots() {
   local cpus=${1:-$(nproc)} gib=${2:-$(awk '/^MemTotal:/ { printf "%.0f", $2 / 1048576 }' /proc/meminfo)} slots
   slots=$((cpus / 6 < gib / 16 ? cpus / 6 : gib / 16))
-  echo $((slots > 1 ? slots : 1))
+  echo $((slots > 2 ? 2 : slots > 1 ? slots : 1))
 }
 
 # take_test_slot: wait for, then hold until the run ends, one of KARAOKE_TEST_SLOTS (default: default_slots) test slots, so that many runs
