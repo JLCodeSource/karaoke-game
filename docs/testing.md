@@ -28,7 +28,11 @@ real servers (one MinIO, one Redpanda, and karaoke_app's own Postgres).
 - **Browser shards.** The browser specs share one stack's state, so to run side by side they get a stack each: up to
   three, each admitted as a run is, with a slot of its own, once the first stack is up (`take_shard_slots`), one on a
   small CI runner. Each stack's separator is held to the cores over the slot count (`E2E_SEPARATOR_CPUS`). Admission
-  bounds what starts, not what is already going: a run admitted in a quiet moment gets heavier later. `KARAOKE_E2E_SHARDS` sets the number. `scripts/e2e_shards.py` splits the specs by the time each took
+  bounds what starts, not what is already going.
+- **Limits of admission.** It is a soft bound; the separator's `cpus` cap is the hard one, and no whole run has a CPU
+  quota. A run admitted in a quiet moment gets heavier later, when its builds and stacks start. A run from a branch with
+  the older scripts takes no slot and counts only through the load it makes. `KARAOKE_E2E_SHARDS` starts that many stacks
+  whatever the load, taking what slots are free. `KARAOKE_E2E_SHARDS` sets the number. `scripts/e2e_shards.py` splits the specs by the time each took
   (`frontend/e2e/durations.json`; update it when a spec's time changes much), giving the first shard less because its
   stack runs the Python pipeline tests first. The browser tools are installed once, each shard writes
   `frontend/e2e-results/<shard>/`, and a failing shard fails the run after the others finish.
