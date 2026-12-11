@@ -2,7 +2,7 @@
 // The server's side of the messages is karaoke_app/phone_routes.py (docs/api.md).
 
 import {
-  createBackoff, createPlayerCall, FINAL_CLOSES, followTracks, openRoom, openSocket, roomSocketUrl, type PhoneRoom, type RecordingRequest, type RecordingState, type SeatInfo, type SignalMessage,
+  createBackoff, createPlayerCall, FINAL_CLOSES, followTracks, openRoom, openSocket, playerSocketUrl, type PhoneRoom, type RecordingRequest, type RecordingState, type SeatInfo, type SignalMessage,
 } from "./phone.js";
 
 /** How many sing at once: the server lets no more than this many phones have their mic on. */
@@ -141,9 +141,7 @@ export async function openRoomClient({
   const backoff = createBackoff();
   /** The player's socket; a dropped one is opened again after a wait, and the server then says who is there. */
   const connect = (releasing = false) => {
-    const url = new URL(roomSocketUrl(origin, room.room, "player", room.playerToken));
-    if (releasing) url.searchParams.set("release", "1");
-    const opened: ReturnType<typeof openSocket> = openSocket(url.toString(), {
+    const opened: ReturnType<typeof openSocket> = openSocket(playerSocketUrl(origin, room, releasing), {
       WebSocketImpl,
       onClose: (code) => {
         if (socket !== opened) return; // replaced by release()

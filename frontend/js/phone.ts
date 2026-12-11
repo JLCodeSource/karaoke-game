@@ -373,6 +373,13 @@ export function createPlayerCall({
  * Player side. Opens a room (or joins `room`, one opened earlier) and resolves to `{ joinUrl, qrSvg, stop, networkDelay }` at once; `onStream(stream)` runs
  * when a phone's media arrives (again after a reconnect), `onState("waiting"|"connected"|"left")` as it changes.
  */
+/** The player's socket address for this room; `releasing` asks the server to let the room's phones go. */
+export function playerSocketUrl(origin: string, { room, playerToken }: PhoneRoom, releasing: boolean): string {
+  const url = new URL(roomSocketUrl(origin, room, "player", playerToken));
+  if (releasing) url.searchParams.set("release", "1");
+  return url.toString();
+}
+
 export async function openPhoneLink({
   onStream,
   onState,
@@ -402,7 +409,7 @@ export async function openPhoneLink({
   origin?: string;
 } & Impls): Promise<PhoneLink> {
   const phoneRoom = given ?? (await openRoom(fetchImpl));
-  const { room, playerToken: token, joinUrl, qrSvg } = phoneRoom;
+  const { joinUrl, qrSvg } = phoneRoom;
   const call = createPlayerCall({
     RTC: impls.RTCPeerConnectionImpl ?? RTCPeerConnection,
     now,
@@ -416,9 +423,7 @@ export async function openPhoneLink({
   const backoff = createBackoff();
   /** The player's socket; a dropped one is opened again after a wait (without releasing the phone a second time). */
   const connect = (releasing: boolean) => {
-    const url = new URL(roomSocketUrl(origin, room, "player", token));
-    if (releasing) url.searchParams.set("release", "1");
-    return openSocket(url.toString(), {
+    return openSocket(playerSocketUrl(origin, phoneRoom, releasing), {
       WebSocketImpl: impls.WebSocketImpl,
       onClose: (code) => {
         onClosed?.(code);
