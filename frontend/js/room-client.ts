@@ -42,6 +42,10 @@ export interface RoomClient {
  * else the next seat that is nobody else's, null when there is none. A turn open to anyone takes the first seats. Only
  * a seat with its mic on sings.
  */
-export function singerSeats(_seats: readonly Seat[], _singers: readonly string[]): (Seat | null)[] {
-  return [];
+export function singerSeats(seats: readonly Seat[], singers: readonly string[]): (Seat | null)[] {
+  const mics = seats.filter((seat) => seat.mic);
+  if (!singers.length) return mics.slice(0, MAX_SINGERS);
+  const named = singers.slice(0, MAX_SINGERS).map((name) => mics.find((seat) => seat.name.toLowerCase() === name.toLowerCase()) ?? null);
+  const others = mics.filter((seat) => !named.includes(seat));
+  return named.map((seat) => seat ?? others.shift() ?? null);
 }
