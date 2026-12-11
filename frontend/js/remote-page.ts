@@ -15,6 +15,8 @@ const showNext = (): void => {
   $("remote-next").classList.toggle("confirming", confirming);
 };
 
+const singersBox = (): HTMLInputElement => $<HTMLInputElement>("remote-singers");
+
 /** A list row that starts with its text in a span of this class. */
 function row(className: string, text: string): HTMLLIElement {
   const li = document.createElement("li");
@@ -44,7 +46,7 @@ function turnRow({ turn, canUp, canDown, canChange }: WaitingRow): HTMLLIElement
 function songRow(song: SongChoice): HTMLLIElement {
   const li = row("song", song.label);
   li.append(...song.badges.map(makeBadge));
-  if (song.playable) li.append(makeButton("Add", `Add ${song.label}`, () => void remote.add(song, $<HTMLInputElement>("remote-singers").value, $<HTMLInputElement>("remote-fair").checked)));
+  if (song.playable) li.append(makeButton("Add", `Add ${song.label}`, () => void remote.add(song, singersBox().value, $<HTMLInputElement>("remote-fair").checked)));
   else li.className = "unplayable";
   return li;
 }
@@ -82,7 +84,6 @@ $("remote-search").oninput = debounce(() => void remote.search($<HTMLInputElemen
 remote.start();
 // a signed-in singer sings what they queue, unless the box says otherwise (emptied: anyone)
 void whoAmI().then((me) => {
-  const singers = $<HTMLInputElement>("remote-singers");
-  if (me && !singers.value) singers.value = me.name;
+  if (me && !singersBox().value) singersBox().value = me.name;
 });
 void remote.search("");
