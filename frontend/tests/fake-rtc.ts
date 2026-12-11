@@ -46,11 +46,17 @@ export class FakePc {
   constructor() {
     FakePc.all.push(this);
   }
-  senders: { track: unknown }[] = [];
+  senders: { track: unknown; replaceTrack(next: unknown): Promise<void> }[] = [];
   signalingState = "stable";
-  addTrack(track: unknown): { track: unknown } {
+  addTrack(track: unknown): { track: unknown; replaceTrack(next: unknown): Promise<void> } {
     this.tracks.push(track);
-    const sender = { track };
+    const sender = {
+      track,
+      replaceTrack: async (next: unknown) => {
+        this.tracks = this.tracks.map((t) => (t === sender.track ? next : t));
+        sender.track = next;
+      },
+    };
     this.senders.push(sender);
     return sender;
   }
