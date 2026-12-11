@@ -66,7 +66,7 @@ test("the first turn's player opens the night's room; the next turn's player joi
   assert.deepEqual(nightRoom, { room: "r1", playerToken: "tk", joinUrl: "https://game.test/phone.html#room=r1&token=pt", qrSvg: "<svg/>" });
   await newTurn();
   assert.deepEqual(opened, ["/api/v1/phone/rooms"], "no second room");
-  assert.equal(FakeSocket.last.url, "wss://game.test/api/v1/phone/rooms/r1/ws?role=player&token=tk");
+  assert.equal(FakeSocket.last.url, "wss://game.test/api/v1/phone/rooms/r1/ws?role=player&token=tk&seats=1");
   assert.equal(page.el("phone-qr").children[0]?.tagName, "svg");
 });
 
@@ -74,21 +74,21 @@ test("a night's room that has ended (the server closes with 4404) is let go, and
   nightRoom = { room: "r0", playerToken: "old", joinUrl: "https://game.test/phone.html#room=r0&token=x", qrSvg: "<svg/>" };
   opened.length = 0;
   await newTurn();
-  assert.equal(FakeSocket.last.url, "wss://game.test/api/v1/phone/rooms/r0/ws?role=player&token=old");
+  assert.equal(FakeSocket.last.url, "wss://game.test/api/v1/phone/rooms/r0/ws?role=player&token=old&seats=1");
   FakeSocket.last.onclose?.({ code: 4404 });
   await settle();
   assert.deepEqual(opened, ["/api/v1/phone/rooms"]);
   assert.equal(nightRoom?.room, "r1");
-  assert.equal(FakeSocket.last.url, "wss://game.test/api/v1/phone/rooms/r1/ws?role=player&token=tk");
+  assert.equal(FakeSocket.last.url, "wss://game.test/api/v1/phone/rooms/r1/ws?role=player&token=tk&seats=1");
 });
 
 test("a turn with a new singer joins the night's room releasing the last singer's phone; the same singer's turn does not", async () => {
   nightRoom = { room: "r1", playerToken: "tk", joinUrl: "https://game.test/phone.html#room=r1&token=pt", qrSvg: "<svg/>" };
   newSinger = true;
   await newTurn();
-  assert.equal(FakeSocket.last.url, "wss://game.test/api/v1/phone/rooms/r1/ws?role=player&token=tk&release=1");
+  assert.equal(FakeSocket.last.url, "wss://game.test/api/v1/phone/rooms/r1/ws?role=player&token=tk&release=1&seats=1");
   await newTurn();
-  assert.equal(FakeSocket.last.url, "wss://game.test/api/v1/phone/rooms/r1/ws?role=player&token=tk");
+  assert.equal(FakeSocket.last.url, "wss://game.test/api/v1/phone/rooms/r1/ws?role=player&token=tk&seats=1");
 });
 
 /** The phone's media arrives: it has joined as a mic. */

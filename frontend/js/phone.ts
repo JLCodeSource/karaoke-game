@@ -366,9 +366,10 @@ export function createPlayerCall({
  * when a phone's media arrives (again after a reconnect), `onState("waiting"|"connected"|"left")` as it changes.
  */
 /** The player's socket address for this room; `releasing` asks the server to let the room's phones go. */
-export function playerSocketUrl(origin: string, { room, playerToken }: PhoneRoom, releasing: boolean): string {
+export function playerSocketUrl(origin: string, { room, playerToken }: PhoneRoom, releasing: boolean, seats?: number): string {
   const url = new URL(roomSocketUrl(origin, room, "player", playerToken));
   if (releasing) url.searchParams.set("release", "1");
+  if (seats !== undefined) url.searchParams.set("seats", String(seats));
   return url.toString();
 }
 
@@ -415,7 +416,7 @@ export async function openPhoneLink({
   const backoff = createBackoff();
   /** The player's socket; a dropped one is opened again after a wait (without releasing the phone a second time). */
   const connect = (releasing: boolean) => {
-    return openSocket(playerSocketUrl(origin, phoneRoom, releasing), {
+    return openSocket(playerSocketUrl(origin, phoneRoom, releasing, 1), { // one call here, so one phone
       WebSocketImpl: impls.WebSocketImpl,
       onClose: (code) => {
         onClosed?.(code);

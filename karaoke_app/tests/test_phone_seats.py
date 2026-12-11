@@ -193,3 +193,25 @@ def test_a_stalled_stream_is_told_to_the_phone_whose_seat_it_is(client: TestClie
             host.send_json({"type": "recovered", "seat": one})
             assert second.receive_json() == {"type": "stall"}
             assert first.receive_json() == {"type": "recovered"}
+
+
+def test_a_player_that_takes_one_call_has_one_seat(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PHONE_MAX_SEATS", "2")
+    room, player, phone = _open(client)
+    url = PEER.format(room, "phone", phone)
+    with client.websocket_connect(PEER.format(room, "player", player) + "&seats=1"), client.websocket_connect(url) as first:
+        _hello(first)
+        assert _refusal(client, url) == CLOSE_TAKEN
+    # the next player of the room takes as many as the server allows again (the first phone's seat is still held for it)
+    with client.websocket_connect(PEER.format(room, "player", player)), client.websocket_connect(url) as second:
+        _hello(second)
+
+
+def test_two_phones_may_join_a_room_unless_told_otherwise(client: TestClient) -> None:
+    room, player, phone = _open(client)
+    url = PEER.format(room, "phone", phone)
+    with client.websocket_connect(PEER.format(room, "player", player)), client.websocket_connect(url) as first:
+        _hello(first)
+        with client.websocket_connect(url) as second:
+            _hello(second)
+            assert _refusal(client, url) == CLOSE_TAKEN

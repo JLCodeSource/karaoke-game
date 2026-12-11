@@ -1,9 +1,16 @@
 // The TV page's hold on the night's phone room: each turn's player in the frame gets a link to it that behaves like
 // the one a player of its own opens (phone.ts), while the room and the call with the phone stay with this page.
 import type { openPhoneLink, PhoneLink } from "./phone.js";
-import { openRoomClient, type RoomClientOptions, type RoomClient, type SeatEvent } from "./room-client.js";
+import type { SingerFeed } from "./second-singer.js";
+import { openRoomClient, singerSeats, type Seat, type RoomClientOptions, type RoomClient, type SeatEvent } from "./room-client.js";
 
-export type LinkRequest = Pick<Parameters<typeof openPhoneLink>[0], "room" | "release" | "onStream" | "onState" | "onHealth" | "onRecordingRequest" | "onClosed">;
+export type LinkRequest = Pick<Parameters<typeof openPhoneLink>[0], "room" | "release" | "onStream" | "onState" | "onHealth" | "onRecordingRequest" | "onClosed"> & {
+  /** The turn's second singer, as their phone's sound arrives; null when there is none any more. */
+  onSecond?: (feed: SingerFeed | null) => void;
+};
+
+/** A link for each turn's player, and the TV page's say on who the turn's singers are. */
+export type TvRoom = ((request: LinkRequest) => Promise<PhoneLink>) & { singers(names: readonly string[]): void };
 
 export interface TvRoomOptions {
   openClient?: (options: RoomClientOptions) => Promise<RoomClient>;
@@ -15,12 +22,17 @@ interface Player {
   request: LinkRequest;
   sound: MediaStream | null;
   media: MediaStream | null;
+  /** The second singer's sound as the player was last told of it, null for none. */
+  second: MediaStream | null;
 }
 
-export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks) => new MediaStream(tracks) }: TvRoomOptions = {}): (request: LinkRequest) => Promise<PhoneLink> {
+export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks) => new MediaStream(tracks) }: TvRoomOptions = {}): TvRoom {
   let client: RoomClient | null = null;
   let player: Player | null = null; // only the latest player hears the room
-  let connected = false;
+  let singers: readonly string[] = []; // who the turn on stage is for
+  let primaryId: string | null = null; // the seat the player's own stream, status and recording are about
+  const connected = new Set<string>(); // seats whose call has connected
+  let seconds = 0; // only the latest word on the second singer is passed on
   let lost = false; // a connected phone has gone: say when it is back
   let opening: Promise<unknown> = Promise.resolve(); // one player at a time
 
@@ -31,9 +43,36 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
       player = null; // that player's page is gone: the next one opens its own link
     }
   };
+  /** Who sings which part: by the turn's names, else in the order the phones joined. */
+  const roles = (): { first: Seat | undefined; second: Seat | null; name: string } => {
+    const seats = client?.seats() ?? [];
+    const chosen = singerSeats(seats, singers);
+    const first = chosen[0] ?? seats[0];
+    const second = chosen.find((seat) => seat !== null && seat !== first) ?? null;
+    primaryId = first?.id ?? null;
+    return { first, second, name: second ? singers[chosen.indexOf(second)] || second.name || "Singer 2" : "" };
+  };
+  /** Tell the player of the second singer's sound when it is a new one, or gone. */
+  const handSecond = (): void => {
+    const to = player;
+    const { second, name } = roles();
+    const audio = second?.audio ?? null;
+    if (!to || to.second === audio) return;
+    to.second = audio;
+    const mine = ++seconds;
+    if (!second || !audio) return tell((request) => request.onSecond?.(null));
+    void client?.networkDelay(second.id).then((delay) => {
+      if (mine === seconds && player === to) tell((request) => request.onSecond?.({ name, audio, delay }));
+    });
+  };
+  /** The seats or their names changed: the player may have a different singer, or one more, or one less. */
+  const recast = (): void => {
+    hand();
+    handSecond();
+  };
   /** Hand the player the phone's sound and picture as one stream, a new one only when the sound is. */
   const hand = (): void => {
-    const seat = client?.seats()[0];
+    const seat = roles().first;
     if (!player || !seat) return;
     const tracks = [...(seat.audio?.getTracks() ?? []), ...(seat.camera?.getTracks() ?? [])];
     if (!player.media && !tracks.length) return;
@@ -49,22 +88,28 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
     tell((request) => request.onStream(media));
   };
   const hear = (event: SeatEvent): void => {
-    if (event.type === "seat-joined") tell((request) => request.onState("waiting"));
-    else if (event.type === "seat-changed") hand();
-    else if (event.type === "seat-health") tell((request) => request.onHealth?.(event.health));
-    else if (event.type === "seat-connected") {
-      connected = true;
-      if (lost) tell((request) => request.onHealth?.("back"));
-      lost = false;
-      tell((request) => request.onState("connected"));
-    } else {
-      if (connected) {
+    const was = primaryId;
+    const { first } = roles();
+    const mine = event.seat.id === (event.type === "seat-left" ? was : first?.id);
+    if (event.type === "seat-connected") connected.add(event.seat.id);
+    if (event.type === "seat-left") {
+      if (mine && connected.has(event.seat.id)) {
         lost = true;
         tell((request) => request.onHealth?.("reconnecting"));
       }
-      connected = false;
-      tell((request) => request.onState("left"));
+      connected.delete(event.seat.id);
+      if (mine) tell((request) => request.onState("left"));
+    } else if (mine) {
+      if (event.type === "seat-joined") tell((request) => request.onState("waiting"));
+      else if (event.type === "seat-health") tell((request) => request.onHealth?.(event.health));
+      else if (event.type === "seat-connected") {
+        if (lost) tell((request) => request.onHealth?.("back"));
+        lost = false;
+        tell((request) => request.onState("connected"));
+      }
     }
+    // a connection or its health changes nothing of who sings what
+    if (event.type !== "seat-connected" && event.type !== "seat-health") recast();
   };
   /** The room the player asked for: the one held, or another (none held yet, or the player wants a fresh one). */
   const roomFor = async ({ room, release }: LinkRequest): Promise<RoomClient> => {
@@ -78,22 +123,26 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
       opened.onRecordingRequest((_seatId, asked) => tell((request) => request.onRecordingRequest?.(asked)));
       client = opened;
     }
-    if (release || room?.room !== client.room.room) connected = lost = false;
+    if (release || room?.room !== client.room.room) {
+      connected.clear();
+      lost = false;
+    }
     return client;
   };
   /** Tell a new player what is already there: the phone that stayed from the last turn. */
   const catchUp = (held: RoomClient, mine: Player): void => {
     if (player !== mine || !held.seats().length) return;
-    tell((to) => to.onState(connected ? "connected" : "waiting"));
-    hand();
+    const { first } = roles();
+    tell((to) => to.onState(first && connected.has(first.id) ? "connected" : "waiting"));
+    recast();
   };
   const open = async (request: LinkRequest): Promise<PhoneLink> => {
     player = null; // the last player hears nothing of what this one asks
     const held = await roomFor(request);
-    const mine: Player = { request, sound: null, media: null };
+    const mine: Player = { request, sound: null, media: null, second: null };
     player = mine;
     setTimeout(() => catchUp(held, mine)); // once the player has its link in hand
-    const seatId = (): string | undefined => held.seats()[0]?.id;
+    const seatId = (): string | undefined => roles().first?.id;
     return {
       room: held.room,
       joinUrl: held.room.joinUrl,
@@ -108,9 +157,16 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
       },
     };
   };
-  return (request) => {
-    const link = opening.then(() => open(request));
-    opening = link.catch(() => {}); // a room that failed to open does not block the next player
-    return link;
+  const link = (request: LinkRequest): Promise<PhoneLink> => {
+    const opened = opening.then(() => open(request));
+    opening = opened.catch(() => {}); // a room that failed to open does not block the next player
+    return opened;
   };
+  return Object.assign(link, {
+    singers(names: readonly string[]): void {
+      if (names.join("\n") === singers.join("\n")) return;
+      singers = [...names];
+      recast();
+    },
+  });
 }

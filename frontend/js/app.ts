@@ -1,4 +1,4 @@
-import { createSecondSinger } from "./second-singer.js";
+import { createSecondSinger, type SingerFeed } from "./second-singer.js";
 import { resultOf, voicedAny, type SingerResult } from "./singer-track.js";
 import { partyUrl, playMode } from "./play-mode.js";
 import { fetchSong, normalizeSong } from "./api.js";
@@ -7,7 +7,7 @@ import { describeSaved, saveGuestResult, saveResult, songBoard } from "./perform
 import { whoAmI, type Player } from "./account.js";
 import { wordTimingOutcome } from "./word-timing.js";
 import { songPage } from "./library.js";
-import { createReporter, installBackingHook, installControlHook, installSecondSingerHook } from "./tv-bridge.js";
+import { createReporter, installBackingHook, installControlHook } from "./tv-bridge.js";
 import { applyControl, type PlayingPage } from "./play-controls.js";
 import { loadVoiceLevel, saveVoiceLevel } from "./voice-stage.js";
 import { createQueueClient, describeTurn, nextWaiting, turnUrl } from "./queue.js";
@@ -548,6 +548,9 @@ function setup(loaded: Song): void {
   const takes = createTakeKeeper(song.id, () => signedIn !== null);
   // Over plain http the browser has no audioWorklet: say so before any phone joins, and offer the https address.
   void remoteLink({ origin: location.origin }).then((remote) => showSecureNotice("secure-note", "secure-switch", insecureNotice(window.isSecureContext, location.href, remote)));
+  /** The TV page hands over (or takes back) the second singer. */
+  const takeSecond = (feed: SingerFeed | null): void =>
+    void second.take(feed).then(() => render(songTime()), (e: unknown) => ($("status").textContent = micProblem("Second microphone", e)));
   setupPhoneBox(async (stream, link) => {
     try {
       takes.setStream(stream);
@@ -565,7 +568,7 @@ function setup(loaded: Song): void {
     } catch (e) {
       $("status").textContent = micProblem("Phone microphone", e);
     }
-  });
+  }, { onSecond: takeSecond });
 
   $<HTMLButtonElement>("calibrate").onclick = async () => {
     if (!mic || fakeMic) return;
@@ -754,7 +757,6 @@ function setup(loaded: Song): void {
       },
     };
     installControlHook(window, (message) => applyControl(page, message));
-    installSecondSingerHook(window, (feed) => void second.take(feed).then(() => render(songTime()), (e: unknown) => ($("status").textContent = micProblem("Second microphone", e))));
   }
   /** Show whether the song is playing: the Play button's label, and the mark player.css reads to put the singing first. */
   const showPlaying = (playing: boolean): void => {

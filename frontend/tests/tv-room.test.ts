@@ -130,3 +130,65 @@ test("a player whose page is gone does no harm", async () => {
   await settle();
   await assert.doesNotReject(join());
 });
+
+const named = (id: string, name: string) => ({ id, name, account: true, mic: true, video: false });
+/** A phone of this name joins and sends its sound; its sound is then connected. */
+async function sings(id: string, name: string): Promise<MediaStream> {
+  const pc = await phoneJoins(FakeSocket.last, named(id, name));
+  const media = fakeStream(["audio"]);
+  pc.ontrack?.({ streams: [media] });
+  pc.connect();
+  await settle();
+  return media;
+}
+
+/** A turn's player that takes a second singer. */
+function duetPlayer() {
+  const feeds: (string | null)[] = [];
+  const one = player({ onSecond: (feed) => feeds.push(feed && `${feed.name} ${feed.audio.getTracks().length} ${feed.delay}`) });
+  return { ...one, feeds };
+}
+
+test("a duet: each singer's phone is theirs by name, whatever the order they joined", async () => {
+  const room = tvRoom();
+  room.singers(["Ann", "Bob"]);
+  const one = duetPlayer();
+  await room(one.request);
+  await settle();
+  const bob = await sings("a", "Bob");
+  const ann = await sings("b", "Ann");
+  assert.equal(one.streams.at(-1)?.getTracks()[0], ann.getTracks()[0], "the first singer's sound is the player's own");
+  assert.deepEqual(one.feeds.at(-1), "Bob 1 0.02");
+  assert.ok(bob);
+});
+
+test("a turn for one singer takes no second phone, until a duet is joined mid-song; it goes when they do", async () => {
+  const room = tvRoom();
+  room.singers(["Ann"]);
+  const one = duetPlayer();
+  await room(one.request);
+  await settle();
+  await sings("a", "Ann");
+  await sings("b", "Bob");
+  assert.deepEqual(one.feeds, []);
+  room.singers(["Ann", "Bob"]);
+  await settle();
+  assert.deepEqual(one.feeds, ["Bob 1 0.02"]);
+  FakeSocket.last.receive({ type: "peer", state: "left", seat: named("b", "Bob") });
+  await settle();
+  assert.deepEqual(one.feeds, ["Bob 1 0.02", null]);
+  assert.ok(!one.heard.includes("left"), "the first singer's phone is still there");
+});
+
+test("the next turn's player of the same pair hears of the second singer at once", async () => {
+  const room = tvRoom();
+  room.singers(["Ann", "Bob"]);
+  const first = await room(duetPlayer().request);
+  await settle();
+  await sings("a", "Ann");
+  await sings("b", "Bob");
+  const two = duetPlayer();
+  await room({ ...two.request, room: first.room });
+  await settle();
+  assert.deepEqual(two.feeds, ["Bob 1 0.02"]);
+});

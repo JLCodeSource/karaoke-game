@@ -15,7 +15,7 @@ test("a link given the night's room joins it as the player, and opens no other",
   });
   const link = await openPhoneLink({ ...fakeImpls, room: night, fetchImpl, origin: "https://x", onState() {}, onStream() {} });
   assert.deepEqual(opened, []);
-  assert.equal(FakeSocket.last.url, "wss://x/api/v1/phone/rooms/r9/ws?role=player&token=pk");
+  assert.equal(FakeSocket.last.url, "wss://x/api/v1/phone/rooms/r9/ws?role=player&token=pk&seats=1");
   assert.equal(link.joinUrl, night.joinUrl);
   assert.equal(link.qrSvg, night.qrSvg);
   assert.deepEqual(link.room, night);

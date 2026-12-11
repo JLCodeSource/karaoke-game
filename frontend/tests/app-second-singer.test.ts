@@ -5,13 +5,29 @@ import { settle } from "./fake-dom.ts";
 import { FakeWorkletNode } from "./fake-audio.ts";
 import { fakeStream } from "./fake-rtc.ts";
 import { installTvPlayer } from "./player-page.ts";
-import { pushSecondSinger } from "../js/tv-bridge.js";
+import type { SingerFeed } from "../js/second-singer.js";
 
 const player = installTvPlayer();
 const { page } = player;
+let second: ((feed: SingerFeed | null) => void) | undefined;
+(globalThis as unknown as { window: { parent: object } }).window.parent = {
+  postMessage() {},
+  karaokeTvPhoneRoom: {
+    get: () => null,
+    set: () => {},
+    handover: () => false,
+    code: () => ({ show: false, fresh: false }),
+    onCode: () => {},
+    joined: () => {},
+    health: () => {},
+    link: async (request: { onSecond?: (feed: SingerFeed | null) => void }) => {
+      second = request.onSecond;
+      return { room: { room: "r1", playerToken: "t", joinUrl: "u", qrSvg: "<svg/>" }, joinUrl: "u", qrSvg: "<svg/>", networkDelay: async () => 0, recordingState: () => {}, stop: () => {} };
+    },
+  },
+};
 await import("../js/app.js");
 await settle();
-const frame = (globalThis as unknown as { window: object }).window;
 const audio = page.el("audio");
 
 /** The second singer's phone reports the melody as the song goes by. */
@@ -25,7 +41,8 @@ async function sing(): Promise<void> {
 }
 
 test("their score shows while they sing, and in the results", async () => {
-  assert.equal(pushSecondSinger(frame, { name: "Bo", audio: fakeStream(["audio"]) as unknown as MediaStream, delay: 0 }), true);
+  assert.ok(second, "the player asks its link for the second singer");
+  second({ name: "Bo", audio: fakeStream(["audio"]) as unknown as MediaStream, delay: 0 });
   await settle();
   await sing();
   assert.equal(page.el("second-score").hidden, false);
@@ -38,7 +55,7 @@ test("their score shows while they sing, and in the results", async () => {
 });
 
 test("with the second singer gone, their score goes too", async () => {
-  pushSecondSinger(frame, null);
+  second?.(null);
   await settle();
   player.frame();
   await audio.fire("play");

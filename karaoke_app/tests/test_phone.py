@@ -50,6 +50,12 @@ if TYPE_CHECKING:
 PEER = "/api/v1/phone/rooms/{}/ws?role={}&token={}"
 
 
+@pytest.fixture(autouse=True)
+def _one_seat(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These are about the link with one phone: a room with one seat (several are test_phone_seats.py's)."""
+    monkeypatch.setenv("PHONE_MAX_SEATS", "1")
+
+
 def _open(client: TestClient) -> tuple[str, str, str]:
     """(room, player token, phone token), the phone's from the join link as the QR code carries it."""
     body = client.post("/api/v1/phone/rooms", headers={"host": "192.0.2.50:8443"}).json()

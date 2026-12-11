@@ -38,7 +38,7 @@ DEFAULT_PHONE_MAX_FRAME_BYTES = 256 * 1024  # a larger frame closes the connecti
 DEFAULT_PHONE_MAX_MESSAGES_PER_SECOND = 100  # per connection
 DEFAULT_PHONE_MAX_BYTES_PER_SECOND = 1024 * 1024  # per connection
 DEFAULT_PHONE_JOIN_ATTEMPTS_PER_WINDOW = 60  # WebSocket joins (right or wrong) per address per rate-limit window
-DEFAULT_PHONE_MAX_SEATS = 1  # phones in one room at once; the player pages take one until they use room-client.ts
+DEFAULT_PHONE_MAX_SEATS = 2  # phones in one room at once, for a player that takes them (the TV)
 DEFAULT_PHONE_SEAT_GRACE_SECONDS = 60.0  # how long a phone that left keeps its seat from other phones
 
 
