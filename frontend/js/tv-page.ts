@@ -15,6 +15,7 @@ import { createPerformanceKeeper } from "./tv-recording.js";
 import { saveTurnResult, songBoard } from "./performances.js";
 import { describeLeaders, describeNight, nightBoard, nightStart } from "./scoreboard.js";
 import { createVideoController, nextVideoMode, parseVideoMode, videoStore } from "./tv-video.js";
+import { sameName } from "./names.js";
 
 const params = new URLSearchParams(location.search);
 const frame = $<HTMLIFrameElement>("tv-frame");
@@ -177,7 +178,7 @@ let sung: { entry: string; first: string } | null = null; // the turn on screen 
 /** A turn another phone took over keeps its entry but has a new first singer: the player restarts its score for them. */
 function noteTakeOver(now: Turn | null): void {
   const first = now?.singers?.[0] ?? "";
-  if (sung && now && sung.entry === now.entry_id && sung.first && first && sung.first.toLowerCase() !== first.toLowerCase()) pushNewSinger(frame.contentWindow, first);
+  if (sung && now && sung.entry === now.entry_id && sung.first && first && !sameName(sung.first, first)) pushNewSinger(frame.contentWindow, first);
   sung = now ? { entry: now.entry_id, first } : null;
 }
 
