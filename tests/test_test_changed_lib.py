@@ -1260,3 +1260,52 @@ def test_the_release_level_runs_the_benchmarks(repo: Path, tmp_path: Path) -> No
     selections = pytest_selections(repo, tmp_path, "--images")
     assert len(selections) == 5, selections
     assert not any("slow" in selected for selected in selections), selections
+
+
+@contextlib.contextmanager
+def waiting_run(slot_base: Path, tmp_path: Path) -> Iterator[subprocess.Popen[bytes]]:
+    """A run queued behind held slots: it prints "took" once admitted. Yielded stopped, so it cannot poll until it is
+    sent SIGCONT; killed at the end."""
+    said = tmp_path / "waiter.log"
+    env = {**machine(tmp_path), "KARAOKE_SETTLE_SECONDS": "0", "KARAOKE_TEST_SLOTS": "1"}
+    with said.open("w") as out:
+        waiter = subprocess.Popen(  # noqa: S603
+            ["bash", "-c", f'source "{LIB}"; take_test_slot; echo took'],  # noqa: S607
+            stdout=out, start_new_session=True, env=clean_env(KARAOKE_FULLCHECK_LOCK=str(slot_base), **env),
+        )  # fmt: skip
+    try:
+        for _ in range(100):
+            if "waiting" in said.read_text():
+                break
+            time.sleep(0.05)
+        os.killpg(waiter.pid, signal.SIGSTOP)
+        yield waiter
+    finally:
+        os.killpg(waiter.pid, signal.SIGKILL)
+        waiter.wait()
+
+
+def test_a_later_run_never_overtakes_one_already_waiting(slot_base: Path, tmp_path: Path) -> None:
+    holding = slots_held(slot_base, tmp_path, 0)
+    holding.__enter__()
+    with waiting_run(slot_base, tmp_path) as first:
+        holding.__exit__(None, None, None)  # the slot is free, and the first run has not polled yet
+        assert take_slot(slot_base, seconds=2.5, KARAOKE_TEST_SLOTS="1") is None
+        os.killpg(first.pid, signal.SIGCONT)
+        assert first.wait(timeout=10) == 0
+    assert "took" in (tmp_path / "waiter.log").read_text()
+
+
+def test_a_waiting_run_that_died_holds_nobody_back(slot_base: Path, tmp_path: Path) -> None:
+    with slots_held(slot_base, tmp_path, 0), waiting_run(slot_base, tmp_path):
+        pass
+    assert take_slot(slot_base, KARAOKE_TEST_SLOTS="1") is not None
+
+
+def test_no_shard_is_added_while_another_run_waits_for_a_slot(slot_base: Path, tmp_path: Path) -> None:
+    holding = slots_held(slot_base, tmp_path, 0)
+    holding.__enter__()
+    with waiting_run(slot_base, tmp_path):
+        holding.__exit__(None, None, None)
+        env = {**machine(tmp_path), "KARAOKE_SETTLE_SECONDS": "0", "KARAOKE_TEST_SLOTS": THREE_SLOTS}
+        assert run_slot_script(slot_base, 'take_shard_slots; echo "$e2e_shards"', env).stdout.strip() == "1"
