@@ -1,8 +1,10 @@
 // The phone's page (phone.html): one tap to start the microphone (and camera), then it stays connected to the player
-// until Disconnect, which leaves the room and goes back to the app.
+// until Disconnect, which leaves the room and offers to Reconnect. The seat is kept for a while (rejoin.ts), so a closed
+// tab can come back without scanning the QR code.
 import { byId as $, say as note } from "./dom.js";
 import { describeError } from "./errors.js";
 import { startMicPicker } from "./mic-picker.js";
+import { createRejoinStore, type RejoinStorage } from "./rejoin.js";
 import { createWakeLock } from "./wake-lock.js";
 import { joinAsPhone, parseJoinHash, type CameraFacing, type PhoneSession, type PhoneState, type RecordingState } from "./phone.js";
 
@@ -29,26 +31,34 @@ function say(text: string, state: PhoneState | "ready" | "stopped" | "failed"): 
   $("status").dataset["state"] = state;
 }
 
+/** The page's `localStorage`, or null where a browser blocks it. */
+function localStorageOrNull(): RejoinStorage | null {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+const rejoin = createRejoinStore(localStorageOrNull());
+
 /** Stop the microphone and leave the room, if this page has joined one (set once it can). */
-let leave = (): void => {};
+let leave = (): boolean => false;
 $("disconnect").onclick = () => {
-  leave();
-  location.assign("/"); // the app's home page: where a laptop used as a mic came from
+  if (!leave()) location.assign("/"); // nothing to come back to: the app's home page, where a laptop used as a mic came from
 };
 
-const join = parseJoinHash(location.hash);
+const scanned = parseJoinHash(location.hash);
+const join = scanned ?? rejoin.load();
 if (!join) {
   $("status").textContent = "This link is missing its code. Scan the QR code on the player.";
 } else if (!navigator.mediaDevices?.getUserMedia) {
   $("status").textContent = "This page needs HTTPS to use the microphone (see docs/https.md).";
 } else {
   $("start-box").hidden = false;
-  say("Tap Start microphone to sing through this phone.", "ready");
+  if (!scanned) $("start-mic").textContent = "Reconnect";
+  say(scanned ? "Tap Start microphone to sing through this phone." : "Tap Reconnect to sing through this phone again.", "ready");
   let link: PhoneSession | null = null;
-  const wake = createWakeLock((text) => {
-    $("wake-note").textContent = text ?? "";
-    $("wake-note").hidden = text === null;
-  }, $<HTMLVideoElement>("wake-video"));
+  const wake = createWakeLock((text) => note("wake-note", text), $<HTMLVideoElement>("wake-video"));
   let facing: CameraFacing = "user";
   let cameraOn = false;
   let wanted = false; // the singer has asked for this performance to be recorded (the TV confirms with "on")
@@ -111,16 +121,24 @@ if (!join) {
   };
   /** Say where the connection stands; released means the TV has moved on to the next singer, so this turn is over. */
   const showState = (state: PhoneState): void => {
-    if (state === "released") return finish(MESSAGES.released, false);
+    if (state === "released" || state === "refused" || state === "taken") return finish(MESSAGES[state], false);
     say(MESSAGES[state], state);
+  };
+  /** After Disconnect there is nothing to disconnect, and a way back to the app instead. */
+  const showLeft = (left: boolean): void => {
+    $("disconnect").hidden = left;
+    $("home-link").hidden = !left;
   };
   const start = async (): Promise<void> => {
     $("start-box").hidden = true;
+    showLeft(false);
     const mine = ++session;
     const current = (): boolean => mine === session;
     try {
       link = await joinAsPhone({
-        ...join,
+        room: join.room,
+        token: join.token,
+        rejoin,
         onState: (state) => current() && showState(state),
         onRecording: (state) => current() && heard(state),
       });
@@ -151,7 +169,13 @@ if (!join) {
     showCamera();
   };
   $("stop").onclick = () => finish("Stopped.", true);
-  leave = () => finish("Disconnected.", false);
+  leave = () => {
+    if (!link) return false;
+    finish("Disconnected.", true);
+    $("start-mic").textContent = "Reconnect";
+    showLeft(true);
+    return true;
+  };
 }
 
 /** The microphone list for a joined phone; returns how to put it away. */

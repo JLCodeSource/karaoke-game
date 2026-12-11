@@ -296,3 +296,12 @@ test("a host session the server refuses stops the run at once and keeps the song
   assert.equal(cell(0, 5)?.children[0], pick(0), "no result was written over the checkbox");
   assert.equal(page.el("import-selected").disabled, false, "ready to try again once signed in");
 });
+
+// karaoke-frontend-music-cover-fallback: art that cannot be read must not leave the browser's broken-image icon
+test("a cover that fails to load is taken away, leaving the cell as a row without art has it", async () => {
+  handler = () => reply({ configured: true, total: 3, files });
+  await reload();
+  assert.equal(cell(0, 0)?.children.length, 1);
+  await cell(0, 0)?.children[0]?.fire("error");
+  assert.equal(cell(0, 0)?.children.length, 0);
+});

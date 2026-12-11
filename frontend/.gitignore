@@ -35,6 +35,8 @@ js/recordings.js
 js/mic.js
 js/mic-picker.js
 js/phone.js
+js/rejoin.js
+js/stall.js
 js/phone-box.js
 js/phone-page.js
 js/dom.js
@@ -73,6 +75,7 @@ js/tv.js
 js/tv-page.js
 js/tv-video.js
 js/remote.js
+js/room-client.js
 js/remote-page.js
 js/judgement.js
 js/combo.js
@@ -86,3 +89,9 @@ js/motion.js
 js/paging.js
 js/back-link.js
 js/scan-follow.js
+js/recordings-page.js
+js/shares.js
+js/home-page.js
+js/home-library.js
+js/site-header.js
+js/home-tonight.js

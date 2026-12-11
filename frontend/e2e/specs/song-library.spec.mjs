@@ -77,7 +77,7 @@ test("the site opens on the song library: search, filters, and adding a folder f
   await expect(page.locator("#queue-list li", { hasText: NOTHING })).toHaveCount(1);
   await expect(rows.filter({ hasText: NOTHING }), "it left the pool").toHaveCount(0);
   await readyTab.click(); // the Ready view follows the queue: the song appears in it without a reload
-  const sung = rows.filter({ hasText: NOTHING }).getByRole("link", { name: "Ready to sing" });
+  const sung = rows.filter({ hasText: NOTHING }).getByRole("link", { name: "Sing now" });
   await expect(sung).toBeVisible({ timeout: 20 * 60_000 });
   await expect(page.locator("#queue-list li", { hasText: NOTHING })).toHaveCount(0);
   const href = await sung.getAttribute("href");
