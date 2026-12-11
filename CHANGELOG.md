@@ -2,7 +2,35 @@
 
 ## Unreleased
 
+## 0.4.0 (2026-12-11)
+
+One place to find, queue and sing; one playing page with solo and party modes; and phones that sign in, pick their
+microphone and share a room, two singers at a time. Administrators get an Admin page and can make new accounts wait
+for approval. **Read "Upgrading from 0.3.0" at the end of this section.**
+
+### Find, sing and queue from the library
+
+* The library is the place to start a night: a ready song offers **Sing now** and **Add to queue**, and **tonight's
+  queue** sits beside the list, kept live, with **Who sings?**, **Fair rotation** and a **Start the first turn** /
+  **Next turn** button. Whoever queued a turn, or a host, can move or remove it.
+* A **Music folders** panel on the library adds, rescans and removes your music folders.
+* Every page's header shows **Library**, **Play** and **Account** from the moment it loads.
+* A player opened with no song goes to the library (its own song list and queue are gone).
 * The library can be sorted by newest, title or artist, and shows each rated song's difficulty stars.
+* A ticked song in the library stays ticked, with the keyboard's focus, when the list refreshes.
+
+### Phones: signing in, a microphone of your choice, and two singers
+
+* The phone page asks you to sign in before it joins (a passkey, a password with its code, or carry on as a guest), and
+  signing in claims the scores that phone made as a guest. It offers the singers who signed in on that phone before;
+  a tap fills in the name, and the password or passkey is still needed.
+* A song queued from a signed-in phone is sung by that phone's singer unless you change the name.
+* The phone page lists its microphones, prefers a clip-on or wired mic over a Bluetooth headset, remembers your choice,
+  and keeps it after the phone has been in the background. The microphone can be changed mid-song.
+* Groundwork for two singers, not yet switched on: rooms give each phone its own seat (name, microphone and camera,
+  kept while it reconnects), the player can draw and score a second singer in their own colour, and the server can
+  make a join link that fills in a singer's name (no password or session in it). A room still takes one phone in this
+  release (`PHONE_MAX_SEATS` defaults to 1); the TV side comes next.
 
 ### Administrators, sign-up approval and an Admin page
 
@@ -76,8 +104,9 @@
 * Your `~/Music` folder is mounted read-only at `/music` by default, and the first-run guide and the "Your music" page
   pick folders inside it: no `.env` value is needed. `MUSIC_HOST_ROOT` (or the older `MUSIC_DIR`) only points the mount
   somewhere else. **If your songs lived in `data/music` and you set neither, set `MUSIC_DIR=./data/music`** (or move
-  them). If `~/Music` does not exist, `make up` creates it as you; a bare `docker compose up` stops with an error
-  rather than let Docker make it root-owned (run `mkdir -p ~/Music` first).
+  them). If `~/Music` does not exist, `make up` creates it as you; a bare `docker compose up` still starts, and Docker
+  creates the folder empty and owned by root (run `mkdir -p ~/Music` first to keep it yours). A fresh clone on a
+  machine with no Music folder now comes up with no manual step.
 * Compose no longer registers the mounted folder by itself: nothing is scanned until a host picks folders in the app
   (`MUSIC_AUTO_ADD=1` in `.env` brings the old behaviour back).
 
@@ -98,6 +127,17 @@
 * Optionally, **Also rename the file** renames it on disk (same folder, never over another file, with an audit-log entry
   and an Undo). It is off by default: it needs `MUSIC_READ_ONLY=false` in `.env`, which mounts your music folder read-write.
   Read the warning in [docs/storage.md](docs/storage.md#renaming-files-optional) first: other apps see the new name.
+
+### Upgrading from 0.3.0
+
+* **Back up first** (`pg_dump`, see docs/storage.md). Two database migrations, 0014 (administrators and sign-up
+  approval) and 0015 (find what's missing), run by themselves when the API starts; existing accounts stay approved.
+* **Music:** your `~/Music` folder is now mounted by default. If your songs lived in `data/music` and you set neither
+  `MUSIC_HOST_ROOT` nor `MUSIC_DIR`, set `MUSIC_DIR=./data/music`. Folders are no longer scanned until a host picks them
+  (`MUSIC_AUTO_ADD=1` brings the old behaviour back).
+* **Administrators:** make yourself one with `host_cli promote-admin <name>` to see the Admin page. `SIGN_UP` stays
+  `open` unless you set `SIGN_UP=approval`.
+* Then `docker compose --profile https up -d --build` (leave out `--profile https` if you don't use it).
 
 ## 0.3.0 (2026-12-08)
 
