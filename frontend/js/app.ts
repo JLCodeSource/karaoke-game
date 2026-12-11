@@ -24,6 +24,7 @@ import { createRecorder, ghostRuns, loadGhost, saveIfBest } from "./ghost.js";
 import { COMBO_SHOW_AT, comboOf, formatCombo, formatComboResult, type ComboResult } from "./combo.js";
 import { SCENES, loadScene, saveScene, sceneColors, sceneMaker, type SceneId } from "./backdrop.js";
 import { createEffects, loadEffects, loadEffectsSound, saveEffects, saveEffectsSound } from "./effects.js";
+import { LYRIC_CONTRASTS, LYRIC_SIZES, loadLyricContrast, loadLyricSize, saveLyricContrast, saveLyricSize } from "./lyric-display.js";
 import { LOW_MOTION_FRAME_MS, loadLowMotion, prefersReducedMotion, saveLowMotion } from "./motion.js";
 import { JUDGEMENT_LABELS, createJudgementTracker, formatTally, judgementsUpTo, type Judgement, type Tally } from "./judgement.js";
 import { breakdown, createLineJudge, type LineRow } from "./line-score.js";
@@ -322,6 +323,20 @@ function setup(loaded: Song): void {
     };
     return box;
   };
+  // how the lyrics are drawn on this device: their size and contrast (the stylesheet reads the two data attributes)
+  const lyricsBox = $("lyrics");
+  const keptChoice = <T extends string>(id: string, attribute: "lyricSize" | "lyricContrast", choices: readonly T[], load: () => T, save: (choice: T) => void): void => {
+    const picker = $<HTMLSelectElement>(id);
+    picker.value = lyricsBox.dataset[attribute] = load();
+    picker.onchange = () => {
+      const picked = choices.find((choice) => choice === picker.value);
+      if (!picked) return;
+      lyricsBox.dataset[attribute] = picked;
+      save(picked);
+    };
+  };
+  keptChoice("lyric-size", "lyricSize", LYRIC_SIZES, loadLyricSize, saveLyricSize);
+  keptChoice("lyric-contrast", "lyricContrast", LYRIC_CONTRASTS, loadLyricContrast, saveLyricContrast);
   const effectsBox = keptBox("effects", loadEffects, saveEffects);
   const soundBox = keptBox("effects-sound", loadEffectsSound, saveEffectsSound);
   // Low motion: fewer, larger steps (see motion.ts); the system's own request for less motion stills the same things

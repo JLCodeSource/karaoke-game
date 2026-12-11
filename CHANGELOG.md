@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* The lyrics can be drawn larger and in higher contrast (Settings on the player), a choice kept on each device.
 * The TV can show a code for a named singer's phone: pick a name from the turns, and the phone opens with it filled in (the person still signs in on their phone).
 * Two phones can sing a turn on the TV, each with their own line and score: a duet, or a second singer joining mid-song.
 * Opening the player with no song goes to the library, which lists the songs and runs the night's queue.
