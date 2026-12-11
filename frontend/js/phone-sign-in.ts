@@ -56,5 +56,7 @@ $("stop").addEventListener("click", () => ($("sign-in-box").hidden = false));
 if (parseJoinHash(location.hash)) {
   $("passkey-sign-in").hidden = !passkeysAvailable();
   $("sign-in-box").hidden = false;
+  // a name the TV preselected: only filled in, the password or passkey is still that person's to give
+  input("account-name").value = new URLSearchParams(location.hash.slice(1)).get("singer") ?? "";
   void show();
 }
