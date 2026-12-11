@@ -6,7 +6,8 @@ import { describeDifficulty, stars } from "./difficulty.js";
 import { changeSong, explainStatus, fetchStatus, listSongs } from "./ingest.js";
 import { wordTimingOutcome } from "./word-timing.js";
 import { SORTS, applyLibrary, coverUrl, debounce, describeSong, libraryParams, songPage, type SongSummary } from "./library.js";
-import { createReporter, installBackingHook } from "./tv-bridge.js";
+import { createReporter, installBackingHook, installControlHook } from "./tv-bridge.js";
+import { applyControl, type PlayingPage } from "./play-controls.js";
 import { createQueueClient, describeQueueError, inOrder, describeTurn, mayChange, nextWaiting, parseSingers, turnUrl } from "./queue.js";
 
 const queue = createQueueClient();
@@ -696,6 +697,23 @@ function setup(loaded: Song): void {
     return audio.play();
   };
   $("play").onclick = togglePlay;
+  if (tvMode) {
+    const page: PlayingPage = {
+      playing: () => !audio.paused,
+      togglePlay: () => void togglePlay(),
+      jump,
+      vocalsOn: () => levels.guide > 0,
+      toggleVocals: () => $("vocals").click(),
+      setLevel: (channel, value) => setSongLevels({ music: levels.music, guide: levels.guide, [channel]: value }),
+      setScene(id) {
+        if (!SCENES.some((option) => option.id === id)) return false;
+        backdropBox.value = id;
+        backdropBox.onchange?.(new Event("change"));
+        return true;
+      },
+    };
+    installControlHook(window, (message) => applyControl(page, message));
+  }
   /** Show whether the song is playing: the Play button's label, and the mark player.css reads to put the singing first. */
   const showPlaying = (playing: boolean): void => {
     $("play").textContent = playing ? "Pause" : "Play";

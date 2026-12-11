@@ -249,7 +249,19 @@ export function tvRoomKeeper(search: string, parent: object | null): RoomKeeper 
   };
 }
 
-/** The TV page's side: a control for the player in `frame` (stub). */
-export function pushControl(_frame: object | null, _message: ControlMessage): boolean {
-  return false;
+/** What the TV page uses to work the player in its frame (controls.ts). */
+export const CONTROL_HOOK = "karaokeControl";
+
+/** The player's side: takes the TV page's controls; `apply` says whether one changed anything. */
+export function installControlHook(target: object, apply: (message: ControlMessage) => boolean): void {
+  offer(target, CONTROL_HOOK, apply);
+}
+
+/** The TV page's side: give the player in `frame` a control; false when it took none. */
+export function pushControl(frame: object | null, message: ControlMessage): boolean {
+  try {
+    return (frame as { [CONTROL_HOOK]?: (message: ControlMessage) => boolean } | null)?.[CONTROL_HOOK]?.(message) ?? false;
+  } catch {
+    return false; // not a player of ours, or it failed
+  }
 }
