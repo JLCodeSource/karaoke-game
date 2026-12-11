@@ -17,8 +17,8 @@ Run = tuple[subprocess.CompletedProcess[str], list[str]]
 
 def sharded_run(repo: Path, tmp_path: Path, failing_spec: str = "") -> Run:
     """A run of a container change with three shards; FAILING_SPEC's browser tests fail."""
-    areas = ("karaoke_app", "separation_service", "notes_service", "mcp_service", "frontend")
-    branch_changing_all(repo, "docker-compose.yml", *(f"{area}/x.py" for area in areas))  # every suite runs
+    areas = ("karaoke_app", "separation_service", "notes_service", "mcp_service")  # not frontend: the player runs npm
+    branch_changing_all(repo, "docker-compose.yml", *(f"{area}/x.py" for area in areas))  # every Python suite runs
     (repo / "ops").mkdir()
     (repo / "ops" / "redpanda-tls.sh").write_text("#!/bin/sh\n")
     (repo / "ops" / "redpanda-tls.sh").chmod(0o755)
@@ -31,6 +31,7 @@ def sharded_run(repo: Path, tmp_path: Path, failing_spec: str = "") -> Run:
     ports = "*shared.testing.ports*) seq 40001 40012 ;;"
     host = '*e2e_host*) echo "export E2E_HOST_NAME=host" ;;'
     stub_tool(bin_dir, "python3", f'case "$*" in *e2e_shards*) {lines};; {ports} {host} esac')
+    stub_tool(bin_dir, "npm", f'echo "npm $*" >> "{log}"; exit 1')  # a runner with no player to build
     env = clean_env(
         PATH=path_with(bin_dir),
         KARAOKE_E2E_SHARDS="3",
