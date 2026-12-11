@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* When another phone takes a turn over mid-song, the new singer's score starts from nothing (the song carries on).
 * Two phones can sing a turn on the TV, each with their own line and score: a duet, or a second singer joining mid-song.
 * Opening the player with no song goes to the library, which lists the songs and runs the night's queue.
 * A song queued from a signed-in phone is sung by that phone's singer unless you change the name.

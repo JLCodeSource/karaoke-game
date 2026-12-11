@@ -6,7 +6,7 @@ import type { LinkHealth } from "./phone.js";
 import { soloUrl } from "./play-mode.js";
 import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
-import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushControl, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
+import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushControl, pushNewSinger, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
 import { createTvRoom } from "./tv-room.js";
 import { insecureNotice, showSecureNotice } from "./secure-context.js";
 import { createDirector, createJoinCodes, headline, HTTPS_NOTE, remoteLink, type JoinScreen, type RemoteLink, type Scoreboard, type TvScreen } from "./tv.js";
@@ -172,9 +172,19 @@ function drawUpNext(upcoming: readonly Turn[], more: number): void {
   $("tv-more").textContent = `and ${more} more`;
 }
 
+let sung: { entry: string; first: string } | null = null; // the turn on screen and who sings it first
+
+/** A turn another phone took over keeps its entry but has a new first singer: the player restarts its score for them. */
+function noteTakeOver(now: Turn | null): void {
+  const first = now?.singers?.[0] ?? "";
+  if (sung && now && sung.entry === now.entry_id && sung.first && first && sung.first.toLowerCase() !== first.toLowerCase()) pushNewSinger(frame.contentWindow, first);
+  sung = now ? { entry: now.entry_id, first } : null;
+}
+
 const screen: TvScreen = {
   show({ now, upcoming, more }) {
     room.singers(now?.singers ?? []); // a duet may be joined mid-song
+    noteTakeOver(now);
     const text = now ? headline(now) : { who: "", song: "" };
     $("tv-now-tag").hidden = !now;
     $("tv-who").textContent = text.who;
