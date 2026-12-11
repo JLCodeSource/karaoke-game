@@ -58,6 +58,7 @@ js/controls.js
 js/play-controls.js
 js/play-mode.js
 js/singer-track.js
+js/second-singer.js
 js/voice-stage.js
 
 coverage/
