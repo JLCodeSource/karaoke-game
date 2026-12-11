@@ -73,7 +73,7 @@ interface Frame {
 
 const debugParam = params.get("debug"); // carried through song choices so the flag survives the page change
 const debugSuffix = debugParam === null ? "" : `&debug=${encodeURIComponent(debugParam)}`;
-const debugPitch = debugParam !== null; // ?debug shows the raw pitch readings, for tuning the voicing gate
+const debugging = debugParam !== null; // ?debug: the raw pitch readings, the song id box, the host tools
 // ?debug=pitch also keeps every pitch frame of a run and uploads it when the run stops (docs/testing.md); the detector
 // runs here on the player whichever microphone the sound came from, so this is the one place that traces.
 const trace = createTraceSession({ enabled: traceRequested(location.search) });
@@ -411,7 +411,7 @@ function setup(loaded: Song): void {
     const { midi } = frame;
     levelSink?.(frame);
     singerMidi = midi;
-    if (debugPitch) {
+    if (debugging) {
       const { hz = null, clarity = 0, rms = 0 } = frame;
       $("pitch-debug").hidden = false;
       $("pitch-debug").textContent = `${hz === null ? "-" : hz.toFixed(1)} Hz  clarity ${clarity.toFixed(2)}  level ${rms.toFixed(3)}`;
@@ -971,7 +971,7 @@ async function showSongList(): Promise<void> {
  * host's tool (the server refuses anyone else), so only a host, or ?debug, sees it. */
 function setupWordTiming(songId: string): void {
   $("word-timing").hidden = true;
-  void accountShown.then(() => ($("word-timing").hidden = useMock || (signedIn?.host !== true && debugParam === null)));
+  void accountShown.then(() => ($("word-timing").hidden = useMock || (signedIn?.host !== true && !debugging)));
   $<HTMLButtonElement>("word-timing-get").onclick = () => {
     if (signedIn?.host !== true) return showNeedHost($("word-timing-result"), needHost("get word timing"));
     $("word-timing-result").textContent = "Looking…";
@@ -998,7 +998,7 @@ async function showAccount(): Promise<void> {
 async function init(): Promise<void> {
   accountShown = showAccount();
   $("status").textContent = useMock ? "Mock data mode (no backend)" : "";
-  $("song-form").hidden = useMock || debugParam === null; // a singer picks from the song list
+  $("song-form").hidden = useMock || !debugging; // a singer picks from the song list
   const go = async () => {
     try {
       $("status").textContent = "Loading...";
