@@ -332,6 +332,7 @@ INVENTORY = {
     ("POST", "/api/v1/queue/next"): "same-origin",
     ("POST", "/api/v1/queue/{entry_id}/move"): "same-origin",
     ("DELETE", "/api/v1/queue/{entry_id}"): "same-origin",
+    ("POST", "/api/v1/queue/{entry_id}/duet"): "same-origin",
     ("GET", "/api/v1/queue/events"): "open",
     ("PUT", "/api/v1/tv/remotes/{remote_id}"): "same-origin",  # a remote says it is connected (and still is)
     ("DELETE", "/api/v1/tv/remotes/{remote_id}"): "same-origin",  # a remote disconnects: the TV forgets it
@@ -399,6 +400,7 @@ def test_the_inventory_covers_every_http_route_the_app_serves() -> None:
         ("POST", "/api/v1/queue/next", None),
         ("POST", "/api/v1/queue/abc/move", {"by": 1}),
         ("DELETE", "/api/v1/queue/abc", None),
+        ("POST", "/api/v1/queue/abc/duet", {"name": "Bob"}),
     ],
 )
 def test_another_sites_page_cannot_change_the_queue(
