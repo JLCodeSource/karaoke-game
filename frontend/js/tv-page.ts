@@ -3,6 +3,7 @@ import { isHost } from "./account.js";
 import { byId as $, keyIsTaken, say } from "./dom.js";
 import { controlMessage, type ControlId } from "./controls.js";
 import type { LinkHealth } from "./phone.js";
+import { soloUrl } from "./play-mode.js";
 import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
 import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushControl, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
@@ -178,6 +179,7 @@ const screen: TvScreen = {
     drawUpNext(upcoming, more);
   },
   play(turn) {
+    $<HTMLAnchorElement>("tv-solo").href = soloUrl(turn);
     $("tv-idle").hidden = turn !== null;
     if (armed) return open(turn);
     waiting = { turn };
