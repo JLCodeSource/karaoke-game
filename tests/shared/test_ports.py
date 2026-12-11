@@ -60,14 +60,22 @@ def test_each_port_can_be_bound_once_picked() -> None:
 @pytest.fixture
 def held() -> Iterator[int]:
     with socket.socket() as sock:
-        sock.bind(("127.0.0.1", ports.lowest()))
+        sock.bind(("127.0.0.1", 0))  # any free one: other runs on this machine hold ports of the band
         sock.listen()
-        yield ports.lowest()
+        yield sock.getsockname()[1]
+
+
+def unbound() -> int:
+    """A port nothing listens on."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
 
 
 def test_a_port_in_use_is_never_picked(held: int, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(ports, "candidates", lambda: iter([held, held + 1, held + 2]))
-    assert ports.free_ports(2) == [held + 1, held + 2]
+    others = [unbound(), unbound()]
+    monkeypatch.setattr(ports, "candidates", lambda: iter([held, *others]))
+    assert ports.free_ports(2) == others
 
 
 def test_the_command_line_prints_one_port_per_line() -> None:
