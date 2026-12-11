@@ -6,7 +6,7 @@ import type { LinkHealth } from "./phone.js";
 import { soloUrl } from "./play-mode.js";
 import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
-import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushControl, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
+import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushControl, pushNewSinger, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
 import { createTvRoom } from "./tv-room.js";
 import { askForCode, singerNames, type CodeScreen } from "./singer-code.js";
 import { insecureNotice, showSecureNotice } from "./secure-context.js";
@@ -16,6 +16,7 @@ import { createPerformanceKeeper } from "./tv-recording.js";
 import { saveTurnResult, songBoard } from "./performances.js";
 import { describeLeaders, describeNight, nightBoard, nightStart } from "./scoreboard.js";
 import { createVideoController, nextVideoMode, parseVideoMode, videoStore } from "./tv-video.js";
+import { sameName } from "./names.js";
 
 const params = new URLSearchParams(location.search);
 const frame = $<HTMLIFrameElement>("tv-frame");
@@ -173,6 +174,15 @@ function drawUpNext(upcoming: readonly Turn[], more: number): void {
   $("tv-more").textContent = `and ${more} more`;
 }
 
+let sung: { entry: string; first: string } | null = null; // the turn on screen and who sings it first
+
+/** A turn another phone took over keeps its entry but has a new first singer: the player restarts its score for them. */
+function noteTakeOver(now: Turn | null): void {
+  const first = now?.singers?.[0] ?? "";
+  if (sung && now && sung.entry === now.entry_id && sung.first && first && !sameName(sung.first, first)) pushNewSinger(frame.contentWindow, first);
+  sung = now ? { entry: now.entry_id, first } : null;
+}
+
 /** Say it to screen readers, in the join card's status line. */
 const announce = (text: string): void => void ($("tv-join-status").textContent = text);
 
@@ -217,6 +227,7 @@ $("tv-code-show").onclick = () => void askForCode(codeSinger.value, room.joinCod
 const screen: TvScreen = {
   show({ now, upcoming, more }) {
     room.singers(now?.singers ?? []); // a duet may be joined mid-song
+    noteTakeOver(now);
     drawCodePicker(now ? [now, ...upcoming] : upcoming);
     const text = now ? headline(now) : { who: "", song: "" };
     $("tv-now-tag").hidden = !now;

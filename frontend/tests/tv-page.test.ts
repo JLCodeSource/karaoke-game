@@ -399,3 +399,15 @@ test("the TV page offers its players a link to the room, holding the call itself
   const keeper = (window as unknown as { karaokeTvPhoneRoom: { link?: unknown } }).karaokeTvPhoneRoom;
   assert.equal(typeof keeper.link, "function");
 });
+
+test("when another phone takes the turn over, the player in the frame is told who sings now; a duet or a new turn is not that", async () => {
+  const told: string[] = [];
+  Object.assign(page.el("tv-frame"), { contentWindow: { karaokeNewSinger: (name: string) => (told.push(name), true) } });
+  await queueChanged(turns(["t1", "singing", ["Ann"]]));
+  await queueChanged(turns(["t1", "singing", ["Ann", "Bob"]])); // Bob joins the duet: Ann still sings first
+  assert.deepEqual(told, []);
+  await queueChanged(turns(["t1", "singing", ["Cat"]])); // Cat took the turn over
+  assert.deepEqual(told, ["Cat"]);
+  await queueChanged(turns(["t2", "singing", ["Dee"]])); // the next turn is its own player's
+  assert.deepEqual(told, ["Cat"]);
+});
