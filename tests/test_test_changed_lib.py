@@ -1124,3 +1124,30 @@ def test_a_run_tests_its_services_side_by_side(repo: Path, tmp_path: Path) -> No
     )
     result = subprocess.run(["bash", "scripts/test-changed.sh"], cwd=repo, capture_output=True, text=True, env=env)  # noqa: S607
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+# Benchmarks (@pytest.mark.slow) assert wall-clock time, which a shared machine can't promise: only the release level
+# (--images, as CI's full job runs it) takes them in.
+def pytest_selections(repo: Path, tmp_path: Path, *flags: str) -> list[str]:
+    """The pytest -m expression of each suite a run of every area starts."""
+    areas = ("karaoke_app", "separation_service", "notes_service", "mcp_service", "frontend")
+    branch_changing_all(repo, "shared/x.py", *(f"{area}/x.py" for area in areas))  # shared/ means every suite runs
+    bin_dir, log = logging_stubs(tmp_path, (*STUBS, "docker", "curl"))
+    env = clean_env(PATH=path_with(bin_dir), TEST_MINIO_ENDPOINT="x:1", TEST_REDPANDA_BROKERS="x:2")
+    command = ["bash", "scripts/test-changed.sh", *flags]
+    subprocess.run(command, cwd=repo, capture_output=True, text=True, env=env)  # noqa: S603 - the script under test
+    suites = [x for x in logged_calls(log) if "pytest" in x and ("--cov-report=" in x or "tests/shared tests/utils" in x)]
+    marked = [re.search(r" -m (?!pytest)(.*)", line) for line in suites]
+    return [found[1] if found else "" for found in marked]
+
+
+def test_a_run_below_the_release_level_leaves_the_benchmarks_out(repo: Path, tmp_path: Path) -> None:
+    selections = pytest_selections(repo, tmp_path)
+    assert len(selections) == 5, selections  # four services and shared
+    assert all("not slow" in selected for selected in selections), selections
+
+
+def test_the_release_level_runs_the_benchmarks(repo: Path, tmp_path: Path) -> None:
+    selections = pytest_selections(repo, tmp_path, "--images")
+    assert len(selections) == 5, selections
+    assert not any("slow" in selected for selected in selections), selections
