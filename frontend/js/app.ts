@@ -7,7 +7,7 @@ import { describeSaved, saveGuestResult, saveResult, songBoard } from "./perform
 import { whoAmI, type Player } from "./account.js";
 import { wordTimingOutcome } from "./word-timing.js";
 import { songPage } from "./library.js";
-import { createReporter, installBackingHook, installControlHook } from "./tv-bridge.js";
+import { createReporter, installBackingHook, installControlHook, installNewSingerHook } from "./tv-bridge.js";
 import { applyControl, type PlayingPage } from "./play-controls.js";
 import { loadVoiceLevel, saveVoiceLevel } from "./voice-stage.js";
 import { createQueueClient, describeTurn, nextWaiting, turnUrl } from "./queue.js";
@@ -171,7 +171,7 @@ function setup(loaded: Song): void {
   $("lyrics-none").hidden = song.lyricsMissing === null;
   $("lyrics-none").textContent = song.lyricsMissing;
   setupWordTiming(song.id);
-  const singer = params.get("singer");
+  let singer = params.get("singer");
   const songTitle = song.artist ? `${song.title} - ${song.artist}` : song.title;
   $("title").textContent = singer ? `${singer} singing ${songTitle}` : songTitle;
   showCover($<HTMLImageElement>("cover"), song.coverUrl);
@@ -699,6 +699,20 @@ function setup(loaded: Song): void {
   };
   practiseLine = (index: number) => loopLines(index, { play: true });
 
+  /** Another phone took the turn over: their score starts from nothing, in the same song. */
+  const newSinger = (name: string): void => {
+    singer = name;
+    $("title").textContent = `${singer} singing ${songTitle}`;
+    takes.discard();
+    scorer.reset();
+    trail.reset();
+    judge.reset();
+    noteJudge.reset();
+    recorder.reset();
+    effects.reset();
+    $("combo-flash").className = "";
+  };
+
   const restart = () => {
     jumped = false;
     second.reset();
@@ -757,6 +771,7 @@ function setup(loaded: Song): void {
       },
     };
     installControlHook(window, (message) => applyControl(page, message));
+    installNewSingerHook(window, newSinger);
   }
   /** Show whether the song is playing: the Play button's label, and the mark player.css reads to put the singing first. */
   const showPlaying = (playing: boolean): void => {

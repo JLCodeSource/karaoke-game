@@ -284,9 +284,14 @@ export function pushControl(frame: object | null, message: ControlMessage): bool
 export const NEW_SINGER_HOOK = "karaokeNewSinger";
 
 /** The player's side: `start` runs when the turn's singer is replaced mid-song. */
-export function installNewSingerHook(_target: object, _start: (name: string) => void): void {}
+export function installNewSingerHook(target: object, start: (name: string) => void): void {
+  offer(target, NEW_SINGER_HOOK, (name: string): boolean => {
+    start(name);
+    return true;
+  });
+}
 
 /** The TV page's side: tell the player in `frame` who sings now; false when it is not a player of ours. */
-export function pushNewSinger(_frame: object | null, _name: string): boolean {
-  return false;
+export function pushNewSinger(frame: object | null, name: string): boolean {
+  return ask(frame, NEW_SINGER_HOOK, false, name);
 }
