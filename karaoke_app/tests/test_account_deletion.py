@@ -19,7 +19,8 @@ from test_security_privacy import HOST, PASSWORD, SONG, Singers, upload_take, up
 from test_security_privacy import singers as privacy_singers  # noqa: F401  # a fixture, found by its name
 
 import players_routes
-from db import make_engine
+from db import make_engine, make_sessions
+from players import Accounts
 from players_routes import LoginLimiter
 from settings import get_settings
 from shared.utils.minio import MinioClient
@@ -223,3 +224,52 @@ def test_the_passkey_routes_need_a_sign_in_and_the_same_origin_and_a_passkey(duo
     assert duo.ann.post(DELETE_OPTIONS, headers=cross_site).status_code == 403
     assert duo.ann.post(DELETE_WITH_PASSKEY, json={"credential": {}}, headers=cross_site).status_code == 403
     assert duo.ann.post(DELETE_OPTIONS).status_code == 404, "no passkey to ask for"
+
+
+# an administrator deletes the account (karaoke-admin-role) ---------------------------------------------------------
+
+
+def make_nobody_an_admin(client: TestClient, database_url: str) -> None:
+    """Sign a new player up in this browser, make them an administrator and sign them in with a passkey."""
+    assert client.post("/api/v1/players", json={"name": "Root", "password": PASSWORD}).status_code == 201
+    device = add_passkey(client)
+
+    async def promote() -> None:
+        engine = make_engine(database_url)
+        await Accounts(make_sessions(engine)).promote_admin("Root")
+        await engine.dispose()
+
+    asyncio.run(promote())
+    options = client.post("/api/v1/passkeys/options").json()
+    assert client.post("/api/v1/passkeys/sign-in", json={"credential": device.sign_in(options)}).status_code == 200
+
+
+def test_an_administrator_deleting_an_account_removes_all_of_it(
+    duo: Singers, database_url: str, minio_storage: MinioClient
+) -> None:
+    upload_take(duo.bob)
+    bobs_objects = names_in_both_buckets(minio_storage)
+    ann_id = duo.ann.get(ME).json()["player_id"]
+    share(duo.ann, upload_take(duo.ann))
+    upload_trace(duo.ann)
+    score(duo.ann)
+    make_nobody_an_admin(duo.nobody, database_url)
+
+    assert duo.nobody.delete(f"/api/v1/admin/players/{ann_id}").status_code == 204
+
+    assert rows_of(database_url, ann_id) == {"players": 0, "credentials": 0, "player_sessions": 0, "performances": 0}
+    assert names_in_both_buckets(minio_storage) == bobs_objects
+    assert duo.ann.get(ME).status_code == 401
+    assert duo.nobody.get(ME).status_code == 200, "the administrator is still signed in"
+
+
+def test_the_only_administrator_cannot_delete_their_own_account(duo: Singers, database_url: str) -> None:
+    make_nobody_an_admin(duo.nobody, database_url)
+    admin_id = duo.nobody.get(ME).json()["player_id"]
+    for response in (
+        delete_account(duo.nobody, password=PASSWORD),
+        duo.nobody.delete(f"/api/v1/admin/players/{admin_id}"),
+    ):
+        assert response.status_code == 409, response.text
+        assert "only administrator" in response.json()["detail"]
+    assert rows_of(database_url, admin_id)["players"] == 1
