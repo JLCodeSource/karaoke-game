@@ -70,7 +70,7 @@ test("a host picks a folder, follows its scan, and adds a song from the library"
     await page.keyboard.press("Space");
     await page.locator("#process-selected").click();
     await page.getByRole("tab", { name: /^Ready to sing/ }).click(); // the song joins the queue, then appears here
-    const sing = rows.filter({ hasText: READY }).getByRole("link", { name: "Ready to sing" });
+    const sing = rows.filter({ hasText: READY }).getByRole("link", { name: "Sing now" });
     await expect(sing).toBeVisible({ timeout: 20 * 60_000 });
     song = new URL(await sing.getAttribute("href"), page.url()).searchParams.get("id");
   } finally {

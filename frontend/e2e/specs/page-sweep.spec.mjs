@@ -37,8 +37,7 @@ test("a player's account and recordings pages, and a share link's viewer", async
   const { recording_id: id } = await upload.json();
   await page.goto("/recordings.html");
   await expect(page.locator("#recording-list li video")).toHaveCount(1);
-  // named by the song's id, not its title, as the page is today (bead karaoke-recordings-row-title)
-  await expect(page.locator("#recording-list li")).toContainText(`Video of ${song}`);
+  await expect(page.locator("#recording-list li")).toContainText(`Video of ${TITLE}`);
 
   const share = await context.request.post(`/api/v1/recordings/${id}/shares`, { headers: { Origin: origin }, data: { expires_in_days: 1 } });
   expect(share.status(), await share.text()).toBe(201);
