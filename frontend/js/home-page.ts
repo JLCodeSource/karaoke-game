@@ -3,10 +3,11 @@
 import { describeError } from "./errors.js";
 import { byId as $, coverImage, make, makeButton } from "./dom.js";
 import { filterItems, mergeLibrary, queueState, splitLibrary, type LibraryItem, type QueueState, type Filters, type Split } from "./home-library.js";
-import { isHost } from "./account.js";
+import { whoAmI } from "./account.js";
 import { nameControls } from "./home-names.js";
 import { changeSong, explainStatus, fetchStatus, listAllSongs } from "./ingest.js";
 import { debounce, libraryParams, songPage } from "./library.js";
+import { createQueueClient, describeQueueError } from "./queue.js";
 import {
   importLabel,
   importOneSong,
@@ -43,6 +44,9 @@ const reasons = new Map<string, string>();
 let view: View = "ready";
 let viewPicked = false;
 let host = false;
+/** The signed-in player's name, who sings what they queue; a guest's turns are open to anyone. */
+let myName: string | null = null;
+const queueClient = createQueueClient();
 let working = false;
 let pollTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -61,10 +65,21 @@ function drawState(tr: ItemRow): void {
     state.textContent = note;
     state.className = note.startsWith("Failed") ? "none" : "";
   } else if (item.status === "completed" && item.songId) {
-    const link = make("a", "", "Ready to sing");
+    const link = make("a", "", "Sing now");
     link.href = songPage("player", item.songId);
-    state.append(link);
+    const songId = item.songId;
+    state.append(link, makeButton("Add to queue", `Add ${item.title} to the queue`, () => void addToQueue(songId, item.title)));
     state.className = "found";
+  }
+}
+
+/** Put a ready song in the night's queue. */
+async function addToQueue(songId: string, title: string): Promise<void> {
+  try {
+    await queueClient.add(songId, myName ? [myName] : []);
+    $("status").textContent = `Added ${title} to the queue.`;
+  } catch (err) {
+    $("status").textContent = describeQueueError(err);
   }
 }
 
@@ -362,7 +377,9 @@ $<HTMLInputElement>("select-all").onchange = () => {
   showChosen();
 };
 void refresh();
-void isHost().then((yes) => {
+void whoAmI().then((me) => {
+  const yes = me?.host === true;
+  myName = me?.name ?? null;
   host = yes;
   $("lookup-bar").hidden = !yes; // looking lyrics up is the host's
   if (yes && items.length) draw(); // and so is naming songs: the rows read before the session was known get their controls
