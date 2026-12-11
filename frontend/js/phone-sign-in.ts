@@ -1,8 +1,7 @@
 // Signing in on the phone page, before it joins the room: the session cookie is what names the phone's singer, so this
 // comes first. A guest just starts the microphone.
 import { byId as $ } from "./dom.js";
-import { describeError } from "./errors.js";
-import { AccountError, createAccount, passkeysAvailable, signIn, signInWithPasskey, signOut, whoAmI } from "./account.js";
+import { AccountError, createAccount, passkeysAvailable, signIn, signInWithPasskey, signOut, whatWentWrong, whoAmI } from "./account.js";
 import { claimGuestScores } from "./performances.js";
 import { parseJoinHash } from "./phone.js";
 
@@ -30,8 +29,7 @@ async function attempt(enter: () => Promise<unknown>): Promise<void> {
     await show();
   } catch (err: unknown) {
     if (err instanceof AccountError && err.codeRequired) $("account-code-box").hidden = false;
-    // the browser's own "the person dismissed the passkey dialog"
-    fail(err instanceof Error && err.name === "NotAllowedError" ? "Cancelled." : describeError(err));
+    fail(whatWentWrong(err));
   }
 }
 
