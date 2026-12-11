@@ -97,6 +97,23 @@ def _check_owner(entry: QueueEntry, owner: str | None) -> None:
         raise NotYourTurnError(str(entry.entry_id))
 
 
+async def _entry(session: AsyncSession, entry_id: str, *, lock: bool = False) -> QueueEntry | None:
+    """The turn with this id; None when there is none, an id that is not a UUID included."""
+    try:
+        key = uuid.UUID(entry_id)
+    except ValueError:
+        return None
+    return await session.get(QueueEntry, key, with_for_update=lock)
+
+
+async def _song_of(session: AsyncSession, entry: QueueEntry) -> Song:
+    song = await session.get(Song, entry.song_id)
+    if song is None:  # cannot happen: deleting a song deletes its queue entries (ON DELETE CASCADE)
+        msg = f"queue entry {entry.entry_id} has no song"
+        raise RuntimeError(msg)
+    return song
+
+
 class SingingQueue:
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self.sessions = sessions
@@ -205,7 +222,7 @@ class SingingQueue:
     async def remove(self, entry_id: str, *, owner: str | None = None) -> bool:
         """Take a turn out (waiting or being sung). ``owner`` as for move."""
         async with self.sessions() as session, session.begin():
-            entry = await session.get(QueueEntry, uuid.UUID(entry_id))
+            entry = await _entry(session, entry_id)
             if entry is None or entry.status == "done":
                 return False
             _check_owner(entry, owner)
@@ -221,32 +238,21 @@ class SingingQueue:
             turn = None
             if waiting:
                 waiting[0].status = "singing"
-                song = await session.get(Song, waiting[0].song_id)
-                if song is None:  # cannot happen: deleting a song deletes its queue entries (ON DELETE CASCADE)
-                    msg = f"queue entry {waiting[0].entry_id} has no song"
-                    raise RuntimeError(msg)
                 self._started = {str(waiting[0].entry_id): time.monotonic()}
-                turn = _turn(waiting[0], song, self._duet_seconds(waiting[0]))
+                turn = _turn(waiting[0], await _song_of(session, waiting[0]), self._duet_seconds(waiting[0]))
         await self._bump()
         return turn
 
     async def join(self, entry_id: str, name: str) -> Turn:
         """Add ``name`` to the turn being sung, as its second singer."""
-        try:
-            key = uuid.UUID(entry_id)
-        except ValueError as err:
-            raise UnknownTurnError(entry_id) from err
         async with self.sessions() as session, session.begin():
-            entry = await session.get(QueueEntry, key, with_for_update=True)
+            entry = await _entry(session, entry_id, lock=True)
             if entry is None:
                 raise UnknownTurnError(entry_id)
             names = clean_singers([*entry.singers, name])
             if self._duet_seconds(entry) is None or len(names) == len(entry.singers):
                 raise NoPlaceError(entry_id)
             entry.singers = names
-            song = await session.get(Song, entry.song_id)
-            if song is None:  # cannot happen: deleting a song deletes its queue entries
-                raise UnknownTurnError(entry_id)
-            turn = _turn(entry, song, self._duet_seconds(entry))
+            turn = _turn(entry, await _song_of(session, entry), self._duet_seconds(entry))
         await self._bump()
         return turn

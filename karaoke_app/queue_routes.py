@@ -217,8 +217,6 @@ async def remove_turn(entry_id: str, queue: Queue, owner: Owner) -> Response:
         removed = await queue.remove(entry_id, owner=owner)
     except NotYourTurnError as err:
         raise not_yours() from err
-    except ValueError:  # not a UUID
-        removed = False
     if not removed:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such turn")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
