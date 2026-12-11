@@ -350,7 +350,14 @@ export async function openPhoneLink({
       },
       onMessage: async (message) => {
         if (message.type === "offer") {
-          if (message.fresh) closePc();
+          if (message.fresh) {
+            // a new call in place of a working one: the phone saw its media stop before the player did
+            if (live && !watch.stalled) {
+              lost = true;
+              onHealth?.("reconnecting");
+            }
+            closePc();
+          }
           // the first offer starts the connection; later ones (the camera switched on or off) renegotiate it
           pc ??= startPeer();
           await pc.setRemoteDescription(message.description);
