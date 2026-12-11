@@ -129,6 +129,12 @@ export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, m
     }
   };
   let withdraw: unknown = null; // the pending end of a duet offer
+  /** The first name typed, saying what is missing when there is none. */
+  const typedName = (singersText: string): string | undefined => {
+    const [name] = parseSingers(singersText);
+    if (!name) screen.problem("Type your name under Add a song first.");
+    return name;
+  };
   const refresh = async (): Promise<void> => {
     try {
       const snapshot = await queue.list();
@@ -184,8 +190,8 @@ export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, m
     async takeOver(singersText) {
       const { now, takeover } = view;
       if (!now || !takeover) return;
-      const [name] = parseSingers(singersText);
-      if (!name) return screen.problem("Type your name under Add a song first.");
+      const name = typedName(singersText);
+      if (!name) return;
       await change(async () => {
         await queue.takeover(now.entry_id, name);
         return "Asked. The phone that queued it decides.";
@@ -202,8 +208,8 @@ export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, m
     async join(singersText) {
       const { now, duet } = view;
       if (!now || !duet) return;
-      const [name] = parseSingers(singersText);
-      if (!name) return screen.problem("Type your name under Add a song first.");
+      const name = typedName(singersText);
+      if (!name) return;
       await change(async () => {
         await queue.join(now.entry_id, name);
         return `You're in: sing along with ${describeSingers(now.singers)}`;
