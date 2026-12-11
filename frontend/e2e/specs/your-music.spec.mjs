@@ -27,25 +27,24 @@ async function openMusic(open, seed, options) {
   return host;
 }
 
-/** Search the catalog on `page` (player.html) until `title` is listed as playable; the song's id. */
+/** Search the library on `page` until `title` can be sung (it is listed then); the song's id. */
 async function playable(page, title) {
-  const listed = page.locator("#song-list li", { hasText: title });
-  const badges = new Set();
+  const listed = page.locator("#library-rows tr", { hasText: title });
+  const sing = listed.getByRole("link", { name: "Sing now" });
   await expect
     .poll(
       async () => {
-        await page.goto("/player.html");
-        await page.locator("#song-search").fill(title);
-        await expect(listed).toHaveCount(1);
-        badges.add((await listed.textContent()).trim());
-        return listed.locator("a").count();
+        await page.goto("/");
+        await page.locator("#search").fill(title);
+        await sing.waitFor({ timeout: 5_000 }).catch(() => {}); // not ready yet: look again
+        return sing.count();
       },
       { message: `${title} becomes playable`, timeout: 7 * 60_000, intervals: [5_000] },
     )
     .toBe(1);
-  await expect(listed, "it came with its lyrics").toContainText("lyrics");
-  const href = await listed.locator("a").getAttribute("href");
-  return { song: new URL(href, "http://x/").searchParams.get("id"), badges: [...badges] };
+  await expect(listed, "it came with its lyrics").toContainText("Lyrics");
+  const href = await sing.getAttribute("href");
+  return { song: new URL(href, "http://x/").searchParams.get("id") };
 }
 
 test("the host finds what their music lacks, imports the chosen songs, and a player sings one", async ({ open, seed }) => {

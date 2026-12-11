@@ -1,4 +1,5 @@
 // The phone remote's page (remote.html). Wiring only: remote.ts decides, this draws.
+import { whoAmI } from "./account.js";
 import { byId as $, makeBadge, makeButton, say } from "./dom.js";
 import { listSongs } from "./ingest.js";
 import { debounce } from "./library.js";
@@ -13,6 +14,8 @@ const showNext = (): void => {
   $("remote-next").textContent = confirming ? SKIP_TEXT : nextText;
   $("remote-next").classList.toggle("confirming", confirming);
 };
+
+const singersBox = (): HTMLInputElement => $<HTMLInputElement>("remote-singers");
 
 /** A list row that starts with its text in a span of this class. */
 function row(className: string, text: string): HTMLLIElement {
@@ -43,7 +46,7 @@ function turnRow({ turn, canUp, canDown, canChange }: WaitingRow): HTMLLIElement
 function songRow(song: SongChoice): HTMLLIElement {
   const li = row("song", song.label);
   li.append(...song.badges.map(makeBadge));
-  if (song.playable) li.append(makeButton("Add", `Add ${song.label}`, () => void remote.add(song, $<HTMLInputElement>("remote-singers").value, $<HTMLInputElement>("remote-fair").checked)));
+  if (song.playable) li.append(makeButton("Add", `Add ${song.label}`, () => void remote.add(song, singersBox().value, $<HTMLInputElement>("remote-fair").checked)));
   else li.className = "unplayable";
   return li;
 }
@@ -79,4 +82,8 @@ $("remote-disconnect").onclick = () => remote.disconnect();
 $("remote-form").onsubmit = (event) => event.preventDefault(); // Enter in a field must not reload the page
 $("remote-search").oninput = debounce(() => void remote.search($<HTMLInputElement>("remote-search").value), 250);
 remote.start();
+// a signed-in singer sings what they queue, unless the box says otherwise (emptied: anyone)
+void whoAmI().then((me) => {
+  if (me && !singersBox().value) singersBox().value = me.name;
+});
 void remote.search("");

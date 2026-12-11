@@ -15,7 +15,8 @@ from sqlalchemy import text
 
 import deps
 import name_finder
-from db import make_engine
+from app_settings import ACOUSTID_KEY, AppSettings
+from db import make_engine, make_sessions
 from name_finder import Fingerprint
 
 SOUND = synth_wav(1.0)
@@ -47,7 +48,7 @@ def database(database_url: str, monkeypatch: pytest.MonkeyPatch) -> str:
         engine = make_engine(database_url)
         try:
             async with engine.begin() as conn:
-                await conn.execute(text("TRUNCATE music_folders, songs, host_actions CASCADE"))
+                await conn.execute(text("TRUNCATE music_folders, songs, host_actions, app_settings CASCADE"))
         finally:
             await engine.dispose()
 
@@ -133,6 +134,32 @@ def test_candidates_also_come_from_the_fingerprint(api: TestClient, monkeypatch:
     body = asked_for(api, "Track 02.wav")
     assert named(body) == [("Glass Tower", "Marlow Quartet", "fingerprint")]
     assert body["online"] is True
+
+
+def test_the_key_stored_in_the_app_is_the_one_looked_up_with(
+    api: TestClient, database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def store_key() -> None:
+        engine = make_engine(database)
+        try:
+            await AppSettings(make_sessions(engine)).store_secret(ACOUSTID_KEY, "stored-key")
+        finally:
+            await engine.dispose()
+
+    sent: list[bytes] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.acoustid.org":
+            sent.append(request.content + request.url.query)
+            return httpx.Response(200, json={"status": "ok", "results": []})
+        return httpx.Response(200, json=RECORDING)
+
+    monkeypatch.setenv("ACOUSTID_KEY", "env-key")
+    monkeypatch.setattr(name_finder, "fingerprint_file", fake_fingerprint)
+    asyncio.run(store_key())
+    lookups_use(api, httpx.AsyncClient(transport=httpx.MockTransport(handle)))
+    assert asked_for(api, "Track 02.wav")["online"] is True
+    assert b"client=stored-key" in sent[0]
 
 
 def test_a_failed_lookup_is_reported_not_taken_for_no_match(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

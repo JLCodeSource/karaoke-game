@@ -45,7 +45,7 @@ mounted, so compose mounts **one** host folder, the music root, read-only at `/m
 ### Renaming files (optional)
 
 Some files carry names like `Track 01` or `Unknown Artist`. The library's **Name unknown** filter lists them, and a host
-can ask for candidate names (from the folder's cue sheets, playlists and other files, and with an AcoustID key from the
+can ask for candidate names (from the folder's cue sheets, playlists and other files, and with an AcoustID key (the Admin page, or `ACOUSTID_KEY`) from the
 sound itself) and press **Use this**. That keeps the chosen title and artist **in the game's database only**: your files
 are not touched.
 
