@@ -23,8 +23,8 @@ import {
   type MusicFile,
 } from "./music.js";
 
-/** A table row that remembers the item it shows and its checkbox. */
-type ItemRow = HTMLTableRowElement & { item: LibraryItem; pick: HTMLInputElement | null; state: HTMLElement };
+/** A table row that remembers the item it shows and its checkbox; `drawn` is what it was drawn from. */
+type ItemRow = HTMLTableRowElement & { item: LibraryItem; pick: HTMLInputElement | null; state: HTMLElement; drawn: string };
 
 /** What a row says while its file has not been sent yet, or is being sent. */
 const PENDING = new Set(["Waiting…", "Adding…"]);
@@ -94,6 +94,9 @@ async function addToQueue(songId: string, title: string): Promise<void> {
   }
 }
 
+/** Remember whether a folder file is chosen, so a redraw ticks it again. */
+const keepChoice = (key: string, picked: boolean): void => void (picked ? chosen.add(key) : chosen.delete(key));
+
 /** The checkbox that chooses a folder file for the game, named for the song. */
 function pickBox(item: LibraryItem): HTMLInputElement {
   const pick = document.createElement("input");
@@ -101,8 +104,7 @@ function pickBox(item: LibraryItem): HTMLInputElement {
   pick.setAttribute("aria-label", `Add ${item.title} to the game`);
   pick.checked = chosen.has(item.key);
   pick.onchange = () => {
-    if (pick.checked) chosen.add(item.key);
-    else chosen.delete(item.key);
+    keepChoice(item.key, pick.checked);
     showChosen();
   };
   return pick;
@@ -114,8 +116,11 @@ async function namedWith(words: string): Promise<void> {
   say(words);
 }
 
+/** All that a row shows: while this stays the same, so does the row. */
+const drawnFrom = (item: LibraryItem): string => JSON.stringify([view, host, notes.get(item.key), item]);
+
 function row(item: LibraryItem): ItemRow {
-  const tr = Object.assign(document.createElement("tr"), { item, pick: null as HTMLInputElement | null, state: make("td") });
+  const tr = Object.assign(document.createElement("tr"), { item, pick: null as HTMLInputElement | null, state: make("td"), drawn: drawnFrom(item) });
   const cover = make("td", "cover");
   if (item.cover) cover.append(coverImage(item.cover));
   const what = make("td");
@@ -239,6 +244,20 @@ function followProcessing(queue: readonly LibraryItem[]): void {
   pollTimer = queue.some((item) => queueState(item) !== "failed") ? setTimeout(() => void refresh(true), PROCESSING_POLL_MS) : undefined;
 }
 
+/**
+ * Put the songs in the table, only when they differ from what is there: a new element takes the keyboard's focus with
+ * it, so a Space meant to tick a song would be lost. A ticked box that had the focus gets it back.
+ */
+function drawRows(shown: readonly LibraryItem[]): void {
+  const before = itemRows();
+  if (before.length === shown.length && shown.every((item, i) => before[i]?.drawn === drawnFrom(item))) return;
+  const focused = before.find((tr) => tr.pick !== null && tr.pick === document.activeElement)?.item.key;
+  const rows = shown.map(row);
+  $("library-rows").replaceChildren(...rows);
+  rows.find((tr) => tr.item.key === focused)?.pick?.focus();
+  $<HTMLInputElement>("select-all").checked = false;
+}
+
 /** Draw the queue and the chosen view with the filters applied. */
 function draw(): void {
   const split = splitLibrary(items);
@@ -246,8 +265,7 @@ function draw(): void {
   drawProcessing(split.queue);
   followProcessing(split.queue);
   const shown = sortItems(filterItems(split[view], filters()), $<HTMLSelectElement>("library-sort").value);
-  $("library-rows").replaceChildren(...shown.map(row));
-  $<HTMLInputElement>("select-all").checked = false;
+  drawRows(shown);
   showChosen();
   say(countLabel(shown.length, split[view].length));
 }
@@ -316,6 +334,7 @@ async function processChosen(): Promise<void> {
 function settle(tr: ItemRow, result: ImportResult): void {
   const { item } = tr;
   chosen.delete(item.key);
+  tr.drawn = ""; // its box and state are changed here, so the next read draws it afresh
   if (tr.pick) {
     tr.pick.checked = false;
     tr.pick.remove();
@@ -389,8 +408,7 @@ $<HTMLInputElement>("select-all").onchange = () => {
   for (const tr of itemRows()) {
     if (!tr.pick) continue;
     tr.pick.checked = all;
-    if (all) chosen.add(tr.item.key);
-    else chosen.delete(tr.item.key);
+    keepChoice(tr.item.key, all);
   }
   showChosen();
 };
