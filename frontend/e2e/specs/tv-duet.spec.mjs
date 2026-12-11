@@ -20,6 +20,7 @@ test("a duet: two phones sing one turn on the TV, each with a score", async ({ o
   const roomsOpened = [];
   tv.page.on("response", (r) => r.request().method() === "POST" && r.url().endsWith(ROOMS) && roomsOpened.push(r));
   await tv.page.goto("/tv.html?results=4");
+  await expect(tv.page.locator("#tv-remote-link")).toHaveText(/\/remote\.html$/);
   await remote.page.goto(new URL(await tv.page.locator("#tv-remote-link").textContent()).pathname);
   await queueSong(remote.page, TITLE, "Ann & Bob");
   await remote.page.locator("#remote-next").click();
