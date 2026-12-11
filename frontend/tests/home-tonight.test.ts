@@ -5,8 +5,10 @@ import { readFileSync } from "node:fs";
 import { installPage, setGlobal, settle } from "./fake-dom.ts";
 import { missingIds, must, reply } from "./helpers.ts";
 
-const IDS = ["tonight", "tonight-title", "tonight-list", "tonight-empty", "tonight-error"];
-const page = installPage(IDS, { tonight: "details", "tonight-title": "summary", "tonight-list": "ol" });
+const IDS = ["tonight", "tonight-title", "tonight-list", "tonight-empty", "tonight-error", "tonight-next"];
+const page = installPage(IDS, { tonight: "details", "tonight-title": "summary", "tonight-list": "ol", "tonight-next": "button" });
+const at = { href: "" };
+setGlobal("location", at);
 setGlobal("matchMedia", () => ({ matches: false }));
 let changed: () => void = () => {};
 setGlobal(
@@ -22,11 +24,13 @@ setGlobal(
 const turn = (entry_id: string, title: string, more: object = {}) => ({ entry_id, song_id: entry_id, title, singers: ["Ann"], status: "waiting", ...more });
 let turns = [turn("e1", "Alpha", { status: "singing" }), turn("e2", "Beta", { mine: true }), turn("e3", "Gamma", { singers: [] })];
 let status = 200;
+let next: object | null = null;
 const sent: string[] = [];
 setGlobal("fetch", async (url: string, init?: RequestInit) => {
   sent.push(`${init?.method ?? "GET"} ${url} ${String(init?.body ?? "")}`.trim());
   if (status !== 200) return reply({ detail: "No" }, { status });
   if (url === "/api/v1/queue") return reply({ version: 1, turns, host: false });
+  if (url === "/api/v1/queue/next") return reply({ turn: next });
   return new Response(null, { status: 204 });
 });
 
@@ -61,6 +65,33 @@ test("a turn this browser queued can be moved or removed; another's, and the one
     "DELETE /api/v1/queue/e2",
   ]);
   assert.equal(buttons(1)[2]?.attributes["aria-label"], "Remove: Ann - Beta");
+});
+
+test("the next turn is started from here and opens in the player", async () => {
+  const start = page.el("tonight-next");
+  assert.equal(start.textContent, "Next turn", "someone is singing");
+  assert.equal(start.disabled, false);
+  next = turn("e2", "Beta");
+  sent.length = 0;
+  await start.fire("click");
+  await settle(3);
+  assert.deepEqual(sent, ["POST /api/v1/queue/next"]);
+  assert.equal(at.href, "player.html?id=e2&singer=Ann&queue=1");
+});
+
+test("with nobody singing it starts the first turn; with nobody waiting there is nothing to start", async () => {
+  turns = [turn("e2", "Beta")];
+  changed();
+  await settle(5);
+  assert.equal(page.el("tonight-next").textContent, "Start the first turn");
+  next = null;
+  await page.el("tonight-next").fire("click");
+  await settle(3);
+  assert.equal(page.el("tonight-error").textContent, "Nobody is waiting in the queue.");
+  turns = [];
+  changed();
+  await settle(5);
+  assert.equal(page.el("tonight-next").disabled, true);
 });
 
 test("the list follows the queue as it changes anywhere", async () => {
