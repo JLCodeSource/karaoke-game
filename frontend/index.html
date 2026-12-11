@@ -14,7 +14,8 @@
   <nav aria-label="Main"><a href="./" aria-current="page">Library</a><a href="player.html">Sing</a><a href="tv.html">Tonight</a><a href="add.html">Add a song</a><a href="recordings.html">Recordings</a><a href="account.html">Account</a></nav>
   <span id="site-who" class="site-who" hidden></span>
 </header>
-<main>
+<main class="library-layout">
+<div class="library">
   <aside id="first-run" class="card" hidden>
     <p id="first-run-text"></p>
     <p><a class="btn btn-primary" href="welcome.html">Get started</a></p>
@@ -22,7 +23,8 @@
   <h1>Song library</h1>
   <p class="hint">The songs ready to sing, and the files in your music folders that are not in the game yet. Choose folder
     files and add them to the game: each joins the processing queue, is separated, has its notes found, and then moves to Ready to sing. You can also
-    <a href="add.html">upload a song</a> or <a id="manage-folders" href="music.html">manage your music folders</a>.</p>
+    <a href="add.html">upload a song</a>, <a id="manage-folders" href="music.html">manage your music folders</a> or
+    <a href="recordings.html">see your recordings</a>.</p>
   <div id="not-set" hidden>
     <p>No music folder is mounted, so only the songs already in the game are listed. Put
       <code>MUSIC_HOST_ROOT=/path/to/your/music</code> in <code>.env</code> and restart the game to add your own.</p>
@@ -57,8 +59,18 @@
       <tbody id="library-rows"></tbody>
     </table>
   </div>
+</div>
+<aside>
+  <details id="tonight" open>
+    <summary id="tonight-title">Tonight's queue</summary>
+    <ol id="tonight-list"></ol>
+    <p id="tonight-empty" class="hint" hidden>Nobody is waiting. Add a song with Add to queue.</p>
+    <p id="tonight-error" role="alert" hidden></p>
+  </details>
+</aside>
 </main>
 <script type="module" src="js/home-page.js"></script>
+<script type="module" src="js/home-tonight.js"></script>
 <script type="module" src="js/first-run-banner-page.js"></script>
 <script type="module" src="js/site-header.js"></script>
 </body>

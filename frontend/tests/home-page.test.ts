@@ -92,7 +92,8 @@ test("the library opens on the songs ready to sing, and says how many are ready 
   assert.deepEqual(titles(), ["Ann - Alpha"]);
   assert.equal(page.el("status").textContent, "1 song");
   assert.equal(cell(0, 4)?.children[0]?.href, "player.html?id=s1");
-  assert.equal(cell(0, 4)?.textContent, "Ready to sing");
+  assert.equal(cell(0, 4)?.children[0]?.textContent, "Sing now");
+  assert.equal(cell(0, 4)?.children[1]?.textContent, "Add to queue");
   assert.equal(page.el("queue").hidden, true);
   assert.equal(page.el("pick-head").hidden, true, "nothing is chosen from the ready songs");
   assert.equal(cell(0, 5), undefined);
@@ -125,6 +126,24 @@ test("the tabs move with the arrow keys, Home and End", async () => {
   assert.equal(tab("pool").attributes.tabindex, "0");
   assert.equal(tab("ready").attributes.tabindex, "-1");
   await choose("ready");
+});
+
+test("Add to queue puts a ready song in the night's queue, the signed-in player as its singer", async () => {
+  const add = must(cell(0, 4)?.children[1]);
+  assert.equal(add.attributes["aria-label"], "Add Alpha to the queue");
+  calls = [];
+  handler = (url, init) => (url === "/api/v1/queue" ? reply({ entry_id: "e1", song_id: "s1", title: "Alpha" }, { status: 201 }) : baseHandler(url, init));
+  await add.fire("click");
+  await settle(3);
+  const sent = must(calls.find((c) => c.url === "/api/v1/queue"));
+  assert.equal(sent.init?.method, "POST");
+  assert.deepEqual(JSON.parse(String(sent.init?.body)), { song_id: "s1", singers: ["Ann"], fair: false });
+  assert.equal(page.el("status").textContent, "Added Alpha to the queue.");
+  handler = (url, init) => (url === "/api/v1/queue" ? reply({ detail: "no catalog" }, { status: 503 }) : baseHandler(url, init));
+  await add.fire("click");
+  await settle(3);
+  assert.equal(page.el("status").textContent, "The shared queue needs the catalog database.");
+  handler = baseHandler;
 });
 
 test("typing searches both sources once after a pause", async () => {
