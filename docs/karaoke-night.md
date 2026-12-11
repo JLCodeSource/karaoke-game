@@ -36,6 +36,8 @@ One screen shows the night, and phones run it. Nobody needs to touch the TV afte
 
 Before starting the microphone, the phone page offers a sign-in (name and password, a passkey, or a new account), so
 scores and recordings land on the singer's account; the phone stays signed in. A guest just starts the microphone.
+The box offers the last five names used on that phone (names only: the password or passkey is still needed), and
+**Forget these names** clears them.
 
 The singer's voice reaches the TV the way it does for the player: the TV's song frame shows the phone QR code
 ("Use phone"; scan it, tap Start microphone). The microphone needs HTTPS on the phone: see [https.md](https.md).
