@@ -77,6 +77,17 @@ test("a stall that lasts is asked about again", async () => {
   link.stop();
 });
 
+test("a new call the phone makes before the player saw a stall says reconnecting, then back", async () => {
+  const { pc, socket, health, link } = await connected();
+  await play(pc, 2, (n) => ({ audio: n * 50, video: n * 25 }));
+  socket.receive({ type: "offer", description: { type: "offer" }, fresh: true });
+  await settle();
+  assert.deepEqual(health, ["reconnecting"]);
+  FakePc.last.connect();
+  assert.deepEqual(health, ["reconnecting", "back"]);
+  link.stop();
+});
+
 test("a renegotiation (the camera switched on or off) keeps the connection", async () => {
   const { pc, socket, link } = await connected();
   socket.receive({ type: "offer", description: { type: "offer" } });
