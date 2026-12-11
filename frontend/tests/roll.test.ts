@@ -105,3 +105,30 @@ test("with no scene the roll is painted as before", () => {
   drawRoll(plainCtx, [], 0, { width: 400, height: 100, colors: { bg: "BG" } });
   assert.deepEqual(log, plain);
 });
+
+test("drawRoll draws another singer's line and dot in their own colour", () => {
+  const drawn: string[] = [];
+  let stroke = "";
+  let fill = "";
+  const ctx = {
+    set strokeStyle(v: string) {
+      stroke = v;
+    },
+    set fillStyle(v: string) {
+      fill = v;
+    },
+    stroke: () => drawn.push(`line ${stroke}`),
+    fill: () => drawn.push(`dot ${fill}`),
+    fillRect() {},
+    fillText() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    font: "",
+  } as unknown as CanvasRenderingContext2D;
+  const trail = [{ status: "hit", points: [{ x: 1, y: 1 }, { x: 2, y: 2 }] }];
+  drawRoll(ctx, notes, 0, { width: 100, height: 100, colors: { other: "OTHER" }, others: [{ midi: 62, trail }] });
+  assert.ok(drawn.includes("line OTHER"), drawn.join());
+  assert.ok(drawn.includes("dot OTHER"), drawn.join());
+});

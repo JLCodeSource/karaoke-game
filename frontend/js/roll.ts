@@ -39,6 +39,7 @@ export interface RollColors {
   playhead: string;
   text: string;
   singer: string;
+  other: string;
 }
 
 export interface RollOptions extends ViewOptions {
@@ -49,6 +50,8 @@ export interface RollOptions extends ViewOptions {
   grades?: readonly (Grade | "pending")[];
   singer?: { midi: number | null } | null;
   trail?: readonly PathRun[] | null;
+  /** The other singers, each drawn in the one `other` colour so the lines can be told apart. */
+  others?: readonly { midi: number | null; trail: readonly PathRun[] }[];
   ghost?: readonly PathRun[] | null;
   padPitches?: number;
   /** A parallax scene behind the notes (backdrop.ts), held still for reduced motion. */
@@ -149,7 +152,7 @@ export function drawRoll(
   t: number,
   { width, height, colors = {}, range, grades, singer, trail, ghost, scene, ...opts }: RollOptions,
 ): void {
-  const c: RollColors = { bg: "#111827", grid: "#1f2937", note: "#818cf8", active: "#f472b6", playhead: "#fbbf24", text: "#6b7280", singer: "#f9fafb", ...colors };
+  const c: RollColors = { bg: "#111827", grid: "#1f2937", note: "#818cf8", active: "#f472b6", playhead: "#fbbf24", text: "#6b7280", singer: "#f9fafb", other: "#22d3ee", ...colors };
   const { lo, hi } = range ?? pitchRange(notes);
   const geom = { width, height, lo, hi, ...opts };
   ctx.fillStyle = c.bg;
