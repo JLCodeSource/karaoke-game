@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* The playing page has two modes with a switch between them: **Party mode** on the player opens the night's screen, and
+  **Solo mode** on that screen opens the song on stage in the player. `player.html?mode=party` is the party screen too.
 * A keyboard or presenter's clicker at the TV works the song: left and right arrows jump 5 s, space plays and pauses.
 
 ### Vocals, 5 s jumps and a livelier player
