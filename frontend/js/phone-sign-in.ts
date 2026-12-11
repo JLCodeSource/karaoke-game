@@ -41,13 +41,18 @@ async function show(): Promise<void> {
   offer();
 }
 
+/** Empty what was typed to get in: it is not to be seen by the next singer. */
+function clearSecrets(): void {
+  input("account-password").value = "";
+  input("account-code").value = "";
+  $("account-code-box").hidden = true;
+}
+
 async function attempt(enter: () => Promise<unknown>): Promise<void> {
   fail("");
   try {
     await enter();
-    input("account-password").value = "";
-    input("account-code").value = "";
-    $("account-code-box").hidden = true;
+    clearSecrets();
     await show();
   } catch (err: unknown) {
     if (err instanceof AccountError && err.codeRequired) $("account-code-box").hidden = false;
