@@ -23,6 +23,8 @@ td.found > button { margin-left: 8px; }
 main.library-layout { max-width: 1300px; display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 20px; align-items: start; }
 .library-layout aside { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
 #folders-panel summary, #tonight summary { cursor: pointer; font-weight: 600; }
+#tonight label { display: block; margin: 6px 0; }
+#tonight-singer { width: 100%; box-sizing: border-box; }
 #tonight-list { padding-left: 1.5rem; }
 #tonight-list li { padding: 4px 0; }
 #tonight-list li.singing { color: var(--link); }
