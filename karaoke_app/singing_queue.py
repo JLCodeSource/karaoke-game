@@ -21,6 +21,8 @@ from catalog import Base, Song
 from players import PlayerInfo
 from queue_rules import clean_singers, fair_index, same_owner
 
+OFFER_SECONDS = 30  # how long after a turn starts another phone may join it
+
 
 class QueueEntry(Base):
     __tablename__ = "queue_entries"
