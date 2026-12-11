@@ -38,6 +38,23 @@ img#cover { float: right; width: 56px; height: 56px; object-fit: cover; border-r
 body.tv #second-score { font-size: 2.2rem; }
 .lyric-line:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .lyric-line.looped { background: var(--loop-bg); border-left: 3px solid var(--warn); border-radius: 4px; }
+/* Lyric display options (lyric-display.ts): larger lines, and every line as bright as the one being sung. The id
+   selectors beat the TV's `body.tv` sizes, so the choice applies there too. */
+#lyrics[data-lyric-size="large"] { height: 230px; }
+#lyrics[data-lyric-size="large"] .lyric-line { font-size: 1.6rem; }
+#lyrics[data-lyric-size="large"] .lyric-line.active { font-size: 2.4rem; }
+#lyrics[data-lyric-size="huge"] { height: 320px; }
+#lyrics[data-lyric-size="huge"] .lyric-line { font-size: 2.2rem; }
+#lyrics[data-lyric-size="huge"] .lyric-line.active { font-size: 3.2rem; }
+body.tv #lyrics[data-lyric-size="large"] { height: 40vh; }
+body.tv #lyrics[data-lyric-size="large"] .lyric-line { font-size: 2.8rem; }
+body.tv #lyrics[data-lyric-size="large"] .lyric-line.active { font-size: 4rem; }
+body.tv #lyrics[data-lyric-size="huge"] { height: 50vh; }
+body.tv #lyrics[data-lyric-size="huge"] .lyric-line { font-size: 3.6rem; }
+body.tv #lyrics[data-lyric-size="huge"] .lyric-line.active { font-size: 5rem; }
+#lyrics[data-lyric-contrast="high"] { background: var(--bg-deep); }
+#lyrics[data-lyric-contrast="high"] .lyric-line { color: var(--ink); }
+#lyrics[data-lyric-contrast="high"] .lyric-line.active .sung { color: var(--sung); }
 #loop-info { color: var(--dim); font-size: .9rem; }
 #loop-info strong { color: var(--warn); }
 #cue { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 12px; min-height: 2.6rem; color: var(--dim); }

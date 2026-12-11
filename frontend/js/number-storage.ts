@@ -58,3 +58,6 @@ export function readFlag(key: string, fallback: boolean, storage: KeyValueStorag
   return raw == null ? fallback : raw === "1";
 }
 export const writeFlag = (key: string, on: boolean, storage: KeyValueStorage | undefined): void => writeText(key, on ? "1" : "0", storage);
+
+/** The stored text when it is one of `choices`, else null (absent, not a choice, or storage unavailable). */
+export const readChoice = <T extends string>(key: string, choices: readonly T[], storage: KeyValueStorage | undefined): T | null => choices.find((c) => c === readText(key, storage)) ?? null;
