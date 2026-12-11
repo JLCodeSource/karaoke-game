@@ -26,7 +26,6 @@ docs/testing.md "Test servers leave nothing behind").
 """
 
 import contextlib
-import fcntl
 import json
 import os
 import secrets
@@ -36,7 +35,7 @@ import subprocess
 import tempfile
 import time
 import uuid
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Generic, TypedDict, TypeVar
@@ -53,6 +52,8 @@ from shared.testing.reaper import LABEL, owner_labels, reap
 from shared.testing.redpanda_options import broker_options, container_options
 from shared.utils.minio import MinioClient
 from shared.utils.redpanda import kafka_auth_settings, scram_settings
+
+pytest_plugins = ("shared.testing.timing",)  # the timing slot, in every suite that loads these servers
 
 MINIO_IMAGE = "pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329"  # as docker-compose.yml
 # v25.3.18, as docker-compose.yml
@@ -87,24 +88,6 @@ class MinioServer:
 def pytest_sessionstart() -> None:
     """Remove the test servers that a killed run left behind (shared/testing/reaper.py) before this run starts its own."""
     reap()
-
-
-# The one slot, across every run on the machine, for tests that assert how long something takes (KARAOKE_TIMING_LOCK)
-TIMING_LOCK = "/tmp/karaoke-timing.lock"  # noqa: S108 - shared by every run on purpose
-
-
-def pytest_configure(config: pytest.Config) -> None:
-    config.addinivalue_line("markers", "timing: asserts a duration, so no two such tests run at once on this machine")
-
-
-@pytest.hookimpl(wrapper=True)
-def pytest_runtest_protocol(item: pytest.Item) -> Generator[None, object, object]:
-    """A `timing` test, its fixtures included, runs only while its run holds the machine's timing slot."""
-    if item.get_closest_marker("timing") is None:
-        return (yield)
-    with Path(os.environ.get("KARAOKE_TIMING_LOCK") or TIMING_LOCK).open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)  # released when the file closes
-        return (yield)
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
