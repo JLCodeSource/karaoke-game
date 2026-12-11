@@ -2,6 +2,7 @@
 // until Disconnect, which leaves the room and goes back to the app.
 import { byId as $ } from "./dom.js";
 import { describeError } from "./errors.js";
+import { startMicPicker } from "./mic-picker.js";
 import { createWakeLock } from "./wake-lock.js";
 import { joinAsPhone, parseJoinHash, type CameraFacing, type PhoneSession, type PhoneState, type RecordingState } from "./phone.js";
 
@@ -94,10 +95,12 @@ if (!join) {
     }
     showCamera();
   };
+  let closeMics = (): void => {};
   let session = 0; // counts the links started and stopped: a stopped link's late reports are not news
   /** Microphone, camera and screen lock off, saying why; `startAgain` offers Start microphone once more. */
   const finish = (message: string, startAgain: boolean): void => {
     session++;
+    closeMics();
     link?.stop();
     heard("off");
     void wake.release();
@@ -137,6 +140,7 @@ if (!join) {
     $("camera-box").hidden = false;
     showCamera();
     meter(link.stream);
+    if ("enumerateDevices" in navigator.mediaDevices) closeMics = listMicrophones(link);
   };
   $("start-mic").onclick = start;
   $("record-toggle").onclick = () => {
@@ -155,6 +159,21 @@ if (!join) {
   leave = () => finish("Disconnected.", false);
 }
 
+/** The microphone list for a joined phone; returns how to put it away. */
+function listMicrophones(link: PhoneSession): () => void {
+  return startMicPicker({
+    mediaDevices: navigator.mediaDevices,
+    stream: link.stream,
+    use: (deviceId) => link.setMicrophone(deviceId),
+    box: $("mic-box"),
+    select: $<HTMLSelectElement>("mic-select"),
+    note: $("mic-note"),
+    onSwitched: () => meter(link.stream), // an audio context hears the track it started with
+  });
+}
+
+let metering = 0; // only the newest meter draws
+
 /** A small level bar, so the singer sees the phone hears them. */
 function meter(stream: MediaStream): void {
   const context = new AudioContext();
@@ -162,13 +181,14 @@ function meter(stream: MediaStream): void {
   context.createMediaStreamSource(stream).connect(analyser);
   const samples = new Float32Array(analyser.fftSize);
   $("level").hidden = false;
+  const mine = ++metering;
   const tick = () => {
     analyser.getFloatTimeDomainData(samples);
     const rms = Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
     const percent = Math.min(100, rms * 400);
     ($("level").firstElementChild as HTMLElement).style.width = `${percent}%`;
     $("level").setAttribute("aria-valuenow", String(Math.round(percent)));
-    if (!$("level").hidden) requestAnimationFrame(tick);
+    if (!$("level").hidden && mine === metering) requestAnimationFrame(tick);
     else void context.close();
   };
   tick();

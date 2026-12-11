@@ -5,6 +5,7 @@ body { background: var(--bg-deep); color: var(--ink); text-align: center;
 /* thumb-sized: every control at least --tap each way; a checkbox is tapped through its whole label */
 button, .btn { min-height: var(--tap); min-width: var(--tap); font-size: 1.2rem; padding: .8rem 1.4rem; margin: .5rem; border-radius: .6rem; }
 label { display: inline-flex; align-items: center; gap: .6rem; min-height: var(--tap); }
+select { min-height: var(--tap); max-width: 14rem; font-size: 1rem; }
 input[type=checkbox] { width: 1.5rem; height: 1.5rem; }
 
 /* Start microphone, then Stop: the one action at a time, fixed at the bottom where the thumb is, above the home bar */
@@ -16,14 +17,14 @@ input[type=checkbox] { width: 1.5rem; height: 1.5rem; }
 
 /* the lines under the heading: where the phone stands, readable at a glance (live in green, on its way in blue, a problem
    in amber), and the notes on the camera, the recording and the screen lock */
-#status, .hint, #camera-note, #record-badge, #record-note, #wake-note { max-width: 24rem; margin: 1rem auto; }
+#status, .hint, #camera-note, #mic-note, #record-badge, #record-note, #wake-note { max-width: 24rem; margin: 1rem auto; }
 #status { padding: .7rem 1rem; border-radius: .6rem; background: var(--surface); }
 #status[data-state="connected"] { background: var(--ok); color: var(--bg-deep); font-weight: 700; font-size: 1.2rem; }
 #status[data-state="waiting"] { border: 2px solid var(--cool); }
 #status:is([data-state="left"], [data-state="closed"], [data-state="refused"], [data-state="taken"], [data-state="failed"]) { border: 2px solid var(--warn); color: var(--warn-soft); }
 #camera-note { color: var(--danger); }
 #record-badge { background: var(--danger-strong); color: var(--on-strong); font-weight: 700; padding: .7rem 1rem; border-radius: .6rem; }
-#record-note, #wake-note { color: var(--warn-soft); }
+#record-note, #wake-note, #mic-note { color: var(--warn-soft); }
 
 /* the microphone's level, and the camera's preview */
 #level { height: 1.5rem; background: var(--surface-2); border-radius: .3rem; overflow: hidden; margin: 1rem auto; max-width: 20rem; }

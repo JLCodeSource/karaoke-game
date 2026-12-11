@@ -1,4 +1,7 @@
-// Which microphone this phone sings into.
+// Which microphone this phone sings into, and the phone page's list of them.
+import { describeError } from "./errors.js";
+import { readText, writeText } from "./number-storage.js";
+import type { KeyValueStorage } from "./types.js";
 
 /** The sound as the microphone hears it: the browser's call processing bends a sung pitch. */
 export const RAW_AUDIO = { echoCancellation: false, noiseSuppression: false, autoGainControl: false } as const;
@@ -27,4 +30,83 @@ export function chooseMic(mics: readonly Mic[], saved: string | null): string | 
     if (found) return found.id;
   }
   return null;
+}
+
+const CHOICE_KEY = "phone-mic";
+
+export interface MicPickerOptions {
+  mediaDevices: MediaDevices;
+  /** The stream being sent, whose audio track says which mic is in use. */
+  stream: MediaStream;
+  /** Sing into this one instead. */
+  use: (deviceId: string) => Promise<void>;
+  box: HTMLElement;
+  select: HTMLSelectElement;
+  note: HTMLElement;
+  /** Another microphone is in use now. */
+  onSwitched: () => void;
+  storage?: KeyValueStorage | undefined;
+}
+
+/** Show the microphones, switch to the one to use and follow what is plugged in; returns how to put the list away. */
+export function startMicPicker({ mediaDevices, stream, use, box, select, note, onSwitched, storage = globalThis.localStorage }: MicPickerOptions): () => void {
+  let stopped = false;
+  let mics: Mic[] = [];
+  const inUse = (): string | null => stream.getAudioTracks()[0]?.getSettings?.().deviceId ?? null;
+  const say = (text: string | null): void => {
+    note.hidden = text === null;
+    note.textContent = text ?? "";
+  };
+  /** Switch to this mic; whether it now is the one in use. */
+  const switchTo = async (id: string): Promise<boolean> => {
+    try {
+      await use(id);
+    } catch (e) {
+      say(`Could not use that microphone: ${describeError(e)}`);
+      return false;
+    }
+    if (!stopped) onSwitched();
+    return true;
+  };
+  const show = (): void => {
+    select.replaceChildren(
+      ...mics.map(({ id, label }) => {
+        const option = document.createElement("option");
+        option.value = id;
+        option.textContent = label;
+        return option;
+      }),
+    );
+    select.value = inUse() ?? "";
+    box.hidden = mics.length === 0;
+  };
+  /** List what is plugged in and switch if another mic is the one to use; `announce` says so (not on the first look). */
+  const refresh = async (announce: boolean): Promise<void> => {
+    mics = listMics(await mediaDevices.enumerateDevices());
+    const current = inUse();
+    const gone = current !== null && current !== "default" && !mics.some((mic) => mic.id === current);
+    const id = chooseMic(mics, readText(CHOICE_KEY, storage)) ?? (gone ? mics[0]?.id : undefined);
+    if (stopped) return;
+    say(null);
+    if (id && id !== current && (await switchTo(id)) && announce) say(`Microphone changed: now using ${mics.find((mic) => mic.id === id)?.label}.`);
+    if (!stopped) show();
+  };
+  let busy = refresh(false); // one change at a time: plugging in can report several
+  const queue = (next: () => Promise<void>): void => {
+    busy = busy.then(next);
+  };
+  const plugged = (): void => queue(() => refresh(true));
+  mediaDevices.addEventListener("devicechange", plugged);
+  select.onchange = () =>
+    queue(async () => {
+      say(null);
+      if (await switchTo(select.value)) writeText(CHOICE_KEY, select.value, storage);
+      show();
+    });
+  return () => {
+    stopped = true;
+    box.hidden = true;
+    say(null);
+    mediaDevices.removeEventListener("devicechange", plugged);
+  };
 }
