@@ -55,11 +55,17 @@ them.
 The log keeps these as long as host grants (`HOST_AUDIT_KEEP_GRANTS_DAYS`), with the account's name and never a
 password.
 
-**Settings.** The same page holds settings that used to be `.env` values. So far: the **AcoustID key**
+**Settings.** The same page holds settings that used to be `.env` values. So far: the **AcoustID key** and **renaming music files**
 (`/api/v1/admin/settings`, administrator only). It is encrypted with a key derived from `KARAOKE_API_KEY` and stored in
 the database; no answer carries it back, and the page only says whether one is set. `ACOUSTID_KEY` in `.env` applies
 when none is saved. If `KARAOKE_API_KEY` changes, the stored key can no longer be read: save it again. The log records
 `set AcoustID key` and `remove AcoustID key`.
+
+Renaming is the one write the game can make to the music folder. It is **off until an administrator allows it**
+(`PUT /api/v1/admin/settings/renaming`; the log records `allow renaming files` and `stop renaming files`). The folder is
+mounted read-write by default, and the app refuses every write while the switch is off. `MUSIC_READ_ONLY=true` in `.env`
+mounts it read-only whatever the switch says, and the page names that as the reason; `MUSIC_READ_ONLY=false` only makes
+the switch start on, before anyone chooses.
 
 **The only administrator is protected.** The last one who can sign in cannot be disabled, demoted, deleted (on the Admin
 page or the account page) or stripped of their second factor (`409`). Make another administrator first. An

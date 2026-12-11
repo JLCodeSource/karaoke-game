@@ -9,8 +9,8 @@ Everything the game keeps lives in host folders, not Docker named volumes, so `d
 | `MINIO_DATA_DIR` | `$KARAOKE_DATA_DIR/minio` | audio, stems, lyrics, melody, recordings, pitch traces (MinIO) |
 | `POSTGRES_DATA_DIR` | `$KARAOKE_DATA_DIR/postgres` | the song catalog, singing queue, players and scores (Postgres) |
 | `BACKUP_DATA_DIR` | `$KARAOKE_DATA_DIR/backups` | nightly dumps of the Postgres database |
-| `MUSIC_HOST_ROOT` | `$MUSIC_DIR`, else `~/Music` | override only: the one host folder the library can see, mounted **read-only** at `/music`; see [Your music folders](#your-music-folders) |
-| `MUSIC_READ_ONLY` | `true` | `true` mounts the music folder read-only; `false` lets a host rename music files from the library, see [Renaming files (optional)](#renaming-files-optional) |
+| `MUSIC_HOST_ROOT` | `$MUSIC_DIR`, else `~/Music` | override only: the one host folder the library can see, mounted **read-write** (the app writes nothing until renaming is allowed, below) at `/music`; see [Your music folders](#your-music-folders) |
+| `MUSIC_READ_ONLY` | blank | `true` keeps the music folder mounted read-only, whatever the Admin page says; `false` allows renaming from the first run. Blank: an administrator decides on the Admin page, see [Renaming files (optional)](#renaming-files-optional) |
 | `MUSIC_DIR` | `~/Music` | the older name for the same setting; it still works when `MUSIC_HOST_ROOT` is empty |
 | `CADDY_DATA_DIR` | `$KARAOKE_DATA_DIR/caddy` | Caddy's certificates and certificate authority (only with the `https` profile, [https.md](https.md)) |
 
@@ -24,7 +24,7 @@ events, and the stored data is the source of truth.
 ## Your music folders
 
 The "Your music" page keeps a list of folders, and each is scanned for songs. The containers can only see what is
-mounted, so compose mounts **one** host folder, the music root, read-only at `/music` inside the app. The page's
+mounted, so compose mounts **one** host folder, the music root, at `/music` inside the app. The page's
 "Add folder" browses subfolders of that root, and only those can be added.
 
 - **No setting needed.** Your `~/Music` folder is mounted by default; pick the folders that hold songs in the first-run
@@ -52,7 +52,7 @@ are not touched.
 A host can also tick **Also rename the file**. That is the one thing in the game that writes to your music folder, so it
 is off until you turn it on, and it needs a read-write mount:
 
-1. Set `MUSIC_READ_ONLY=false` in `.env` and restart (`docker compose up -d`). Without it the option is hidden, with a note saying why.
+1. An administrator ticks **Allow renaming music files** under Settings on the Admin page. Until then the option is hidden in the library, with a note saying why. (`MUSIC_READ_ONLY=false` in `.env` only sets how this starts, before anyone has chosen.)
 2. The app's user must be able to write in the folders (the group or ACL that gives it read access can give write access too).
 
 What a rename does, and does not do:
@@ -63,7 +63,7 @@ What a rename does, and does not do:
   keeps its old name, so rename it too, or its lyrics will no longer pair with the song.
 - Every rename (old and new name, who did it) goes into the host audit log, and the library offers **Undo rename**
   for as long as the old name is free.
-- Set `MUSIC_READ_ONLY=true` again (or remove it) to go back to a read-only mount.
+- Untick the switch to stop renaming. `MUSIC_READ_ONLY=true` in `.env` goes further: it mounts the folder read-only, so nothing can write there, and the Admin page says so.
 
 ## Recommended layout on ZFS
 
