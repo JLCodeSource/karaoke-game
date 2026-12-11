@@ -7,9 +7,23 @@ export interface CodeScreen {
 }
 
 /** The names on the turns, each once, in the order they sing. */
-export function singerNames(_turns: readonly { singers: readonly string[] }[]): string[] {
-  return [];
+export function singerNames(turns: readonly { singers: readonly string[] }[]): string[] {
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const name of turns.flatMap((turn) => turn.singers)) {
+    if (!seen.has(name.toLowerCase())) {
+      seen.add(name.toLowerCase());
+      names.push(name);
+    }
+  }
+  return names;
 }
 
 /** Ask for `singer`'s code and show it, or say why there is none. */
-export async function askForCode(_singer: string, _joinCode: (singer: string) => Promise<JoinCode>, _screen: CodeScreen): Promise<void> {}
+export async function askForCode(singer: string, joinCode: (singer: string) => Promise<JoinCode>, screen: CodeScreen): Promise<void> {
+  try {
+    screen.code(await joinCode(singer), singer);
+  } catch (err) {
+    screen.problem(`Could not make a code for ${singer}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
