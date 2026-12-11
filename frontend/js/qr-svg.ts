@@ -19,11 +19,12 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 /** segno draws its SVG with no `xmlns`, which an XML parser reads as no namespace at all: the page would not draw it. */
 const inSvgNamespace = (svg: string): string => (/^\s*<svg\b[^>]*\sxmlns\s*=/.test(svg) ? svg : svg.replace(/^(\s*<svg\b)/, `$1 xmlns="${SVG_NS}"`));
 
+/** An attribute that can run code: an event handler, or a link that carries a script. */
+const runsCode = (name: string, value: string): boolean => name.toLowerCase().startsWith("on") || runsScript(value);
+
 function isSafe(el: Element): boolean {
   if (REFUSED_ELEMENTS.has(el.localName.toLowerCase())) return false;
-  for (const name of el.getAttributeNames()) {
-    if (name.toLowerCase().startsWith("on") || runsScript(el.getAttribute(name) ?? "")) return false;
-  }
+  if (el.getAttributeNames().some((name) => runsCode(name, el.getAttribute(name) ?? ""))) return false;
   return [...el.children].every(isSafe);
 }
 
