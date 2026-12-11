@@ -32,9 +32,8 @@ async function showWho(): Promise<void> {
   who.textContent = `Signed in as ${me.name}`;
   if (me.pending) who.append(makeBadge("Waiting for approval"));
   else if (me.admin) {
-    const link = document.createElement("a");
+    const link = make("a", "", "Manage accounts");
     link.href = "admin.html";
-    link.textContent = "Manage accounts";
     who.append(makeBadge("Admin"), link);
   } else if (me.host) who.append(makeBadge("Host"));
   who.hidden = false;
