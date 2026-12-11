@@ -42,13 +42,8 @@ def isolated_env(tmp_path: Path, bin_dir: Path) -> dict[str, str]:
     )
 
 
-def sharded_run(repo: Path, tmp_path: Path, failing_spec: str = "") -> Run:
-    """A run of a container change with three shards; FAILING_SPEC's browser tests fail."""
-    areas = ("karaoke_app", "separation_service", "notes_service", "mcp_service", "frontend")
-    branch_changing_all(repo, "docker-compose.yml", *(f"{area}/x.py" for area in areas))  # every suite runs
-    (repo / "ops").mkdir()
-    (repo / "ops" / "redpanda-tls.sh").write_text("#!/bin/sh\n")
-    (repo / "ops" / "redpanda-tls.sh").chmod(0o755)
+def stubbed_tools(tmp_path: Path, failing_spec: str) -> tuple[Path, Path]:
+    """The folder of stub tools the run finds first, and the log of their calls; FAILING_SPEC's browser tests fail."""
     bin_dir, log = logging_stubs(tmp_path, ("uv", "uvx", "curl"))
     fails = f'case "$*" in *"playwright test"*"{failing_spec}"*) exit 1 ;; esac\n' if failing_spec else ""
     stub_tool(
@@ -61,6 +56,17 @@ def sharded_run(repo: Path, tmp_path: Path, failing_spec: str = "") -> Run:
     # The player runs on the host's Node when it is 24 or newer, as on GitHub's runners, and in docker otherwise: say it is
     # old, so that it always runs in the stubbed docker, wherever the tests run.
     stub_tool(bin_dir, "node", "echo 0")
+    return bin_dir, log
+
+
+def sharded_run(repo: Path, tmp_path: Path, failing_spec: str = "") -> Run:
+    """A run of a container change with three shards; FAILING_SPEC's browser tests fail."""
+    areas = ("karaoke_app", "separation_service", "notes_service", "mcp_service", "frontend")
+    branch_changing_all(repo, "docker-compose.yml", *(f"{area}/x.py" for area in areas))  # every suite runs
+    (repo / "ops").mkdir()
+    (repo / "ops" / "redpanda-tls.sh").write_text("#!/bin/sh\n")
+    (repo / "ops" / "redpanda-tls.sh").chmod(0o755)
+    bin_dir, log = stubbed_tools(tmp_path, failing_spec)
     env = isolated_env(tmp_path, bin_dir)
     command = ["bash", "scripts/test-changed.sh"]
     result = subprocess.run(  # noqa: S603 -- the script under test
