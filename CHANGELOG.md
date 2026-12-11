@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* Lyric lines can be reached with Tab and looped with Enter or space (Shift for a range), as with a click.
 * The player no longer shows singers the song id box or the "Try mock data" link (open it with `?debug=1` for them),
   and **Get word timing** shows only to a host.
 * On the TV, the singer's video box sits at the top edge of the notes, over the ones already sung, instead of taking
