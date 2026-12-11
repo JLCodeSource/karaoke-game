@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fetchStub, reply } from "./helpers.ts";
-import { fakeImpls, FakePc, FakeSocket, fakeStream, streamOf } from "./fake-rtc.ts";
+import { fakeImpls, FakePc, FakeSocket, fakeStream, phoneJoins, streamOf } from "./fake-rtc.ts";
 import { openRoomClient, type SeatEvent } from "../js/room-client.js";
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -16,12 +16,7 @@ async function opened() {
   client.subscribe((event) => events.push(event));
   const seen = () => events.splice(0).map((e) => `${e.type} ${e.seat.id}`);
   /** A phone comes in and offers its call; returns the player's end of it. */
-  const join = async (id: string, name = ""): Promise<FakePc> => {
-    socket.receive({ type: "peer", state: "joined", seat: info(id, name) });
-    socket.receive({ type: "offer", description: { type: "offer", sdp: id }, seat: id });
-    await settle();
-    return FakePc.last;
-  };
+  const join = (id: string, name = ""): Promise<FakePc> => phoneJoins(socket, info(id, name));
   return { client, socket, join, seen };
 }
 

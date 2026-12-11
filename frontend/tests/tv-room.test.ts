@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fetchStub, reply } from "./helpers.ts";
-import { fakeImpls, FakePc, FakeSocket, fakeStream, fakeTrack, streamOf } from "./fake-rtc.ts";
+import { fakeImpls, type FakePc, FakeSocket, fakeStream, fakeTrack, phoneJoins, streamOf } from "./fake-rtc.ts";
 import { openRoomClient } from "../js/room-client.js";
 import { createTvRoom, type LinkRequest } from "../js/tv-room.js";
 
@@ -32,13 +32,7 @@ function player(extra: Partial<LinkRequest> = {}) {
   return { request, heard, streams };
 }
 
-/** The phone joins the TV's socket and offers its call. */
-async function join(): Promise<FakePc> {
-  FakeSocket.last.receive({ type: "peer", state: "joined", seat: phone });
-  FakeSocket.last.receive({ type: "offer", description: { type: "offer", sdp: "o" }, seat: "a" });
-  await settle();
-  return FakePc.last;
-}
+const join = (): Promise<FakePc> => phoneJoins(FakeSocket.last, phone);
 
 test("the player hears the phone join, send its sound and picture, and connect", async () => {
   const open = tvRoom();
