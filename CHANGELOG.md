@@ -4,6 +4,10 @@
 
 * The playing page has two modes with a switch between them: **Party mode** on the player opens the night's screen, and
   **Solo mode** on that screen opens the song on stage in the player. `player.html?mode=party` is the party screen too.
+
+* On the TV, the phone's singer is now heard through the speakers: evened out, limited, and set with **Voice level**
+  (kept on that device). Recorded performances use the same voice mix. If the room howls, turn the Voice level down.
+
 * A keyboard or presenter's clicker at the TV works the song: left and right arrows jump 5 s, space plays and pauses.
 
 ### Vocals, 5 s jumps and a livelier player

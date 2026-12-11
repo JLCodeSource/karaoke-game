@@ -55,6 +55,7 @@ js/account-page.js
 js/controls.js
 js/play-controls.js
 js/play-mode.js
+js/voice-stage.js
 
 coverage/
 js/audio-delay.js
