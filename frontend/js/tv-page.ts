@@ -173,6 +173,9 @@ function drawUpNext(upcoming: readonly Turn[], more: number): void {
   $("tv-more").textContent = `and ${more} more`;
 }
 
+/** Say it to screen readers, in the join card's status line. */
+const announce = (text: string): void => void ($("tv-join-status").textContent = text);
+
 const codeSinger = $<HTMLSelectElement>("tv-code-singer");
 
 /** The control for a named singer's phone: whose it can be for, the turns' singers (the picked one stays picked). */
@@ -201,7 +204,7 @@ const codeScreen: CodeScreen = {
     link.href = code.joinUrl;
     link.hidden = false;
     $("tv-code-problem").hidden = true;
-    $("tv-join-status").textContent = `A code for ${singer}'s phone is on the screen.`;
+    announce(`A code for ${singer}'s phone is on the screen.`);
   },
   problem(text) {
     $("tv-code-qr").hidden = true;
@@ -271,7 +274,7 @@ function showRemote(link: RemoteLink): void {
 const joinScreen: JoinScreen = {
   remoteCode: (show) => void ($("tv-remote-code").hidden = !show),
   micCode: (show, fresh) => rooms.code(show, fresh),
-  announce: (text) => void ($("tv-join-status").textContent = text),
+  announce,
 };
 const joinCodes = createJoinCodes(joinScreen);
 rooms.onJoined((joined) => joinCodes.micJoined(joined));
