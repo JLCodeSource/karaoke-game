@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 import httpx
 
-from lookups import ArtFound, LyricsFound, RateLimiter, find_cover, find_lyrics
+from lookups import MUSICBRAINZ, ArtFound, LyricsFound, RateLimiter, find_cover, find_lyrics
 from music_scan import MusicFile, MusicScanner
 
 
@@ -26,7 +26,7 @@ class Enricher:
     def __init__(self, scanner: MusicScanner, client: httpx.AsyncClient, limiter: RateLimiter | None = None) -> None:
         self.scanner = scanner
         self.client = client
-        self.limiter = limiter or RateLimiter(1.1)  # MusicBrainz: at most one request a second
+        self.limiter = limiter or MUSICBRAINZ
         self._found: dict[str, tuple[int, Enrichment]] = {}
 
     async def enrich(self, relative: str) -> Enrichment | None:

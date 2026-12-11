@@ -2,6 +2,7 @@
 // filters, with a way to send chosen folder files into processing and watch each one get ready.
 import { describeError } from "./errors.js";
 import { byId as $, coverImage, make, makeButton } from "./dom.js";
+import { followFindMissing } from "./find-missing.js";
 import { filterItems, mergeLibrary, queueState, sortItems, splitLibrary, type LibraryItem, type QueueState, type Filters, type Split } from "./home-library.js";
 import { describeDifficulty, stars } from "./difficulty.js";
 import { whoAmI } from "./account.js";
@@ -413,11 +414,13 @@ $<HTMLInputElement>("select-all").onchange = () => {
   showChosen();
 };
 void refresh();
+const findMissing = followFindMissing(() => void refresh(true)); // what it found shows on the rows
 showFolders(() => void refresh(true));
 void whoAmI().then((me) => {
   const yes = me?.host === true;
   myName = me?.name ?? null;
   host = yes;
+  findMissing.setHost(yes);
   $("lookup-bar").hidden = !yes; // looking lyrics up is the host's
   if (yes && items.length) draw(); // and so is naming songs: the rows read before the session was known get their controls
 });

@@ -5,7 +5,7 @@ import { setGlobal, settle } from "./fake-dom.ts";
 import { fetchStub, reply } from "./helpers.ts";
 import { installPlayer, songPayload } from "./player-page.ts";
 
-const { page } = installPlayer("");
+const { page } = installPlayer("?debug=1");
 setGlobal("navigator", {});
 setGlobal(
   "fetch",

@@ -8,7 +8,6 @@ import { memoryStorage, missingIds, must, reply } from "./helpers.ts";
 const page = installHomePage();
 const timers = manualTimers();
 setGlobal("sessionStorage", memoryStorage({}));
-for (const id of ["has-lyrics", "has-pitch", "select-all", "name-unknown"]) page.el(id).checked = false;
 page.el("lookup-bar").hidden = true;
 
 interface File {
