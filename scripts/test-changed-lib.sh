@@ -175,36 +175,72 @@ wait_for() {
   return 1
 }
 
-# default_slots [CPUS GIB]: how many runs this machine takes at once (this one's cores and memory when not given): one per
-# 6 cores and per 16 GiB, at least one and at most two. Each run also builds images and drives browsers: four at once took
-# a 20-core machine to a load of 72, where timing-sensitive browser tests fail. KARAOKE_TEST_SLOTS overrides it.
+# default_slots [CPUS GIB]: the most runs this machine ever takes at once (this one's cores and memory when not given):
+# one per 6 cores and per 16 GiB, at least one. How many go at a given moment follows its load (machine_has_room).
 default_slots() {
   local cpus=${1:-$(nproc)} gib=${2:-$(awk '/^MemTotal:/ { printf "%.0f", $2 / 1048576 }' /proc/meminfo)} slots
-  local least=1 most=2
+  local least=1
   slots=$((cpus / 6 < gib / 16 ? cpus / 6 : gib / 16))
-  slots=$((slots < least ? least : slots))
-  echo $((slots < most ? slots : most))
+  echo $((slots < least ? least : slots))
+}
+
+# What another run needs to start beside the ones already going: a 1-minute load average below this per core (two runs
+# passed at about 1.25 per core, four failed browser tests at 3.5), this much memory free, and the last admission old
+# enough that its load shows in that average.
+MOST_LOAD_PER_CORE=1
+FREE_GIB_PER_RUN=12
+SETTLE_SECONDS=60
+
+# machine_has_room: succeeds when the load and free memory leave room (KARAOKE_LOADAVG and KARAOKE_MEMINFO name other
+# files to read, for tests).
+machine_has_room() {
+  local load free
+  read -r load _ <"${KARAOKE_LOADAVG:-/proc/loadavg}"
+  free=$(awk '/^MemAvailable:/ { printf "%d", $2 / 1048576 }' "${KARAOKE_MEMINFO:-/proc/meminfo}")
+  [ "${load%.*}" -lt "$(($(nproc) * MOST_LOAD_PER_CORE))" ] && [ "$free" -ge "$FREE_GIB_PER_RUN" ]
+}
+
+# may_start BASE SLOTS: succeeds when no other run holds a slot (a run alone always starts, however busy the machine),
+# or when there is room and none was admitted in the last SETTLE_SECONDS (a held slot's file carries its admission time).
+may_start() {
+  local slot admitted newest=0 taken=''
+  for ((slot = 0; slot < $2; slot++)); do
+    if [ -e "$1.$slot" ] && ! flock -n "$1.$slot" true; then
+      taken=1
+      admitted=$(stat -c %Y "$1.$slot")
+      newest=$((admitted > newest ? admitted : newest))
+    fi
+  done
+  [ -z "$taken" ] ||
+    { machine_has_room && [ $(($(date +%s) - newest)) -ge "${KARAOKE_SETTLE_SECONDS:-$SETTLE_SECONDS}" ]; }
 }
 
 # take_test_slot: wait for, then hold until the run ends, one of KARAOKE_TEST_SLOTS (default: default_slots) test
-# slots, so that many runs start test servers and compose stacks at once and the rest wait. Slot N is an flock on <KARAOKE_FULLCHECK_LOCK>.N (default
-# /tmp/karaoke-fullcheck.lock.N). Only the sections that start servers or stacks take one, so lint, types and the player's
-# unit tests never wait.
+# slots, once may_start allows it, so that as many runs start test servers and compose stacks at once as the machine has
+# room for and the rest wait. Slot N is an flock on <KARAOKE_FULLCHECK_LOCK>.N (default /tmp/karaoke-fullcheck.lock.N);
+# runs decide one at a time, under <KARAOKE_FULLCHECK_LOCK>.admit. Only the sections that start servers or stacks take
+# one, so lint, types and the player's unit tests never wait.
 take_test_slot() {
-  local base=${KARAOKE_FULLCHECK_LOCK:-/tmp/karaoke-fullcheck.lock} slots=${KARAOKE_TEST_SLOTS:-$(default_slots)} slot said=''
+  local base=${KARAOKE_FULLCHECK_LOCK:-/tmp/karaoke-fullcheck.lock} slots=${KARAOKE_TEST_SLOTS:-$(default_slots)} slot admit said=''
   [ -z "${test_slot:-}" ] || return 0
   while :; do
-    for ((slot = 0; slot < slots; slot++)); do
-      exec 9>>"$base.$slot"
-      if flock -n 9; then
-        test_slot=$slot
-        return 0
-      fi
-      exec 9>&-
-    done
-    [ -n "$said" ] || echo "test-changed: waiting for one of $slots test slots ($base.N), all held by other runs"
+    exec {admit}>>"$base.admit"
+    flock "$admit"
+    if may_start "$base" "$slots"; then
+      for ((slot = 0; slot < slots; slot++)); do
+        exec {test_slot}>>"$base.$slot"
+        if flock -n "$test_slot"; then
+          touch "$base.$slot"
+          exec {admit}>&-
+          return 0
+        fi
+        exec {test_slot}>&-
+      done
+    fi
+    exec {admit}>&-
+    [ -n "$said" ] || echo "test-changed: waiting for room to start: at most $slots runs at once, fewer on a busy machine"
     said=1
-    sleep 2
+    sleep 1
   done
 }
 
