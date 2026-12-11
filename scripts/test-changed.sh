@@ -101,7 +101,7 @@ reap_test_servers
 # killed run's)
 run_tmp=$(mktemp -d "${TMPDIR:-/tmp}/karaoke-run.$$.$(pid_namespace | tr -dc 0-9).XXXXXX")
 export TMPDIR=$run_tmp
-trap 'rm -rf "$run_tmp"' EXIT
+trap 'remove_scratch "$run_tmp"' EXIT
 
 section lint
 uvx ruff@0.12.9 check .
@@ -150,7 +150,7 @@ cleanup() {
       stack_leftovers "$project"
     ) || left=1
   done
-  rm -rf "$run_tmp" || true
+  remove_scratch "$run_tmp" || true
   [ -z "$left" ] || exit 1  # the run fails rather than leaving containers or volumes behind
 }
 trap cleanup EXIT

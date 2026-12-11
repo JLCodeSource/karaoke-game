@@ -58,6 +58,18 @@ passed_before() {
   return 1
 }
 
+# remove_scratch DIR: remove a folder a run made with mktemp, known by its name, and nothing else: an empty or wrong
+# variable would otherwise take whatever it names with it.
+remove_scratch() {
+  case "${1##*/}" in
+  karaoke-run.?* | karaoke-npm-home.?*) rm -rf -- "$1" ;;
+  *)
+    echo "test-changed: refusing to remove '$1': not a run's scratch folder" >&2
+    return 1
+    ;;
+  esac
+}
+
 # pid_namespace: this shell's pid namespace (pid:[inode]). With $$ it names the run that owns a test server or npm home, as
 # shared/testing/reaper.py reads it back.
 pid_namespace() { readlink /proc/$$/ns/pid; }
@@ -77,7 +89,7 @@ node_docker() {
   # Named after the run (the script's pid and pid namespace inode), so the reaper can remove it if the run is killed
   home=$(mktemp -d -t "karaoke-npm-home.$$.${namespace//[^0-9]/}.XXXXXX")
   docker run --rm "${options[@]}" --user "$(id -u):$(id -g)" -e "HOME=$home" -v "$home:$home" -v "$dir:$dir" -w "$dir" "$image" "$@" || status=$?
-  rm -rf "$home"
+  remove_scratch "$home"
   return "$status"
 }
 
@@ -214,9 +226,9 @@ machine_has_room() {
 may_start() {
   local slot admitted newest=0 taken=''
   for ((slot = 0; slot < $2; slot++)); do
-    if [ -e "$1.$slot" ] && ! flock -n "$1.$slot" true; then
+    if { [ -e "$1.$slot" ] && ! flock -n "$1.$slot" true; } || held_though_deleted "$1.$slot"; then
       taken=1
-      admitted=$(stat -c %Y "$1.$slot")
+      admitted=$(stat -c %Y "$1.$slot" 2>/dev/null || echo 0)
       newest=$((admitted > newest ? admitted : newest))
     fi
   done
@@ -224,10 +236,17 @@ may_start() {
     { machine_has_room && [ $(($(date +%s) - newest)) -ge "${KARAOKE_SETTLE_SECONDS:-$SETTLE_SECONDS}" ]; }
 }
 
+# held_though_deleted FILE: succeeds when a process still has FILE open although it was deleted (something cleared /tmp):
+# its flock is on the old file, so a new one under that name would hand the same slot out twice.
+held_though_deleted() {
+  [ -n "$(find /proc/[0-9]*/fd -lname "$1 (deleted)" 2>/dev/null)" ]
+}
+
 # claim_slot FILE VAR: succeeds when no run holds the slot of FILE: holds it until this run ends, on a descriptor named
 # in VAR, and stamps the admission time.
 claim_slot() {
   local fd
+  held_though_deleted "$1" && return 1
   exec {fd}>>"$1"
   if flock -n "$fd"; then
     touch "$1"
@@ -266,19 +285,20 @@ first_waiting() {
 take_test_slot() {
   local base slots
   slot_settings
-  local slot admit said='' number mine ticket
+  local slot admit said='' mine ticket
   [ -z "${test_slot:-}" ] || return 0
-  exec {admit}>>"$base.admit"
-  flock "$admit"
-  number=$(($(cat "$base.queue" 2>/dev/null || echo 0) + 1))
-  echo "$number" >"$base.queue"
-  ticket=$(printf '%s.ticket.%012d' "$base" "$number")
+  # Numbered by the time it was taken, so no counter file can be lost
+  ticket=$(printf '%s.ticket.%020d' "$base" "$(date +%s%N)")
   exec {mine}>>"$ticket"
   flock "$mine"
-  exec {admit}>&-
   while :; do
     exec {admit}>>"$base.admit"
     flock "$admit"
+    if [ ! -e "$ticket" ]; then # deleted while waiting: take its place in the queue again
+      exec {mine}>&-
+      exec {mine}>>"$ticket"
+      flock "$mine"
+    fi
     if [ "$(first_waiting "$base")" = "$ticket" ] && may_start "$base" "$slots"; then
       for ((slot = 0; slot < slots; slot++)); do
         if claim_slot "$base.$slot" test_slot; then
@@ -377,6 +397,3 @@ kill_tree() {
   for child in $(pgrep -P "$1" || true); do kill_tree "$child"; done
   kill "$1" 2>/dev/null || true
 }
-
-# remove_scratch DIR: stub
-remove_scratch() { :; }

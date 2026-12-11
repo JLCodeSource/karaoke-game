@@ -25,6 +25,11 @@ real servers (one MinIO, one Redpanda, and karaoke_app's own Postgres).
   the player's unit tests need no slot and start first. A run that must wait prints
   `test-changed: waiting for room to start` once, and holds its slot to the end. Run the script directly, in no `flock`.
   The load limit is there because two runs passed at about 1.25 per core and four failed browser tests at 3.5.
+- **Deleting scratch folders.** Remove only what your own `mktemp` made, through the variable it filled:
+  `scratch=$(mktemp -d) && export TMPDIR=$scratch && trap 'rm -rf -- "$scratch"' EXIT`, never `rm -rf "$TMPDIR"`. The
+  script removes its folders with `remove_scratch`, which refuses any other name.
+- **Lock files cleared from `/tmp`.** A slot whose file was deleted stays held while its run has it open, and a waiting
+  run whose ticket was deleted writes it again. Runs from branches with the older scripts see neither.
 - **First come, first served.** A run that has to wait takes a numbered ticket, and only the oldest ticket's run may take
   a slot, so a later run never overtakes it; no run adds shards while one waits. A ticket left by a run that died is
   removed. Runs from branches with the older scripts take no ticket.
