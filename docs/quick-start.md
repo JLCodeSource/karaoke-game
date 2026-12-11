@@ -16,8 +16,8 @@ throwaway `.env`.
 ## 1. Get the code
 
 ```bash
-git clone https://github.com/JLCodeSource/karaoke-game.git
-cd karaoke-game
+git clone https://github.com/karaoke-knight/karaoke-knight.git
+cd karaoke-knight
 ```
 
 ## 2. Write `.env`
