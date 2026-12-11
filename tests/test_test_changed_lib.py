@@ -1281,7 +1281,8 @@ def waiting_run(slot_base: Path, tmp_path: Path) -> Iterator[subprocess.Popen[by
         os.killpg(waiter.pid, signal.SIGSTOP)
         yield waiter
     finally:
-        os.killpg(waiter.pid, signal.SIGKILL)
+        with contextlib.suppress(ProcessLookupError):  # it was admitted and ended
+            os.killpg(waiter.pid, signal.SIGKILL)
         waiter.wait()
 
 
