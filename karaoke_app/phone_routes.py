@@ -30,15 +30,15 @@ import socket
 import time
 from collections import deque
 from typing import Annotated, Literal
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import segno
-from fastapi import APIRouter, Depends, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
 import rate_limit
 from auth import require_host_or_key
-from client_guards import address_key, is_cross_origin
+from client_guards import address_key, is_cross_origin, same_origin
 from players import Accounts, PlayerInfo
 from players_routes import COOKIE
 from queue_rules import clean_singers
@@ -343,6 +343,32 @@ async def open_room(request: Request) -> RoomInfo:
     room = get_rooms().open(address_key(request))
     join_url = f"{_origin(request)}/phone.html#room={room.code}&token={room.tokens['phone']}"
     return RoomInfo(room=room.code, player_token=room.tokens["player"], join_url=join_url, qr_svg=_qr_svg(join_url))
+
+
+class JoinCodeRequest(BaseModel):
+    token: str  # the room's player token: only its player makes its codes
+    singer: str
+
+
+class JoinCode(BaseModel):
+    join_url: str
+    qr_svg: str
+
+
+@router.post("/api/v1/phone/rooms/{code}/join-code", dependencies=[Depends(same_origin)])
+async def join_code(code: str, wanted: JoinCodeRequest, request: Request) -> JoinCode:
+    """The room's join link with a singer's name to fill in on the phone's sign-in box. It carries no credential: the
+    person still proves who they are on their own phone."""
+    room = get_rooms().get(code)
+    if room is None:
+        raise HTTPException(404, "No such room")
+    if not _same_secret(wanted.token, room.tokens["player"]):
+        raise HTTPException(401, "Not this room's player")
+    singer = next(iter(clean_singers([wanted.singer])), "")
+    if not singer:
+        raise HTTPException(422, "A code needs a name")
+    join_url = f"{_origin(request)}/phone.html#room={room.code}&token={room.tokens['phone']}&singer={quote(singer, safe='')}"
+    return JoinCode(join_url=join_url, qr_svg=_qr_svg(join_url))
 
 
 @router.get("/api/v1/phone/rooms", dependencies=[Depends(require_host_or_key)])
