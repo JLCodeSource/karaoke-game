@@ -3272,7 +3272,7 @@ wheels = [
 
 [[package]]
 name = "separation-service"
-version = "0.3.0"
+version = "0.4.0"
 source = { virtual = "." }
 default-groups = ["cpu", "dev"]
 dependencies = [

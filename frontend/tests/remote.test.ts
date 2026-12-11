@@ -45,6 +45,8 @@ function setup(initial: Turn[] = [], songs: SongSummary[] = [], { host = false }
     add: async (...args: unknown[]) => (calls.push(["add", ...args]), (fail ? Promise.reject(fail) : null)),
     move: async (...args: unknown[]) => (calls.push(["move", ...args]), fail ? Promise.reject(fail) : null),
     join: async () => null,
+    takeover: async () => null,
+    answer: async () => null,
     remove: async (...args: unknown[]) => (calls.push(["remove", ...args]), fail ? Promise.reject(fail) : null),
     next: async () => (calls.push(["next"]), fail ? Promise.reject(fail) : turns.find((t) => t.status === "waiting") ?? null),
     subscribe: (fn: () => void) => (listeners.push(fn), () => void calls.push(["unsubscribe"])),

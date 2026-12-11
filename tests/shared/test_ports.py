@@ -57,17 +57,29 @@ def test_each_port_can_be_bound_once_picked() -> None:
             sock.bind(("127.0.0.1", port))
 
 
+def os_port() -> int:
+    """A port the OS reports free just now (bound to port 0 and released): no other run's choice can collide with it."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port: int = sock.getsockname()[1]
+        return port
+
+
 @pytest.fixture
 def held() -> Iterator[int]:
+    """A port this test holds open, chosen by the OS, so a run beside it never holds the same one."""
     with socket.socket() as sock:
-        sock.bind(("127.0.0.1", ports.lowest()))
+        sock.bind(("127.0.0.1", 0))
         sock.listen()
-        yield ports.lowest()
+        yield sock.getsockname()[1]
 
 
 def test_a_port_in_use_is_never_picked(held: int, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(ports, "candidates", lambda: iter([held, held + 1, held + 2]))
-    assert ports.free_ports(2) == [held + 1, held + 2]
+    free = [os_port(), os_port()]
+    while free[0] == free[1]:  # the OS may hand the same released port out twice in a row
+        free[1] = os_port()
+    monkeypatch.setattr(ports, "candidates", lambda: iter([held, *free]))
+    assert ports.free_ports(2) == free
 
 
 def test_the_command_line_prints_one_port_per_line() -> None:
