@@ -8,8 +8,10 @@ screen to refresh. (One API process; several would need Postgres LISTEN/NOTIFY i
 
 import asyncio
 import contextlib
+import math
+import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from sqlalchemy import DateTime, Float, ForeignKey, String, func, select, update
@@ -20,6 +22,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 from catalog import Base, Song
 from players import PlayerInfo
 from queue_rules import clean_singers, fair_index, same_owner
+
+OFFER_SECONDS = 30  # how long after a turn starts another phone may join it
+DUET_SINGERS = 2  # one for each of the two mics
 
 
 class QueueEntry(Base):
@@ -49,6 +54,30 @@ class Turn:
     status: str
     added_by: str | None = None  # who queued it (never sent to pages: the routes say "mine" instead)
     has_account: bool = False  # a signed-in singer queued it for themself: its result and video go to their account
+    duet_seconds: int | None = None  # how long another phone may still join it as a duet
+    takeover_seconds: int | None = None  # how long another phone may still ask to take it over
+    takeover_by: str | None = None  # who is asking (the routes tell only the queuer and hosts)
+
+
+@dataclass(frozen=True)
+class Asking:
+    """A take-over waiting for the queuer's answer: the new singer, their account if signed in, and their browser."""
+
+    name: str
+    player_id: str | None
+    added_by: str | None
+
+
+class UnknownTurnError(LookupError):
+    pass
+
+
+class NoPlaceError(ValueError):
+    """Not a turn that can be joined: not being sung, open to anyone, full, already joined, or too late."""
+
+
+class NothingAskedError(ValueError):
+    """No take-over is waiting for an answer on this turn."""
 
 
 class UnknownSongError(LookupError):
@@ -82,11 +111,86 @@ def _check_owner(entry: QueueEntry, owner: str | None) -> None:
         raise NotYourTurnError(str(entry.entry_id))
 
 
+async def _entry(session: AsyncSession, entry_id: str, *, lock: bool = False) -> QueueEntry | None:
+    """The turn with this id; None when there is none, an id that is not a UUID included."""
+    try:
+        key = uuid.UUID(entry_id)
+    except ValueError:
+        return None
+    return await session.get(QueueEntry, key, with_for_update=lock)
+
+
+async def _song_of(session: AsyncSession, entry: QueueEntry) -> Song:
+    song = await session.get(Song, entry.song_id)
+    if song is None:  # cannot happen: deleting a song deletes its queue entries (ON DELETE CASCADE)
+        msg = f"queue entry {entry.entry_id} has no song"
+        raise RuntimeError(msg)
+    return song
+
+
 class SingingQueue:
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self.sessions = sessions
         self.version = 0
         self._changed = asyncio.Condition()
+        self._started: dict[str, float] = {}  # when the turn being sung started (monotonic); gone after a restart
+
+        self._asking: dict[str, Asking] = {}
+
+    def _offer_seconds(self, entry: QueueEntry) -> int | None:
+        """How long the turn being sung is still open to other phones; a turn for anyone never is."""
+        started = self._started.get(str(entry.entry_id))
+        if entry.status != "singing" or started is None or not entry.singers:
+            return None
+        left = math.ceil(started + OFFER_SECONDS - time.monotonic())
+        return left if left > 0 else None
+
+    def _duet_seconds(self, entry: QueueEntry) -> int | None:
+        return self._offer_seconds(entry) if len(entry.singers) < DUET_SINGERS else None
+
+    def _now(self, entry: QueueEntry, song: Song) -> Turn:
+        """The turn with what other phones may do with it at this moment."""
+        asking = self._asking.get(str(entry.entry_id)) if entry.status == "singing" else None
+        return replace(
+            _turn(entry, song),
+            duet_seconds=self._duet_seconds(entry),
+            takeover_seconds=self._offer_seconds(entry),
+            takeover_by=asking.name if asking else None,
+        )
+
+    async def ask_takeover(self, entry_id: str, asking: Asking) -> Turn:
+        """Ask for the turn being sung; the queuer answers (answer_takeover)."""
+        async with self.sessions() as session:
+            entry = await _entry(session, entry_id)
+            if entry is None:
+                raise UnknownTurnError(entry_id)
+            if (
+                self._offer_seconds(entry) is None
+                or entry_id in self._asking
+                or same_owner(entry.added_by, asking.added_by)
+                or asking.name.casefold() in (name.casefold() for name in entry.singers)
+            ):
+                raise NoPlaceError(entry_id)
+            self._asking[entry_id] = asking
+            turn = self._now(entry, await _song_of(session, entry))
+        await self._bump()
+        return turn
+
+    async def answer_takeover(self, entry_id: str, *, accept: bool, owner: str | None = None) -> None:
+        """The queuer's yes or no. ``owner`` as for move: only a turn they added, or any for a host."""
+        async with self.sessions() as session, session.begin():
+            entry = await _entry(session, entry_id, lock=True)
+            if entry is None:
+                raise UnknownTurnError(entry_id)
+            _check_owner(entry, owner)
+            asking = self._asking.pop(entry_id, None)
+            if asking is None or entry.status != "singing":
+                raise NothingAskedError(entry_id)
+            if accept:
+                entry.singers = [asking.name]
+                entry.player_id = uuid.UUID(asking.player_id) if asking.player_id else None
+                entry.added_by = asking.added_by
+        await self._bump()
 
     async def _bump(self) -> None:
         async with self._changed:
@@ -113,7 +217,7 @@ class SingingQueue:
             .order_by((QueueEntry.status == "waiting").asc(), QueueEntry.position)
         )
         async with self.sessions() as session:
-            return [_turn(entry, song) for entry, song in (await session.execute(query)).all()]
+            return [self._now(entry, song) for entry, song in (await session.execute(query)).all()]
 
     async def add(
         self,
@@ -182,7 +286,7 @@ class SingingQueue:
     async def remove(self, entry_id: str, *, owner: str | None = None) -> bool:
         """Take a turn out (waiting or being sung). ``owner`` as for move."""
         async with self.sessions() as session, session.begin():
-            entry = await session.get(QueueEntry, uuid.UUID(entry_id))
+            entry = await _entry(session, entry_id)
             if entry is None or entry.status == "done":
                 return False
             _check_owner(entry, owner)
@@ -198,10 +302,22 @@ class SingingQueue:
             turn = None
             if waiting:
                 waiting[0].status = "singing"
-                song = await session.get(Song, waiting[0].song_id)
-                if song is None:  # cannot happen: deleting a song deletes its queue entries (ON DELETE CASCADE)
-                    msg = f"queue entry {waiting[0].entry_id} has no song"
-                    raise RuntimeError(msg)
-                turn = _turn(waiting[0], song)
+                self._started = {str(waiting[0].entry_id): time.monotonic()}
+                self._asking = {}
+                turn = self._now(waiting[0], await _song_of(session, waiting[0]))
+        await self._bump()
+        return turn
+
+    async def join(self, entry_id: str, name: str) -> Turn:
+        """Add ``name`` to the turn being sung, as its second singer."""
+        async with self.sessions() as session, session.begin():
+            entry = await _entry(session, entry_id, lock=True)
+            if entry is None:
+                raise UnknownTurnError(entry_id)
+            names = clean_singers([*entry.singers, name])
+            if self._duet_seconds(entry) is None or len(names) == len(entry.singers):
+                raise NoPlaceError(entry_id)
+            entry.singers = names
+            turn = self._now(entry, await _song_of(session, entry))
         await self._bump()
         return turn

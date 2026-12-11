@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { FakeElement, installPage, manualTimers, setGlobal, settle } from "./fake-dom.ts";
 import { fetchStub, missingIds, reply, readCss } from "./helpers.ts";
 
-const ids = ["remote-who", "remote-song", "remote-next", "remote-queue", "remote-queue-empty", "remote-form", "remote-search", "remote-singers", "remote-fair", "remote-results", "remote-results-empty", "remote-notice", "remote-problem", "remote-add-mic", "remote-disconnect"];
+const ids = ["remote-who", "remote-song", "remote-next", "remote-queue", "remote-queue-empty", "remote-form", "remote-search", "remote-singers", "remote-fair", "remote-results", "remote-results-empty", "remote-notice", "remote-problem", "remote-add-mic", "remote-disconnect", "remote-duet", "remote-takeover", "remote-asking", "remote-asking-text", "remote-allow", "remote-refuse"];
 const page = installPage(ids, { "remote-next": "button", "remote-add-mic": "button", "remote-disconnect": "button", "remote-queue": "ol", "remote-results": "ul", "remote-search": "input", "remote-singers": "input", "remote-fair": "input" });
 for (const id of ["remote-notice", "remote-problem", "remote-results-empty"]) page.el(id).hidden = true;
 const timers = manualTimers();

@@ -235,6 +235,9 @@ of it.
 |---|---|
 | `GET /api/v1/queue` | `{version, turns, host}`: the singing turn, then the waiting ones in order; `host` is true when the viewer is a host. Each turn's `has_account` says whether it is a player's (see below), never whose |
 | `POST /api/v1/queue` | add `{song_id, singers: [names, up to 10], fair: false}`; `fair` places it by fair rotation (each singer's turns in rounds) instead of at the end; `201`, `404` unknown song, `409` song not ready. Queued by a signed-in player with their own name among the singers, the turn is also theirs (see below) |
+| `POST /api/v1/queue/{entry_id}/duet` | `{name}`: another phone joins the turn being sung (a signed-in player joins under their own name); the turn. For 30 s after a turn with one singer starts, which `GET /api/v1/queue` gives as that turn's `duet_seconds` (else null); `404`, `409` no place to join, `422` no name. The result still goes to whoever queued it |
+| `POST /api/v1/queue/{entry_id}/takeover` | `{name}`: another phone asks for the turn being sung (name as for duet); `202` and the turn. Open for 30 s after the turn starts (`takeover_seconds`); `404`, `409` not now or already asked, `422` no name |
+| `POST /api/v1/queue/{entry_id}/takeover/answer` | `{accept}`: the browser that queued the turn (or a host) agrees or not; the queue shows them who asks as `takeover_by`. On yes the turn is the new singer's, their result and the right to remove it included; `204`, `403`, `404`, `409` nobody asking |
 | `POST /api/v1/queue/next` | finish the singing turn and start the next waiting one: `{turn}` (null when empty) |
 | `POST /api/v1/queue/{entry_id}/move` | `{"by": -1}` or `{"by": 1}` moves a waiting turn up or down; `204`, `403` not this browser's turn (and not a host), `404` |
 | `DELETE /api/v1/queue/{entry_id}` | remove a turn; `204`, `403` as for move, `404` |

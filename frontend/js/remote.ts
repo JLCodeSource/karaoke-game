@@ -28,6 +28,12 @@ export interface RemoteView {
   now: Turn | null;
   waiting: WaitingRow[];
   next: NextButton;
+  /** "Join as duet" is on offer on this phone. */
+  duet: boolean;
+  /** "Take over" is on offer on this phone. */
+  takeover: boolean;
+  /** Who wants this phone's turn, waiting for a yes or no. */
+  asking: string | null;
 }
 
 /** One song in the search results. */
@@ -57,6 +63,12 @@ export interface Remote {
   search(text: string): Promise<void>;
   add(song: SongChoice, singersText: string, fair: boolean): Promise<void>;
   skip(): Promise<void>;
+  /** Join the turn being sung, under the first name typed. */
+  join(singersText: string): Promise<void>;
+  /** Ask for the turn being sung, for the first name typed. */
+  takeOver(singersText: string): Promise<void>;
+  /** The queuer's yes or no. */
+  answer(accept: boolean): Promise<void>;
   move(entryId: string, by: -1 | 1): Promise<void>;
   remove(entryId: string): Promise<void>;
   /** Ask the TV to show a mic (phone) join code. */
@@ -89,7 +101,11 @@ export function remoteView(turns: readonly Turn[], host = false): RemoteView {
       ? { text: "Finish this turn", disabled: false }
       : { text: "Nobody is waiting", disabled: true }
     : { text: now ? "Skip to the next turn" : "Start the first turn", disabled: false };
-  return { now, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1, canChange: mayChange(turn, host) })), next };
+  // not on the phone that queued it: that is its singer's
+  const duet = Boolean(now?.duet_seconds) && !now?.mine;
+  const takeover = Boolean(now?.takeover_seconds) && !now?.mine;
+  const asking = (now?.mine && now.takeover_by) || null;
+  return { now, duet, takeover, asking, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1, canChange: mayChange(turn, host) })), next };
 }
 
 export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h as ReturnType<typeof setTimeout>) }: RemoteOptions): Remote {
@@ -112,6 +128,13 @@ export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, m
       screen.problem(describeQueueError(err));
     }
   };
+  let withdraw: unknown = null; // the pending end of a duet offer
+  /** The first name typed, saying what is missing when there is none. */
+  const typedName = (singersText: string): string | undefined => {
+    const [name] = parseSingers(singersText);
+    if (!name) screen.problem("Type your name under Add a song first.");
+    return name;
+  };
   const refresh = async (): Promise<void> => {
     try {
       const snapshot = await queue.list();
@@ -122,6 +145,10 @@ export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, m
     }
     screen.problem(null);
     screen.show(view);
+    if (withdraw !== null) clearTimer(withdraw);
+    // nothing changes the queue when the offer's time runs out, so look again just after
+    const left = view.duet || view.takeover ? (view.now?.takeover_seconds ?? view.now?.duet_seconds) : null;
+    withdraw = left ? setTimer(() => void refreshInOrder(), (left + 1) * 1000) : null;
   };
   const refreshInOrder = inOrder(refresh);
   return {
@@ -158,6 +185,34 @@ export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, m
       await change(async () => {
         const turn = await queue.next();
         return turn ? `Next turn: ${turn.title}` : "That was the last turn";
+      });
+    },
+    async takeOver(singersText) {
+      const { now, takeover } = view;
+      if (!now || !takeover) return;
+      const name = typedName(singersText);
+      if (!name) return;
+      await change(async () => {
+        await queue.takeover(now.entry_id, name);
+        return "Asked. The phone that queued it decides.";
+      });
+    },
+    async answer(accept) {
+      const { now, asking } = view;
+      if (!now || !asking) return;
+      await change(async () => {
+        await queue.answer(now.entry_id, accept);
+        return accept ? `${asking} has the turn` : "Kept it";
+      });
+    },
+    async join(singersText) {
+      const { now, duet } = view;
+      if (!now || !duet) return;
+      const name = typedName(singersText);
+      if (!name) return;
+      await change(async () => {
+        await queue.join(now.entry_id, name);
+        return `You're in: sing along with ${describeSingers(now.singers)}`;
       });
     },
     move: (entryId, by) => change(async () => (await queue.move(entryId, by), null)),
