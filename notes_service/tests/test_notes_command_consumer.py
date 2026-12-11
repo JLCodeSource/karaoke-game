@@ -6,6 +6,7 @@ focusing on core logic while mocking external dependencies.
 """
 
 import time
+import uuid
 from collections.abc import Awaitable, Callable
 
 import pytest
@@ -24,7 +25,7 @@ class TestNotesCommandConsumer:
         return NotesCommandConsumer(
             client=redpanda_client,
             topic="test-commands",
-            group_id="test-group",
+            group_id=f"test-group-{uuid.uuid4().hex[:8]}",
         )
 
     def test_init(self, redpanda_client: RedpandaClient) -> None:
@@ -99,7 +100,7 @@ class TestNotesCommandConsumer:
     async def test_subscribe_with_instance_defaults(self, consumer: NotesCommandConsumer) -> None:
         """Test subscribing with instance default values."""
         # Should not raise an exception
-        await consumer.subscribe(["test-commands"], "test-group")
+        await consumer.subscribe(["test-commands"], f"test-group-{uuid.uuid4().hex[:8]}")
 
     @pytest.mark.asyncio
     async def test_poll_messages(self, consumer: NotesCommandConsumer) -> None:
