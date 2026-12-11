@@ -5,6 +5,8 @@ everyone, pasted into pages, with no record of who used it and no way to take it
 normal player account with the host role. A host does from their own signed-in session what the key allows, and every
 change they make is logged.
 
+Above hosts sits the **administrator**, who also manages the accounts and approves new ones: [admins.md](admins.md).
+
 Code: `players.py` (the role and second-factor sessions), `auth.py` (the guard), `host_audit.py` (the log and the
 grant/revoke helpers), `hosts_routes.py` (HTTP), `host_cli.py` (command line). Tests: `tests/test_hosts.py`,
 `tests/test_host_routes.py`, `tests/test_host_cli.py` (real Postgres), and the route inventory in

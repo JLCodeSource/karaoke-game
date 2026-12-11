@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from admin_routes import router as admin_router
 from api import router as api_router
 from backfill import backfill
 from body_limit import BodyLimitMiddleware
@@ -181,6 +182,7 @@ def make_app(*, api_docs: bool) -> FastAPI:
     app.include_router(ratings_router)
     app.include_router(players_router)
     app.include_router(hosts_router)
+    app.include_router(admin_router)
     app.include_router(passkeys_router)
     app.include_router(performances_router)
     app.include_router(pitch_traces_router)

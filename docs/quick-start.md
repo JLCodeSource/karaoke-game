@@ -120,14 +120,16 @@ Open <http://localhost:8000/>. On a fresh install the library shows **Get starte
 (<http://localhost:8000/welcome.html>) that knows where you are from the server, so you can leave and come back:
 
 1. **Create the first host.** A host manages the game: the music folders, adding songs, deleting and correcting them.
-   Sign up on the [account page](http://localhost:8000/account.html), turn on an authenticator app or a passkey, then
-   make that account a host on this computer:
+   Make yourself the **administrator**, who is a host and also manages the accounts. Sign up on the [account page](http://localhost:8000/account.html), turn on an authenticator app or a passkey, then
+   make that account an administrator on this computer:
 
    ```bash
-   docker compose exec karaoke-app /app/.venv/bin/python -m host_cli grant <your name>
+   docker compose exec karaoke-app /app/.venv/bin/python -m host_cli promote-admin <your name>
    ```
 
-   ([security/hosts.md](security/hosts.md)). Sign in as the host with the authenticator code.
+   ([security/admins.md](security/admins.md), [security/hosts.md](security/hosts.md); `host_cli grant <name>` makes a
+   plain host). Sign in with the authenticator code. To have new sign-ups wait for your approval, set `SIGN_UP=approval`
+   in `.env`.
 2. **Point at your music.** The guide shows the folders inside your `~/Music`; add one (or the whole folder) and it is
    scanned in the background. To look somewhere other than `~/Music`, set `MUSIC_HOST_ROOT` in `.env` and restart (`docker compose up -d`).
 3. **Choose songs.** In the library tick the songs you want and press **Add selected to the game**: each is separated, its

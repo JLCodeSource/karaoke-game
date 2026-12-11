@@ -12,7 +12,7 @@ const stored = new Map<string, string>([["karaoke.guest", "claim-me"]]);
 setGlobal("localStorage", { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v), removeItem: (k: string) => void stored.delete(k) });
 setGlobal("location", { hash: "#room=r1&token=t1" });
 const sent: [string, string, unknown][] = [];
-let me: { name: string } | null = null;
+let me: { name: string; pending?: boolean; must_change_password?: boolean } | null = null;
 const answer = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
 setGlobal("fetch", async (path: string, init: { method?: string; body?: string } = {}) => {
   const method = init.method ?? "GET";
@@ -23,7 +23,7 @@ setGlobal("fetch", async (path: string, init: { method?: string; body?: string }
   if (method === "DELETE") return (me = null), answer(204, null);
   if (path === "/api/v1/sessions" && body?.["name"] === "Bea" && !body["code"]) return answer(401, { detail: { message: "Enter your code.", code_required: true } });
   if (body?.["password"] === "wrong") return answer(401, { detail: "Wrong name or password." });
-  me = { name: body?.["name"] ?? "" };
+  me = { name: body?.["name"] ?? "", pending: body?.["name"] === "Wes", must_change_password: body?.["name"] === "Rae" };
   return answer(200, me);
 });
 
@@ -34,6 +34,11 @@ async function submit(name: string, password: string): Promise<void> {
   page.el("account-name").value = name;
   page.el("account-password").value = password;
   await page.el("sign-in").fire("submit");
+  await settle();
+}
+
+async function notYou(): Promise<void> {
+  await page.el("sign-out").fire("click");
   await settle();
 }
 
@@ -61,8 +66,7 @@ test("signing in names the singer, claims what they sang as a guest and forgets 
 });
 
 test("Not you? signs out and offers the form again", async () => {
-  await page.el("sign-out").fire("click");
-  await settle();
+  await notYou();
   assert.equal(page.el("sign-in").hidden, false);
   assert.equal(page.el("signed-in").hidden, true);
 });
@@ -77,8 +81,7 @@ test("an account with two-step codes is asked for one", async () => {
 });
 
 test("a new account can be made on the phone", async () => {
-  await page.el("sign-out").fire("click");
-  await settle();
+  await notYou();
   page.el("account-name").value = "Cat";
   page.el("account-password").value = "pw";
   await page.el("create").fire("click");
@@ -86,6 +89,22 @@ test("a new account can be made on the phone", async () => {
   assert.equal(page.el("account").textContent, "Cat");
   assert.ok(sent.some(([method, path]) => method === "POST" && path === "/api/v1/players"));
 });
+
+for (const [who, why] of [
+  ["Wes", "Your account is waiting for an administrator's approval. You can sing as a guest meanwhile."],
+  ["Rae", "Choose a new password on the Account page first. You can sing as a guest meanwhile."],
+] as const) {
+  test(`${who}, signed in but held back, is told why and not offered the form again`, async () => {
+    await page.el("sign-out").fire("click");
+    await settle();
+    sent.length = 0;
+    await submit(who, "pw");
+    assert.equal(page.el("account").textContent, who);
+    assert.equal(page.el("sign-in").hidden, true);
+    assert.equal(page.el("sign-in-error").textContent, why);
+    assert.ok(!sent.some(([, path]) => path === "/api/v1/me/claim"), "nothing is claimed for such an account");
+  });
+}
 
 test("the box makes way once the phone joins, and comes back when it stops", async () => {
   await page.el("start-mic").fire("click");
@@ -101,6 +120,12 @@ async function signOut(): Promise<void> {
 }
 
 test("the form offers the singers this phone has signed in, the latest first", async () => {
+  stored.delete("phone-singers"); // whoever the tests above signed in
+  for (const name of ["Ann", "Bea", "Cat"]) {
+    page.el("account-code").value = "123456"; // Bea's account asks for one
+    await signOut();
+    await submit(name, "pw");
+  }
   await signOut();
   assert.equal(page.el("recent-box").hidden, false);
   assert.deepEqual(offered(), ["Cat", "Bea", "Ann"]);

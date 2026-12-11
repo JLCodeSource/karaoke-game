@@ -12,7 +12,7 @@ import secrets
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -32,6 +32,7 @@ from sqlalchemy import (
     false,
     func,
     select,
+    true,
     update,
 )
 from sqlalchemy.dialects.postgresql import UUID
@@ -61,6 +62,11 @@ class Player(Base):
     name_key: Mapped[str] = mapped_column(String(MAX_NAME), unique=True)
     is_host: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    is_admin: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)  # always a host as well
+    approved: Mapped[bool] = mapped_column(Boolean, server_default=true(), default=True)  # False: waiting for an admin
+    disabled: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
+    last_sign_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    must_change_password: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)  # after a reset
 
 
 class Credential(Base):
@@ -89,6 +95,14 @@ class PlayerSession(Base):
 class PlayerInfo:
     player_id: str
     name: str
+    pending: bool = field(default=False, compare=False)  # waiting for an administrator's approval
+    disabled: bool = field(default=False, compare=False)  # shut out by an administrator
+    must_change_password: bool = field(default=False, compare=False)  # signed in with a password that was reset
+
+    @property
+    def held_back(self) -> bool:
+        """Waiting for approval, or yet to choose a new password: the open routes treat such an account as a guest."""
+        return self.pending or self.must_change_password
 
 
 class NameTakenError(ValueError):
@@ -111,6 +125,30 @@ class SecondFactorNeededError(ValueError):
     """Only a player with an authenticator app or a passkey may be a host."""
 
 
+@dataclass(frozen=True)
+class Account:
+    """What the Admin page shows of a player."""
+
+    player_id: str
+    name: str
+    role: str  # "admin", "host" or "player"
+    status: str  # "disabled", "pending" or "active"
+    second_factor: bool
+    last_sign_in: datetime | None
+
+
+class LastAdminError(ValueError):
+    """The change would leave no administrator who can sign in."""
+
+
+class NotApprovedError(ValueError):
+    """The account is still waiting for an administrator's approval."""
+
+
+class AdminIsHostError(ValueError):
+    """An administrator is always a host: demote them before taking the host role away."""
+
+
 def tidy_name(name: str) -> str:
     return " ".join(str(name).split())[:MAX_NAME]
 
@@ -130,7 +168,13 @@ def _has_second_factor(player_id: QueryableAttribute[uuid.UUID] | uuid.UUID) -> 
 
 
 def _info(player: Player) -> PlayerInfo:
-    return PlayerInfo(str(player.player_id), player.name)
+    return PlayerInfo(
+        str(player.player_id),
+        player.name,
+        pending=not player.approved,
+        disabled=player.disabled,
+        must_change_password=player.must_change_password,
+    )
 
 
 def _tidy_new_account(name: str, password: str) -> str:
@@ -139,10 +183,14 @@ def _tidy_new_account(name: str, password: str) -> str:
     if not name:
         msg = "A name is needed"
         raise RuleBrokenError(msg)
+    _require_long_enough(password)
+    return name
+
+
+def _require_long_enough(password: str) -> None:
     if not MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
         msg = f"The password needs at least {MIN_PASSWORD} characters"
         raise RuleBrokenError(msg)
-    return name
 
 
 class Accounts:
@@ -150,13 +198,13 @@ class Accounts:
         self.sessions = sessions
         self.clock = clock  # seconds since the epoch, for the authenticator codes' time steps
 
-    async def register(self, name: str, password: str) -> PlayerInfo:
+    async def register(self, name: str, password: str, *, pending: bool = False) -> PlayerInfo:
         """A new player with a password.
 
         RuleBrokenError for a bad name or password; NameTakenError if the name (ignoring case) is in use.
         """
         name = _tidy_new_account(name, password)
-        player = Player(player_id=uuid.uuid4(), name=name, name_key=name_key(name))
+        player = Player(player_id=uuid.uuid4(), name=name, name_key=name_key(name), approved=not pending)
         secret = _hasher.hash(password)
         try:
             async with self.sessions() as session, session.begin():
@@ -193,6 +241,9 @@ class Accounts:
         token = secrets.token_urlsafe(32)
         async with self.sessions() as session, session.begin():
             await session.execute(delete(PlayerSession).where(PlayerSession.expires_at <= func.now()))
+            await session.execute(
+                update(Player).where(Player.player_id == uuid.UUID(player_id)).values(last_sign_in_at=func.now())
+            )
             session.add(
                 PlayerSession(
                     token_hash=_token_hash(token),
@@ -212,13 +263,21 @@ class Accounts:
                 await session.execute(
                     select(Player)
                     .join(PlayerSession, PlayerSession.player_id == Player.player_id)
-                    .where(PlayerSession.token_hash == _token_hash(token), PlayerSession.expires_at > func.now())
+                    .where(
+                        PlayerSession.token_hash == _token_hash(token),
+                        PlayerSession.expires_at > func.now(),
+                        ~Player.disabled,
+                    )
                 )
             ).scalar_one_or_none()
             return _info(row) if row else None
 
     async def host_for(self, token: str | None) -> PlayerInfo | None:
         """The host a session token belongs to, when it was started with a second factor the host still has."""
+        return await self._holder(token, Player.is_host)
+
+    async def _holder(self, token: str | None, role: Mapped[bool]) -> PlayerInfo | None:
+        """The holder of ``role`` whose second-factor session this is."""
         if not token:
             return None
         query = (
@@ -228,7 +287,10 @@ class Accounts:
                 PlayerSession.token_hash == _token_hash(token),
                 PlayerSession.expires_at > func.now(),
                 PlayerSession.second_factor,
-                Player.is_host,
+                role,
+                Player.approved,
+                ~Player.disabled,
+                ~Player.must_change_password,
                 _has_second_factor(Player.player_id),
             )
         )
@@ -260,21 +322,32 @@ class Accounts:
             rows = (await session.execute(select(Player).where(Player.is_host).order_by(Player.name_key))).scalars()
             return [_info(player) for player in rows]
 
+    @staticmethod
+    async def _eligible(session: AsyncSession, name: str) -> Player:
+        """The named player (ignoring case), who may take a role: they have a second factor."""
+        found = await session.execute(select(Player).where(Player.name_key == name_key(name)))
+        player = found.scalar_one_or_none()
+        if player is None:
+            raise UnknownPlayerError(name)
+        if not await session.scalar(select(_has_second_factor(player.player_id))):
+            raise SecondFactorNeededError(player.name)
+        return player
+
     async def make_host(self, name: str) -> PlayerInfo:
         """Make the named player (ignoring case) a host. They need an authenticator app or a passkey first."""
         async with self.sessions() as session, session.begin():
-            found = await session.execute(select(Player).where(Player.name_key == name_key(name)))
-            player = found.scalar_one_or_none()
-            if player is None:
-                raise UnknownPlayerError(name)
-            if not await session.scalar(select(_has_second_factor(player.player_id))):
-                raise SecondFactorNeededError(player.name)
+            player = await self._eligible(session, name)
+            if not player.approved:
+                raise NotApprovedError(player.name)
             player.is_host = True
             return _info(player)
 
     async def revoke_host(self, player_id: str) -> PlayerInfo | None:
-        """End the player's host role: the player, or None when they were not a host."""
+        """End the player's host role: the player, or None when they were not a host. AdminIsHostError for an admin."""
         async with self.sessions() as session, session.begin():
+            found = await session.get(Player, uuid.UUID(player_id))
+            if found is not None and found.is_admin:
+                raise AdminIsHostError(found.name)
             done = await session.execute(
                 update(Player)
                 .where(Player.player_id == uuid.UUID(player_id), Player.is_host)
@@ -283,6 +356,145 @@ class Accounts:
             )
             player = done.scalar_one_or_none()
             return _info(player) if player else None
+
+    # --- the administrator role, above hosts ---------------------------------------------------------------------
+
+    async def is_admin(self, player_id: str) -> bool:
+        async with self.sessions() as session:
+            player = await session.get(Player, uuid.UUID(player_id))
+            return player is not None and player.is_admin
+
+    async def admin_for(self, token: str | None) -> PlayerInfo | None:
+        """The administrator a session token belongs to, under the same second-factor rule as a host."""
+        return await self._holder(token, Player.is_admin)
+
+    async def promote_admin(self, name: str) -> PlayerInfo:
+        """Make the named player an administrator, and so a host. They need a second factor first, as a host does."""
+        async with self.sessions() as session, session.begin():
+            player = await self._eligible(session, name)
+            player.approved = True  # whoever runs the server has vouched for them
+            player.is_admin = True
+            player.is_host = True
+            return _info(player)
+
+    async def demote_admin(self, name: str) -> PlayerInfo | None:
+        """End the administrator role (they stay a host): the player, or None when they were not an administrator."""
+        async with self.sessions() as session, session.begin():
+            done = await session.execute(
+                update(Player)
+                .where(Player.name_key == name_key(name), Player.is_admin)
+                .values(is_admin=False)
+                .returning(Player)
+            )
+            player = done.scalar_one_or_none()
+            return _info(player) if player else None
+
+    # --- approval -------------------------------------------------------------------------------------------------
+
+    async def approve(self, player_id: str) -> PlayerInfo | None:
+        """Let a waiting account in: the player, or None when there was nothing to approve."""
+        async with self.sessions() as session, session.begin():
+            done = await session.execute(
+                update(Player)
+                .where(Player.player_id == uuid.UUID(player_id), ~Player.approved)
+                .values(approved=True)
+                .returning(Player)
+            )
+            player = done.scalar_one_or_none()
+            return _info(player) if player else None
+
+    # --- passwords after sign-up -----------------------------------------------------------------------------------
+
+    async def set_password(self, player_id: str, password: str, *, keep_session: str | None) -> None:
+        """The player's own new password: ends every session but ``keep_session``. RuleBrokenError if too short."""
+        _require_long_enough(password)
+        await self._replace_password(player_id, password, keep_session=keep_session, must_change=False)
+
+    async def reset_password(self, player_id: str) -> str:
+        """A random password to hand to the player, who must choose another once signed in; every session ends."""
+        temporary = secrets.token_urlsafe(12)
+        await self._replace_password(player_id, temporary, keep_session=None, must_change=True)
+        return temporary
+
+    async def _replace_password(self, player_id: str, password: str, *, keep_session: str | None, must_change: bool) -> None:
+        owner = uuid.UUID(player_id)
+        secret = _hasher.hash(password)
+        async with self.sessions() as session, session.begin():
+            await session.execute(
+                update(Credential).where(Credential.player_id == owner, Credential.kind == "password").values(secret=secret)
+            )
+            await session.execute(update(Player).where(Player.player_id == owner).values(must_change_password=must_change))
+            others = delete(PlayerSession).where(PlayerSession.player_id == owner)
+            if keep_session:
+                others = others.where(PlayerSession.token_hash != _token_hash(keep_session))
+            await session.execute(others)
+
+    # --- what the Admin page does ----------------------------------------------------------------------------------
+
+    async def accounts_list(self) -> list[Account]:
+        """Every account, by name."""
+        query = select(Player, _has_second_factor(Player.player_id)).order_by(Player.name_key)
+        async with self.sessions() as session:
+            return [
+                Account(
+                    player_id=str(p.player_id),
+                    name=p.name,
+                    role="admin" if p.is_admin else "host" if p.is_host else "player",
+                    status="disabled" if p.disabled else "active" if p.approved else "pending",
+                    second_factor=second_factor,
+                    last_sign_in=p.last_sign_in_at,
+                )
+                for p, second_factor in (await session.execute(query)).all()
+            ]
+
+    async def find(self, player_id: str) -> PlayerInfo | None:
+        async with self.sessions() as session:
+            player = await session.get(Player, uuid.UUID(player_id))
+            return _info(player) if player else None
+
+    @staticmethod
+    async def _spare_the_last_admin(session: AsyncSession, player_id: str) -> None:
+        """LastAdminError when the player is the only administrator who can sign in.
+
+        The rows are locked, so two administrators shutting each other out at once cannot both succeed.
+        """
+        query = select(Player.player_id).where(Player.is_admin, ~Player.disabled).with_for_update()
+        if list((await session.execute(query)).scalars()) == [uuid.UUID(player_id)]:
+            raise LastAdminError(player_id)
+
+    async def spare_the_last_admin(self, player_id: str) -> None:
+        """LastAdminError when removing the player would leave no administrator."""
+        async with self.sessions() as session, session.begin():
+            await self._spare_the_last_admin(session, player_id)
+
+    async def remove_admin(self, player_id: str) -> bool:
+        """End the player's administrator role (they stay a host): False when they were not one."""
+        async with self.sessions() as session, session.begin():
+            await self._spare_the_last_admin(session, player_id)
+            done = await session.execute(
+                update(Player)
+                .where(Player.player_id == uuid.UUID(player_id), Player.is_admin)
+                .values(is_admin=False)
+                .returning(Player.player_id)
+            )
+            return done.scalar_one_or_none() is not None
+
+    async def remove_second_factor(self, player_id: str) -> None:
+        """Take away the authenticator app and every passkey (a lost phone), and sign the player out."""
+        owner = uuid.UUID(player_id)
+        async with self.sessions() as session, session.begin():
+            await self._spare_the_last_admin(session, player_id)
+            kinds = (*SECOND_FACTORS, "totp-pending")
+            await session.execute(delete(Credential).where(Credential.player_id == owner, Credential.kind.in_(kinds)))
+            await session.execute(delete(PlayerSession).where(PlayerSession.player_id == owner))
+
+    async def set_disabled(self, player_id: str, *, disabled: bool) -> None:
+        """Shut the account out (ending its sessions) or let it back in. LastAdminError for the only administrator."""
+        async with self.sessions() as session, session.begin():
+            if disabled:
+                await self._spare_the_last_admin(session, player_id)
+                await session.execute(delete(PlayerSession).where(PlayerSession.player_id == uuid.UUID(player_id)))
+            await session.execute(update(Player).where(Player.player_id == uuid.UUID(player_id)).values(disabled=disabled))
 
     # --- authenticator app (TOTP) -----------------------------------------------------------------------------
     # The secret is kept as JSON {"secret", "last_step"} in a credential of kind "totp-pending" until the player

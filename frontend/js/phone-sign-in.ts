@@ -1,7 +1,7 @@
 // Signing in on the phone page, before it joins the room: the session cookie is what names the phone's singer, so this
 // comes first. A guest just starts the microphone.
 import { byId as $, makeButton } from "./dom.js";
-import { AccountError, createAccount, passkeysAvailable, signIn, signInWithPasskey, signOut, whatWentWrong, whoAmI } from "./account.js";
+import { AccountError, createAccount, passkeysAvailable, signIn, signInWithPasskey, signOut, signedInAccount, whatWentWrong } from "./account.js";
 import { claimGuestScores } from "./performances.js";
 import { pageStorage } from "./number-storage.js";
 import { parseJoinHash } from "./phone.js";
@@ -30,14 +30,14 @@ function offer(): void {
 
 /** Offer the form, or say who is signed in (whose guest scores from this phone then become theirs). */
 async function show(): Promise<void> {
-  const me = await whoAmI();
+  const me = await signedInAccount();
   $("signed-in").hidden = !me;
   $("sign-in").hidden = Boolean(me);
   $("account").textContent = me?.name ?? "";
-  if (me) {
-    rememberSinger(me.name);
-    await claimGuestScores().catch(() => 0);
-  }
+  if (me) rememberSinger(me.name);
+  if (me?.pending) fail("Your account is waiting for an administrator's approval. You can sing as a guest meanwhile.");
+  else if (me?.must_change_password) fail("Choose a new password on the Account page first. You can sing as a guest meanwhile.");
+  else if (me) await claimGuestScores().catch(() => 0);
   offer();
 }
 
@@ -71,6 +71,7 @@ $("create").onclick = () => attempt(() => createAccount(name(), password()));
 $("passkey-sign-in").onclick = () => attempt(() => signInWithPasskey());
 $("sign-out").onclick = async () => {
   await signOut().catch(() => {});
+  fail("");
   await show();
 };
 $("forget-recent").onclick = () => {

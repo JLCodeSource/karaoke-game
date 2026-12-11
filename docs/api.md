@@ -292,7 +292,9 @@ or address in 15 minutes the answer is `429` with `Retry-After`.
 | `POST /api/v1/players` | register `{name, password}` and sign in: `201 {player_id, name}`; `409` name taken, `422` bad input |
 | `POST /api/v1/sessions` | sign in `{name, password, code?}`; `401` for a wrong name or password, or (with `code_required: true`) a missing or wrong authenticator code |
 | `DELETE /api/v1/sessions` | sign out (`204`) |
-| `GET /api/v1/me` | the signed-in player, `401` otherwise |
+| `GET /api/v1/me` | the signed-in player `{player_id, name, host, admin, pending, must_change_password}`, `401` otherwise |
+| `POST /api/v1/me/password` | `{current_password, password}`: a new password, ending every other session (`403` wrong current one, `422` too short or unchanged) |
+| `/api/v1/admin/players` and below | the Admin page's routes, administrators only ([security/admins.md](security/admins.md)) |
 | `GET /api/v1/me/totp` | `{"state": ...}`, `on`, `pending` or `off` |
 | `POST /api/v1/me/totp` | start authenticator-app setup: `{secret, uri, qr_svg}` |
 | `POST /api/v1/me/totp/confirm`, `/remove` | `{code}` confirms or removes it (`400` for a wrong code) |

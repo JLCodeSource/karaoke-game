@@ -732,12 +732,12 @@ def pinned_playwright_version() -> str:
     return found.group(1)
 
 
-def browser_e2e_call(tmp_path: Path, docker_log: Path, **env: str) -> list[str]:
+def browser_e2e_call(tmp_path: Path, docker_log: Path, *specs: str, **env: str) -> list[str]:
     work = tmp_path / "frontend"
     work.mkdir()
     path = fake_on_path(docker_log.parent, "node", OLD_NODE)
     path = fake_on_path(docker_log.parent, "docker", FAKE_DOCKER)
-    result = sh(tmp_path, f'browser_e2e "{work}"', PATH=path, DOCKER_LOG=str(docker_log), **env)
+    result = sh(tmp_path, " ".join([f'browser_e2e "{work}"', *specs]), PATH=path, DOCKER_LOG=str(docker_log), **env)
     assert result.returncode == 0, result.stderr
     (call,) = docker_calls(docker_log)
     return call
@@ -1196,3 +1196,10 @@ def test_the_release_level_runs_the_benchmarks(repo: Path, tmp_path: Path) -> No
     selections = pytest_selections(repo, tmp_path, "--images")
     assert len(selections) == 5, selections
     assert not any("slow" in selected for selected in selections), selections
+
+
+def test_the_browser_tests_can_be_one_spec_in_approval_mode(tmp_path: Path, docker_log: Path) -> None:
+    """The sign-up approval spec runs on its own, after the stack is restarted with SIGN_UP=approval."""
+    call = browser_e2e_call(tmp_path, docker_log, "approval.spec.mjs", E2E_SIGN_UP="approval")
+    assert call[-1].endswith("playwright test -c e2e/playwright.config.mjs approval.spec.mjs")
+    assert "E2E_SIGN_UP" in option_values(call, "-e")
