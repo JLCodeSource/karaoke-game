@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { installPage, manualTimers, setGlobal, settle } from "./fake-dom.ts";
 import { fetchStub, reply } from "./helpers.ts";
 
-const ids = ["remote-who", "remote-song", "remote-next", "remote-queue", "remote-queue-empty", "remote-form", "remote-search", "remote-singers", "remote-fair", "remote-results", "remote-results-empty", "remote-notice", "remote-problem", "remote-add-mic", "remote-disconnect", "remote-duet"];
+const ids = ["remote-who", "remote-song", "remote-next", "remote-queue", "remote-queue-empty", "remote-form", "remote-search", "remote-singers", "remote-fair", "remote-results", "remote-results-empty", "remote-notice", "remote-problem", "remote-add-mic", "remote-disconnect", "remote-duet", "remote-takeover", "remote-asking", "remote-asking-text", "remote-allow", "remote-refuse"];
 const page = installPage(ids, { "remote-singers": "input", "remote-search": "input", "remote-fair": "input" });
 manualTimers(); // the TV desk's heartbeat must not keep the test running
 setGlobal(

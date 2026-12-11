@@ -5,7 +5,7 @@ and repeated. **Nothing here has been applied**: changing repository settings is
 repository owner (`gh auth status` shows who you are), from any directory.
 
 ```bash
-export REPO=JLCodeSource/karaoke-game
+export REPO=karaoke-knight/karaoke-knight
 ```
 
 Branch protection on a private repository needs a paid GitHub plan; on a public one it is free. Apply it right after the

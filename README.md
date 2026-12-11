@@ -38,7 +38,7 @@ full walk-through, with what each setting does and what to do when a step fails,
 [docs/quick-start.md](docs/quick-start.md). In short:
 
 ```bash
-git clone https://github.com/JLCodeSource/karaoke-game.git && cd karaoke-game
+git clone https://github.com/karaoke-knight/karaoke-knight.git && cd karaoke-knight
 cp .env.example .env
 # edit .env: set REDPANDA_SASL_PASSWORD, POSTGRES_PASSWORD, KARAOKE_API_KEY (each: openssl rand -hex 24)
 # and a MinIO password (MINIO_ROOT_PASSWORD and MINIO_SECRET_KEY, the same, 8+ characters)

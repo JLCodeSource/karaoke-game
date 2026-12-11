@@ -80,7 +80,7 @@ on the next pass, and finished options are skipped):
 Description=Karaoke batch runner (one song at a time)
 
 [Service]
-WorkingDirectory=%h/code/JLCodeSource/karaoke-game
+WorkingDirectory=%h/code/karaoke-knight
 ExecStart=/bin/bash -c 'while true; do systemd-inhibit --what=sleep:idle --who=karaoke-batch --why="processing karaoke songs" uv run python -m scripts.batch_runner run --list %h/karaoke-batch/matches.tsv --confidence high --state %h/karaoke-batch/state.json; sleep 1800; done'
 Restart=always
 RestartSec=60
