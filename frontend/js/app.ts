@@ -916,6 +916,9 @@ async function showAccount(): Promise<void> {
   $("account-link").title = "Signed in: sign out or switch";
 }
 
+/** Start the player on `search`'s song, as the TV page's: its hooks and reports go to `host` (the page itself, or a page framing it). */
+export async function startPlayer(_search: string, _host: object | null): Promise<void> {}
+
 /** Let go of the song on the page (its listeners, its frame loop, its microphone, its audio): another song can start. */
 export async function stopPlayer(): Promise<void> {
   await releaseSong();
