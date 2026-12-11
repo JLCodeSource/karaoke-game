@@ -11,7 +11,7 @@
 <body>
 <header class="site-header">
   <a class="site-name" href="./">Karaoke</a>
-  <nav aria-label="Main"><a href="./" aria-current="page">Library</a><a href="player.html">Sing</a><a href="tv.html">Tonight</a><a href="add.html">Add a song</a><a href="recordings.html">Recordings</a><a href="account.html">Account</a></nav>
+  <nav aria-label="Main"><a href="./" aria-current="page">Library</a><a href="tv.html">Play</a><a href="account.html">Account</a></nav>
   <span id="site-who" class="site-who" hidden></span>
 </header>
 <main class="library-layout">
@@ -50,6 +50,7 @@
   </div>
   <div class="bar" role="search">
     <label>Search <input id="search" type="search" placeholder="Title, artist, album or path" autocomplete="off"></label>
+    <label>Sort <select id="library-sort"><option value="newest">Newest</option><option value="title">Title</option><option value="artist">Artist</option></select></label>
     <label><input id="has-lyrics" type="checkbox"> Has lyrics</label>
     <label><input id="has-pitch" type="checkbox"> Has pitch</label>
     <label><input id="name-unknown" type="checkbox"> Name unknown</label>

@@ -77,3 +77,6 @@ input[type="range"] { accent-color: var(--accent); padding: 0; }
 .site-header nav a[aria-current="page"] { background: var(--surface-2); color: var(--accent); font-weight: 700; }
 .site-who { margin-left: auto; color: var(--dim); font-size: var(--text-sm); }
 .site-who .badge { margin-left: var(--space-2); background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+
+/* a song's difficulty, on the library and the playing page */
+.stars { color: var(--warn); font-size: .85rem; letter-spacing: 1px; }

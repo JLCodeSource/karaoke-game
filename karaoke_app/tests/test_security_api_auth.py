@@ -285,6 +285,7 @@ INVENTORY = {
     ("POST", "/api/v1/phone/rooms"): "open",  # karaoke-security-phone-rooms-websocket
     ("GET", "/api/v1/phone/rooms"): "host-or-key+same-origin",  # the open rooms, never their tokens (the MCP server)
     ("WS", "/api/v1/phone/rooms/{code}/ws"): "open",  # the room's token is checked in the handler
+    ("POST", "/api/v1/phone/rooms/{code}/join-code"): "same-origin",  # and the room's player token, in the body
     ("POST", "/api/v1/debug/pitch-traces"): "session+same-origin",
     ("GET", "/api/v1/debug/pitch-traces"): "host+same-origin",
     ("GET", "/api/v1/debug/pitch-traces/{trace_id}"): "host+same-origin",
