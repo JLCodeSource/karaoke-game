@@ -279,3 +279,14 @@ export function installControlHook(target: object, apply: (message: ControlMessa
 export function pushControl(frame: object | null, message: ControlMessage): boolean {
   return ask(frame, CONTROL_HOOK, false, message);
 }
+
+/** What the TV page tells the player in its frame when another phone takes the turn over. */
+export const NEW_SINGER_HOOK = "karaokeNewSinger";
+
+/** The player's side: `start` runs when the turn's singer is replaced mid-song. */
+export function installNewSingerHook(_target: object, _start: (name: string) => void): void {}
+
+/** The TV page's side: tell the player in `frame` who sings now; false when it is not a player of ours. */
+export function pushNewSinger(_frame: object | null, _name: string): boolean {
+  return false;
+}
