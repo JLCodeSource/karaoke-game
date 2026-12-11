@@ -10,6 +10,12 @@ const lines: LyricLine[] = [
   { text: "do", start: 4, end: 5, words: [word("do", 4)] },
 ];
 
+/** The lines rendered into a fresh page's lyrics box. */
+function render(shown: LyricLine[] = lines, options?: { timed?: boolean }) {
+  const el = installPage(["lyrics"]).el("lyrics");
+  return { el, view: createLyricsView(el as unknown as HTMLElement, shown, options) };
+}
+
 test("it renders one paragraph per line, words in spans separated by spaces, and clears the old content", () => {
   const page = installPage(["lyrics"]);
   const el = page.el("lyrics");
@@ -27,9 +33,7 @@ test("it renders one paragraph per line, words in spans separated by spaces, and
 });
 
 test("update highlights the active line and the words sung so far, scrolling the line into view", () => {
-  const page = installPage(["lyrics"]);
-  const el = page.el("lyrics");
-  const view = createLyricsView(el as unknown as HTMLElement, lines);
+  const { el, view } = render();
   const [a, b] = el.children;
   assert.ok(a && b);
   view.update(0); // before the first line: nothing is active
@@ -51,25 +55,21 @@ test("update highlights the active line and the words sung so far, scrolling the
 });
 
 test("a line whose first word has not started is active with no word sung", () => {
-  const page = installPage(["lyrics"]);
-  const el = page.el("lyrics");
   const late: LyricLine[] = [{ text: "x", start: 1, end: 3, words: [word("x", 2)] }];
-  const view = createLyricsView(el as unknown as HTMLElement, late);
+  const { el, view } = render(late);
   view.update(1.5);
   assert.equal(el.children[0]?.classList.contains("active"), true);
   assert.equal(el.children[0]?.children[0]?.classList.contains("sung"), false);
 });
 
 test("no lines renders nothing and update is harmless", () => {
-  const page = installPage(["lyrics"]);
-  const view = createLyricsView(page.el("lyrics") as unknown as HTMLElement, []);
+  const { view } = render([]);
   view.update(5);
   assert.equal(view.lineEls.length, 0);
 });
 
 test("each line is a button the keyboard can reach", () => {
-  const page = installPage(["lyrics"]);
-  const view = createLyricsView(page.el("lyrics") as unknown as HTMLElement, lines);
+  const { view } = render();
   for (const line of view.lineEls as unknown as { attributes: Record<string, string> }[]) {
     assert.equal(line.attributes["tabindex"], "0");
     assert.equal(line.attributes["role"], "button");
