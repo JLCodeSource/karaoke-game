@@ -80,7 +80,7 @@ def test_every_shards_stack_is_taken_down(repo: Path, tmp_path: Path) -> None:
 def test_a_failing_shard_fails_the_run_and_the_stacks_still_go_down(repo: Path, tmp_path: Path, spec: str) -> None:
     result, calls = sharded_run(repo, tmp_path, failing_spec=spec)
     assert result.returncode != 0
-    assert len(browser_runs(calls)) == 3, "the other shards finish"
+    assert len([run for run in browser_runs(calls) if "approval" not in run]) == 3, "the other shards finish"
     assert len(projects(calls, "down -v")) == 3, calls
 
 
