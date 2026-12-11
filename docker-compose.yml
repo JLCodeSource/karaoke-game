@@ -342,21 +342,22 @@ services:
       - IMPORT_SEPARATION_OPTIONS=${IMPORT_SEPARATION_OPTIONS:-fast,melband,high,bsr368}  # an import's options, fastest first
       - ENRICH_USER_AGENT=${ENRICH_USER_AGENT:-}
       - ACOUSTID_KEY=${ACOUSTID_KEY:-}  # your AcoustID application key: finds names for "Track 01" files by their sound
-      - MUSIC_READ_ONLY=${MUSIC_READ_ONLY:-true}  # false: a host may rename music files from the library
+      - MUSIC_READ_ONLY=${MUSIC_READ_ONLY:-}  # true: keep the music folder read-only; renaming is switched on in the Admin page
       # Phone links (docs/https.md): the laptop's LAN address, and https on HTTPS_PORT when the https profile is on
       - KARAOKE_HOST=${KARAOKE_HOST:-}
       - KARAOKE_HTTPS=${KARAOKE_HTTPS:-}
       - HTTPS_PORT=${HTTPS_PORT:-8443}
     volumes:
-      # One host folder, read-only, at /music: the app picks folders inside it, so no setting is needed. The default is
+      # One host folder at /music: the app picks folders inside it, so no setting is needed. The default is
       # your Music folder; MUSIC_HOST_ROOT in .env points elsewhere (MUSIC_DIR, the older name, still works). If the
       # default does not exist `make up` creates it as you; a bare `docker compose up` lets Docker make it, empty and
-      # owned by root, so a fresh clone still starts. See docs/storage.md. Read-only unless MUSIC_READ_ONLY=false in .env: then a
-      # host may rename a file to the name found for it, and that is the only write.
+      # owned by root, so a fresh clone still starts. See docs/storage.md. Mounted read-write, but the app writes nothing
+      # until an administrator allows renaming in the Admin page (then a host may rename a file to the name found for
+      # it, the only write). MUSIC_READ_ONLY=true in .env keeps the mount read-only.
       - type: bind
         source: ${MUSIC_HOST_ROOT:-${MUSIC_DIR:-${HOME}/Music}}
         target: /music
-        read_only: ${MUSIC_READ_ONLY:-true}
+        read_only: ${MUSIC_READ_ONLY:-false}
         bind:
           create_host_path: true
       - *redpanda-ca
