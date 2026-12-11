@@ -37,6 +37,13 @@ async function startNext(): Promise<void> {
   }
 }
 
+/** The button that starts the next turn: named for where the night is, off when nobody is waiting. */
+function drawStart(turns: readonly Turn[]): void {
+  const start = $<HTMLButtonElement>("tonight-next");
+  start.textContent = turns.some((t) => t.status === "singing") ? "Next turn" : "Start the first turn";
+  start.disabled = !nextWaiting(turns);
+}
+
 async function draw(): Promise<void> {
   try {
     const { turns, host } = await queue.list();
@@ -44,13 +51,11 @@ async function draw(): Promise<void> {
     $("tonight-title").textContent = `Tonight's queue (${turns.length})`;
     $("tonight-list").replaceChildren(...turns.map((turn) => row(turn, host)));
     $("tonight-empty").hidden = turns.length > 0;
-    const start = $<HTMLButtonElement>("tonight-next");
-    start.textContent = turns.some((t) => t.status === "singing") ? "Next turn" : "Start the first turn";
-    start.disabled = !nextWaiting(turns);
+    drawStart(turns);
   } catch (err) {
     $("tonight-list").replaceChildren();
     $("tonight-empty").hidden = true;
-    $<HTMLButtonElement>("tonight-next").disabled = true;
+    drawStart([]);
     fail(err);
   }
 }
