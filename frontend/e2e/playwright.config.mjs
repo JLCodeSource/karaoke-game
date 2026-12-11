@@ -12,7 +12,7 @@ if (!apiUrl) throw new Error("E2E_API_URL is not set: point it at the e2e stack'
 import { sungWav, TUNE } from "./harness/wav.mjs";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
-const results = path.join(here, "..", "e2e-results"); // git-ignored
+const results = path.join(here, "..", "e2e-results", process.env.E2E_SHARD ?? ""); // git-ignored; one folder per shard
 // The fake microphone sings the seeded songs' tune: Chrome reads it from a file. Written next to (not inside) outputDir,
 // which Playwright empties before a run.
 const fakeMic = path.join(results, "fake-mic.wav");

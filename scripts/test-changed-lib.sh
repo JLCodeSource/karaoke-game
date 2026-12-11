@@ -58,6 +58,18 @@ passed_before() {
   return 1
 }
 
+# remove_scratch DIR: remove a folder a run made with mktemp, known by its name, and nothing else: an empty or wrong
+# variable would otherwise take whatever it names with it.
+remove_scratch() {
+  case "${1##*/}" in
+  karaoke-run.?* | karaoke-npm-home.?*) rm -rf -- "$1" ;;
+  *)
+    echo "test-changed: refusing to remove '$1': not a run's scratch folder" >&2
+    return 1
+    ;;
+  esac
+}
+
 # pid_namespace: this shell's pid namespace (pid:[inode]). With $$ it names the run that owns a test server or npm home, as
 # shared/testing/reaper.py reads it back.
 pid_namespace() { readlink /proc/$$/ns/pid; }
@@ -77,7 +89,7 @@ node_docker() {
   # Named after the run (the script's pid and pid namespace inode), so the reaper can remove it if the run is killed
   home=$(mktemp -d -t "karaoke-npm-home.$$.${namespace//[^0-9]/}.XXXXXX")
   docker run --rm "${options[@]}" --user "$(id -u):$(id -g)" -e "HOME=$home" -v "$home:$home" -v "$dir:$dir" -w "$dir" "$image" "$@" || status=$?
-  rm -rf "$home"
+  remove_scratch "$home"
   return "$status"
 }
 
@@ -127,7 +139,7 @@ reap_test_servers() {
   python3 -m shared.testing.reaper || echo "test-changed: the test server reaper failed; carrying on" >&2
 }
 
-# browser_e2e FRONTEND_DIR: the browser workflow tests (frontend/e2e/specs, Playwright Test) against the stack at E2E_API_URL.
+# browser_e2e FRONTEND_DIR [SPEC...] (E2E_ONLY=install or tests: only that half): the browser workflow tests (frontend/e2e/specs, Playwright Test) against the stack at E2E_API_URL.
 # Playwright Test is PLAYWRIGHT_VERSION, installed for the run only (the hand-run scripts in frontend/e2e use the same).
 # It runs in the pinned Playwright image, against E2E_API_URL.
 PLAYWRIGHT_VERSION=1.49.1
@@ -138,7 +150,13 @@ browser_e2e() {
   # Each step is bounded and says where it is: a hung install or browser start must fail, not sit silent. The suite's own
   # limits (e2e/playwright.config.mjs: per test, globalTimeout 45 minutes) are inside the 50 minutes given to the run.
   local stamp='echo "[$(date -u +%H:%M:%S)] e2e browsers:' # one line: the tests read the command's last line
-  run="$stamp npm ci\" && timeout 600 npm ci --silent && $stamp installing @playwright/test@$version\" && timeout 300 npm i --no-save --no-package-lock @playwright/test@$version @axe-core/playwright@$AXE_VERSION --loglevel=error && $stamp starting Playwright against \${E2E_API_URL:-?}\" && timeout -k 30 3000 npx playwright test -c e2e/playwright.config.mjs${*:+ $*}"
+  local install="$stamp npm ci\" && timeout 600 npm ci --silent && $stamp installing @playwright/test@$version\" && timeout 300 npm i --no-save --no-package-lock @playwright/test@$version @axe-core/playwright@$AXE_VERSION --loglevel=error"
+  local tests="$stamp starting Playwright against \${E2E_API_URL:-?}\" && timeout -k 30 3000 npx playwright test -c e2e/playwright.config.mjs${*:+ $*}"
+  case "${E2E_ONLY:-}" in
+    install) run=$install ;;
+    tests) run=$tests ;;
+    *) run="$install && $tests" ;;
+  esac
   # Always in the pinned Playwright image, the path every passing run takes. GitHub's runner has Node 24 and Chrome, and
   # Playwright run there on the host printed nothing for 50 minutes (karaoke-ci-browsers-in-image).
   # In the stack's own network (E2E_NETWORK) when named: on the host network Chrome sees every other run's Docker
@@ -149,7 +167,7 @@ browser_e2e() {
     where=(--network "$E2E_NETWORK" -e E2E_API_URL=http://localhost:5000)
     run="node -e 'require(\"net\").createServer((c) => { const s = require(\"net\").connect(5000, \"karaoke-app\"); s.on(\"error\", () => c.destroy()); c.on(\"error\", () => s.destroy()); c.pipe(s).pipe(c); }).listen(5000)' & $run"
   fi
-  node_docker "${where[@]}" -e KARAOKE_API_KEY -e E2E_HOST_NAME -e E2E_HOST_PASSWORD -e E2E_HOST_TOTP -e E2E_SIGN_UP -e CI "mcr.microsoft.com/playwright:v$version-jammy" "$dir" bash -c "$run"
+  node_docker "${where[@]}" -e KARAOKE_API_KEY -e E2E_HOST_NAME -e E2E_HOST_PASSWORD -e E2E_HOST_TOTP -e E2E_SIGN_UP -e E2E_SHARD -e CI "mcr.microsoft.com/playwright:v$version-jammy" "$dir" bash -c "$run"
 }
 
 # stack_leftovers PROJECT: fail, naming them, when containers, volumes or networks of compose project PROJECT remain.
@@ -185,20 +203,28 @@ default_slots() {
   echo $((slots < least ? least : slots))
 }
 
-# What another run needs to start beside the ones already going: a 1-minute load average below this per core (two runs
-# passed at about 1.25 per core, four failed browser tests at 3.5), this much memory free, and the last admission old
-# enough that its load shows in that average.
+# What another run, or another shard, needs to start beside the ones already going: room for the load it will add (its
+# stack's separator and browser, RUN_LOAD) under MOST_LOAD_PER_CORE of the 1-minute load average (two runs passed at about
+# 1.25 per core, four failed browser tests at 3.5), this much memory free, and the last admission old enough that its load
+# shows in that average.
 MOST_LOAD_PER_CORE=1
 FREE_GIB_PER_RUN=12
+RUN_LOAD=6
 SETTLE_SECONDS=60
 
-# machine_has_room: succeeds when the load and free memory leave room (KARAOKE_LOADAVG and KARAOKE_MEMINFO name other
-# files to read, for tests).
+# machine_has_room [N]: succeeds when the load and free memory leave room for N more runs or shards, 1 when not given
+# (KARAOKE_LOADAVG, KARAOKE_MEMINFO and KARAOKE_CORES stand in for this machine's, for tests).
 machine_has_room() {
   local load free
   read -r load _ <"${KARAOKE_LOADAVG:-/proc/loadavg}"
   free=$(awk '/^MemAvailable:/ { printf "%d", $2 / 1048576 }' "${KARAOKE_MEMINFO:-/proc/meminfo}")
-  [ "${load%.*}" -lt "$(($(nproc) * MOST_LOAD_PER_CORE))" ] && [ "$free" -ge "$FREE_GIB_PER_RUN" ]
+  [ "$((${load%.*} + RUN_LOAD * ${1:-1}))" -le "$((${KARAOKE_CORES:-$(nproc)} * MOST_LOAD_PER_CORE))" ] &&
+    [ "$free" -ge "$((FREE_GIB_PER_RUN * ${1:-1}))" ]
+}
+
+# slot_held FILE: succeeds when a run holds the slot whose lock file is FILE, deleted or not
+slot_held() {
+  { [ -e "$1" ] && ! flock -n "$1" true; } || held_though_deleted "$1"
 }
 
 # may_start BASE SLOTS: succeeds when no other run holds a slot (a run alone always starts, however busy the machine),
@@ -206,9 +232,9 @@ machine_has_room() {
 may_start() {
   local slot admitted newest=0 taken=''
   for ((slot = 0; slot < $2; slot++)); do
-    if [ -e "$1.$slot" ] && ! flock -n "$1.$slot" true; then
+    if slot_held "$1.$slot"; then
       taken=1
-      admitted=$(stat -c %Y "$1.$slot")
+      admitted=$(stat -c %Y "$1.$slot" 2>/dev/null || echo 0)
       newest=$((admitted > newest ? admitted : newest))
     fi
   done
@@ -216,26 +242,76 @@ may_start() {
     { machine_has_room && [ $(($(date +%s) - newest)) -ge "${KARAOKE_SETTLE_SECONDS:-$SETTLE_SECONDS}" ]; }
 }
 
+# held_though_deleted FILE: succeeds when a process still has FILE open although it was deleted (something cleared /tmp):
+# its flock is on the old file, so a new one under that name would hand the same slot out twice.
+held_though_deleted() {
+  [ -n "$(find /proc/[0-9]*/fd -lname "$1 (deleted)" 2>/dev/null)" ]
+}
+
+# claim_slot FILE VAR: succeeds when no run holds the slot of FILE: holds it until this run ends, on a descriptor named
+# in VAR, and stamps the admission time.
+claim_slot() {
+  local fd
+  held_though_deleted "$1" && return 1
+  exec {fd}>>"$1"
+  if flock -n "$fd"; then
+    touch "$1"
+    printf -v "$2" '%s' "$fd"
+    return 0
+  fi
+  exec {fd}>&-
+  return 1
+}
+
+# slot_settings: set base, where the slot lock files start, and slots, how many there are
+slot_settings() {
+  base=${KARAOKE_FULLCHECK_LOCK:-/tmp/karaoke-fullcheck.lock}
+  slots=${KARAOKE_TEST_SLOTS:-$(default_slots)}
+}
+
+# first_waiting BASE: print the ticket of the run that has waited longest for a slot, removing those of runs that died
+# while waiting (nothing holds their lock any more); fail when no run waits. Call it under BASE.admit.
+first_waiting() {
+  local ticket
+  for ticket in "$1".ticket.*; do
+    [ -e "$ticket" ] || continue
+    if flock -n "$ticket" true; then rm -f "$ticket"; continue; fi
+    echo "$ticket"
+    return 0
+  done
+  return 1
+}
+
 # take_test_slot: wait for, then hold until the run ends, one of KARAOKE_TEST_SLOTS (default: default_slots) test
 # slots, once may_start allows it, so that as many runs start test servers and compose stacks at once as the machine has
-# room for and the rest wait. Slot N is an flock on <KARAOKE_FULLCHECK_LOCK>.N (default /tmp/karaoke-fullcheck.lock.N);
+# room for and the rest wait, first come first served: each waiting run holds a numbered ticket,
+# <KARAOKE_FULLCHECK_LOCK>.ticket.N, and only the oldest may take a slot. Slot N is an flock on <KARAOKE_FULLCHECK_LOCK>.N (default /tmp/karaoke-fullcheck.lock.N);
 # runs decide one at a time, under <KARAOKE_FULLCHECK_LOCK>.admit. Only the sections that start servers or stacks take
 # one, so lint, types and the player's unit tests never wait.
 take_test_slot() {
-  local base=${KARAOKE_FULLCHECK_LOCK:-/tmp/karaoke-fullcheck.lock} slots=${KARAOKE_TEST_SLOTS:-$(default_slots)} slot admit said=''
+  local base slots
+  slot_settings
+  local slot admit said='' mine ticket
   [ -z "${test_slot:-}" ] || return 0
+  # Numbered by the time it was taken, so no counter file can be lost
+  ticket=$(printf '%s.ticket.%020d' "$base" "$(date +%s%N)")
+  exec {mine}>>"$ticket"
+  flock "$mine"
   while :; do
     exec {admit}>>"$base.admit"
     flock "$admit"
-    if may_start "$base" "$slots"; then
+    if [ ! -e "$ticket" ]; then # deleted while waiting: take its place in the queue again
+      exec {mine}>&-
+      exec {mine}>>"$ticket"
+      flock "$mine"
+    fi
+    if [ "$(first_waiting "$base")" = "$ticket" ] && may_start "$base" "$slots"; then
       for ((slot = 0; slot < slots; slot++)); do
-        exec {test_slot}>>"$base.$slot"
-        if flock -n "$test_slot"; then
-          touch "$base.$slot"
-          exec {admit}>&-
+        if claim_slot "$base.$slot" test_slot; then
+          rm -f "$ticket"
+          exec {mine}>&- {admit}>&-
           return 0
         fi
-        exec {test_slot}>&-
       done
     fi
     exec {admit}>&-
@@ -243,6 +319,31 @@ take_test_slot() {
     said=1
     sleep 1
   done
+}
+
+# take_shard_slots: set e2e_shards, how many stacks the browser tests run on, once the first is up. Each further shard
+# loads the machine as a run does, so it is admitted as one, with a slot of its own held until this shell ends: the first
+# as a run would be (may_start), the next with room for it and those before it, MOST_SHARDS in all at most.
+# KARAOKE_E2E_SHARDS sets the number instead, whatever the machine does. While a run waits for a slot, none is taken
+# here: it comes first.
+MOST_SHARDS=3
+
+take_shard_slots() {
+  local base slots
+  slot_settings
+  local slot admit shard_slot
+  local by_hand=${KARAOKE_E2E_SHARDS:-}
+  e2e_shards=1
+  exec {admit}>>"$base.admit"
+  flock "$admit"
+  if ! first_waiting "$base" >/dev/null && { [ -n "$by_hand" ] || may_start "$base" "$slots"; }; then
+    for ((slot = 0; slot < slots && e2e_shards < ${by_hand:-$MOST_SHARDS}; slot++)); do
+      [ -n "$by_hand" ] || machine_has_room "$e2e_shards" || break
+      if claim_slot "$base.$slot" shard_slot; then e2e_shards=$((e2e_shards + 1)); fi
+    done
+  fi
+  exec {admit}>&-
+  e2e_shards=${by_hand:-$e2e_shards}
 }
 
 # Sections that don't depend on each other run side by side, KARAOKE_TEST_JOBS at once (default: default_slots). Each one

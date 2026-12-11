@@ -202,11 +202,15 @@ def test_an_npm_home_whose_run_is_running_is_kept(tmp_path: Path) -> None:
     assert home.exists()
 
 
-def test_an_npm_home_older_than_the_limit_is_removed_even_if_its_run_is_running(tmp_path: Path) -> None:
-    old = npm_home(tmp_path, os.getpid(), age=timedelta(hours=13))
-    young = npm_home(tmp_path / "young", os.getpid(), age=timedelta(hours=11))
-    assert reaper.reap_temp_folders(timedelta(hours=12), folders=[tmp_path, tmp_path / "young"]) == [str(old)]
-    assert young.exists()
+@pytest.mark.parametrize("prefix", ["karaoke-run", "karaoke-npm-home"])
+def test_a_live_runs_folder_is_never_reaped_however_old(tmp_path: Path, prefix: str) -> None:
+    """A run can wait hours for a slot, and nothing touches its folder meanwhile: age says nothing about a live owner."""
+    folder = tmp_path / f"{prefix}.{os.getpid()}.{own_namespace()}.Ab12Cd"
+    folder.mkdir()
+    then = (datetime.now(UTC) - timedelta(days=30)).timestamp()
+    os.utime(folder, (then, then))
+    assert reaper.reap_temp_folders(timedelta(hours=1), folders=[tmp_path]) == []
+    assert folder.exists()
 
 
 def test_an_npm_home_from_another_pid_namespace_is_judged_by_age_only(tmp_path: Path) -> None:
@@ -271,11 +275,9 @@ def test_npm_homes_are_looked_for_in_tmpdir_and_in_tmp(tmp_path: Path, monkeypat
 
 def test_the_temporary_folder_of_a_run_that_died_is_removed(tmp_path: Path) -> None:
     """scripts/test-changed.sh names each run's folder karaoke-run.<pid>.<pid namespace inode>.<random>."""
-    gone = subprocess.Popen(["true"])  # noqa: S607
-    gone.wait()
-    namespace = "".join(c for c in os.readlink("/proc/self/ns/pid") if c.isdigit())
-    dead = tmp_path / f"karaoke-run.{gone.pid}.{namespace}.abc123"
-    alive = tmp_path / f"karaoke-run.{os.getpid()}.{namespace}.abc123"
+    gone = dead_pid()
+    dead = tmp_path / f"karaoke-run.{gone}.{own_namespace()}.abc123"
+    alive = tmp_path / f"karaoke-run.{os.getpid()}.{own_namespace()}.abc123"
     for folder in (dead, alive):
         folder.mkdir()
     assert reaper.reap_temp_folders(folders=[tmp_path]) == [str(dead)]

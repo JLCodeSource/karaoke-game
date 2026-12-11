@@ -108,6 +108,9 @@ services:
       - REDPANDA_BROKERS=redpanda:9092
       - SCHEMA_REGISTRY_URL=https://redpanda:8081
       - FORCE_CPU_MODE=true
+      - OMP_NUM_THREADS=${E2E_SEPARATOR_CPUS:-4}
+    # This stack's share of the cores (scripts/test-changed.sh), so stacks at once don't each take them all
+    cpus: ${E2E_SEPARATOR_CPUS:-4}
     deploy: !reset null
 
   notes-service:
