@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { manualTimers, setGlobal, settle } from "./fake-dom.ts";
 import { fetchStub, reply } from "./helpers.ts";
-import { installTvPage } from "./tv-page-fake.ts";
+import { installQuietEvents, installTvPage } from "./tv-page-fake.ts";
 
 const page = installTvPage();
 manualTimers();
@@ -16,7 +16,7 @@ setGlobal(
     return reply({}, { status: 404 });
   }),
 );
-setGlobal("EventSource", class { addEventListener(): void {} close(): void {} });
+installQuietEvents();
 setGlobal("window", { isSecureContext: false, addEventListener: () => {} });
 setGlobal("location", { search: "", origin: "http://192.0.2.20:8000", href: "http://192.0.2.20:8000/tv.html" });
 await import("../js/tv-page.js");
