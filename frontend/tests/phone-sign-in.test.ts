@@ -4,9 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { installPage, setGlobal, settle } from "./fake-dom.ts";
 
-const ids = ["sign-in-box", "signed-in", "account", "sign-out", "sign-in", "passkey-sign-in", "account-name", "account-password", "account-code-box", "account-code", "create", "sign-in-error", "start-mic", "stop"];
+const ids = ["sign-in-box", "signed-in", "account", "sign-out", "sign-in", "passkey-sign-in", "account-name", "account-password", "account-code-box", "account-code", "create", "sign-in-error", "start-mic", "stop", "recent-box", "recent", "forget-recent"];
 const page = installPage(ids, { "account-name": "input", "account-password": "input", "account-code": "input" });
-for (const id of ["sign-in-box", "signed-in", "account-code-box", "passkey-sign-in"]) page.el(id).hidden = true;
+for (const id of ["sign-in-box", "signed-in", "account-code-box", "passkey-sign-in", "recent-box"]) page.el(id).hidden = true;
 
 const stored = new Map<string, string>([["karaoke.guest", "claim-me"]]);
 setGlobal("localStorage", { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v), removeItem: (k: string) => void stored.delete(k) });
@@ -111,4 +111,46 @@ test("the box makes way once the phone joins, and comes back when it stops", asy
   assert.equal(page.el("sign-in-box").hidden, true);
   await page.el("stop").fire("click");
   assert.equal(page.el("sign-in-box").hidden, false);
+});
+
+const offered = () => page.el("recent").children.map((button) => button.textContent);
+async function signOut(): Promise<void> {
+  await page.el("sign-out").fire("click");
+  await settle();
+}
+
+test("the form offers the singers this phone has signed in, the latest first", async () => {
+  stored.delete("phone-singers"); // whoever the tests above signed in
+  for (const name of ["Ann", "Bea", "Cat"]) {
+    page.el("account-code").value = "123456"; // Bea's account asks for one
+    await signOut();
+    await submit(name, "pw");
+  }
+  await signOut();
+  assert.equal(page.el("recent-box").hidden, false);
+  assert.deepEqual(offered(), ["Cat", "Bea", "Ann"]);
+});
+
+test("tapping a name fills it in, ready for the password", async () => {
+  page.el("account-password").value = "someone else's";
+  await page.el("recent").children[2]?.fire("click");
+  assert.equal(page.el("account-name").value, "Ann");
+  assert.equal(page.el("account-password").value, "");
+  assert.equal(page.el("account-password").focused, 1);
+  assert.equal(me, null, "a name alone signs nobody in");
+});
+
+test("each singer is kept once, and only the last five", async () => {
+  for (const name of ["ann", "Dee", "Eve", "Fay"]) {
+    await submit(name, "pw");
+    await signOut();
+  }
+  assert.deepEqual(offered(), ["Fay", "Eve", "Dee", "ann", "Cat"]);
+});
+
+test("the names can be forgotten", async () => {
+  await page.el("forget-recent").fire("click");
+  assert.equal(page.el("recent-box").hidden, true);
+  assert.deepEqual(offered(), []);
+  assert.equal([...stored.values()].some((value) => value.includes("Fay")), false);
 });

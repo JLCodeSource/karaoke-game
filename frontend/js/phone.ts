@@ -3,6 +3,7 @@
 // relays the signalling (see karaoke_app/phone_routes.py). The player gets a plain MediaStream, the same kind a local
 // getUserMedia gives, so `startMic(onFrame, { stream })` and the recorder (`createRecorder(stream)`) work on it as is.
 
+import { pageStorage } from "./number-storage.js";
 import { RAW_AUDIO } from "./mic-picker.js";
 import type { RejoinStore } from "./rejoin.js";
 import { CHECK_MS, createStallWatch, mediaCounters, STALL_MS, type MediaStats } from "./stall.js";
@@ -162,15 +163,6 @@ export const FINAL_CLOSES: ReadonlySet<number> = new Set([...Object.keys(CLOSE_S
 /** How long a dropped phone waits before joining again: doubling from the first wait, up to the longest. */
 const RETRY_FIRST_MS = 1000;
 const RETRY_LONGEST_MS = 15000;
-
-/** The page's `sessionStorage`, or null where a browser blocks it. */
-function sessionStorageOrNull(): ResumeStorage | null {
-  try {
-    return globalThis.sessionStorage ?? null;
-  } catch {
-    return null; // storage blocked: the phone still joins, it just cannot resume
-  }
-}
 
 /** A room's resume secret: read from `storage` once, and kept there and in memory (for a reconnect where storage is
  * blocked) whenever the server sends one. A browser that blocks storage still joins; a reload just cannot resume. */
@@ -373,6 +365,13 @@ export function createPlayerCall({
  * Player side. Opens a room (or joins `room`, one opened earlier) and resolves to `{ joinUrl, qrSvg, stop, networkDelay }` at once; `onStream(stream)` runs
  * when a phone's media arrives (again after a reconnect), `onState("waiting"|"connected"|"left")` as it changes.
  */
+/** The player's socket address for this room; `releasing` asks the server to let the room's phones go. */
+export function playerSocketUrl(origin: string, { room, playerToken }: PhoneRoom, releasing: boolean): string {
+  const url = new URL(roomSocketUrl(origin, room, "player", playerToken));
+  if (releasing) url.searchParams.set("release", "1");
+  return url.toString();
+}
+
 export async function openPhoneLink({
   onStream,
   onState,
@@ -402,7 +401,7 @@ export async function openPhoneLink({
   origin?: string;
 } & Impls): Promise<PhoneLink> {
   const phoneRoom = given ?? (await openRoom(fetchImpl));
-  const { room, playerToken: token, joinUrl, qrSvg } = phoneRoom;
+  const { joinUrl, qrSvg } = phoneRoom;
   const call = createPlayerCall({
     RTC: impls.RTCPeerConnectionImpl ?? RTCPeerConnection,
     now,
@@ -416,9 +415,7 @@ export async function openPhoneLink({
   const backoff = createBackoff();
   /** The player's socket; a dropped one is opened again after a wait (without releasing the phone a second time). */
   const connect = (releasing: boolean) => {
-    const url = new URL(roomSocketUrl(origin, room, "player", token));
-    if (releasing) url.searchParams.set("release", "1");
-    return openSocket(url.toString(), {
+    return openSocket(playerSocketUrl(origin, phoneRoom, releasing), {
       WebSocketImpl: impls.WebSocketImpl,
       onClose: (code) => {
         onClosed?.(code);
@@ -465,7 +462,7 @@ export async function joinAsPhone({
   onRecording,
   origin = location.origin,
   mediaDevices = navigator.mediaDevices,
-  storage = sessionStorageOrNull(),
+  storage = pageStorage("sessionStorage"), // blocked: the phone still joins, it just cannot resume
   rejoin,
   now = () => performance.now(),
   ...impls

@@ -86,7 +86,8 @@ export function setupPhoneBox(
     try {
       const room = rooms?.get() ?? undefined;
       const release = room !== undefined && (rooms?.handover() ?? false); // a new singer: the last one's phone goes
-      link = await openPhoneLink({
+      // the TV page holds the room and the call; a player of its own opens them itself
+      link = await (rooms?.link ?? openPhoneLink)({
         ...(room ? { room } : {}),
         release,
         onClosed: (code) => {

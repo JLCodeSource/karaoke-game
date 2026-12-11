@@ -30,15 +30,15 @@ import socket
 import time
 from collections import deque
 from typing import Annotated, Literal
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import segno
-from fastapi import APIRouter, Depends, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
 import rate_limit
 from auth import require_host_or_key
-from client_guards import address_key, is_cross_origin
+from client_guards import address_key, is_cross_origin, same_origin
 from players import Accounts, PlayerInfo
 from players_routes import COOKIE
 from queue_rules import clean_singers
@@ -90,6 +90,11 @@ class Flood:
 
 
 MAX_SINGERS = 2  # phones with their mic on at once (frontend/js/room-client.ts)
+
+
+def _clean_name(name: str) -> str:
+    """A singer's name as the queue keeps it ("" for none)."""
+    return next(iter(clean_singers([name])), "")
 
 
 class Seat:
@@ -176,7 +181,7 @@ class Room:
         seat.mic = mic and refused is None
         seat.video = video
         if not seat.account:
-            seat.name = next(iter(clean_singers([name])), "")
+            seat.name = _clean_name(name)
         return refused
 
     def release_phones(self) -> list[WebSocket]:
@@ -334,6 +339,11 @@ def _origin(request: Request) -> str:
     return f"{proto}://{shown}" + (f":{port}" if port and port != default else "")
 
 
+def _join_url(request: Request, room: Room) -> str:
+    """The phone page's link into ``room``; all of it after the ``#``, so no server log sees the token."""
+    return f"{_origin(request)}/phone.html#room={room.code}&token={room.tokens['phone']}"
+
+
 @router.post(
     "/api/v1/phone/rooms",
     status_code=201,
@@ -341,8 +351,34 @@ def _origin(request: Request) -> str:
 )
 async def open_room(request: Request) -> RoomInfo:
     room = get_rooms().open(address_key(request))
-    join_url = f"{_origin(request)}/phone.html#room={room.code}&token={room.tokens['phone']}"
+    join_url = _join_url(request, room)
     return RoomInfo(room=room.code, player_token=room.tokens["player"], join_url=join_url, qr_svg=_qr_svg(join_url))
+
+
+class JoinCodeRequest(BaseModel):
+    token: str  # the room's player token: only its player makes its codes
+    singer: str
+
+
+class JoinCode(BaseModel):
+    join_url: str
+    qr_svg: str
+
+
+@router.post("/api/v1/phone/rooms/{code}/join-code", dependencies=[Depends(same_origin)])
+async def join_code(code: str, wanted: JoinCodeRequest, request: Request) -> JoinCode:
+    """The room's join link with a singer's name to fill in on the phone's sign-in box. It carries no credential: the
+    person still proves who they are on their own phone."""
+    room = get_rooms().get(code)
+    if room is None:
+        raise HTTPException(404, "No such room")
+    if not _same_secret(wanted.token, room.tokens["player"]):
+        raise HTTPException(401, "Not this room's player")
+    singer = _clean_name(wanted.singer)
+    if not singer:
+        raise HTTPException(422, "A code needs a name")
+    join_url = f"{_join_url(request, room)}&singer={quote(singer, safe='')}"
+    return JoinCode(join_url=join_url, qr_svg=_qr_svg(join_url))
 
 
 @router.get("/api/v1/phone/rooms", dependencies=[Depends(require_host_or_key)])
