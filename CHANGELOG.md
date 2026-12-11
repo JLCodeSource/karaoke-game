@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* The player no longer shows singers the song id box or the "Try mock data" link (open it with `?debug=1` for them),
+  and **Get word timing** shows only to a host.
 * On the TV, the singer's video box sits at the top edge of the notes, over the ones already sung, instead of taking
   a column beside the song.
 * The playing page has two modes with a switch between them: **Party mode** on the player opens the night's screen, and
