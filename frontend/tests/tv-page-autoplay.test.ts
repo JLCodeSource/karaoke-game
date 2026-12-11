@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { manualTimers, setGlobal, settle } from "./fake-dom.ts";
 import { fetchStub, reply } from "./helpers.ts";
-import { installTvPage } from "./tv-page-fake.ts";
+import { installQuietEvents, installTvPage } from "./tv-page-fake.ts";
 import { RESULTS_MS } from "../js/tv.js";
 
 const page = installTvPage();
@@ -16,7 +16,7 @@ setGlobal(
     return reply({}, { status: 500 }); // no remote link route: the remote's link falls back to this page's own address
   }),
 );
-setGlobal("EventSource", class { addEventListener(): void {} close(): void {} });
+installQuietEvents();
 const windowHandlers: Record<string, ((event: unknown) => void)[]> = {};
 setGlobal("window", { addEventListener: (type: string, fn: (event: unknown) => void) => void (windowHandlers[type] ??= []).push(fn) });
 setGlobal("location", { search: "", origin: "http://tv.test" });
