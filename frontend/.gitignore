@@ -33,6 +33,7 @@ js/mock.js
 js/account.js
 js/recordings.js
 js/mic.js
+js/mic-picker.js
 js/phone.js
 js/phone-box.js
 js/phone-page.js

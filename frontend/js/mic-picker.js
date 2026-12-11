@@ -1,9 +1,21 @@
 // Which microphone this phone sings into.
-/** The microphones among the browser's devices. */
-export function listMics(_devices) {
-    return [];
+/** How good each kind of plugged-in mic is to sing into, best first. A Bluetooth headset's mic records at call quality,
+ * so a clip mic or a wired headset beats it. Android's "Headset earpiece" is the phone's own, and matches none. */
+const KINDS = [/usb|wireless|lavalier/i, /wired|external/i, /bluetooth/i];
+/** The microphones among the browser's devices; its "default" entry only repeats one of them. */
+export function listMics(devices) {
+    return devices
+        .filter((d) => d.kind === "audioinput" && d.deviceId && d.deviceId !== "default")
+        .map((d, index) => ({ id: d.deviceId, label: d.label || `Microphone ${index + 1}` }));
 }
 /** The id of the microphone to use, or null to leave the browser's choice. */
-export function chooseMic(_mics, _saved) {
+export function chooseMic(mics, saved) {
+    if (saved && mics.some((mic) => mic.id === saved))
+        return saved;
+    for (const kind of KINDS) {
+        const found = mics.find((mic) => kind.test(mic.label));
+        if (found)
+            return found.id;
+    }
     return null;
 }
