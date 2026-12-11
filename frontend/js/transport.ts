@@ -4,6 +4,8 @@ export interface Transport {
   start(): void;
   stop(): void;
   seek(t: number): void;
+  /** Let go for good: no more frames, and the audio's events no longer reach it. */
+  release(): void;
 }
 
 export interface TransportOptions {
@@ -22,7 +24,9 @@ export function createTransport(
 ): Transport {
   let id: number | null = null;
   let lastMs = -Infinity;
+  let released = false;
   const tick = () => {
+    if (released) return;
     const ms = now();
     if (ms - lastMs >= gapMs()) {
       lastMs = ms;
@@ -36,11 +40,21 @@ export function createTransport(
     id = null;
     onTick(audio.currentTime);
   };
+  const seeked = () => onTick(audio.currentTime);
   audio.addEventListener("play", start);
   audio.addEventListener("pause", stop);
   audio.addEventListener("ended", stop);
-  audio.addEventListener("seeked", () => onTick(audio.currentTime));
-  return { start, stop, seek: (t: number) => { audio.currentTime = Math.max(0, t); onTick(audio.currentTime); } };
+  audio.addEventListener("seeked", seeked);
+  const release = () => {
+    released = true;
+    if (id !== null) caf(id);
+    id = null;
+    audio.removeEventListener("play", start);
+    audio.removeEventListener("pause", stop);
+    audio.removeEventListener("ended", stop);
+    audio.removeEventListener("seeked", seeked);
+  };
+  return { start, stop, seek: (t: number) => { audio.currentTime = Math.max(0, t); onTick(audio.currentTime); }, release };
 }
 
 /** The slice of an AudioContext that says how late its sound reaches the ear. */

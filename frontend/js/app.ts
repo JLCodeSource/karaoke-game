@@ -112,6 +112,12 @@ async function setupStems(songId: string, music: HTMLAudioElement, guide: HTMLAu
 
 function setup(loaded: Song): void {
   const audio = $<HTMLAudioElement>("audio");
+  /** What to undo when the player stops: every listener this song added, the frame loop, the microphone. */
+  const releases: (() => void | Promise<void>)[] = [];
+  const listen = <E extends Event>(target: EventTarget, type: string, handler: (event: E) => unknown): void => {
+    target.addEventListener(type, handler as EventListener);
+    releases.push(() => target.removeEventListener(type, handler as EventListener));
+  };
   const canvas = $<HTMLCanvasElement>("roll");
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("This browser cannot draw the roll (no 2D canvas).");
@@ -188,6 +194,7 @@ function setup(loaded: Song): void {
   if (guideAudio && song.vocalUrl) guideAudio.src = song.vocalUrl;
   const levels = loadLevels(undefined, song.id);
   const follower = guideAudio ? followClock(audio, guideAudio, levels.guide > 0) : null;
+  if (follower) releases.push(() => follower.detach());
   // The stem mixer: while stems are muted or soloed the backing goes quiet, whatever the sliders say.
   const rig = createStemRig({
     rows: $("stem-mixer"),
@@ -435,10 +442,11 @@ function setup(loaded: Song): void {
       report.score(score);
     }
   };
-  window.addEventListener("resize", () => { dims = size(); render(songTime()); });
+  listen(window, "resize", () => { dims = size(); render(songTime()); });
   const transport = createTransport(audio, (t) => render(t - heardDelay(shiftDelay, mixer?.context, audioDelay)), {
     gapMs: () => (lowMotionBox.checked ? LOW_MOTION_FRAME_MS : 0),
   });
+  releases.push(() => transport.release());
 
   let levelSink: ((frame: Frame) => void) | null = null; // set while calibrating: receives every frame's level
   const onFrame = (frame: Frame): void => {
@@ -704,8 +712,8 @@ function setup(loaded: Song): void {
     if (line) loopLines(Number(line.dataset.index), { extend: event.shiftKey });
     return Boolean(line);
   };
-  lyricsBox.addEventListener("click", loopFrom);
-  lyricsBox.addEventListener("keydown", (event) => {
+  listen(lyricsBox, "click", loopFrom);
+  listen<KeyboardEvent>(lyricsBox, "keydown", (event) => {
     if ((event.key === "Enter" || event.key === " ") && loopFrom(event)) event.preventDefault(); // space would scroll
   });
   $("loop-clear").onclick = () => {
@@ -753,7 +761,7 @@ function setup(loaded: Song): void {
   };
   $("back").onclick = () => jump(-JUMP_SECONDS);
   $("forward").onclick = () => jump(JUMP_SECONDS);
-  window.addEventListener("keydown", (event) => {
+  listen<KeyboardEvent>(window, "keydown", (event) => {
     const delta = JUMP_KEYS[event.key];
     // a slider, a picker or a text box uses the arrows itself
     if (delta === undefined || keyIsTaken(event, /^(input|select|textarea)$/i)) return;
@@ -791,15 +799,15 @@ function setup(loaded: Song): void {
     $("play").textContent = playing ? "Pause" : "Play";
     document.body.classList.toggle("singing", playing);
   };
-  audio.addEventListener("play", () => {
+  listen(audio, "play", () => {
     showPlaying(true);
     takes.begin(audio.currentTime); // a phone's stream is recorded from the start of a run
   });
-  audio.addEventListener("pause", () => {
+  listen(audio, "pause", () => {
     showPlaying(false);
     void trace.finish().then(showTrace); // a trace is one stretch of playing: stopping uploads it
   });
-  audio.addEventListener("ended", () => {
+  listen(audio, "ended", () => {
     showPlaying(false); // a browser pauses at the end too; this holds whichever comes first
     const loop = practice.loop();
     if (loop) {
@@ -812,7 +820,7 @@ function setup(loaded: Song): void {
     showSecondResult();
     return showResults();
   });
-  audio.addEventListener("ended", async () => {
+  listen(audio, "ended", async () => {
     if (useMock || tvMode || practice.loop()) return; // a practice loop goes round again; on the TV, its page runs the queue
     const turn = await queue.list().then(({ turns }) => nextWaiting(turns), () => null);
     if (!turn) return;
@@ -843,6 +851,12 @@ function setup(loaded: Song): void {
     void audio.play();
   };
   render(0);
+  releaseSong = async () => {
+    releaseSong = async () => {};
+    for (const release of releases.splice(0).reverse()) await release();
+    await mic?.stop();
+    mic = null;
+  };
   if (fakeMic) enableMic();
   if (tvMode) {
     document.body.classList.add("tv"); // player.html's stylesheet hides the controls nobody can reach
@@ -903,7 +917,10 @@ async function showAccount(): Promise<void> {
 }
 
 /** Let go of the song on the page (its listeners, its frame loop, its microphone, its audio): another song can start. */
-export async function stopPlayer(): Promise<void> {}
+export async function stopPlayer(): Promise<void> {
+  await releaseSong();
+}
+let releaseSong = async (): Promise<void> => {};
 
 async function init(): Promise<void> {
   accountShown = showAccount();
