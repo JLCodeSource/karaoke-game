@@ -203,11 +203,12 @@ machine_has_room() {
 # may_start BASE SLOTS: succeeds when no other run holds a slot (a run alone always starts, however busy the machine),
 # or when there is room and none was admitted in the last SETTLE_SECONDS (a held slot's file carries its admission time).
 may_start() {
-  local slot newest=0 taken=''
+  local slot admitted newest=0 taken=''
   for ((slot = 0; slot < $2; slot++)); do
     if [ -e "$1.$slot" ] && ! flock -n "$1.$slot" true; then
       taken=1
-      newest=$(($(stat -c %Y "$1.$slot") > newest ? $(stat -c %Y "$1.$slot") : newest))
+      admitted=$(stat -c %Y "$1.$slot")
+      newest=$((admitted > newest ? admitted : newest))
     fi
   done
   [ -z "$taken" ] ||
