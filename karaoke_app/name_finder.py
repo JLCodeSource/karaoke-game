@@ -13,8 +13,10 @@ import httpx
 
 from deps import get_lookup_client
 from lookups import (
+    ACOUSTID,
     APPROX_SECONDS,
     EXACT_SECONDS,
+    MUSICBRAINZ,
     MUSICBRAINZ_URL,
     RateLimiter,
     get_json_or_fail,
@@ -85,8 +87,6 @@ _EXTINF = re.compile(r"^#EXTINF:\s*(-?\d+(?:\.\d+)?)\s*,(.*)$", re.IGNORECASE)
 _NUMBER_IN_NAME = re.compile(r"track\s*0*(\d+)|^0*(\d+)", re.IGNORECASE)
 ACOUSTID_URL = "https://api.acoustid.org/v2/lookup"
 MUSICBRAINZ_RECORDING_URL = MUSICBRAINZ_URL + "/{id}"
-ACOUSTID_INTERVAL = 0.34  # AcoustID allows at most 3 requests a second
-MUSICBRAINZ_INTERVAL = 1.1  # MusicBrainz at most 1
 FPCALC_SECONDS = 60.0
 MIN_FINGERPRINT_SCORE = 0.6  # AcoustID's match score (0-1) a recording needs to be offered
 MAX_RESULTS = 3  # AcoustID results read, best first
@@ -321,7 +321,7 @@ async def find_fingerprint_candidates(
     return rank_candidates(found, duration)
 
 
-_limiters = Limiters(RateLimiter(ACOUSTID_INTERVAL), RateLimiter(MUSICBRAINZ_INTERVAL))
+_limiters = Limiters(ACOUSTID, MUSICBRAINZ)
 
 
 async def find_name_candidates(
@@ -338,3 +338,8 @@ async def find_name_candidates(
         return context
     online = await find_fingerprint_candidates(client or get_lookup_client(), _limiters, key, fingerprint, item.duration)
     return rank_candidates(context + online, item.duration)
+
+
+def limiters() -> Limiters:
+    """The limiters the finder asks AcoustID and MusicBrainz through."""
+    return _limiters

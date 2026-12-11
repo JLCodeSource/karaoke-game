@@ -6,7 +6,7 @@ One screen shows the night, and phones run it. Nobody needs to touch the TV afte
   and the address phones use for the remote. It plays each song with the piano roll and lyrics, and moves on to the
   next turn when the song ends (after a few seconds on the final score) or when a phone skips it.
 - **The remote** opens `remote.html` on any phone: search the library and add a song for the names you type
-  (blank means anyone; the fair rotation box puts each singer's turn where nobody gets a second go before everyone
+  (on a signed-in phone your own name is filled in; blank means anyone; the fair rotation box puts each singer's turn where nobody gets a second go before everyone
   has had one), skip the turn being sung, move waiting turns earlier or later, and remove them. Every screen sees
   every change at once: the TV and the phones follow the shared queue live, the same one the player's own queue box
   uses ([API](api.md#singing-queue-postgres)).
