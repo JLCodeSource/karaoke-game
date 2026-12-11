@@ -17,17 +17,21 @@ let hostKnown = false;
 let browsing: Browsing | null = null;
 const folderStatus = (text: string): void => void ($("folder-status").textContent = text);
 
+/** A folder's button, which says in a tooltip what a press does. */
+function tool(text: string, title: string, press: () => Promise<void>): HTMLButtonElement {
+  const button = make("button", "", text);
+  button.title = title;
+  button.onclick = () => void press();
+  return button;
+}
+
 /** One folder: what it holds in words, and (for a host) buttons to scan it again or forget it. */
 function folderRow(folder: MusicFolder): HTMLElement {
   const li = make("li");
   li.append(make("span", "", folderLabel(folder)));
   if (host) {
-    const rescan = make("button", "", "Rescan");
-    rescan.title = "Look through this folder again for new, changed and removed files";
-    rescan.onclick = () => void beginScan(folder.folder_id);
-    const remove = make("button", "", "Remove");
-    remove.title = "Forget this folder and its list of files; your files are not touched";
-    remove.onclick = () => void forgetFolder(folder);
+    const rescan = tool("Rescan", "Look through this folder again for new, changed and removed files", () => beginScan(folder.folder_id));
+    const remove = tool("Remove", "Forget this folder and its list of files; your files are not touched", () => forgetFolder(folder));
     li.append(rescan, remove);
   }
   return li;
