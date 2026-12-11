@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* Opening the player with no song goes to the library, which lists the songs and runs the night's queue.
 * The library can be sorted by newest, title or artist, and shows each rated song's difficulty stars.
 
 ### Administrators, sign-up approval and an Admin page
