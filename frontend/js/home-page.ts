@@ -4,10 +4,11 @@ import { describeError } from "./errors.js";
 import { byId as $, coverImage, make, makeButton } from "./dom.js";
 import { followFindMissing } from "./find-missing.js";
 import { filterItems, mergeLibrary, queueState, splitLibrary, type LibraryItem, type QueueState, type Filters, type Split } from "./home-library.js";
-import { isHost } from "./account.js";
+import { whoAmI } from "./account.js";
 import { nameControls } from "./home-names.js";
 import { changeSong, explainStatus, fetchStatus, listAllSongs } from "./ingest.js";
 import { debounce, libraryParams, songPage } from "./library.js";
+import { createQueueClient, describeQueueError } from "./queue.js";
 import {
   importLabel,
   importOneSong,
@@ -27,9 +28,9 @@ type ItemRow = HTMLTableRowElement & { item: LibraryItem; pick: HTMLInputElement
 /** What a row says while its file has not been sent yet, or is being sent. */
 const PENDING = new Set(["Waiting…", "Adding…"]);
 /** A queued song's place, in words. */
-const QUEUE_WORDS: Record<QueueState, string> = { queued: "waiting in line", processing: "being prepared", ready: "ready to sing", failed: "failed" };
+const PROCESSING_WORDS: Record<QueueState, string> = { queued: "waiting in line", processing: "being prepared", ready: "ready to sing", failed: "failed" };
 /** How long to wait before asking the server how the queue is getting on. */
-const QUEUE_POLL_MS = 3000;
+const PROCESSING_POLL_MS = 3000;
 
 type View = "ready" | "pool";
 const VIEWS: readonly View[] = ["ready", "pool"];
@@ -44,9 +45,14 @@ const reasons = new Map<string, string>();
 let view: View = "ready";
 let viewPicked = false;
 let host = false;
+/** The signed-in player's name, who sings what they queue; a guest's turns are open to anyone. */
+let myName: string | null = null;
+const queueClient = createQueueClient();
 let working = false;
 let pollTimer: ReturnType<typeof setTimeout> | undefined;
 
+/** The line under the tabs that tells what just happened. */
+const say = (words: string): void => void ($("status").textContent = words);
 const pitchLabel = (item: LibraryItem): string => (item.hasPitch === null ? "Not known" : item.hasPitch ? "Pitch" : "No pitch");
 /** Only a folder file that is not in the game yet can be chosen. */
 const choosable = (item: LibraryItem): boolean => item.fileId !== null && item.songId === null;
@@ -62,10 +68,21 @@ function drawState(tr: ItemRow): void {
     state.textContent = note;
     state.className = note.startsWith("Failed") ? "none" : "";
   } else if (item.status === "completed" && item.songId) {
-    const link = make("a", "", "Ready to sing");
+    const link = make("a", "", "Sing now");
     link.href = songPage("player", item.songId);
-    state.append(link);
+    const songId = item.songId;
+    state.append(link, makeButton("Add to queue", `Add ${item.title} to the queue`, () => void addToQueue(songId, item.title)));
     state.className = "found";
+  }
+}
+
+/** Put a ready song in the night's queue. */
+async function addToQueue(songId: string, title: string): Promise<void> {
+  try {
+    await queueClient.add(songId, myName ? [myName] : []);
+    say(`Added ${title} to the queue.`);
+  } catch (err) {
+    say(describeQueueError(err));
   }
 }
 
@@ -86,7 +103,7 @@ function pickBox(item: LibraryItem): HTMLInputElement {
 /** A name was kept or a rename undone: read the library again, then say what happened. */
 async function namedWith(words: string): Promise<void> {
   await refresh(true);
-  $("status").textContent = words;
+  say(words);
 }
 
 function row(item: LibraryItem): ItemRow {
@@ -154,7 +171,7 @@ function showView(name: View, focus = false): void {
 }
 
 /** The game songs that are not ready yet. */
-const queueOf = (): LibraryItem[] => splitLibrary(items).queue;
+const processingOf = (): LibraryItem[] => splitLibrary(items).queue;
 
 /** Why a failed song failed, asked once; the queue is drawn again when the server has answered. */
 async function explainFailure(item: LibraryItem): Promise<void> {
@@ -165,7 +182,7 @@ async function explainFailure(item: LibraryItem): Promise<void> {
   } catch (err) {
     reasons.set(item.songId, describeError(err));
   }
-  drawQueue(queueOf());
+  drawProcessing(processingOf());
 }
 
 /** Try a failed song again, from its original; the queue is read again to show it waiting. */
@@ -174,22 +191,22 @@ async function retry(item: LibraryItem): Promise<void> {
   try {
     await changeSong(item.songId, "retry");
     reasons.delete(item.songId);
-    $("status").textContent = `${item.title} is queued again: it can be sung once it is ready.`;
+    say(`${item.title} is queued again: it can be sung once it is ready.`);
     await refresh(true);
   } catch (err) {
-    $("status").textContent = describeError(err);
+    say(describeError(err));
   }
 }
 
 /** The processing queue: every game song that is not ready yet, from the songs' own statuses, so it is the same on every device. */
-function drawQueue(queue: readonly LibraryItem[]): void {
+function drawProcessing(queue: readonly LibraryItem[]): void {
   $("queue").hidden = queue.length === 0;
   $("queue-title").textContent = `Processing queue (${queue.length})`;
   $("queue-list").replaceChildren(
     ...queue.map((item) => {
       const li = document.createElement("li");
       const state = queueState(item);
-      li.append(make("span", state === "failed" ? "none" : "", `${titleOf(item)}: ${QUEUE_WORDS[state]}`));
+      li.append(make("span", state === "failed" ? "none" : "", `${titleOf(item)}: ${PROCESSING_WORDS[state]}`));
       if (state === "failed") {
         void explainFailure(item);
         const why = reasons.get(item.songId ?? "");
@@ -202,22 +219,22 @@ function drawQueue(queue: readonly LibraryItem[]): void {
 }
 
 /** While a song is waiting or being prepared, ask the server again soon, so it moves to Ready to sing without a reload. */
-function followQueue(queue: readonly LibraryItem[]): void {
+function followProcessing(queue: readonly LibraryItem[]): void {
   clearTimeout(pollTimer);
-  pollTimer = queue.some((item) => queueState(item) !== "failed") ? setTimeout(() => void refresh(true), QUEUE_POLL_MS) : undefined;
+  pollTimer = queue.some((item) => queueState(item) !== "failed") ? setTimeout(() => void refresh(true), PROCESSING_POLL_MS) : undefined;
 }
 
 /** Draw the queue and the chosen view with the filters applied. */
 function draw(): void {
   const split = splitLibrary(items);
   drawTabs(split);
-  drawQueue(split.queue);
-  followQueue(split.queue);
+  drawProcessing(split.queue);
+  followProcessing(split.queue);
   const shown = filterItems(split[view], filters());
   $("library-rows").replaceChildren(...shown.map(row));
   $<HTMLInputElement>("select-all").checked = false;
   showChosen();
-  $("status").textContent = countLabel(shown.length, split[view].length);
+  say(countLabel(shown.length, split[view].length));
 }
 
 let latest = 0;
@@ -225,7 +242,7 @@ let latest = 0;
 async function refresh(quietly = false): Promise<void> {
   const ask = ++latest;
   const q = $<HTMLInputElement>("search").value;
-  if (!quietly) $("status").textContent = "Reading the library…";
+  if (!quietly) say("Reading the library…");
   try {
     const [songs, music] = await Promise.all([
       listAllSongs({ params: libraryParams({ q }) }),
@@ -242,8 +259,8 @@ async function refresh(quietly = false): Promise<void> {
     draw();
   } catch (err) {
     if (ask === latest) {
-      $("status").textContent = describeError(err);
-      if (quietly) followQueue(queueOf()); // a failed read is not the end of the wait
+      say(describeError(err));
+      if (quietly) followProcessing(processingOf()); // a failed read is not the end of the wait
     }
   }
 }
@@ -260,7 +277,7 @@ async function processChosen(): Promise<void> {
     for (const [i, tr] of rows.entries()) {
       notes.set(tr.item.key, "Adding…");
       drawState(tr);
-      $("status").textContent = `Adding ${i + 1} of ${rows.length}…`;
+      say(`Adding ${i + 1} of ${rows.length}…`);
       const result = await importOneSong(Number(tr.item.fileId), tr.item.title, { host });
       results.push(result);
       settle(tr, result);
@@ -277,7 +294,7 @@ async function processChosen(): Promise<void> {
   chosen.clear();
   showChosen();
   await refresh(true); // the queue is the server's: the songs just added are in it now
-  $("status").textContent = importSummary(results);
+  say(importSummary(results));
 }
 
 /** Show what became of one file: one that is in the game now leaves the pool for the queue, which the next read shows. */
@@ -314,19 +331,19 @@ let stopLookup = false;
 async function findLyrics(): Promise<void> {
   const find = $<HTMLButtonElement>("find-lyrics");
   const stop = $("stop-lookup");
-  const say = (words: string): void => void ($("lookup-status").textContent = words);
+  const progress = (words: string): void => void ($("lookup-status").textContent = words);
   stopLookup = false;
   find.disabled = true;
   stop.hidden = false;
-  say("Asking LRCLIB…");
+  progress("Asking LRCLIB…");
   try {
     const totals = await runLookup(() => lookupLyrics({ limit: LOOKUP_BATCH }, { host: true }), {
       stopped: () => stopLookup,
-      onProgress: (so) => say(`${lookupSums(so)}…`),
+      onProgress: (so) => progress(`${lookupSums(so)}…`),
     });
-    say(lookupWords(totals));
+    progress(lookupWords(totals));
   } catch (err) {
-    say(describeError(err)); // including "Online lookups are switched off (ENRICH_ONLINE=0)"
+    progress(describeError(err)); // including "Online lookups are switched off (ENRICH_ONLINE=0)"
   }
   find.disabled = false;
   stop.hidden = true;
@@ -364,7 +381,9 @@ $<HTMLInputElement>("select-all").onchange = () => {
 };
 void refresh();
 const findMissing = followFindMissing(() => void refresh(true)); // what it found shows on the rows
-void isHost().then((yes) => {
+void whoAmI().then((me) => {
+  const yes = me?.host === true;
+  myName = me?.name ?? null;
   host = yes;
   findMissing.setHost(yes);
   $("lookup-bar").hidden = !yes; // looking lyrics up is the host's
