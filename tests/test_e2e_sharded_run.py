@@ -24,6 +24,24 @@ SPECS = ["e2e/specs/one.spec.mjs", "e2e/specs/two.spec.mjs", "e2e/specs/three.sp
 Run = tuple[subprocess.CompletedProcess[str], list[str]]
 
 
+def isolated_env(tmp_path: Path, bin_dir: Path) -> dict[str, str]:
+    """The environment of a run that reads nothing of the machine it is on: a quiet machine's load and memory, three slots,
+    and folders of its own."""
+    scratch = tmp_path / "scratch"  # the run's folders: no other run's reaper or clean-up shares it
+    scratch.mkdir()
+    return clean_env(
+        PATH=path_with(bin_dir),
+        KARAOKE_E2E_SHARDS="3",
+        KARAOKE_TEST_SLOTS="3",
+        KARAOKE_SETTLE_SECONDS="0",
+        KARAOKE_FULLCHECK_LOCK=str(tmp_path / "lock"),
+        TMPDIR=str(scratch),
+        **machine(tmp_path),  # the load and memory of a quiet machine, not of whichever one runs the tests
+        TEST_MINIO_ENDPOINT="x:1",
+        TEST_REDPANDA_BROKERS="x:2",
+    )
+
+
 def sharded_run(repo: Path, tmp_path: Path, failing_spec: str = "") -> Run:
     """A run of a container change with three shards; FAILING_SPEC's browser tests fail."""
     areas = ("karaoke_app", "separation_service", "notes_service", "mcp_service")  # not frontend: the player runs npm
@@ -41,19 +59,7 @@ def sharded_run(repo: Path, tmp_path: Path, failing_spec: str = "") -> Run:
     host = '*e2e_host*) echo "export E2E_HOST_NAME=host" ;;'
     stub_tool(bin_dir, "python3", f'case "$*" in *e2e_shards*) {lines};; {ports} {host} esac')
     stub_tool(bin_dir, "npm", f'echo "npm $*" >> "{log}"; exit 1')  # a runner with no player to build
-    scratch = tmp_path / "scratch"  # the run's folders: no other run's reaper or clean-up shares it
-    scratch.mkdir()
-    env = clean_env(
-        PATH=path_with(bin_dir),
-        KARAOKE_E2E_SHARDS="3",
-        KARAOKE_TEST_SLOTS="3",
-        KARAOKE_SETTLE_SECONDS="0",
-        KARAOKE_FULLCHECK_LOCK=str(tmp_path / "lock"),
-        TMPDIR=str(scratch),
-        **machine(tmp_path),  # the load and memory of a quiet machine, not of whichever one runs the tests
-        TEST_MINIO_ENDPOINT="x:1",
-        TEST_REDPANDA_BROKERS="x:2",
-    )
+    env = isolated_env(tmp_path, bin_dir)
     command = ["bash", "scripts/test-changed.sh"]
     result = subprocess.run(  # noqa: S603 -- the script under test
         command, cwd=repo, capture_output=True, text=True, env=env, timeout=120
