@@ -18,13 +18,32 @@ real servers (one MinIO, one Redpanda, and karaoke_app's own Postgres).
   longer take `/tmp/karaoke-gpu.lock` (still use it for real GPU work).
 - **Test slots, and admission by load.** Runs take a slot before they start test servers or compose stacks, and how many
   do at once follows the machine at the time. A run on its own always starts. Another starts beside it only while the
-  1-minute load average is below 1 per core, 12 GiB of memory is free, and the last run was admitted at least 60 seconds
+  1-minute load average leaves room for the 6 it will add under 1 per core, 12 GiB of memory is free, and the last run was admitted at least 60 seconds
   ago, so that its load shows (`machine_has_room`, `may_start`). `KARAOKE_TEST_SLOTS` is the hard upper bound, by default
   one per 6 cores and per 16 GiB of memory, at least one (`default_slots`). Slot N is an `flock` on
   `/tmp/karaoke-fullcheck.lock.N` (`KARAOKE_FULLCHECK_LOCK` sets the part before `.N`). Lint, the MCP server's suite and
   the player's unit tests need no slot and start first. A run that must wait prints
   `test-changed: waiting for room to start` once, and holds its slot to the end. Run the script directly, in no `flock`.
   The load limit is there because two runs passed at about 1.25 per core and four failed browser tests at 3.5.
+- **Deleting scratch folders.** Remove only what your own `mktemp` made, through the variable it filled:
+  `scratch=$(mktemp -d) && export TMPDIR=$scratch && trap 'rm -rf -- "$scratch"' EXIT`, never `rm -rf "$TMPDIR"`. The
+  script removes its folders with `remove_scratch`, which refuses any other name.
+- **Lock files cleared from `/tmp`.** A slot whose file was deleted stays held while its run has it open, and a waiting
+  run whose ticket was deleted writes it again. Runs from branches with the older scripts see neither.
+- **First come, first served.** A run that has to wait takes a numbered ticket, and only the oldest ticket's run may take
+  a slot, so a later run never overtakes it; no run adds shards while one waits. A ticket left by a run that died is
+  removed. Runs from branches with the older scripts take no ticket.
+- **Browser shards.** The browser specs share one stack's state, so to run side by side they get a stack each: up to
+  three, each admitted as a run is, with a slot of its own, once the first stack is up (`take_shard_slots`), one on a
+  small CI runner. Each stack's separator is held to the cores over the slot count (`E2E_SEPARATOR_CPUS`). Admission
+  bounds what starts, not what is already going. `KARAOKE_E2E_SHARDS` sets the number. `scripts/e2e_shards.py` splits the specs by the time each took
+  (`frontend/e2e/durations.json`; update it when a spec's time changes much), giving the first shard less because its
+  stack runs the Python pipeline tests first. The browser tools are installed once, each shard writes
+  `frontend/e2e-results/<shard>/`, and a failing shard fails the run after the others finish.
+- **Limits of admission.** It is a soft bound; the separator's `cpus` cap is the hard one, and no whole run has a CPU
+  quota. A run admitted in a quiet moment gets heavier later, when its builds and stacks start. A run from a branch with
+  the older scripts takes no slot and counts only through the load it makes. `KARAOKE_E2E_SHARDS` starts that many stacks
+  whatever the load, taking what slots are free.
 - **Benchmarks.** A test that asserts how long something takes (the Redpanda throughput tests) is marked
   `@pytest.mark.slow`: a machine shared with other runs can't promise a time. Only the release level (`--images`, as CI's
   full job runs it on a quiet runner) runs them; the runs below it, `--e2e` on its own included, leave them out.

@@ -101,7 +101,7 @@ reap_test_servers
 # killed run's)
 run_tmp=$(mktemp -d "${TMPDIR:-/tmp}/karaoke-run.$$.$(pid_namespace | tr -dc 0-9).XXXXXX")
 export TMPDIR=$run_tmp
-trap 'rm -rf "$run_tmp"' EXIT
+trap 'remove_scratch "$run_tmp"' EXIT
 
 section lint
 uvx ruff@0.12.9 check .
@@ -121,7 +121,7 @@ esac
 started=()
 covdir=$(mktemp -d)  # each suite's coverage report, read by the gate at the end
 section_logs=$run_tmp
-stack_env=$run_tmp/stack.env  # what compose needs to take the e2e stack down, written before it comes up
+stack_env=$run_tmp/stack.env  # what compose needs to take an e2e stack down (stack-sN.env for shard N), written before it comes up
 gate_areas=()
 # On a failed or killed run, print what the stack was doing before cleanup removes it: CI's "Logs on failure" step comes
 # after this script has torn the stack down.
@@ -136,17 +136,22 @@ stack_evidence() {
 }
 trap 'exit 143' TERM INT  # a cancelled job's signal still runs the EXIT trap below
 cleanup() {
-  local status=$?
+  local status=$? stack left=''
   stop_sections
-  local stack_up=''
-  if [ -f "$stack_env" ]; then source "$stack_env"; stack_up=1; fi
-  if [ "$status" -ne 0 ] && [ -n "$stack_up" ]; then stack_evidence; fi
   remove_test_servers "${started[@]}" >/dev/null 2>&1 || true
-  rm -rf "$run_tmp" || true
-  if [ -n "$stack_up" ]; then
-    "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
-    stack_leftovers "$project" || exit 1  # the run fails rather than leaving containers or volumes behind
-  fi
+  for stack in "$run_tmp"/stack*.env; do
+    [ -f "$stack" ] || continue
+    (
+      source "$stack"
+      project=$E2E_PROJECT
+      COMPOSE[3]=$project
+      if [ "$status" -ne 0 ]; then stack_evidence; fi
+      "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+      stack_leftovers "$project"
+    ) || left=1
+  done
+  remove_scratch "$run_tmp" || true
+  [ -z "$left" ] || exit 1  # the run fails rather than leaving containers or volumes behind
 }
 trap cleanup EXIT
 
@@ -260,6 +265,9 @@ root_section() {
 
 # The compose stack needs these; the values only live as long as the run.
 e2e_environment() {
+  # Each stack's separator takes this many of the cores, so that stacks at once share the machine
+  local share=$(($(nproc) / $(default_slots)))
+  export E2E_SEPARATOR_CPUS=$((share < 1 ? 1 : share))
   export MINIO_ROOT_USER=e2e MINIO_ROOT_PASSWORD=e2e-password-not-a-secret MINIO_ACCESS_KEY=e2e
   export MINIO_SECRET_KEY=e2e-password-not-a-secret MINIO_ENDPOINT=minio:9000 MINIO_BUCKET=e2e
   export REDPANDA_BROKERS=redpanda:9092 KARAOKE_API_KEY=e2e-api-key KARAOKE_MCP_TOKEN=e2e-mcp-token
@@ -268,18 +276,25 @@ e2e_environment() {
   export SIGN_UP=open # the specs sign new players up and use them at once
 }
 
-e2e_section() {
+# The Python pipeline tests take about this long on the first shard's stack before its browser tests start
+PIPELINE_SECONDS=240
+
+# e2e_stack_up NAME ENV_FILE: bring up the compose project NAME for the e2e tests and wait until it answers. What the
+# clean-up needs to take it down goes to ENV_FILE first. The stack publishes host ports (8000, 9000, ...) that the live
+# stack may hold, so it publishes free ones instead (docker-compose.yml reads HOST_PORT_*). Stacks at once each have
+# their own project, ports and folders.
+e2e_stack_up() {
+  project=$1
+  COMPOSE[3]=$project  # docker compose -p PROJECT ...
   e2e_environment
-  # The stack publishes host ports (8000, 9000, ...) that the live stack may hold, so it publishes free ones instead
-  # (docker-compose.yml reads HOST_PORT_*). Runs at once each have their own project, ports and folders.
   e2e_ports
-  # The broker's Kafka listener is TLS: a throwaway CA and certificate for this run, in a folder only it mounts (compose
+  # The broker's Kafka listener is TLS: a throwaway CA and certificate for this stack, in a folder only it mounts (compose
   # stops rather than creating one). The tests and the readiness probe trust the CA through REDPANDA_TLS_CA.
   make_tls_dir e2e_tls
-  export REDPANDA_TLS_DIR=$e2e_tls
+  export REDPANDA_TLS_DIR=$e2e_tls E2E_PROJECT=$project
   # Caddy and the MCP server too (tests/e2e/test_mcp_http.py). Exported, so the clean-up's `down -v` takes them as well
   export COMPOSE_PROFILES=https,mcp
-  export -p >"$stack_env"
+  export -p >"$2"
   timeout 2400 "${COMPOSE[@]}" up -d --build redpanda minio separation-service notes-service karaoke-app caddy mcp-service
   redpanda_healthy() { "${COMPOSE[@]}" exec -T redpanda rpk cluster health -X admin.tls.enabled=true -X admin.tls.ca=/tls/ca.pem | grep -q 'Healthy:.*true'; }
   # The API's /health says nothing about the broker, and Docker accepts on the published Kafka port before Redpanda
@@ -296,19 +311,61 @@ e2e_section() {
     "${COMPOSE[@]}" logs --tail 40 redpanda >&2 || true
     exit 1
   }
-  REDPANDA_TLS_CA="$e2e_tls/ca.pem" CUDA_VISIBLE_DEVICES= FORCE_CPU_MODE=1 timeout 1200 \
-    uv run --no-project --with pytest --with httpx --with kafka-python --with minio --with numpy \
-    pytest -m e2e tests/e2e -ra -p no:cacheprovider
-  echo "== [$(date -u +%H:%M:%S)] e2e browsers (frontend/e2e/specs)"
+}
+
+# e2e_browsers SHARD SPECS: the browser tests SPECS against the stack this shell brought up.
+e2e_browsers() {
+  eval "$(python3 scripts/e2e_host.py "$E2E_API_URL" -- "${COMPOSE[@]}")"  # the host the night's tests sign in as
+  # shellcheck disable=SC2086 # one argument per spec
+  E2E_SHARD=$1 E2E_ONLY=tests E2E_NETWORK="${project}_default" browser_e2e "$PWD/frontend" $2
+}
+
+# finish_shards PID...: wait for the shards from the second on, print each one's log, and fail if any of them failed.
+finish_shards() {
+  local pid n=1 failed=''
+  for pid in "$@"; do
+    n=$((n + 1))
+    wait "$pid" || failed=1
+    echo "== [$(date -u +%H:%M:%S)] e2e browsers, shard $n"
+    cat "$run_tmp/shard-$n.log"
+  done
+  [ -z "$failed" ]
+}
+
+e2e_section() {
+  local specs shards=() n
+  e2e_stack_up "$project" "$stack_env"
+  take_shard_slots  # by the load now that the first stack is up; held until this section's shell ends
+  specs=$(python3 scripts/e2e_shards.py "$e2e_shards" "$PIPELINE_SECONDS")
+  mapfile -t specs <<<"$specs"
   exec {npm_lock}>>"$run_tmp/npm.lock"
   flock "$npm_lock"
-  eval "$(python3 scripts/e2e_host.py "$E2E_API_URL" -- "${COMPOSE[@]}")"  # the host the night's tests sign in as
-  E2E_NETWORK="${project}_default" browser_e2e "$PWD/frontend"
-  echo "== [$(date -u +%H:%M:%S)] e2e browsers, sign-up approval"
-  SIGN_UP=approval "${COMPOSE[@]}" up -d karaoke-app
-  wait_for "the API (karaoke-app, approval mode)" 120 curl -sf "$E2E_API_URL/health"
-  "${COMPOSE[@]}" exec -T karaoke-app /app/.venv/bin/python -m host_cli promote-admin "$E2E_HOST_NAME"
-  E2E_SIGN_UP=approval E2E_NETWORK="${project}_default" browser_e2e "$PWD/frontend" approval.spec.mjs
+  E2E_ONLY=install browser_e2e "$PWD/frontend"  # once: the shards share frontend/node_modules
+  # The other shards, once the first stack is up so that their images come from the build cache
+  for ((n = 2; n <= ${#specs[@]}; n++)); do
+    (
+      e2e_stack_up "$project-s$n" "$run_tmp/stack-s$n.env"
+      e2e_browsers "$n" "${specs[n - 1]}"
+    ) >"$run_tmp/shard-$n.log" 2>&1 &
+    shards+=("$!")
+  done
+  local failed=''
+  (
+    set -e
+    REDPANDA_TLS_CA="$e2e_tls/ca.pem" CUDA_VISIBLE_DEVICES= FORCE_CPU_MODE=1 timeout 1200 \
+      uv run --no-project --with pytest --with httpx --with kafka-python --with minio --with numpy \
+      pytest -m e2e tests/e2e -ra -p no:cacheprovider
+    echo "== [$(date -u +%H:%M:%S)] e2e browsers (frontend/e2e/specs)"
+    e2e_browsers 1 "${specs[0]}"
+    echo "== [$(date -u +%H:%M:%S)] e2e browsers, sign-up approval"
+    SIGN_UP=approval "${COMPOSE[@]}" up -d karaoke-app
+    wait_for "the API (karaoke-app, approval mode)" 120 curl -sf "$E2E_API_URL/health"
+    "${COMPOSE[@]}" exec -T karaoke-app /app/.venv/bin/python -m host_cli promote-admin "$E2E_HOST_NAME"
+    E2E_SIGN_UP=approval E2E_SHARD=approval E2E_ONLY=tests E2E_NETWORK="${project}_default" browser_e2e "$PWD/frontend" approval.spec.mjs
+  ) &
+  wait "$!" || failed=1
+  finish_shards "${shards[@]}" || failed=1
+  [ -z "$failed" ]
 }
 
 # Everything but the coverage gate runs side by side (KARAOKE_TEST_JOBS at once). The sections that start no test servers or

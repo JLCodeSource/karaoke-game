@@ -58,7 +58,9 @@ The coordinator fills in the task section below and starts the worker with it.
    - Run the full checks once per PR, after your last change: `uvx pre-commit run --all-files && TEST_EVERYTHING=1 scripts/test-changed.sh`
      (plus `--e2e` when `scripts/test-changed.sh --plan` says `e2e=run`). Earlier pushes rely on the pre-push hook's
      run of the changed areas. Run the full set again only if you change something after it passed. Use a private
-     `TMPDIR` that you delete afterwards: `TMPDIR=$(mktemp -d); trap 'rm -rf "$TMPDIR"' EXIT`.
+     `TMPDIR` that you delete afterwards:
+     `scratch=$(mktemp -d) && export TMPDIR=$scratch && trap 'rm -rf -- "$scratch"' EXIT`. Delete the variable that
+     `mktemp` filled, never `$TMPDIR`: at exit that may name `/tmp` itself, and everything of yours in it goes.
      A pass is recorded for the tree, so the push afterwards (and the coordinator's review, if dev has not moved) prints
      that pass and runs nothing. Say in the PR which commit the full check passed on.
    - Push (`scripts/push.sh`; the first push is `scripts/push.sh -u origin beads/<bead id>`), and open a PR into `dev` on the first push, with the bead id in the PR title (for

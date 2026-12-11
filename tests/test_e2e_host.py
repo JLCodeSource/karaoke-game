@@ -3,7 +3,7 @@
 import base64
 from pathlib import Path
 
-from tests.script_support import load_script
+from tests.script_support import load_script, script_function
 
 e2e_host = load_script("e2e_host")
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
@@ -27,8 +27,7 @@ def test_the_host_is_granted_with_the_apps_own_command_line() -> None:
 
 
 def test_the_e2e_step_makes_the_host_before_the_browser_tests() -> None:
-    script = (SCRIPTS / "test-changed.sh").read_text()
-    step = script[script.index("e2e browsers (frontend/e2e/specs)") :]
+    step = script_function("e2e_browsers")
     assert step.index("scripts/e2e_host.py") < step.index("browser_e2e")
 
 

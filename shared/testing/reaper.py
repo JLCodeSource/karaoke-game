@@ -11,7 +11,9 @@ owner: ``karaoke-test.pid`` and ``karaoke-test.pidns`` (the process and its pid 
 
 It also removes what a killed run of scripts/test-changed.sh leaves: its own TMPDIR
 (``karaoke-run.<pid>.<pid namespace inode>.<random>``) and the npm homes of node_docker
-(``karaoke-npm-home.<pid>.<pid namespace inode>.<random>`` in TMPDIR or /tmp), by the same two rules.
+(``karaoke-npm-home.<pid>.<pid namespace inode>.<random>`` in TMPDIR or /tmp). A folder whose owner can be judged goes only
+once that owner is dead, however old it is (a run may wait hours for a slot without writing to it); age decides only for the
+rest. A reused pid merely keeps a dead run's folder until that process ends.
 
 Only containers with the ``karaoke-test`` label are ever touched, so the game's compose stack is safe. They are removed with
 ``docker rm -f -v``, which takes their anonymous volumes; no volume is removed by itself, so named volumes are safe too.
@@ -86,7 +88,9 @@ def reap_temp_folders(max_age: timedelta = MAX_AGE, folders: list[Path] | None =
 def _temp_folder_abandoned(temp: Path, max_age: timedelta) -> bool:
     parts = temp.name.split(".")  # <name>.<pid>.<pid namespace inode>.<random>; older homes have no owner
     owner = (parts[1], parts[2]) if len(parts) == 4 else (None, None)
-    return too_old(datetime.fromtimestamp(temp.stat().st_mtime, UTC), max_age) or owner_dead(*owner)
+    if owner_known(*owner):
+        return owner_dead(*owner)
+    return too_old(datetime.fromtimestamp(temp.stat().st_mtime, UTC), max_age)
 
 
 def _run(docker: str, *args: str) -> subprocess.CompletedProcess[str]:
@@ -106,12 +110,15 @@ def too_old(created: datetime, max_age: timedelta) -> bool:
     return datetime.now(UTC) - created > max_age
 
 
+def owner_known(pid: str | None, pidns: str | None) -> bool:
+    """Whether this process can tell if the owner lives: its pid and pid namespace are given, and the namespace is ours."""
+    return bool(pid and pid.isdigit() and pidns) and _inode(str(pidns)) == _inode(pid_namespace())
+
+
 def owner_dead(pid: str | None, pidns: str | None) -> bool:
     """Whether the owning process is gone. Judged only in this process's own pid namespace, which a label gives as
     ``pid:[<inode>]`` and an npm home's name as the bare inode; elsewhere a pid means nothing, so it counts as alive."""
-    if not pid or not pid.isdigit() or not pidns or _inode(pidns) != _inode(pid_namespace()):
-        return False
-    return not _alive(int(pid))
+    return owner_known(pid, pidns) and not _alive(int(str(pid)))
 
 
 def _inode(pidns: str) -> str:

@@ -284,8 +284,10 @@ SCRIPTS = LIB.parent
 
 
 def clean_env(**env: str) -> dict[str, str]:
-    """The environment without TEST_EVERYTHING, TEST_RERUN and BASE (a run by hand sets them) and git's GIT_DIR and kin."""
-    kept = {k: v for k, v in without_git_env().items() if k not in ("TEST_EVERYTHING", "TEST_RERUN", "BASE")}
+    """The environment without what a run by hand sets (TEST_EVERYTHING, TEST_RERUN, BASE, the slot, job and shard counts)
+    and git's GIT_DIR and kin."""
+    by_hand = ("TEST_EVERYTHING", "TEST_RERUN", "BASE", "KARAOKE_TEST_SLOTS", "KARAOKE_TEST_JOBS", "KARAOKE_E2E_SHARDS")
+    kept = {k: v for k, v in without_git_env().items() if k not in by_hand}
     return {**kept, **env}
 
 
@@ -786,7 +788,8 @@ def test_the_browser_tests_reach_the_stack_on_the_hosts_published_port(tmp_path:
 def test_the_e2e_step_runs_the_browser_tests_on_its_stack() -> None:
     """After the pipeline tests, on the same stack, before it is taken down."""
     step = script_function("e2e_section")
-    assert step.index("pytest -m e2e tests/e2e") < step.index('browser_e2e "$PWD/frontend"')
+    assert step.index("pytest -m e2e tests/e2e") < step.index("e2e_browsers 1")
+    assert 'browser_e2e "$PWD/frontend"' in script_function("e2e_browsers")
 
 
 def leftovers(tmp_path: Path, docker_log: Path, volumes: str = "") -> subprocess.CompletedProcess[str]:
@@ -878,22 +881,28 @@ def machine(folder: Path, load: float = 0.5, free_gib: int = 48) -> dict[str, st
     loadavg, meminfo = folder / "loadavg", folder / "meminfo"
     loadavg.write_text(f"{load} {load} {load} 1/100 1\n")
     meminfo.write_text(f"MemTotal:       64000000 kB\nMemAvailable:   {free_gib * 1048576} kB\n")
-    return {"KARAOKE_LOADAVG": str(loadavg), "KARAOKE_MEMINFO": str(meminfo)}
+    return {"KARAOKE_LOADAVG": str(loadavg), "KARAOKE_MEMINFO": str(meminfo), "KARAOKE_CORES": "20"}
+
+
+def run_slot_script(
+    slot_base: Path, script: str, env: dict[str, str], *, under: str = "", seconds: float = 10
+) -> subprocess.CompletedProcess[str]:
+    """Run SCRIPT after sourcing the script's library (inside UNDER, a command prefix, when given), on SLOT_BASE's slots."""
+    return subprocess.run(  # noqa: S603 -- arguments from the tests
+        [*under.split(), "bash", "-c", f'source "{LIB}"; {script}'],
+        capture_output=True, text=True, timeout=seconds,
+        env=clean_env(KARAOKE_FULLCHECK_LOCK=str(slot_base), **env),
+    )  # fmt: skip
 
 
 def take_slot(slot_base: Path, *, under: str = "", seconds: float = 3, **env: str) -> subprocess.CompletedProcess[str] | None:
     """Run take_test_slot (inside UNDER, a command prefix, when given) and say "took"; None if it was still waiting after
     SECONDS."""
-    script = f'source "{LIB}"; take_test_slot; echo took'
     if "KARAOKE_LOADAVG" not in env:
         env = {**machine(slot_base.parent), **env}
     env.setdefault("KARAOKE_SETTLE_SECONDS", "0")
     try:
-        return subprocess.run(  # noqa: S603 -- arguments from the tests
-            [*under.split(), "bash", "-c", script],
-            capture_output=True, text=True, timeout=seconds,
-            env=clean_env(KARAOKE_FULLCHECK_LOCK=str(slot_base), **env),
-        )  # fmt: skip
+        return run_slot_script(slot_base, "take_test_slot; echo took", env, under=under, seconds=seconds)
     except subprocess.TimeoutExpired:
         return None
 
@@ -1109,6 +1118,61 @@ def test_a_run_waits_until_the_load_of_one_just_admitted_can_show(slot_base: Pat
         assert take_slot(slot_base, seconds=1.5, KARAOKE_TEST_SLOTS=THREE_SLOTS, KARAOKE_SETTLE_SECONDS="600") is None
 
 
+# The e2e browser tests go in shards, each on a stack of its own, so each shard holds a slot: as many as are free and
+# the machine has room for when the e2e section starts, three at most
+def shard_count(
+    slot_base: Path, folder: Path, load: float = 0.5, free_gib: int = 48, settle_after: str = "", **env: str
+) -> int:
+    """How many shards a run gets; SETTLE_AFTER sets the settling time once the run itself holds its slot."""
+    env = {**machine(folder, load, free_gib), "KARAOKE_TEST_SLOTS": THREE_SLOTS, "KARAOKE_SETTLE_SECONDS": "0", **env}
+    later = f"KARAOKE_SETTLE_SECONDS={settle_after}; " if settle_after else ""
+    return int(run_slot_script(slot_base, f'take_test_slot; {later}take_shard_slots; echo "$e2e_shards"', env).stdout)
+
+
+@pytest.mark.parametrize(
+    ("load", "free_gib", "env", "shards"),
+    [
+        (0.5, 48, {}, 3),
+        (999, 48, {}, 1),
+        (11, 48, {}, 2),
+        (0.5, 20, {}, 2),
+        (0.5, 48, {"KARAOKE_TEST_SLOTS": "1"}, 1),
+        (0.5, 48, {"KARAOKE_TEST_SLOTS": "9"}, 3),
+        (999, 2, {"KARAOKE_E2E_SHARDS": "2"}, 2),
+    ],
+    ids=["calm", "loaded", "load for two", "memory for two", "one slot", "never more than three", "set by hand"],
+)
+def test_the_number_of_shards_follows_the_free_slots_and_the_load(
+    slot_base: Path, tmp_path: Path, load: float, free_gib: int, env: dict[str, str], shards: int
+) -> None:
+    assert shard_count(slot_base, tmp_path, load, free_gib, **env) == shards
+
+
+def test_a_shard_takes_only_a_slot_no_other_run_holds(slot_base: Path, tmp_path: Path) -> None:
+    with slots_held(slot_base, tmp_path, 0):
+        assert shard_count(slot_base, tmp_path) == 2
+
+
+def test_the_shards_slots_stay_held_so_another_run_waits(slot_base: Path, tmp_path: Path) -> None:
+    other = f"""timeout 2 bash -c 'source "{LIB}"; take_test_slot'"""
+    env = {**machine(tmp_path), "KARAOKE_TEST_SLOTS": THREE_SLOTS, "KARAOKE_SETTLE_SECONDS": "0"}
+    result = run_slot_script(slot_base, f"take_test_slot; take_shard_slots; {other}", env)
+    assert result.returncode == 124, result.stdout + result.stderr
+
+
+# Each stack to come adds about 6 to a 20-core machine's load, which must stay within it
+@pytest.mark.parametrize(("load", "starts"), [(13, True), (15, False)], ids=["room", "no room"])
+def test_a_second_run_counts_the_load_it_would_add(slot_base: Path, tmp_path: Path, load: float, *, starts: bool) -> None:
+    with slots_held(slot_base, tmp_path, 0):
+        result = take_slot(slot_base, seconds=1.5, KARAOKE_TEST_SLOTS=THREE_SLOTS, **machine(tmp_path, load))
+    assert (result is not None) is starts
+
+
+def test_a_shard_is_not_added_beside_a_run_admitted_a_moment_ago(slot_base: Path, tmp_path: Path) -> None:
+    with slots_held(slot_base, tmp_path, 0):
+        assert shard_count(slot_base, tmp_path, settle_after="600") == 1
+
+
 # Sections of one run go side by side: start_section NAME COMMAND... and, at the end, finish_sections
 def sections(tmp_path: Path, script: str, **env: str) -> subprocess.CompletedProcess[str]:
     return sh(tmp_path, f'set -euo pipefail; section_logs="{tmp_path}"; {script}', **env)
@@ -1196,6 +1260,105 @@ def test_the_release_level_runs_the_benchmarks(repo: Path, tmp_path: Path) -> No
     selections = pytest_selections(repo, tmp_path, "--images")
     assert len(selections) == 5, selections
     assert not any("slow" in selected for selected in selections), selections
+
+
+@contextlib.contextmanager
+def waiting_run(slot_base: Path, tmp_path: Path) -> Iterator[subprocess.Popen[bytes]]:
+    """A run queued behind held slots: it prints "took" once admitted. Yielded stopped, so it cannot poll until it is
+    sent SIGCONT; killed at the end."""
+    said = tmp_path / "waiter.log"
+    env = {**machine(tmp_path), "KARAOKE_SETTLE_SECONDS": "0", "KARAOKE_TEST_SLOTS": "1"}
+    with said.open("w") as out:
+        waiter = subprocess.Popen(  # noqa: S603
+            ["bash", "-c", f'source "{LIB}"; take_test_slot; echo took'],  # noqa: S607
+            stdout=out, start_new_session=True, env=clean_env(KARAOKE_FULLCHECK_LOCK=str(slot_base), **env),
+        )  # fmt: skip
+    try:
+        for _ in range(100):
+            if "waiting" in said.read_text():
+                break
+            time.sleep(0.05)
+        os.killpg(waiter.pid, signal.SIGSTOP)
+        yield waiter
+    finally:
+        with contextlib.suppress(ProcessLookupError):  # it was admitted and ended
+            os.killpg(waiter.pid, signal.SIGKILL)
+        waiter.wait()
+
+
+def test_a_later_run_never_overtakes_one_already_waiting(slot_base: Path, tmp_path: Path) -> None:
+    holding = slots_held(slot_base, tmp_path, 0)
+    holding.__enter__()
+    with waiting_run(slot_base, tmp_path) as first:
+        holding.__exit__(None, None, None)  # the slot is free, and the first run has not polled yet
+        assert take_slot(slot_base, seconds=2.5, KARAOKE_TEST_SLOTS="1") is None
+        os.killpg(first.pid, signal.SIGCONT)
+        assert first.wait(timeout=10) == 0
+    assert "took" in (tmp_path / "waiter.log").read_text()
+
+
+def test_a_waiting_run_that_died_holds_nobody_back(slot_base: Path, tmp_path: Path) -> None:
+    with slots_held(slot_base, tmp_path, 0), waiting_run(slot_base, tmp_path):
+        pass
+    assert take_slot(slot_base, KARAOKE_TEST_SLOTS="1") is not None
+
+
+def test_no_shard_is_added_while_another_run_waits_for_a_slot(slot_base: Path, tmp_path: Path) -> None:
+    holding = slots_held(slot_base, tmp_path, 0)
+    holding.__enter__()
+    with waiting_run(slot_base, tmp_path):
+        holding.__exit__(None, None, None)
+        env = {**machine(tmp_path), "KARAOKE_SETTLE_SECONDS": "0", "KARAOKE_TEST_SLOTS": THREE_SLOTS}
+        assert run_slot_script(slot_base, 'take_shard_slots; echo "$e2e_shards"', env).stdout.strip() == "1"
+
+
+# A recursive removal given a wrong or empty variable takes whatever it names: the harness removes only folders its own
+# mktemp made.
+@pytest.mark.parametrize("name", ["karaoke-run.1.2.Ab12Cd", "karaoke-npm-home.1.2.Ab12Cd"])
+def test_a_scratch_folder_of_a_run_is_removed(slot_base: Path, tmp_path: Path, name: str) -> None:
+    (tmp_path / name / "sub").mkdir(parents=True)
+    run_slot_script(slot_base, f'remove_scratch "{tmp_path / name}"', {})
+    assert not (tmp_path / name).exists()
+
+
+@pytest.mark.parametrize("name", ["plain", "karaoke-run.1.2.Ab12Cd/..", ""], ids=["any folder", "its parent", "empty"])
+def test_nothing_else_is_ever_removed(slot_base: Path, tmp_path: Path, name: str) -> None:
+    (tmp_path / "plain").mkdir()
+    (tmp_path / "karaoke-run.1.2.Ab12Cd").mkdir()
+    target = f"{tmp_path}/{name}" if name else ""
+    result = run_slot_script(slot_base, f'remove_scratch "{target}"', {})
+    assert result.returncode != 0
+    assert (tmp_path / "plain").exists()
+
+
+def test_the_script_removes_its_folders_only_through_that_guard() -> None:
+    for script in (SCRIPT, LIB):
+        text = script.read_text()
+        assert text.count("rm -rf") == text.count('rm -rf -- "$1"'), script.name
+
+
+# Something cleared /tmp while runs were going: lock and ticket files went from under their holders
+def test_a_slot_whose_lock_file_was_deleted_stays_held(slot_base: Path, tmp_path: Path) -> None:
+    holding = slots_held(slot_base, tmp_path, 0)
+    holding.__enter__()
+    try:
+        Path(f"{slot_base}.0").unlink()
+        assert take_slot(slot_base, seconds=2.5, KARAOKE_TEST_SLOTS="1") is None
+        busy = machine(tmp_path, load=999)
+        assert take_slot(slot_base, seconds=1.5, KARAOKE_TEST_SLOTS=THREE_SLOTS, **busy) is None
+    finally:
+        holding.__exit__(None, None, None)
+
+
+def test_a_waiting_run_whose_ticket_was_deleted_still_gets_its_slot(slot_base: Path, tmp_path: Path) -> None:
+    holding = slots_held(slot_base, tmp_path, 0)
+    holding.__enter__()
+    with waiting_run(slot_base, tmp_path) as waiter:
+        for ticket in slot_base.parent.glob(f"{slot_base.name}.ticket.*"):
+            ticket.unlink()
+        holding.__exit__(None, None, None)
+        os.killpg(waiter.pid, signal.SIGCONT)
+        assert waiter.wait(timeout=10) == 0
 
 
 def test_the_browser_tests_can_be_one_spec_in_approval_mode(tmp_path: Path, docker_log: Path) -> None:
