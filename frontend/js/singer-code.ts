@@ -8,10 +8,10 @@ export interface CodeScreen {
 }
 
 /** The names on the turns, each once, in the order they sing. */
-export function singerNames(turns: readonly { singers: readonly string[] }[]): string[] {
+export function singerNames(turns: readonly { singers?: readonly string[] | null | undefined }[]): string[] {
   const seen = new Set<string>();
   const names: string[] = [];
-  for (const name of turns.flatMap((turn) => turn.singers)) {
+  for (const name of turns.flatMap((turn) => turn.singers ?? [])) {
     if (!seen.has(name.toLowerCase())) {
       seen.add(name.toLowerCase());
       names.push(name);
