@@ -2,6 +2,7 @@
 // reports its live score and when the song has ended, as window messages to the page that frames it.
 
 import type { ControlMessage } from "./controls.js";
+import type { SingerFeed } from "./second-singer.js";
 import type { LinkHealth, PhoneRoom, RecordingRequest, RecordingState } from "./phone.js";
 import { turnUrl, type Turn } from "./queue.js";
 
@@ -272,4 +273,14 @@ export function installControlHook(target: object, apply: (message: ControlMessa
 /** The TV page's side: give the player in `frame` a control; false when it took none. */
 export function pushControl(frame: object | null, message: ControlMessage): boolean {
   return ask(frame, CONTROL_HOOK, false, message);
+}
+
+/** What the player offers the TV page so it can hand over the second singer. */
+export const SECOND_SINGER_HOOK = "karaokeSecondSinger";
+
+export function installSecondSingerHook(_target: object, _take: (feed: SingerFeed | null) => void): void {}
+
+/** The TV page's side: who else is singing, to the player in `frame`. False when it takes no second singer. */
+export function pushSecondSinger(_frame: object | null, _feed: SingerFeed | null): boolean {
+  return false;
 }
