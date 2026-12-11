@@ -36,6 +36,7 @@ DEFAULT_PHONE_MAX_FRAME_BYTES = 256 * 1024  # a larger frame closes the connecti
 DEFAULT_PHONE_MAX_MESSAGES_PER_SECOND = 100  # per connection
 DEFAULT_PHONE_MAX_BYTES_PER_SECOND = 1024 * 1024  # per connection
 DEFAULT_PHONE_JOIN_ATTEMPTS_PER_WINDOW = 60  # WebSocket joins (right or wrong) per address per rate-limit window
+DEFAULT_PHONE_MAX_SEATS = 1  # phones in one room at once; the player pages take one until they use room-client.ts
 
 
 def _int_env(name: str, default: int) -> int:
@@ -87,6 +88,7 @@ class Settings:
     phone_max_messages_per_second: int  # PHONE_MAX_MESSAGES_PER_SECOND
     phone_max_bytes_per_second: int  # PHONE_MAX_BYTES_PER_SECOND
     phone_join_attempts_per_window: int  # PHONE_JOIN_ATTEMPTS_PER_WINDOW
+    phone_max_seats: int  # PHONE_MAX_SEATS
     max_manifest_bytes: int
     max_lyrics_bytes: int
     max_audio_seconds: int
@@ -156,6 +158,7 @@ def get_settings() -> Settings:
         phone_max_messages_per_second=_int_env("PHONE_MAX_MESSAGES_PER_SECOND", DEFAULT_PHONE_MAX_MESSAGES_PER_SECOND),
         phone_max_bytes_per_second=_int_env("PHONE_MAX_BYTES_PER_SECOND", DEFAULT_PHONE_MAX_BYTES_PER_SECOND),
         phone_join_attempts_per_window=_int_env("PHONE_JOIN_ATTEMPTS_PER_WINDOW", DEFAULT_PHONE_JOIN_ATTEMPTS_PER_WINDOW),
+        phone_max_seats=_int_env("PHONE_MAX_SEATS", DEFAULT_PHONE_MAX_SEATS),
         max_manifest_bytes=_int_env("MAX_MANIFEST_BYTES", DEFAULT_MAX_MANIFEST_BYTES),
         max_lyrics_bytes=_int_env("MAX_LYRICS_BYTES", DEFAULT_MAX_LYRICS_BYTES),
         max_audio_seconds=config.max_audio_seconds(),
