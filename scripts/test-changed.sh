@@ -315,6 +315,18 @@ e2e_browsers() {
   E2E_SHARD=$1 E2E_SPECS=$2 E2E_ONLY=tests E2E_NETWORK="${project}_default" browser_e2e "$PWD/frontend"
 }
 
+# finish_shards PID...: wait for the shards from the second on, print each one's log, and fail if any of them failed.
+finish_shards() {
+  local pid n=1 failed=''
+  for pid in "$@"; do
+    n=$((n + 1))
+    wait "$pid" || failed=1
+    echo "== [$(date -u +%H:%M:%S)] e2e browsers, shard $n"
+    cat "$run_tmp/shard-$n.log"
+  done
+  [ -z "$failed" ]
+}
+
 e2e_section() {
   local specs shards=() n
   specs=$(python3 scripts/e2e_shards.py "${e2e_shards:-1}" "$PIPELINE_SECONDS")
@@ -341,11 +353,7 @@ e2e_section() {
     e2e_browsers 1 "${specs[0]}"
   ) &
   wait "$!" || failed=1
-  for n in "${!shards[@]}"; do
-    wait "${shards[n]}" || failed=1
-    echo "== [$(date -u +%H:%M:%S)] e2e browsers, shard $((n + 2))"
-    cat "$run_tmp/shard-$((n + 2)).log"
-  done
+  finish_shards "${shards[@]}" || failed=1
   [ -z "$failed" ]
 }
 
