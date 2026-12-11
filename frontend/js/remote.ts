@@ -93,7 +93,9 @@ export function remoteView(turns: readonly Turn[], host = false): RemoteView {
       ? { text: "Finish this turn", disabled: false }
       : { text: "Nobody is waiting", disabled: true }
     : { text: now ? "Skip to the next turn" : "Start the first turn", disabled: false };
-  return { now, duet: false, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1, canChange: mayChange(turn, host) })), next };
+  // not on the phone that queued it: that is its singer's
+  const duet = Boolean(now?.duet_seconds) && !now?.mine;
+  return { now, duet, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1, canChange: mayChange(turn, host) })), next };
 }
 
 export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h as ReturnType<typeof setTimeout>) }: RemoteOptions): Remote {
@@ -116,6 +118,7 @@ export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, m
       screen.problem(describeQueueError(err));
     }
   };
+  let withdraw: unknown = null; // the pending end of a duet offer
   const refresh = async (): Promise<void> => {
     try {
       const snapshot = await queue.list();
@@ -126,6 +129,9 @@ export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, m
     }
     screen.problem(null);
     screen.show(view);
+    if (withdraw !== null) clearTimer(withdraw);
+    // nothing changes the queue when the offer's time runs out, so look again just after
+    withdraw = view.duet ? setTimer(() => void refreshInOrder(), ((view.now?.duet_seconds ?? 0) + 1) * 1000) : null;
   };
   const refreshInOrder = inOrder(refresh);
   return {
@@ -164,7 +170,16 @@ export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, m
         return turn ? `Next turn: ${turn.title}` : "That was the last turn";
       });
     },
-    join: async () => {},
+    async join(singersText) {
+      const { now, duet } = view;
+      if (!now || !duet) return;
+      const [name] = parseSingers(singersText);
+      if (!name) return screen.problem("Type your name under Add a song first.");
+      await change(async () => {
+        await queue.join(now.entry_id, name);
+        return `You're in: sing along with ${describeSingers(now.singers)}`;
+      });
+    },
     move: (entryId, by) => change(async () => (await queue.move(entryId, by), null)),
     remove: (entryId) => change(async () => (await queue.remove(entryId), null)),
     async addMic() {

@@ -24,7 +24,10 @@ function setup(turns: Turn[]) {
   const timers: { fn: () => void; ms: number }[] = [];
   const queue = {
     list: async () => ({ version: 1, turns }),
-    join: async (id: string, name: string) => void joined.push([id, name]) ?? null,
+    join: async (id: string, name: string) => {
+      joined.push([id, name]);
+      return null;
+    },
   } as unknown as QueueClient;
   const screen: RemoteScreen = {
     show: (view) => void views.push(view),

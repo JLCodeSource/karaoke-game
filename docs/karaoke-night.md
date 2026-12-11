@@ -10,6 +10,8 @@ One screen shows the night, and phones run it. Nobody needs to touch the TV afte
   has had one), skip the turn being sung, move waiting turns earlier or later, and remove them. Every screen sees
   every change at once: the TV and the phones follow the shared queue live, the same one the player's own queue box
   uses ([API](api.md#singing-queue-postgres)).
+  For the first half minute of a turn with one singer, other phones show **Join as duet**, which adds the name in
+  their *Who sings* box (a signed-in phone joins under its own).
 
 ## Set up
 

@@ -36,6 +36,8 @@ export interface QueueClient {
   /** The server answers 204: nothing comes back (the queue event says what changed). */
   move(entryId: string, by: number): Promise<null>;
   remove(entryId: string): Promise<null>;
+  /** Join the turn being sung, as its second singer. */
+  join(entryId: string, name: string): Promise<Turn | null>;
   next(): Promise<Turn | null>;
   subscribe(onChange: () => void): () => void;
 }
@@ -119,6 +121,7 @@ export function createQueueClient({ base = "", fetchImpl = (input, init) => fetc
       await call(`/${encodeURIComponent(entryId)}`, { method: "DELETE" });
       return null;
     },
+    join: (entryId, name) => call<Turn>(`/${encodeURIComponent(entryId)}/duet`, { method: "POST", body: { name } }),
     next: async () => (await call<{ turn: Turn | null }>("/next", { method: "POST" }))?.turn ?? null,
     /** Call `onChange` whenever the queue changes anywhere; returns a function that stops listening. */
     subscribe(onChange: () => void) {

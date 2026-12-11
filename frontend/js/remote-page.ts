@@ -49,7 +49,8 @@ function songRow(song: SongChoice): HTMLLIElement {
 }
 
 const screen: RemoteScreen = {
-  show({ now, waiting, next }) {
+  show({ now, waiting, next, duet }) {
+    $("remote-duet").hidden = !duet;
     $("remote-who").textContent = now ? describeSingers(now.singers) : "";
     $("remote-song").textContent = now?.title ?? "";
     nextText = next.text;
@@ -73,6 +74,7 @@ const screen: RemoteScreen = {
 
 const remote = createRemote({ queue: createQueueClient(), screen, desk: joinDesk(), listSongs: (params) => listSongs({ params }) });
 
+$("remote-duet").onclick = () => void remote.join($<HTMLInputElement>("remote-singers").value);
 $("remote-next").onclick = () => remote.skip();
 $("remote-add-mic").onclick = () => remote.addMic();
 $("remote-disconnect").onclick = () => remote.disconnect();
