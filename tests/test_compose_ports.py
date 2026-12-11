@@ -88,8 +88,8 @@ def test_e2e_ports_picks_free_distinct_ports_and_points_the_tests_at_them() -> N
 
 
 def e2e_step() -> str:
-    """The body of the function that runs the e2e section."""
-    return script_function("e2e_section")
+    """The bodies of the functions that run the e2e section: bringing a stack up, then the tests against it."""
+    return script_function("e2e_stack_up") + script_function("e2e_section")
 
 
 def test_the_e2e_step_chooses_its_ports_before_it_starts_the_stack() -> None:
