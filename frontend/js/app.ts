@@ -45,7 +45,7 @@ import { SHOW, loadSingerName, loadBoard, recordScore, saveSingerName, type Boar
 import { readText, writeText } from "./number-storage.js";
 import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
-import { byId as $, makeBadge, makeButton, setText } from "./dom.js";
+import { byId as $, makeBadge, makeButton, setText, keyIsTaken } from "./dom.js";
 import { describeError } from "./errors.js";
 import { insecureNotice, showSecureNotice } from "./secure-context.js";
 import { remoteLink } from "./tv.js";
@@ -683,9 +683,8 @@ function setup(loaded: Song): void {
   $("forward").onclick = () => jump(JUMP_SECONDS);
   window.addEventListener("keydown", (event) => {
     const delta = JUMP_KEYS[event.key];
-    const target = event.target as Element | null;
-    // a slider, a picker or a text box uses the arrows itself, and with a modifier they are the browser's
-    if (delta === undefined || event.altKey || event.ctrlKey || event.metaKey || /^(input|select|textarea)$/i.test(target?.tagName ?? "")) return;
+    // a slider, a picker or a text box uses the arrows itself
+    if (delta === undefined || keyIsTaken(event, /^(input|select|textarea)$/i)) return;
     event.preventDefault();
     jump(delta);
   });

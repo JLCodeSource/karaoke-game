@@ -1,6 +1,6 @@
 // The TV page (tv.html): the night on a big screen. Wiring only: tv.ts decides, this draws.
 import { isHost } from "./account.js";
-import { byId as $, say } from "./dom.js";
+import { byId as $, keyIsTaken, say } from "./dom.js";
 import { controlMessage, type ControlId } from "./controls.js";
 import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
@@ -55,7 +55,7 @@ videoElement.addEventListener("error", () => video.failed());
 const SONG_KEYS: Readonly<Record<string, ControlId>> = { ArrowLeft: "back5", ArrowRight: "forward5" };
 
 window.addEventListener("keydown", (event) => {
-  const { key, target, altKey, ctrlKey, metaKey } = event as KeyboardEvent;
+  const { key } = event as KeyboardEvent;
   if (key === "v") {
     video.setMode(nextVideoMode(video.mode()));
     showMode();
@@ -65,7 +65,7 @@ window.addEventListener("keydown", (event) => {
   // a picker uses the arrows itself, space presses a button, and with a modifier the keys are the browser's
   const own = space ? /^(select|input|button|a)$/i : /^(select|input)$/i;
   const id = SONG_KEYS[key];
-  if ((!space && !id) || altKey || ctrlKey || metaKey || own.test((target as Element | null)?.tagName ?? "")) return;
+  if ((!space && !id) || keyIsTaken(event as KeyboardEvent, own)) return;
   event.preventDefault();
   const send = (control: ControlId): boolean => pushControl(frame.contentWindow, controlMessage(control));
   if (id) send(id);
