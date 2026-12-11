@@ -279,7 +279,7 @@ async def signed_in_player(request: Request) -> PlayerInfo | None:
     """Who is signed in, or None: for open routes that do a little more for a player. A waiting or reset account is a guest."""
     accounts: Accounts | None = getattr(request.app.state, "accounts", None)
     player = await accounts.player_for(request.cookies.get(COOKIE)) if accounts else None
-    return None if player is None or player.pending or player.must_change_password else player
+    return None if player is None or player.held_back else player
 
 
 MaybePlayerDep = Annotated[PlayerInfo | None, Depends(signed_in_player)]

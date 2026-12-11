@@ -485,7 +485,7 @@ async def _signed_in(websocket: WebSocket) -> PlayerInfo | None:
     A waiting or reset account is a guest, as on the other open routes."""
     accounts: Accounts | None = getattr(websocket.app.state, "accounts", None)
     player = await accounts.player_for(websocket.cookies.get(COOKIE)) if accounts is not None else None
-    return None if player is None or player.pending or player.must_change_password else player
+    return None if player is None or player.held_back else player
 
 
 def _admit(websocket: WebSocket, code: str, role: Role, token: str) -> Room | int:

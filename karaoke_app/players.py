@@ -99,6 +99,11 @@ class PlayerInfo:
     disabled: bool = field(default=False, compare=False)  # shut out by an administrator
     must_change_password: bool = field(default=False, compare=False)  # signed in with a password that was reset
 
+    @property
+    def held_back(self) -> bool:
+        """Waiting for approval, or yet to choose a new password: the open routes treat such an account as a guest."""
+        return self.pending or self.must_change_password
+
 
 class NameTakenError(ValueError):
     pass
