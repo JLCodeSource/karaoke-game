@@ -22,6 +22,10 @@ real servers (one MinIO, one Redpanda, and karaoke_app's own Postgres).
   `.N`). Lint, the MCP server's suite and the player's unit tests need none and start first. A run that must wait prints
   `test-changed: waiting for one of N test slots` once, and holds its slot to the end. Run the script directly, in no
   `flock`.
+- **The timing slot.** A test that asserts how long something takes (the Redpanda throughput tests) is marked
+  `@pytest.mark.timing`: it runs only while it holds `/tmp/karaoke-timing.lock` (`KARAOKE_TIMING_LOCK` moves it), so no
+  two such tests run at once, in one run or in several. Nothing else takes that lock, and the rest of the suite stays in
+  parallel (`shared/testing/timing.py`).
 - **Sections side by side.** Inside one run, the MCP server's suite, the player, each service, shared and utils, the
   root tests and the e2e pipeline run in parallel, `KARAOKE_TEST_JOBS` at once (default: the slot count; 1 runs them in
   turn). Each section's output is kept in its own log and printed whole when it ends, with the time it took. Every
