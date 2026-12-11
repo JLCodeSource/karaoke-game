@@ -39,8 +39,8 @@ function keepSockets() {
 }
 
 /** A phone with the join link open, its microphone started from a tap; `init` runs in its pages before theirs. */
-async function phoneOn(open, path, { init, ...options } = {}) {
-  const phone = await open("phone", options);
+async function phoneOn(open, path, { init, allow = [], ...options } = {}) {
+  const phone = await open("phone", { ...options, allow: [...SIGNED_OUT, ...allow] });
   if (init) await phone.context.addInitScript(init);
   await phone.page.goto(path);
   await phone.page.locator("#start-mic").tap();

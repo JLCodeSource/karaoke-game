@@ -80,7 +80,7 @@ test("the remote is thumb-sized: the queue's buttons, the search's Add buttons, 
 });
 
 test("the phone microphone page is thumb-sized: Start, then Stop, at the bottom", async ({ open }) => {
-  const phone = await open("phone");
+  const phone = await open("phone", { allow: SIGNED_OUT });
   // a join link's room and code: the page draws its controls before it connects, which needs a tap
   await phone.page.goto("/phone.html#room=layout&token=layout");
   await expect(phone.page.locator("#start-mic")).toBeVisible();
