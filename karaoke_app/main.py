@@ -20,6 +20,9 @@ from db import make_engine, make_sessions, upgrade
 from deps import get_publisher, shutdown_publisher
 from difficulty import rate_unrated
 from error_handlers import register as register_error_handlers
+from find_missing_job import FindMissingJob
+from find_missing_routes import router as find_missing_router
+from find_missing_store import RunStore
 from first_run_routes import router as first_run_router
 from host_audit import HostAudit, HostAuditPruner
 from hosts_routes import router as hosts_router
@@ -100,6 +103,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.cover_jobs = BackfillJobs(CoverSummary)
     app.state.music_jobs = BackfillJobs(ScanCounts)
     app.state.music_library = None
+    app.state.find_missing = None
     app.state.queue = None
     app.state.accounts = None
     app.state.host_audit = None
@@ -125,6 +129,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await app.state.music_library.reset_interrupted_scans()  # a scan the last run did not finish
         logger.info("Song catalog ready")
         await catch_up(app.state.catalog)
+        app.state.find_missing = FindMissingJob(RunStore(make_sessions(engine)))
+        await app.state.find_missing.resume_active(app)  # a run the last process left going
     else:
         logger.warning("DATABASE_URL is not set: running without the song catalog")
     tracker = None
@@ -144,6 +150,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if audit_pruner:
             await audit_pruner.stop()
         await app.state.music_jobs.stop()
+        if app.state.find_missing:
+            await app.state.find_missing.stop()
         if tracker:
             await tracker.stop()
         await shutdown_publisher()
@@ -175,6 +183,7 @@ def make_app(*, api_docs: bool) -> FastAPI:
     app.include_router(ultrastar_router)
     app.include_router(music_folders_router)
     app.include_router(name_router)
+    app.include_router(find_missing_router)
     app.include_router(first_run_router)
     app.include_router(lyric_lines_router)
     app.include_router(cover_router)

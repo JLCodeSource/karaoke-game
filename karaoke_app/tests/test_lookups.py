@@ -8,7 +8,16 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 
-from lookups import LookupFailedError, RateLimiter, find_cover, find_lyrics, find_lyrics_or_fail, lucene_phrase, user_agent
+from lookups import (
+    LookupFailedError,
+    RateLimiter,
+    find_cover,
+    find_lyrics,
+    find_lyrics_or_fail,
+    find_release_or_fail,
+    lucene_phrase,
+    user_agent,
+)
 from shared.testing.logs import logged, text_of  # noqa: F401 - logged is a fixture, found by name
 
 PNG = b"\x89PNG\r\n\x1a\nfake"
@@ -240,3 +249,38 @@ async def test_a_failed_request_raises_instead_of_looking_like_a_miss(
     with pytest.raises(LookupFailedError):
         await find_lyrics_or_fail(client, "A", "B", 200.0)
     assert await find_lyrics(client, "A", "B", 200.0) is None, "find_lyrics keeps answering None for its other callers"
+
+
+def releases_with_status(status: int) -> Callable[[httpx.Request], httpx.Response]:
+    """MusicBrainz names one release for the recording; the Cover Art Archive answers its cover with ``status``."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "musicbrainz.org":
+            return httpx.Response(200, json={"recordings": [recording(100, 200000, [("rel-1", "First Light")])]})
+        return httpx.Response(status)
+
+    return handle
+
+
+@pytest.mark.asyncio
+async def test_a_release_gives_the_album_even_without_a_cover() -> None:
+    client, _ = transport(releases_with_status(404))
+    release = await find_release_or_fail(client, RateLimiter(0), "The Invented Band", "Paper Lanterns", None, 200.0)
+    assert (release.album, release.art) == ("First Light", None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [429, 500])
+async def test_a_failed_cover_request_is_not_a_miss(status: int) -> None:
+    client, _ = transport(releases_with_status(status))
+    with pytest.raises(LookupFailedError) as failed:
+        await find_release_or_fail(client, RateLimiter(0), "The Invented Band", "Paper Lanterns", None, 200.0)
+    assert failed.value.throttled
+
+
+@pytest.mark.asyncio
+async def test_a_server_that_asks_to_wait_is_marked_as_throttling() -> None:
+    client, _ = transport(lambda _: httpx.Response(429, headers={"Retry-After": "120"}))
+    with pytest.raises(LookupFailedError) as failed:
+        await find_lyrics_or_fail(client, "The Invented Band", "Paper Lanterns", 200.0)
+    assert failed.value.throttled
