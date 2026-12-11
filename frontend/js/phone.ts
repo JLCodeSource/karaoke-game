@@ -449,8 +449,7 @@ export async function joinAsPhone({
   /** A phone's browser may end the tracks of a page in the background: take them again. */
   const revive = async (): Promise<void> => {
     for (const old of stream.getTracks().filter((track) => track.readyState === "ended")) {
-      const media = await (old === camera ? mediaDevices.getUserMedia(cameraRequest(cameraFacing)) : microphone());
-      const track = media.getTracks()[0];
+      const track = (await (old === camera ? mediaDevices.getUserMedia(cameraRequest(cameraFacing)) : microphone())).getTracks()[0];
       if (!track) continue;
       stream.removeTrack(old);
       stream.addTrack(track);
@@ -497,7 +496,7 @@ export async function joinAsPhone({
     cameraSender = null;
     return true;
   };
-  /** A new track from the microphone or the camera; `missing` says what there is none of. */
+  /** A new track the singer asked for, from the microphone or the camera; `missing` says what there is none of. */
   const capture = async (constraints: MediaStreamConstraints, missing: "No microphone" | "No camera"): Promise<MediaStreamTrack> => {
     const media = await mediaDevices.getUserMedia(constraints);
     const track = constraints.audio ? media.getAudioTracks()[0] : media.getVideoTracks()[0];
