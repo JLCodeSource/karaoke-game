@@ -2,7 +2,7 @@
 // the one a player of its own opens (phone.ts), while the room and the call with the phone stay with this page.
 import type { openPhoneLink, PhoneLink } from "./phone.js";
 import type { SingerFeed } from "./second-singer.js";
-import { type JoinCode } from "./join-code.js";
+import { fetchJoinCode, type JoinCode } from "./join-code.js";
 import { openRoomClient, singerSeats, type Seat, type RoomClientOptions, type RoomClient, type SeatEvent } from "./room-client.js";
 
 export type LinkRequest = Pick<Parameters<typeof openPhoneLink>[0], "room" | "release" | "onStream" | "onState" | "onHealth" | "onRecordingRequest" | "onClosed"> & {
@@ -32,7 +32,7 @@ interface Player {
   second: MediaStream | null;
 }
 
-export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks) => new MediaStream(tracks) }: TvRoomOptions = {}): TvRoom {
+export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks) => new MediaStream(tracks), fetchImpl = (input, init) => fetch(input, init) }: TvRoomOptions = {}): TvRoom {
   let client: RoomClient | null = null;
   let player: Player | null = null; // only the latest player hears the room
   let singers: readonly string[] = []; // who the turn on stage is for
@@ -169,7 +169,10 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
     return opened;
   };
   return Object.assign(link, {
-    joinCode: async (): Promise<JoinCode> => ({ joinUrl: "", qrSvg: "" }),
+    async joinCode(singer: string): Promise<JoinCode> {
+      if (!client) throw new Error("No phone room yet: it opens with the first turn");
+      return fetchJoinCode(client.room, singer, fetchImpl);
+    },
     singers(names: readonly string[]): void {
       if (names.join("\n") === singers.join("\n")) return;
       singers = [...names];
