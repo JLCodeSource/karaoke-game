@@ -54,6 +54,14 @@ def docker_subnets() -> list[str]:
     return [subnet for subnet in inspected.split() if "." in subnet]  # IPv4 only
 
 
+def new_machine_environment(home: Path) -> dict[str, str]:
+    """The little of this environment compose may see, with HOME a new, empty folder: no Music folder, as on a new machine."""
+    home.mkdir()
+    environment = {k: v for k, v in os.environ.items() if k in KEPT_ENVIRONMENT}
+    environment.setdefault("DOCKER_CONFIG", str(Path.home() / ".docker"))  # docker's own settings stay where they are
+    return environment | {"HOME": str(home)}
+
+
 class Clone:
     """A scratch copy of the repository with its own compose project, ports, subnet and .env."""
 
@@ -63,12 +71,7 @@ class Clone:
         self.project = f"karaoke-fresh-{uuid.uuid4().hex[:8]}"
         self.ports = dict(zip(PORT_SETTINGS, free_ports(len(PORT_SETTINGS)), strict=True))
         self.subnet = free_subnet(docker_subnets())
-        self.environment = {k: v for k, v in os.environ.items() if k in KEPT_ENVIRONMENT}
-        # a new machine's home has no Music folder; docker's own settings stay where they are
-        self.environment.setdefault("DOCKER_CONFIG", str(Path.home() / ".docker"))
-        home = root.parent / "home"
-        home.mkdir()
-        self.environment["HOME"] = str(home)
+        self.environment = new_machine_environment(root.parent / "home")
         self._copy_tree()
         self._write_env()
 
