@@ -1026,7 +1026,7 @@ async function init(): Promise<void> {
     void go();
   };
   if (useMock || params.get("id")) void go();
-  else void showSongList();
+  else if (!debugging) location.replace("./"); // the library lists the songs and runs the queue; ?debug has the id box
 }
 if (playMode(location.search) === "party") location.replace(partyUrl(location.search));
 else void init();

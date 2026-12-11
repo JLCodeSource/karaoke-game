@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* Opening the player with no song goes to the library, which lists the songs and runs the night's queue.
 * Lyric lines can be reached with Tab and looped with Enter or space (Shift for a range), as with a click.
 * The player no longer shows singers the song id box or the "Try mock data" link (open it with `?debug=1` for them),
   and **Get word timing** shows only to a host.
