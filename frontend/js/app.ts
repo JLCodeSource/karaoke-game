@@ -9,7 +9,7 @@ import { describeDifficulty, stars } from "./difficulty.js";
 import { changeSong, explainStatus, fetchStatus, listSongs } from "./ingest.js";
 import { wordTimingOutcome } from "./word-timing.js";
 import { SORTS, applyLibrary, coverUrl, debounce, describeSong, libraryParams, songPage, type SongSummary } from "./library.js";
-import { createReporter, installBackingHook, installControlHook, installSecondSingerHook } from "./tv-bridge.js";
+import { createReporter, installBackingHook, installControlHook } from "./tv-bridge.js";
 import { applyControl, type PlayingPage } from "./play-controls.js";
 import { loadVoiceLevel, saveVoiceLevel } from "./voice-stage.js";
 import { createQueueClient, describeQueueError, inOrder, describeTurn, mayChange, nextWaiting, parseSingers, turnUrl } from "./queue.js";
@@ -760,7 +760,6 @@ function setup(loaded: Song): void {
       },
     };
     installControlHook(window, (message) => applyControl(page, message));
-    installSecondSingerHook(window, (feed) => void second.take(feed).then(() => render(songTime()), (e: unknown) => ($("status").textContent = micProblem("Second microphone", e))));
   }
   /** Show whether the song is playing: the Play button's label, and the mark player.css reads to put the singing first. */
   const showPlaying = (playing: boolean): void => {
