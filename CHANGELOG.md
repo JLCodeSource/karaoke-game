@@ -8,7 +8,10 @@
 * **Back 5 s** and **Forward 5 s** buttons, and the left and right arrow keys, move the song for practice. A run that
   jumped shows its score as practice and goes on no leaderboard.
 * For songs with timed lyrics, notes outside the sung lines (intros, solos, outros) are no longer drawn or scored. A
-  lyric file whose lines run on until the next one still includes a break inside a line.
+  lyric line is taken to be sung for at most 8 seconds (or a second a word), so a lyric file whose lines run on until
+  the next one no longer scores the break inside a line.
+* The intro is cued from the first frame of a song with a positive lyric offset.
+* On the TV, the sidebar's notes wait until the song is over, so the join card stays on the screen.
 * The **Background** picker is in the main controls, and "City at night" is the default scene. A saved choice is kept.
 
 ### A damaged MP3 is no longer cut short

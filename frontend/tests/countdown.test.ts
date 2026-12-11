@@ -44,3 +44,7 @@ test("a long next line is quoted only in part", () => {
   assert.ok(text.endsWith("\u2026"));
   assert.ok(text.startsWith("one two three"));
 });
+
+test("a positive lyric offset starts the song before lyric time 0: the intro is still counted", () => {
+  assert.deepEqual(cueAt(lines, -1), { next: 0, text: "paper lanterns drifting", seconds: 7, count: null });
+});
