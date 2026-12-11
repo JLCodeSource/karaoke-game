@@ -93,6 +93,9 @@ async function addToQueue(songId: string, title: string): Promise<void> {
   }
 }
 
+/** Remember whether a folder file is chosen, so a redraw ticks it again. */
+const keepChoice = (key: string, picked: boolean): void => void (picked ? chosen.add(key) : chosen.delete(key));
+
 /** The checkbox that chooses a folder file for the game, named for the song. */
 function pickBox(item: LibraryItem): HTMLInputElement {
   const pick = document.createElement("input");
@@ -100,8 +103,7 @@ function pickBox(item: LibraryItem): HTMLInputElement {
   pick.setAttribute("aria-label", `Add ${item.title} to the game`);
   pick.checked = chosen.has(item.key);
   pick.onchange = () => {
-    if (pick.checked) chosen.add(item.key);
-    else chosen.delete(item.key);
+    keepChoice(item.key, pick.checked);
     showChosen();
   };
   return pick;
@@ -398,8 +400,7 @@ $<HTMLInputElement>("select-all").onchange = () => {
   for (const tr of itemRows()) {
     if (!tr.pick) continue;
     tr.pick.checked = all;
-    if (all) chosen.add(tr.item.key);
-    else chosen.delete(tr.item.key);
+    keepChoice(tr.item.key, all);
   }
   showChosen();
 };
