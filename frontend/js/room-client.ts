@@ -1,7 +1,9 @@
 // The night's room as the playing page and the TV see it: a seat for each phone, and which of them are singing.
 // The server's side of the messages is karaoke_app/phone_routes.py (docs/api.md).
 
-import type { PhoneRoom, RecordingRequest, RecordingState } from "./phone.js";
+import {
+  createBackoff, createPlayerCall, FINAL_CLOSES, openRoom, openSocket, roomSocketUrl, type PhoneRoom, type RecordingRequest, type RecordingState, type SeatInfo, type SignalMessage,
+} from "./phone.js";
 
 /** How many sing at once: the server lets no more than this many phones have their mic on. */
 export const MAX_SINGERS = 2;
@@ -50,12 +52,6 @@ export function singerSeats(seats: readonly Seat[], singers: readonly string[]):
   return named.map((seat) => seat ?? others.shift() ?? null);
 }
 
-/** The player's end of a room: opens it (or joins `room`) and keeps a call with each phone. */
-export async function openRoomClient(_options: RoomClientOptions): Promise<RoomClient> {
-  const room: PhoneRoom = { room: "", playerToken: "", joinUrl: "", qrSvg: "" };
-  return { room, seats: () => [], subscribe: () => () => {}, networkDelay: async () => 0, onRecordingRequest: () => {}, recordingState: () => {}, stop: () => {} };
-}
-
 export interface RoomClientOptions {
   /** A room to join (the night's) rather than open a new one. */
   room?: PhoneRoom;
@@ -68,4 +64,134 @@ export interface RoomClientOptions {
   origin?: string;
   RTCPeerConnectionImpl?: typeof RTCPeerConnection;
   WebSocketImpl?: typeof WebSocket | undefined;
+}
+
+/** What a seat's phone says, as the player hears it. */
+type FromSeat = (SignalMessage & { seat: string }) | { type: "seat"; seat: SeatInfo };
+
+/** A seat and the call with its phone. */
+interface Member {
+  seat: Seat;
+  call: ReturnType<typeof createPlayerCall>;
+}
+
+/** `current` if it holds exactly these tracks, else a new stream of them (null for none). */
+function streamFor(current: MediaStream | null, tracks: MediaStreamTrack[], make: (tracks: MediaStreamTrack[]) => MediaStream): MediaStream | null {
+  const held = current?.getTracks() ?? [];
+  if (held.length === tracks.length && tracks.every((track) => held.includes(track))) return current;
+  return tracks.length ? make(tracks) : null;
+}
+
+/** The player's end of a room: opens it (or joins `room`) and keeps a call with each phone. */
+export async function openRoomClient({
+  room: given,
+  onClosed,
+  makeStream = (tracks) => new MediaStream(tracks),
+  now = () => performance.now(),
+  fetchImpl = fetch,
+  origin = location.origin,
+  RTCPeerConnectionImpl,
+  WebSocketImpl,
+}: RoomClientOptions = {}): Promise<RoomClient> {
+  const room = given ?? (await openRoom(fetchImpl));
+  const members = new Map<string, Member>();
+  const listeners = new Set<(event: SeatEvent) => void>();
+  let recordingRequested: (seatId: string, request: RecordingRequest) => void = () => {};
+  const tell = (event: SeatEvent): void => listeners.forEach((listener) => listener(event));
+  const changed = (seat: Seat): void => tell({ type: "seat-changed", seat });
+  const send = (id: string, message: object): void => socket.send({ ...message, seat: id });
+
+  /** The seat's sound and picture, apart, from what its call carries now. */
+  const take = (seat: Seat, media: MediaStream): void => {
+    const audio = streamFor(seat.audio, media.getAudioTracks(), makeStream);
+    const camera = streamFor(seat.camera, media.getVideoTracks(), makeStream);
+    if (audio === seat.audio && camera === seat.camera) return;
+    seat.audio = audio;
+    seat.camera = camera;
+    changed(seat);
+  };
+  const sit = (info: SeatInfo): Member => {
+    const seat: Seat = { ...info, audio: null, camera: null };
+    const watched = new WeakSet<MediaStream>(); // streams whose track changes we follow
+    const call = createPlayerCall({
+      RTC: RTCPeerConnectionImpl ?? RTCPeerConnection,
+      now,
+      send: (message) => send(seat.id, message),
+      onStream: (media) => {
+        if (!watched.has(media)) {
+          watched.add(media);
+          // the phone switching its camera on or off changes the stream's tracks
+          for (const type of ["addtrack", "removetrack"]) media.addEventListener(type, () => take(seat, media));
+        }
+        take(seat, media);
+      },
+      onConnected: () => {},
+      onHealth: (health) => tell({ type: "seat-health", seat, health }),
+      onRecordingRequest: (request) => recordingRequested(seat.id, request),
+    });
+    const member = { seat, call };
+    members.set(seat.id, member);
+    tell({ type: "seat-joined", seat });
+    return member;
+  };
+  const leave = (id: string): void => {
+    const member = members.get(id);
+    if (!member) return;
+    member.call.close();
+    members.delete(id);
+    tell({ type: "seat-left", seat: member.seat });
+  };
+  const empty = (): void => [...members.keys()].forEach(leave);
+
+  let stopped = false;
+  const backoff = createBackoff();
+  /** The player's socket; a dropped one is opened again after a wait, and the server then says who is there. */
+  const connect = () =>
+    openSocket(roomSocketUrl(origin, room.room, "player", room.playerToken), {
+      WebSocketImpl,
+      onClose: (code) => {
+        onClosed?.(code);
+        if (stopped) return;
+        empty(); // the phones offer anew when this player joins again
+        if (!FINAL_CLOSES.has(code)) backoff.later(() => (socket = connect()));
+      },
+      onPeer: (state, info) => {
+        backoff.worked();
+        if (!info) return;
+        if (state === "left") return leave(info.id);
+        const member = members.get(info.id);
+        if (member) member.call.peer(state); // the phone's page was loaded again: a new call
+        else sit(info);
+      },
+      onMessage: async (incoming) => {
+        const message = incoming as unknown as FromSeat;
+        if (message.type === "seat") {
+          const member = members.get(message.seat.id);
+          if (!member) return;
+          Object.assign(member.seat, message.seat);
+          changed(member.seat);
+        } else {
+          await members.get(message.seat)?.call.message(message);
+        }
+      },
+    });
+  let socket = connect();
+
+  return {
+    room,
+    seats: () => [...members.values()].map((member) => member.seat),
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    networkDelay: async (seatId) => members.get(seatId)?.call.networkDelay() ?? 0,
+    onRecordingRequest: (listener) => (recordingRequested = listener),
+    recordingState: (seatId, state) => send(seatId, { type: "record-state", state }),
+    stop() {
+      stopped = true;
+      backoff.cancel();
+      members.forEach((member) => member.call.close());
+      socket.close();
+    },
+  };
 }
