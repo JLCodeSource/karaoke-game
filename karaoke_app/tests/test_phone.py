@@ -331,7 +331,7 @@ def test_a_player_for_the_same_singer_keeps_the_phone(client: TestClient) -> Non
         _resume_secret(singer)
         singer.receive_json()
         with client.websocket_connect(PEER.format(room, "player", player)) as next_turn:
-            assert next_turn.receive_json() == {"type": "peer", "state": "joined"}
+            assert _heard(next_turn) == {"type": "peer", "state": "joined"}
             assert singer.receive_json() == {"type": "peer", "state": "joined"}
 
 
@@ -711,7 +711,7 @@ def test_phone_max_messages_per_second_setting_sets_the_message_allowance(
             DEFAULT_PHONE_MAX_MESSAGES_PER_SECOND + 20
         ):  # more than the default allowance, so a stuck setting still ends
             guest.send_text('{"type":"candidate"}')
-        assert [host.receive_json() for _ in range(3)] == [{"type": "candidate"}] * 3
+        assert [_heard(host) for _ in range(3)] == [{"type": "candidate"}] * 3
         assert _heard(host) == {"type": "peer", "state": "left"}
         with pytest.raises(WebSocketDisconnect) as closed:
             guest.receive_json()
