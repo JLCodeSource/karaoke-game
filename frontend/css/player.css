@@ -118,7 +118,6 @@ body.tv #second-score { font-size: 2.2rem; }
 #again { min-height: var(--tap); font-size: 1.3rem; padding: .5rem 2rem; }
 #board { display: inline-block; text-align: left; margin: 4px 0; }
 #board li.me { color: var(--sung); font-weight: 700; }
-.stars { color: var(--warn); font-size: .85rem; letter-spacing: 1px; }
 
 /* The join QR code has a viewBox and no size of its own (phone_routes.py): this gives it one, whole and square */
 #phone-qr svg { display: block; width: 180px; height: auto; aspect-ratio: 1; background: var(--paper); border-radius: 6px; shape-rendering: crispEdges; }

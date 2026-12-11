@@ -2,7 +2,8 @@
 // filters, with a way to send chosen folder files into processing and watch each one get ready.
 import { describeError } from "./errors.js";
 import { byId as $, coverImage, make, makeButton } from "./dom.js";
-import { filterItems, mergeLibrary, queueState, splitLibrary, type LibraryItem, type QueueState, type Filters, type Split } from "./home-library.js";
+import { filterItems, mergeLibrary, queueState, sortItems, splitLibrary, type LibraryItem, type QueueState, type Filters, type Split } from "./home-library.js";
+import { describeDifficulty, stars } from "./difficulty.js";
 import { whoAmI } from "./account.js";
 import { showFolders } from "./home-folders.js";
 import { nameControls } from "./home-names.js";
@@ -124,6 +125,13 @@ function row(item: LibraryItem): ItemRow {
   if (item.cover) cover.append(coverImage(item.cover));
   const what = make("td");
   what.append(make("div", "", titleOf(item)));
+  const starText = stars(item.difficulty);
+  if (starText) {
+    const rating = make("span", "stars", starText);
+    rating.title = describeDifficulty(item.difficulty);
+    rating.setAttribute("aria-label", rating.title);
+    what.append(rating);
+  }
   const naming = host ? nameControls(item, { done: namedWith, failed: (err) => showImportFailure($("status"), err) }) : null;
   if (naming) what.append(naming);
   const lyrics = make("td", item.hasLyrics ? "good" : "none", item.hasLyrics ? "Lyrics" : "No lyrics");
@@ -256,7 +264,7 @@ function draw(): void {
   drawTabs(split);
   drawProcessing(split.queue);
   followProcessing(split.queue);
-  const shown = filterItems(split[view], filters());
+  const shown = sortItems(filterItems(split[view], filters()), $<HTMLSelectElement>("library-sort").value);
   drawRows(shown);
   showChosen();
   say(countLabel(shown.length, split[view].length));
@@ -378,7 +386,7 @@ async function findLyrics(): Promise<void> {
 
 const search = debounce(() => void refresh(), 250);
 $("search").addEventListener("input", search);
-for (const id of ["has-lyrics", "has-pitch", "name-unknown"]) $(id).addEventListener("change", draw);
+for (const id of ["has-lyrics", "has-pitch", "name-unknown", "library-sort"]) $(id).addEventListener("change", draw);
 VIEWS.forEach((name, i) => {
   const tab = $(`tab-${name}`);
   tab.onclick = () => showView(name);
