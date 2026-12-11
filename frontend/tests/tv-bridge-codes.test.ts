@@ -50,3 +50,14 @@ test("a TV page without a code keeper (an older page) shows no code and hears no
   assert.doesNotThrow(() => keeper.onCode(() => {}));
   assert.doesNotThrow(() => keeper.joined(true));
 });
+
+test("the player tells the TV page when the phone's media stops and when it is back; an older TV page hears nothing", () => {
+  const { night, keeper } = pair();
+  const heard: string[] = [];
+  night.onHealth((health) => heard.push(health));
+  keeper.health("reconnecting");
+  keeper.health("back");
+  assert.deepEqual(heard, ["reconnecting", "back"]);
+  const older = tvRoomKeeper("?tv=1", { karaokeTvPhoneRoom: { get: () => null, set: () => {}, handover: () => false } });
+  assert.doesNotThrow(() => older?.health("back"));
+});

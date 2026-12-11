@@ -340,6 +340,24 @@ test("a TV with no host signed in says so at each turn: scores stay off accounts
   assert.equal(page.el("tv-no-host").hidden, true);
 });
 
+test("a phone whose media stops is said on screen, and its return for a moment; a new turn starts clean", async () => {
+  const keeper = tvWindow["karaokeTvPhoneRoom"] as { health(health: "reconnecting" | "back"): void };
+  setGlobal("fetch", fetchStub(answer));
+  assert.equal(page.el("tv-link").hidden, true);
+  keeper.health("reconnecting");
+  assert.equal(page.el("tv-link").hidden, false);
+  assert.match(page.el("tv-link").textContent, /Reconnecting to the phone/);
+  await timers.run();
+  assert.equal(page.el("tv-link").hidden, false, "it stays while the phone is away");
+  keeper.health("back");
+  assert.match(page.el("tv-link").textContent, /Phone is back/);
+  await timers.run();
+  assert.equal(page.el("tv-link").hidden, true);
+  keeper.health("reconnecting");
+  await queueChanged(turns(["y", "singing", ["Yan"]]));
+  assert.equal(page.el("tv-link").hidden, true);
+});
+
 test("the TV's keyboard works the song: arrows jump 5 s, space plays and pauses", () => {
   const sent: string[] = [];
   let playing = true;
