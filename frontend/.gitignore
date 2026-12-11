@@ -57,6 +57,7 @@ js/account-page.js
 js/controls.js
 js/play-controls.js
 js/play-mode.js
+js/singer-track.js
 js/voice-stage.js
 
 coverage/
