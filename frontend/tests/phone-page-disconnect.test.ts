@@ -1,29 +1,16 @@
-// The phone page's Disconnect button: the microphone stops, the room is left, and the device goes back to the app.
+// The phone page's Disconnect button: the microphone stops, the room is left, and the page offers to Reconnect.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { FakeWakeLock, installPage, setGlobal, settle } from "./fake-dom.ts";
-import { FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
-import { missingIds } from "./helpers.ts";
+import { setGlobal, settle } from "./fake-dom.ts";
+import { installPhonePage, phonePageIds as ids } from "./phone-page-fake.ts";
+import { FakeSocket } from "./fake-rtc.ts";
+import { memoryStorage, missingIds } from "./helpers.ts";
 
-const ids = ["status", "start-box", "start-mic", "camera-box", "camera-toggle", "camera-flip", "camera-note", "record-box", "record-toggle", "record-overlay", "record-badge", "record-note", "stop", "preview", "level", "wake-note", "wake-video", "disconnect"];
-const page = installPage(ids, { preview: "video", "wake-video": "video", "record-overlay": "input", disconnect: "button" });
-page.el("level").append(page.document.createElement("div"));
+const page = installPhonePage();
 const navigated: string[] = [];
 setGlobal("location", { hash: "#room=r1&token=t1", origin: "https://game.test", assign: (url: string) => void navigated.push(url) });
-setGlobal("navigator", { mediaDevices: { getUserMedia: async () => fakeStream(["audio"]) }, wakeLock: new FakeWakeLock() });
-setGlobal("AudioContext", class {
-  createAnalyser() {
-    return { fftSize: 4, getFloatTimeDomainData: (a: Float32Array) => a.fill(0.1) };
-  }
-  createMediaStreamSource() {
-    return { connect() {} };
-  }
-  close() {}
-});
-setGlobal("requestAnimationFrame", () => 0);
-setGlobal("WebSocket", FakeSocket);
-setGlobal("RTCPeerConnection", FakePc);
+setGlobal("localStorage", memoryStorage());
 await import("../js/phone-page.js");
 
 test("the page declares a Disconnect button, in plain words", () => {
@@ -38,14 +25,29 @@ test("Disconnect before the microphone was started just goes back to the app", a
   assert.deepEqual(navigated, ["/"]);
 });
 
-test("Disconnect with the microphone on leaves the room first, so the TV forgets the phone, then goes back to the app", async () => {
+test("Disconnect with the microphone on leaves the room and offers to Reconnect to the same seat, with a way back to the app", async () => {
   navigated.length = 0;
   await page.el("start-mic").fire("click");
   await settle();
+  page.el("home-link").textContent = "Back to the app"; // the link inside it, as phone.html has it
   const socket = FakeSocket.last;
+  socket.receive({ type: "resume", secret: "s3cret" });
+  await settle();
   await page.el("disconnect").fire("click");
   await settle();
   assert.equal(socket.closed, true);
   assert.equal(page.el("status").textContent, "Disconnected.");
-  assert.deepEqual(navigated, ["/"]);
+  assert.deepEqual(navigated, [], "the page stays, to come back from");
+  assert.equal(page.el("start-box").hidden, false);
+  assert.equal(page.el("start-mic").textContent, "Reconnect");
+  assert.equal(page.el("home-link").hidden, false);
+  assert.equal(page.el("disconnect").hidden, true);
+
+  await page.el("start-mic").fire("click");
+  await settle();
+  assert.match(FakeSocket.last.url, /rooms\/r1\/ws/);
+  assert.match(FakeSocket.last.url, /&resume=s3cret$/);
+  assert.equal(page.el("home-link").hidden, true);
+  assert.equal(page.el("home-link").textContent, "Back to the app", "hiding the link must not empty it");
+  assert.equal(page.el("disconnect").hidden, false);
 });

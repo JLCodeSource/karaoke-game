@@ -6,7 +6,9 @@ import { describeDifficulty, stars } from "./difficulty.js";
 import { changeSong, explainStatus, fetchStatus, listSongs } from "./ingest.js";
 import { wordTimingOutcome } from "./word-timing.js";
 import { SORTS, applyLibrary, coverUrl, debounce, describeSong, libraryParams, songPage, type SongSummary } from "./library.js";
-import { createReporter, installBackingHook } from "./tv-bridge.js";
+import { createReporter, installBackingHook, installControlHook } from "./tv-bridge.js";
+import { applyControl, type PlayingPage } from "./play-controls.js";
+import { loadVoiceLevel, saveVoiceLevel } from "./voice-stage.js";
 import { createQueueClient, describeQueueError, inOrder, describeTurn, mayChange, nextWaiting, parseSingers, turnUrl } from "./queue.js";
 
 const queue = createQueueClient();
@@ -41,9 +43,10 @@ import { createElementMixer, createMixer, loadLevels, mixModeOf, saveLevels, wit
 import { applyShift, clampShift, describeShift, loadKey, saveKey } from "./key.js";
 import { heldNote, loadRange, saveRange, suggestShift, type VoiceRange } from "./voice-range.js";
 import { SHOW, loadSingerName, loadBoard, recordScore, saveSingerName, type BoardEntry } from "./scores.js";
+import { readText, writeText } from "./number-storage.js";
 import { STEP, clampOffset, formatOffset, loadNudge, lyricTime, saveNudge } from "./offset.js";
 
-import { byId as $, makeBadge, makeButton, setText } from "./dom.js";
+import { byId as $, makeBadge, makeButton, setText, keyIsTaken } from "./dom.js";
 import { describeError } from "./errors.js";
 import { insecureNotice, showSecureNotice } from "./secure-context.js";
 import { remoteLink } from "./tv.js";
@@ -480,6 +483,15 @@ function setup(loaded: Song): void {
   /** The status line for a microphone that would not start: a page without audio worklets says what to do, not what broke. */
   const micProblem = (which: string, e: unknown): string => (e instanceof MicUnsupportedError ? e.message : `${which} unavailable: ${describeError(e)}`);
 
+  /** Give the mixer a microphone to monitor and show its Voice level; false where there is no Web Audio for it. */
+  const offerMonitor = (stream: MediaStream): boolean => {
+    const mix = getMixer();
+    if (!mix.canMonitor) return false;
+    mix.attachMic(stream);
+    $("monitor-box").hidden = false;
+    return true;
+  };
+
   async function enableMic() {
     $<HTMLButtonElement>("mic").disabled = true;
     try {
@@ -490,12 +502,7 @@ function setup(loaded: Song): void {
         traceSource = "laptop";
         mic = started;
         micLatency = started.windowDelay;
-        const mix = getMixer();
-        if (mix.canMonitor) {
-          mix.attachMic(started.stream);
-          $("monitor-box").hidden = false;
-          $("headphones").hidden = levels.monitor === 0;
-        }
+        if (offerMonitor(started.stream)) $("headphones").hidden = levels.monitor === 0;
       }
       $<HTMLButtonElement>("mic").textContent = "Microphone on";
       $<HTMLButtonElement>("calibrate").disabled = fakeMic;
@@ -507,6 +514,17 @@ function setup(loaded: Song): void {
     }
   }
   $<HTMLButtonElement>("mic").onclick = enableMic;
+  /** On the TV the phone's singer is heard in the room, at the device's Voice level. */
+  const playPhoneVoice = (stream: MediaStream): void => {
+    if (offerMonitor(stream)) setVoiceLevel(loadVoiceLevel());
+  };
+  /** The monitor's slider and sound, as one: the TV's level is the device's, not the song's. */
+  const setVoiceLevel = (value: number): void => {
+    const slider = $<HTMLInputElement>("monitor-level");
+    slider.value = String(value);
+    slider.oninput?.(new Event("input"));
+    if (tvMode) saveVoiceLevel(value);
+  };
   // A phone's stream stands in for the microphone: same detector, plus the network delay on the latency.
   const takes = createTakeKeeper(song.id, () => signedIn !== null);
   // Over plain http the browser has no audioWorklet: say so before any phone joins, and offer the https address.
@@ -516,6 +534,7 @@ function setup(loaded: Song): void {
       takes.setStream(stream);
       await mic?.stop();
       const started = await startMic(onFrame, { stream });
+      if (tvMode) playPhoneVoice(stream);
       traceSource = "phone";
       mic = started;
       micLatency = started.windowDelay + ((await link?.networkDelay()) ?? 0);
@@ -681,9 +700,8 @@ function setup(loaded: Song): void {
   $("forward").onclick = () => jump(JUMP_SECONDS);
   window.addEventListener("keydown", (event) => {
     const delta = JUMP_KEYS[event.key];
-    const target = event.target as Element | null;
-    // a slider, a picker or a text box uses the arrows itself, and with a modifier they are the browser's
-    if (delta === undefined || event.altKey || event.ctrlKey || event.metaKey || /^(input|select|textarea)$/i.test(target?.tagName ?? "")) return;
+    // a slider, a picker or a text box uses the arrows itself
+    if (delta === undefined || keyIsTaken(event, /^(input|select|textarea)$/i)) return;
     event.preventDefault();
     jump(delta);
   });
@@ -695,6 +713,23 @@ function setup(loaded: Song): void {
     return audio.play();
   };
   $("play").onclick = togglePlay;
+  if (tvMode) {
+    const page: PlayingPage = {
+      playing: () => !audio.paused,
+      togglePlay: () => void togglePlay(),
+      jump,
+      vocalsOn: () => levels.guide > 0,
+      toggleVocals: () => $("vocals").click(),
+      setLevel: (channel, value) => (channel === "monitor" ? setVoiceLevel(value) : setSongLevels({ music: levels.music, guide: levels.guide, [channel]: value })),
+      setScene(id) {
+        if (!SCENES.some((option) => option.id === id)) return false;
+        backdropBox.value = id;
+        backdropBox.onchange?.(new Event("change"));
+        return true;
+      },
+    };
+    installControlHook(window, (message) => applyControl(page, message));
+  }
   /** Show whether the song is playing: the Play button's label, and the mark player.css reads to put the singing first. */
   const showPlaying = (playing: boolean): void => {
     $("play").textContent = playing ? "Pause" : "Play";
@@ -1053,10 +1088,10 @@ function renderBreakdown(rows: LineRow[]): void {
 
 /** A guest's result is kept under a name until they sign in and claim it (see account.html). */
 async function saveAsGuest(songId: string, summary: Summary, judgements: Tally, combo: ComboResult): Promise<void> {
-  const name = (prompt("Keep this score under a name (cancel to skip):", localStorage.getItem("karaoke.guest-name") ?? "") ?? "").trim();
+  const name = (prompt("Keep this score under a name (cancel to skip):", readText("karaoke.guest-name", globalThis.localStorage) ?? "") ?? "").trim();
   if (!name) return;
   try {
-    localStorage.setItem("karaoke.guest-name", name);
+    writeText("karaoke.guest-name", name, globalThis.localStorage);
     await saveGuestResult(name, songId, summary.score, resultDetails(summary, judgements, combo));
     $("saved").textContent = `Saved as ${name}: sign in later to claim your scores.`;
   } catch (err) {

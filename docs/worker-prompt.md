@@ -55,7 +55,9 @@ The coordinator fills in the task section below and starts the worker with it.
      for the new route in that `test:` and goes green with the `feat:`. Never add the entry in a later commit.
 4. **Finish:**
    - Merge the latest `origin/dev` into your branch. Never rebase: merge commits only.
-   - Run the full checks: `pre-commit run --all-files && TEST_EVERYTHING=1 scripts/test-changed.sh`, with a private
+   - Run the full checks once per PR, after your last change: `uvx pre-commit run --all-files && TEST_EVERYTHING=1 scripts/test-changed.sh`
+     (plus `--e2e` when `scripts/test-changed.sh --plan` says `e2e=run`). Earlier pushes rely on the pre-push hook's
+     run of the changed areas. Run the full set again only if you change something after it passed. Use a private
      `TMPDIR` that you delete afterwards: `TMPDIR=$(mktemp -d); trap 'rm -rf "$TMPDIR"' EXIT`.
      A pass is recorded for the tree, so the push afterwards (and the coordinator's review, if dev has not moved) prints
      that pass and runs nothing. Say in the PR which commit the full check passed on.
@@ -68,10 +70,10 @@ The coordinator fills in the task section below and starts the worker with it.
      through the real containers), and so does CI on your PR into `dev`. Don't skip it or push without a pass: a
      read-only-container change once passed the fast checks and broke separation, and only e2e catches that.
      `scripts/test-changed.sh --plan` says `e2e=run` when it will (`docs/testing.md`).
-   - Never wrap `scripts/test-changed.sh` in a manual `flock` of `/tmp/karaoke-gpu.lock`: it takes the lock itself,
-     so wrapping it deadlocks.
-   - Don't wrap `scripts/test-changed.sh` or `scripts/push.sh` in `flock /tmp/karaoke-fullcheck.lock` either: the script
-     takes that lock itself, only around the sections that start test servers or compose stacks (`docs/testing.md`).
+   - Run `scripts/test-changed.sh` and `scripts/push.sh` directly, in no `flock`. Full checks from several worktrees run
+     side by side: the script takes one of the machine's test slots itself, only around the sections that start test
+     servers or compose stacks, so a run may print that it is waiting for one (`docs/testing.md`). The checks run on the
+     CPU and take no GPU lock.
 5. **When blocked:** write down why, then stop.
    - Send the coordinator a message saying so. It answers every worker message, so wait for the reply: it may say
      how to carry on.

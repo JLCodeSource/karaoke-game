@@ -17,5 +17,5 @@ test("a song with no vocal track and no artist still opens, with saved correctio
   assert.equal(page.el("roll").width, 600);
   assert.equal(page.el("vocal").src, "");
   assert.equal(page.el("next-suspect").textContent, "No suspects");
-  assert.equal(page.el("where").textContent, "0.0-12.0 s of 1 s");
+  assert.equal(page.el("where").textContent, "0.0-1.0 s of 1 s");
 });

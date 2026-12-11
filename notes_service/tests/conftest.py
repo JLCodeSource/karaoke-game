@@ -148,7 +148,7 @@ async def command_consumer(redpanda_client: RedpandaClient, command_topic: str) 
     return NotesCommandConsumer(
         client=redpanda_client,
         topic=command_topic,
-        group_id="test-group",
+        group_id=f"test-group-{uuid.uuid4().hex[:8]}",  # its own: other suites share the broker
     )
 
 

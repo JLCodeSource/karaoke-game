@@ -10,10 +10,12 @@
 
 The server only relays. Text frames (JSON: WebRTC ``offer``/``answer``/``candidate``) and binary frames (audio chunks,
 the WebSocket fallback when WebRTC cannot connect) from the phone go to the player, and text frames from the player
-go to the phone. It tells each side when the other joins or leaves: ``{"type": "peer", "state": "joined"|"left"}``.
+go to the phone; the player's ``stall`` and ``recovered`` are also counted in the log.
+It tells each side when the other joins or leaves: ``{"type": "peer", "state": "joined"|"left"}``.
 One phone per room: the first phone is given a resume secret (``{"type": "resume", "secret": ...}``, its first
 message). A phone that joins while it is live is refused with 4423 unless it shows that secret (``&resume=``), and then
-it replaces the old connection. Once the phone has gone, any scan may join and gets a new secret. Rooms live in memory
+it replaces the old connection. A phone that has gone keeps its seat for ``PHONE_SEAT_GRACE_SECONDS``; after that any
+scan may join and gets a new secret. Rooms live in memory
 and end after ``PHONE_ROOM_HOURS``, or ``PHONE_IDLE_MINUTES`` with nobody in them; the room code is 8 characters and
 each side has its own random token.
 """
@@ -21,6 +23,7 @@ each side has its own random token.
 import contextlib
 import ipaddress
 import json
+import logging
 import os
 import secrets
 import socket
@@ -43,6 +46,7 @@ from rate_limit import limit_by_address
 from settings import get_settings
 
 router = APIRouter()
+logger = logging.getLogger("karaoke")
 Role = Literal["player", "phone"]
 CLOSE_BAD_TOKEN = 4401
 CLOSE_NO_ROOM = 4404
@@ -55,7 +59,7 @@ CLOSE_RATE_LIMITED = 4429
 CLOSE_BAD_MESSAGE = 4400
 SIGNALS: dict[Role, frozenset[str]] = {  # the JSON message types each side's page sends (frontend/js/phone.ts)
     "phone": frozenset({"offer", "answer", "candidate", "record", "seat"}),
-    "player": frozenset({"offer", "answer", "candidate", "record-state"}),
+    "player": frozenset({"offer", "answer", "candidate", "record-state", "stall", "recovered"}),
 }
 
 
@@ -92,6 +96,7 @@ class Seat:
     """One phone's place in a room: its connection while it has one, and the secret it shows to take it again."""
 
     def __init__(self) -> None:
+        self.held_until = 0.0  # until then a phone that left keeps this seat
         self.id = secrets.token_urlsafe(6)
         self.resume = secrets.token_urlsafe(24)
         self.name = ""  # the signed-in player's, else what the phone calls itself
@@ -124,8 +129,10 @@ class Room:
         self.expires = now + settings.phone_room_hours * 3600
         self.idle_seconds = settings.phone_idle_minutes * 60
         self.max_seats = settings.phone_max_seats
+        self.grace_seconds = settings.phone_seat_grace_seconds
         self.opened = now
         self.last_active = now
+        self.stalls = self.recoveries = 0  # how often the phone's media stopped, and moved again
 
     def alive(self) -> bool:
         """Not past its hours, and not idle: nobody in it for ``PHONE_IDLE_MINUTES``."""
@@ -141,20 +148,23 @@ class Room:
         if shown is not None:
             for seat in self.seats.values():
                 if _same_secret(shown, seat.resume):
+                    seat.mic = seat.mic and self.mic_free(seat)  # another may have taken its place at the mic
+                    self.hold_seat(seat)
                     return seat
         if len(self.seats) >= self.max_seats:
-            gone = next((seat.id for seat in self.seats.values() if seat.id not in self.sockets), None)
+            gone = next((seat.id for seat in self.seats.values() if not self.taken(seat)), None)
             if gone is None:
                 return None
             del self.seats[gone]
         seat = Seat()
         seat.mic = self.mic_free()
+        self.hold_seat(seat)
         self.seats[seat.id] = seat
         return seat
 
     def mic_free(self, asking: Seat | None = None) -> bool:
         """Whether fewer than ``MAX_SINGERS`` seats other than ``asking`` have their mic on."""
-        return sum(seat.mic for seat in self.seats.values() if seat is not asking) < MAX_SINGERS
+        return sum(seat.mic for seat in self.seats.values() if seat is not asking and self.taken(seat)) < MAX_SINGERS
 
     def change_seat(self, seat: Seat, message: dict[str, object]) -> str | None:
         """Apply a phone's ``seat`` message; why part of it was refused, else None. TypeError for a wrong shape."""
@@ -178,8 +188,27 @@ class Room:
     def live_phones(self) -> list[tuple[Seat, WebSocket]]:
         return [(seat, self.sockets[seat.id]) for seat in self.seats.values() if seat.id in self.sockets]
 
+    def hold_seat(self, seat: Seat) -> None:
+        """Its phone has left (or is still on its way in): keep the seat, and its mic, for a while."""
+        seat.held_until = time.monotonic() + self.grace_seconds
+
+    def taken(self, seat: Seat) -> bool:
+        """Whether the seat is still its phone's: connected, or held for it to come back to."""
+        return seat.id in self.sockets or time.monotonic() < seat.held_until
+
     def touch(self) -> None:
         self.last_active = time.monotonic()
+
+    def count_health(self, kind: str | None) -> None:
+        """Log a stall or a recovery the player reports: counts only, nothing that says whose room it is."""
+        if kind == "stall":
+            self.stalls += 1
+        elif kind == "recovered":
+            self.recoveries += 1
+        else:
+            return
+        word = "stalled" if kind == "stall" else "recovered"
+        logger.info("phone link %s (stalls in this room: %d, recoveries: %d)", word, self.stalls, self.recoveries)
 
 
 class Rooms:
@@ -351,6 +380,11 @@ async def _send(socket: WebSocket | None, message: dict[str, object]) -> None:
             await socket.send_json(message)
 
 
+async def _tell(socket: WebSocket | None, state: str, seat: Seat | None = None) -> None:
+    """Say that the other side is here or has left; the player also hears which seat."""
+    await _send(socket, {"type": "peer", "state": state, **({"seat": seat.info()} if seat else {})})
+
+
 async def _close(socket: WebSocket | None, code: int) -> None:
     """Close another connection of the room with ``code``, if there is one still open."""
     if socket is not None:
@@ -358,14 +392,16 @@ async def _close(socket: WebSocket | None, code: int) -> None:
             await socket.close(code)
 
 
-async def _tell(socket: WebSocket | None, state: str, seat: Seat | None = None) -> None:
-    """Say that the other side is here or has left; the player also hears which seat."""
-    await _send(socket, {"type": "peer", "state": state, **({"seat": seat.info()} if seat else {})})
-
-
 def _frame_size(text: str | None, data: bytes | None) -> int:
     """A frame's size in bytes (a text frame's characters can take several each)."""
     return len(text.encode()) if text is not None else len(data or b"")
+
+
+def _size_refusal(size: int, max_frame: int, flood: Flood) -> int | None:
+    """The close code for a frame of ``size`` bytes that is too big or one too many, else None."""
+    if size > max_frame:
+        return CLOSE_TOO_BIG
+    return None if flood.allows(size) else CLOSE_RATE_LIMITED
 
 
 def _signal(text: str, role: Role) -> dict[str, object] | None:
@@ -416,12 +452,9 @@ async def _relay(room: Room, seat: Seat | None, websocket: WebSocket) -> None:
             return
         room.touch()
         text, data = message.get("text"), message.get("bytes")
-        size = _frame_size(text, data)
-        if size > max_frame:
-            await websocket.close(CLOSE_TOO_BIG)
-            return
-        if not flood.allows(size):
-            await websocket.close(CLOSE_RATE_LIMITED)
+        refused = _size_refusal(_frame_size(text, data), max_frame, flood)
+        if refused is not None:
+            await websocket.close(refused)
             return
         refused = await _forward(room, seat, text, data)
         if refused is not None:
@@ -436,7 +469,9 @@ async def _forward(room: Room, seat: Seat | None, text: str | None, data: bytes 
         signal = _signal(text, "player" if seat is None else "phone")
         if signal is None:
             return CLOSE_BAD_MESSAGE
-        if seat is not None and signal["type"] == "seat":
+        if seat is None:
+            room.count_health(str(signal["type"]))
+        elif signal["type"] == "seat":
             return await _change_seat(room, seat, signal)
         for target in _targets(room, seat, signal):
             await _send(target, signal)
@@ -539,4 +574,5 @@ async def _serve(room: Room, seat: Seat | None, websocket: WebSocket) -> None:
                 for _, theirs in room.live_phones():
                     await _tell(theirs, "left")
             else:
+                room.hold_seat(seat)
                 await _tell(room.sockets.get("player"), "left", seat)

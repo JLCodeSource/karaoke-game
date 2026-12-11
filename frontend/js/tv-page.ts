@@ -1,9 +1,11 @@
 // The TV page (tv.html): the night on a big screen. Wiring only: tv.ts decides, this draws.
 import { isHost } from "./account.js";
-import { byId as $, say } from "./dom.js";
+import { byId as $, keyIsTaken, say } from "./dom.js";
+import { controlMessage, type ControlId } from "./controls.js";
+import type { LinkHealth } from "./phone.js";
 import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
-import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
+import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushControl, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
 import { insecureNotice, showSecureNotice } from "./secure-context.js";
 import { createDirector, createJoinCodes, headline, HTTPS_NOTE, remoteLink, type JoinScreen, type RemoteLink, type Scoreboard, type TvScreen } from "./tv.js";
 import { watchDesk } from "./tv-desk.js";
@@ -50,10 +52,25 @@ videoSelect.onchange = () => {
   if (mode) video.setMode(mode);
 };
 videoElement.addEventListener("error", () => video.failed());
+/** The keys that work the song: a keyboard or a presenter's clicker at the TV. */
+const SONG_KEYS: Readonly<Record<string, ControlId>> = { ArrowLeft: "back5", ArrowRight: "forward5" };
+
 window.addEventListener("keydown", (event) => {
-  if ((event as KeyboardEvent).key !== "v") return;
-  video.setMode(nextVideoMode(video.mode()));
-  showMode();
+  const { key } = event as KeyboardEvent;
+  if (key === "v") {
+    video.setMode(nextVideoMode(video.mode()));
+    showMode();
+    return;
+  }
+  const space = key === " ";
+  // a picker uses the arrows itself, space presses a button, and with a modifier the keys are the browser's
+  const own = space ? /^(select|input|button|a)$/i : /^(select|input)$/i;
+  const id = SONG_KEYS[key];
+  if ((!space && !id) || keyIsTaken(event as KeyboardEvent, own)) return;
+  event.preventDefault();
+  const send = (control: ControlId): boolean => pushControl(frame.contentWindow, controlMessage(control));
+  if (id) send(id);
+  else if (!send("pause")) send("play"); // the player says whether pausing changed anything
 });
 
 /** The performance on video: only when the singer's phone asks, and only for a turn a signed-in singer queued for
@@ -76,6 +93,17 @@ installVideoSink(window, {
   record: (request) => keeper.request(request),
 });
 
+/** How long "Phone is back" stays on screen. */
+const BACK_MS = 3000;
+let linkNote: ReturnType<typeof setTimeout> | undefined;
+/** The phone's media: reconnecting until it is moving again, then back for a moment (null: say nothing). */
+function showLink(health: LinkHealth | null): void {
+  clearTimeout(linkNote);
+  say("tv-link", health === null ? null : health === "reconnecting" ? "Reconnecting to the phone..." : "Phone is back.");
+  if (health === "back") linkNote = setTimeout(() => showLink(null), BACK_MS);
+}
+rooms.onHealth(showLink);
+
 /** A TV with no host signed in still keeps the night's board, as guests, but no account's score or video: say so. */
 async function showHostNotice(): Promise<void> {
   const host = await isHost().catch(() => false);
@@ -87,6 +115,7 @@ function open(turn: Turn | null): void {
   if (turn) void showHostNotice();
   keeper.turn(turn); // and without the last singer's say-so to record
   keeper.singer(null);
+  showLink(null);
   video.show(null); // a new turn starts without the last singer's video; its own phone sends its own
   frame.src = turn ? tvPlayerUrl(turn, { debug: params.get("debug"), fakemic: params.has("fakemic") }) : "about:blank";
   frame.hidden = turn === null;

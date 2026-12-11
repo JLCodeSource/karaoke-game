@@ -1,11 +1,14 @@
 // Playwright Test for the multi-browser workflow tests (frontend/e2e/specs), against a real compose stack.
 // scripts/e2e-browser.sh runs it; scripts/test-changed.sh's e2e step brings the stack up first and down after.
-//   E2E_API_URL  where the stack's karaoke-app is (the player and the API), e.g. http://localhost:8000
+//   E2E_API_URL  where the stack's karaoke-app is (the player and the API); required: no default port to collide on
 //   KARAOKE_API_KEY  the stack's API key, for seeding songs
 //   PLAYWRIGHT_CHANNEL=chrome  the installed Chrome instead of Playwright's own build
 import { defineConfig } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
+
+const apiUrl = process.env.E2E_API_URL;
+if (!apiUrl) throw new Error("E2E_API_URL is not set: point it at the e2e stack's karaoke-app (scripts/test-changed.sh sets it)");
 import { sungWav, TUNE } from "./harness/wav.mjs";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
@@ -38,7 +41,7 @@ export default defineConfig({
     ["html", { outputFolder: path.join(results, "report"), open: "never" }],
   ],
   use: {
-    baseURL: process.env.E2E_API_URL || "http://localhost:8000",
+    baseURL: apiUrl,
     actionTimeout: 30_000, // a click or fill that waits longer than this fails with the test's name
     navigationTimeout: 60_000,
     trace: "retain-on-failure",

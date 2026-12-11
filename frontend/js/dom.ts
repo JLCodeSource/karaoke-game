@@ -42,6 +42,8 @@ export function coverImage(src: string, title = ""): HTMLImageElement {
   img.alt = "";
   img.loading = "lazy";
   if (title) img.title = title;
+  // art that cannot be read leaves the cell empty, as for a song with none, not the browser's broken-image icon
+  img.addEventListener("error", () => img.remove());
   return img;
 }
 
@@ -51,4 +53,10 @@ export function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = 
   if (className) el.className = className;
   if (text) el.textContent = text;
   return el;
+}
+
+/** Whether a key press is not the page's to handle: it goes with a modifier (the browser's), or the element it lands on
+ * (a tag matching `ownedBy`) uses it itself. */
+export function keyIsTaken(event: KeyboardEvent, ownedBy: RegExp): boolean {
+  return event.altKey || event.ctrlKey || event.metaKey || ownedBy.test((event.target as Element | null)?.tagName ?? "");
 }

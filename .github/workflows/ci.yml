@@ -17,13 +17,14 @@ name: CI
 # semgrep's small ruleset, both seconds; ruff's S rules (bandit) are part of Lint. The full level adds what is slower
 # or only worth doing per batch: the dependency audits (pip-audit, npm audit) and the secret scan of the whole history.
 #
-# Beads, Markdown and docs alone run nothing. A newer push cancels the run it replaces.
+# A pull request always runs the fast level, even for beads, Markdown or docs alone: dev requires "Fast checks", and a
+# check that never reports would block the merge. Pushes of beads, Markdown or docs alone run nothing. A newer push
+# cancels the run it replaces.
 
 on:
   pull_request:
     branches: [main, dev]
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore: [".beads/**", "**/*.md", "docs/**", "LICENSE"]
   push:
     branches: [main, dev]
     paths-ignore: [".beads/**", "**/*.md", "docs/**", "LICENSE"]

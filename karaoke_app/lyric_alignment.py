@@ -14,6 +14,7 @@ from store import SongStore
 
 RATE = 16000
 DECODE_TIMEOUT = 120
+CRUSHED_LINE = 0.1  # seconds: no sung line is this short, so one that is has been squeezed by the clamping
 
 
 class AlignError(RuntimeError):
@@ -51,6 +52,15 @@ def decode_mono(data: bytes) -> tuple[np.ndarray, int]:
     return np.frombuffer(done.stdout, dtype="<f4"), RATE
 
 
+def _stem(data: bytes) -> tuple[np.ndarray, int]:
+    """The decoded stem, refused when there is nothing in it."""
+    samples, rate = decode_mono(data)
+    if not len(samples):
+        msg = "the vocal stem is empty"
+        raise AlignError(msg)
+    return samples, rate
+
+
 def _retimed(words: list[LyricItem], old: tuple[float, float], new: tuple[float, float]) -> list[LyricItem]:
     """Words moved from the span ``old`` (start, duration) to ``new``, keeping where each sits inside the line."""
     scale = new[1] / old[1] if old[1] > 0 else 1.0
@@ -65,6 +75,10 @@ def _retimed(words: list[LyricItem], old: tuple[float, float], new: tuple[float,
 
 
 def _aligned(result: Alignment, known_words: WordTimedLyrics | None) -> AlignedLyrics:
+    crushed = sum(line.duration < CRUSHED_LINE for line in result.lines)
+    if crushed * 4 > len(result.lines):  # an odd overlapping line may be short; a quarter of the song may not
+        msg = f"the aligner squeezed {crushed} of {len(result.lines)} lines to nothing, so the original times are kept"
+        raise AlignError(msg)
     lines: list[AlignedLine] = []
     for i, line in enumerate(result.lines):
         words = [LyricItem(text=w.text, start=round(w.start, 3), duration=round(w.duration, 3)) for w in line.words]
@@ -78,10 +92,7 @@ def _aligned(result: Alignment, known_words: WordTimedLyrics | None) -> AlignedL
 def align(lyrics: list[LyricItem], vocals: bytes, known_words: WordTimedLyrics | None = None) -> AlignedLyrics:
     """Align lines to the vocal stem. With LRCLIB's word timing, its lines are the starting point and its words keep
     their places inside each line (moved with it) instead of being spread by letter count."""
-    samples, rate = decode_mono(vocals)
-    if not len(samples):
-        msg = "the vocal stem is empty"
-        raise AlignError(msg)
+    samples, rate = _stem(vocals)
     start_lines = known_words.line_items() if known_words else lyrics
     result = align_lines([(item.text, item.start, item.duration) for item in start_lines], samples, rate)
     return _aligned(result, known_words)
@@ -135,8 +146,5 @@ def _rough_times(lines: list[str], samples: np.ndarray, rate: int) -> list[tuple
 def align_plain(lines: list[str], vocals: bytes) -> AlignedLyrics:
     """Time untimed lyrics (one string per line) against the vocal stem: spread over the singing, then fitted as
     ordinary lyric lines are."""
-    samples, rate = decode_mono(vocals)
-    if not len(samples):
-        msg = "the vocal stem is empty"
-        raise AlignError(msg)
+    samples, rate = _stem(vocals)
     return _aligned(align_lines(_rough_times(lines, samples, rate), samples, rate), None)
