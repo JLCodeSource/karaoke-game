@@ -15,7 +15,7 @@
   <nav aria-label="Main"><a href="./">Library</a><a href="tv.html" aria-current="page">Play</a><a href="account.html">Account</a></nav>
   <span id="site-who" class="site-who" hidden></span>
 </header>
-<main>
+<main id="player-page">
   <img id="cover" class="cover" alt="" hidden>
   <h1>Karaoke Player <small id="title"></small> <a id="party-mode" class="small" href="tv.html">Party mode</a> <a id="check-notes" class="small" hidden>Check the notes</a> <a id="compare" class="small" hidden>Compare separations</a> <small id="account" class="account"><a id="account-link" href="account.html">Sign in</a></small></h1>
   <form id="song-form" class="controls" hidden>
@@ -175,6 +175,7 @@
     <a id="tv-solo" href="player.html">Solo mode</a>
   </header>
   <main>
+    <div id="tv-stage" hidden></div>
     <iframe id="tv-frame" title="The song" allow="autoplay" hidden></iframe>
     <div id="tv-video-box" data-layout="hidden" hidden><video id="tv-video" muted playsinline autoplay aria-label="The singer"></video></div>
     <section id="tv-boards" aria-label="Scoreboard" hidden>

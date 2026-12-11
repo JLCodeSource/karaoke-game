@@ -7,7 +7,7 @@ interface StartPage {
   getElementById(id: string): { hidden: boolean } | null;
 }
 
-export async function startPlaying(search: string, document: StartPage, load: (module: string) => Promise<unknown>): Promise<void> {
+export async function startPlaying(search: string, document: StartPage, load: (module: string) => Promise<unknown>, _host: object = {}): Promise<void> {
   if (!partyScreen(search)) {
     await load("./app.js");
     return;
