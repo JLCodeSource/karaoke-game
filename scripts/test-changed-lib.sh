@@ -272,17 +272,18 @@ MOST_SHARDS=3
 
 take_shard_slots() {
   local base=${KARAOKE_FULLCHECK_LOCK:-/tmp/karaoke-fullcheck.lock} slots=${KARAOKE_TEST_SLOTS:-$(default_slots)} slot admit shard_slot
+  local by_hand=${KARAOKE_E2E_SHARDS:-}
   e2e_shards=1
   exec {admit}>>"$base.admit"
   flock "$admit"
-  if [ -n "${KARAOKE_E2E_SHARDS:-}" ] || may_start "$base" "$slots"; then
-    for ((slot = 0; slot < slots && e2e_shards < ${KARAOKE_E2E_SHARDS:-$MOST_SHARDS}; slot++)); do
-      [ -n "${KARAOKE_E2E_SHARDS:-}" ] || machine_has_room "$e2e_shards" || break
+  if [ -n "$by_hand" ] || may_start "$base" "$slots"; then
+    for ((slot = 0; slot < slots && e2e_shards < ${by_hand:-$MOST_SHARDS}; slot++)); do
+      [ -n "$by_hand" ] || machine_has_room "$e2e_shards" || break
       if claim_slot "$base.$slot" shard_slot; then e2e_shards=$((e2e_shards + 1)); fi
     done
   fi
   exec {admit}>&-
-  e2e_shards=${KARAOKE_E2E_SHARDS:-$e2e_shards}
+  e2e_shards=${by_hand:-$e2e_shards}
 }
 
 # Sections that don't depend on each other run side by side, KARAOKE_TEST_JOBS at once (default: default_slots). Each one
