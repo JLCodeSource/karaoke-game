@@ -56,6 +56,7 @@ export function installPlayer(search: string): PlayerPage {
   setGlobal("window", {
     devicePixelRatio: 2,
     addEventListener: (type: string, handler: () => void) => void (windowHandlers[type] ??= []).push(handler),
+    removeEventListener: (type: string, handler: () => void) => void (windowHandlers[type] = (windowHandlers[type] ?? []).filter((h) => h !== handler)),
   });
   setGlobal("Option", FakeOption);
   setGlobal("requestAnimationFrame", (fn: () => void) => frames.push(fn));
