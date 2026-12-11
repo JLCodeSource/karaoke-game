@@ -9,7 +9,7 @@ from sqlalchemy import text
 
 from db import make_engine, make_sessions
 from find_missing import BATCH_OVER, MAX_ATTEMPTS, Lookup, Runner
-from find_missing_store import Progress, RunInProgressError, RunStore
+from find_missing_store import ItemRow, Progress, RunInProgressError, RunRow, RunStore
 from lookups import LookupFailedError
 
 START = datetime(2030, 1, 1, tzinfo=UTC)
@@ -199,3 +199,11 @@ async def test_an_unexpected_error_is_logged_without_its_message(store: RunStore
     assert "lyrics lookup failed" in caplog.text
     assert "RuntimeError" in caplog.text
     assert "Lanterns" not in caplog.text
+
+
+def test_the_models_declare_the_indexes_the_migration_makes() -> None:
+    declared = {
+        index.name: index.unique for row in (RunRow, ItemRow) for index in row.metadata.tables[row.__tablename__].indexes
+    }
+
+    assert declared == {"uq_find_missing_running": True, "ix_find_missing_items_run": False}
