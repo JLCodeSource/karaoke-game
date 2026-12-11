@@ -58,9 +58,8 @@ class AppSettings:
 
     async def switch(self, name: str) -> bool | None:
         """The stored switch, or None when it was never set."""
-        async with self.sessions() as session:
-            row = await session.get(AppSetting, name)
-        return None if row is None else row.value == "on"
+        value = await self._value(name)
+        return None if value is None else value == "on"
 
     async def _store(self, name: str, value: str) -> None:
         row = insert(AppSetting).values(name=name, value=value)
@@ -70,15 +69,19 @@ class AppSettings:
 
     async def secret(self, name: str) -> str | None:
         """The stored secret, or None when there is none or it was sealed with another KARAOKE_API_KEY."""
-        async with self.sessions() as session:
-            row = await session.get(AppSetting, name)
-        if row is None:
+        sealed = await self._value(name)
+        if sealed is None:
             return None
         try:
-            return _cipher().decrypt(row.value.encode()).decode()
+            return _cipher().decrypt(sealed.encode()).decode()
         except (InvalidToken, NoEncryptionKeyError):
             logger.warning("The stored %s cannot be read with this KARAOKE_API_KEY: enter it again", name)
             return None
+
+    async def _value(self, name: str) -> str | None:
+        async with self.sessions() as session:
+            row = await session.get(AppSetting, name)
+        return None if row is None else row.value
 
     async def remove(self, name: str) -> None:
         async with self.sessions() as session, session.begin():
