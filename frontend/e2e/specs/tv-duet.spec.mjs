@@ -40,6 +40,13 @@ test("a duet: two phones sing one turn on the TV, each with a score", async ({ o
   await expect.poll(async () => Number(await tv.page.locator("#tv-score").textContent()), { message: "the first singer's score", timeout: 20_000 }).toBeGreaterThan(5);
   await expect(song.locator("#second-score"), "the second singer's score").toHaveText(/^\D+ [1-9]\d*$/, { timeout: 20_000 });
 
+  // the TV makes a code for a named singer: the room's join link with their name to fill in, and its QR code
+  await expect(tv.page.locator("#tv-code-singer option")).toHaveText(["Ann", "Bob"]);
+  await tv.page.locator("#tv-code-singer").selectOption("Bob");
+  await tv.page.locator("#tv-code-show").click();
+  await expect(tv.page.locator("#tv-code-qr svg")).toBeVisible();
+  await expect(tv.page.locator("#tv-code-link")).toHaveAttribute("href", /#.*\bsinger=Bob\b/);
+
   await phones[1].page.locator("#stop").tap();
   await expect(song.locator("#second-score"), "the second singer has gone").toBeHidden({ timeout: 15_000 });
   await expect(song.locator("#phone-status"), "the first singer's phone is still there").toHaveText("Phone connected.");

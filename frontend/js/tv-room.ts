@@ -2,6 +2,8 @@
 // the one a player of its own opens (phone.ts), while the room and the call with the phone stay with this page.
 import type { openPhoneLink, PhoneLink } from "./phone.js";
 import type { SingerFeed } from "./second-singer.js";
+import { defaultFetch } from "./http.js";
+import { fetchJoinCode, type JoinCode } from "./join-code.js";
 import { openRoomClient, singerSeats, type Seat, type RoomClientOptions, type RoomClient, type SeatEvent } from "./room-client.js";
 
 export type LinkRequest = Pick<Parameters<typeof openPhoneLink>[0], "room" | "release" | "onStream" | "onState" | "onHealth" | "onRecordingRequest" | "onClosed"> & {
@@ -10,11 +12,16 @@ export type LinkRequest = Pick<Parameters<typeof openPhoneLink>[0], "room" | "re
 };
 
 /** A link for each turn's player, and the TV page's say on who the turn's singers are. */
-export type TvRoom = ((request: LinkRequest) => Promise<PhoneLink>) & { singers(names: readonly string[]): void };
+export type TvRoom = ((request: LinkRequest) => Promise<PhoneLink>) & {
+  singers(names: readonly string[]): void;
+  /** The room's join code for a singer's name: their phone opens with it filled in. */
+  joinCode(singer: string): Promise<JoinCode>;
+};
 
 export interface TvRoomOptions {
   openClient?: (options: RoomClientOptions) => Promise<RoomClient>;
   makeStream?: (tracks: MediaStreamTrack[]) => MediaStream;
+  fetchImpl?: typeof fetch;
 }
 
 /** The link of the turn's player, and the stream it was last handed (`sound`: the seat's audio that stream carries). */
@@ -26,7 +33,7 @@ interface Player {
   second: MediaStream | null;
 }
 
-export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks) => new MediaStream(tracks) }: TvRoomOptions = {}): TvRoom {
+export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks) => new MediaStream(tracks), fetchImpl = defaultFetch }: TvRoomOptions = {}): TvRoom {
   let client: RoomClient | null = null;
   let player: Player | null = null; // only the latest player hears the room
   let singers: readonly string[] = []; // who the turn on stage is for
@@ -163,6 +170,10 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
     return opened;
   };
   return Object.assign(link, {
+    async joinCode(singer: string): Promise<JoinCode> {
+      if (!client) throw new Error("No phone room yet: it opens with the first turn");
+      return fetchJoinCode(client.room, singer, fetchImpl);
+    },
     singers(names: readonly string[]): void {
       if (names.join("\n") === singers.join("\n")) return;
       singers = [...names];

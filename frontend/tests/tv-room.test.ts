@@ -192,3 +192,25 @@ test("the next turn's player of the same pair hears of the second singer at once
   await settle();
   assert.deepEqual(two.feeds, ["Bob 1 0.02"]);
 });
+
+/** The room's join-code requests (url and body) go to `calls`; the code it answers is Ann's. */
+function codeRoom(calls: { url: string; body: unknown }[]) {
+  const answer = fetchStub((url, init) => {
+    calls.push({ url, body: JSON.parse(String(init?.body)) as unknown });
+    return reply({ join_url: "https://x/phone.html#room=r1&token=ph&singer=Ann", qr_svg: "<svg id=ann/>" });
+  });
+  return createTvRoom({ openClient: (options) => openRoomClient({ ...options, fetchImpl, origin: "https://x", makeStream: streamOf, ...fakeImpls }), makeStream: streamOf, fetchImpl: answer });
+}
+
+test("a join code for a singer is asked of the room the TV holds, with its player token", async () => {
+  const calls: { url: string; body: unknown }[] = [];
+  const open = codeRoom(calls);
+  await open(player().request);
+  const code = await open.joinCode("Ann");
+  assert.deepEqual(code, { joinUrl: "https://x/phone.html#room=r1&token=ph&singer=Ann", qrSvg: "<svg id=ann/>" });
+  assert.deepEqual(calls, [{ url: `/api/v1/phone/rooms/r${opened}/join-code`, body: { token: "pk", singer: "Ann" } }]);
+});
+
+test("there is no join code before a player has opened the room", async () => {
+  await assert.rejects(codeRoom([]).joinCode("Ann"), /No phone room yet/);
+});
