@@ -113,7 +113,7 @@ class RunStore:
             if run is None:
                 return None
             query = select(ItemRow.state, func.count()).where(ItemRow.run_id == run.run_id).group_by(ItemRow.state)
-            counts: dict[str, int] = dict((await session.execute(query)).tuples().all())
+            counts: dict[str, int] = dict((await session.execute(query)).all())
         return Progress(
             run_id=run.run_id,
             state=run.state,
