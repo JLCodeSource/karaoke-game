@@ -1,14 +1,13 @@
 // Keeps the phone's screen on while it is the microphone: a sleeping screen suspends the page and drops the connection.
 // The Screen Wake Lock API gives the lock, but the browser drops it whenever the page is hidden, so it is asked for
 // again each time the page is visible. A refused or lost lock is reported through `onNote`; it never stops the call.
+import { describeError as reason } from "./errors.js";
 
 const NOTES = {
   fallback: "This browser cannot lock the screen, so the page is playing a video you cannot see to keep it awake. If the screen still sleeps, raise the phone's screen timeout.",
   lost: "The screen may sleep: the phone took the screen lock back. Your voice keeps going to the player while this page is open.",
   refused: (why: string) => `Could not keep the screen on (${why}). Your voice is still going to the player: keep this page in front and the screen awake.`,
 };
-
-const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export interface WakeLock {
   /** Hold the screen on from now until `release()`. Never rejects: trouble goes to `onNote`. */

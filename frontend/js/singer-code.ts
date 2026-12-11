@@ -1,5 +1,6 @@
 // The TV's code for one named singer's phone: who it can be asked for, and what the TV says of the answer.
 import type { JoinCode } from "./join-code.js";
+import { describeError } from "./errors.js";
 
 export interface CodeScreen {
   code(code: JoinCode, singer: string): void;
@@ -24,6 +25,6 @@ export async function askForCode(singer: string, joinCode: (singer: string) => P
   try {
     screen.code(await joinCode(singer), singer);
   } catch (err) {
-    screen.problem(`Could not make a code for ${singer}: ${err instanceof Error ? err.message : String(err)}`);
+    screen.problem(`Could not make a code for ${singer}: ${describeError(err)}`);
   }
 }
