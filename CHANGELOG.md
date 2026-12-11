@@ -26,6 +26,16 @@
   (kept on that device). Recorded performances use the same voice mix. If the room howls, turn the Voice level down.
 * A keyboard or presenter's clicker at the TV works the song: left and right arrows jump 5 s, space plays and pauses.
 
+### Find what's missing
+
+* A host can press **Find what's missing** on the library page. It looks up every missing name, lyric, word timing,
+  cover and album for the folder files and the songs in the game, one lookup at a time, in batches of 50 with a pause
+  when there are more than 100 (`FIND_MISSING_BATCH`, `FIND_MISSING_PAUSE_SECONDS`).
+* Every device sees the progress; a host can cancel and resume it, and it carries on after a restart. A failed lookup
+  is tried again later and never recorded as "not found".
+* Covers and albums found for folder files are shown and go into the game when the file is added.
+* MusicBrainz, AcoustID and LRCLIB each have one request limit shared by every lookup.
+
 ### A phone gets back in without the QR code, and a frozen stream recovers by itself
 
 * **Disconnect** now leaves the phone on its page with a **Reconnect** button, and a closed tab offers the same when

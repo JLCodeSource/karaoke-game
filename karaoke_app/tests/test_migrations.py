@@ -44,6 +44,7 @@ MIGRATION_TABLES["0011"] = MIGRATION_TABLES["0010"] | {"music_folders", "music_f
 MIGRATION_TABLES["0012"] = MIGRATION_TABLES["0011"]  # music file timing: columns on music_files
 MIGRATION_TABLES["0013"] = MIGRATION_TABLES["0012"]  # music file names: columns on music_files
 MIGRATION_TABLES["0014"] = MIGRATION_TABLES["0013"]  # administrators: columns on players
+MIGRATION_TABLES["0015"] = MIGRATION_TABLES["0014"] | {"find_missing_runs", "find_missing_items"}
 
 
 def _plain(url: str) -> str:

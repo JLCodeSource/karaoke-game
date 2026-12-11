@@ -8,6 +8,8 @@ from shared.separation_options import get_option
 
 DEFAULT_IMPORT_SEPARATION_OPTIONS = "fast,melband,high,bsr368"
 DEFAULT_MAX_UPLOAD_MB = 100
+DEFAULT_FIND_MISSING_BATCH = 50  # lookups between pauses, when a run has more than 100
+DEFAULT_FIND_MISSING_PAUSE_SECONDS = 60.0
 DEFAULT_PITCH_TRACE_MAX_BYTES = 2 * 1024 * 1024  # two minutes of 100 frames a second is about 1 MB
 DEFAULT_MAX_COUNT = 200  # pitch traces kept; saving another drops the oldest
 DEFAULT_MAX_AGE_DAYS = 7.0  # pitch traces older than this are dropped
@@ -98,6 +100,8 @@ class Settings:
     max_sidecar_bytes: int
     max_cover_bytes: int
     enrich_online: bool  # look up missing lyrics and cover art on LRCLIB / MusicBrainz (ENRICH_ONLINE=0 to stop)
+    find_missing_batch: int = DEFAULT_FIND_MISSING_BATCH  # FIND_MISSING_BATCH
+    find_missing_pause_seconds: float = DEFAULT_FIND_MISSING_PAUSE_SECONDS  # FIND_MISSING_PAUSE_SECONDS
     # the separation options an import runs, fastest first: the first makes the song playable, the rest run later
     import_separation_options: tuple[str, ...] = ()
     music_writable: bool = False  # mounted read-write (MUSIC_READ_ONLY=false): a host may rename files
@@ -178,6 +182,8 @@ def get_settings() -> Settings:
         max_audio_seconds=config.max_audio_seconds(),
         max_sidecar_bytes=_int_env("MAX_SIDECAR_BYTES", DEFAULT_MAX_SIDECAR_BYTES),
         max_cover_bytes=_int_env("MAX_COVER_BYTES", DEFAULT_MAX_COVER_BYTES),
+        find_missing_batch=max(1, _int_env("FIND_MISSING_BATCH", DEFAULT_FIND_MISSING_BATCH)),
+        find_missing_pause_seconds=_float_env("FIND_MISSING_PAUSE_SECONDS", DEFAULT_FIND_MISSING_PAUSE_SECONDS),
         enrich_online=os.getenv("ENRICH_ONLINE", "1") != "0",
         import_separation_options=_fastest_first(os.getenv("IMPORT_SEPARATION_OPTIONS", DEFAULT_IMPORT_SEPARATION_OPTIONS)),
         music_writable=os.getenv("MUSIC_READ_ONLY", "true").strip().lower() == "false",
