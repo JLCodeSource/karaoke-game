@@ -191,3 +191,59 @@ async def test_a_failed_request_raises_and_nothing_is_remembered(
     bare = await catalog_songs.get(SONG)
     assert bare is not None
     assert "lyrics_lookup" not in (bare.doc.model_extra or {})
+
+
+async def test_a_lookup_with_nothing_to_work_on_finds_nothing(
+    library: MusicLibrary, catalog_songs: Catalog, store: SongStore, internet: Internet
+) -> None:
+    unfiled = Lookups(None, catalog_songs, store, internet.client, None, lrclib=RateLimiter(0), musicbrainz=RateLimiter(0))
+    track = str((await files(library))["Disc/Track 01.wav"].file_id)
+    assert not await unfiled(Lookup("file", track, "lyrics"))  # no folders configured
+    scannerless = Lookups(library, catalog_songs, store, internet.client, None)
+    assert not await scannerless(Lookup("file", track, "name"))
+    assert not await unfiled(Lookup("song", "00000000-0000-4000-8000-0000000000ff", "lyrics"))  # no such song
+    await catalog_songs.add("00000000-0000-4000-8000-00000000000c", SongDoc(title="Unstored"))
+    assert not await unfiled(Lookup("song", "00000000-0000-4000-8000-00000000000c", "lyrics"))
+    assert internet.asked == []
+
+
+async def test_a_song_lrclib_lacks_gets_no_words_and_is_not_asked_again_soon(
+    catalog_songs: Catalog, store: SongStore, internet: Internet
+) -> None:
+    unknown, sung = "00000000-0000-4000-8000-00000000000d", "00000000-0000-4000-8000-00000000000e"
+    for song_id, has_lyrics in ((unknown, False), (sung, True)):
+        await store.put_song(song_id, SongManifest(title="Nobody Knows", duration=2.0), synth_wav(1.0), ".wav")
+        await catalog_songs.add(song_id, SongDoc(title="Nobody Knows", has_lyrics=has_lyrics, has_cover=True))
+    unfiled = Lookups(None, catalog_songs, store, internet.client, None, lrclib=RateLimiter(0), musicbrainz=RateLimiter(0))
+    assert not await unfiled(Lookup("song", unknown, "lyrics"))
+    assert not await unfiled(Lookup("song", sung, "words"))
+    planned = [(x.target_id, x.kind) for x in await plan(None, catalog_songs, store)]
+    assert (unknown, "lyrics") not in planned
+    assert (unknown, "cover") not in planned  # it has a cover, and nothing to search for an album with
+    assert (sung, "words") in planned
+
+
+async def test_the_plan_passes_over_a_song_whose_title_is_a_placeholder(catalog_songs: Catalog, store: SongStore) -> None:
+    placeholder = "00000000-0000-4000-8000-00000000000f"
+    await catalog_songs.add(placeholder, SongDoc(title="Track 01"))
+    assert placeholder not in [x.target_id for x in await plan(None, catalog_songs, store)]
+
+
+async def test_a_song_with_a_cover_gets_only_its_album_and_keeps_the_cover(
+    catalog_songs: Catalog, store: SongStore, lookups: Lookups
+) -> None:
+    await catalog_songs.update_doc(SONG, has_cover=True)
+    assert await lookups(Lookup("song", SONG, "cover"))
+    song = await catalog_songs.get(SONG)
+    assert song is not None
+    assert (song.doc.model_extra or {})["album"] == "First Light"
+    assert await store.get_cover(SONG) is None  # nothing was written over it
+
+
+@pytest.mark.usefixtures("store")  # the songs it works on
+async def test_a_song_with_an_album_gets_its_cover(catalog_songs: Catalog, lookups: Lookups) -> None:
+    await catalog_songs.update_doc(SONG, album="Kept")
+    assert await lookups(Lookup("song", SONG, "cover"))
+    song = await catalog_songs.get(SONG)
+    assert song is not None
+    assert (song.doc.has_cover, (song.doc.model_extra or {})["album"]) == (True, "Kept")
