@@ -3,7 +3,9 @@
 // so each sets its URL and fakes first, then imports the script.
 import { readFileSync } from "node:fs";
 import { FakeElement, FakeOption, installDeclaredPage, setGlobal, type FakePage } from "./fake-dom.ts";
-import { fetchStub, memoryStorage, reply } from "./helpers.ts";
+import { fetchStub, memoryStorage, reply, roomReply } from "./helpers.ts";
+import { installAudio } from "./fake-audio.ts";
+import { FakePc, FakeSocket } from "./fake-rtc.ts";
 
 const html = readFileSync(new URL("../player.html", import.meta.url), "utf8");
 
@@ -137,3 +139,26 @@ export async function singThrough(audio: FakeElement, tick: () => void): Promise
   tick();
   await audio.fire("ended");
 }
+
+/**
+ * The player as the TV frames it (`?tv=1`) with song s1 and the night's phone room, Web Audio and WebRTC faked. Import
+ * app.js after this, then settle.
+ */
+export function installTvPlayer(): PlayerPage {
+  const player = installPlayer("?id=s1&tv=1&singer=Ann");
+  setGlobal("window", { ...(globalThis as unknown as { window: object }).window, parent: { postMessage() {} } });
+  installAudio(null);
+  setGlobal("WebSocket", FakeSocket);
+  setGlobal("RTCPeerConnection", FakePc);
+  setGlobal("MediaStream", class {});
+  setGlobal(
+    "fetch",
+    fetchStub((url) => {
+      if (url === "/songs/s1") return reply(songPayload());
+      if (url === "/api/v1/phone/rooms") return roomReply();
+      return reply({}, { status: 404 });
+    }),
+  );
+  return player;
+}
+
