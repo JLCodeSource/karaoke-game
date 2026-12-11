@@ -9,6 +9,7 @@ Stored lyrics are often only roughly timed (or timed to another recording). `POS
   `lyric_words`. `?aligned=false` returns the original. `/data/lyrics/{id}` is always the original.
 - The player shows "Lyrics are timed to the vocals"; the per-song offset and the Lyrics −/+ nudge still apply on top.
 - Needs lyrics and a vocal stem (409 otherwise). The stem is decoded with ffmpeg.
+- A result that squeezes more than a quarter of the lines under 0.1 s is refused (409), and the original times stay.
 
 ## Word timing from LRCLIB
 
