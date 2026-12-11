@@ -76,12 +76,17 @@ function drawState(tr: ItemRow): void {
   }
 }
 
+/** Who the next turn added is for: the singers named beside the queue, else whoever is signed in, else anyone. */
+function turnSingers(): string[] {
+  const named = parseSingers($<HTMLInputElement>("tonight-singer").value);
+  if (named.length) return named;
+  return myName ? [myName] : [];
+}
+
 /** Put a ready song in the night's queue, for the singers named beside it, else for whoever is signed in. */
 async function addToQueue(songId: string, title: string): Promise<void> {
   try {
-    const named = parseSingers($<HTMLInputElement>("tonight-singer").value);
-    const singers = named.length ? named : myName ? [myName] : [];
-    await queueClient.add(songId, singers, { fair: $<HTMLInputElement>("tonight-fair").checked });
+    await queueClient.add(songId, turnSingers(), { fair: $<HTMLInputElement>("tonight-fair").checked });
     say(`Added ${title} to the queue.`);
   } catch (err) {
     say(describeQueueError(err));
