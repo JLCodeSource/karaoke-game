@@ -2,7 +2,7 @@
 // (tests/e2e/music_stub.py): a host starts the job, it runs to its end on the server, and a device that is not signed in
 // follows the same counts without any buttons. Named to run last: what it finds changes the shared stack's library.
 import { expectNoAxeProblems } from "../harness/axe.mjs";
-import { test, expect } from "../harness/fixtures.mjs";
+import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 
 const FINISHED = /^(Done: \d+ found, \d+ not found, 0 failed\.|Nothing is missing\.)$/;
 
@@ -24,7 +24,7 @@ test("find what's missing: a host starts it and every device follows it", async 
   await expectNoAxeProblems(page);
   const said = await progress.textContent();
 
-  const guest = await open("guest");
+  const guest = await open("phone", { allow: SIGNED_OUT }); // nobody signed in
   await guest.page.goto("/");
   await expect(guest.page.locator("#missing-status")).toHaveText(said);
   await expect(guest.page.getByRole("button", { name: "Find what's missing" })).toBeHidden();
