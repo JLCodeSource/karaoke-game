@@ -114,3 +114,30 @@ test("a dropped player connection empties the seats and is opened again", async 
   assert.equal(FakeSocket.last, last, "an ended room is not joined again");
   client.stop();
 });
+
+test("a seat whose call connects is heard of", async () => {
+  const { client, join, seen } = await opened();
+  const pc = await join("a");
+  seen();
+  pc.connect();
+  assert.deepEqual(seen(), ["seat-connected a"]);
+  client.stop();
+});
+
+test("releasing lets the phones go: the player joins again saying so, once", async () => {
+  const { client, socket, join, seen } = await opened();
+  const pc = await join("a");
+  seen();
+  client.release();
+  await settle();
+  assert.equal(socket.closed, true);
+  assert.equal(pc.closed, true);
+  assert.deepEqual(client.seats(), []);
+  assert.deepEqual(seen(), ["seat-left a"]);
+  assert.notEqual(FakeSocket.last, socket);
+  assert.match(FakeSocket.last.url, /[?&]release=1$/);
+  const count = FakeSocket.all.length;
+  await settle();
+  assert.equal(FakeSocket.all.length, count, "the closed socket is not opened again");
+  client.stop();
+});

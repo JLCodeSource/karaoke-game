@@ -23,7 +23,7 @@ export interface Seat {
 }
 
 export type SeatEvent =
-  | { type: "seat-joined" | "seat-changed" | "seat-left"; seat: Seat }
+  | { type: "seat-joined" | "seat-changed" | "seat-left" | "seat-connected"; seat: Seat }
   | { type: "seat-health"; seat: Seat; health: "reconnecting" | "back" };
 
 export interface RoomClient {
@@ -36,6 +36,8 @@ export interface RoomClient {
   networkDelay(seatId: string): Promise<number>;
   onRecordingRequest(listener: (seatId: string, request: RecordingRequest) => void): void;
   recordingState(seatId: string, state: RecordingState): void;
+  /** A new singer: join the room again telling the server to let the phones in it go, so another can scan in. */
+  release(): void;
   stop(): void;
 }
 
@@ -179,6 +181,7 @@ export async function openRoomClient({
     networkDelay: async (seatId) => members.get(seatId)?.call.networkDelay() ?? 0,
     onRecordingRequest: (listener) => (recordingRequested = listener),
     recordingState: (seatId, state) => send(seatId, { type: "record-state", state }),
+    release() {},
     stop() {
       stopped = true;
       backoff.cancel();
