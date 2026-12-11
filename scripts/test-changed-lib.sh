@@ -238,21 +238,44 @@ claim_slot() {
   return 1
 }
 
+# first_waiting BASE: print the ticket of the run that has waited longest for a slot, removing those of runs that died
+# while waiting (nothing holds their lock any more); fail when no run waits. Call it under BASE.admit.
+first_waiting() {
+  local ticket
+  for ticket in "$1".ticket.*; do
+    [ -e "$ticket" ] || continue
+    if flock -n "$ticket" true; then rm -f "$ticket"; continue; fi
+    echo "$ticket"
+    return 0
+  done
+  return 1
+}
+
 # take_test_slot: wait for, then hold until the run ends, one of KARAOKE_TEST_SLOTS (default: default_slots) test
 # slots, once may_start allows it, so that as many runs start test servers and compose stacks at once as the machine has
-# room for and the rest wait. Slot N is an flock on <KARAOKE_FULLCHECK_LOCK>.N (default /tmp/karaoke-fullcheck.lock.N);
+# room for and the rest wait, first come first served: each waiting run holds a numbered ticket,
+# <KARAOKE_FULLCHECK_LOCK>.ticket.N, and only the oldest may take a slot. Slot N is an flock on <KARAOKE_FULLCHECK_LOCK>.N (default /tmp/karaoke-fullcheck.lock.N);
 # runs decide one at a time, under <KARAOKE_FULLCHECK_LOCK>.admit. Only the sections that start servers or stacks take
 # one, so lint, types and the player's unit tests never wait.
 take_test_slot() {
-  local base=${KARAOKE_FULLCHECK_LOCK:-/tmp/karaoke-fullcheck.lock} slots=${KARAOKE_TEST_SLOTS:-$(default_slots)} slot admit said=''
+  local base=${KARAOKE_FULLCHECK_LOCK:-/tmp/karaoke-fullcheck.lock} slots=${KARAOKE_TEST_SLOTS:-$(default_slots)} slot admit said='' number mine ticket
   [ -z "${test_slot:-}" ] || return 0
+  exec {admit}>>"$base.admit"
+  flock "$admit"
+  number=$(($(cat "$base.queue" 2>/dev/null || echo 0) + 1))
+  echo "$number" >"$base.queue"
+  ticket=$(printf '%s.ticket.%012d' "$base" "$number")
+  exec {mine}>>"$ticket"
+  flock "$mine"
+  exec {admit}>&-
   while :; do
     exec {admit}>>"$base.admit"
     flock "$admit"
-    if may_start "$base" "$slots"; then
+    if [ "$(first_waiting "$base")" = "$ticket" ] && may_start "$base" "$slots"; then
       for ((slot = 0; slot < slots; slot++)); do
         if claim_slot "$base.$slot" test_slot; then
-          exec {admit}>&-
+          rm -f "$ticket"
+          exec {mine}>&- {admit}>&-
           return 0
         fi
       done
@@ -267,7 +290,8 @@ take_test_slot() {
 # take_shard_slots: set e2e_shards, how many stacks the browser tests run on, once the first is up. Each further shard
 # loads the machine as a run does, so it is admitted as one, with a slot of its own held until this shell ends: the first
 # as a run would be (may_start), the next with room for it and those before it, MOST_SHARDS in all at most.
-# KARAOKE_E2E_SHARDS sets the number instead, whatever the machine does.
+# KARAOKE_E2E_SHARDS sets the number instead, whatever the machine does. While a run waits for a slot, none is taken
+# here: it comes first.
 MOST_SHARDS=3
 
 take_shard_slots() {
@@ -276,7 +300,7 @@ take_shard_slots() {
   e2e_shards=1
   exec {admit}>>"$base.admit"
   flock "$admit"
-  if [ -n "$by_hand" ] || may_start "$base" "$slots"; then
+  if ! first_waiting "$base" >/dev/null && { [ -n "$by_hand" ] || may_start "$base" "$slots"; }; then
     for ((slot = 0; slot < slots && e2e_shards < ${by_hand:-$MOST_SHARDS}; slot++)); do
       [ -n "$by_hand" ] || machine_has_room "$e2e_shards" || break
       if claim_slot "$base.$slot" shard_slot; then e2e_shards=$((e2e_shards + 1)); fi

@@ -25,6 +25,9 @@ real servers (one MinIO, one Redpanda, and karaoke_app's own Postgres).
   the player's unit tests need no slot and start first. A run that must wait prints
   `test-changed: waiting for room to start` once, and holds its slot to the end. Run the script directly, in no `flock`.
   The load limit is there because two runs passed at about 1.25 per core and four failed browser tests at 3.5.
+- **First come, first served.** A run that has to wait takes a numbered ticket, and only the oldest ticket's run may take
+  a slot, so a later run never overtakes it; no run adds shards while one waits. A ticket left by a run that died is
+  removed. Runs from branches with the older scripts take no ticket.
 - **Browser shards.** The browser specs share one stack's state, so to run side by side they get a stack each: up to
   three, each admitted as a run is, with a slot of its own, once the first stack is up (`take_shard_slots`), one on a
   small CI runner. Each stack's separator is held to the cores over the slot count (`E2E_SEPARATOR_CPUS`). Admission
