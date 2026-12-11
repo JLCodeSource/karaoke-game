@@ -9,14 +9,6 @@ export function playMode(search: string): PlayMode {
   return new URLSearchParams(search).get("mode") === "party" ? "party" : "solo";
 }
 
-/** The party screen, with whatever else the address carried. */
-export function partyUrl(search: string): string {
-  const params = new URLSearchParams(search);
-  params.delete("mode");
-  const query = params.toString();
-  return query ? `tv.html?${query}` : "tv.html";
-}
-
 /** The solo player, on the song on stage when there is one. */
 export function soloUrl(turn: Pick<Turn, "song_id" | "singers"> | null): string {
   if (!turn) return "player.html";
