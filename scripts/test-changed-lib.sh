@@ -238,6 +238,12 @@ claim_slot() {
   return 1
 }
 
+# slot_settings: set base, where the slot lock files start, and slots, how many there are
+slot_settings() {
+  base=${KARAOKE_FULLCHECK_LOCK:-/tmp/karaoke-fullcheck.lock}
+  slots=${KARAOKE_TEST_SLOTS:-$(default_slots)}
+}
+
 # first_waiting BASE: print the ticket of the run that has waited longest for a slot, removing those of runs that died
 # while waiting (nothing holds their lock any more); fail when no run waits. Call it under BASE.admit.
 first_waiting() {
@@ -258,7 +264,9 @@ first_waiting() {
 # runs decide one at a time, under <KARAOKE_FULLCHECK_LOCK>.admit. Only the sections that start servers or stacks take
 # one, so lint, types and the player's unit tests never wait.
 take_test_slot() {
-  local base=${KARAOKE_FULLCHECK_LOCK:-/tmp/karaoke-fullcheck.lock} slots=${KARAOKE_TEST_SLOTS:-$(default_slots)} slot admit said='' number mine ticket
+  local base slots
+  slot_settings
+  local slot admit said='' number mine ticket
   [ -z "${test_slot:-}" ] || return 0
   exec {admit}>>"$base.admit"
   flock "$admit"
@@ -295,7 +303,9 @@ take_test_slot() {
 MOST_SHARDS=3
 
 take_shard_slots() {
-  local base=${KARAOKE_FULLCHECK_LOCK:-/tmp/karaoke-fullcheck.lock} slots=${KARAOKE_TEST_SLOTS:-$(default_slots)} slot admit shard_slot
+  local base slots
+  slot_settings
+  local slot admit shard_slot
   local by_hand=${KARAOKE_E2E_SHARDS:-}
   e2e_shards=1
   exec {admit}>>"$base.admit"
