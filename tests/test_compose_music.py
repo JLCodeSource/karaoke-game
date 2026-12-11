@@ -11,9 +11,14 @@ from tests.compose_support import ROOT, base_resolved, environ_without, service_
 MUSIC_SETTINGS = ("MUSIC_DIR", "MUSIC_HOST_ROOT", "KARAOKE_DATA_DIR")
 
 
+def environ_without_music() -> dict[str, str]:
+    """This environment with no music settings."""
+    return environ_without(*MUSIC_SETTINGS)
+
+
 def music_mounts(**env: str) -> list[dict[str, object]]:
     """The karaoke-app's bind mounts that end up at /music, under an environment with no music settings but ENV."""
-    clean = environ_without(*MUSIC_SETTINGS) | stack_environment(**env)
+    clean = environ_without_music() | stack_environment(**env)
     services = base_resolved(clean)["services"]
     volumes = services["karaoke-app"]["volumes"]  # type: ignore[index]
     assert isinstance(volumes, list)
@@ -70,7 +75,7 @@ def run_make_up(tmp_path: Path, **env: str) -> list[str]:
     docker = fake_bin / "docker"
     docker.write_text(f'#!/bin/sh\necho "$@" >> "{tmp_path}/docker-calls"\n')
     docker.chmod(0o755)
-    clean = environ_without(*MUSIC_SETTINGS)
+    clean = environ_without_music()
     run_env = clean | {"HOME": str(home), "PATH": f"{fake_bin}:{clean['PATH']}"} | env
     subprocess.run(["make", "-C", str(ROOT), "up"], env=run_env, check=True, capture_output=True)  # noqa: S603, S607
     return (tmp_path / "docker-calls").read_text().splitlines()
