@@ -884,19 +884,25 @@ def machine(folder: Path, load: float = 0.5, free_gib: int = 48) -> dict[str, st
     return {"KARAOKE_LOADAVG": str(loadavg), "KARAOKE_MEMINFO": str(meminfo)}
 
 
+def run_slot_script(
+    slot_base: Path, script: str, env: dict[str, str], *, under: str = "", seconds: float = 10
+) -> subprocess.CompletedProcess[str]:
+    """Run SCRIPT after sourcing the script's library (inside UNDER, a command prefix, when given), on SLOT_BASE's slots."""
+    return subprocess.run(  # noqa: S603 -- arguments from the tests
+        [*under.split(), "bash", "-c", f'source "{LIB}"; {script}'],
+        capture_output=True, text=True, timeout=seconds,
+        env=clean_env(KARAOKE_FULLCHECK_LOCK=str(slot_base), **env),
+    )  # fmt: skip
+
+
 def take_slot(slot_base: Path, *, under: str = "", seconds: float = 3, **env: str) -> subprocess.CompletedProcess[str] | None:
     """Run take_test_slot (inside UNDER, a command prefix, when given) and say "took"; None if it was still waiting after
     SECONDS."""
-    script = f'source "{LIB}"; take_test_slot; echo took'
     if "KARAOKE_LOADAVG" not in env:
         env = {**machine(slot_base.parent), **env}
     env.setdefault("KARAOKE_SETTLE_SECONDS", "0")
     try:
-        return subprocess.run(  # noqa: S603 -- arguments from the tests
-            [*under.split(), "bash", "-c", script],
-            capture_output=True, text=True, timeout=seconds,
-            env=clean_env(KARAOKE_FULLCHECK_LOCK=str(slot_base), **env),
-        )  # fmt: skip
+        return run_slot_script(slot_base, "take_test_slot; echo took", env, under=under, seconds=seconds)
     except subprocess.TimeoutExpired:
         return None
 
@@ -1115,13 +1121,8 @@ def test_a_run_waits_until_the_load_of_one_just_admitted_can_show(slot_base: Pat
 # The e2e browser tests go in shards, each on a stack of its own, so each shard holds a slot: as many as are free and
 # the machine has room for when the e2e section starts, three at most
 def shard_count(slot_base: Path, folder: Path, load: float = 0.5, free_gib: int = 48, **env: str) -> int:
-    script = f'source "{LIB}"; take_test_slot; take_shard_slots; echo "$e2e_shards"'
     env = {**machine(folder, load, free_gib), "KARAOKE_TEST_SLOTS": THREE_SLOTS, "KARAOKE_SETTLE_SECONDS": "0", **env}
-    command = ["bash", "-c", script]
-    result = subprocess.run(  # noqa: S603 -- arguments from the tests
-        command, capture_output=True, text=True, timeout=10, env=clean_env(KARAOKE_FULLCHECK_LOCK=str(slot_base), **env)
-    )
-    return int(result.stdout)
+    return int(run_slot_script(slot_base, 'take_test_slot; take_shard_slots; echo "$e2e_shards"', env).stdout)
 
 
 @pytest.mark.parametrize(
@@ -1149,12 +1150,8 @@ def test_a_shard_takes_only_a_slot_no_other_run_holds(slot_base: Path, tmp_path:
 
 def test_the_shards_slots_stay_held_so_another_run_waits(slot_base: Path, tmp_path: Path) -> None:
     other = f"""timeout 2 bash -c 'source "{LIB}"; take_test_slot'"""
-    script = f'source "{LIB}"; take_test_slot; take_shard_slots; {other}'
     env = {**machine(tmp_path), "KARAOKE_TEST_SLOTS": THREE_SLOTS, "KARAOKE_SETTLE_SECONDS": "0"}
-    command = ["bash", "-c", script]
-    result = subprocess.run(  # noqa: S603 -- arguments from the tests
-        command, capture_output=True, text=True, timeout=10, env=clean_env(KARAOKE_FULLCHECK_LOCK=str(slot_base), **env)
-    )
+    result = run_slot_script(slot_base, f"take_test_slot; take_shard_slots; {other}", env)
     assert result.returncode == 124, result.stdout + result.stderr
 
 
