@@ -20,6 +20,7 @@ from catalog import Base
 from shared.utils.logger import logger
 
 ACOUSTID_KEY = "acoustid_key"
+RENAMING = "allow_renaming"
 
 type Source = Literal["app", "env"]
 
@@ -50,9 +51,20 @@ class AppSettings:
         self.sessions = sessions
 
     async def store_secret(self, name: str, value: str) -> None:
-        sealed = _cipher().encrypt(value.encode()).decode()
-        row = insert(AppSetting).values(name=name, value=sealed)
-        row = row.on_conflict_do_update(index_elements=[AppSetting.name], set_={"value": sealed, "updated_at": func.now()})
+        await self._store(name, _cipher().encrypt(value.encode()).decode())
+
+    async def store_switch(self, name: str, *, on: bool) -> None:
+        await self._store(name, "on" if on else "off")
+
+    async def switch(self, name: str) -> bool | None:
+        """The stored switch, or None when it was never set."""
+        async with self.sessions() as session:
+            row = await session.get(AppSetting, name)
+        return None if row is None else row.value == "on"
+
+    async def _store(self, name: str, value: str) -> None:
+        row = insert(AppSetting).values(name=name, value=value)
+        row = row.on_conflict_do_update(index_elements=[AppSetting.name], set_={"value": value, "updated_at": func.now()})
         async with self.sessions() as session, session.begin():
             await session.execute(row)
 
@@ -80,3 +92,16 @@ async def secret_and_source(settings: AppSettings | None, name: str, variable: s
         return stored, "app"
     value = os.getenv(variable, "").strip()
     return value, "env" if value else None
+
+
+async def renaming_allowed(settings: AppSettings | None) -> bool:
+    """Whether an administrator allows renaming music files. Until one chooses, MUSIC_READ_ONLY=false means yes."""
+    stored = await settings.switch(RENAMING) if settings is not None else None
+    if stored is not None:
+        return stored
+    return os.getenv("MUSIC_READ_ONLY", "").strip().lower() == "false"
+
+
+def music_forced_read_only() -> bool:
+    """MUSIC_READ_ONLY says the music folder is mounted read-only (anything but unset or "false")."""
+    return os.getenv("MUSIC_READ_ONLY", "").strip().lower() not in ("", "false")
