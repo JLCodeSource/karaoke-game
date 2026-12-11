@@ -659,6 +659,7 @@ class TestRedpandaPerformance:
     @pytest.mark.asyncio
     @pytest.mark.integration
     @pytest.mark.performance
+    @pytest.mark.timing  # asserts durations
     async def test_high_throughput_real(self, redpanda_client: RedpandaClient, test_topic: str) -> None:
         """Test high-throughput message production/consumption."""
         await redpanda_client.connect()
@@ -698,6 +699,7 @@ class TestRedpandaPerformance:
     @pytest.mark.asyncio
     @pytest.mark.integration
     @pytest.mark.load
+    @pytest.mark.timing  # asserts durations
     async def test_concurrent_producers_real(self, redpanda_client: RedpandaClient, test_topic: str) -> None:
         """Test multiple concurrent producers."""
         await redpanda_client.connect()
