@@ -10,10 +10,12 @@ export interface PlayingPage {
   jump(seconds: number): void;
   vocalsOn(): boolean;
   toggleVocals(): void;
-  setLevel(channel: "music" | "guide", value: number): void;
+  setLevel(channel: "music" | "guide" | "monitor", value: number): void;
   /** False when there is no such scene. */
   setScene(id: string): boolean;
 }
+
+const LEVEL_CHANNELS = { vocalsLevel: "guide", backingLevel: "music", voiceLevel: "monitor" } as const;
 
 /** Do what the control asks; false when it changed nothing, or is not the player's (the queue's next and skip). */
 export function applyControl(page: PlayingPage, { id, value }: ControlMessage): boolean {
@@ -33,11 +35,12 @@ export function applyControl(page: PlayingPage, { id, value }: ControlMessage): 
       return true;
     case "vocalsLevel":
     case "backingLevel":
-      page.setLevel(id === "vocalsLevel" ? "guide" : "music", Number(value));
+    case "voiceLevel":
+      page.setLevel(LEVEL_CHANNELS[id], Number(value));
       return true;
     case "scene":
       return page.setScene(String(value));
     default:
-      return false; // next and skip are the queue's, voiceLevel the microphone's
+      return false; // next and skip are the queue's
   }
 }
