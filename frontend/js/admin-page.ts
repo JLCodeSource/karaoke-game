@@ -31,17 +31,20 @@ function actionsFor({ name, role, status, second_factor }: ManagedAccount): Acti
   return actions.filter((a): a is Action => Boolean(a));
 }
 
+/** The new password, shown this once for the administrator to pass on. */
+function showTemporary(name: string, password: string): void {
+  $("temporary-name").textContent = name;
+  $("temporary-password").textContent = password;
+  $("temporary").hidden = false;
+}
+
 async function run(account: ManagedAccount, { what, method, ask }: Action): Promise<void> {
   if (ask && !globalThis.confirm(ask)) return;
   $("message").textContent = "";
   $("temporary").hidden = true;
   try {
     const answer = await changeAccount<{ password?: string } | null>(account.player_id, what, method);
-    if (answer?.password) {
-      $("temporary-name").textContent = account.name;
-      $("temporary-password").textContent = answer.password;
-      $("temporary").hidden = false;
-    }
+    if (answer?.password) showTemporary(account.name, answer.password);
     await showAccounts();
   } catch (err: unknown) {
     $("message").textContent = describeError(err);
