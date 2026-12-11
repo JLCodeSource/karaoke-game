@@ -35,6 +35,12 @@ test("the authenticator QR code is shown as an svg node", async () => {
   assert.equal(page.el("totp-secret").textContent, "ABCD");
 });
 
+test("setting it up scrolls the QR code and the code field up the screen (a phone shows the nav above them)", async () => {
+  page.el("totp-setup").scrolled.length = 0;
+  await page.el("totp-start").fire("click");
+  assert.deepEqual(page.el("totp-setup").scrolled, [{ block: "start" }]);
+});
+
 test("an authenticator QR code with a script in it is not shown, and the key still is", async () => {
   qr = '<svg><a href="javascript:alert(1)"><path d="M0 0"/></a></svg>';
   page.el("totp-qr").replaceChildren();
