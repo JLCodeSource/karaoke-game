@@ -92,6 +92,11 @@ class Flood:
 MAX_SINGERS = 2  # phones with their mic on at once (frontend/js/room-client.ts)
 
 
+def _clean_name(name: str) -> str:
+    """A singer's name as the queue keeps it ("" for none)."""
+    return next(iter(clean_singers([name])), "")
+
+
 class Seat:
     """One phone's place in a room: its connection while it has one, and the secret it shows to take it again."""
 
@@ -176,7 +181,7 @@ class Room:
         seat.mic = mic and refused is None
         seat.video = video
         if not seat.account:
-            seat.name = next(iter(clean_singers([name])), "")
+            seat.name = _clean_name(name)
         return refused
 
     def release_phones(self) -> list[WebSocket]:
@@ -369,7 +374,7 @@ async def join_code(code: str, wanted: JoinCodeRequest, request: Request) -> Joi
         raise HTTPException(404, "No such room")
     if not _same_secret(wanted.token, room.tokens["player"]):
         raise HTTPException(401, "Not this room's player")
-    singer = next(iter(clean_singers([wanted.singer])), "")
+    singer = _clean_name(wanted.singer)
     if not singer:
         raise HTTPException(422, "A code needs a name")
     join_url = f"{_join_url(request, room)}&singer={quote(singer, safe='')}"
