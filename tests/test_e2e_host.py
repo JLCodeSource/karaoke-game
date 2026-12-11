@@ -28,7 +28,7 @@ def test_the_host_is_granted_with_the_apps_own_command_line() -> None:
 
 def test_the_e2e_step_makes_the_host_before_the_browser_tests() -> None:
     script = (SCRIPTS / "test-changed.sh").read_text()
-    step = script[script.index('section "e2e browsers') :]
+    step = script[script.index("e2e browsers (frontend/e2e/specs)") :]
     assert step.index("scripts/e2e_host.py") < step.index("browser_e2e")
 
 
@@ -42,8 +42,8 @@ def test_the_browser_tests_are_given_the_hosts_sign_in() -> None:
 def test_the_e2e_step_runs_the_sign_up_approval_spec_with_approval_on() -> None:
     """After the other specs (which need open sign-up), the app restarts in approval mode and its host is made admin."""
     script = (SCRIPTS / "test-changed.sh").read_text()
-    step = script[script.index('section "e2e browsers, sign-up approval"') :]
+    step = script[script.index("e2e browsers, sign-up approval") :]
     assert step.index("SIGN_UP=approval") < step.index("promote-admin") < step.index("approval.spec.mjs")
-    assert script.index('section "e2e browsers (') < script.index('section "e2e browsers, sign-up approval"')
+    assert script.index("e2e browsers (") < script.index("e2e browsers, sign-up approval")
     spec = (SCRIPTS.parent / "frontend" / "e2e" / "specs" / "approval.spec.mjs").read_text()
     assert "E2E_SIGN_UP" in spec, "the main run, with open sign-up, must skip it"

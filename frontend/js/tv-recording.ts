@@ -1,6 +1,7 @@
 // Keeping a performance as one video, made on the TV page: the singer's camera, their voice and the backing track, with
 // the lyrics and score on top when the singer asked. See tv-recording.test.ts for how the parts come together.
 
+import { VOICE_BOOST, VOICE_DEFAULT, connectVoice, loadVoiceLevel } from "./voice-stage.js";
 import type { RecordingRequest, RecordingState } from "./phone.js";
 import { createRecorder, uploadTurnVideo, type TakeResult } from "./recordings.js";
 
@@ -37,6 +38,8 @@ export interface ComposeVideo {
 export interface ComposeAudio {
   createMediaStreamSource(stream: MediaStream): { connect(node: unknown): void };
   createMediaStreamDestination(): { stream: MediaStream };
+  /** The singer's voice into `to` through the voice's stages; without it the voice is mixed in as it comes. */
+  connectVoice?(from: MediaStream, to: unknown): void;
   close(): Promise<void>;
 }
 
@@ -69,6 +72,10 @@ function defaultAudio(): ComposeAudio {
       return { connect: (to) => void source.connect(to as AudioNode) };
     },
     createMediaStreamDestination: () => context.createMediaStreamDestination(),
+    connectVoice(from, to) {
+      const gain = connectVoice(context, context.createMediaStreamSource(from), to as AudioNode);
+      gain.gain.value = (loadVoiceLevel() || VOICE_DEFAULT) * VOICE_BOOST; // turned off for the room, still recorded
+    },
     close: () => context.close(),
   };
 }
@@ -135,7 +142,9 @@ export function createPerformanceRecorder(parts: PerformanceParts, env: Composer
       const audio = makeAudio();
       const mix = audio.createMediaStreamDestination();
       for (const stream of [parts.singer, parts.backing]) {
-        if (stream && stream.getAudioTracks().length > 0) audio.createMediaStreamSource(stream).connect(mix);
+        if (!stream || stream.getAudioTracks().length === 0) continue;
+        if (stream === parts.singer && audio.connectVoice) audio.connectVoice(stream, mix);
+        else audio.createMediaStreamSource(stream).connect(mix);
       }
       const picture = canvas.captureStream(FRAME_RATE);
       const recorder = createRecorder(makeStream([...picture.getVideoTracks(), ...mix.stream.getAudioTracks()]), {

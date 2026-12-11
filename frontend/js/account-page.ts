@@ -81,10 +81,12 @@ $("totp-start").onclick = async () => {
   $("totp-secret").textContent = setup.secret;
   $("totp-setup").hidden = false;
   $("totp-off").hidden = true;
+  // A phone's two-row navigation leaves the QR code running past the bottom of the screen.
+  $("totp-setup").scrollIntoView({ block: "start" });
 };
-/** Send the code typed into `inputId`; on success empty the box and say `done`, otherwise why not. */
-async function sendCode(inputId: string, send: (code: string) => Promise<unknown>, done: string): Promise<void> {
-  const box = input(inputId);
+/** Send the code typed in box `id`; once the server takes it, empty the box and say what changed. */
+async function sendCode(id: string, send: (code: string) => Promise<unknown>, done: string): Promise<void> {
+  const box = input(id);
   try {
     await send(box.value.trim());
     box.value = "";
