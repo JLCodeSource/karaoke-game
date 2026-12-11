@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fetchStub, reply } from "./helpers.ts";
-import { fakeImpls, FakePc, FakeSocket, fakeStream, streamOf } from "./fake-rtc.ts";
+import { fakeImpls, FakePc, FakeSocket, fakeStream, phoneJoins, streamOf } from "./fake-rtc.ts";
 import { openRoomClient, type SeatEvent } from "../js/room-client.js";
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -16,12 +16,7 @@ async function opened() {
   client.subscribe((event) => events.push(event));
   const seen = () => events.splice(0).map((e) => `${e.type} ${e.seat.id}`);
   /** A phone comes in and offers its call; returns the player's end of it. */
-  const join = async (id: string, name = ""): Promise<FakePc> => {
-    socket.receive({ type: "peer", state: "joined", seat: info(id, name) });
-    socket.receive({ type: "offer", description: { type: "offer", sdp: id }, seat: id });
-    await settle();
-    return FakePc.last;
-  };
+  const join = (id: string, name = ""): Promise<FakePc> => phoneJoins(socket, info(id, name));
   return { client, socket, join, seen };
 }
 
@@ -112,5 +107,32 @@ test("a dropped player connection empties the seats and is opened again", async 
   const last = FakeSocket.last;
   t.mock.timers.tick(60_000);
   assert.equal(FakeSocket.last, last, "an ended room is not joined again");
+  client.stop();
+});
+
+test("a seat whose call connects is heard of", async () => {
+  const { client, join, seen } = await opened();
+  const pc = await join("a");
+  seen();
+  pc.connect();
+  assert.deepEqual(seen(), ["seat-connected a"]);
+  client.stop();
+});
+
+test("releasing lets the phones go: the player joins again saying so, once", async () => {
+  const { client, socket, join, seen } = await opened();
+  const pc = await join("a");
+  seen();
+  client.release();
+  await settle();
+  assert.equal(socket.closed, true);
+  assert.equal(pc.closed, true);
+  assert.deepEqual(client.seats(), []);
+  assert.deepEqual(seen(), ["seat-left a"]);
+  assert.notEqual(FakeSocket.last, socket);
+  assert.match(FakeSocket.last.url, /[?&]release=1$/);
+  const count = FakeSocket.all.length;
+  await settle();
+  assert.equal(FakeSocket.all.length, count, "the closed socket is not opened again");
   client.stop();
 });

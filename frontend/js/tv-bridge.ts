@@ -1,6 +1,8 @@
 // The TV page (tv.html) runs the existing player (player.html?tv=1) in a frame and hears from it here: the player
 // reports its live score and when the song has ended, as window messages to the page that frames it.
 
+import type { LinkRequest } from "./tv-room.js";
+import type { PhoneLink } from "./phone.js";
 import type { ControlMessage } from "./controls.js";
 import type { SingerFeed } from "./second-singer.js";
 import type { LinkHealth, PhoneRoom, RecordingRequest, RecordingState } from "./phone.js";
@@ -165,6 +167,8 @@ export interface RoomKeeper {
   joined(on: boolean): void;
   /** The phone's media stopped, or is moving again. */
   health(health: LinkHealth): void;
+  /** A link to the room through the TV page, which holds the call with the phone (tv-room.ts). */
+  link?: (request: LinkRequest) => Promise<PhoneLink>;
 }
 
 /** The TV page's say on the mic code: shown or hidden, and whether a shown one must be a new one. */
@@ -190,7 +194,7 @@ export interface NightRooms {
  * The TV page's side: keep the night's phone room on `target` (its window) for every turn's player. When a turn's singers
  * are not the last turn's, its player is told once (`handover()`) to release the last singer's phone.
  */
-export function installRoomKeeper(target: object): NightRooms {
+export function installRoomKeeper(target: object, link?: RoomKeeper["link"]): NightRooms {
   let kept: PhoneRoom | null = null;
   let singers: string | null = null;
   let handover = false;
@@ -218,6 +222,7 @@ export function installRoomKeeper(target: object): NightRooms {
     },
     joined: (on) => joined(on),
     health: (now) => health(now),
+    ...(link ? { link } : {}),
   };
   offer(target, PHONE_ROOM, keeper);
   return {
@@ -259,6 +264,7 @@ export function tvRoomKeeper(search: string, parent: object | null): RoomKeeper 
     onCode: (listen) => keeper()?.onCode?.(listen),
     joined: (on) => keeper()?.joined?.(on),
     health: (now) => keeper()?.health?.(now),
+    ...(keeper()?.link ? { link: (request: LinkRequest) => keeper()!.link!(request) } : {}),
   };
 }
 

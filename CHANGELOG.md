@@ -13,6 +13,7 @@
 * Players can change their password (`POST /api/v1/me/password`), and must after an administrator resets it.
 * Database migration 0014 adds the columns; existing accounts stay approved.
 
+* On the TV, the singer's phone stays connected from song to song: the TV screen holds the call, not the song's player.
 * Lyric lines can be reached with Tab and looped with Enter or space (Shift for a range), as with a click.
 * The player no longer shows singers the song id box or the "Try mock data" link (open it with `?debug=1` for them),
   and **Get word timing** shows only to a host.
