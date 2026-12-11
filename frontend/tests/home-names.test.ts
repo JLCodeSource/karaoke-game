@@ -141,13 +141,13 @@ test("a refused rename says why and the name is not reported as saved", async ()
   refused = null;
 });
 
-test("with the folder mounted read-only the option is hidden and says why", async () => {
+test("with renaming off the option is hidden and says who can turn it on", async () => {
   canRename = false;
   await button(what(0), "Find the name").fire("click");
   await settle(5);
   assert.equal(what(0).querySelectorAll("input").some((i) => i.attributes.type === "checkbox"), false);
-  assert.match(what(0).textContent, /read-only/);
-  assert.match(what(0).textContent, /docs\/storage\.md/);
+  assert.match(what(0).textContent, /Renaming files is off/);
+  assert.match(what(0).textContent, /administrator/);
   canRename = true;
 });
 
