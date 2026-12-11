@@ -180,12 +180,14 @@ wait_for() {
 # a 20-core machine to a load of 72, where timing-sensitive browser tests fail. KARAOKE_TEST_SLOTS overrides it.
 default_slots() {
   local cpus=${1:-$(nproc)} gib=${2:-$(awk '/^MemTotal:/ { printf "%.0f", $2 / 1048576 }' /proc/meminfo)} slots
+  local least=1 most=2
   slots=$((cpus / 6 < gib / 16 ? cpus / 6 : gib / 16))
-  echo $((slots > 2 ? 2 : slots > 1 ? slots : 1))
+  slots=$((slots < least ? least : slots))
+  echo $((slots < most ? slots : most))
 }
 
-# take_test_slot: wait for, then hold until the run ends, one of KARAOKE_TEST_SLOTS (default: default_slots) test slots, so that many runs
-# start test servers and compose stacks at once and the rest wait. Slot N is an flock on <KARAOKE_FULLCHECK_LOCK>.N (default
+# take_test_slot: wait for, then hold until the run ends, one of KARAOKE_TEST_SLOTS (default: default_slots) test
+# slots, so that many runs start test servers and compose stacks at once and the rest wait. Slot N is an flock on <KARAOKE_FULLCHECK_LOCK>.N (default
 # /tmp/karaoke-fullcheck.lock.N). Only the sections that start servers or stacks take one, so lint, types and the player's
 # unit tests never wait.
 take_test_slot() {
