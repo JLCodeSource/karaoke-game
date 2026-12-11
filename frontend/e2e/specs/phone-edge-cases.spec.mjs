@@ -246,18 +246,22 @@ test("an address's rooms are capped: its stalest empty room ends, and too many o
   await expect(late.page.locator("#status")).toHaveText(PHONE.expired); // the room it scanned has ended
 
   // opening rooms is limited per address (RATE_LIMIT_PHONE_ROOMS a window): past it, the TV's phone button says so
-  let refused = null;
-  for (let i = 0; i < 100 && !refused; i++) if ((await openRoom()).status === 429) refused = Date.now();
-  expect(refused, "the allowance runs out").not.toBeNull();
+  const useUpTheAllowance = async () => {
+    for (let i = 0; i < 100; i++) if ((await openRoom()).status === 429) return Date.now();
+    throw new Error("the allowance never ran out");
+  };
+  await useUpTheAllowance();
   const other = await open("tv", { allow: [...SIGNED_OUT, ...tooMany] });
   await other.page.goto(tv.page.url());
   await expect(other.page.locator("#player")).toBeVisible();
+  // the window slides: openings made a minute ago, by earlier tests too, have come back while the page loaded
+  const refused = await useUpTheAllowance();
   await other.page.locator("#phone").click();
   await expect(other.page.locator("#status")).toHaveText("Could not open a phone link (429)"); // today: no reason given (bead karaoke-phone-room-limit-message)
   await expect(other.page.locator("#phone"), "the TV can try again").toBeEnabled();
 
   // every browser of the run shares this address's allowance, so later tests need it whole again: a refused opening
-  // is not counted, so a whole window (RATE_LIMIT_WINDOW_SECONDS, 60 s) after the first refusal it is all back
+  // is not counted, so a whole window (RATE_LIMIT_WINDOW_SECONDS, 60 s) after the last refusal it is all back
   await tv.page.waitForTimeout(Math.max(0, refused + 61_000 - Date.now()));
   expect((await openRoom()).status).toBe(201);
 });
