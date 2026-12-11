@@ -3,6 +3,15 @@
 
 import type { KeyValueStorage } from "./types.js";
 
+/** The page's `localStorage` or `sessionStorage`, or null where the browser blocks it. */
+export function pageStorage(kind: "localStorage" | "sessionStorage"): Storage | null {
+  try {
+    return globalThis[kind] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** The stored number, or `fallback` when absent, not a number, or storage is unavailable. */
 export function readNumber(key: string, fallback: number, storage: KeyValueStorage | undefined): number {
   try {

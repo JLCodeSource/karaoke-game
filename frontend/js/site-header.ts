@@ -1,6 +1,6 @@
 // The shared header on the desktop pages (karaoke-frontend.13): the same places on every page (docs/design/one-app.md),
 // who is signed in, and a host's mark, on the right. A guest sees no name: the Account link is where they sign in.
-import { whoAmI } from "./account.js";
+import { signedInAccount } from "./account.js";
 import { byId, make, makeBadge } from "./dom.js";
 
 /** Each place the header leads to, and the pages that belong to it. */
@@ -26,11 +26,17 @@ function showPlaces(): void {
 }
 
 async function showWho(): Promise<void> {
-  const me = await whoAmI();
+  const me = await signedInAccount();
   if (!me) return;
   const who = byId("site-who");
   who.textContent = `Signed in as ${me.name}`;
-  if (me.host) who.append(makeBadge("Host"));
+  if (me.pending) who.append(makeBadge("Waiting for approval"));
+  else if (me.admin) {
+    const link = document.createElement("a");
+    link.href = "admin.html";
+    link.textContent = "Manage accounts";
+    who.append(makeBadge("Admin"), link);
+  } else if (me.host) who.append(makeBadge("Host"));
   who.hidden = false;
 }
 

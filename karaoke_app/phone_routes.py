@@ -481,9 +481,11 @@ async def _forward(room: Room, seat: Seat | None, text: str | None, data: bytes 
 
 
 async def _signed_in(websocket: WebSocket) -> PlayerInfo | None:
-    """The player signed in on this phone, from its session cookie: a phone cannot claim an account any other way."""
+    """The player signed in on this phone, from its session cookie: a phone cannot claim an account any other way.
+    A waiting or reset account is a guest, as on the other open routes."""
     accounts: Accounts | None = getattr(websocket.app.state, "accounts", None)
-    return await accounts.player_for(websocket.cookies.get(COOKIE)) if accounts is not None else None
+    player = await accounts.player_for(websocket.cookies.get(COOKIE)) if accounts is not None else None
+    return None if player is None or player.held_back else player
 
 
 def _admit(websocket: WebSocket, code: str, role: Role, token: str) -> Room | int:
