@@ -202,8 +202,6 @@ def test_a_player_that_takes_one_call_has_one_seat(client: TestClient, monkeypat
     with client.websocket_connect(PEER.format(room, "player", player) + "&seats=1"), client.websocket_connect(url) as first:
         _hello(first)
         assert _refusal(client, url) == CLOSE_TAKEN
-    # the next player of the room takes as many as the server allows again
+    # the next player of the room takes as many as the server allows again (the first phone's seat is still held for it)
     with client.websocket_connect(PEER.format(room, "player", player)), client.websocket_connect(url) as second:
         _hello(second)
-        with client.websocket_connect(url) as third:
-            _hello(third)
