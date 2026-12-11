@@ -191,13 +191,13 @@ MOST_LOAD_PER_CORE=1
 FREE_GIB_PER_RUN=12
 SETTLE_SECONDS=60
 
-# machine_has_room: succeeds when the load and free memory leave room (KARAOKE_LOADAVG and KARAOKE_MEMINFO name other
-# files to read, for tests).
+# machine_has_room [N]: succeeds when the load and free memory leave room for N runs' worth of work, 1 when not given
+# (KARAOKE_LOADAVG and KARAOKE_MEMINFO name other files to read, for tests).
 machine_has_room() {
   local load free
   read -r load _ <"${KARAOKE_LOADAVG:-/proc/loadavg}"
   free=$(awk '/^MemAvailable:/ { printf "%d", $2 / 1048576 }' "${KARAOKE_MEMINFO:-/proc/meminfo}")
-  [ "${load%.*}" -lt "$(($(nproc) * MOST_LOAD_PER_CORE))" ] && [ "$free" -ge "$FREE_GIB_PER_RUN" ]
+  [ "${load%.*}" -lt "$(($(nproc) * MOST_LOAD_PER_CORE))" ] && [ "$free" -ge "$((FREE_GIB_PER_RUN * ${1:-1}))" ]
 }
 
 # may_start BASE SLOTS: succeeds when no other run holds a slot (a run alone always starts, however busy the machine),
@@ -244,8 +244,29 @@ take_test_slot() {
   done
 }
 
-# take_shard_slots: set e2e_shards, how many stacks the browser tests run on.
-take_shard_slots() { e2e_shards=''; }
+# take_shard_slots: set e2e_shards, how many stacks the browser tests run on, after take_test_slot. Each shard loads the
+# machine as a run does, so it takes a slot of its own (held until the run ends): as many as are free, and for which the
+# load and memory leave room, MOST_SHARDS at most. KARAOKE_E2E_SHARDS sets the number instead, whatever the machine does.
+MOST_SHARDS=3
+
+take_shard_slots() {
+  local base=${KARAOKE_FULLCHECK_LOCK:-/tmp/karaoke-fullcheck.lock} slots=${KARAOKE_TEST_SLOTS:-$(default_slots)} slot admit fd
+  e2e_shards=1
+  exec {admit}>>"$base.admit"
+  flock "$admit"
+  for ((slot = 0; slot < slots && e2e_shards < ${KARAOKE_E2E_SHARDS:-$MOST_SHARDS}; slot++)); do
+    [ -n "${KARAOKE_E2E_SHARDS:-}" ] || machine_has_room "$((e2e_shards + 1))" || break
+    exec {fd}>>"$base.$slot"
+    if flock -n "$fd"; then
+      touch "$base.$slot"
+      e2e_shards=$((e2e_shards + 1))
+    else
+      exec {fd}>&-
+    fi
+  done
+  exec {admit}>&-
+  e2e_shards=${KARAOKE_E2E_SHARDS:-$e2e_shards}
+}
 
 # Sections that don't depend on each other run side by side, KARAOKE_TEST_JOBS at once (default: default_slots). Each one
 # writes its own log under $section_logs, printed whole when it ends, so the logs never interleave.
