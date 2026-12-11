@@ -8,15 +8,20 @@ export interface PartyPlayer {
   stop(): Promise<void>;
 }
 
+const nobody: PartyPlayer = { start: async () => {}, stop: async () => {} };
+let player: PartyPlayer = nobody;
+
 /** The player the party screen starts turns with. */
-export function usePlayer(_player: PartyPlayer): void {}
+export function usePlayer(chosen: PartyPlayer): void {
+  player = chosen;
+}
 
 /** Start a turn's song. */
-export function startTurn(_search: string): Promise<void> {
-  return Promise.resolve();
+export function startTurn(search: string): Promise<void> {
+  return player.start(search);
 }
 
 /** Stop the song that was playing. */
 export function stopTurn(): Promise<void> {
-  return Promise.resolve();
+  return player.stop();
 }

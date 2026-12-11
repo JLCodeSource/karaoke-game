@@ -40,7 +40,7 @@ test("the singer's camera on the TV, and their performance video", async ({ open
   if (await tv.page.locator("#tv-start-box").isVisible()) await tv.page.locator("#tv-start").click();
 
   // --- the song on the TV, without the player's own controls, and the whole join code
-  const song = tv.page.frameLocator("#tv-frame");
+  const song = tv.page;
   await expect(song.locator("#roll")).toBeVisible();
   await expect(song.locator("#play"), "the player's controls are hidden on the TV").toBeHidden();
   await expect.poll(() => roomsOpened.length, { message: "the TV opens the night's phone room" }).toBe(1);

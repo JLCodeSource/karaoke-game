@@ -4,7 +4,7 @@ import { readCss } from "./helpers.ts";
 
 // How the TV's sidebar fits the screen is CSS, so these read the rules. The browser e2e (tv-qr-remote.spec) measures it.
 const css = readCss("tv");
-const SINGING = "#tv-root:has(#tv-frame:not([hidden]))";
+const SINGING = "#tv-root:has(#tv-stage:not([hidden]))";
 
 /** The selectors of every rule that hides something while a song plays. */
 const hiddenWhileSinging = [...css.matchAll(/^(.+?)\{ display: none; \}/gm)].map((m) => m[1] ?? "").filter((s) => s.startsWith(SINGING)).join(" ");

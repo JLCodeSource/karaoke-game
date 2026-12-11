@@ -64,7 +64,7 @@ test("a karaoke night: the TV, the host's remote and three phones", async ({ ope
   await expect(tv.page.locator("#tv-no-host"), "no host is signed in on this TV, and it says what that means").toContainText("No host is signed in on this TV");
   await expect.poll(() => roomsOpened.length, { message: "the TV opens the night's phone room" }).toBe(1);
   const { join_url: joinUrl } = await roomsOpened[0].json();
-  await joinPhone(ann.page, tv.page.frameLocator("#tv-frame"), joinUrl);
+  await joinPhone(ann.page, tv.page, joinUrl);
   await expect.poll(async () => Number(await tv.page.locator("#tv-score").textContent()), { message: "Ann's live score", timeout: 15_000 }).toBeGreaterThan(20);
   await expect(tv.page.locator("#tv-score-label")).toHaveText("Final score", { timeout: 30_000 });
 
@@ -76,11 +76,11 @@ test("a karaoke night: the TV, the host's remote and three phones", async ({ ope
   // room; it drops and comes back
   await expect(tv.page.locator("#tv-who")).toHaveText(catAccount.name, { timeout: 15_000 });
   await expect(ann.page.locator("#status")).toHaveText(/next singer/, { timeout: 15_000 });
-  await joinPhone(cat.page, tv.page.frameLocator("#tv-frame"), joinUrl);
+  await joinPhone(cat.page, tv.page, joinUrl);
   await cat.page.reload(); // the phone drops (a reload): one tap, and its resume secret takes it back in
   await cat.page.locator("#start-mic").tap();
   await expect(cat.page.locator("#status")).toHaveText(/^Connected/, { timeout: 15_000 });
-  await expect(tv.page.frameLocator("#tv-frame").locator("#phone-status")).toHaveText("Phone connected.");
+  await expect(tv.page.locator("#phone-status")).toHaveText("Phone connected.");
 
   // --- the host skips Cat (two taps): Bob's turn, Bob's phone joins and sings to the end
   await remote.page.locator("#remote-next").click();
@@ -88,7 +88,7 @@ test("a karaoke night: the TV, the host's remote and three phones", async ({ ope
   await remote.page.locator("#remote-next").click();
   await expect(tv.page.locator("#tv-who")).toHaveText(bobAccount.name);
   await expect(remote.page.locator("#remote-who"), "the remote says who is singing").toHaveText(bobAccount.name);
-  await joinPhone(bob.page, tv.page.frameLocator("#tv-frame"), joinUrl);
+  await joinPhone(bob.page, tv.page, joinUrl);
   await expect(tv.page.locator("#tv-score-label")).toHaveText("Final score", { timeout: 30_000 });
   expect(roomsOpened, "one phone room for the whole night").toHaveLength(1);
 
