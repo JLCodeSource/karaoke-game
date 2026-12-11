@@ -103,7 +103,9 @@ export function remoteView(turns: readonly Turn[], host = false): RemoteView {
     : { text: now ? "Skip to the next turn" : "Start the first turn", disabled: false };
   // not on the phone that queued it: that is its singer's
   const duet = Boolean(now?.duet_seconds) && !now?.mine;
-  return { now, duet, takeover: false, asking: null, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1, canChange: mayChange(turn, host) })), next };
+  const takeover = Boolean(now?.takeover_seconds) && !now?.mine;
+  const asking = (now?.mine && now.takeover_by) || null;
+  return { now, duet, takeover, asking, waiting: waiting.map((turn, i) => ({ turn, canUp: i > 0, canDown: i < waiting.length - 1, canChange: mayChange(turn, host) })), next };
 }
 
 export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h as ReturnType<typeof setTimeout>) }: RemoteOptions): Remote {
@@ -139,7 +141,8 @@ export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, m
     screen.show(view);
     if (withdraw !== null) clearTimer(withdraw);
     // nothing changes the queue when the offer's time runs out, so look again just after
-    withdraw = view.duet ? setTimer(() => void refreshInOrder(), ((view.now?.duet_seconds ?? 0) + 1) * 1000) : null;
+    const left = view.duet || view.takeover ? (view.now?.takeover_seconds ?? view.now?.duet_seconds) : null;
+    withdraw = left ? setTimer(() => void refreshInOrder(), (left + 1) * 1000) : null;
   };
   const refreshInOrder = inOrder(refresh);
   return {
@@ -178,8 +181,24 @@ export function createRemote({ queue, screen, listSongs, desk, setTimer = (fn, m
         return turn ? `Next turn: ${turn.title}` : "That was the last turn";
       });
     },
-    takeOver: async () => {},
-    answer: async () => {},
+    async takeOver(singersText) {
+      const { now, takeover } = view;
+      if (!now || !takeover) return;
+      const [name] = parseSingers(singersText);
+      if (!name) return screen.problem("Type your name under Add a song first.");
+      await change(async () => {
+        await queue.takeover(now.entry_id, name);
+        return "Asked. The phone that queued it decides.";
+      });
+    },
+    async answer(accept) {
+      const { now, asking } = view;
+      if (!now || !asking) return;
+      await change(async () => {
+        await queue.answer(now.entry_id, accept);
+        return accept ? `${asking} has the turn` : "Kept it";
+      });
+    },
     async join(singersText) {
       const { now, duet } = view;
       if (!now || !duet) return;

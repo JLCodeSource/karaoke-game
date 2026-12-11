@@ -12,6 +12,7 @@ One screen shows the night, and phones run it. Nobody needs to touch the TV afte
   uses ([API](api.md#singing-queue-postgres)).
   For the first half minute of a turn with one singer, other phones show **Join as duet**, which adds the name in
   their *Who sings* box (a signed-in phone joins under its own).
+  **Take over** asks for the turn instead: the phone that queued it is asked, and chooses **Allow** or **No**.
 
 ## Set up
 
