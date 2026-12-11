@@ -7,6 +7,9 @@ import { joinAsPhone } from "../js/phone.js";
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const offers = (socket: FakeSocket) => socket.sent.filter((m) => (m as { type: string }).type === "offer").length;
 
+/** A stream holding one track, as getUserMedia gives it. */
+const one = (track: MediaStreamTrack | undefined) => ({ getAudioTracks: () => [track], getTracks: () => [track] }) as unknown as MediaStream;
+
 /** A phone in a room, whose next getUserMedia calls give the queued tracks. */
 async function joined() {
   const mic = fakeStream(["audio"]);
@@ -16,7 +19,7 @@ async function joined() {
   const mediaDevices = {
     getUserMedia: async (c: MediaStreamConstraints) => {
       asked.push(c);
-      return asked.length === 1 ? mic : ({ getAudioTracks: () => [next.shift()] } as unknown as MediaStream);
+      return asked.length === 1 ? mic : one(next.shift());
     },
   } as unknown as MediaDevices;
   const phone = await joinAsPhone({ room: "r", token: "t", origin: "https://x", mediaDevices, onState: () => {}, ...fakeImpls });
@@ -55,4 +58,16 @@ test("a microphone that arrives after the phone has left is stopped", async () =
   phone.stop();
   await switching;
   assert.equal(late.stops, 1);
+});
+
+test("a microphone taken back after the page was in the background is still the one chosen", async () => {
+  const { phone, first, next, asked, socket } = await joined();
+  const clip = fakeTrack("audio");
+  next.push(clip, fakeTrack("audio"));
+  await phone.setMicrophone("clip");
+  Object.assign(clip, { readyState: "ended" });
+  socket.receive({ type: "peer", state: "joined" });
+  await settle();
+  assert.deepEqual(asked[2], { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, deviceId: { ideal: "clip" } }, video: false });
+  assert.notEqual(FakePc.last.senders[0]?.track, first);
 });
