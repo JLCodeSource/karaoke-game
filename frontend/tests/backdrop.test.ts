@@ -1,8 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { DEFAULT_SCENE, SCENES, SCENE_TOKENS, drawBackdrop, loadScene, saveScene, sceneColors, sceneLayers, type Layer } from "../js/backdrop.js";
-import { memoryStorage, storageWith } from "./helpers.ts";
+import { memoryStorage, storageWith, readCss } from "./helpers.ts";
 
 const W = 800;
 const H = 260;
@@ -81,7 +80,7 @@ test("a frame of any scene costs a bounded number of plain rect fills", () => {
 
 /** The dark theme's colour tokens in tokens.css (the roll is dark in both themes), read once. */
 const DARK_TOKENS: ReadonlyMap<string, string> = (() => {
-  const css = readFileSync(new URL("../css/tokens.css", import.meta.url), "utf8");
+  const css = readCss("tokens");
   const start = css.indexOf(":root");
   const root = css.slice(start, css.indexOf("}", start));
   return new Map([...root.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6})\b/gi)].map(([, name, value]) => [name!, value!]));
