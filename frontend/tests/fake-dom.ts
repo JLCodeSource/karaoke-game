@@ -163,6 +163,10 @@ export class FakeElement {
   addEventListener(type: string, handler: Handler): void {
     (this.handlers[type] ??= []).push(handler);
   }
+  /** How many listeners the page has on this element for `type` (`addEventListener` ones). */
+  listenerCount(type: string): number {
+    return (this.handlers[type] ?? []).length;
+  }
   removeEventListener(type: string, handler: Handler): void {
     this.handlers[type] = (this.handlers[type] ?? []).filter((h) => h !== handler);
   }

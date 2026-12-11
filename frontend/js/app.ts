@@ -902,6 +902,9 @@ async function showAccount(): Promise<void> {
   $("account-link").title = "Signed in: sign out or switch";
 }
 
+/** Let go of the song on the page (its listeners, its frame loop, its microphone, its audio): another song can start. */
+export async function stopPlayer(): Promise<void> {}
+
 async function init(): Promise<void> {
   accountShown = showAccount();
   $("status").textContent = useMock ? "Mock data mode (no backend)" : "";
