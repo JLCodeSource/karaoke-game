@@ -9,20 +9,11 @@ import re
 
 import pytest
 
-from tests.frontend_support import CSS, FRONTEND, without_comments
+from tests.frontend_support import FRONTEND, theme
 
 BRAND = FRONTEND / "img" / "brand"
 LOGOS = [f"{shape}{version}.svg" for shape in ("mark", "lockup") for version in ("", "-on-light", "-mono")]
 DRAWN_WITH = {"svg", "title", "g", "path", "rect"}  # shapes only: no text, fonts, pictures, styles or links
-
-
-def _theme_colours(theme: str) -> dict[str, str]:
-    """A theme's colour tokens in tokens.css, by name: ``dark`` is ``:root``, ``light`` is its override."""
-    css = without_comments((CSS / "tokens.css").read_text())
-    selector = r":root" if theme == "dark" else r'\[data-theme="light"\]'
-    block = re.search(selector + r"\s*\{([^}]*)\}", css)
-    assert block, f"tokens.css has no {theme} theme"
-    return dict(re.findall(r"(--[\w-]+):\s*(#[0-9a-f]{6})\b", block.group(1)))
 
 
 def _fills(svg: str) -> set[str]:
@@ -45,7 +36,7 @@ def test_the_logo_is_drawn_with_paths_alone(name: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("version", "theme", "roles"),
+    ("version", "ground", "roles"),
     [
         ("mark.svg", "dark", ["--accent", "--cool"]),
         ("lockup.svg", "dark", ["--accent", "--cool", "--ink"]),
@@ -55,7 +46,7 @@ def test_the_logo_is_drawn_with_paths_alone(name: str) -> None:
         ("lockup-mono.svg", "light", ["--ink"]),
     ],
 )
-def test_the_logo_is_coloured_from_the_theme_it_sits_on(version: str, theme: str, roles: list[str]) -> None:
+def test_the_logo_is_coloured_from_the_theme_it_sits_on(version: str, ground: str, roles: list[str]) -> None:
     """The palette and the logo are one thing: the helm is the accent, the plume the cool colour, the name the ink."""
-    colours = _theme_colours(theme)
+    colours = theme(ground)
     assert _fills((BRAND / version).read_text()) == {colours[role] for role in roles}

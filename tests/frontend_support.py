@@ -19,3 +19,18 @@ def stylesheets(html: str) -> list[str]:
 
 def without_comments(css: str) -> str:
     return re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+
+
+def rule(css: str, selector: str) -> str:
+    """The declarations of the first rule whose selector list is exactly ``selector``."""
+    match = re.search(r"(?:^|\})\s*" + re.escape(selector) + r"\s*\{([^}]*)\}", without_comments(css))
+    assert match, f"no rule for {selector}"
+    return match.group(1)
+
+
+THEMES = {"dark": ":root", "light": '[data-theme="light"]'}  # a theme -> the selector of its rule in tokens.css
+
+
+def theme(name: str) -> dict[str, str]:
+    """Every token a theme's rule in tokens.css sets, by name, with its value."""
+    return dict(re.findall(r"(--[\w-]+)\s*:\s*([^;]+?)\s*;", rule((CSS / "tokens.css").read_text(), THEMES[name])))

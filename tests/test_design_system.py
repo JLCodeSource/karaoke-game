@@ -10,7 +10,7 @@ import re
 
 import pytest
 
-from tests.frontend_support import CSS, FRONTEND, PAGES, stylesheets, without_comments
+from tests.frontend_support import CSS, FRONTEND, PAGES, stylesheets, theme, without_comments
 
 TOKENS = CSS / "tokens.css"
 UI = CSS / "ui.css"
@@ -54,32 +54,19 @@ COMPONENTS = {
 }
 
 
-def _block(css: str, selector: str) -> str:
-    """The declarations of the first rule whose selector list is exactly ``selector``."""
-    css = without_comments(css)
-    match = re.search(r"(?:^|\})\s*" + re.escape(selector) + r"\s*\{([^}]*)\}", css)
-    assert match, f"no rule for {selector}"
-    return match.group(1)
-
-
 def _defined(block: str) -> set[str]:
     return set(re.findall(r"(--[\w-]+)\s*:", block))
 
 
-def _theme(selector: str) -> dict[str, str]:
-    """Every token a theme's rule in tokens.css sets, by name, with its value."""
-    return dict(re.findall(r"(--[\w-]+)\s*:\s*([^;]+?)\s*;", _block(TOKENS.read_text(), selector)))
-
-
 def test_the_dark_theme_defines_every_token() -> None:
-    dark = _theme(":root")
+    dark = theme("dark")
     for group, names in TOKEN_GROUPS.items():
         missing = [name for name in names if name not in dark]
         assert not missing, f"the {group} tokens lack {missing}"
 
 
 def test_the_light_theme_redefines_every_colour() -> None:
-    light = _theme('[data-theme="light"]')
+    light = theme("light")
     missing = [name for name in TOKEN_GROUPS["colour"] if name not in light]
     assert not missing, f"the light theme lacks {missing}"
 
@@ -183,6 +170,6 @@ DARK_TEXT = [
 
 @pytest.mark.parametrize(("fore", "back"), DARK_TEXT)
 def test_text_reads_at_aa_contrast_on_its_ground(fore: str, back: str) -> None:
-    dark = _theme(":root")
+    dark = theme("dark")
     ratio = _contrast(dark[fore], dark[back])
     assert ratio >= 4.5, f"{fore} on {back} is {ratio:.2f}:1, under 4.5:1"
