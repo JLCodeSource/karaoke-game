@@ -68,11 +68,18 @@ at any time without the microphone dropping.
 
 - The video goes from the phone straight to the TV over the same phone link as the voice, on your own network. Nothing
   is sent anywhere else, and nothing is recorded: the player (scoring and the recorded take) only ever gets the audio.
-- The TV has a **Singer's video** setting: *in a box at the top of the notes* (the default: top left, over notes
+- The TV has a **Singer's video** setting, in the host panel (see below): *in a box at the top of the notes* (the default: top left, over notes
   already sung, never the lyrics), *dimmed behind the song*, or *off*. On a keyboard, press **V** to cycle through them. The choice is
   remembered in that browser.
 - If the camera cannot start (the phone says why), or the video cannot play, the TV carries on with the voice only and
   the song is not interrupted. Each new turn starts without the last singer's video.
+
+## The join code and the host panel
+
+The party screen's sidebar always shows one QR code, the remote's, so a guest who arrives late can scan it too.
+The controls that need a mouse or keyboard are in a host panel, hidden until someone at the TV moves the pointer or
+presses a key other than the song's (**H** opens and closes it, **Escape** closes it): the singer's video, a code for
+one singer's phone, and **Leave party mode**. It goes 5 seconds after the last input.
 
 ## Options on the TV address
 
