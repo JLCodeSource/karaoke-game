@@ -181,6 +181,8 @@ const PHONE_ROOM = "karaokeTvPhoneRoom";
 /** The TV page's own hold on the keeper: it says who sings each turn. */
 export interface NightRooms {
   turn(singers: readonly string[] | null | undefined): void;
+  /** Note the singers of the turn about to start; true when the room should be freed of the last one's phones. */
+  next(singers: readonly string[] | null | undefined): boolean;
   /** Show the mic code on the player (`fresh`: a new one), or hide it. */
   code(show: boolean, fresh: boolean): void;
   /** Hear that a phone joined (or left) the player as a mic. */
@@ -239,6 +241,7 @@ export function installRoomKeeper(target: object, link?: RoomKeeper["link"]): Ni
     onHealth(next) {
       health = next;
     },
+    next: () => false,
     turn(next) {
       const key = JSON.stringify(next ?? []);
       handover = singers !== null && key !== singers;

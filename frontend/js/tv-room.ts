@@ -17,6 +17,10 @@ export type TvRoom = ((request: LinkRequest) => Promise<PhoneLink>) & {
   singers(names: readonly string[]): void;
   /** The room's join code for a singer's name: their phone opens with it filled in. */
   joinCode(singer: string): Promise<JoinCode>;
+  /** Hear how many of the turn's singers have a microphone connected, as that changes. */
+  onMics(listen: (ready: number) => void): void;
+  /** Let the last singer's phones go now, before the next player asks. */
+  release(): void;
 };
 
 export interface TvRoomOptions {
@@ -180,6 +184,8 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
     return opened;
   };
   return Object.assign(link, {
+    onMics(_listen: (ready: number) => void): void {},
+    release(): void {},
     async joinCode(singer: string): Promise<JoinCode> {
       if (!client) throw new Error("No phone room yet: it opens with the first turn");
       return fetchJoinCode(client.room, singer, fetchImpl);
