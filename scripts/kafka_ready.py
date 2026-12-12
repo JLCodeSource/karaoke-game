@@ -33,7 +33,9 @@ def connect(host: str, port: int, timeout: float, ca_file: str | None) -> socket
     if not ca_file:
         return conn
     try:
-        return ssl.create_default_context(cafile=ca_file).wrap_socket(conn, server_hostname=host)
+        context = ssl.create_default_context(cafile=ca_file)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        return context.wrap_socket(conn, server_hostname=host)
     except OSError:
         conn.close()
         raise
