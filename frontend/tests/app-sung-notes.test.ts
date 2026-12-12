@@ -21,7 +21,7 @@ function notesDrawn(t: number): number {
   roll.length = 0;
   audio.currentTime = t;
   player.frame();
-  return roll.filter((r) => r.color === "#818cf8" || r.color === "#f472b6").length;
+  return roll.filter((r) => r.color === "#8f9cc2" || r.color === "#b79bff").length;
 }
 
 test("the roll has no note where there are no lyrics", async () => {

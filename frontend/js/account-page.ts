@@ -20,7 +20,7 @@ async function show(): Promise<void> {
   $("form").hidden = Boolean(me);
   if (me) {
     $("heading").textContent = "Your account";
-    document.title = "Your account";
+    document.title = "Your account · Karaoke Knight";
     $("me").textContent = me.name;
     // a waiting or reset account takes nothing yet: this browser's guest scores stay for later
     const claimed = me.pending || me.must_change_password ? 0 : await claimGuestScores().catch(() => 0);

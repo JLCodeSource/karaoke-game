@@ -42,7 +42,7 @@ exclude = ["\\.venv/"]
 [[tool.mypy.overrides]]
 # No type stubs or py.typed published (kafka, mido), or not installed here: the prototypes run in their own
 # containers or virtualenvs.
-module = ["kafka", "kafka.*", "mido", "yaml", "soxr", "onnxruntime", "soundfile", "basic_pitch", "basic_pitch.*", "swift_f0", "rmvpe_onnx"]
+module = ["kafka", "kafka.*", "mido", "yaml", "soxr", "onnxruntime", "soundfile", "basic_pitch", "basic_pitch.*", "swift_f0", "rmvpe_onnx", "resvg_py"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

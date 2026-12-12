@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from tests.frontend_support import PAGES
+from tests.frontend_support import PAGES, site_header
 
 # What the home page, the song library, has: the controls its script reads, and where else songs come from.
 LIBRARY_IDS = [
@@ -37,7 +37,7 @@ def _main_links(html: str) -> list[str]:
 
 def test_the_home_page_is_the_song_library() -> None:
     home = PAGES["index.html"]
-    assert "<title>Karaoke</title>" in home
+    assert "<title>Library · Karaoke Knight</title>" in home
     assert "<h1>Song library</h1>" in home
     assert '<script type="module" src="js/home-page.js"></script>' in home
     for element_id in LIBRARY_IDS:
@@ -79,19 +79,13 @@ NAV = ["./", "tv.html", "account.html"]
 PLACE_OF = {"index.html": "./", "player.html": "tv.html", "account.html": "account.html"}
 
 
-def _header(html: str) -> str:
-    match = re.search(r'<header class="site-header">(.*?)</header>', html, re.S)
-    assert match, "no site header"
-    return match.group(1)
-
-
 @pytest.mark.parametrize("name", DESKTOP_PAGES)
 def test_each_desktop_page_opens_with_the_shared_header(name: str) -> None:
     html = PAGES[name]
     assert html.split("<body", 1)[1].split(">", 1)[1].lstrip().startswith('<header class="site-header">'), (
         f"{name} does not start its body with the site header"
     )
-    header = _header(html)
+    header = site_header(html)
     assert re.search(r'<a class="site-name" href="\./"', header), f"{name}: the header's name does not lead home"
     nav = re.search(r'<nav aria-label="Main">(.*?)</nav>', header, re.S)
     assert nav, f"{name}: the header has no main nav"
@@ -100,7 +94,7 @@ def test_each_desktop_page_opens_with_the_shared_header(name: str) -> None:
 
 @pytest.mark.parametrize("name", DESKTOP_PAGES)
 def test_the_header_marks_the_page_you_are_on(name: str) -> None:
-    current = re.findall(r'<a[^>]*href="([^"]+)"[^>]*aria-current="page"', _header(PAGES[name]))
+    current = re.findall(r'<a[^>]*href="([^"]+)"[^>]*aria-current="page"', site_header(PAGES[name]))
     want = [PLACE_OF[name]] if name in PLACE_OF else []
     assert current == want, f"{name}: aria-current on {current}, want {want}"
 
@@ -113,7 +107,7 @@ def test_no_page_has_its_own_back_to_the_player_link(name: str) -> None:
 @pytest.mark.parametrize("name", DESKTOP_PAGES)
 def test_the_header_has_a_place_for_who_is_signed_in(name: str) -> None:
     html = PAGES[name]
-    assert '<span id="site-who" class="site-who" hidden></span>' in _header(html), f"{name}: no signed-in slot"
+    assert '<span id="site-who" class="site-who" hidden></span>' in site_header(html), f"{name}: no signed-in slot"
     assert '<script type="module" src="js/site-header.js"></script>' in html, f"{name} does not load the header"
 
 
@@ -186,10 +180,14 @@ def test_the_library_names_its_link_to_the_music_folders() -> None:
 
 def test_the_not_found_page_leads_back_into_the_app() -> None:
     page = PAGES.get("404.html", "")
-    assert "<title>Page not found</title>" in page
+    assert "<title>Page not found · Karaoke Knight</title>" in page
     assert re.search(r"<h1>Page not found</h1>", page)
     # served at whatever address was missing, so every link and asset is from the root
     assert re.findall(r'href="([^"]+)"', page) == [
+        "/favicon.ico",
+        "/favicon.svg",
+        "/apple-touch-icon.png",
+        "/manifest.webmanifest",
         "/css/tokens.css",
         "/css/ui.css",
         "/css/404.css",

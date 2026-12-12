@@ -152,7 +152,7 @@ export function drawRoll(
   t: number,
   { width, height, colors = {}, range, grades, singer, trail, others = [], ghost, scene, ...opts }: RollOptions,
 ): void {
-  const c: RollColors = { bg: "#111827", grid: "#1f2937", note: "#818cf8", active: "#f472b6", playhead: "#fbbf24", text: "#6b7280", singer: "#f9fafb", other: "#5eead4", ...colors };
+  const c: RollColors = { bg: "#111827", grid: "#1f2937", note: "#8f9cc2", active: "#b79bff", playhead: "#fbbf24", text: "#6b7280", singer: "#f9fafb", other: "#5eead4", ...colors };
   const { lo, hi } = range ?? pitchRange(notes);
   const geom = { width, height, lo, hi, ...opts };
   ctx.fillStyle = c.bg;

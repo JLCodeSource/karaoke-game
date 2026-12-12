@@ -83,7 +83,9 @@ const DARK_TOKENS: ReadonlyMap<string, string> = (() => {
   const css = readCss("tokens");
   const start = css.indexOf(":root");
   const root = css.slice(start, css.indexOf("}", start));
-  return new Map([...root.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6})\b/gi)].map(([, name, value]) => [name!, value!]));
+  const set = new Map([...root.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6}\b|var\(--[\w-]+\))/gi)].map(([, name, value]) => [name!, value!]));
+  // a token set to another token (--note-selected: var(--accent)) takes that token's colour
+  return new Map([...set].map(([name, value]) => [name, set.get(/^var\((--[\w-]+)\)$/.exec(value)?.[1] ?? "") ?? value]));
 })();
 const darkToken = (name: string): string | undefined => DARK_TOKENS.get(name);
 
