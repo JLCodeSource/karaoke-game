@@ -3,6 +3,8 @@ import { movePanel, panelKey, resizePanel, type Panel, type PanelStore } from ".
 
 /** The part of an element this needs: events, and focus. */
 export interface PanelElement extends EventTarget {
+  /** Where the panel says `data-panels-ready`. */
+  dataset: DOMStringMap | Record<string, string>;
   /** Keep the pointer's events coming to this element while it is down (where the browser has it). */
   setPointerCapture?(pointerId: number): void;
 }
@@ -78,6 +80,7 @@ export function movablePanel({ box, grip, store, view, shape }: MovablePanelOpti
   });
   const saved = store.read();
   if (saved) view.show(saved);
+  box.dataset["panelsReady"] = "true"; // the handlers are on: a drag works from here
   return {
     reset() {
       store.write(null);
