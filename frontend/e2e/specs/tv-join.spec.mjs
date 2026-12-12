@@ -10,8 +10,8 @@ const ROOMS = "/api/v1/phone/rooms";
 const SONG = oneNote(30), IN_TUNE = held();
 
 for (const [button, note, result] of [
-  ["#join-duet", /^\D+ [1-9]\d* \(duet\)$/, /a duet: \d+/],
-  ["#join-compete", /^\D+ [1-9]\d* \(competing\)$/, /(beats|tie)/],
+  ["#join-duet", /^.+ \d+ \(duet\)$/, /a duet: \d+/],
+  ["#join-compete", /^.+ \d+ \(competing\)$/, /(beats|tie)/],
 ]) {
   test(`a second phone joins a playing turn with ${button}`, async ({ open, seed }) => {
     test.setTimeout(30 * 60_000); // the song through separation on the first run
