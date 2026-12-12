@@ -29,3 +29,7 @@ test("the join line has a size of its own, so it reads from the sofa", () => {
 test("the host panel's link reads centred, as its buttons do", () => {
   assert.match(css, /#tv-host-panel a\.btn \{[^}]*text-align: center; align-content: center;/);
 });
+
+test("the host panel is as wide as its own text needs, so the video setting is not cut off", () => {
+  assert.match(css, /^#tv-host-panel \{[^}]*max-width: min\(28em, 93vw\);/m);
+});
