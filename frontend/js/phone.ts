@@ -15,6 +15,7 @@ export interface SeatInfo {
   account: boolean;
   mic: boolean;
   video: boolean;
+  join: Join;
 }
 
 /** What the two pages say to each other through the server's relay. */
@@ -65,6 +66,9 @@ export interface PhoneLink {
   stop(): void;
 }
 
+/** How a phone joins a turn already playing: a second voice of one performance, a rival, or not at all (""). */
+export type Join = "" | "duet" | "compete";
+
 export type CameraFacing = "user" | "environment";
 
 export interface PhoneSession {
@@ -75,6 +79,8 @@ export interface PhoneSession {
   setCamera(on: boolean, facing?: CameraFacing): Promise<void>;
   /** Ask the TV to record this performance on video (or stop): only the singer's own tap does. */
   setRecording(on: boolean, overlay?: boolean): void;
+  /** Join the turn already playing as a duet voice or to compete ("" leaves it again). */
+  setJoin(how: Join): void;
   stop(): void;
 }
 
@@ -656,6 +662,7 @@ export async function joinAsPhone({
     setRecording(on, overlay = false) {
       socket.send({ type: "record", on, overlay: on && overlay });
     },
+    setJoin() {}, // stub: the test asks for the message first
     stop() {
       stopped = true;
       rejoin?.touch();
