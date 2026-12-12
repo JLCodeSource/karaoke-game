@@ -15,11 +15,11 @@ test("the sidebar's notes wait until the song is over, so the join card stays on
   }
 });
 
-/** A pattern for the body of the rule whose selector ends in `selector` and applies while a song plays. */
-const whileSinging = (selector: string, declarations: string): RegExp => new RegExp(`${SINGING.replace(/[()[\]]/g, "\\$&")} ${selector} \\{[^}]*${declarations}`);
+/** The rule for `selector` that applies while a song plays ("" when there is none). Each rule is one line of the sheet. */
+const whileSinging = (selector: string): string => css.split("\n").find((line) => line.startsWith(`${SINGING} ${selector} {`)) ?? "";
 
 test("during a song the join line sits beside the code, under its heading", () => {
-  assert.match(css, whileSinging("#tv-join-line", "grid-column: 2; grid-row: 2;"));
+  assert.ok(whileSinging("#tv-join-line").includes("grid-column: 2; grid-row: 2;"), whileSinging("#tv-join-line"));
 });
 
 test("the join line has a size of its own, so it reads from the sofa", () => {
