@@ -57,8 +57,9 @@ const ids = (markup: string): string[] => [...markup.matchAll(/\bid="([^"]+)"/g)
 
 // Design audit P3: about twenty controls of equal weight under the song, Play no easier to find than Calibrate
 test("Play and the microphone lead the controls, in a row of their own: nothing else to aim past", () => {
-  const transport = ids(group('<div class="controls transport"', "</div>"));
-  assert.deepEqual(transport, ["play", "mic", "phone", "back", "forward", "restart", "time"]);
+  // design review 2: the phone's bar holds only these; the jumps and Use phone sit in the page under the lyrics
+  assert.deepEqual(ids(group('<div class="controls transport"', "</div>")), ["play", "mic", "time"]);
+  assert.deepEqual(ids(group('<div class="cluster transport-more"', "</div>")), ["back", "forward", "restart", "phone"]);
 });
 
 test("Music, Key and Speed share one row: what a singer changes before a song", () => {

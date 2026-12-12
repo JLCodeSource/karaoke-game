@@ -50,12 +50,14 @@
          then drawers for the timing and for the rest -->
     <div class="controls transport">
       <button id="play" class="btn btn-primary">Play</button>
-      <button id="mic">Enable microphone</button>
-      <button id="phone" title="Sing into your phone: scan a QR code">Use phone</button>
+      <button id="mic" aria-pressed="false" aria-label="Microphone, off">Microphone</button>
+      <span id="time">0.0s</span>
+    </div>
+    <div class="cluster transport-more">
       <button id="back" title="Back 5 seconds (left arrow)" aria-label="Back 5 seconds">&#8634; 5 s</button>
       <button id="forward" title="Forward 5 seconds (right arrow)" aria-label="Forward 5 seconds">5 s &#8635;</button>
       <button id="restart">Restart</button>
-      <span id="time">0.0s</span>
+      <button id="phone" title="Sing into your phone: scan a QR code">Use phone</button>
     </div>
     <div class="controls mix" aria-label="Mix">
       <label title="The backing track">

@@ -98,7 +98,11 @@ test("back to the original key takes the shifter out", async () => {
 
 test("the microphone opens, the monitor is offered, and the headphones warning follows the monitor level", async () => {
   await page.el("mic").fire("click");
-  assert.equal(page.el("mic").textContent, "Microphone on");
+  assert.equal(page.el("mic").attributes["aria-pressed"], "true");
+  assert.equal(page.el("mic").attributes["aria-label"], "Microphone, on");
+  assert.equal(page.el("mic").disabled, false, "a live microphone does not read as greyed out");
+  await page.el("mic").fire("click"); // already on: nothing is opened again
+  await settle();
   assert.equal(page.el("calibrate").disabled, false);
   assert.equal(page.el("score-box").hidden, false);
   assert.equal(page.el("monitor-box").hidden, false);
@@ -158,8 +162,9 @@ test("the phone link takes over from the laptop microphone, with its network del
   FakePc.last.ontrack?.({ streams: [phone] });
   await settle();
   assert.equal(laptop.stopped, 1, "the laptop microphone was stopped");
-  assert.equal(page.el("mic").textContent, "Phone microphone on");
-  assert.equal(page.el("mic").disabled, true);
+  assert.equal(page.el("mic").attributes["aria-pressed"], "true");
+  assert.equal(page.el("mic").attributes["aria-label"], "Microphone, on");
+  assert.equal(page.el("mic").disabled, false);
   assert.equal(page.el("calibrate").disabled, false);
   FakeWorkletNode.pitch.hear(64);
   assert.equal(page.el("pitch").textContent, "E4");
