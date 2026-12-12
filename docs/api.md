@@ -382,7 +382,7 @@ A phone that left keeps its seat and mic from other phones for `PHONE_SEAT_GRACE
 | --- | --- |
 | server to phone | `{"type": "resume", "secret", "seat"}` first: show `&resume=<secret>` to take the same seat again |
 | server to either | `{"type": "peer", "state": "joined"\|"left"}`; the player's copy also carries `seat` |
-| phone to server | `{"type": "seat", "mic"?, "video"?, "name"?}` (not relayed) |
+| phone to server | `{"type": "seat", "mic"?, "video"?, "name"?, "join"?}` (not relayed; `join` is `"duet"`, `"compete"` or `""`, how the phone joined a turn already playing, and any other value closes the connection; every `seat` carries it) |
 | server to both | `{"type": "seat", "seat"}` after a change; the phone's has `"refused": "mics-full"` when both mics are in use |
 | phone to player | relayed with `"seat": id` added |
 | player to phone | goes to the phone named by `"seat"` (removed on the way), or to every phone without one |
