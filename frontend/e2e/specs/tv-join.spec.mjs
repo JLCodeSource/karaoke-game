@@ -48,6 +48,6 @@ for (const [button, note, result] of [
 
     await clearQueue(remote.context.request);
     await remote.page.close();
-    await expect(tv.page.locator("#tv-remote-code")).toBeVisible({ timeout: 60_000 });
+    await expect(tv.page.locator("#tv-join-status")).toHaveText(/remote disconnected/i, { timeout: 60_000 });
   });
 }

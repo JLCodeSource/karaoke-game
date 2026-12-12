@@ -68,5 +68,5 @@ test("the video box moves, resizes, stays inside the screen, is kept, and resets
   expect(Math.abs((await rect()).x - start.x), "reset puts it back").toBeLessThan(2);
   await clearQueue(remote.context.request);
   await remote.page.close();
-  await expect(tv.page.locator("#tv-remote-code")).toBeVisible({ timeout: 60_000 });
+  await expect(tv.page.locator("#tv-join-status")).toHaveText(/remote disconnected/i, { timeout: 60_000 });
 });

@@ -47,5 +47,5 @@ test("a party turn plays in the stage, scores, and the next singer gets a fresh 
   await expect(tv.page.locator("#tv-score-label")).toHaveText("Final score", { timeout: 30_000 });
   await clearQueue(remote.context.request);
   await remote.page.close();
-  await expect(tv.page.locator("#tv-remote-code")).toBeVisible({ timeout: 60_000 });
+  await expect(tv.page.locator("#tv-join-status")).toHaveText(/remote disconnected/i, { timeout: 60_000 });
 });

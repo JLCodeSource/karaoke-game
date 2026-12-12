@@ -53,7 +53,7 @@ test("a duet: two phones sing one turn on the TV, each with a score", async ({ o
   await expect(song.locator("#phone-status"), "the first singer's phone is still there").toHaveText("Phone connected.");
   await clearQueue(remote.context.request);
 
-  // the remote leaves, and the TV shows its code again: the next test finds a stack with no remote connected
+  // the remote leaves, and the TV says so: the next test finds a stack with no remote connected
   await remote.page.close();
-  await expect(tv.page.locator("#tv-remote-code")).toBeVisible({ timeout: 60_000 });
+  await expect(tv.page.locator("#tv-join-status")).toHaveText(/remote disconnected/i, { timeout: 60_000 });
 });
