@@ -556,6 +556,7 @@ function setup(loaded: Song): void {
   const showMicLive = (live: boolean): void => {
     $("mic").setAttribute("aria-pressed", String(live));
     $("mic").setAttribute("aria-label", `Microphone, ${live ? "on" : "off"}`);
+    $<HTMLButtonElement>("mic").disabled = false;
   };
   async function enableMic() {
     if (mic) return; // already on: a second microphone is never opened over it
@@ -570,7 +571,6 @@ function setup(loaded: Song): void {
         micLatency = started.windowDelay;
         if (offerMonitor(started.stream)) $("headphones").hidden = levels.monitor === 0;
       }
-      $<HTMLButtonElement>("mic").disabled = false;
       showMicLive(true);
       $<HTMLButtonElement>("calibrate").disabled = fakeMic;
       $("score-box").hidden = false;
@@ -608,7 +608,6 @@ function setup(loaded: Song): void {
       traceSource = "phone";
       mic = started;
       micLatency = started.windowDelay + ((await link?.networkDelay()) ?? 0);
-      $<HTMLButtonElement>("mic").disabled = false;
       showMicLive(true);
       $<HTMLButtonElement>("calibrate").disabled = false;
       $("score-box").hidden = false;
