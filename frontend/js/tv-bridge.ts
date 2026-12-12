@@ -59,7 +59,7 @@ function secondResult(data: unknown): SecondResult | null {
 
 /** The TV page's side: a report from a message's data, or null for anything else. */
 export function parseReport(data: unknown): PlayerReport | null {
-  if (typeof data !== "object" || data === null) return null;
+  if (!isRecord(data)) return null;
   const { source, type, score, details, second } = data as Record<string, unknown>;
   if (source !== REPORT_SOURCE || (type !== "score" && type !== "ended")) return null;
   if (typeof score !== "number" || !Number.isFinite(score)) return null;
