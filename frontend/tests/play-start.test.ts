@@ -28,13 +28,19 @@ test("in party mode the party screen is shown, the page is marked for its styles
   assert.deepEqual(loaded, ["./app.js", "./tv-page.js"]);
 });
 
-test("the party screen's turns each get a fresh player in its stage, started on the page itself", async () => {
+test("the party screen's turns each get a fresh copy of the player's page in the stage, started on the page itself", async () => {
   const { page, calls } = await start("?mode=party");
   const player = page.el("player-page");
-  const markup = player.innerHTML;
   await startTurn("?id=s1&tv=1");
-  assert.equal(page.el("tv-stage").innerHTML, `<main>${markup}</main>`, "the player's page is in the stage, and not also on the page");
+  const first = page.el("tv-stage").children[0];
+  assert.equal(first?.cloneOf, player, "a copy of the player's page, built from nodes");
+  assert.equal(page.el("tv-stage").children.length, 1);
   assert.deepEqual(calls, ["stop", "start ?id=s1&tv=1 on the page"]);
+  await startTurn("?id=s2&tv=1");
+  const second = page.el("tv-stage").children[0];
+  assert.equal(page.el("tv-stage").children.length, 1, "the last turn's page is replaced");
+  assert.notEqual(second, first, "by a new copy");
+  assert.equal(second?.cloneOf, player);
   await stopTurn();
   assert.equal(calls.at(-1), "stop");
 });
