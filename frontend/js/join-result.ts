@@ -15,5 +15,5 @@ const headToHead = (first: Voice, second: Voice): string => {
 export function joinedResult(how: Join, first: Voice, second: Voice): string {
   if (how === "duet") return `${first.name} & ${second.name}, a duet: ${Math.round((first.score + second.score) / 2)}`;
   if (how === "compete") return headToHead(first, second);
-  return `${first.name}: ${first.score}, ${second.name}: ${second.score}`;
+  return `${second.name}: ${second.score}`;
 }

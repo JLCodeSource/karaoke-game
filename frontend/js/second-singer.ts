@@ -20,6 +20,8 @@ export interface SecondSinger {
   reset(): void;
   /** Their track, null when there is no second singer. */
   track(): SingerTrack | null;
+  /** How they joined the turn ("" when they did not say, or there is nobody). */
+  join(): Join;
 }
 
 export interface SecondSingerOptions {
@@ -31,7 +33,7 @@ export interface SecondSingerOptions {
 }
 
 export function createSecondSinger(notes: readonly Note[], { latency, songTime, playing, listen = startMic }: SecondSingerOptions): SecondSinger {
-  let heard: { track: SingerTrack; stop(): void | Promise<void> } | null = null;
+  let heard: { track: SingerTrack; join: Join; stop(): void | Promise<void> } | null = null;
   let job = 0; // only the latest hand-over may be listened to: a slow one can be overtaken
   return {
     async take(feed) {
@@ -41,7 +43,7 @@ export function createSecondSinger(notes: readonly Note[], { latency, songTime, 
       await last?.stop();
       if (!feed || mine !== job) return;
       let delay = feed.delay;
-      const entry = { track: createSingerTrack(notes, feed.name, latency()), stop: (): void | Promise<void> => {} };
+      const entry = { track: createSingerTrack(notes, feed.name, latency()), join: feed.join, stop: (): void | Promise<void> => {} };
       const mic = await listen(({ midi }) => playing() && heard === entry && entry.track.sample(songTime() - delay, midi), { stream: feed.audio });
       if (mine !== job) return void (await mic.stop());
       delay += mic.windowDelay;
@@ -52,5 +54,6 @@ export function createSecondSinger(notes: readonly Note[], { latency, songTime, 
       if (heard) heard.track = createSingerTrack(notes, heard.track.name, latency());
     },
     track: () => heard?.track ?? null,
+    join: () => heard?.join ?? "",
   };
 }
