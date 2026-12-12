@@ -6,6 +6,9 @@ import { readCss } from "./helpers.ts";
 const css = readCss("tv");
 const SINGING = "#tv-root:has(#tv-stage:not([hidden]))";
 
+/** The rule whose line starts with `selector` ("" when there is none). Each rule is one line of the sheet. */
+const rule = (selector: string): string => css.split("\n").find((line) => line.startsWith(`${selector} {`)) ?? "";
+
 /** The selectors of every rule that hides something while a song plays. */
 const hiddenWhileSinging = [...css.matchAll(/^(.+?)\{ display: none; \}/gm)].map((m) => m[1] ?? "").filter((s) => s.startsWith(SINGING)).join(" ");
 
@@ -15,21 +18,18 @@ test("the sidebar's notes wait until the song is over, so the join card stays on
   }
 });
 
-/** A pattern for the body of the rule whose selector ends in `selector` and applies while a song plays. */
-const whileSinging = (selector: string, declarations: string): RegExp => new RegExp(`${SINGING.replace(/[()[\]]/g, "\\$&")} ${selector} \\{[^}]*${declarations}`);
-
 test("during a song the join line sits beside the code, under its heading", () => {
-  assert.match(css, whileSinging("#tv-join-line", "grid-column: 2; grid-row: 2;"));
+  assert.match(rule(`${SINGING} #tv-join-line`), /grid-column: 2; grid-row: 2;/);
 });
 
 test("the join line has a size of its own, so it reads from the sofa", () => {
-  assert.match(css, /^#tv-join-line \{[^}]*font-size: clamp\(/m);
+  assert.match(rule("#tv-join-line"), /font-size: clamp\(/);
 });
 
 test("the host panel's link reads centred, as its buttons do", () => {
-  assert.match(css, /#tv-host-panel a\.btn \{[^}]*text-align: center; align-content: center;/);
+  assert.match(rule("#tv-host-panel a.btn"), /text-align: center; align-content: center;/);
 });
 
 test("the host panel is as wide as its own text needs, so the video setting is not cut off", () => {
-  assert.match(css, /^#tv-host-panel \{[^}]*max-width: min\(28em, 93vw\);/m);
+  assert.match(rule("#tv-host-panel"), /max-width: min\(28em, 93vw\);/);
 });
