@@ -46,6 +46,8 @@ await import("../js/tv-page.js");
 await settle();
 
 const el = (id: string) => page.el(id);
+/** A key or a press anywhere on the TV, as the window hears it. */
+const fromWindow = (type: string, fields: object): void => windowHandlers[type]?.forEach((fn) => fn({ target: el("tv-root"), preventDefault() {}, ...fields }));
 const seconds = async (n: number): Promise<void> => {
   for (let i = 0; i < n; i++) await timers.run();
   await settle();
@@ -108,7 +110,7 @@ test("another singer's hand-over frees the room of the last phone, and Enter sta
   await next("c", "Cat");
   assert.match(FakeSocket.last.url, /release=1$/);
   assert.equal(el("tv-handover-mic-text").textContent, "Cat, tap Start microphone on your phone");
-  windowHandlers["keydown"]?.forEach((fn) => fn({ key: "Enter", target: el("tv-root"), preventDefault() {} }));
+  fromWindow("keydown", { key: "Enter" });
   await settle();
   assert.equal(el("tv-handover").hidden, true);
   assert.equal(started.at(-1), "?id=s-c&singer=Cat&queue=1&tv=1");
@@ -124,7 +126,7 @@ test("during a hand-over the header does not yet say the singer is singing", asy
 });
 
 test("the press that starts the night does not leave the host panel over the hand-over", async () => {
-  windowHandlers["pointerdown"]?.forEach((fn) => fn({ target: el("tv-start") }));
+  fromWindow("pointerdown", { target: el("tv-start") });
   await el("tv-start").fire("click");
   assert.equal(el("tv-host-panel").hidden, true);
 });
