@@ -6,6 +6,10 @@ interface Voice {
   score: number;
 }
 
+/** What a second singer's score says of how they joined the turn. */
+const JOIN_NOTES: Record<Join, string> = { "": "", duet: " (duet)", compete: " (competing)" };
+export const joinNote = (how: Join): string => JOIN_NOTES[how];
+
 const headToHead = (first: Voice, second: Voice): string => {
   if (first.score === second.score) return `${first.name} and ${second.name} tie at ${first.score}`;
   const [win, lose] = first.score > second.score ? [first, second] : [second, first];
