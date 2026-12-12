@@ -75,6 +75,9 @@ body.tv #lyrics[data-lyric-size="huge"] .lyric-line.active { font-size: 5rem; }
 /* the controls by weight (design audit P3): Play biggest, the microphone next, both thumb-sized; the timing and the rest
    wait in drawers, shut until opened */
 .transport button { min-height: var(--tap); }
+.transport-more button { min-height: var(--tap); }
+.transport-more { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.transport, .transport-more { display: inline-flex; vertical-align: middle; margin-right: 12px; } /* one line, away from the phone */
 .transport #play { font-size: 1.5rem; font-weight: 700; padding: .5rem 2.4rem; }
 .transport #mic { font-size: 1.2rem; }
 .transport #time { color: var(--dim); font-variant-numeric: tabular-nums; }
@@ -84,11 +87,15 @@ body.tv #lyrics[data-lyric-size="huge"] .lyric-line.active { font-size: 5rem; }
 /* on a phone (narrow, or on its side): Play and the microphone in a bar fixed at the bottom, in the thumb's reach and clear
    of the home bar (design audit P4); the page ends with room for the bar, so it never hides the last thing on the page */
 @media (max-width: 600px), (max-height: 500px) {
-  main { padding-bottom: calc(7rem + env(safe-area-inset-bottom)); }
-  .transport { position: fixed; z-index: 3; left: 0; right: 0; bottom: 0; margin: 0; justify-content: center; gap: 8px;
-    padding: 8px max(8px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  :root { --bar: calc(var(--tap) + 2 * var(--space-2)); }
+  main { padding-bottom: calc(var(--bar) + var(--space-4) + env(safe-area-inset-bottom)); }
+  .transport { position: fixed; z-index: 3; left: 0; right: 0; bottom: 0; margin: 0; box-sizing: border-box;
+    height: calc(var(--bar) + env(safe-area-inset-bottom)); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-2); align-items: center;
+    padding: var(--space-2) max(var(--space-2), env(safe-area-inset-right)) calc(var(--space-2) + env(safe-area-inset-bottom)) max(var(--space-2), env(safe-area-inset-left));
     background: var(--surface); box-shadow: 0 -4px 24px var(--shadow); }
-  .transport #play { padding: .5rem 1.6rem; }
+  .transport #play, .transport #mic { width: 100%; height: var(--tap); padding-block: 0; padding-inline: var(--space-2); }
+  .transport #time { font-size: var(--text-sm); }
+  .transport-more { display: flex; margin-right: 0; }
 }
 #vocals[aria-pressed="true"], #mic[aria-pressed="true"] { background: var(--pressed); border-color: var(--pressed-line); }
 .stem-mixer { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; }
