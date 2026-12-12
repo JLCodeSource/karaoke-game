@@ -18,3 +18,9 @@ export async function queueSong(page, title, singers) {
   await page.locator(`#remote-results li:has-text("${title}") button:has-text("Add")`).click();
   await expect(page.locator("#remote-notice")).toContainText(title);
 }
+
+/** Close a remote's page and wait until the TV has noticed, so the next test finds a stack with no remote. */
+export async function leaveRemote(tv, remote) {
+  await remote.page.close();
+  await expect(tv.page.locator("#tv-join-status")).toHaveText(/remote disconnected/i, { timeout: 60_000 });
+}

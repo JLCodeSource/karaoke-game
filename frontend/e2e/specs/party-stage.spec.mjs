@@ -2,7 +2,7 @@
 // pretend singer scores, and the next turn starts a fresh player (one set of controls, the new singer's name).
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 import { oneNote } from "../harness/wav.mjs";
-import { clearQueue, queueSong } from "../harness/queue.mjs";
+import { clearQueue, leaveRemote, queueSong } from "../harness/queue.mjs";
 
 const TITLES = ["Stage One Note A", "Stage One Note B"];
 
@@ -46,6 +46,5 @@ test("a party turn plays in the stage, scores, and the next singer gets a fresh 
   await expect.poll(async () => Number(await tv.page.locator("#tv-score").textContent()), { timeout: 20_000 }).toBeGreaterThan(5);
   await expect(tv.page.locator("#tv-score-label")).toHaveText("Final score", { timeout: 30_000 });
   await clearQueue(remote.context.request);
-  await remote.page.close();
-  await expect(tv.page.locator("#tv-join-status")).toHaveText(/remote disconnected/i, { timeout: 60_000 });
+  await leaveRemote(tv, remote);
 });

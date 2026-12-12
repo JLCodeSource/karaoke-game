@@ -2,7 +2,7 @@
 // own, and one leaving does not take the other with them.
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 import { held, oneNote } from "../harness/wav.mjs";
-import { clearQueue, queueSong } from "../harness/queue.mjs";
+import { clearQueue, leaveRemote, queueSong } from "../harness/queue.mjs";
 import { joinPath } from "../harness/phone.mjs";
 
 const ROOMS = "/api/v1/phone/rooms";
@@ -54,6 +54,5 @@ test("a duet: two phones sing one turn on the TV, each with a score", async ({ o
   await clearQueue(remote.context.request);
 
   // the remote leaves, and the TV says so: the next test finds a stack with no remote connected
-  await remote.page.close();
-  await expect(tv.page.locator("#tv-join-status")).toHaveText(/remote disconnected/i, { timeout: 60_000 });
+  await leaveRemote(tv, remote);
 });
