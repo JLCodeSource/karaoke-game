@@ -54,6 +54,18 @@ test("their score shows while they sing, and in the results", async () => {
   assert.match(page.el("second-result").textContent, /^Bo: [1-9]\d*$/);
 });
 
+test("a second voice that joined as a duet ends in one performance's score; one that joined to compete, in a head-to-head", async () => {
+  for (const [join, line] of [["duet", /^.+ & Bo, a duet: \d+$/], ["compete", /^(.+ beats Bo, \d+ to \d+|Bo beats .+, \d+ to \d+|.+ and Bo tie at \d+)$/]] as const) {
+    second?.({ name: "Bo", audio: fakeStream(["audio"]) as unknown as MediaStream, delay: 0, join });
+    await settle();
+    audio.paused = false;
+    await sing();
+    audio.paused = true;
+    await audio.fire("ended");
+    assert.match(page.el("second-result").textContent, line, join);
+  }
+});
+
 test("with the second singer gone, their score goes too", async () => {
   second?.(null);
   await settle();
