@@ -10,7 +10,7 @@ import re
 
 import pytest
 
-from tests.frontend_support import CSS, FRONTEND, PAGES, rule, theme
+from tests.frontend_support import CSS, FRONTEND, PAGES, rule, site_header, theme
 
 BRAND = FRONTEND / "img" / "brand"
 LOGOS = [f"{shape}{version}.svg" for shape in ("mark", "lockup") for version in ("", "-on-light", "-mono")]
@@ -86,11 +86,12 @@ def test_the_header_shows_the_mark_and_the_name() -> None:
     headed = {name: html for name, html in PAGES.items() if 'class="site-header"' in html}
     assert headed, "no page has the site header"
     for name, html in headed.items():
-        assert '<a class="site-name" href="./">Karaoke Knight</a>' in html, f"{name}: the header's name"
-    mark = rule((CSS / "ui.css").read_text(), ".site-name::before")
+        assert '<a class="site-name" href="./">Karaoke Knight</a>' in site_header(html), f"{name}: the header's name"
+    shared = (CSS / "ui.css").read_text()
+    mark = rule(shared, ".site-name::before")
     assert 'mask: url("../img/brand/mark-mono.svg")' in mark, "the header draws the one-colour mark as a mask"
     assert "background: currentColor" in mark, "the mark takes the name's colour, the theme's accent"
-    assert "var(--accent)" in rule((CSS / "ui.css").read_text(), ".site-name")
+    assert "var(--accent)" in rule(shared, ".site-name")
 
 
 @pytest.mark.parametrize("state", ["tv-idle", "tv-start-box"])

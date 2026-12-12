@@ -34,3 +34,10 @@ THEMES = {"dark": ":root", "light": '[data-theme="light"]'}  # a theme -> the se
 def theme(name: str) -> dict[str, str]:
     """Every token a theme's rule in tokens.css sets, by name, with its value."""
     return dict(re.findall(r"(--[\w-]+)\s*:\s*([^;]+?)\s*;", rule((CSS / "tokens.css").read_text(), THEMES[name])))
+
+
+def site_header(html: str) -> str:
+    """What is inside a page's shared header (the name, the main nav, who is signed in)."""
+    match = re.search(r'<header class="site-header">(.*?)</header>', html, re.S)
+    assert match, "no site header"
+    return match.group(1)
