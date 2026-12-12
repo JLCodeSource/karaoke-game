@@ -84,8 +84,9 @@ body.tv #lyrics[data-lyric-size="huge"] .lyric-line.active { font-size: 5rem; }
 .drawer { margin: 8px 0; }
 .drawer > summary { display: list-item; width: max-content; padding: .7rem .5rem; cursor: pointer; color: var(--dim); } /* list-item keeps the open/shut marker; 2.8rem tall */
 .drawer > .controls { margin-top: 4px; }
-/* on a phone (narrow, or on its side): Play and the microphone in a bar fixed at the bottom, in the thumb's reach and clear
-   of the home bar (design audit P4); the page ends with room for the bar, so it never hides the last thing on the page */
+/* on a phone (narrow, or on its side): one row (Play, the microphone, the time) fixed at the bottom, in the thumb's reach and
+   clear of the home bar (design audit P4, review 2). --bar is that row's height, and the page ends with that much room,
+   on "body > main" because that rule's padding would outrank a bare "main" */
 @media (max-width: 600px), (max-height: 500px) {
   :root { --bar: calc(var(--tap) + 2 * var(--space-2)); }
   body > main { padding-bottom: calc(var(--bar) + var(--space-4) + env(safe-area-inset-bottom)); }
