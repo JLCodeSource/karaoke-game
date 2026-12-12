@@ -184,8 +184,8 @@ class Room:
 
     def change_seat(self, seat: Seat, message: dict[str, object]) -> str | None:
         """Apply a phone's ``seat`` message; why part of it was refused, else None. TypeError for a wrong shape."""
-        mic, video, name = message.get("mic", seat.mic), message.get("video", seat.video), message.get("name", seat.name)
-        join = message.get("join", seat.join)
+        mic, video = message.get("mic", seat.mic), message.get("video", seat.video)
+        name, join = message.get("name", seat.name), message.get("join", seat.join)
         if not (isinstance(mic, bool) and isinstance(video, bool) and isinstance(name, str) and join in JOINS):
             msg = "mic and video are true or false, a name is text, join is duet, compete or empty"
             raise TypeError(msg)
