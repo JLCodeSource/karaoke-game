@@ -114,3 +114,17 @@ test("another singer's hand-over frees the room of the last phone, and Enter sta
   assert.equal(started.at(-1), "?id=s-c&singer=Cat&queue=1&tv=1");
   assert.equal(el("tv-host-panel").hidden, true);
 });
+
+test("during a hand-over the header does not yet say the singer is singing", async () => {
+  await next("d", "Dee");
+  assert.equal(el("tv-handover").hidden, false);
+  assert.equal(el("tv-now-tag").hidden, true);
+  await seconds(10);
+  assert.equal(el("tv-now-tag").hidden, false);
+});
+
+test("the press that starts the night does not leave the host panel over the hand-over", async () => {
+  windowHandlers["pointerdown"]?.forEach((fn) => fn({ target: el("tv-start") }));
+  await el("tv-start").fire("click");
+  assert.equal(el("tv-host-panel").hidden, true);
+});
