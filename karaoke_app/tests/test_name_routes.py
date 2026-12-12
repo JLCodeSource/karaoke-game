@@ -15,7 +15,7 @@ from sqlalchemy import text
 
 import deps
 import name_finder
-from app_settings import ACOUSTID_KEY, AppSettings
+from app_settings import ACOUSTID_KEY, RENAMING, AppSettings
 from db import make_engine, make_sessions
 from name_finder import Fingerprint
 
@@ -203,16 +203,38 @@ def test_choosing_a_name_stores_it_and_leaves_the_file_alone(api: TestClient, ro
     assert [f["title"] for f in unknown] == ["Track 02"]
 
 
-def test_renaming_the_file_needs_the_folder_to_be_mounted_read_write(api: TestClient, root: Path) -> None:
+def allow_renaming(database: str) -> None:
+    async def store() -> None:
+        engine = make_engine(database)
+        try:
+            await AppSettings(make_sessions(engine)).store_switch(RENAMING, on=True)
+        finally:
+            await engine.dispose()
+
+    asyncio.run(store())
+
+
+def test_renaming_the_file_needs_an_administrator_to_allow_it(api: TestClient, root: Path) -> None:
     before = disc(root)
     wanted = {"title": "Blue Harbour", "artist": "The Paper Lanterns", "rename": True}
     refused = api.post(f"/api/v1/music/files/{file_id(api, 'Track 01.wav')}/name", json=wanted)
     assert refused.status_code == 409
-    assert "read-only" in refused.json()["detail"]
+    assert "Renaming files is off" in refused.json()["detail"]
     assert disc(root) == before
     assert asked_for(api, "Track 01.wav")["can_rename"] is False
     still = api.get("/api/v1/music/files", params={"name_unknown": "true"}).json()["files"]
     assert "Track 01" in [f["title"] for f in still], "a refused request stores nothing"
+
+
+def test_allowing_it_on_the_admin_page_needs_no_environment_setting(api: TestClient, database: str) -> None:
+    allow_renaming(database)
+    assert asked_for(api, "Track 01.wav")["can_rename"] is True
+
+
+def test_a_read_only_mount_wins_over_the_switch(api: TestClient, database: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    allow_renaming(database)
+    monkeypatch.setenv("MUSIC_READ_ONLY", "true")
+    assert asked_for(api, "Track 01.wav")["can_rename"] is False
 
 
 @pytest.fixture

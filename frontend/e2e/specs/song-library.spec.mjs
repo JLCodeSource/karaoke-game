@@ -147,8 +147,8 @@ test("a host names a Track 01 file from the library: the filter, the candidates 
   await rows.getByRole("button", { name: "Find the name of Track 01" }).click();
   await expect(rows).toContainText("E2E Unnamed - Picked Name (playlist)");
 
-  // the stack mounts the music folder read-only, so renaming the file is explained, not offered
-  await expect(rows).toContainText("mounted read-only");
+  // renaming is off until an administrator allows it, so renaming the file is explained, not offered
+  await expect(rows).toContainText("Renaming files is off");
   await expect(rows.getByLabel("Also rename the file")).toHaveCount(0);
   await expectNoAxeProblems(page);
 
