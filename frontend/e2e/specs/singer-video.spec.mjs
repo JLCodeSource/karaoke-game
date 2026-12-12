@@ -30,7 +30,7 @@ test("the singer's camera on the TV, and their performance video", async ({ open
   await seed.host(tv.context); // the night's TV is the host's screen
   const roomsOpened = [];
   tv.page.on("response", (r) => r.request().method() === "POST" && r.url().endsWith(ROOMS) && roomsOpened.push(r));
-  await tv.page.goto("/tv.html?video=box&results=120");
+  await tv.page.goto("/tv.html?video=box&results=120&handover=0");
   await expect(tv.page.locator("#tv-remote-link")).toHaveText(/\/remote\.html$/);
   const remoteUrl = await tv.page.locator("#tv-remote-link").textContent();
   await remote.page.goto(new URL(remoteUrl).pathname);

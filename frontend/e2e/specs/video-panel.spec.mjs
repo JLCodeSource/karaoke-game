@@ -15,7 +15,7 @@ test("the video box moves, resizes, stays inside the screen, is kept, and resets
   await clearQueue(remote.context.request);
   const tv = await open("tv-hd", { allow: SIGNED_OUT });
   await tv.page.addInitScript(() => { navigator.getAutoplayPolicy = () => "allowed"; });
-  await tv.page.goto("/tv.html?video=box&fakemic=1&results=3");
+  await tv.page.goto("/tv.html?video=box&fakemic=1&results=3&handover=0");
   await expect(tv.page.locator("#tv-remote-link")).toHaveText(/\/remote\.html$/);
   await remote.page.goto(new URL(await tv.page.locator("#tv-remote-link").textContent()).pathname);
   await queueSong(remote.page, TITLE, "Ann");

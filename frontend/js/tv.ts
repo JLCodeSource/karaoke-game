@@ -34,7 +34,24 @@ export interface TvView {
 }
 
 /** The TV's screen, as the director drives it. */
+export const HANDOVER_SECONDS = 10;
+export const HANDOVER_READY_SECONDS = 3;
+
+/** What the hand-over between turns says. */
+export interface HandoverView {
+  who: string;
+  title: string;
+  artist: string;
+  mic: string;
+  ready: boolean;
+  count: number;
+}
+
 export interface TvScreen {
+  /** Empty the stage before the headings move on to `next`. */
+  clear(next: Turn | null): void;
+  /** The hand-over before a turn; null takes it away. */
+  handover(view: HandoverView | null): void;
   show(view: TvView): void;
   /** Start this turn in the player, or (null) show the idle screen. */
   play(turn: Turn | null): void;
@@ -53,6 +70,12 @@ export interface Director {
   start(): () => void;
   /** What the player in the frame said. */
   report(report: PlayerReport): void;
+  /** How many of the turn's singers have a microphone connected. */
+  mics(ready: number): void;
+  /** Start the song the hand-over is waiting on. */
+  startNow(): void;
+  /** Count the hand-over from the top again. */
+  restart(): void;
 }
 
 export interface DirectorOptions {
@@ -62,6 +85,8 @@ export interface DirectorOptions {
   /** Keep a turn's result for its singers (the server decides whose accounts it reaches). */
   saveResult: (entryId: string, score: number, details: object) => Promise<unknown>;
   resultsMs?: number;
+  /** How long the hand-over before a turn waits; 0 starts each turn at once. */
+  handoverSeconds?: number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
 }
@@ -80,11 +105,81 @@ export function headline(turn: Turn): { who: string; song: string } {
   return { who: describeSingers(turn.singers), song: turn.artist ? `${turn.title} - ${turn.artist}` : turn.title };
 }
 
-export function createDirector({ queue, screen, scores, saveResult, resultsMs = RESULTS_MS, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) }: DirectorOptions): Director {
+/** How many microphones a turn can use: one each for up to two singers. */
+const microphonesFor = (turn: Turn): number => Math.min(2, Math.max(1, turn.singers?.length ?? 0));
+
+export function handoverView(turn: Turn, ready: number, count: number): HandoverView {
+  const names = turn.singers ?? [];
+  const who = names.join(" and ");
+  const needed = microphonesFor(turn);
+  const connected = Math.min(ready, needed);
+  const tap = "tap Start microphone on your phone";
+  const mic = connected === needed ? "Microphone ready" : connected ? `${connected} of ${needed} microphones ready` : who ? `${who}, ${tap}` : `T${tap.slice(1)}`;
+  return { who, title: turn.title, artist: turn.artist ?? "", mic, ready: connected === needed, count };
+}
+
+/** The hand-over before a turn: it counts down, hears the microphones, and starts the song at zero. */
+function createHandover(screen: Pick<TvScreen, "handover" | "play">, seconds: number, setTimer: (fn: () => void, ms: number) => unknown, clearTimer: (handle: unknown) => void) {
+  let handing: { turn: Turn; left: number; timer: unknown } | null = null; // the hand-over on screen
+  let ready = 0; // the singers' microphones connected now
+  /** Draw it, hurrying it along once every singer's microphone is there. */
+  const draw = (): void => {
+    if (!handing) return;
+    if (ready >= microphonesFor(handing.turn)) handing.left = Math.min(handing.left, HANDOVER_READY_SECONDS);
+    screen.handover(handoverView(handing.turn, ready, handing.left));
+  };
+  const end = (): void => {
+    if (!handing) return;
+    clearTimer(handing.timer);
+    handing = null;
+    screen.handover(null);
+  };
+  const startNow = (): void => {
+    if (!handing) return;
+    const { turn } = handing;
+    end();
+    screen.play(turn);
+  };
+  const tick = (): void => {
+    if (!handing) return;
+    handing.left -= 1;
+    if (handing.left <= 0) return startNow();
+    draw();
+    handing.timer = setTimer(tick, 1000);
+  };
+  const begin = (turn: Turn): void => {
+    end();
+    handing = { turn, left: seconds, timer: undefined };
+    draw();
+    handing.timer = setTimer(tick, 1000);
+  };
+  return {
+    begin,
+    end,
+    startNow,
+    active: (): boolean => handing !== null,
+    /** The same turn, as the queue has it now (someone may have joined it). */
+    update(turn: Turn): void {
+      if (!handing) return;
+      handing.turn = turn;
+      draw();
+    },
+    mics(count: number): void {
+      ready = count;
+      draw();
+    },
+    restart(): void {
+      if (handing) begin(handing.turn);
+    },
+  };
+}
+
+export function createDirector({ queue, screen, scores, saveResult, handoverSeconds = 0, resultsMs = RESULTS_MS, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) }: DirectorOptions): Director {
   let playing: string | null | undefined; // the turn in the player (null: the idle screen); undefined before the first look
   let current: Turn | null = null;
   let pending: unknown[] = []; // once the song has ended: the boards, and the move to the next turn
   let saving: Promise<unknown> = Promise.resolve(); // the turn's result on its way to the server
+  const handover = createHandover(screen, handoverSeconds, setTimer, clearTimer);
   const cancel = (): void => {
     pending.forEach(clearTimer);
     pending = [];
@@ -107,26 +202,37 @@ export function createDirector({ queue, screen, scores, saveResult, resultsMs = 
     }
     screen.problem(null);
     const view = tvView(turns);
-    screen.show(view);
     const id = view.now?.entry_id ?? null;
-    if (id === playing) return; // the same turn: leave the song playing
+    const changed = id !== playing;
+    // the stage is emptied before the headings move on, so no song shows under another singer's name
+    if (changed && handoverSeconds) screen.clear(view.now);
+    screen.show(view);
+    if (!changed) { // the same turn: leave the song playing, or the hand-over counting
+      if (view.now) handover.update(view.now);
+      return;
+    }
     playing = id;
     current = view.now;
     cancel();
     screen.score(null, false);
     if (current) screen.scoreboard(null);
     else void showBoards(null);
+    if (current && handoverSeconds) return handover.begin(current);
+    handover.end();
     screen.play(view.now);
   };
   const refresh = inOrder(look);
   return {
+    mics: handover.mics,
+    startNow: handover.startNow,
+    restart: handover.restart,
     refresh,
     start() {
       void refresh();
       return queue.subscribe(() => void refresh());
     },
     report({ type, score, details }) {
-      if (!playing) return;
+      if (!playing || handover.active()) return;
       screen.score(score, type === "ended");
       if (type !== "ended" || pending.length > 0) return; // the song ends once a turn
       if (details) saving = saveResult(playing, score, details).catch((err: unknown) => screen.problem(describeError(err)));
@@ -183,7 +289,7 @@ export interface JoinCodes {
 /** How long the host panel stays after the last pointer or key input. */
 export const HOST_PANEL_IDLE_MS = 5000;
 /** The song's own keys, and the modifiers pressed on their way to a shortcut: none of them asks for the host panel. */
-const NOT_FOR_THE_PANEL = new Set([" ", "ArrowLeft", "ArrowRight", "v", "V", "Shift", "Control", "Alt", "Meta"]);
+const NOT_FOR_THE_PANEL = new Set([" ", "Enter", "ArrowLeft", "ArrowRight", "v", "V", "Shift", "Control", "Alt", "Meta"]);
 
 export interface HostPanel {
   /** The pointer moved, or a finger or button went down. */

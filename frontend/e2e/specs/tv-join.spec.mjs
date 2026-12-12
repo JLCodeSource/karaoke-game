@@ -24,7 +24,7 @@ for (const [button, note, result] of [
     await tv.page.addInitScript(() => { navigator.getAutoplayPolicy = () => "allowed"; });
     const roomsOpened = [];
     tv.page.on("response", (r) => r.request().method() === "POST" && r.url().endsWith(ROOMS) && roomsOpened.push(r));
-    await tv.page.goto("/tv.html?results=8");
+    await tv.page.goto("/tv.html?results=8&handover=0");
     await expect(tv.page.locator("#tv-remote-link")).toHaveText(/\/remote\.html$/);
     await remote.page.goto(new URL(await tv.page.locator("#tv-remote-link").textContent()).pathname);
     await queueSong(remote.page, title, "Ann");
