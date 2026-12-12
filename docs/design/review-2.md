@@ -233,41 +233,51 @@ These go into `tokens.css` and `ui.css`. Names that exist keep their names.
 | Neutral text | `--ink`, `--dim` | everything else, including status lines and hints |
 
 **The brand palette (`karaoke-brand-identity`).** The Karaoke Knight logo is drawn in three of these roles and
-nothing else: the helm is `--accent`, the plume is `--cool` and the name is `--ink`, on `--bg`. The accent family
-below is therefore the brand's, and these are its final values: the review's proposals were checked against the logo
-and against every ground, and stand unchanged. `docs/design/brand.md` has the logo's files and rules.
+nothing else: the helm is `--accent`, the plume is `--cool` and the name is `--ink`, on `--bg`. The maintainer asked
+for an accent with no pink, so the accent is **brass**, and it replaces the pink this review found and first proposed
+to keep. `docs/design/brand.md` has the logo's files and rules, and shows the three directions considered (brass,
+steel blue, royal violet).
 
 | Brand colour | Role | Dark | Light |
 |---|---|---|---|
-| Rose | `--accent`: the helm, "Knight" in the wordmark, the main action | `#ff5ca8` | `#c2185b` |
-| Rose, hovered | `--accent-hover` | `#ff7dba` | `#a8144e` |
-| Rose, pressed | `--accent-pressed` | `#e84a97` | `#8f1043` |
-| Rose, soft | `--accent-soft`: the ground of anything selected | `#3b1d3c` | `#fbe4ee` |
-| Text on rose | `--accent-ink` | `#190a14` | `#ffffff` |
+| Brass | `--accent`: the helm, "Knight" in the wordmark, the main action | `#f2c14e` | `#8a5a00` |
+| Brass, hovered | `--accent-hover` | `#f8d47a` | `#744b00` |
+| Brass, pressed | `--accent-pressed` | `#d9a531` | `#5e3d00` |
+| Brass, soft | `--accent-soft`: the ground of anything selected | `#3a2f14` | `#fbefd2` |
+| Text on brass | `--accent-ink` | `#1c1403` | `#ffffff` |
 | Plume | `--cool`: the plume, and what is live | `#5eead4` | `#0f766e` |
 | Night | `--bg`: the ground of the icons and the party screen | `#0b1020` | `#f6f5fb` |
 | Steel | `--ink`: "Karaoke" in the wordmark | `#f4f1ff` | `#191530` |
 
-- The dark theme's rose is not for light grounds (2.64:1 on the light `--bg`): a light ground takes the light
+What follows from a brass accent:
+
+- **Warning moves from amber to orange**, so a warning never looks like the main action: `--warn` is `#fb923c`
+  (dark) and `#a23b08` (light). `--warn-soft` and `--judge-perfect` keep their golds: neither is a control.
+- **The sung lyric and a selected note take the accent**: `--sung` and `--note-selected` become `var(--accent)` in
+  both themes, where they were pinks of their own.
+- The dark theme's brass is not for light grounds (1.55:1 on the light `--bg`): a light ground takes the light
   theme's values, which is why the logo has an `-on-light` version.
-- `--accent-pressed` is a ground for `--accent-ink`, never a text colour: as text it is 4.12:1 on the dark
-  `--surface-2`.
-- `tests/test_brand.py` keeps the logo's colours equal to these tokens, so the two cannot drift apart.
+- In the light theme brass darkens to a brown to stay readable as text. The party screen is always dark, so the
+  bright brass is what a room sees.
+- `tests/test_brand.py` holds the logo to these values. `karaoke-frontend-ds-colour-roles` sets the tokens to them;
+  until it lands the pages' buttons and header mark keep the old pink.
 
 New and changed tokens:
 
 | Token | Dark | Light | Why |
 |---|---|---|---|
 | `--line-strong` (new) | `#6b76a8` | `#7f84aa` | the edge of a button, input or select: 3:1 or more on its ground |
-| `--accent-hover` (new) | `#ff7dba` | `#a8144e` | the primary button hovered |
-| `--accent-pressed` (new) | `#e84a97` | `#8f1043` | the primary button pressed |
-| `--accent-soft` (new) | `#3b1d3c` | `#fbe4ee` | the ground of anything selected |
+| `--accent-hover` (new) | `#f8d47a` | `#744b00` | the primary button hovered |
+| `--accent-pressed` (new) | `#d9a531` | `#5e3d00` | the primary button pressed |
+| `--accent-soft` (new) | `#3a2f14` | `#fbefd2` | the ground of anything selected |
+| `--accent`, `--accent-ink` | `#f2c14e`, `#1c1403` | `#8a5a00`, `#ffffff` | the brand's brass, in place of the pink |
+| `--warn` | `#fb923c` | `#a23b08` | orange, so a warning is not the accent's colour |
 | `--score` | `var(--cool)` | `var(--cool)` | one colour for the score in both modes |
 | `--pressed`, `--pressed-line` | removed | removed | replaced by `--accent-soft` and `--accent` |
 | `--ok` | unchanged | `#166534` | 4.24:1 on `--surface-2` today |
 | `--warn-soft` | unchanged | `#8a5300` | 4.17:1 on `--surface-2` today |
 | `--lyric-unsung` | unchanged | `#5f6485` | not set in the light theme today |
-| `--sung` | unchanged | `#be185d` | not set today |
+| `--sung` | `var(--accent)` | `var(--accent)` | the sung lyric is the accent's role; not set in the light theme today |
 | `--judge-perfect`, `--rate-ok` | unchanged | `#92400e`, `#854d0e` | not set today |
 | `--judge-great`, `--rate-perfect` | unchanged | `#047857` | not set today |
 | `--judge-good` | unchanged | `#1d4ed8` | not set today |
@@ -275,7 +285,8 @@ New and changed tokens:
 | `--rate-great` | unchanged | `#3f6212` | not set today |
 | `--loop-bg`, `--weak-bg` | unchanged | `#dbe4f0`, `#fdf0d5` | not set today |
 | `--note`, `--note-vocal` | unchanged | `#4f46e5`, `#0369a1` | not set today |
-| `--note-suspect`, `--note-selected` | unchanged | `#b45309`, `#be185d` | not set today |
+| `--note-suspect` | unchanged | `#b45309` | not set today |
+| `--note-selected` | `var(--accent)` | `var(--accent)` | a selected note is the accent's role |
 | `--scene-far`, `--scene-near` | unchanged | `#dcdbec`, `#cfcee4` | not set today |
 | `--scene-star-far`, `--scene-star-near` | unchanged | `#c2c1da`, `#b3b2cf` | not set today |
 | `--overlay`, `--overlay-strong` | unchanged | `#f6f5fbcc`, `#f6f5fbe6` | not set today |
@@ -291,15 +302,15 @@ controls need 3:1. **Bold** fails.
 | `--ink` `#f4f1ff` | 17.01 | 17.87 | 15.26 | 13.28 | 16.25 |
 | `--dim` `#9aa3c7` | 7.61 | 7.99 | 6.82 | 5.94 | 7.26 |
 | `--link` `#90cdf4` | 11.02 | 11.57 | 9.89 | 8.60 | 10.53 |
-| `--accent` `#ff5ca8` | 6.62 | 6.96 | 5.94 | 5.17 | 6.33 |
+| `--accent` `#f2c14e` | 11.28 | 11.85 | 10.12 | 8.81 | 10.77 |
 | `--cool` `#5eead4` | 12.80 | 13.44 | 11.48 | 9.99 | 12.22 |
-| `--warn` `#fbbf24` | 11.34 | 11.91 | 10.17 | 8.85 | 10.83 |
+| `--warn` `#fb923c` | 8.37 | 8.78 | 7.50 | 6.53 | 7.99 |
 | `--warn-soft` `#fcd34d` | 13.13 | 13.79 | 11.78 | 10.25 | 12.54 |
 | `--danger` `#fc8181` | 7.75 | 8.14 | 6.95 | 6.05 | 7.40 |
 | `--ok` `#68d391` | 10.20 | 10.71 | 9.15 | 7.96 | 9.74 |
 | `--lyric-unsung` `#8592ad` | 6.05 | 6.35 | 5.43 | 4.72 | 5.78 |
-| `--sung` `#f472b6` | 7.15 | 7.51 | 6.41 | 5.58 | 6.83 |
-| `--judge-perfect`, `--warn` `#fbbf24` | 11.34 | 11.91 | 10.17 | 8.85 | 10.83 |
+| `--sung` (the accent) `#f2c14e` | 11.28 | 11.85 | 10.12 | 8.81 | 10.77 |
+| `--judge-perfect` `#fbbf24` | 11.34 | 11.91 | 10.17 | 8.85 | 10.83 |
 | `--judge-great`, `--rate-perfect` `#34d399` | 9.85 | 10.34 | 8.83 | 7.69 | 9.41 |
 | `--judge-good` `#60a5fa` | 7.45 | 7.82 | 6.68 | 5.81 | 7.11 |
 | `--judge-miss` `#94a3b8` | 7.38 | 7.75 | 6.62 | 5.76 | 7.05 |
@@ -311,25 +322,26 @@ controls need 3:1. **Bold** fails.
 
 | Pair | Ratio |
 |---|---|
-| `--accent-ink` on `--accent` (the primary button) | 6.71 |
-| `--accent-ink` on `--accent-hover` (final) | 8.12 |
-| `--accent-ink` on `--accent-pressed` (final) | 5.35 |
-| `--ink` on `--accent-soft` (final, selected) | 13.23 |
-| `--accent` on `--accent-soft` (final, selected edge and label) | 5.15 |
+| `--accent-ink` on `--accent` (the primary button) | 10.87 |
+| `--accent-ink` on `--accent-hover` (final) | 12.77 |
+| `--accent-ink` on `--accent-pressed` (final) | 8.15 |
+| `--ink` on `--accent-soft` (final, selected) | 11.82 |
+| `--accent` on `--accent-soft` (final, selected edge and label) | 7.84 |
 | `--ink` on `--surface-3` (a button hovered) | 8.70 |
 | `--dim` on `--surface-3` | **3.89**: never put dim text on `--surface-3` |
 | `--on-strong` on `--danger-strong` (the recording badge) | 6.47 |
 | `--bg-deep` on `--ok` (the phone's "Connected" line) | 10.71 |
-| `--accent-ink` on `--warn` ("Tap again to skip") | 11.49 |
-| `--warn` on `--weak-bg` ("work on this") | 7.81 |
+| `--accent-ink` on `--warn` ("Tap again to skip") | 8.06 |
+| `--warn` on `--weak-bg` ("work on this") | 5.76 |
 | `--ink` on `--loop-bg` (a looped lyric line) | 9.87 |
 | `--note` on `--bg-deep`, on `--scene-star-near` (notes on the roll) | 6.67, 3.09 |
 | `--focus` on `--bg`, on `--surface` | 12.80, 11.48 |
-| `--accent-hover` on `--bg`, `--surface`, `--surface-2` (final) | 8.02, 7.19, 6.26 |
-| `--accent-pressed` on `--bg`, `--surface`, `--surface-2` (a ground, not text) | 5.28, 4.74, **4.12** |
-| The logo: helm `--accent`, plume `--cool`, name `--ink` on `--bg` (a mark needs 3:1) | 6.62, 12.80, 17.01 |
-| The logo on `--bg-deep`, the party screen's ground: helm, plume, name | 6.96, 13.44, 17.87 |
-| The header's mark: `--accent` on `--surface` | 5.94 |
+| `--accent-hover` on `--bg`, `--surface`, `--surface-2` (final) | 13.24, 11.88, 10.34 |
+| `--accent-pressed` on `--bg`, `--surface`, `--surface-2` | 8.45, 7.58, 6.60 |
+| The logo: helm `--accent`, plume `--cool`, name `--ink` on `--bg` (a mark needs 3:1) | 11.28, 12.80, 17.01 |
+| The logo on `--bg-deep`, the party screen's ground: helm, plume, name | 11.85, 13.44, 17.87 |
+| The header's mark: `--accent` on `--surface` | 10.12 |
+| `--cool` on `--accent-soft` | 8.89 |
 
 The dark theme's text passes everywhere it is used. Its one failure is the edge of controls.
 
@@ -340,14 +352,14 @@ The dark theme's text passes everywhere it is used. Its one failure is the edge 
 | `--ink` `#191530` | 16.26 | 13.89 | 17.63 | 14.92 |
 | `--dim` `#55597a` | 6.26 | 5.34 | 6.78 | 5.74 |
 | `--link` `#1d4ed8` | 6.18 | 5.28 | 6.70 | 5.67 |
-| `--accent` `#c2185b` | 5.42 | 4.63 | 5.87 | 4.97 |
+| `--accent` `#8a5a00` | 5.47 | 4.67 | 5.93 | 5.01 |
 | `--cool` `#0f766e` | 5.05 | 4.31 (large text only) | 5.47 | 4.63 |
-| `--warn` `#92400e` | 6.54 | 5.59 | 7.09 | 6.00 |
+| `--warn` `#a23b08` | 6.12 | 5.23 | 6.63 | 5.61 |
 | `--warn-soft` `#8a5300` (was `#a16207`: 4.17 on `--surface-2`) | 5.84 | 4.99 | 6.33 | 5.36 |
 | `--danger` `#b91c1c` | 5.97 | 5.10 | 6.47 | 5.47 |
 | `--ok` `#166534` (was `#15803d`: 4.24 on `--surface-2`) | 6.58 | 5.62 | 7.13 | 6.03 |
 | `--lyric-unsung` `#5f6485` (was 2.65) | 5.31 | 4.54 | 5.76 | 4.87 |
-| `--sung` `#be185d` (was 2.24) | 5.57 | 4.76 | 6.04 | 5.11 |
+| `--sung` (the accent) `#8a5a00` (was 2.24) | 5.47 | 4.67 | 5.93 | 5.01 |
 | `--judge-perfect` `#92400e` (was 1.41) | 6.54 | 5.59 | 7.09 | 6.00 |
 | `--judge-great`, `--rate-perfect` `#047857` (was 1.63) | 5.06 | 4.32 (large text only) | 5.48 | 4.64 |
 | `--judge-good` `#1d4ed8` (was 2.15) | 6.18 | 5.28 | 6.70 | 5.67 |
@@ -361,16 +373,16 @@ The dark theme's text passes everywhere it is used. Its one failure is the edge 
 
 | Pair | Ratio |
 |---|---|
-| `--accent-ink` `#ffffff` on `--accent`, `--accent-hover`, `--accent-pressed` | 5.87, 7.30, 9.04 |
-| `--ink` on `--accent-soft` `#fbe4ee`; `--accent` on it | 14.63, 4.88 |
+| `--accent-ink` `#ffffff` on `--accent`, `--accent-hover`, `--accent-pressed` | 5.93, 7.64, 9.80 |
+| `--ink` on `--accent-soft` `#fbefd2`; `--accent` on it | 15.43, 5.19 |
 | `--ink` on `--loop-bg` `#dbe4f0`, on `--weak-bg` `#fdf0d5` | 13.74, 15.61 |
-| `--warn` on `--weak-bg` | 6.28 |
+| `--warn` on `--weak-bg` | 5.88 |
 | `--on-strong` on `--danger-strong` | 6.47 |
 | `--note` on `--scene-near`, on `--scene-star-near` | 4.07, 3.05 |
-| `--accent-hover`, `--accent-pressed` on `--bg`, `--surface`, `--surface-2` | 6.74, 7.30, 6.18; 8.34, 9.04, 7.65 |
-| `--cool` on `--accent-soft` | 4.54 |
-| The logo on light: helm `--accent`, plume `--cool`, name `--ink` on `--bg`; on `--surface` | 5.42, 5.05, 16.26; 5.87, 5.47, 17.63 |
-| The dark theme's rose `#ff5ca8` on the light `--bg` | **2.64**: use the `-on-light` logo |
+| `--accent-hover`, `--accent-pressed` on `--bg`, `--surface`, `--surface-2` | 7.05, 7.64, 6.46; 9.04, 9.80, 8.29 |
+| `--cool` on `--accent-soft` | 4.79 |
+| The logo on light: helm `--accent`, plume `--cool`, name `--ink` on `--bg`; on `--surface` | 5.47, 5.05, 16.26; 5.93, 5.47, 17.63 |
+| The dark theme's brass `#f2c14e` on the light `--bg` | **1.55**: use the `-on-light` logo |
 
 #### Control states
 
