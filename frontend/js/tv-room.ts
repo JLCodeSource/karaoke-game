@@ -137,6 +137,11 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
     if (event.type !== "seat-connected" && event.type !== "seat-health") recast();
     countMics();
   };
+  /** A room freed of its phones, or another room: no call is up, and none is being waited for. */
+  const forgetCalls = (): void => {
+    connected.clear();
+    lost = false;
+  };
   /** The room the player asked for: the one held, or another (none held yet, or the player wants a fresh one). */
   const roomFor = async ({ room, release }: LinkRequest): Promise<RoomClient> => {
     if (client && room?.room === client.room.room) {
@@ -149,10 +154,7 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
       opened.onRecordingRequest((_seatId, asked) => tell((request) => request.onRecordingRequest?.(asked)));
       client = opened;
     }
-    if (release || room?.room !== client.room.room) {
-      connected.clear();
-      lost = false;
-    }
+    if (release || room?.room !== client.room.room) forgetCalls();
     return client;
   };
   /** Tell a new player what is already there: the phone that stayed from the last turn. */
@@ -194,8 +196,7 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
     },
     release(): void {
       client?.release();
-      connected.clear();
-      lost = false;
+      forgetCalls();
       countMics();
     },
     async joinCode(singer: string): Promise<JoinCode> {
