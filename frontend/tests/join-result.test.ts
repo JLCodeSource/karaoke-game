@@ -17,6 +17,6 @@ test("singers who compete: who won, and by how much", () => {
   assert.equal(joinedResult("compete", ann, { name: "Bob", score: 84 }), "Ann and Bob tie at 84");
 });
 
-test("a second voice that did not say how it joined is just a second score", () => {
-  assert.equal(joinedResult("", ann, bob), "Ann: 84, Bob: 71");
+test("a second voice that did not say how it joined is just their own score, as the results always showed it", () => {
+  assert.equal(joinedResult("", ann, bob), "Bob: 71");
 });
