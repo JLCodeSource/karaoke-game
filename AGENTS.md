@@ -187,6 +187,8 @@ refactor.
   - Dispatch only beads whose dependencies are closed, highest priority first.
 - **Workers:** run about 3 at a time, in areas that don't overlap.
   - Each worker's prompt names the others running at the same time and the files each one owns.
+  - Start every worker session (and any other session the coordinator launches) **without Remote Control**. Leave it
+    off unless the maintainer turns it on for a session themselves.
 - **Integrating PRs:** the coordinator integrates workers' PRs into `dev` one at a time, as an expert coder and
   code reviewer. For each PR:
   1. **Process:** read `git log` on its branch.
