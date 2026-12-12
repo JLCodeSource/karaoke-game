@@ -32,8 +32,16 @@ export interface SecondSingerOptions {
   listen?: (onFrame: (frame: MicFrame) => void, options: { stream: MediaStream }) => Promise<Pick<MicHandle, "windowDelay" | "stop">>;
 }
 
+/** The singer being listened to now. */
+interface Heard {
+  track: SingerTrack;
+  audio: MediaStream;
+  join: Join;
+  stop(): void | Promise<void>;
+}
+
 export function createSecondSinger(notes: readonly Note[], { latency, songTime, playing, listen = startMic }: SecondSingerOptions): SecondSinger {
-  let heard: { track: SingerTrack; audio: MediaStream; join: Join; stop(): void | Promise<void> } | null = null;
+  let heard: Heard | null = null;
   let job = 0; // only the latest hand-over may be listened to: a slow one can be overtaken
   return {
     async take(feed) {
