@@ -150,3 +150,24 @@ def test_the_command_reads_the_ca_from_the_environment(tls_broker: tuple[int, st
     assert main(["kafka_ready.py", f"127.0.0.1:{port}"]) == 1
     monkeypatch.setenv("REDPANDA_TLS_CA", ca_file)
     assert main(["kafka_ready.py", f"127.0.0.1:{port}"]) == 0
+
+
+def test_a_broker_that_offers_nothing_newer_than_tls_1_1_is_not_ready(
+    tmp_path: Path, broker: Callable[..., int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_certificate(tmp_path)
+    old_server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    old_server.load_cert_chain(tmp_path / "broker.pem", tmp_path / "broker.key")
+    old_server.set_ciphers("DEFAULT:@SECLEVEL=0")  # OpenSSL 3 will not offer TLS 1.1 otherwise
+    old_server.minimum_version = old_server.maximum_version = ssl.TLSVersion.TLSv1_1
+    make_context = ssl.create_default_context
+
+    def lenient(cafile: str) -> ssl.SSLContext:
+        """A default context as an older Python or a lax system policy would hand it out: it accepts TLS 1.0."""
+        context = make_context(cafile=cafile)
+        context.set_ciphers("DEFAULT:@SECLEVEL=0")
+        context.minimum_version = ssl.TLSVersion.TLSv1
+        return context
+
+    monkeypatch.setattr(ssl, "create_default_context", lenient)
+    assert not kafka_answers("127.0.0.1", broker(reply, tls=old_server), ca_file=str(tmp_path / "ca.pem"))
