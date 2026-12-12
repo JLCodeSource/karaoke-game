@@ -6,9 +6,13 @@ test("the video box moves, resizes, stays inside the screen, is kept, and resets
   const tv = await open("tv-hd", { allow: SIGNED_OUT });
   await tv.page.goto("/tv.html?video=box");
   const box = tv.page.locator("#tv-video-box");
-  await expect(box, "the panel's handlers are on (its script loads after the page does)").toHaveAttribute("data-panels-ready", "true");
-  // no camera is needed to try the panel: show the box, and take the idle screen (which a singer's video is never shown over) away, and lay out as a box, as a stream does
-  const show = () => tv.page.evaluate(() => { document.getElementById("tv-video-box").hidden = false; document.getElementById("tv-idle").hidden = true; document.getElementById("tv-root").dataset.video = "box"; });
+  // no camera is needed to try the panel: show the box, laid out as a box (as a stream does), and keep the idle screen
+  // (which the page redraws whenever the queue changes, and which a singer's video is never shown with) from covering it
+  const show = async () => {
+    await expect(box, "the panel's handlers are on (its script loads after the page does)").toHaveAttribute("data-panels-ready", "true");
+    await tv.page.addStyleTag({ content: "#tv-idle { display: none !important; }" });
+    await tv.page.evaluate(() => { document.getElementById("tv-video-box").hidden = false; document.getElementById("tv-root").dataset.video = "box"; });
+  };
   await show();
   await expect(box).toBeVisible();
   const rect = async () => (await box.boundingBox());
