@@ -420,7 +420,8 @@ function setup(loaded: Song): void {
   const showSecondResult = (): void => {
     const other = second.track();
     const sung = other?.voiced() ? other : null;
-    $("second-result").textContent = sung ? joinedResult(second.join(), { name: singer ?? "Singer 1", score: scorer.summary().score }, { name: sung.name, score: sung.result().summary.score }) : "";
+    const first = { name: singer ?? "Singer 1", score: scorer.summary().score };
+    $("second-result").textContent = sung ? joinedResult(second.join(), first, { name: sung.name, score: sung.result().summary.score }) : "";
     if (sung) $("results").hidden = false;
   };
   const render = (t: number): void => {
