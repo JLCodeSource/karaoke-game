@@ -12,7 +12,7 @@ test("the music page links to the listening lab page, once", () => {
   assert.ok(labLink, "the lab link exists");
   assert.equal(others.length, 0);
   assert.match(labLink[2] ?? "", /listening lab/i);
-  assert.match(read("lab.html"), /<title>Listening lab<\/title>/); // the href points at a page that exists
+  assert.match(read("lab.html"), /<title>Listening lab · Karaoke Knight<\/title>/); // the href points at a page that exists
 });
 
 test("the lab link is a real anchor, so the keyboard reaches it, and it is not hidden", () => {
