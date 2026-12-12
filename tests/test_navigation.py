@@ -80,7 +80,7 @@ PLACE_OF = {"index.html": "./", "player.html": "tv.html", "account.html": "accou
 
 
 @pytest.mark.parametrize("name", DESKTOP_PAGES)
-def test_each_desktop_page_opens_with_the_sharedsite_header(name: str) -> None:
+def test_each_desktop_page_opens_with_the_shared_header(name: str) -> None:
     html = PAGES[name]
     assert html.split("<body", 1)[1].split(">", 1)[1].lstrip().startswith('<header class="site-header">'), (
         f"{name} does not start its body with the site header"
