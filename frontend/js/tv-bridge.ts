@@ -54,12 +54,12 @@ export function parseReport(data: unknown): PlayerReport | null {
   return typeof details === "object" && details !== null && !Array.isArray(details) ? { source, type, score, details } : { source, type, score };
 }
 
-/** The player's address for a turn on the TV: the turn's own link, in TV mode. */
-export function tvPlayerUrl(turn: Pick<Turn, "song_id" | "singers">, { debug = null, fakemic = false }: { debug?: string | null; fakemic?: boolean } = {}): string {
+/** The query of the player for a turn on the TV: the turn's own link, in TV mode. */
+export function tvPlayerSearch(turn: Pick<Turn, "song_id" | "singers">, { debug = null, fakemic = false }: { debug?: string | null; fakemic?: boolean } = {}): string {
   const params = new URLSearchParams(turnUrl(turn, debug));
   params.set("tv", "1");
   if (fakemic) params.set("fakemic", "1");
-  return `player.html?${params}`;
+  return `?${params}`;
 }
 
 /** Put `value` on `target` (a window) under `name`, for the other page (TV or player, same origin) to call. */

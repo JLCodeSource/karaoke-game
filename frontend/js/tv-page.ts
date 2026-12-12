@@ -2,6 +2,7 @@
 import { movablePanel } from "./panel-drag.js";
 import { panelStore } from "./panel-layout.js";
 import { elementPanelView } from "./panel-view.js";
+import { startTurn, stopTurn } from "./party-player.js";
 import { isHost } from "./account.js";
 import { byId as $, keyIsTaken, say } from "./dom.js";
 import { controlMessage, type ControlId } from "./controls.js";
@@ -9,7 +10,7 @@ import type { LinkHealth } from "./phone.js";
 import { soloUrl } from "./play-mode.js";
 import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
-import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushControl, pushNewSinger, pushRecordingState, tvPlayerUrl } from "./tv-bridge.js";
+import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushControl, pushNewSinger, pushRecordingState, tvPlayerSearch } from "./tv-bridge.js";
 import { createTvRoom } from "./tv-room.js";
 import { askForCode, singerNames, type CodeScreen } from "./singer-code.js";
 import { insecureNotice, showSecureNotice } from "./secure-context.js";
@@ -22,7 +23,7 @@ import { createVideoController, nextVideoMode, parseVideoMode, videoStore } from
 import { sameName } from "./names.js";
 
 const params = new URLSearchParams(location.search);
-const frame = $<HTMLIFrameElement>("tv-frame");
+const stage = $("tv-stage"); // where the song's player runs: in this page (play-start.ts puts the player there)
 const seconds = params.get("results") === null ? NaN : Number(params.get("results"));
 
 /** Whether the browser lets a page start sound by itself (Chrome says; elsewhere one press is needed). */
@@ -86,7 +87,7 @@ window.addEventListener("keydown", (event) => {
   const id = SONG_KEYS[key];
   if ((!space && !id) || keyIsTaken(event as KeyboardEvent, own)) return;
   event.preventDefault();
-  const send = (control: ControlId): boolean => pushControl(frame.contentWindow, controlMessage(control));
+  const send = (control: ControlId): boolean => pushControl(window, controlMessage(control));
   if (id) send(id);
   else if (!send("pause")) send("play"); // the player says whether pausing changed anything
 });
@@ -95,11 +96,11 @@ window.addEventListener("keydown", (event) => {
  * themself; the server keeps it for that singer, whoever is signed in on this TV. */
 const keeper = createPerformanceKeeper({
   hostOnTv: () => isHost().catch(() => false),
-  backing: () => backingOf(frame.contentWindow),
-  overlay: () => frame.contentDocument?.getElementById("roll") as HTMLCanvasElement | null, // the player's lyrics and score
+  backing: () => backingOf(window),
+  overlay: () => document.getElementById("roll") as HTMLCanvasElement | null, // the player's lyrics and score
   onState: (state) => {
     say("tv-rec", state === "on" ? "\u25CF Recording" : null);
-    pushRecordingState(frame.contentWindow, state); // the phone shows it too
+    pushRecordingState(window, state); // the phone shows it too
   },
 });
 const room = createTvRoom(); // the night's phone room, and the calls with the singers' phones
@@ -136,8 +137,9 @@ function open(turn: Turn | null): void {
   keeper.singer(null);
   showLink(null);
   video.show(null); // a new turn starts without the last singer's video; its own phone sends its own
-  frame.src = turn ? tvPlayerUrl(turn, { debug: params.get("debug"), fakemic: params.has("fakemic") }) : "about:blank";
-  frame.hidden = turn === null;
+  if (turn) void startTurn(tvPlayerSearch(turn, { debug: params.get("debug"), fakemic: params.has("fakemic") }));
+  else void stopTurn();
+  stage.hidden = turn === null;
 }
 
 /** sessionStorage, or none where the browser refuses it: the night then begins with this page. */
@@ -193,7 +195,7 @@ let sung: { entry: string; first: string } | null = null; // the turn on screen 
 /** A turn another phone took over keeps its entry but has a new first singer: the player restarts its score for them. */
 function noteTakeOver(now: Turn | null): void {
   const first = now?.singers?.[0] ?? "";
-  if (sung && now && sung.entry === now.entry_id && sung.first && first && !sameName(sung.first, first)) pushNewSinger(frame.contentWindow, first);
+  if (sung && now && sung.entry === now.entry_id && sung.first && first && !sameName(sung.first, first)) pushNewSinger(window, first);
   sung = now ? { entry: now.entry_id, first } : null;
 }
 

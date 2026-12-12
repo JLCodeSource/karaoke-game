@@ -1,13 +1,14 @@
 import { createSecondSinger, type SingerFeed } from "./second-singer.js";
 import { resultOf, voicedAny, type SingerResult } from "./singer-track.js";
-import { partyUrl, playMode } from "./play-mode.js";
+import { partyScreen } from "./play-mode.js";
+import { setFraming } from "./framing.js";
 import { fetchSong, normalizeSong } from "./api.js";
 import { needHost, showNeedHost } from "./host-key.js";
 import { describeSaved, saveGuestResult, saveResult, songBoard } from "./performances.js";
 import { whoAmI, type Player } from "./account.js";
 import { wordTimingOutcome } from "./word-timing.js";
 import { songPage } from "./library.js";
-import { createReporter, installBackingHook, installControlHook, installNewSingerHook } from "./tv-bridge.js";
+import { createReporter, type MessageTarget, installBackingHook, installControlHook, installNewSingerHook } from "./tv-bridge.js";
 import { applyControl, type PlayingPage } from "./play-controls.js";
 import { loadVoiceLevel, saveVoiceLevel } from "./voice-stage.js";
 import { createQueueClient, describeTurn, nextWaiting, turnUrl } from "./queue.js";
@@ -54,17 +55,17 @@ import { insecureNotice, showSecureNotice } from "./secure-context.js";
 import { remoteLink } from "./tv.js";
 import type { StretchNode } from "../vendor/signalsmith-stretch/SignalsmithStretch.mjs";
 import type { Song } from "./types.js";
-const params = new URLSearchParams(location.search);
-const useMock = params.has("mock");
-const fakeMic = params.has("fakemic");
+let params = new URLSearchParams(location.search);
+let useMock = params.has("mock");
+let fakeMic = params.has("fakemic");
 /** How much bigger the hit effects are on the TV, seen from across a room. */
 const TV_EFFECTS_SCALE = 2;
 /** The jump each arrow key makes. */
 const JUMP_KEYS: Readonly<Record<string, number>> = { ArrowLeft: -JUMP_SECONDS, ArrowRight: JUMP_SECONDS };
 /** The level the Vocals toggle brings the original singer in at, before the singer has chosen one. */
 const VOCALS_ON = 0.5;
-const tvMode = params.has("tv"); // inside the TV page's frame (tv.html): starts by itself and reports to that page
-const report = createReporter(tvMode && window.parent !== window ? window.parent : null, location.origin);
+let tvMode = params.has("tv"); // a TV player (the party screen's turn): starts by itself and reports to the TV page
+let report = createReporter(null, location.origin);
 /** One report of what the singer is doing: the microphone's, or the pretend singer's (which has no pitch details). */
 interface Frame {
   midi: number | null;
@@ -73,12 +74,29 @@ interface Frame {
   rms?: number;
 }
 
-const debugParam = params.get("debug"); // carried through song choices so the flag survives the page change
-const debugging = debugParam !== null; // ?debug: the raw pitch readings, the song id box, the host tools
+let debugParam = params.get("debug"); // carried through song choices so the flag survives the page change
+let debugging = debugParam !== null; // ?debug: the raw pitch readings, the song id box, the host tools
 // ?debug=pitch also keeps every pitch frame of a run and uploads it when the run stops (docs/testing.md); the detector
 // runs here on the player whichever microphone the sound came from, so this is the one place that traces.
-const trace = createTraceSession({ enabled: traceRequested(location.search) });
+let shownCue = ""; // the countdown cue on the page, so only a change touches it
+let trace = createTraceSession({ enabled: traceRequested(location.search) });
 let traceSource: TraceSource = fakeMic ? "fake" : "laptop";
+
+/** Aim the player at `search`'s song; a TV player reports to `host` (the page that frames it, or the party screen's page). */
+function configure(search: string, host: object | null): void {
+  params = new URLSearchParams(search);
+  useMock = params.has("mock");
+  fakeMic = params.has("fakemic");
+  tvMode = params.has("tv");
+  report = createReporter(tvMode && host ? (host as MessageTarget) : null, location.origin);
+  debugParam = params.get("debug");
+  debugging = debugParam !== null;
+  trace = createTraceSession({ enabled: traceRequested(search) });
+  traceSource = fakeMic ? "fake" : "laptop";
+  shownCue = "";
+  setFraming(search, host);
+}
+configure(location.search, window.parent !== window ? window.parent : null);
 
 async function load(): Promise<Song> {
   if (useMock) {
@@ -916,6 +934,13 @@ async function showAccount(): Promise<void> {
   $("account-link").title = "Signed in: sign out or switch";
 }
 
+/** Start the player on `search`'s song, as the TV page's: its hooks and reports go to `host` (the page itself, or a page framing it). */
+export async function startPlayer(search: string, host: object | null): Promise<void> {
+  await stopPlayer();
+  configure(search, host);
+  await init();
+}
+
 /** Let go of the song on the page (its listeners, its frame loop, its microphone, its audio): another song can start. */
 export async function stopPlayer(): Promise<void> {
   await releaseSong();
@@ -945,8 +970,7 @@ async function init(): Promise<void> {
   if (useMock || params.get("id")) void go();
   else if (!debugging) location.replace("./"); // the library lists the songs and runs the queue; ?debug has the id box
 }
-if (playMode(location.search) === "party") location.replace(partyUrl(location.search));
-else void init();
+if (!partyScreen(location.search)) void init(); // the party screen starts a player for each turn itself (startPlayer)
 
 /** What is saved with a score besides the number: the grade counts, the longest streak, the tally and the combo. */
 const resultDetails = (summary: Summary, judgements: Tally, combo: ComboResult): object => ({
@@ -976,7 +1000,6 @@ async function saveAndShowBoard(songId: string, summary: Summary, judgements: Ta
   }
 }
 
-let shownCue = "";
 /** The intro / instrumental-break cue above the lyrics: the next line, how long until it, then 3, 2, 1. */
 function showCue(cue: CountdownCue | null): void {
   const key = cue ? `${cue.next}:${cue.seconds}:${cue.count}` : "";

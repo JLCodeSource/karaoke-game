@@ -1,3 +1,4 @@
+import { usePlayer } from "../js/party-player.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -64,7 +65,14 @@ setGlobal("navigator", {}); // no autoplay policy: the browser may refuse sound 
 
 await import("../js/tv-page.js");
 await settle();
-const frame = page.el("tv-frame");
+const stage = page.el("tv-stage");
+const started: string[] = [];
+usePlayer({ start: async (search) => void started.push(search), stop: async () => {} });
+/** What the party screen has started: the player's address for it (the song is in the stage, not in a frame). */
+const frame = {
+  get src() { return started.length ? `player.html${started.at(-1)}` : ""; },
+  get hidden() { return stage.hidden; },
+};
 const say = (data: unknown, origin = "http://localhost:8080") => windowHandlers["message"]?.forEach((fn) => fn({ data, origin }));
 const player = (type: string, score: number) => ({ source: "karaoke-player", type, score });
 
@@ -319,7 +327,7 @@ test("the singer's request to record needs a host on the TV and a turn with an a
   const sink = tvWindow["karaokeTvVideo"] as { record(request: { on: boolean; overlay: boolean }): Promise<string> };
   setGlobal("fetch", fetchStub(answer)); // an earlier test left a server that is down
   const pushed: string[] = [];
-  (frame as unknown as { contentWindow: object }).contentWindow = { karaokeRecordingState: (state: string) => void pushed.push(state) };
+  tvWindow["karaokeRecordingState"] = (state: string) => void pushed.push(state); // the player in the stage offers it on this page's window
   assert.equal(page.el("tv-rec").hidden, true, "nothing is recorded unless asked");
   const ownTurn = turns(["k", "singing", ["Kim"]]);
   ownTurn.turns[0]!.has_account = true; // Kim queued it signed in, for themself
@@ -373,12 +381,10 @@ test("a phone whose media stops is said on screen, and its return for a moment; 
 test("the TV's keyboard works the song: arrows jump 5 s, space plays and pauses", () => {
   const sent: string[] = [];
   let playing = true;
-  Object.assign(page.el("tv-frame"), {
-    contentWindow: {
-      karaokeControl: ({ id }: { id: string }) => {
-        sent.push(id);
-        return id !== "pause" || playing; // a paused song takes no pause
-      },
+  Object.assign(tvWindow, {
+    karaokeControl: ({ id }: { id: string }) => {
+      sent.push(id);
+      return id !== "pause" || playing; // a paused song takes no pause
     },
   });
   const press = (key: string, target: unknown = page.el("tv-root"), extra: object = {}): void => windowHandlers["keydown"]?.forEach((fn) => fn({ key, target, preventDefault() {}, ...extra }));
@@ -402,7 +408,7 @@ test("the TV page offers its players a link to the room, holding the call itself
 
 test("when another phone takes the turn over, the player in the frame is told who sings now; a duet or a new turn is not that", async () => {
   const told: string[] = [];
-  Object.assign(page.el("tv-frame"), { contentWindow: { karaokeNewSinger: (name: string) => (told.push(name), true) } });
+  tvWindow["karaokeNewSinger"] = (name: string) => (told.push(name), true);
   await queueChanged(turns(["t1", "singing", ["Ann"]]));
   await queueChanged(turns(["t1", "singing", ["Ann", "Bob"]])); // Bob joins the duet: Ann still sings first
   assert.deepEqual(told, []);

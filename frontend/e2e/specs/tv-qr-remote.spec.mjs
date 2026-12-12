@@ -69,7 +69,7 @@ test("connect a remote, add a mic, a phone joins, disconnect: the TV shows a cod
   await queueSong(remote.page, title, "Eve");
   await remote.page.locator("#remote-next").click();
   if (await tv.page.locator("#tv-start-box").isVisible()) await tv.page.locator("#tv-start").click();
-  const player = tv.page.frameLocator("#tv-frame");
+  const player = tv.page;
   await expect(tv.page.locator("#tv-who")).toHaveText("Eve");
   await expect.poll(() => roomsOpened.length, { message: "the TV opens the night's phone room" }).toBe(1);
   await expect(player.locator("#phone-box"), "no mic code unprompted").toBeHidden();
