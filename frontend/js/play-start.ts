@@ -26,7 +26,7 @@ interface Player {
  * Start the party screen, or the player. In party mode the player's page moves into the party screen's stage afresh for
  * each turn (a copy of its nodes is kept here), and `host` is the page its songs report to: the page itself.
  */
-export async function startPlaying(search: string, document: StartPage, load: (module: string) => Promise<unknown>, host: object = {}): Promise<void> {
+export async function startPlaying(search: string, document: StartPage, load: (module: string) => Promise<unknown>, host: object): Promise<void> {
   if (!partyScreen(search)) {
     await load("./app.js");
     return;
