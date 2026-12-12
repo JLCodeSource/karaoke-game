@@ -258,3 +258,31 @@ test("a phone that joins a one-singer turn as a duet voice or to compete becomes
   await settle();
   assert.deepEqual(one.feeds, ["Cy 1 0.02", null], "leaving the turn takes them out of it");
 });
+
+test("the TV hears how many of the turn's singers have a microphone connected", async () => {
+  const open = tvRoom();
+  const counts: number[] = [];
+  open.onMics((ready) => counts.push(ready));
+  open.singers(["Ann", "Bob"]);
+  await open(player().request);
+  await settle();
+  await sings("a", "Ann");
+  assert.equal(counts.at(-1), 1);
+  await sings("b", "Bob");
+  assert.equal(counts.at(-1), 2);
+  open.singers(["Cat", "Dee"]); // other names: the phones left in the room still fill the two parts
+  assert.equal(counts.at(-1), 2);
+});
+
+test("freeing the room for the next singer lets every phone go, before their player starts", async () => {
+  const open = tvRoom();
+  const counts: number[] = [];
+  open.onMics((ready) => counts.push(ready));
+  open.release(); // no room yet: nothing to free
+  await open(player().request);
+  await settle();
+  await sings("a", "Ann");
+  open.release();
+  assert.match(FakeSocket.last.url, /release=1$/);
+  assert.equal(counts.at(-1), 0);
+});

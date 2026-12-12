@@ -14,7 +14,7 @@ test("a party turn plays in the stage, scores, and the next singer gets a fresh 
   await clearQueue(remote.context.request);
   const tv = await open("tv-hd", { allow: SIGNED_OUT });
   await tv.page.addInitScript(() => { navigator.getAutoplayPolicy = () => "allowed"; });
-  await tv.page.goto("/tv.html?results=3&fakemic=1");
+  await tv.page.goto("/tv.html?results=3&fakemic=1&handover=0");
   await expect(tv.page).toHaveURL(/\/player\.html\?mode=party/);
   await expect(tv.page.locator("#tv-remote-link")).toHaveText(/\/remote\.html$/);
   await remote.page.goto(new URL(await tv.page.locator("#tv-remote-link").textContent()).pathname);

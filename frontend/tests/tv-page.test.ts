@@ -60,7 +60,7 @@ setGlobal("window", tvWindow);
 const storage = memoryStorage();
 setGlobal("localStorage", storage);
 setGlobal("sessionStorage", memoryStorage({ "karaoke.tv.night-start": String(nightBegan) }));
-setGlobal("location", { search: "?fakemic=1&debug=pitch&results=2&video=background", origin: "http://localhost:8080" });
+setGlobal("location", { search: "?fakemic=1&debug=pitch&results=2&video=background&handover=0", origin: "http://localhost:8080" });
 setGlobal("navigator", {}); // no autoplay policy: the browser may refuse sound until someone presses something
 
 await import("../js/tv-page.js");

@@ -46,6 +46,10 @@ The singer's voice reaches the TV the way it does for the player: the TV's song 
 ("Use phone"; scan it, tap Start microphone). The microphone needs HTTPS on the phone: see [https.md](https.md).
 The score is shown big on the TV while the singer sings, and the final score stays up before the next turn.
 
+Before each turn the TV shows who is next, what they will sing and whether their phone's microphone is connected, and
+counts down from 10 (from 3 once it is). The song starts at zero with or without a microphone; **Enter** on the TV's
+keyboard starts it at once.
+
 To sing hands-free, plug a clip mic or headset into the phone: the page picks it by itself, and the **Microphone**
 list changes it (the phone remembers the choice). A USB-C clip mic sounds best; a Bluetooth headset's mic records
 at call quality, with extra delay.
@@ -84,6 +88,7 @@ one singer's phone, and **Leave party mode**. It goes 5 seconds after the last i
 ## Options on the TV address
 
 - `?results=N`: seconds the final score stays up before the next turn (default 8).
+- `?handover=N`: seconds the screen between turns counts down (default 10; 0 starts each turn at once).
 - `?video=box|background|off`: where the singer's video shows (it overrides the remembered choice).
 - `?fakemic=1`: a pretend singer instead of a microphone, to try the night out alone.
 - `?debug=pitch`: passed on to the player (see [testing.md](testing.md)).

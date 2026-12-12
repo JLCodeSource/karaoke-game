@@ -15,7 +15,7 @@ const checkQr = (page, selector, minWidth, expected, what) => expectQr(page.loca
 
 /** A signed-out TV whose browser lets it play sound (no Start the night screen can arrive late and cover what is
  * checked), and the path of the remote it prints, once it knows its address. */
-async function openTv(open, path = "/tv.html") {
+async function openTv(open, path = "/tv.html?handover=0") {
   const tv = await open("tv-hd", { allow: SIGNED_OUT });
   await tv.page.addInitScript(() => { navigator.getAutoplayPolicy = () => "allowed"; });
   const roomsOpened = [];
@@ -54,7 +54,7 @@ test("the TV's one unprompted code scans to the remote's address, and the start 
 test("connect a remote, add a mic, a phone joins, disconnect: the TV shows a code only when one is needed", async ({ open, seed }) => {
   const title = "Night One Note A";
   await seed.song(title, oneNote());
-  const { tv, remotePath, roomsOpened } = await openTv(open, "/tv.html?results=120");
+  const { tv, remotePath, roomsOpened } = await openTv(open, "/tv.html?results=120&handover=0");
   const join = tv.page.locator("#tv-join-status");
   await expect(tv.page.locator("#tv-remote-code")).toBeVisible();
   await expect(join).toHaveText(/connect a remote/i);
