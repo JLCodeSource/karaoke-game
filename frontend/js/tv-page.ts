@@ -33,6 +33,7 @@ let waiting: { turn: Turn | null } | null = null; // the turn to play once someo
 
 /** The video box's height over its width (the style sheet says 4 / 3). */
 const VIDEO_SHAPE = 3 / 4;
+const videoBox = $("tv-video-box");
 const videoElement = $<HTMLVideoElement>("tv-video");
 const videoSelect = $<HTMLSelectElement>("tv-video-mode");
 /** The singer's video (a phone's camera, sent to the player in the frame): its place, and the setting that chooses it. */
@@ -43,9 +44,8 @@ const video = createVideoController({
       if (stream) await videoElement.play();
     },
     layout(layout) {
-      const box = $("tv-video-box");
-      box.hidden = layout === "hidden";
-      box.dataset["layout"] = layout;
+      videoBox.hidden = layout === "hidden";
+      videoBox.dataset["layout"] = layout;
       $("tv-root").dataset["video"] = layout;
     },
   },
@@ -63,10 +63,10 @@ videoSelect.onchange = () => {
 videoElement.addEventListener("error", () => video.failed());
 /** The video box can be dragged, resized from its corner and moved with the arrow keys; where it sits is kept on this device. */
 const videoPanel = movablePanel({
-  box: $("tv-video-box"),
+  box: videoBox,
   grip: $("tv-video-grip"),
   store: panelStore("karaoke.tv.video.place"),
-  view: elementPanelView($("tv-video-box"), $("tv-main")),
+  view: elementPanelView(videoBox, $("tv-main")),
   shape: VIDEO_SHAPE,
 });
 $("tv-video-reset").onclick = () => videoPanel.reset();
