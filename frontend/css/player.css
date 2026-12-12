@@ -90,7 +90,7 @@ body.tv #lyrics[data-lyric-size="huge"] .lyric-line.active { font-size: 5rem; }
     background: var(--surface); box-shadow: 0 -4px 24px var(--shadow); }
   .transport #play { padding: .5rem 1.6rem; }
 }
-#vocals[aria-pressed="true"] { background: var(--pressed); border-color: var(--pressed-line); }
+#vocals[aria-pressed="true"], #mic[aria-pressed="true"] { background: var(--pressed); border-color: var(--pressed-line); }
 .stem-mixer { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; }
 .stem-mixer legend { font-size: .8rem; opacity: .8; }
 .stem-mixer .stem { display: inline-flex; gap: 3px; align-items: center; }
