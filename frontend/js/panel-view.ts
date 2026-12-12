@@ -5,7 +5,7 @@ import type { PanelView } from "./panel-drag.js";
 export interface ViewElement {
   getBoundingClientRect(): { left: number; top: number; width: number; height: number };
   style: Pick<CSSStyleDeclaration, "left" | "top" | "width">;
-  classList: Pick<DOMTokenList, "add" | "remove">;
+  classList: Pick<DOMTokenList, "toggle">;
 }
 
 /** The panel `box` moves in `area` (a positioned element); its place is `left`, `top` and `width` in percent of the area. */
@@ -24,8 +24,7 @@ export function elementPanelView(box: ViewElement, area: ViewElement): PanelView
       box.style.left = panel ? `${panel.x}%` : "";
       box.style.top = panel ? `${panel.y}%` : "";
       box.style.width = panel ? `${panel.w}%` : "";
-      if (panel) box.classList.add("placed");
-      else box.classList.remove("placed");
+      box.classList.toggle("placed", panel !== null);
     },
   };
 }
