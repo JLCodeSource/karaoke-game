@@ -33,17 +33,21 @@ export interface SecondSingerOptions {
 }
 
 export function createSecondSinger(notes: readonly Note[], { latency, songTime, playing, listen = startMic }: SecondSingerOptions): SecondSinger {
-  let heard: { track: SingerTrack; join: Join; stop(): void | Promise<void> } | null = null;
+  let heard: { track: SingerTrack; audio: MediaStream; join: Join; stop(): void | Promise<void> } | null = null;
   let job = 0; // only the latest hand-over may be listened to: a slow one can be overtaken
   return {
     async take(feed) {
+      if (feed && heard && heard.audio === feed.audio) {
+        heard.join = feed.join; // the same singer, saying how they joined: nothing else changes
+        return;
+      }
       const mine = ++job;
       const last = heard;
       heard = null;
       await last?.stop();
       if (!feed || mine !== job) return;
       let delay = feed.delay;
-      const entry = { track: createSingerTrack(notes, feed.name, latency()), join: feed.join, stop: (): void | Promise<void> => {} };
+      const entry = { track: createSingerTrack(notes, feed.name, latency()), audio: feed.audio, join: feed.join, stop: (): void | Promise<void> => {} };
       const mic = await listen(({ midi }) => playing() && heard === entry && entry.track.sample(songTime() - delay, midi), { stream: feed.audio });
       if (mine !== job) return void (await mic.stop());
       delay += mic.windowDelay;
