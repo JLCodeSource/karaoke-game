@@ -7,7 +7,7 @@ import { pageStorage } from "./number-storage.js";
 import { startMicPicker } from "./mic-picker.js";
 import { createRejoinStore } from "./rejoin.js";
 import { createWakeLock } from "./wake-lock.js";
-import { joinAsPhone, parseJoinHash, type CameraFacing, type PhoneSession, type PhoneState, type RecordingState } from "./phone.js";
+import { joinAsPhone, parseJoinHash, type CameraFacing, type Join, type PhoneSession, type PhoneState, type RecordingState } from "./phone.js";
 
 /** Why nothing is being recorded, as the TV answered the singer's request. */
 const RECORD_NOTES: Partial<Record<RecordingState, string>> = {
@@ -96,6 +96,12 @@ if (!join) {
   };
   let closeMics = (): void => {};
   let session = 0; // counts the links started and stopped: a stopped link's late reports are not news
+  let joined: Join = ""; // how this phone has joined the turn (the buttons say so)
+  const showJoin = (how: Join): void => {
+    joined = how;
+    $("join-duet").setAttribute("aria-pressed", String(how === "duet"));
+    $("join-compete").setAttribute("aria-pressed", String(how === "compete"));
+  };
   /** Microphone, camera and screen lock off, saying why; `startAgain` offers Start microphone once more. */
   const finish = (message: string, startAgain: boolean): void => {
     session++;
@@ -105,6 +111,8 @@ if (!join) {
     void wake.release();
     $("stop").hidden = true;
     $("level").hidden = true;
+    showJoin("");
+    $("join-box").hidden = true;
     cameraOn = false;
     $("camera-box").hidden = true;
     note("camera-note", null);
@@ -145,6 +153,7 @@ if (!join) {
     void wake.keep();
     cameraOn = false;
     $("camera-box").hidden = false;
+    $("join-box").hidden = false;
     showCamera();
     meter(link.stream);
     if ("enumerateDevices" in navigator.mediaDevices) closeMics = listMicrophones(link);
@@ -162,6 +171,13 @@ if (!join) {
     facing = to; // the camera is off: only choose which one to start next
     showCamera();
   };
+  const joining = (how: "duet" | "compete") => () => {
+    joined = joined === how ? "" : how;
+    link?.setJoin(joined);
+    showJoin(joined);
+  };
+  $("join-duet").onclick = joining("duet");
+  $("join-compete").onclick = joining("compete");
   $("stop").onclick = () => finish("Stopped.", true);
   leave = () => {
     if (!link) return false;

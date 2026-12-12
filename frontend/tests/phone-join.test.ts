@@ -1,0 +1,15 @@
+// A phone joins a turn that is already playing, as a duet voice or to compete: its seat says which, and says nothing
+// again when it leaves the turn.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { joinedPhone } from "./phone-helpers.ts";
+
+test("the phone joins a turn as a duet voice or to compete, and leaves it", async () => {
+  const { session, socket } = await joinedPhone();
+  session.setJoin("duet");
+  assert.deepEqual(socket.sent.at(-1), { type: "seat", join: "duet" });
+  session.setJoin("compete");
+  assert.deepEqual(socket.sent.at(-1), { type: "seat", join: "compete" });
+  session.setJoin("");
+  assert.deepEqual(socket.sent.at(-1), { type: "seat", join: "" });
+});

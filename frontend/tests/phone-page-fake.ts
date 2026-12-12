@@ -3,7 +3,7 @@
 import { FakeWakeLock, installPage, setGlobal } from "./fake-dom.ts";
 import { FakePc, FakeSocket, fakeStream } from "./fake-rtc.ts";
 
-export const phonePageIds = ["status", "start-box", "start-mic", "camera-box", "camera-toggle", "camera-flip", "camera-note", "record-box", "record-toggle", "record-overlay", "record-badge", "record-note", "stop", "preview", "level", "wake-note", "wake-video", "disconnect", "home-link"];
+export const phonePageIds = ["status", "start-box", "start-mic", "camera-box", "camera-toggle", "camera-flip", "camera-note", "record-box", "record-toggle", "record-overlay", "record-badge", "record-note", "stop", "preview", "level", "wake-note", "wake-video", "disconnect", "home-link", "join-box", "join-duet", "join-compete"];
 
 export function installPhonePage(): ReturnType<typeof installPage> {
   const page = installPage(phonePageIds, { preview: "video", "wake-video": "video", "record-overlay": "input", disconnect: "button" });

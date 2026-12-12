@@ -3,8 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fetchStub, reply } from "./helpers.ts";
-import { fakeImpls, FakeSocket, fakeStream } from "./fake-rtc.ts";
-import { joinAsPhone, openPhoneLink, type RecordingRequest, type RecordingState } from "../js/phone.js";
+import { fakeImpls, FakeSocket } from "./fake-rtc.ts";
+import { joinedPhone } from "./phone-helpers.ts";
+import { openPhoneLink, type RecordingRequest, type RecordingState } from "../js/phone.js";
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const room = { room: "r", player_token: "t", join_url: "https://x/phone.html#room=r&token=p", qr_svg: "<svg/>" };
@@ -17,9 +18,8 @@ async function player() {
 
 async function phone() {
   const states: RecordingState[] = [];
-  const mediaDevices = { getUserMedia: async () => fakeStream(["audio"]) } as unknown as MediaDevices;
-  const session = await joinAsPhone({ room: "r", token: "t", origin: "https://x", mediaDevices, onState() {}, onRecording: (s) => void states.push(s), ...fakeImpls });
-  return { session, states, socket: FakeSocket.last };
+  const { session, socket } = await joinedPhone((s) => void states.push(s));
+  return { session, states, socket };
 }
 
 test("the player hears the singer's request, and only a well-formed one", async () => {
