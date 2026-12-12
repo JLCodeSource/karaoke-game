@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { FakeWakeLock, installPage, setGlobal, settle } from "./fake-dom.ts";
 import { FakePc, FakeSocket, fakeStream, fakeTrack } from "./fake-rtc.ts";
 
-const ids = ["status", "start-box", "start-mic", "camera-box", "camera-toggle", "camera-flip", "camera-note", "record-box", "record-toggle", "record-overlay", "record-badge", "record-note", "stop", "preview", "level", "wake-note", "wake-video", "disconnect", "home-link"];
+const ids = ["status", "start-box", "start-mic", "camera-box", "camera-toggle", "camera-flip", "camera-note", "record-box", "record-toggle", "record-overlay", "record-badge", "record-note", "stop", "preview", "level", "wake-note", "wake-video", "disconnect", "home-link", "join-box", "join-duet", "join-compete"];
 const page = installPage(ids, { preview: "video", "wake-video": "video", "record-overlay": "input", disconnect: "button" });
 for (const id of ["record-box", "record-badge", "record-note"]) page.el(id).hidden = true;
 page.el("record-overlay").checked = false;
@@ -400,4 +400,25 @@ test("a dropped connection says the phone is reconnecting, not that it is discon
   assert.equal(page.el("stop").hidden, false, "the singer can still stop");
   await page.el("stop").fire("click"); // and the waiting attempt goes with it
   assert.equal(page.el("status").textContent, "Stopped.");
+});
+
+test("a phone that is singing offers to join the turn as a duet voice or to compete, one at a time, and can leave it", async () => {
+  await page.el("stop").fire("click");
+  assert.equal(page.el("join-box").hidden, true, "nothing to join before the microphone is on");
+  await page.el("start-mic").fire("click");
+  await settle();
+  const socket = FakeSocket.last;
+  assert.equal(page.el("join-box").hidden, false);
+  await page.el("join-duet").fire("click");
+  assert.deepEqual(socket.sent.at(-1), { type: "seat", join: "duet" });
+  assert.equal(page.el("join-duet").attributes["aria-pressed"], "true");
+  await page.el("join-compete").fire("click");
+  assert.deepEqual(socket.sent.at(-1), { type: "seat", join: "compete" });
+  assert.equal(page.el("join-duet").attributes["aria-pressed"], "false");
+  assert.equal(page.el("join-compete").attributes["aria-pressed"], "true");
+  await page.el("join-compete").fire("click");
+  assert.deepEqual(socket.sent.at(-1), { type: "seat", join: "" }, "a second tap leaves it");
+  assert.equal(page.el("join-compete").attributes["aria-pressed"], "false");
+  await page.el("stop").fire("click");
+  assert.equal(page.el("join-box").hidden, true);
 });
