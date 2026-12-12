@@ -254,6 +254,10 @@ const codeScreen: CodeScreen = {
 $("tv-code-show").onclick = () => void askForCode(codeSinger.value, room.joinCode, codeScreen);
 
 let onStage = false; // the queue has a turn being sung
+/** "Now singing" belongs to a turn whose hand-over is over. */
+const drawNowTag = (): void => {
+  $("tv-now-tag").hidden = !onStage || !$("tv-handover").hidden;
+};
 let micsReady = 0; // the turn's singers with a microphone connected
 let remoteQr = ""; // the remote's code, shown again on the hand-over for a singer with no remote open
 
@@ -282,7 +286,7 @@ const screen: TvScreen = {
   },
   handover(view) {
     drawHandover(view);
-    $("tv-now-tag").hidden = view !== null || !onStage; // nobody is singing yet
+    drawNowTag();
     if (view && !armed) $("tv-start-box").hidden = false;
   },
   show({ now, upcoming, more }) {
@@ -291,7 +295,7 @@ const screen: TvScreen = {
     drawCodePicker(now ? [now, ...upcoming] : upcoming);
     const text = now ? headline(now) : { who: "", song: "" };
     onStage = now !== null;
-    $("tv-now-tag").hidden = !now;
+    drawNowTag();
     $("tv-who").textContent = text.who;
     $("tv-song").textContent = text.song;
     drawUpNext(upcoming, more);
