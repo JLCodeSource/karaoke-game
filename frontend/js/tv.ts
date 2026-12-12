@@ -126,11 +126,11 @@ export function createDirector({ queue, screen, scores, saveResult, resultsMs = 
       void refresh();
       return queue.subscribe(() => void refresh());
     },
-    report({ type, score, details }) {
+    report({ type, score, details, second }) {
       if (!playing) return;
       screen.score(score, type === "ended");
       if (type !== "ended" || pending.length > 0) return; // the song ends once a turn
-      if (details) saving = saveResult(playing, score, details).catch((err: unknown) => screen.problem(describeError(err)));
+      if (details || second) saving = saveResult(playing, score, details ?? {}, second).catch((err: unknown) => screen.problem(describeError(err)));
       pending = [
         setTimer(() => void queue.next().catch((err: unknown) => screen.problem(describeError(err))), resultsMs), // the queue event moves the screen on
         setTimer(() => void showBoards(current), BOARD_MS),

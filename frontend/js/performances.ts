@@ -44,8 +44,8 @@ export interface SecondResult {
 }
 
 export async function saveTurnResult(entryId: string, score: number, details: object, options: FetchOptions & { second?: SecondResult | undefined } = {}): Promise<SavedSinger[]> {
-  const { fetchImpl = defaultFetch } = options;
-  const res = await postJson(fetchImpl, `/api/v1/queue/${encodeURIComponent(entryId)}/result`, { score, details });
+  const { fetchImpl = defaultFetch, second } = options;
+  const res = await postJson(fetchImpl, `/api/v1/queue/${encodeURIComponent(entryId)}/result`, { score, details, ...(second ? { second } : {}) });
   if (!res.ok) throw new Error(`Could not save the score (${res.status})`);
   return ((await res.json()) as { saved: SavedSinger[] }).saved;
 }

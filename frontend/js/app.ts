@@ -416,6 +416,13 @@ function setup(loaded: Song): void {
     $("second-score").hidden = other === null;
     if (other) setText($("second-score"), `${other.name} ${other.result(t).summary.score}${joinNote(second.join())}`);
   };
+  /** What the second singer scored, for the TV page to save: none when neither voice sang, or the run was jumped about. */
+  const secondKept = (first: boolean): { name: string; score: number; details: object } | null => {
+    const other = second.track();
+    if (!other || useMock || jumped || !(first || other.voiced())) return null;
+    const { summary, judgements, combo } = other.result();
+    return { name: other.name, score: summary.score, details: resultDetails(summary, judgements, combo) };
+  };
   /** The second singer's part of the results, when they sang. */
   const showSecondResult = (): void => {
     const other = second.track();
@@ -842,7 +849,7 @@ function setup(loaded: Song): void {
     }
     takes.finish().then((saved) => saved && ($("saved").textContent += " Your take was saved."));
     const kept = keptResult(); // on the TV, the TV page saves it for the turn's singers
-    report.ended(mic ? scorer.summary().score : 0, kept && resultDetails(kept.summary, kept.judgements, kept.combo));
+    report.ended(mic ? scorer.summary().score : 0, kept && resultDetails(kept.summary, kept.judgements, kept.combo), secondKept(kept !== null));
     showSecondResult();
     return showResults();
   });
