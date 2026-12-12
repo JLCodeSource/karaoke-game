@@ -118,12 +118,18 @@ def make_certificate(folder: Path) -> None:
     subprocess.run([str(ROOT / "ops" / "redpanda-tls.sh"), str(folder)], check=True, capture_output=True)  # noqa: S603
 
 
+def server_context(folder: Path) -> ssl.SSLContext:
+    """A TLS server's context with a new certificate in FOLDER, whose CA is FOLDER/ca.pem."""
+    make_certificate(folder)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(folder / "broker.pem", folder / "broker.key")
+    return context
+
+
 @pytest.fixture
 def tls_broker(tmp_path: Path, broker: Callable[..., int]) -> tuple[int, str]:
     """A broker that answers ApiVersions inside TLS, with a certificate from ops/redpanda-tls.sh; (port, its CA file)."""
-    make_certificate(tmp_path)
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(tmp_path / "broker.pem", tmp_path / "broker.key")
+    context = server_context(tmp_path)
     return broker(reply, tls=context), str(tmp_path / "ca.pem")
 
 
@@ -155,9 +161,7 @@ def test_the_command_reads_the_ca_from_the_environment(tls_broker: tuple[int, st
 def test_a_broker_that_offers_nothing_newer_than_tls_1_1_is_not_ready(
     tmp_path: Path, broker: Callable[..., int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    make_certificate(tmp_path)
-    old_server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    old_server.load_cert_chain(tmp_path / "broker.pem", tmp_path / "broker.key")
+    old_server = server_context(tmp_path)
     old_server.set_ciphers("DEFAULT:@SECLEVEL=0")  # OpenSSL 3 will not offer TLS 1.1 otherwise
     old_server.minimum_version = old_server.maximum_version = ssl.TLSVersion.TLSv1_1
     make_context = ssl.create_default_context
