@@ -1,3 +1,4 @@
+import { joinedResult, joinNote } from "./join-result.js";
 import { createSecondSinger, type SingerFeed } from "./second-singer.js";
 import { resultOf, voicedAny, type SingerResult } from "./singer-track.js";
 import { partyScreen } from "./play-mode.js";
@@ -413,13 +414,14 @@ function setup(loaded: Song): void {
   const showSecondScore = (t: number): void => {
     const other = second.track();
     $("second-score").hidden = other === null;
-    if (other) setText($("second-score"), `${other.name} ${other.result(t).summary.score}`);
+    if (other) setText($("second-score"), `${other.name} ${other.result(t).summary.score}${joinNote(second.join())}`);
   };
   /** The second singer's part of the results, when they sang. */
   const showSecondResult = (): void => {
     const other = second.track();
     const sung = other?.voiced() ? other : null;
-    $("second-result").textContent = sung ? `${sung.name}: ${sung.result().summary.score}` : "";
+    const first = { name: singer ?? "Singer 1", score: scorer.summary().score };
+    $("second-result").textContent = sung ? joinedResult(second.join(), first, { name: sung.name, score: sung.result().summary.score }) : "";
     if (sung) $("results").hidden = false;
   };
   const render = (t: number): void => {

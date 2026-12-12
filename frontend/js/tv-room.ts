@@ -1,6 +1,7 @@
 // The TV page's hold on the night's phone room: each turn's player in the frame gets a link to it that behaves like
 // the one a player of its own opens (phone.ts), while the room and the call with the phone stay with this page.
 import type { openPhoneLink, PhoneLink } from "./phone.js";
+import type { Join } from "./phone.js";
 import type { SingerFeed } from "./second-singer.js";
 import { defaultFetch } from "./http.js";
 import { fetchJoinCode, type JoinCode } from "./join-code.js";
@@ -31,7 +32,13 @@ interface Player {
   media: MediaStream | null;
   /** The second singer's sound as the player was last told of it, null for none. */
   second: MediaStream | null;
+  /** How that second singer joined, as the player was last told. */
+  secondJoin: Join;
 }
+
+/** A phone with its mic on that joined the turn though the turn does not name it, other than the first singer's. */
+const joinedSeat = (seats: readonly Seat[], chosen: readonly (Seat | null)[], first: Seat | undefined): Seat | undefined =>
+  seats.find((seat) => seat.mic && seat.join !== "" && seat !== first && !chosen.includes(seat));
 
 export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks) => new MediaStream(tracks), fetchImpl = defaultFetch }: TvRoomOptions = {}): TvRoom {
   let client: RoomClient | null = null;
@@ -55,21 +62,24 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
     const seats = client?.seats() ?? [];
     const chosen = singerSeats(seats, singers);
     const first = chosen[0] ?? seats[0];
-    const second = chosen.find((seat) => seat !== null && seat !== first) ?? null;
+    const second = chosen.find((seat) => seat !== null && seat !== first) ?? joinedSeat(seats, chosen, first) ?? null;
     primaryId = first?.id ?? null;
     return { first, second, name: second ? singers[chosen.indexOf(second)] || second.name || "Singer 2" : "" };
   };
-  /** Tell the player of the second singer's sound when it is a new one, or gone. */
+  /** Tell the player of the second singer's sound when it is a new one, or gone, or when they say how they joined. */
   const handSecond = (): void => {
     const to = player;
     const { second, name } = roles();
     const audio = second?.audio ?? null;
-    if (!to || to.second === audio) return;
+    const join = second?.join ?? "";
+    const unchanged = to?.second === audio && (!audio || to.secondJoin === join); // no sound, nothing to say about how
+    if (!to || unchanged) return;
     to.second = audio;
+    to.secondJoin = join;
     const mine = ++seconds;
     if (!second || !audio) return tell((request) => request.onSecond?.(null));
     void client?.networkDelay(second.id).then((delay) => {
-      if (mine === seconds && player === to) tell((request) => request.onSecond?.({ name, audio, delay }));
+      if (mine === seconds && player === to) tell((request) => request.onSecond?.({ name, audio, delay, join }));
     });
   };
   /** The seats or their names changed: the player may have a different singer, or one more, or one less. */
@@ -146,7 +156,7 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
   const open = async (request: LinkRequest): Promise<PhoneLink> => {
     player = null; // the last player hears nothing of what this one asks
     const held = await roomFor(request);
-    const mine: Player = { request, sound: null, media: null, second: null };
+    const mine: Player = { request, sound: null, media: null, second: null, secondJoin: "" };
     player = mine;
     setTimeout(() => catchUp(held, mine)); // once the player has its link in hand
     const seatId = (): string | undefined => roles().first?.id;
