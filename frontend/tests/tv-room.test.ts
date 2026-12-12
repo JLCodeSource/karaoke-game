@@ -227,3 +227,16 @@ test("the player hears how the second singer joined: as a duet voice or to compe
   await sings("b", "Bob", "compete");
   assert.deepEqual(one.joins, ["compete"]);
 });
+
+test("a second singer who taps Join mid-song is handed over again, saying how", async () => {
+  const room = tvRoom();
+  room.singers(["Ann", "Bob"]);
+  const one = duetPlayer();
+  await room(one.request);
+  await settle();
+  await sings("a", "Ann");
+  await sings("b", "Bob");
+  FakeSocket.last.receive({ type: "seat", seat: named("b", "Bob", "duet") });
+  await settle();
+  assert.deepEqual(one.joins, ["", "duet"]);
+});
