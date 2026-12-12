@@ -240,3 +240,21 @@ test("a second singer who taps Join mid-song is handed over again, saying how", 
   await settle();
   assert.deepEqual(one.joins, ["", "duet"]);
 });
+
+test("a phone that joins a one-singer turn as a duet voice or to compete becomes its second singer", async () => {
+  const room = tvRoom();
+  room.singers(["Ann"]);
+  const one = duetPlayer();
+  await room(one.request);
+  await settle();
+  await sings("a", "Ann");
+  await sings("b", "Cy");
+  assert.deepEqual(one.feeds, [], "a phone that has not joined the turn is nobody's second voice");
+  FakeSocket.last.receive({ type: "seat", seat: named("b", "Cy", "compete") });
+  await settle();
+  assert.deepEqual(one.feeds, ["Cy 1 0.02"]);
+  assert.deepEqual(one.joins, ["compete"]);
+  FakeSocket.last.receive({ type: "seat", seat: named("b", "Cy", "") });
+  await settle();
+  assert.deepEqual(one.feeds, ["Cy 1 0.02", null], "leaving the turn takes them out of it");
+});
