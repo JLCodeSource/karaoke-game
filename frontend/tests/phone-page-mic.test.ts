@@ -3,9 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FakeWakeLock, installPage, setGlobal, settle } from "./fake-dom.ts";
+import { phonePageIds } from "./phone-page-fake.ts";
 import { FakePc, FakeSocket, fakeStream, fakeTrack } from "./fake-rtc.ts";
 
-const ids = ["status", "start-box", "start-mic", "camera-box", "camera-toggle", "camera-flip", "camera-note", "record-box", "record-toggle", "record-overlay", "record-badge", "record-note", "stop", "preview", "level", "wake-note", "wake-video", "disconnect", "home-link", "join-box", "join-duet", "join-compete", "mic-box", "mic-select", "mic-note"];
+const ids = [...phonePageIds, "mic-box", "mic-select", "mic-note"];
 const page = installPage(ids, { preview: "video", "wake-video": "video", "record-overlay": "input", disconnect: "button", "mic-select": "select" });
 for (const id of ["mic-box", "mic-note"]) page.el(id).hidden = true;
 page.el("level").append(page.document.createElement("div"));
