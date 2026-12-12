@@ -91,6 +91,7 @@ class Flood:
         return True
 
 
+JOINS = ("", "duet", "compete")  # how a phone joins a turn already playing
 MAX_SINGERS = 2  # phones with their mic on at once (frontend/js/room-client.ts)
 
 
@@ -110,10 +111,18 @@ class Seat:
         self.account = False  # the name is a signed-in player's
         self.mic = False
         self.video = False
+        self.join = ""  # "duet" or "compete" for a phone that joined a turn already playing, else ""
 
     def info(self) -> dict[str, object]:
         """What the player and its own phone hear of the seat."""
-        return {"id": self.id, "name": self.name, "account": self.account, "mic": self.mic, "video": self.video}
+        return {
+            "id": self.id,
+            "name": self.name,
+            "account": self.account,
+            "mic": self.mic,
+            "video": self.video,
+            "join": self.join,
+        }
 
     def sign_in(self, player: PlayerInfo | None) -> None:
         """Sing under this player's account, or (None) stop doing so and keep the name only as a guest's."""
@@ -176,12 +185,14 @@ class Room:
     def change_seat(self, seat: Seat, message: dict[str, object]) -> str | None:
         """Apply a phone's ``seat`` message; why part of it was refused, else None. TypeError for a wrong shape."""
         mic, video, name = message.get("mic", seat.mic), message.get("video", seat.video), message.get("name", seat.name)
-        if not (isinstance(mic, bool) and isinstance(video, bool) and isinstance(name, str)):
-            msg = "mic and video are true or false, a name is text"
+        join = message.get("join", seat.join)
+        if not (isinstance(mic, bool) and isinstance(video, bool) and isinstance(name, str) and join in JOINS):
+            msg = "mic and video are true or false, a name is text, join is duet, compete or empty"
             raise TypeError(msg)
         refused = "mics-full" if mic and not seat.mic and not self.mic_free(seat) else None
         seat.mic = mic and refused is None
         seat.video = video
+        seat.join = str(join)
         if not seat.account:
             seat.name = _clean_name(name)
         return refused
