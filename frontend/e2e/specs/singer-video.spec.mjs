@@ -77,11 +77,12 @@ test("the singer's camera on the TV, and their performance video", async ({ open
   });
   expect(sidebar.line, "the up-next card's first line is cut off").toBeLessThanOrEqual(sidebar.card);
   expect(sidebar.join, "the sidebar runs off the screen").toBeLessThanOrEqual(sidebar.screen);
-  await expect(tv.page.locator("#tv-remote-code"), "a remote is connected: no code on the sidebar").toBeHidden();
+  await expect(tv.page.locator("#tv-remote-code"), "the code stays for later guests").toBeVisible();
 
   // --- the back camera, then dimmed behind the song
   await singer.page.locator("#camera-flip").tap();
   await videoOnTv();
+  await tv.page.keyboard.press("Tab"); // a key at the TV opens the host panel
   await tv.page.locator("#tv-video-mode").selectOption("background");
   await expect(tv.page.locator("#tv-root")).toHaveAttribute("data-video", "background");
   await videoOnTv();

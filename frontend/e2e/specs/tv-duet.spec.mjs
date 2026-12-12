@@ -42,6 +42,7 @@ test("a duet: two phones sing one turn on the TV, each with a score", async ({ o
 
   // the TV makes a code for a named singer: the room's join link with their name to fill in, and its QR code
   await expect(tv.page.locator("#tv-code-singer option")).toHaveText(["Ann", "Bob"]);
+  await tv.page.keyboard.press("Tab"); // a key at the TV opens the host panel
   await tv.page.locator("#tv-code-singer").selectOption("Bob");
   await tv.page.locator("#tv-code-show").click();
   await expect(tv.page.locator("#tv-code-qr svg")).toBeVisible();

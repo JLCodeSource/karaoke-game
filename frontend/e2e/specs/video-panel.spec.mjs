@@ -63,6 +63,7 @@ test("the video box moves, resizes, stays inside the screen, is kept, and resets
   await show();
   expect(Math.abs((await rect()).x - edge.x), "the place is kept").toBeLessThan(2);
 
+  await tv.page.keyboard.press("Tab"); // a key at the TV opens the host panel
   await tv.page.locator("#tv-video-reset").click();
   expect(Math.abs((await rect()).x - start.x), "reset puts it back").toBeLessThan(2);
   await clearQueue(remote.context.request);

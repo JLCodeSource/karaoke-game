@@ -59,10 +59,10 @@ test("connect a remote, add a mic, a phone joins, disconnect: the TV shows a cod
   await expect(tv.page.locator("#tv-remote-code")).toBeVisible();
   await expect(join).toHaveText(/connect a remote/i);
 
-  // a remote connects: its code goes, and the TV says so
+  // a remote connects: its code stays for later guests, and the TV says so
   const remote = await open("remote", { allow: SIGNED_OUT });
   await remote.page.goto(remotePath);
-  await expect(tv.page.locator("#tv-remote-code")).toBeHidden();
+  await expect(tv.page.locator("#tv-remote-code")).toBeVisible();
   await expect(join).toHaveText(/remote connected/i);
 
   // a song plays; no mic code shows by itself
@@ -93,7 +93,7 @@ test("connect a remote, add a mic, a phone joins, disconnect: the TV shows a cod
   await expect(player.locator("#phone-status")).not.toHaveText("Phone connected.");
   await expect(player.locator("#phone-box")).toBeHidden();
 
-  // the last remote disconnects: back to the app, and the connect-a-remote code comes back
+  // the last remote disconnects: back to the app, and the connect-a-remote code is still there
   await remote.page.locator("#remote-disconnect").click();
   await expect(remote.page).toHaveURL(HOME);
   await expect(tv.page.locator("#tv-remote-code")).toBeVisible();
