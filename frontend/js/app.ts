@@ -554,7 +554,14 @@ function setup(loaded: Song): void {
     return true;
   };
 
+  /** The microphone button says it is live by its look (aria-pressed) and its name, and is never greyed out for it. */
+  const showMicLive = (live: boolean): void => {
+    $("mic").setAttribute("aria-pressed", String(live));
+    $("mic").setAttribute("aria-label", `Microphone, ${live ? "on" : "off"}`);
+    $<HTMLButtonElement>("mic").disabled = false;
+  };
   async function enableMic() {
+    if (mic) return; // already on: a second microphone is never opened over it
     $<HTMLButtonElement>("mic").disabled = true;
     try {
       if (fakeMic) {
@@ -566,7 +573,7 @@ function setup(loaded: Song): void {
         micLatency = started.windowDelay;
         if (offerMonitor(started.stream)) $("headphones").hidden = levels.monitor === 0;
       }
-      $<HTMLButtonElement>("mic").textContent = "Microphone on";
+      showMicLive(true);
       $<HTMLButtonElement>("calibrate").disabled = fakeMic;
       $("score-box").hidden = false;
       render(audio.currentTime);
@@ -603,8 +610,7 @@ function setup(loaded: Song): void {
       traceSource = "phone";
       mic = started;
       micLatency = started.windowDelay + ((await link?.networkDelay()) ?? 0);
-      $<HTMLButtonElement>("mic").disabled = true;
-      $<HTMLButtonElement>("mic").textContent = "Phone microphone on";
+      showMicLive(true);
       $<HTMLButtonElement>("calibrate").disabled = false;
       $("score-box").hidden = false;
       render(audio.currentTime);

@@ -51,3 +51,13 @@ def test_the_melody_legend_tells_its_marks_apart_by_shape_not_only_colour() -> N
         rule = _rule(css, f".swatch-{mark}")
         shapes[mark] = re.sub(r"background(?:-color)?\s*:[^;]+;?", "", rule).strip()
     assert len(set(shapes.values())) == len(shapes), f"marks told apart only by colour: {shapes}"
+
+
+def test_the_playing_pages_room_under_its_phone_bar_is_the_bars_own_height() -> None:
+    """Design review 2: a guessed 7rem under a three-row bar hid the last 90 px; the two must come from one value."""
+    css = (CSS / "player.css").read_text()
+    phone = css[css.index("@media (max-width: 600px)") :]
+    assert "--bar: calc(var(--tap) + 2 * var(--space-2))" in phone, "the bar's height is one custom property"
+    # "body > main" sets the page's padding, so a bare "main" rule loses to it and reserves nothing
+    assert re.search(r"body > main \{ padding-bottom: calc\(var\(--bar\)", phone), "the page's room comes from it"
+    assert re.search(r"\.transport \{[^}]*height: (?:calc\()?var\(--bar\)", phone), "and so does the bar"
