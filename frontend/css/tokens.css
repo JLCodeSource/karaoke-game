@@ -15,8 +15,8 @@
   --ink: #f4f1ff;
   --dim: #9aa3c7;
   --line: #2a3258;
-  --accent: #ff5ca8;
-  --accent-ink: #190a14;
+  --accent: #b79bff;
+  --accent-ink: #140b2e;
   --cool: #5eead4;
   --warn: #fbbf24;
   --warn-soft: #fcd34d;
@@ -30,9 +30,9 @@
   --shadow: #00000088;
   --scrim: #060913f0;
   /* the note roll's marks, which the legend repeats (the canvas draws them in js/melody-page.ts) */
-  --note: #818cf8;
+  --note: #8f9cc2;
   --note-suspect: #f59e0b;
-  --note-selected: #f472b6;
+  --note-selected: var(--accent);
   --note-vocal: #7dd3fc;
   /* the player's parallax scenes behind the roll (js/backdrop.ts): dim, so the notes keep 3:1 on them */
   --scene-far: #141a33;
@@ -50,7 +50,7 @@
   --rate-ok: #facc15;
   --rate-missed: #9ca3af;
   --lyric-unsung: #8592ad;
-  --sung: #f472b6;
+  --sung: var(--accent);
   --loop-bg: #2c3e50;
   --weak-bg: #3b2f1e;
   --pressed: #2b6cb0;
@@ -100,7 +100,7 @@
   --ink: #191530;
   --dim: #55597a;
   --line: #d4d3e6;
-  --accent: #c2185b;
+  --accent: #6a3fd0;
   --accent-ink: #ffffff;
   --cool: #0f766e;
   --warn: #92400e;
@@ -114,6 +114,9 @@
   --paper: #ffffff;
   --shadow: #19153033;
   --scrim: #f6f5fbf0;
+  /* what is sung or selected is the accent: said again here, so a light part of a page takes the light accent */
+  --note-selected: var(--accent);
+  --sung: var(--accent);
 }
 @media (prefers-reduced-motion: reduce) {
   :root { --fast: 0s; --slow: 0s; }
