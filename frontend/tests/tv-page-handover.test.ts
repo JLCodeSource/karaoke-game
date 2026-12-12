@@ -79,7 +79,7 @@ test("pressing Start counts from the top, and at zero the song starts with a not
   await seconds(10);
   assert.equal(el("tv-handover").hidden, true);
   assert.equal(el("tv-handover-qr").children.length, 0);
-  assert.deepEqual(started, ["?id=s-a&queue=1&singer=Ann&tv=1"]);
+  assert.deepEqual(started, ["?id=s-a&singer=Ann&queue=1&tv=1"]);
   assert.equal(el("tv-stage").hidden, false);
   assert.equal(el("tv-no-mic").hidden, false);
   assert.match(el("tv-no-mic").textContent, /No microphone yet: tap Start microphone on your phone/);
@@ -111,6 +111,6 @@ test("another singer's hand-over frees the room of the last phone, and Enter sta
   windowHandlers["keydown"]?.forEach((fn) => fn({ key: "Enter", target: el("tv-root"), preventDefault() {} }));
   await settle();
   assert.equal(el("tv-handover").hidden, true);
-  assert.equal(started.at(-1), "?id=s-c&queue=1&singer=Cat&tv=1");
+  assert.equal(started.at(-1), "?id=s-c&singer=Cat&queue=1&tv=1");
   assert.equal(el("tv-host-panel").hidden, true);
 });
