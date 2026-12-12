@@ -3,12 +3,11 @@ import assert from "node:assert/strict";
 import { createJoinCodes, type JoinScreen } from "../js/tv.js";
 
 /** A screen that writes down what it was told: the codes now showing, and the lines announced. */
-function recorder(): { screen: JoinScreen; state: { remote: boolean; mic: boolean }; said: string[]; fresh: boolean[] } {
-  const state = { remote: true, mic: false }; // the remote's code is on the page from the start
+function recorder(): { screen: JoinScreen; state: { mic: boolean }; said: string[]; fresh: boolean[] } {
+  const state = { mic: false };
   const said: string[] = [];
   const fresh: boolean[] = [];
   const screen: JoinScreen = {
-    remoteCode: (show) => void (state.remote = show),
     micCode(show, isFresh) {
       state.mic = show;
       if (show) fresh.push(isFresh);
@@ -18,19 +17,19 @@ function recorder(): { screen: JoinScreen; state: { remote: boolean; mic: boolea
   return { screen, state, said, fresh };
 }
 
-test("with no remote connected the TV shows the small connect-a-remote code and nothing else", () => {
+test("with no remote connected the TV says to scan, and shows no mic code", () => {
   const { screen, state, said } = recorder();
   createJoinCodes(screen).desk({ remotes: 0, mic: 0 });
-  assert.deepEqual(state, { remote: true, mic: false });
+  assert.deepEqual(state, { mic: false });
   assert.match(said.at(-1) ?? "", /scan .*connect a remote/i);
 });
 
-test("the connect-a-remote code stays when a remote connects, for the guest who arrives later, and says so", () => {
+test("a remote connecting is announced, and the mic code is not touched", () => {
   const { screen, state, said } = recorder();
   const codes = createJoinCodes(screen);
   codes.desk({ remotes: 0, mic: 0 });
   codes.desk({ remotes: 1, mic: 0 });
-  assert.deepEqual(state, { remote: true, mic: false });
+  assert.deepEqual(state, { mic: false });
   assert.match(said.at(-1) ?? "", /remote connected/i);
 });
 
@@ -80,12 +79,11 @@ test("asking again after a phone joined shows another fresh code", () => {
   assert.deepEqual(fresh, [true, true]);
 });
 
-test("when the last remote disconnects the connect-a-remote code comes back", () => {
-  const { screen, state, said } = recorder();
+test("when the last remote disconnects the TV says to scan again", () => {
+  const { screen, said } = recorder();
   const codes = createJoinCodes(screen);
   codes.desk({ remotes: 1, mic: 0 });
   codes.desk({ remotes: 0, mic: 0 });
-  assert.equal(state.remote, true);
   assert.match(said.at(-1) ?? "", /remote disconnected/i);
 });
 

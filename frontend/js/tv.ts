@@ -167,7 +167,6 @@ export async function remoteLink({ fetchImpl = (input, init) => fetch(input, ini
 
 /** What the desk's codes do on the TV: show or hide the "connect a remote" code and the mic code, and say so aloud. */
 export interface JoinScreen {
-  remoteCode(show: boolean): void;
   /** Show a mic code (`fresh`: a new one, not the one already shown), or take it away. */
   micCode(show: boolean, fresh: boolean): void;
   /** A line for the live region (screen readers); the codes appearing and going are announced here. */

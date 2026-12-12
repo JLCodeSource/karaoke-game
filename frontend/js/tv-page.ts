@@ -297,9 +297,8 @@ function showRemote(link: RemoteLink): void {
   showSecureNotice("tv-secure-note", "tv-secure-switch", insecureNotice(window.isSecureContext, location.href, link));
 }
 
-/** The codes the TV shows on its own account: the connect-a-remote one here, the mic one on the player in the frame. */
+/** The mic code the TV shows when asked for, on the player; the remote's own code is on the join card all the time. */
 const joinScreen: JoinScreen = {
-  remoteCode: (show) => void ($("tv-remote-code").hidden = !show),
   micCode: (show, fresh) => rooms.code(show, fresh),
   announce,
 };
