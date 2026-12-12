@@ -36,6 +36,10 @@ interface Player {
   secondJoin: Join;
 }
 
+/** A phone with its mic on that joined the turn though the turn does not name it, other than the first singer's. */
+const joinedSeat = (seats: readonly Seat[], chosen: readonly (Seat | null)[], first: Seat | undefined): Seat | undefined =>
+  seats.find((seat) => seat.mic && seat.join !== "" && seat !== first && !chosen.includes(seat));
+
 export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks) => new MediaStream(tracks), fetchImpl = defaultFetch }: TvRoomOptions = {}): TvRoom {
   let client: RoomClient | null = null;
   let player: Player | null = null; // only the latest player hears the room
@@ -58,8 +62,7 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
     const seats = client?.seats() ?? [];
     const chosen = singerSeats(seats, singers);
     const first = chosen[0] ?? seats[0];
-    const joined = seats.find((seat) => seat.mic && seat.join !== "" && seat !== first && !chosen.includes(seat)); // not named by the turn
-    const second = chosen.find((seat) => seat !== null && seat !== first) ?? joined ?? null;
+    const second = chosen.find((seat) => seat !== null && seat !== first) ?? joinedSeat(seats, chosen, first) ?? null;
     primaryId = first?.id ?? null;
     return { first, second, name: second ? singers[chosen.indexOf(second)] || second.name || "Singer 2" : "" };
   };
