@@ -63,6 +63,7 @@ test("a second voice that joined as a duet ends in one performance's score; one 
     audio.paused = true;
     await audio.fire("ended");
     assert.match(page.el("second-result").textContent, line, join);
+    assert.match(page.el("second-score").textContent, join === "duet" ? /^Bo \d+ \(duet\)$/ : /^Bo \d+ \(competing\)$/, "the TV says how they joined");
   }
 });
 
