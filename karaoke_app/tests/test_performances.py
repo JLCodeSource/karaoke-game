@@ -215,11 +215,17 @@ def test_the_tv_saves_a_turns_result_under_its_singers(api: TestClient, song_ids
     assert night == [("Ann", 80, 6), ("Cal", 80, 6)], "each singer of the turn is on the night's board"
 
 
+def sung_turn(api: TestClient, song_id: str, singers: list[str]) -> str:
+    """A turn queued by nobody signed in, now being sung."""
+    api.cookies.clear()
+    entry = queue_turn(api, song_id, singers)
+    api.post("/api/v1/queue/next")
+    return entry
+
+
 def test_each_singer_of_a_duet_gets_their_own_score(api: TestClient, song_ids: list[str]) -> None:
     since = datetime.now(UTC)
-    api.cookies.clear()
-    entry = queue_turn(api, song_ids[0], ["Ann", "Cal"])
-    api.post("/api/v1/queue/next")
+    entry = sung_turn(api, song_ids[0], ["Ann", "Cal"])
     body = {"score": 77, "details": played(6, 12), "second": {"name": "cal", "score": 35, "details": played(1, 12)}}
 
     saved = api.post(f"/api/v1/queue/{entry}/result", json=body, headers=HOST_SESSION)
@@ -230,9 +236,7 @@ def test_each_singer_of_a_duet_gets_their_own_score(api: TestClient, song_ids: l
 
 
 def test_a_second_singers_score_is_held_to_the_same_limits(api: TestClient, song_ids: list[str]) -> None:
-    api.cookies.clear()
-    entry = queue_turn(api, song_ids[0], ["Ann", "Cal"])
-    api.post("/api/v1/queue/next")
+    entry = sung_turn(api, song_ids[0], ["Ann", "Cal"])
     for second in ({"name": "Cal", "score": 101}, {"name": "Cal", "score": 5, "details": {"x": "y" * 100_000}}):
         refused = api.post(f"/api/v1/queue/{entry}/result", json={"score": 50, "second": second})
         assert refused.status_code == 422, refused.text
