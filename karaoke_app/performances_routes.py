@@ -35,6 +35,16 @@ class TurnResult(BaseModel):
     details: dict[str, Any] = Field(default_factory=dict)
 
 
+class SecondResult(TurnResult):
+    """What a duet's second singer scored on their own phone."""
+
+    name: str = Field(min_length=1, max_length=100)
+
+
+class TurnResults(TurnResult):
+    second: SecondResult | None = None
+
+
 class Result(TurnResult):
     song_id: str = Field(pattern=SONG_ID_PATTERN)
 
@@ -95,12 +105,18 @@ async def record_guest_performance(body: GuestResult, performances: Performances
 
 @router.post("/api/v1/queue/{entry_id}/result", status_code=status.HTTP_201_CREATED, dependencies=guest_score_guards)
 async def record_turn_result(
-    entry_id: str, body: TurnResult, performances: PerformancesDep, host: Annotated[Actor | None, Depends(host_if_any)]
+    entry_id: str, body: TurnResults, performances: PerformancesDep, host: Annotated[Actor | None, Depends(host_if_any)]
 ) -> dict[str, list[SavedSinger]]:
     """Open to the party's network; only with a host signed in on the TV does a player's turn reach their account."""
     refuse_large_details(body)
+    own: dict[str, tuple[int, dict[str, Any]]] = {}
+    if body.second:
+        refuse_large_details(body.second)
+        own[body.second.name] = (body.second.score, body.second.details)
     try:
-        return {"saved": await performances.record_turn(entry_id, body.score, body.details, on_accounts=host is not None)}
+        return {
+            "saved": await performances.record_turn(entry_id, body.score, body.details, own=own, on_accounts=host is not None)
+        }
     except UnknownTurnError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such turn") from err
     except TurnNotOpenError as err:
