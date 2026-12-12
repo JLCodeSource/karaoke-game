@@ -111,6 +111,19 @@ def test_paths_must_stay_inside_the_folder(tmp_path: Path, bad: str) -> None:
         MusicScanner(root).art(bad)
 
 
+@pytest.mark.parametrize("bad", ["../outside.wav", "absolute", "sub/../../outside.wav", "link.wav"])
+def test_one_file_is_never_read_from_outside_the_folder(tmp_path: Path, bad: str) -> None:
+    root = tmp_path / "music"
+    (root / "sub").mkdir(parents=True)
+    make_wav(tmp_path / "outside.wav", title="Silent Film")
+    (root / "link.wav").symlink_to(tmp_path / "outside.wav")
+    name = str(tmp_path / "outside.wav") if bad == "absolute" else bad
+    scanner = MusicScanner(root)
+    for read in (scanner.get, scanner.lyrics_text):
+        with pytest.raises(OutsideFolderError):
+            read(name)
+
+
 def test_a_missing_folder_scans_as_empty(tmp_path: Path) -> None:
     assert MusicScanner(tmp_path / "not-there").scan() == []
 
