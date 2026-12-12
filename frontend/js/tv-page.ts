@@ -249,6 +249,8 @@ const codeScreen: CodeScreen = {
 $("tv-code-show").onclick = () => void askForCode(codeSinger.value, room.joinCode, codeScreen);
 
 const screen: TvScreen = {
+  clear() {},
+  handover() {},
   show({ now, upcoming, more }) {
     room.singers(now?.singers ?? []); // a duet may be joined mid-song
     noteTakeOver(now);

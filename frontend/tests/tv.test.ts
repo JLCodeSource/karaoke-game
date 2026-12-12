@@ -77,6 +77,8 @@ function setup(initial: Turn[] = []) {
     },
   };
   const screen: TvScreen = {
+    clear() {},
+    handover() {},
     scoreboard: (board) => void boards.push(board),
     show: (view) => void shown.push(view),
     play: (t) => void played.push(t?.entry_id ?? null),
@@ -257,7 +259,7 @@ test("when the TV cannot move on, it says so", async () => {
   const queue = { list: async () => ({ version: 1, turns: [turn("a", "singing")] }), next: async () => Promise.reject(new Error("no way")), subscribe: () => () => {} } as unknown as QueueClient;
   const problems: (string | null)[] = [];
   let fire: () => void = () => {};
-  const director = createDirector({ queue, screen: { show() {}, play() {}, score() {}, scoreboard() {}, problem: (x) => void problems.push(x) }, scores: { night: async () => [], song: async () => [] }, saveResult: async () => {}, setTimer: (fn, ms) => ms === RESULTS_MS && (fire = fn) });
+  const director = createDirector({ queue, screen: { clear() {}, handover() {}, show() {}, play() {}, score() {}, scoreboard() {}, problem: (x) => void problems.push(x) }, scores: { night: async () => [], song: async () => [] }, saveResult: async () => {}, setTimer: (fn, ms) => ms === RESULTS_MS && (fire = fn) });
   await director.refresh();
   director.report({ source: "karaoke-player", type: "ended", score: 1 });
   fire();

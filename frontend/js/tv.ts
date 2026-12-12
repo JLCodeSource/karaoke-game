@@ -34,7 +34,24 @@ export interface TvView {
 }
 
 /** The TV's screen, as the director drives it. */
+export const HANDOVER_SECONDS = 10;
+export const HANDOVER_READY_SECONDS = 3;
+
+/** What the hand-over between turns says. */
+export interface HandoverView {
+  who: string;
+  title: string;
+  artist: string;
+  mic: string;
+  ready: boolean;
+  count: number;
+}
+
 export interface TvScreen {
+  /** Empty the stage before the headings move on to `next`. */
+  clear(next: Turn | null): void;
+  /** The hand-over before a turn; null takes it away. */
+  handover(view: HandoverView | null): void;
   show(view: TvView): void;
   /** Start this turn in the player, or (null) show the idle screen. */
   play(turn: Turn | null): void;
@@ -53,6 +70,12 @@ export interface Director {
   start(): () => void;
   /** What the player in the frame said. */
   report(report: PlayerReport): void;
+  /** How many of the turn's singers have a microphone connected. */
+  mics(ready: number): void;
+  /** Start the song the hand-over is waiting on. */
+  startNow(): void;
+  /** Count the hand-over from the top again. */
+  restart(): void;
 }
 
 export interface DirectorOptions {
@@ -62,6 +85,8 @@ export interface DirectorOptions {
   /** Keep a turn's result for its singers (the server decides whose accounts it reaches). */
   saveResult: (entryId: string, score: number, details: object) => Promise<unknown>;
   resultsMs?: number;
+  /** How long the hand-over before a turn waits; 0 starts each turn at once. */
+  handoverSeconds?: number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
 }
@@ -120,6 +145,9 @@ export function createDirector({ queue, screen, scores, saveResult, resultsMs = 
   };
   const refresh = inOrder(look);
   return {
+    mics() {},
+    startNow() {},
+    restart() {},
     refresh,
     start() {
       void refresh();
