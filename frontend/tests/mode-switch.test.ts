@@ -9,6 +9,7 @@ test("the solo player's heading links to party mode", () => {
   assert.match(/<h1>.*<\/h1>/.exec(page("player.html"))?.[0] ?? "", /<a id="party-mode"[^>]* href="tv\.html">Party mode<\/a>/);
 });
 
-test("the party screen's header links to solo mode", () => {
-  assert.match(/<header>[\s\S]*<\/header>/.exec(page("player.html"))?.[0] ?? "", /<a id="tv-solo"[^>]* href="player\.html">Solo mode<\/a>/);
+test("the party screen's header carries no mode link: a host leaves from the panel", () => {
+  const party = page("player.html").split('id="party"')[1] ?? "";
+  assert.doesNotMatch(/<header>[\s\S]*?<\/header>/.exec(party)?.[0] ?? "", /<a /);
 });
