@@ -1,6 +1,7 @@
 // The TV's side of karaoke night: what the screen shows of the queue, which turn to play, and when to move on. The page
 // (tv-page.ts) draws; this decides. Everything it needs from outside is passed in, so tests drive it by hand.
 
+import type { SecondResult } from "./performances.js";
 import type { PlayerReport } from "./tv-bridge.js";
 import { describeError } from "./errors.js";
 import type { LeaderboardEntry } from "./performances.js";
@@ -83,7 +84,7 @@ export interface DirectorOptions {
   screen: TvScreen;
   scores: ScoreSource;
   /** Keep a turn's result for its singers (the server decides whose accounts it reaches). */
-  saveResult: (entryId: string, score: number, details: object) => Promise<unknown>;
+  saveResult: (entryId: string, score: number, details: object, second?: SecondResult) => Promise<unknown>;
   resultsMs?: number;
   /** How long the hand-over before a turn waits; 0 starts each turn at once. */
   handoverSeconds?: number;
@@ -231,11 +232,11 @@ export function createDirector({ queue, screen, scores, saveResult, handoverSeco
       void refresh();
       return queue.subscribe(() => void refresh());
     },
-    report({ type, score, details }) {
+    report({ type, score, details, second }) {
       if (!playing || handover.active()) return;
       screen.score(score, type === "ended");
       if (type !== "ended" || pending.length > 0) return; // the song ends once a turn
-      if (details) saving = saveResult(playing, score, details).catch((err: unknown) => screen.problem(describeError(err)));
+      if (details || second) saving = saveResult(playing, score, details ?? {}, second).catch((err: unknown) => screen.problem(describeError(err)));
       pending = [
         setTimer(() => void queue.next().catch((err: unknown) => screen.problem(describeError(err))), resultsMs), // the queue event moves the screen on
         setTimer(() => void showBoards(current), BOARD_MS),

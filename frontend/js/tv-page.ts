@@ -318,7 +318,7 @@ const screen: TvScreen = {
   },
 };
 
-const director = createDirector({ handoverSeconds, queue: createQueueClient(), screen, scores: { night: () => nightBoard(nightBegan), song: (songId) => songBoard(songId).catch(() => []) }, saveResult: (entryId, score, details) => saveTurnResult(entryId, score, details), ...(Number.isFinite(seconds) ? { resultsMs: seconds * 1000 } : {}) });
+const director = createDirector({ handoverSeconds, queue: createQueueClient(), screen, scores: { night: () => nightBoard(nightBegan), song: (songId) => songBoard(songId).catch(() => []) }, saveResult: (entryId, score, details, second) => saveTurnResult(entryId, score, details, { second }), ...(Number.isFinite(seconds) ? { resultsMs: seconds * 1000 } : {}) });
 
 $("tv-start").onclick = () => {
   armed = true;

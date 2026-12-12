@@ -8,6 +8,7 @@ percentages) without needing a migration when that grows. A song's board shows e
 import hashlib
 import secrets
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, TypedDict
@@ -168,9 +169,18 @@ class Performances:
         return str(row.performance_id), token
 
     async def record_turn(
-        self, entry_id: str, score: int, details: dict[str, Any], *, on_accounts: bool = True
+        self,
+        entry_id: str,
+        score: int,
+        details: dict[str, Any],
+        *,
+        own: Mapping[str, tuple[int, dict[str, Any]]] | None = None,
+        on_accounts: bool = True,
     ) -> list[SavedSinger]:
         """The result of a turn the TV played, for each of its singers.
+
+        ``own`` holds the score and details of a singer who was scored on their own (a duet's second voice), by name;
+        every other singer of the turn gets ``score``.
 
         Only the player who joined the turn signed in (``QueueEntry.player_id``) gets it on their account; every other
         name is a guest's, so a screen that isn't signed in can never put a score on anyone else's account. Without
@@ -183,7 +193,9 @@ class Performances:
                 raise TurnNotOpenError(entry_id)
             entry.scored_at = func.now()
             joined = await session.get(Player, entry.player_id) if entry.player_id and on_accounts else None
+            scored = {name.casefold(): result for name, result in (own or {}).items()}
             for name in entry.singers:
+                theirs, their_details = scored.get(name.casefold(), (score, details))
                 owner = joined if joined and name.casefold() == joined.name.casefold() else None
                 session.add(
                     Performance(
@@ -191,8 +203,8 @@ class Performances:
                         player_id=owner.player_id if owner else None,
                         guest_name=None if owner else tidy_name(name),
                         song_id=entry.song_id,
-                        score=score,
-                        details=details,
+                        score=theirs,
+                        details=their_details,
                         created_at=func.clock_timestamp(),  # in the singers' order, though in one transaction
                     )
                 )

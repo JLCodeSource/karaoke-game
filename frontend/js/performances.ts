@@ -36,9 +36,16 @@ export interface SavedSinger {
 }
 
 /** The TV's save of the turn it played: the server keeps it for the turn's singers. */
-export async function saveTurnResult(entryId: string, score: number, details: object, options: FetchOptions = {}): Promise<SavedSinger[]> {
-  const { fetchImpl = defaultFetch } = options;
-  const res = await postJson(fetchImpl, `/api/v1/queue/${encodeURIComponent(entryId)}/result`, { score, details });
+/** What a duet's second singer scored, on their own phone's sound. */
+export interface SecondResult {
+  name: string;
+  score: number;
+  details: object;
+}
+
+export async function saveTurnResult(entryId: string, score: number, details: object, options: FetchOptions & { second?: SecondResult | undefined } = {}): Promise<SavedSinger[]> {
+  const { fetchImpl = defaultFetch, second } = options;
+  const res = await postJson(fetchImpl, `/api/v1/queue/${encodeURIComponent(entryId)}/result`, { score, details, ...(second ? { second } : {}) });
   if (!res.ok) throw new Error(`Could not save the score (${res.status})`);
   return ((await res.json()) as { saved: SavedSinger[] }).saved;
 }

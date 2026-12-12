@@ -1,6 +1,7 @@
 // The TV page (tv.html) runs the existing player (player.html?tv=1) in a frame and hears from it here: the player
 // reports its live score and when the song has ended, as window messages to the page that frames it.
 
+import type { SecondResult } from "./performances.js";
 import type { LinkRequest } from "./tv-room.js";
 import type { PhoneLink } from "./phone.js";
 import type { ControlMessage } from "./controls.js";
@@ -16,6 +17,8 @@ export interface PlayerReport {
   score: number;
   /** With "ended": what to keep of the result (none when nothing was sung). */
   details?: object;
+  /** With "ended" in a duet: the second singer's own result. */
+  second?: SecondResult;
 }
 
 /** Where reports go: a window (the frame's parent). */
@@ -25,14 +28,14 @@ export interface MessageTarget {
 
 export interface Reporter {
   score(value: number): void;
-  ended(value: number, details?: object | null): void;
+  ended(value: number, details?: object | null, second?: SecondResult | null): void;
 }
 
 /** The player's side: sends reports to `target`, or nowhere when the player is not on a TV. */
 export function createReporter(target: MessageTarget | null, origin: string): Reporter {
   let lastScore: number | null = null;
-  const send = (type: PlayerReport["type"], score: number, details?: object | null): void => {
-    const report: PlayerReport = details ? { source: REPORT_SOURCE, type, score, details } : { source: REPORT_SOURCE, type, score };
+  const send = (type: PlayerReport["type"], score: number, details?: object | null, second?: SecondResult | null): void => {
+    const report: PlayerReport = { source: REPORT_SOURCE, type, score, ...(details ? { details } : {}), ...(second ? { second } : {}) };
     target?.postMessage(report, origin);
   };
   return {
@@ -41,17 +44,27 @@ export function createReporter(target: MessageTarget | null, origin: string): Re
       lastScore = value;
       send("score", value);
     },
-    ended: (value, details) => send("ended", value, details),
+    ended: (value, details, second) => send("ended", value, details, second),
   };
+}
+
+const isRecord = (value: unknown): value is object => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** A second singer's result from a message, or null when any of it is missing. */
+function secondResult(data: unknown): SecondResult | null {
+  if (!isRecord(data)) return null;
+  const { name, score, details } = data as Record<string, unknown>;
+  return typeof name === "string" && name !== "" && typeof score === "number" && Number.isFinite(score) && isRecord(details) ? { name, score, details } : null;
 }
 
 /** The TV page's side: a report from a message's data, or null for anything else. */
 export function parseReport(data: unknown): PlayerReport | null {
-  if (typeof data !== "object" || data === null) return null;
-  const { source, type, score, details } = data as Record<string, unknown>;
+  if (!isRecord(data)) return null;
+  const { source, type, score, details, second } = data as Record<string, unknown>;
   if (source !== REPORT_SOURCE || (type !== "score" && type !== "ended")) return null;
   if (typeof score !== "number" || !Number.isFinite(score)) return null;
-  return typeof details === "object" && details !== null && !Array.isArray(details) ? { source, type, score, details } : { source, type, score };
+  const other = secondResult(second);
+  return { source, type, score, ...(isRecord(details) ? { details } : {}), ...(other ? { second: other } : {}) };
 }
 
 /** The query of the player for a turn on the TV: the turn's own link, in TV mode. */
