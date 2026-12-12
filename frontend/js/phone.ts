@@ -662,7 +662,9 @@ export async function joinAsPhone({
     setRecording(on, overlay = false) {
       socket.send({ type: "record", on, overlay: on && overlay });
     },
-    setJoin() {}, // stub: the test asks for the message first
+    setJoin(how) {
+      socket.send({ type: "seat", join: how });
+    },
     stop() {
       stopped = true;
       rejoin?.touch();
