@@ -13,6 +13,8 @@ export interface FakeEvent {
   target?: unknown;
   preventDefault(): void;
   defaultPrevented: boolean;
+  stopPropagation(): void;
+  propagationStopped: boolean;
 }
 
 /** An event the page's handlers can be called with. */
@@ -20,8 +22,12 @@ export function fakeEvent(type: string, fields: Partial<FakeEvent> = {}): FakeEv
   const event: FakeEvent = {
     type,
     defaultPrevented: false,
+    propagationStopped: false,
     preventDefault() {
       event.defaultPrevented = true;
+    },
+    stopPropagation() {
+      event.propagationStopped = true;
     },
     ...fields,
   };

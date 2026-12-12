@@ -62,6 +62,7 @@ test("the arrow keys move it a step, shift resizes, and the key is not passed on
   const right = await box.fire("keydown", { ...at(0, 0), key: "ArrowRight" } as Fields);
   assert.deepEqual(now(), { x: 4, y: 2, w: 20 });
   assert.equal(right.defaultPrevented, true);
+  assert.equal(right.propagationStopped, true);
   assert.deepEqual(store.read(), { x: 4, y: 2, w: 20 });
   await box.fire("keydown", { ...at(0, 0), key: "ArrowDown", shiftKey: true } as Fields);
   assert.equal(now().w, 22);
