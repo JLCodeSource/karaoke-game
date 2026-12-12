@@ -162,7 +162,7 @@ export class FakeElement {
   cloneNode(deep = false): FakeElement {
     const copy = new FakeElement(this.tagName);
     copy.className = this.className;
-    copy.cloneOf = this;
+    copy.cloneOf = this.cloneOf ?? this; // a copy of a copy is still of the original
     if (deep) copy.nodes = this.nodes.map((n) => (typeof n === "string" ? n : n.cloneNode(true)));
     return copy;
   }

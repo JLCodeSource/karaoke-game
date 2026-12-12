@@ -17,7 +17,7 @@ async function start(search: string) {
     startPlayer: async (query: string, onPage: object) => void calls.push(`start ${query} ${onPage === host ? "on the page" : "elsewhere"}`),
     stopPlayer: async () => void calls.push("stop"),
   };
-  await startPlaying(search, page.document, async (module) => (loaded.push(module), app), host);
+  await startPlaying(search, page.document as unknown as Parameters<typeof startPlaying>[1], async (module) => (loaded.push(module), app), host);
   return { page, loaded, calls };
 }
 

@@ -2,10 +2,18 @@
 import { usePlayer } from "./party-player.js";
 import { partyScreen } from "./play-mode.js";
 
+/** An element of the page, as far as this needs it. */
+interface StartElement {
+  hidden: boolean;
+  remove(): void;
+  cloneNode(deep: boolean): Node;
+  replaceChildren(...nodes: Node[]): void;
+}
+
 /** The part of `document` this needs. */
 interface StartPage {
   body: { classList: { add(name: string): void } };
-  getElementById(id: string): { hidden: boolean; innerHTML: string; remove(): void } | null;
+  getElementById(id: string): StartElement | null;
 }
 
 /** What app.js offers the party screen. */
@@ -16,7 +24,7 @@ interface Player {
 
 /**
  * Start the party screen, or the player. In party mode the player's page moves into the party screen's stage afresh for
- * each turn (its markup is kept here), and `host` is the page its songs report to: the page itself.
+ * each turn (a copy of its nodes is kept here), and `host` is the page its songs report to: the page itself.
  */
 export async function startPlaying(search: string, document: StartPage, load: (module: string) => Promise<unknown>, host: object = {}): Promise<void> {
   if (!partyScreen(search)) {
@@ -30,12 +38,12 @@ export async function startPlaying(search: string, document: StartPage, load: (m
   const page = document.getElementById("player-page");
   const stage = document.getElementById("tv-stage");
   if (page && stage) {
-    const markup = page.innerHTML;
+    const template = page.cloneNode(true); // the page's own nodes: a copy goes into the stage for each turn
     page.remove(); // its elements are the stage's now, one set at a time
     usePlayer({
       async start(query) {
         await app.stopPlayer();
-        stage.innerHTML = `<main>${markup}</main>`;
+        stage.replaceChildren(template.cloneNode(true));
         await app.startPlayer(query, host);
       },
       stop: () => app.stopPlayer(),
