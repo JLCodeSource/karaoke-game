@@ -101,10 +101,16 @@ def test_cover_art_bytes_embedded_or_from_the_folder(tmp_path: Path) -> None:
     assert scanner.art("four/none.wav") is None
 
 
-@pytest.mark.parametrize("bad", ["../outside.wav", "/etc/passwd", "a/../../x.wav"])
-def test_paths_must_stay_inside_the_folder(tmp_path: Path, bad: str) -> None:
+def empty_music_folder(tmp_path: Path) -> Path:
+    """A folder of its own under ``tmp_path``, so a test can put files beside it, outside."""
     root = tmp_path / "music"
     root.mkdir()
+    return root
+
+
+@pytest.mark.parametrize("bad", ["../outside.wav", "/etc/passwd", "a/../../x.wav"])
+def test_paths_must_stay_inside_the_folder(tmp_path: Path, bad: str) -> None:
+    root = empty_music_folder(tmp_path)
     with pytest.raises(OutsideFolderError):
         inside(root, bad)
     with pytest.raises(OutsideFolderError):
@@ -113,8 +119,8 @@ def test_paths_must_stay_inside_the_folder(tmp_path: Path, bad: str) -> None:
 
 @pytest.mark.parametrize("bad", ["../outside.wav", "absolute", "sub/../../outside.wav", "link.wav"])
 def test_one_file_is_never_read_from_outside_the_folder(tmp_path: Path, bad: str) -> None:
-    root = tmp_path / "music"
-    (root / "sub").mkdir(parents=True)
+    root = empty_music_folder(tmp_path)
+    (root / "sub").mkdir()
     make_wav(tmp_path / "outside.wav", title="Silent Film")
     (root / "link.wav").symlink_to(tmp_path / "outside.wav")
     name = str(tmp_path / "outside.wav") if bad == "absolute" else bad
