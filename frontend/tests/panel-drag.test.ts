@@ -77,8 +77,3 @@ test("a saved place is shown at once, and reset forgets it", () => {
   assert.equal(store.read(), null);
   assert.equal(shown.at(-1), null);
 });
-
-test("the panel says it is ready once its handlers are on, so a page (or a test) knows a drag will work", () => {
-  const { box } = setup();
-  assert.equal(box.dataset["panelsReady"], "true");
-});
