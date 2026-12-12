@@ -1,7 +1,7 @@
 // The second singer is heard and scored beside the first.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createSecondSinger, type SecondSingerOptions } from "../js/second-singer.js";
+import { createSecondSinger, type SecondSingerOptions, type SingerFeed } from "../js/second-singer.js";
 import { fakeStream } from "./fake-rtc.ts";
 
 const notes = [{ pitch: 60, start: 1, duration: 1 }];
@@ -29,7 +29,7 @@ function rig() {
   };
   return { singer, heard, stopped, clock, sing };
 }
-const feed = (name: string) => ({ name, audio: fakeStream(["audio"]) as unknown as MediaStream, delay: 0.2 });
+const feed = (name: string): SingerFeed => ({ name, audio: fakeStream(["audio"]) as unknown as MediaStream, delay: 0.2, join: "" });
 
 test("their pitch is scored with the capture and network delay taken off, and starts over with the song", async () => {
   const { singer, sing } = rig();
@@ -67,4 +67,16 @@ test("when a later hand-over overtakes a slow one, only the later singer is list
   await Promise.all([singer.take(feed("Bo")), singer.take(feed("Cy"))]);
   assert.equal(singer.track()?.name, "Cy");
   assert.equal(heard.length - stopped.length, 1, "no capture is left running but the later singer's");
+});
+
+test("the same singer saying how they joined keeps their capture and their score", async () => {
+  const { singer, stopped, sing } = rig();
+  const bo = feed("Bo");
+  await singer.take(bo);
+  sing(60);
+  const score = singer.track()?.result().summary.score;
+  await singer.take({ ...bo, join: "duet" });
+  assert.equal(singer.join(), "duet");
+  assert.deepEqual(stopped, [], "the capture goes on");
+  assert.equal(singer.track()?.result().summary.score, score, "and so does the score");
 });

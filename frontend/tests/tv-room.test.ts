@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fetchStub, reply } from "./helpers.ts";
 import { fakeImpls, type FakePc, FakeSocket, fakeStream, fakeTrack, phoneJoins, streamOf } from "./fake-rtc.ts";
+import type { Join } from "../js/phone.js";
 import { openRoomClient } from "../js/room-client.js";
 import { createTvRoom, type LinkRequest } from "../js/tv-room.js";
 
@@ -131,10 +132,10 @@ test("a player whose page is gone does no harm", async () => {
   await assert.doesNotReject(join());
 });
 
-const named = (id: string, name: string) => ({ id, name, account: true, mic: true, video: false });
+const named = (id: string, name: string, join: Join = "") => ({ id, name, account: true, mic: true, video: false, join });
 /** A phone of this name joins and sends its sound; its sound is then connected. */
-async function sings(id: string, name: string): Promise<MediaStream> {
-  const pc = await phoneJoins(FakeSocket.last, named(id, name));
+async function sings(id: string, name: string, join: Join = ""): Promise<MediaStream> {
+  const pc = await phoneJoins(FakeSocket.last, named(id, name, join));
   const media = fakeStream(["audio"]);
   pc.ontrack?.({ streams: [media] });
   pc.connect();
@@ -145,8 +146,9 @@ async function sings(id: string, name: string): Promise<MediaStream> {
 /** A turn's player that takes a second singer. */
 function duetPlayer() {
   const feeds: (string | null)[] = [];
-  const one = player({ onSecond: (feed) => feeds.push(feed && `${feed.name} ${feed.audio.getTracks().length} ${feed.delay}`) });
-  return { ...one, feeds };
+  const joins: (string | undefined)[] = [];
+  const one = player({ onSecond: (feed) => (feeds.push(feed && `${feed.name} ${feed.audio.getTracks().length} ${feed.delay}`), joins.push(feed?.join)) });
+  return { ...one, feeds, joins };
 }
 
 test("a duet: each singer's phone is theirs by name, whatever the order they joined", async () => {
@@ -213,4 +215,46 @@ test("a join code for a singer is asked of the room the TV holds, with its playe
 
 test("there is no join code before a player has opened the room", async () => {
   await assert.rejects(codeRoom([]).joinCode("Ann"), /No phone room yet/);
+});
+
+test("the player hears how the second singer joined: as a duet voice or to compete", async () => {
+  const room = tvRoom();
+  room.singers(["Ann", "Bob"]);
+  const one = duetPlayer();
+  await room(one.request);
+  await settle();
+  await sings("a", "Ann");
+  await sings("b", "Bob", "compete");
+  assert.deepEqual(one.joins, ["compete"]);
+});
+
+test("a second singer who taps Join mid-song is handed over again, saying how", async () => {
+  const room = tvRoom();
+  room.singers(["Ann", "Bob"]);
+  const one = duetPlayer();
+  await room(one.request);
+  await settle();
+  await sings("a", "Ann");
+  await sings("b", "Bob");
+  FakeSocket.last.receive({ type: "seat", seat: named("b", "Bob", "duet") });
+  await settle();
+  assert.deepEqual(one.joins, ["", "duet"]);
+});
+
+test("a phone that joins a one-singer turn as a duet voice or to compete becomes its second singer", async () => {
+  const room = tvRoom();
+  room.singers(["Ann"]);
+  const one = duetPlayer();
+  await room(one.request);
+  await settle();
+  await sings("a", "Ann");
+  await sings("b", "Cy");
+  assert.deepEqual(one.feeds, [], "a phone that has not joined the turn is nobody's second voice");
+  FakeSocket.last.receive({ type: "seat", seat: named("b", "Cy", "compete") });
+  await settle();
+  assert.deepEqual(one.feeds, ["Cy 1 0.02"]);
+  assert.deepEqual(one.joins, ["compete"]);
+  FakeSocket.last.receive({ type: "seat", seat: named("b", "Cy", "") });
+  await settle();
+  assert.deepEqual(one.feeds, ["Cy 1 0.02", null], "leaving the turn takes them out of it");
 });

@@ -42,7 +42,7 @@ async function sing(): Promise<void> {
 
 test("their score shows while they sing, and in the results", async () => {
   assert.ok(second, "the player asks its link for the second singer");
-  second({ name: "Bo", audio: fakeStream(["audio"]) as unknown as MediaStream, delay: 0 });
+  second({ name: "Bo", audio: fakeStream(["audio"]) as unknown as MediaStream, delay: 0, join: "" });
   await settle();
   await sing();
   assert.equal(page.el("second-score").hidden, false);
@@ -52,6 +52,19 @@ test("their score shows while they sing, and in the results", async () => {
   await audio.fire("ended");
   assert.equal(page.el("results").hidden, false);
   assert.match(page.el("second-result").textContent, /^Bo: [1-9]\d*$/);
+});
+
+test("a second voice that joined as a duet ends in one performance's score; one that joined to compete, in a head-to-head", async () => {
+  for (const [join, line] of [["duet", /^.+ & Bo, a duet: \d+$/], ["compete", /^(.+ beats Bo, \d+ to \d+|Bo beats .+, \d+ to \d+|.+ and Bo tie at \d+)$/]] as const) {
+    second?.({ name: "Bo", audio: fakeStream(["audio"]) as unknown as MediaStream, delay: 0, join });
+    await settle();
+    audio.paused = false;
+    await sing();
+    audio.paused = true;
+    await audio.fire("ended");
+    assert.match(page.el("second-result").textContent, line, join);
+    assert.match(page.el("second-score").textContent, join === "duet" ? /^Bo \d+ \(duet\)$/ : /^Bo \d+ \(competing\)$/, "the TV says how they joined");
+  }
 });
 
 test("with the second singer gone, their score goes too", async () => {

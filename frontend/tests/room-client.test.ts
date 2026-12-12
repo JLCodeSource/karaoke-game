@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { singerSeats, type Seat } from "../js/room-client.ts";
 
-const seat = (id: string, name = "", mic = true): Seat => ({ id, name, account: false, mic, video: false, audio: null, camera: null });
+const seat = (id: string, name = "", mic = true): Seat => ({ id, name, account: false, mic, video: false, join: "", audio: null, camera: null });
 const ids = (seats: (Seat | null)[]): (string | null)[] => seats.map((s) => s?.id ?? null);
 
 test("each named singer gets the phone under their name, whatever the order they joined or how it is capitalised", () => {
