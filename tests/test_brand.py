@@ -10,7 +10,7 @@ import re
 
 import pytest
 
-from tests.frontend_support import CSS, FRONTEND, PAGES, rule, site_header, theme
+from tests.frontend_support import CSS, FRONTEND, PAGES, colours, rule, site_header
 
 BRAND = FRONTEND / "img" / "brand"
 # Each version of the logo: the ground it is for, and the roles its parts are coloured with.
@@ -49,8 +49,8 @@ def test_the_logo_is_drawn_with_paths_alone(name: str) -> None:
 def test_the_logo_is_coloured_from_the_theme_it_sits_on(name: str) -> None:
     """The palette and the logo are one thing: the helm is the accent, the plume the cool colour, the name the ink."""
     ground, roles = VERSIONS[name]
-    colours = theme(ground)
-    assert _fills((BRAND / name).read_text()) == {colours[role] for role in roles}
+    palette = colours(ground)
+    assert _fills((BRAND / name).read_text()) == {palette[role] for role in roles}
 
 
 # What each page's <head> links, by rel: the favicon (an ICO for browsers that take no SVG), the icon a phone puts on

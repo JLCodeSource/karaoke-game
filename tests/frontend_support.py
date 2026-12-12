@@ -36,6 +36,18 @@ def theme(name: str) -> dict[str, str]:
     return dict(re.findall(r"(--[\w-]+)\s*:\s*([^;]+?)\s*;", rule((CSS / "tokens.css").read_text(), THEMES[name])))
 
 
+def colours(name: str) -> dict[str, str]:
+    """A theme's tokens that are plain colours, as #rrggbb: one set to var(--other) takes that token's colour."""
+    tokens = theme(name)
+    found = {}
+    for token, value in tokens.items():
+        reference = re.fullmatch(r"var\((--[\w-]+)\)", value)
+        colour = tokens.get(reference.group(1), "") if reference else value
+        if re.fullmatch(r"#[0-9a-f]{6}", colour):
+            found[token] = colour
+    return found
+
+
 def site_header(html: str) -> str:
     """What is inside a page's shared header (the name, the main nav, who is signed in)."""
     match = re.search(r'<header class="site-header">(.*?)</header>', html, re.S)
