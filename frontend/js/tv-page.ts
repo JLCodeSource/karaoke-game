@@ -253,6 +253,7 @@ const codeScreen: CodeScreen = {
 };
 $("tv-code-show").onclick = () => void askForCode(codeSinger.value, room.joinCode, codeScreen);
 
+let onStage = false; // the queue has a turn being sung
 let micsReady = 0; // the turn's singers with a microphone connected
 let remoteQr = ""; // the remote's code, shown again on the hand-over for a singer with no remote open
 
@@ -281,6 +282,7 @@ const screen: TvScreen = {
   },
   handover(view) {
     drawHandover(view);
+    $("tv-now-tag").hidden = view !== null || !onStage; // nobody is singing yet
     if (view && !armed) $("tv-start-box").hidden = false;
   },
   show({ now, upcoming, more }) {
@@ -288,6 +290,7 @@ const screen: TvScreen = {
     noteTakeOver(now);
     drawCodePicker(now ? [now, ...upcoming] : upcoming);
     const text = now ? headline(now) : { who: "", song: "" };
+    onStage = now !== null;
     $("tv-now-tag").hidden = !now;
     $("tv-who").textContent = text.who;
     $("tv-song").textContent = text.song;
@@ -315,6 +318,7 @@ const director = createDirector({ handoverSeconds, queue: createQueueClient(), s
 
 $("tv-start").onclick = () => {
   armed = true;
+  hostPanel.key("Escape"); // that press was to start the night, not to ask for the panel
   $("tv-start-box").hidden = true;
   void $("tv-root").requestFullscreen?.()?.catch(() => {}); // a TV tab looks best full screen; the browser may say no
   if (waiting) open(waiting.turn);
