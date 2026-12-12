@@ -180,6 +180,45 @@ export interface JoinCodes {
   micJoined(joined: boolean): void;
 }
 
+/** How long the host panel stays after the last pointer or key input. */
+export const HOST_PANEL_IDLE_MS = 5000;
+/** The song's own keys, and the modifiers pressed on their way to a shortcut: none of them asks for the host panel. */
+const NOT_FOR_THE_PANEL = new Set([" ", "ArrowLeft", "ArrowRight", "v", "V", "Shift", "Control", "Alt", "Meta"]);
+
+export interface HostPanel {
+  /** The pointer moved, or a finger or button went down. */
+  pointer(): void;
+  /** A key with no modifier: H opens and closes, Escape closes, any other that is not the song's opens. */
+  key(key: string): void;
+  /** Whether focus is inside the panel, which holds it open. */
+  focused(inside: boolean): void;
+}
+
+/** The host's controls on the party screen: there while someone at the TV is using it, gone otherwise. */
+export function createHostPanel(show: (open: boolean) => void): HostPanel {
+  let open = false;
+  let inside = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const set = (next: boolean): void => {
+    clearTimeout(timer);
+    open = next;
+    if (!open) inside = false; // a hidden element keeps no focus
+    show(open);
+    if (open) timer = setTimeout(() => set(inside), HOST_PANEL_IDLE_MS);
+  };
+  return {
+    pointer: () => set(true),
+    key(key) {
+      if (key === "Escape") set(false);
+      else if (key === "h" || key === "H") set(!open);
+      else if (!NOT_FOR_THE_PANEL.has(key)) set(true);
+    },
+    focused(value) {
+      inside = value;
+    },
+  };
+}
+
 /** The TV's codes follow the desk: the connect-a-remote code is always on the page, a mic code only when asked for. */
 export function createJoinCodes(screen: JoinScreen): JoinCodes {
   let remotes: number | null = null; // before the first look the TV knows nothing

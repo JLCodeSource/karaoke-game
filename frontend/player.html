@@ -176,7 +176,6 @@
     <span id="tv-song"></span>
     <span id="tv-rec" role="status" hidden></span>
     <span id="tv-link" role="status" hidden></span>
-    <a id="tv-solo" href="player.html">Solo mode</a>
   </header>
   <main id="tv-main">
     <div id="tv-stage" hidden></div>
@@ -205,15 +204,6 @@
       <p id="tv-upnext-empty"></p>
       <p id="tv-more" hidden></p>
     </div>
-    <div class="card">
-      <h2>Singer's video</h2>
-      <select id="tv-video-mode" aria-label="Where the singer's video shows (press V on a keyboard to change)">
-        <option value="box">In a box at the top of the notes</option>
-        <option value="background">Dimmed behind the song</option>
-        <option value="off">Off</option>
-      </select>
-      <button id="tv-video-reset" class="btn" type="button">Reset position</button>
-    </div>
     <div class="card join">
       <div id="tv-remote-code">
         <h2>Join in</h2>
@@ -222,14 +212,6 @@
         <a id="tv-remote-link"></a>
         <p id="tv-remote-note" class="note" role="note" hidden></p>
       </div>
-      <div id="tv-code-box" hidden>
-        <h2>A phone for a singer</h2>
-        <select id="tv-code-singer" aria-label="Whose phone"></select>
-        <button id="tv-code-show" class="btn">Show a code</button>
-        <div id="tv-code-qr" class="qr" role="img" hidden></div>
-        <a id="tv-code-link" hidden></a>
-        <p id="tv-code-problem" role="status" hidden></p>
-      </div>
       <p id="tv-secure-note" class="note" role="note" hidden></p>
       <a id="tv-secure-switch" hidden></a>
       <p id="tv-join-status" class="sr-only" role="status"></p>
@@ -237,6 +219,26 @@
       <p id="tv-no-host" class="note" role="note" hidden></p>
     </div>
   </aside>
+  <div id="tv-host-panel" class="card" hidden>
+    <div>
+      <h2>Singer's video</h2>
+      <select id="tv-video-mode" aria-label="Where the singer's video shows (press V on a keyboard to change)">
+        <option value="box">In a box at the top of the notes</option>
+        <option value="background">Dimmed behind the song</option>
+        <option value="off">Off</option>
+      </select>
+      <button id="tv-video-reset" class="btn" type="button">Reset position</button>
+    </div>
+      <div id="tv-code-box" hidden>
+        <h2>A code for one singer's phone</h2>
+        <select id="tv-code-singer" aria-label="Whose phone"></select>
+        <button id="tv-code-show" class="btn">Show a code</button>
+        <div id="tv-code-qr" class="qr" role="img" hidden></div>
+        <a id="tv-code-link" hidden></a>
+        <p id="tv-code-problem" role="status" hidden></p>
+      </div>
+    <a id="tv-solo" class="btn" href="./">Leave party mode</a>
+  </div>
 </div>
 <div id="tv-start-box" hidden>
   <img class="brand-lockup" src="img/brand/lockup.svg" alt="Karaoke Knight">
