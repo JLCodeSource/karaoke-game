@@ -61,3 +61,14 @@ test("the player tells the TV page when the phone's media stops and when it is b
   const older = tvRoomKeeper("?tv=1", { karaokeTvPhoneRoom: { get: () => null, set: () => {}, handover: () => false } });
   assert.doesNotThrow(() => older?.health("back"));
 });
+
+test("asked ahead of a turn, the keeper says whether its singers are new, and tells no player to release again", () => {
+  const target: Record<string, unknown> = {};
+  const rooms = installRoomKeeper(target);
+  const keeper = target["karaokeTvPhoneRoom"] as { handover(): boolean };
+  assert.equal(rooms.next(["Ann"]), false, "the night's first singer has nobody to free the room of");
+  assert.equal(rooms.next(["Ann"]), false);
+  assert.equal(rooms.next(["Cat"]), true);
+  rooms.turn(["Cat"]);
+  assert.equal(keeper.handover(), false);
+});

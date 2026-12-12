@@ -156,3 +156,11 @@ def test_the_party_sidebar_has_no_controls_and_the_host_panel_holds_them() -> No
     panel = rest.split('id="tv-host-panel"', 1)[1]
     for control in ("tv-video-mode", "tv-video-reset", "tv-code-singer", "tv-code-show", "tv-solo"):
         assert f'id="{control}"' in panel, control
+
+
+def test_the_hand_over_covers_the_stage_inside_the_safe_area() -> None:
+    """Design review 2, T1: an opaque screen over the stage, with its words away from the cropped edges."""
+    block = _block("tv.css", "#tv-handover")
+    assert "background: var(--bg-deep)" in block
+    assert "padding: 3.5vh 3.5vw" in block
+    assert "display: none" in _block("tv.css", "#tv-handover[hidden]")

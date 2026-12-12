@@ -30,6 +30,7 @@ function isSafe(el: Element): boolean {
 
 /** The SVG as a node that is safe to insert, or `null` when it is not an SVG or holds anything that could run. */
 export function qrNode(svg: string): Element | null {
+  if (!svg) return null; // parsing nothing makes an error page, whose inline style the CSP blocks
   const root = new DOMParser().parseFromString(inSvgNamespace(svg), "image/svg+xml").documentElement;
   return root.localName === "svg" && isSafe(root) ? root : null;
 }

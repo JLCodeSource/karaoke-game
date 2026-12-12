@@ -65,3 +65,19 @@ test("showQr leaves the target empty for a hostile SVG", () => {
   showQr(target as unknown as HTMLElement, hostile["a script element"] ?? "");
   assert.deepEqual(target.nodes, []);
 });
+
+test("no code clears the target without parsing: Chrome's error document carries an inline style the CSP blocks", () => {
+  const real = globalThis.DOMParser;
+  let parsed = 0;
+  globalThis.DOMParser = class {
+    parseFromString(markup: string, type: DOMParserSupportedType): Document {
+      parsed++;
+      return new real().parseFromString(markup, type);
+    }
+  } as typeof DOMParser;
+  const cleared: unknown[][] = [];
+  showQr({ replaceChildren: (...nodes: unknown[]) => void cleared.push(nodes) } as unknown as HTMLElement, "");
+  globalThis.DOMParser = real;
+  assert.deepEqual(cleared, [[]]);
+  assert.equal(parsed, 0);
+});
