@@ -2,13 +2,12 @@
 
 import json
 import shutil
-import struct
-import zlib
 from pathlib import Path
 
 import pytest
 
 from scripts.build_brand_icons import build, ico_sizes, png_size
+from tests.e2e.music_stub import png
 from tests.frontend_support import FRONTEND, theme
 
 # Every icon the script writes, relative to frontend/, with the side of its square in pixels.
@@ -25,16 +24,10 @@ SOURCES = ["favicon.svg", "img/brand/icon.svg", "img/brand/icon-maskable.svg"]
 MANIFEST = FRONTEND / "manifest.webmanifest"
 
 
-def _chunk(kind: bytes, body: bytes) -> bytes:
-    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
-
-
 def blank_png(svg: str, size: int) -> bytes:
-    """Stands in for the renderer: a real, transparent PNG of the size asked for."""
+    """Stands in for the renderer: a real PNG of the size asked for."""
     assert svg.lstrip().startswith("<svg"), "the renderer is handed an SVG document"
-    header = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
-    rows = zlib.compress((b"\x00" + bytes(4 * size)) * size)
-    return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", header) + _chunk(b"IDAT", rows) + _chunk(b"IEND", b"")
+    return png((11, 16, 32), size)
 
 
 @pytest.fixture
