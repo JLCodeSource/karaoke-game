@@ -69,7 +69,7 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
     const mine = ++seconds;
     if (!second || !audio) return tell((request) => request.onSecond?.(null));
     void client?.networkDelay(second.id).then((delay) => {
-      if (mine === seconds && player === to) tell((request) => request.onSecond?.({ name, audio, delay, join: "" }));
+      if (mine === seconds && player === to) tell((request) => request.onSecond?.({ name, audio, delay, join: second.join }));
     });
   };
   /** The seats or their names changed: the player may have a different singer, or one more, or one less. */

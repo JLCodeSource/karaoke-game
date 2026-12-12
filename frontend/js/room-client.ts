@@ -2,7 +2,7 @@
 // The server's side of the messages is karaoke_app/phone_routes.py (docs/api.md).
 
 import {
-  createBackoff, createPlayerCall, FINAL_CLOSES, followTracks, openRoom, openSocket, playerSocketUrl, type PhoneRoom, type RecordingRequest, type RecordingState, type SeatInfo, type SignalMessage,
+  createBackoff, createPlayerCall, FINAL_CLOSES, followTracks, openRoom, openSocket, playerSocketUrl, type Join, type PhoneRoom, type RecordingRequest, type RecordingState, type SeatInfo, type SignalMessage,
 } from "./phone.js";
 import { sameName } from "./names.js";
 
@@ -17,6 +17,8 @@ export interface Seat {
   account: boolean;
   mic: boolean;
   video: boolean;
+  /** How it joined a turn already playing: as a duet voice, to compete, or ("") not at all. */
+  join: Join;
   /** Its sound only: safe to record and score. */
   audio: MediaStream | null;
   /** Its picture only. */
