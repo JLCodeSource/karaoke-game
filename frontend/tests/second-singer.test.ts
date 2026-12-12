@@ -1,7 +1,7 @@
 // The second singer is heard and scored beside the first.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createSecondSinger, type SecondSingerOptions } from "../js/second-singer.js";
+import { createSecondSinger, type SecondSingerOptions, type SingerFeed } from "../js/second-singer.js";
 import { fakeStream } from "./fake-rtc.ts";
 
 const notes = [{ pitch: 60, start: 1, duration: 1 }];
@@ -29,7 +29,7 @@ function rig() {
   };
   return { singer, heard, stopped, clock, sing };
 }
-const feed = (name: string) => ({ name, audio: fakeStream(["audio"]) as unknown as MediaStream, delay: 0.2 });
+const feed = (name: string): SingerFeed => ({ name, audio: fakeStream(["audio"]) as unknown as MediaStream, delay: 0.2, join: "" });
 
 test("their pitch is scored with the capture and network delay taken off, and starts over with the song", async () => {
   const { singer, sing } = rig();

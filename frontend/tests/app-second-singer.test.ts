@@ -42,7 +42,7 @@ async function sing(): Promise<void> {
 
 test("their score shows while they sing, and in the results", async () => {
   assert.ok(second, "the player asks its link for the second singer");
-  second({ name: "Bo", audio: fakeStream(["audio"]) as unknown as MediaStream, delay: 0 });
+  second({ name: "Bo", audio: fakeStream(["audio"]) as unknown as MediaStream, delay: 0, join: "" });
   await settle();
   await sing();
   assert.equal(page.el("second-score").hidden, false);

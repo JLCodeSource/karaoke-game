@@ -1,6 +1,7 @@
 // The second singer of a turn: their phone's sound, heard by its own pitch detector and scored on their own track.
 import { startMic, type MicFrame, type MicHandle } from "./mic.js";
 import { createSingerTrack, type SingerTrack } from "./singer-track.js";
+import type { Join } from "./phone.js";
 import type { Note } from "./types.js";
 
 /** What the page that holds the room hands over for a seat: who sings, their sound and its one-way delay in seconds. */
@@ -8,6 +9,8 @@ export interface SingerFeed {
   name: string;
   audio: MediaStream;
   delay: number;
+  /** How they joined the turn: a duet voice, to compete, or ("") as the turn named them. */
+  join: Join;
 }
 
 export interface SecondSinger {
