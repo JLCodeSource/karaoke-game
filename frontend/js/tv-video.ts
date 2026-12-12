@@ -1,4 +1,6 @@
 // What the TV does with the singer's video (tv-page.ts draws it; this decides).
+import { keptText } from "./kept.js";
+import type { KeyValueStorage } from "./types.js";
 
 export type VideoMode = "box" | "background" | "off";
 export type VideoLayout = VideoMode | "hidden";
@@ -23,23 +25,9 @@ export interface VideoController {
 const STORE_KEY = "karaoke.tv.video";
 
 /** The setting kept in localStorage-like storage; storage that is missing or throws just means it is not remembered. */
-export function videoStore(storage: { getItem(key: string): string | null; setItem(key: string, value: string): void } | undefined = globalThis.localStorage): VideoStore {
-  return {
-    read() {
-      try {
-        return storage?.getItem(STORE_KEY) ?? null;
-      } catch {
-        return null;
-      }
-    },
-    write(value) {
-      try {
-        storage?.setItem(STORE_KEY, value);
-      } catch {
-        /* not remembered */
-      }
-    },
-  };
+export function videoStore(storage: Partial<KeyValueStorage> | undefined = globalThis.localStorage): VideoStore {
+  const kept = keptText(STORE_KEY, storage);
+  return { read: () => kept.read(), write: (value) => kept.write(value) };
 }
 
 const MODES: readonly VideoMode[] = ["box", "background", "off"];

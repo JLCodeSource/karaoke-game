@@ -1,4 +1,5 @@
 // Where a movable panel sits (the singer's video box on the TV): the maths and the memory, with no page in it.
+import { keptText } from "./kept.js";
 import type { KeyValueStorage } from "./types.js";
 
 /** A panel's place: its left, top and width as percentages of the area it moves in; its height follows its shape. */
@@ -62,23 +63,17 @@ const isPanel = (value: unknown): value is Panel => {
 };
 
 /** The panel's place kept under `key` in storage; storage that is missing, throws or holds rubbish remembers nothing. */
-export function panelStore(key: string, storage: KeyValueStorage | undefined = globalThis.localStorage): PanelStore {
+export function panelStore(key: string, storage: Partial<KeyValueStorage> | undefined = globalThis.localStorage): PanelStore {
+  const kept = keptText(key, storage);
   return {
     read() {
       try {
-        const value: unknown = JSON.parse(storage?.getItem(key) ?? "null");
+        const value: unknown = JSON.parse(kept.read() ?? "null");
         return isPanel(value) ? { x: value.x, y: value.y, w: value.w } : null;
       } catch {
         return null;
       }
     },
-    write(panel) {
-      try {
-        if (panel) storage?.setItem(key, JSON.stringify(panel));
-        else storage?.removeItem(key);
-      } catch {
-        /* not remembered */
-      }
-    },
+    write: (panel) => kept.write(panel ? JSON.stringify(panel) : null),
   };
 }
