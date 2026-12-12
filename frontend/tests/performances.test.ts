@@ -52,5 +52,8 @@ test("the TV saves a turn's result for the turn, and the server says whose it be
   assert.equal(calls[0]?.[0], "/api/v1/queue/e%2F1/result");
   assert.equal(calls[0]?.[1]?.method, "POST");
   assert.deepEqual(JSON.parse(String(calls[0]?.[1]?.body)), { score: 80, details: { combo: { best: 4 } } });
+  const second = { name: "Bo", score: 35, details: {} };
+  await saveTurnResult("e1", 80, {}, { fetchImpl: server, second });
+  assert.deepEqual(JSON.parse(String(calls.at(-1)?.[1]?.body)), { score: 80, details: {}, second });
   await assert.rejects(saveTurnResult("e1", 80, {}, { fetchImpl: fetchStub(() => reply({}, { status: 409 })) }), /409/);
 });

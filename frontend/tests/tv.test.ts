@@ -297,3 +297,12 @@ test("the remote's link falls back to this page's own address, with no QR code a
   }
   assert.equal((await remoteLink({ fetchImpl: failing[0]!, origin: "https://tv.test" })).https, true);
 });
+
+test("a duet's second result is saved with the turn's, even when only the second voice sang", async () => {
+  const seen: unknown[][] = [];
+  const director = createDirector({ queue: { list: async () => ({ version: 1, turns: [turn("a", "singing")] }) } as unknown as QueueClient, screen: { show() {}, play() {}, score() {}, scoreboard() {}, problem() {} }, scores: { night: async () => [], song: async () => [] }, saveResult: async (...result) => void seen.push(result), setTimer: () => 0 });
+  await director.refresh();
+  const second = { name: "Bo", score: 35, details: {} };
+  director.report({ source: "karaoke-player", type: "ended", score: 0, second });
+  assert.deepEqual(seen, [["a", 0, {}, second]]);
+});

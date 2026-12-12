@@ -10,8 +10,10 @@ import type { SingerFeed } from "../js/second-singer.js";
 const player = installTvPlayer();
 const { page } = player;
 let second: ((feed: SingerFeed | null) => void) | undefined;
+type Report = { type: string; second?: { name: string; score: number; details: object } };
+const reports: Report[] = [];
 (globalThis as unknown as { window: { parent: object } }).window.parent = {
-  postMessage() {},
+  postMessage: (report: Report) => void reports.push(report),
   karaokeTvPhoneRoom: {
     get: () => null,
     set: () => {},
@@ -52,6 +54,9 @@ test("their score shows while they sing, and in the results", async () => {
   await audio.fire("ended");
   assert.equal(page.el("results").hidden, false);
   assert.match(page.el("second-result").textContent, /^Bo: [1-9]\d*$/);
+  const ended = reports.findLast((report) => report.type === "ended");
+  assert.deepEqual([ended?.second?.name, `Bo: ${ended?.second?.score}`], ["Bo", page.el("second-result").textContent], "the TV page is told what Bo scored, to save");
+  assert.ok(ended?.second?.details, "with its counts");
 });
 
 test("a second voice that joined as a duet ends in one performance's score; one that joined to compete, in a head-to-head", async () => {

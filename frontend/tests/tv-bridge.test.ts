@@ -148,3 +148,14 @@ test("when the song ends, the player tells the TV what to keep of the result, if
   assert.deepEqual(parseReport({ ...ended, details: { combo: { best: 4 } } }), { ...ended, details: { combo: { best: 4 } } });
   for (const details of [null, "lots", 5, [1, 2]]) assert.deepEqual(parseReport({ ...ended, details }), ended, "only an object is details");
 });
+
+test("a second singer's own result travels with the end of the song, and a garbled one is left out", () => {
+  const sent: object[] = [];
+  const report = createReporter({ postMessage: (message: object) => void sent.push(message) }, "https://game.test");
+  const second = { name: "Bo", score: 35, details: { combo: { best: 2 } } };
+  report.ended(77, { combo: { best: 9 } }, second);
+  assert.deepEqual(parseReport(sent[0])?.second, second);
+  for (const garbled of [{ name: "", score: 1, details: {} }, { name: "Bo", score: "1", details: {} }, { name: "Bo", score: 1 }, "Bo"]) {
+    assert.equal(parseReport({ source: REPORT_SOURCE, type: "ended", score: 1, second: garbled })?.second, undefined);
+  }
+});

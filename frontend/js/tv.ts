@@ -1,6 +1,7 @@
 // The TV's side of karaoke night: what the screen shows of the queue, which turn to play, and when to move on. The page
 // (tv-page.ts) draws; this decides. Everything it needs from outside is passed in, so tests drive it by hand.
 
+import type { SecondResult } from "./performances.js";
 import type { PlayerReport } from "./tv-bridge.js";
 import { describeError } from "./errors.js";
 import type { LeaderboardEntry } from "./performances.js";
@@ -60,7 +61,7 @@ export interface DirectorOptions {
   screen: TvScreen;
   scores: ScoreSource;
   /** Keep a turn's result for its singers (the server decides whose accounts it reaches). */
-  saveResult: (entryId: string, score: number, details: object) => Promise<unknown>;
+  saveResult: (entryId: string, score: number, details: object, second?: SecondResult) => Promise<unknown>;
   resultsMs?: number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;

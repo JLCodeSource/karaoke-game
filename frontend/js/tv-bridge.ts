@@ -1,6 +1,7 @@
 // The TV page (tv.html) runs the existing player (player.html?tv=1) in a frame and hears from it here: the player
 // reports its live score and when the song has ended, as window messages to the page that frames it.
 
+import type { SecondResult } from "./performances.js";
 import type { LinkRequest } from "./tv-room.js";
 import type { PhoneLink } from "./phone.js";
 import type { ControlMessage } from "./controls.js";
@@ -16,6 +17,8 @@ export interface PlayerReport {
   score: number;
   /** With "ended": what to keep of the result (none when nothing was sung). */
   details?: object;
+  /** With "ended" in a duet: the second singer's own result. */
+  second?: SecondResult;
 }
 
 /** Where reports go: a window (the frame's parent). */
@@ -25,7 +28,7 @@ export interface MessageTarget {
 
 export interface Reporter {
   score(value: number): void;
-  ended(value: number, details?: object | null): void;
+  ended(value: number, details?: object | null, second?: SecondResult | null): void;
 }
 
 /** The player's side: sends reports to `target`, or nowhere when the player is not on a TV. */
@@ -41,7 +44,7 @@ export function createReporter(target: MessageTarget | null, origin: string): Re
       lastScore = value;
       send("score", value);
     },
-    ended: (value, details) => send("ended", value, details),
+    ended: (value, details, _second) => send("ended", value, details),
   };
 }
 
