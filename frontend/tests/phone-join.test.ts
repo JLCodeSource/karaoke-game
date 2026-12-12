@@ -2,13 +2,10 @@
 // again when it leaves the turn.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fakeImpls, FakeSocket, fakeStream } from "./fake-rtc.ts";
-import { joinAsPhone } from "../js/phone.js";
+import { joinedPhone } from "./phone-helpers.ts";
 
 test("the phone joins a turn as a duet voice or to compete, and leaves it", async () => {
-  const mediaDevices = { getUserMedia: async () => fakeStream(["audio"]) } as unknown as MediaDevices;
-  const session = await joinAsPhone({ room: "r", token: "t", origin: "https://x", mediaDevices, onState() {}, ...fakeImpls });
-  const socket = FakeSocket.last;
+  const { session, socket } = await joinedPhone();
   session.setJoin("duet");
   assert.deepEqual(socket.sent.at(-1), { type: "seat", join: "duet" });
   session.setJoin("compete");
