@@ -4,7 +4,7 @@ import { createJoinCodes, type JoinScreen } from "../js/tv.js";
 
 /** A screen that writes down what it was told: the codes now showing, and the lines announced. */
 function recorder(): { screen: JoinScreen; state: { remote: boolean; mic: boolean }; said: string[]; fresh: boolean[] } {
-  const state = { remote: false, mic: false };
+  const state = { remote: true, mic: false }; // the remote's code is on the page from the start
   const said: string[] = [];
   const fresh: boolean[] = [];
   const screen: JoinScreen = {
@@ -25,12 +25,12 @@ test("with no remote connected the TV shows the small connect-a-remote code and 
   assert.match(said.at(-1) ?? "", /scan .*connect a remote/i);
 });
 
-test("the connect-a-remote code goes as soon as a remote connects, and says so", () => {
+test("the connect-a-remote code stays when a remote connects, for the guest who arrives later, and says so", () => {
   const { screen, state, said } = recorder();
   const codes = createJoinCodes(screen);
   codes.desk({ remotes: 0, mic: 0 });
   codes.desk({ remotes: 1, mic: 0 });
-  assert.deepEqual(state, { remote: false, mic: false });
+  assert.deepEqual(state, { remote: true, mic: false });
   assert.match(said.at(-1) ?? "", /remote connected/i);
 });
 

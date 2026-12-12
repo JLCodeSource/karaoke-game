@@ -133,9 +133,9 @@ test("the idle screen and the start screen carry no code", () => {
   for (const gone of ["tv-idle-qr", "tv-start-qr", "tv-start-link", "tv-start-note"]) assert.equal(html.includes(`id="${gone}"`), false, gone);
 });
 
-test("when a remote connects, its code and link text go, and the live region says so", async () => {
+test("when a remote connects its code stays for later guests, and the live region says so", async () => {
   await desk(1, 0);
-  assert.equal(page.el("tv-remote-code").hidden, true);
+  assert.equal(page.el("tv-remote-code").hidden, false, "#tv-qr is hidden");
   assert.match(page.el("tv-join-status").textContent, /remote connected/i);
 });
 
