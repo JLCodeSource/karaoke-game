@@ -104,7 +104,7 @@ def test_the_player_hears_of_a_seats_mic_camera_and_guest_name(client: TestClien
         client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
     ):
         seat = guest.receive_json()["seat"]
-        assert seat == {"id": seat["id"], "name": "", "account": False, "mic": True, "video": False}
+        assert seat == {"id": seat["id"], "name": "", "account": False, "mic": True, "video": False, "join": ""}
         assert host.receive_json() == {"type": "peer", "state": "joined", "seat": seat}
         guest.receive_json()
         guest.send_json({"type": "seat", "video": True, "name": "  Bob  the   Singer "})
@@ -215,3 +215,30 @@ def test_two_phones_may_join_a_room_unless_told_otherwise(client: TestClient) ->
         with client.websocket_connect(url) as second:
             _hello(second)
             assert _refusal(client, url) == CLOSE_TAKEN
+
+
+@pytest.mark.parametrize("how", ["duet", "compete"])
+def test_a_phone_joins_a_turn_as_a_duet_voice_or_to_compete_and_the_player_hears_it(client: TestClient, how: str) -> None:
+    room, player, phone = _open(client)
+    with (
+        client.websocket_connect(PEER.format(room, "player", player)) as host,
+        client.websocket_connect(PEER.format(room, "phone", phone)) as guest,
+    ):
+        seat = guest.receive_json()["seat"]
+        host.receive_json()
+        guest.receive_json()
+        guest.send_json({"type": "seat", "join": how})
+        assert host.receive_json() == guest.receive_json() == {"type": "seat", "seat": {**seat, "join": how}}
+        guest.send_json({"type": "seat", "join": ""})  # leaves it again
+        assert host.receive_json()["seat"]["join"] == ""
+
+
+@pytest.mark.parametrize("frame", ['{"type":"seat","join":"both"}', '{"type":"seat","join":3}'])
+def test_a_join_of_another_kind_closes_the_connection(client: TestClient, frame: str) -> None:
+    room, _, phone = _open(client)
+    with client.websocket_connect(PEER.format(room, "phone", phone)) as guest:
+        guest.receive_json()
+        guest.send_text(frame)
+        with pytest.raises(WebSocketDisconnect) as closed:
+            guest.receive_json()
+        assert closed.value.code == CLOSE_BAD_MESSAGE
