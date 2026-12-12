@@ -63,7 +63,7 @@ function setup(initial: Turn[] = []) {
   const boards: (Scoreboard | null)[] = [];
   const asked: string[] = [];
   let gate: Promise<void> = Promise.resolve(); // the scores answer once it opens
-  const saved: [string, number, object][] = [];
+  const saved: [string, number, object, object?][] = [];
   let saving: Promise<void> = Promise.resolve(); // a turn's save finishes once it settles
   const source = {
     night: async () => {
@@ -90,8 +90,8 @@ function setup(initial: Turn[] = []) {
     queue,
     screen,
     scores: source,
-    saveResult: async (entryId, score, details) => {
-      saved.push([entryId, score, details]);
+    saveResult: async (entryId, score, details, second) => {
+      saved.push(second ? [entryId, score, details, second] : [entryId, score, details]);
       await saving;
     },
     setTimer: (fn, ms) => timers.push({ fn, ms, live: true }) - 1,
@@ -301,10 +301,9 @@ test("the remote's link falls back to this page's own address, with no QR code a
 });
 
 test("a duet's second result is saved with the turn's, even when only the second voice sang", async () => {
-  const seen: unknown[][] = [];
-  const director = createDirector({ queue: { list: async () => ({ version: 1, turns: [turn("a", "singing")] }) } as unknown as QueueClient, screen: { clear() {}, handover() {}, show() {}, play() {}, score() {}, scoreboard() {}, problem() {} }, scores: { night: async () => [], song: async () => [] }, saveResult: async (...result) => void seen.push(result), setTimer: () => 0 });
-  await director.refresh();
+  const t = setup([turn("a", "singing")]);
+  await t.director.refresh();
   const second = { name: "Bo", score: 35, details: {} };
-  director.report({ source: "karaoke-player", type: "ended", score: 0, second });
-  assert.deepEqual(seen, [["a", 0, {}, second]]);
+  t.director.report({ source: "karaoke-player", type: "ended", score: 0, second });
+  assert.deepEqual(t.saved, [["a", 0, {}, second]]);
 });
