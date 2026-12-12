@@ -1,17 +1,36 @@
 // The singer's video box on the TV is a panel: drag it, resize it from its corner, move it with the arrow keys; it
-// stays inside the screen's margins, is still there after a reload, and Reset position puts it back.
+// stays inside the screen's margins, is still there after a reload, and Reset position puts it back. A turn is playing
+// and a video stream arrives through the page's own video sink, as a phone's camera does.
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
+import { oneNote } from "../harness/wav.mjs";
+import { clearQueue, queueSong } from "../harness/queue.mjs";
 
-test("the video box moves, resizes, stays inside the screen, is kept, and resets", async ({ open }) => {
+const TITLE = "Panel One Note";
+
+test("the video box moves, resizes, stays inside the screen, is kept, and resets", async ({ open, seed }) => {
+  test.setTimeout(30 * 60_000); // the song through separation on the first run
+  await seed.song(TITLE, oneNote(90));
+  const remote = await open("remote");
+  await seed.host(remote.context);
+  await clearQueue(remote.context.request);
   const tv = await open("tv-hd", { allow: SIGNED_OUT });
-  await tv.page.goto("/tv.html?video=box");
+  await tv.page.addInitScript(() => { navigator.getAutoplayPolicy = () => "allowed"; });
+  await tv.page.goto("/tv.html?video=box&fakemic=1&results=3");
+  await expect(tv.page.locator("#tv-remote-link")).toHaveText(/\/remote\.html$/);
+  await remote.page.goto(new URL(await tv.page.locator("#tv-remote-link").textContent()).pathname);
+  await queueSong(remote.page, TITLE, "Ann");
+  await remote.page.locator("#remote-next").click();
+  if (await tv.page.locator("#tv-start-box").isVisible()) await tv.page.locator("#tv-start").click();
   const box = tv.page.locator("#tv-video-box");
-  // no camera is needed to try the panel: show the box, laid out as a box (as a stream does), and keep the idle screen
-  // (which the page redraws whenever the queue changes, and which a singer's video is never shown with) from covering it
+  /** The singer's camera arrives (a stream with a picture, from the page's own sink) while their turn plays. */
   const show = async () => {
-    await expect(box, "the panel's handlers are on (its script loads after the page does)").toHaveAttribute("data-panels-ready", "true");
-    await tv.page.addStyleTag({ content: "#tv-idle { display: none !important; }" });
-    await tv.page.evaluate(() => { document.getElementById("tv-video-box").hidden = false; document.getElementById("tv-root").dataset.video = "box"; });
+    await expect(tv.page.locator("#tv-who")).toHaveText("Ann");
+    await expect(tv.page.locator("#roll")).toBeVisible();
+    await tv.page.evaluate(() => {
+      const canvas = Object.assign(document.createElement("canvas"), { width: 320, height: 240 });
+      canvas.getContext("2d").fillRect(0, 0, 320, 240);
+      window.karaokeTvVideo.show(canvas.captureStream());
+    });
   };
   await show();
   await expect(box).toBeVisible();
@@ -40,9 +59,13 @@ test("the video box moves, resizes, stays inside the screen, is kept, and resets
   expect(edge.x + edge.width, "the right edge keeps its margin").toBeLessThanOrEqual(main.x + main.width * 0.98 + 1);
 
   await tv.page.reload();
+  if (await tv.page.locator("#tv-start-box").isVisible()) await tv.page.locator("#tv-start").click();
   await show();
   expect(Math.abs((await rect()).x - edge.x), "the place is kept").toBeLessThan(2);
 
   await tv.page.locator("#tv-video-reset").click();
   expect(Math.abs((await rect()).x - start.x), "reset puts it back").toBeLessThan(2);
+  await clearQueue(remote.context.request);
+  await remote.page.close();
+  await expect(tv.page.locator("#tv-remote-code")).toBeVisible({ timeout: 60_000 });
 });
