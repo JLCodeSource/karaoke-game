@@ -37,7 +37,7 @@ def _main_links(html: str) -> list[str]:
 
 def test_the_home_page_is_the_song_library() -> None:
     home = PAGES["index.html"]
-    assert "<title>Karaoke</title>" in home
+    assert "<title>Library · Karaoke Knight</title>" in home
     assert "<h1>Song library</h1>" in home
     assert '<script type="module" src="js/home-page.js"></script>' in home
     for element_id in LIBRARY_IDS:
@@ -186,10 +186,14 @@ def test_the_library_names_its_link_to_the_music_folders() -> None:
 
 def test_the_not_found_page_leads_back_into_the_app() -> None:
     page = PAGES.get("404.html", "")
-    assert "<title>Page not found</title>" in page
+    assert "<title>Page not found · Karaoke Knight</title>" in page
     assert re.search(r"<h1>Page not found</h1>", page)
     # served at whatever address was missing, so every link and asset is from the root
     assert re.findall(r'href="([^"]+)"', page) == [
+        "/favicon.ico",
+        "/favicon.svg",
+        "/apple-touch-icon.png",
+        "/manifest.webmanifest",
         "/css/tokens.css",
         "/css/ui.css",
         "/css/404.css",

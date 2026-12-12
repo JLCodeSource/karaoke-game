@@ -2,14 +2,15 @@
 
 The mark is a microphone wearing a knight's helm, with a plume. It comes as a mark alone and as a lockup with the
 wordmark, each for the dark ground, for the light ground and in one colour. ``docs/design/brand.md`` says how to use
-them.
+them. Every page carries the name and the icons: in its title, its favicon and its manifest, in the header where it
+has one, and on the party screen before and between songs.
 """
 
 import re
 
 import pytest
 
-from tests.frontend_support import FRONTEND, theme
+from tests.frontend_support import CSS, FRONTEND, PAGES, rule, theme
 
 BRAND = FRONTEND / "img" / "brand"
 LOGOS = [f"{shape}{version}.svg" for shape in ("mark", "lockup") for version in ("", "-on-light", "-mono")]
@@ -50,3 +51,50 @@ def test_the_logo_is_coloured_from_the_theme_it_sits_on(version: str, ground: st
     """The palette and the logo are one thing: the helm is the accent, the plume the cool colour, the name the ink."""
     colours = theme(ground)
     assert _fills((BRAND / version).read_text()) == {colours[role] for role in roles}
+
+
+# What each page's <head> links, by rel: the favicon (an ICO for browsers that take no SVG), the icon a phone puts on
+# its home screen, and the manifest that names the app and its Android icons.
+ICON_LINKS = {
+    "icon": ["favicon.ico", "favicon.svg"],
+    "apple-touch-icon": ["apple-touch-icon.png"],
+    "manifest": ["manifest.webmanifest"],
+}
+
+
+def _linked(html: str, rel: str) -> list[str]:
+    return re.findall(rf'<link rel="{rel}" href="([^"]+)"', html)
+
+
+@pytest.mark.parametrize("name", sorted(PAGES))
+def test_every_page_links_the_favicon_and_the_manifest(name: str) -> None:
+    root = "/" if name == "404.html" else ""  # the 404 page is served at any depth, so it links from the root
+    for rel, files in ICON_LINKS.items():
+        assert _linked(PAGES[name], rel) == [root + file for file in files], f"{name}: its {rel} links"
+        for file in files:
+            assert (FRONTEND / file).is_file(), f"frontend/{file} is missing"
+
+
+@pytest.mark.parametrize("name", sorted(PAGES))
+def test_every_page_title_ends_with_the_product_name(name: str) -> None:
+    title = re.search(r"<title>([^<]*)</title>", PAGES[name])
+    assert title, f"{name} has no title"
+    assert re.fullmatch(r"\S.* · Karaoke Knight", title.group(1)), f"{name} is titled {title.group(1)!r}"
+
+
+def test_the_header_shows_the_mark_and_the_name() -> None:
+    headed = {name: html for name, html in PAGES.items() if 'class="site-header"' in html}
+    assert headed, "no page has the site header"
+    for name, html in headed.items():
+        assert '<a class="site-name" href="./">Karaoke Knight</a>' in html, f"{name}: the header's name"
+    mark = rule((CSS / "ui.css").read_text(), ".site-name::before")
+    assert 'mask: url("../img/brand/mark-mono.svg")' in mark, "the header draws the one-colour mark as a mask"
+    assert "background: currentColor" in mark, "the mark takes the name's colour, the theme's accent"
+    assert "var(--accent)" in rule((CSS / "ui.css").read_text(), ".site-name")
+
+
+@pytest.mark.parametrize("state", ["tv-idle", "tv-start-box"])
+def test_the_party_screen_shows_the_lockup_before_and_between_songs(state: str) -> None:
+    box = re.search(rf'<div id="{state}"[^>]*>(.*?)</div>', PAGES["player.html"], re.S)
+    assert box, f"player.html has no #{state}"
+    assert '<img class="brand-lockup" src="img/brand/lockup.svg" alt="Karaoke Knight">' in box.group(1)
