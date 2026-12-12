@@ -1,4 +1,5 @@
 // Where a movable panel sits (the singer's video box on the TV): the maths and the memory, with no page in it.
+import type { KeyValueStorage } from "./types.js";
 
 /** A panel's place: its left, top and width as percentages of the area it moves in; its height follows its shape. */
 export interface Panel {
@@ -55,15 +56,13 @@ export interface PanelStore {
   write(panel: Panel | null): void;
 }
 
-type Storage = { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void };
-
 const isPanel = (value: unknown): value is Panel => {
   const p = value as Partial<Record<keyof Panel, unknown>> | null;
   return typeof p === "object" && p !== null && [p.x, p.y, p.w].every((n) => typeof n === "number" && Number.isFinite(n));
 };
 
 /** The panel's place kept under `key` in storage; storage that is missing, throws or holds rubbish remembers nothing. */
-export function panelStore(key: string, storage: Storage | undefined = globalThis.localStorage): PanelStore {
+export function panelStore(key: string, storage: KeyValueStorage | undefined = globalThis.localStorage): PanelStore {
   return {
     read() {
       try {
