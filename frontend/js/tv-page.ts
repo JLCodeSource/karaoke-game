@@ -142,8 +142,10 @@ async function showHostNotice(): Promise<void> {
 }
 
 function open(turn: Turn | null): void {
-  if (turn) rooms.turn(turn.singers); // a new singer's player lets the last singer's phone go
-  if (turn) void showHostNotice();
+  if (turn) {
+    rooms.turn(turn.singers); // a new singer's player lets the last singer's phone go
+    void showHostNotice();
+  }
   keeper.turn(turn); // and without the last singer's say-so to record
   keeper.singer(null);
   showLink(null);
