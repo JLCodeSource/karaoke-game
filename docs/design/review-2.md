@@ -233,60 +233,59 @@ These go into `tokens.css` and `ui.css`. Names that exist keep their names.
 | Neutral text | `--ink`, `--dim` | everything else, including status lines and hints |
 
 **The brand palette (`karaoke-brand-identity`).** The Karaoke Knight logo is drawn in three of these roles and
-nothing else: the helm is `--accent`, the plume is `--cool` and the name is `--ink`, on `--bg`. The maintainer asked
-for an accent with no pink, so the accent is **brass**, and it replaces the pink this review found and first proposed
-to keep. `docs/design/brand.md` has the logo's files and rules, and shows the three directions considered (brass,
-steel blue, royal violet).
+nothing else: the helm is `--accent`, the plume is `--cool` and the name is `--ink`, on `--bg`. The maintainer chose
+**royal violet** for the accent, in place of the pink this review found. `docs/design/brand.md` has the logo's files
+and rules, and shows the three directions considered (brass, steel blue, royal violet).
 
 | Brand colour | Role | Dark | Light |
 |---|---|---|---|
-| Brass | `--accent`: the helm, "Knight" in the wordmark, the main action | `#f2c14e` | `#8a5a00` |
-| Brass, hovered | `--accent-hover` | `#f8d47a` | `#744b00` |
-| Brass, pressed | `--accent-pressed` | `#d9a531` | `#5e3d00` |
-| Brass, soft | `--accent-soft`: the ground of anything selected | `#3a2f14` | `#fbefd2` |
-| Text on brass | `--accent-ink` | `#1c1403` | `#ffffff` |
+| Violet | `--accent`: the helm, "Knight" in the wordmark, the main action | `#b79bff` | `#6a3fd0` |
+| Violet, hovered | `--accent-hover` | `#cdb9ff` | `#5932b3` |
+| Violet, pressed | `--accent-pressed` | `#9b7df2` | `#492894` |
+| Violet, soft | `--accent-soft`: the ground of anything selected | `#2b2254` | `#ede6fd` |
+| Text on violet | `--accent-ink` | `#140b2e` | `#ffffff` |
 | Plume | `--cool`: the plume, and what is live | `#5eead4` | `#0f766e` |
 | Night | `--bg`: the ground of the icons and the party screen | `#0b1020` | `#f6f5fb` |
 | Steel | `--ink`: "Karaoke" in the wordmark | `#f4f1ff` | `#191530` |
 
-What follows from a brass accent:
+What follows from a violet accent:
 
-- **Warning moves from amber to orange**, so a warning never looks like the main action: `--warn` is `#fb923c`
-  (dark) and `#a23b08` (light). `--warn-soft` and `--judge-perfect` keep their golds: neither is a control.
-- **The sung lyric and a selected note take the accent**: `--sung` and `--note-selected` become `var(--accent)` in
-  both themes, where they were pinks of their own.
-- The dark theme's brass is not for light grounds (1.55:1 on the light `--bg`): a light ground takes the light
+- **No token is pink or magenta** in either theme (`test_no_token_is_pink_or_magenta`).
+- **The sung lyric and a selected note take the accent**: `--sung` and `--note-selected` are `var(--accent)` in each
+  theme, where they were pinks of their own.
+- **A note waiting on the roll is a slate, not an indigo**: `--note` is `#8f9cc2` (dark) and `#475a8a` (light). An
+  indigo note beside a violet "sung" note could not be told apart (1.3:1, and 23 degrees of hue).
+- The dark theme's violet is not for light grounds (2.12:1 on the light `--bg`): a light ground takes the light
   theme's values, which is why the logo has an `-on-light` version.
-- In the light theme brass darkens to a brown to stay readable as text. The party screen is always dark, so the
-  bright brass is what a room sees.
-- `tests/test_brand.py` holds the logo to these values. `karaoke-frontend-ds-colour-roles` sets the tokens to them;
-  until it lands the pages' buttons and header mark keep the old pink.
+- `karaoke-brand-identity` set `--accent`, `--accent-ink`, `--sung`, `--note-selected` and the dark `--note` in
+  `tokens.css`. `karaoke-frontend-ds-colour-roles` adds the hover, pressed and soft tokens and the light theme's
+  other values. `tests/test_brand.py` keeps the logo's colours equal to the tokens.
 
 New and changed tokens:
 
 | Token | Dark | Light | Why |
 |---|---|---|---|
 | `--line-strong` (new) | `#6b76a8` | `#7f84aa` | the edge of a button, input or select: 3:1 or more on its ground |
-| `--accent-hover` (new) | `#f8d47a` | `#744b00` | the primary button hovered |
-| `--accent-pressed` (new) | `#d9a531` | `#5e3d00` | the primary button pressed |
-| `--accent-soft` (new) | `#3a2f14` | `#fbefd2` | the ground of anything selected |
-| `--accent`, `--accent-ink` | `#f2c14e`, `#1c1403` | `#8a5a00`, `#ffffff` | the brand's brass, in place of the pink |
-| `--warn` | `#fb923c` | `#a23b08` | orange, so a warning is not the accent's colour |
+| `--accent-hover` (new) | `#cdb9ff` | `#5932b3` | the primary button hovered |
+| `--accent-pressed` (new) | `#9b7df2` | `#492894` | the primary button pressed |
+| `--accent-soft` (new) | `#2b2254` | `#ede6fd` | the ground of anything selected |
+| `--accent`, `--accent-ink` | `#b79bff`, `#140b2e` | `#6a3fd0`, `#ffffff` | the brand's violet, in place of the pink (done) |
 | `--score` | `var(--cool)` | `var(--cool)` | one colour for the score in both modes |
 | `--pressed`, `--pressed-line` | removed | removed | replaced by `--accent-soft` and `--accent` |
 | `--ok` | unchanged | `#166534` | 4.24:1 on `--surface-2` today |
 | `--warn-soft` | unchanged | `#8a5300` | 4.17:1 on `--surface-2` today |
 | `--lyric-unsung` | unchanged | `#5f6485` | not set in the light theme today |
-| `--sung` | `var(--accent)` | `var(--accent)` | the sung lyric is the accent's role; not set in the light theme today |
+| `--sung` | `var(--accent)` | `var(--accent)` | the sung lyric is the accent's role (done) |
 | `--judge-perfect`, `--rate-ok` | unchanged | `#92400e`, `#854d0e` | not set today |
 | `--judge-great`, `--rate-perfect` | unchanged | `#047857` | not set today |
 | `--judge-good` | unchanged | `#1d4ed8` | not set today |
 | `--judge-miss`, `--rate-missed` | unchanged | `#55597a` | not set today |
 | `--rate-great` | unchanged | `#3f6212` | not set today |
 | `--loop-bg`, `--weak-bg` | unchanged | `#dbe4f0`, `#fdf0d5` | not set today |
-| `--note`, `--note-vocal` | unchanged | `#4f46e5`, `#0369a1` | not set today |
+| `--note` | `#8f9cc2` (done) | `#475a8a` | a slate, told from the violet accent; the light value is not set today |
+| `--note-vocal` | unchanged | `#0369a1` | not set today |
 | `--note-suspect` | unchanged | `#b45309` | not set today |
-| `--note-selected` | `var(--accent)` | `var(--accent)` | a selected note is the accent's role |
+| `--note-selected` | `var(--accent)` | `var(--accent)` | a selected note is the accent's role (done) |
 | `--scene-far`, `--scene-near` | unchanged | `#dcdbec`, `#cfcee4` | not set today |
 | `--scene-star-far`, `--scene-star-near` | unchanged | `#c2c1da`, `#b3b2cf` | not set today |
 | `--overlay`, `--overlay-strong` | unchanged | `#f6f5fbcc`, `#f6f5fbe6` | not set today |
@@ -302,15 +301,15 @@ controls need 3:1. **Bold** fails.
 | `--ink` `#f4f1ff` | 17.01 | 17.87 | 15.26 | 13.28 | 16.25 |
 | `--dim` `#9aa3c7` | 7.61 | 7.99 | 6.82 | 5.94 | 7.26 |
 | `--link` `#90cdf4` | 11.02 | 11.57 | 9.89 | 8.60 | 10.53 |
-| `--accent` `#f2c14e` | 11.28 | 11.85 | 10.12 | 8.81 | 10.77 |
+| `--accent` `#b79bff` | 8.25 | 8.66 | 7.40 | 6.44 | 7.87 |
 | `--cool` `#5eead4` | 12.80 | 13.44 | 11.48 | 9.99 | 12.22 |
-| `--warn` `#fb923c` | 8.37 | 8.78 | 7.50 | 6.53 | 7.99 |
+| `--warn` `#fbbf24` | 11.34 | 11.91 | 10.17 | 8.85 | 10.83 |
 | `--warn-soft` `#fcd34d` | 13.13 | 13.79 | 11.78 | 10.25 | 12.54 |
 | `--danger` `#fc8181` | 7.75 | 8.14 | 6.95 | 6.05 | 7.40 |
 | `--ok` `#68d391` | 10.20 | 10.71 | 9.15 | 7.96 | 9.74 |
 | `--lyric-unsung` `#8592ad` | 6.05 | 6.35 | 5.43 | 4.72 | 5.78 |
-| `--sung` (the accent) `#f2c14e` | 11.28 | 11.85 | 10.12 | 8.81 | 10.77 |
-| `--judge-perfect` `#fbbf24` | 11.34 | 11.91 | 10.17 | 8.85 | 10.83 |
+| `--sung` (the accent) `#b79bff` | 8.25 | 8.66 | 7.40 | 6.44 | 7.87 |
+| `--judge-perfect`, `--warn` `#fbbf24` | 11.34 | 11.91 | 10.17 | 8.85 | 10.83 |
 | `--judge-great`, `--rate-perfect` `#34d399` | 9.85 | 10.34 | 8.83 | 7.69 | 9.41 |
 | `--judge-good` `#60a5fa` | 7.45 | 7.82 | 6.68 | 5.81 | 7.11 |
 | `--judge-miss` `#94a3b8` | 7.38 | 7.75 | 6.62 | 5.76 | 7.05 |
@@ -322,26 +321,26 @@ controls need 3:1. **Bold** fails.
 
 | Pair | Ratio |
 |---|---|
-| `--accent-ink` on `--accent` (the primary button) | 10.87 |
-| `--accent-ink` on `--accent-hover` (final) | 12.77 |
-| `--accent-ink` on `--accent-pressed` (final) | 8.15 |
-| `--ink` on `--accent-soft` (final, selected) | 11.82 |
-| `--accent` on `--accent-soft` (final, selected edge and label) | 7.84 |
+| `--accent-ink` on `--accent` (the primary button) | 8.19 |
+| `--accent-ink` on `--accent-hover` (final) | 10.72 |
+| `--accent-ink` on `--accent-pressed` (final) | 5.92 |
+| `--ink` on `--accent-soft` (final, selected) | 12.93 |
+| `--accent` on `--accent-soft` (final, selected edge and label) | 6.27 |
 | `--ink` on `--surface-3` (a button hovered) | 8.70 |
 | `--dim` on `--surface-3` | **3.89**: never put dim text on `--surface-3` |
 | `--on-strong` on `--danger-strong` (the recording badge) | 6.47 |
 | `--bg-deep` on `--ok` (the phone's "Connected" line) | 10.71 |
-| `--accent-ink` on `--warn` ("Tap again to skip") | 8.06 |
-| `--warn` on `--weak-bg` ("work on this") | 5.76 |
+| `--accent-ink` on `--warn` ("Tap again to skip") | 11.26 |
+| `--warn` on `--weak-bg` ("work on this") | 7.81 |
 | `--ink` on `--loop-bg` (a looped lyric line) | 9.87 |
-| `--note` on `--bg-deep`, on `--scene-star-near` (notes on the roll) | 6.67, 3.09 |
+| `--note` on `--bg-deep`, on `--scene-star-near` (notes on the roll) | 7.29, 3.38 |
 | `--focus` on `--bg`, on `--surface` | 12.80, 11.48 |
-| `--accent-hover` on `--bg`, `--surface`, `--surface-2` (final) | 13.24, 11.88, 10.34 |
-| `--accent-pressed` on `--bg`, `--surface`, `--surface-2` | 8.45, 7.58, 6.60 |
-| The logo: helm `--accent`, plume `--cool`, name `--ink` on `--bg` (a mark needs 3:1) | 11.28, 12.80, 17.01 |
-| The logo on `--bg-deep`, the party screen's ground: helm, plume, name | 11.85, 13.44, 17.87 |
-| The header's mark: `--accent` on `--surface` | 10.12 |
-| `--cool` on `--accent-soft` | 8.89 |
+| `--accent-hover` on `--bg`, `--surface`, `--surface-2` (final) | 10.80, 9.69, 8.43 |
+| `--accent-pressed` on `--bg`, `--surface`, `--surface-2` | 5.96, 5.35, 4.65 |
+| The logo: helm `--accent`, plume `--cool`, name `--ink` on `--bg` (a mark needs 3:1) | 8.25, 12.80, 17.01 |
+| The logo on `--bg-deep`, the party screen's ground: helm, plume, name | 8.66, 13.44, 17.87 |
+| The header's mark: `--accent` on `--surface` | 7.40 |
+| `--cool` on `--accent-soft` | 9.73 |
 
 The dark theme's text passes everywhere it is used. Its one failure is the edge of controls.
 
@@ -352,37 +351,37 @@ The dark theme's text passes everywhere it is used. Its one failure is the edge 
 | `--ink` `#191530` | 16.26 | 13.89 | 17.63 | 14.92 |
 | `--dim` `#55597a` | 6.26 | 5.34 | 6.78 | 5.74 |
 | `--link` `#1d4ed8` | 6.18 | 5.28 | 6.70 | 5.67 |
-| `--accent` `#8a5a00` | 5.47 | 4.67 | 5.93 | 5.01 |
+| `--accent` `#6a3fd0` | 5.99 | 5.11 | 6.49 | 5.49 |
 | `--cool` `#0f766e` | 5.05 | 4.31 (large text only) | 5.47 | 4.63 |
-| `--warn` `#a23b08` | 6.12 | 5.23 | 6.63 | 5.61 |
+| `--warn` `#92400e` | 6.54 | 5.59 | 7.09 | 6.00 |
 | `--warn-soft` `#8a5300` (was `#a16207`: 4.17 on `--surface-2`) | 5.84 | 4.99 | 6.33 | 5.36 |
 | `--danger` `#b91c1c` | 5.97 | 5.10 | 6.47 | 5.47 |
 | `--ok` `#166534` (was `#15803d`: 4.24 on `--surface-2`) | 6.58 | 5.62 | 7.13 | 6.03 |
 | `--lyric-unsung` `#5f6485` (was 2.65) | 5.31 | 4.54 | 5.76 | 4.87 |
-| `--sung` (the accent) `#8a5a00` (was 2.24) | 5.47 | 4.67 | 5.93 | 5.01 |
+| `--sung` (the accent) `#6a3fd0` (was 2.24) | 5.99 | 5.11 | 6.49 | 5.49 |
 | `--judge-perfect` `#92400e` (was 1.41) | 6.54 | 5.59 | 7.09 | 6.00 |
 | `--judge-great`, `--rate-perfect` `#047857` (was 1.63) | 5.06 | 4.32 (large text only) | 5.48 | 4.64 |
 | `--judge-good` `#1d4ed8` (was 2.15) | 6.18 | 5.28 | 6.70 | 5.67 |
 | `--judge-miss`, `--rate-missed` `#55597a` (was 2.17) | 6.26 | 5.34 | 6.78 | 5.74 |
 | `--rate-great` `#3f6212` (was 1.28) | 6.53 | 5.58 | 7.08 | 5.99 |
 | `--rate-ok` `#854d0e` (was 1.30) | 6.32 | 5.40 | 6.85 | 5.80 |
-| `--note` `#4f46e5` | 5.80 | 4.95 | 6.29 | 5.32 |
+| `--note` `#475a8a` | 6.25 | 5.34 | 6.78 | 5.74 |
 | `--note-vocal` `#0369a1` | 5.47 | 4.67 | 5.93 | 5.02 |
 | `--note-suspect` `#b45309` (a mark, 3:1) | 4.63 | 3.96 | 5.02 | 4.25 |
 | `--line-strong` `#7f84aa` (a control's edge, 3:1) | 3.35 | 2.86: no controls straight on `--bg-deep` | 3.63 | 3.07 |
 
 | Pair | Ratio |
 |---|---|
-| `--accent-ink` `#ffffff` on `--accent`, `--accent-hover`, `--accent-pressed` | 5.93, 7.64, 9.80 |
-| `--ink` on `--accent-soft` `#fbefd2`; `--accent` on it | 15.43, 5.19 |
+| `--accent-ink` `#ffffff` on `--accent`, `--accent-hover`, `--accent-pressed` | 6.49, 8.29, 10.42 |
+| `--ink` on `--accent-soft` `#ede6fd`; `--accent` on it | 14.55, 5.36 |
 | `--ink` on `--loop-bg` `#dbe4f0`, on `--weak-bg` `#fdf0d5` | 13.74, 15.61 |
-| `--warn` on `--weak-bg` | 5.88 |
+| `--warn` on `--weak-bg` | 6.28 |
 | `--on-strong` on `--danger-strong` | 6.47 |
-| `--note` on `--scene-near`, on `--scene-star-near` | 4.07, 3.05 |
-| `--accent-hover`, `--accent-pressed` on `--bg`, `--surface`, `--surface-2` | 7.05, 7.64, 6.46; 9.04, 9.80, 8.29 |
-| `--cool` on `--accent-soft` | 4.79 |
-| The logo on light: helm `--accent`, plume `--cool`, name `--ink` on `--bg`; on `--surface` | 5.47, 5.05, 16.26; 5.93, 5.47, 17.63 |
-| The dark theme's brass `#f2c14e` on the light `--bg` | **1.55**: use the `-on-light` logo |
+| `--note` on `--scene-near`, on `--scene-star-near` | 4.39, 3.29 |
+| `--accent-hover`, `--accent-pressed` on `--bg`, `--surface`, `--surface-2` | 7.65, 8.29, 7.02; 9.62, 10.42, 8.82 |
+| `--cool` on `--accent-soft` | 4.52 |
+| The logo on light: helm `--accent`, plume `--cool`, name `--ink` on `--bg`; on `--surface` | 5.99, 5.05, 16.26; 6.49, 5.47, 17.63 |
+| The dark theme's violet `#b79bff` on the light `--bg` | **2.12**: use the `-on-light` logo |
 
 #### Control states
 
