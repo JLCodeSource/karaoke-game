@@ -167,7 +167,6 @@ export async function remoteLink({ fetchImpl = (input, init) => fetch(input, ini
 
 /** What the desk's codes do on the TV: show or hide the "connect a remote" code and the mic code, and say so aloud. */
 export interface JoinScreen {
-  remoteCode(show: boolean): void;
   /** Show a mic code (`fresh`: a new one, not the one already shown), or take it away. */
   micCode(show: boolean, fresh: boolean): void;
   /** A line for the live region (screen readers); the codes appearing and going are announced here. */
@@ -181,7 +180,46 @@ export interface JoinCodes {
   micJoined(joined: boolean): void;
 }
 
-/** The TV's codes follow the desk: a small connect-a-remote code while no remote is connected, a mic code only when asked for. */
+/** How long the host panel stays after the last pointer or key input. */
+export const HOST_PANEL_IDLE_MS = 5000;
+/** The song's own keys, and the modifiers pressed on their way to a shortcut: none of them asks for the host panel. */
+const NOT_FOR_THE_PANEL = new Set([" ", "ArrowLeft", "ArrowRight", "v", "V", "Shift", "Control", "Alt", "Meta"]);
+
+export interface HostPanel {
+  /** The pointer moved, or a finger or button went down. */
+  pointer(): void;
+  /** A key with no modifier: H opens and closes, Escape closes, any other that is not the song's opens. */
+  key(key: string): void;
+  /** Whether focus is inside the panel, which holds it open. */
+  focused(inside: boolean): void;
+}
+
+/** The host's controls on the party screen: there while someone at the TV is using it, gone otherwise. */
+export function createHostPanel(show: (open: boolean) => void): HostPanel {
+  let open = false;
+  let inside = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const set = (next: boolean): void => {
+    clearTimeout(timer);
+    open = next;
+    if (!open) inside = false; // a hidden element keeps no focus
+    show(open);
+    if (open) timer = setTimeout(() => set(inside), HOST_PANEL_IDLE_MS);
+  };
+  return {
+    pointer: () => set(true),
+    key(key) {
+      if (key === "Escape") set(false);
+      else if (key === "h" || key === "H") set(!open);
+      else if (!NOT_FOR_THE_PANEL.has(key)) set(true);
+    },
+    focused(value) {
+      inside = value;
+    },
+  };
+}
+
+/** The TV's codes follow the desk: the connect-a-remote code is always on the page, a mic code only when asked for. */
 export function createJoinCodes(screen: JoinScreen): JoinCodes {
   let remotes: number | null = null; // before the first look the TV knows nothing
   let asked: number | null = null; // the number of the last ask for a mic code the TV has seen
@@ -191,7 +229,6 @@ export function createJoinCodes(screen: JoinScreen): JoinCodes {
       if (state.remotes !== remotes) {
         const first = remotes === null;
         remotes = state.remotes;
-        screen.remoteCode(remotes === 0);
         if (remotes === 0) screen.announce(first ? "Scan the code to connect a remote" : "Remote disconnected. Scan the code to connect a remote");
         else screen.announce("Remote connected");
       }

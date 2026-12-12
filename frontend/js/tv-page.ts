@@ -7,14 +7,13 @@ import { isHost } from "./account.js";
 import { byId as $, keyIsTaken, say } from "./dom.js";
 import { controlMessage, type ControlId } from "./controls.js";
 import type { LinkHealth } from "./phone.js";
-import { soloUrl } from "./play-mode.js";
 import { showQr } from "./qr-svg.js";
 import { createQueueClient, describeTurn, type Turn } from "./queue.js";
 import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushControl, pushNewSinger, pushRecordingState, tvPlayerSearch } from "./tv-bridge.js";
 import { createTvRoom } from "./tv-room.js";
 import { askForCode, singerNames, type CodeScreen } from "./singer-code.js";
 import { insecureNotice, showSecureNotice } from "./secure-context.js";
-import { createDirector, createJoinCodes, headline, HTTPS_NOTE, remoteLink, type JoinScreen, type RemoteLink, type Scoreboard, type TvScreen } from "./tv.js";
+import { createDirector, createHostPanel, createJoinCodes, headline, HTTPS_NOTE, remoteLink, type JoinScreen, type RemoteLink, type Scoreboard, type TvScreen } from "./tv.js";
 import { watchDesk } from "./tv-desk.js";
 import { createPerformanceKeeper } from "./tv-recording.js";
 import { saveTurnResult, songBoard } from "./performances.js";
@@ -74,8 +73,17 @@ $("tv-video-reset").onclick = () => videoPanel.reset();
 /** The keys that work the song: a keyboard or a presenter's clicker at the TV. */
 const SONG_KEYS: Readonly<Record<string, ControlId>> = { ArrowLeft: "back5", ArrowRight: "forward5" };
 
+const hostPanelBox = $("tv-host-panel");
+const hostPanel = createHostPanel((open) => {
+  hostPanelBox.hidden = !open;
+});
+for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type, () => hostPanel.pointer());
+hostPanelBox.addEventListener("focusin", () => hostPanel.focused(true));
+hostPanelBox.addEventListener("focusout", () => hostPanel.focused(false));
+
 window.addEventListener("keydown", (event) => {
-  const { key } = event as KeyboardEvent;
+  const { key, altKey, ctrlKey, metaKey } = event as KeyboardEvent;
+  if (!altKey && !ctrlKey && !metaKey) hostPanel.key(key);
   if (key === "v") {
     video.setMode(nextVideoMode(video.mode()));
     showMode();
@@ -252,7 +260,6 @@ const screen: TvScreen = {
     drawUpNext(upcoming, more);
   },
   play(turn) {
-    $<HTMLAnchorElement>("tv-solo").href = soloUrl(turn);
     $("tv-idle").hidden = turn !== null;
     if (armed) return open(turn);
     waiting = { turn };
@@ -297,9 +304,8 @@ function showRemote(link: RemoteLink): void {
   showSecureNotice("tv-secure-note", "tv-secure-switch", insecureNotice(window.isSecureContext, location.href, link));
 }
 
-/** The codes the TV shows on its own account: the connect-a-remote one here, the mic one on the player in the frame. */
+/** The mic code the TV shows when asked for, on the player; the remote's own code is on the join card all the time. */
 const joinScreen: JoinScreen = {
-  remoteCode: (show) => void ($("tv-remote-code").hidden = !show),
   micCode: (show, fresh) => rooms.code(show, fresh),
   announce,
 };

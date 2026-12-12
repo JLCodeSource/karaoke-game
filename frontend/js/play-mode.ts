@@ -1,20 +1,10 @@
 // The playing page's two modes, both in player.html: solo (one person at this device) and party (the night's screen,
 // which runs the player in its frame). tv.html is the party screen's old address and goes to player.html in party mode.
-import { turnUrl, type Turn } from "./queue.js";
-
 export type PlayMode = "solo" | "party";
 
 /** The mode the address asks for. */
 export function playMode(search: string): PlayMode {
   return new URLSearchParams(search).get("mode") === "party" ? "party" : "solo";
-}
-
-/** The solo player, on the song on stage when there is one. */
-export function soloUrl(turn: Pick<Turn, "song_id" | "singers"> | null): string {
-  if (!turn) return "player.html";
-  const params = new URLSearchParams(turnUrl(turn));
-  params.delete("queue"); // solo does not move the night's queue on
-  return `player.html?${params}`;
 }
 
 /** Whether this address is the party screen itself: party mode, and not the song inside its frame (`tv=1`). */

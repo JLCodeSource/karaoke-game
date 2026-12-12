@@ -145,3 +145,14 @@ def _stilled(sheet: str) -> set[str]:
 @pytest.mark.parametrize(("sheet", "selector"), [*_moving("tv.css"), *_moving("player.css")])
 def test_every_tv_transition_stops_for_reduced_motion(sheet: str, selector: str) -> None:
     assert selector in _stilled(sheet), f"{sheet} {selector} moves even when the room asks for reduced motion"
+
+
+def test_the_party_sidebar_has_no_controls_and_the_host_panel_holds_them() -> None:
+    """Design review 2, T2: with nothing touched the TV shows no select box or button; a host's panel has them."""
+    party = (CSS.parent / "player.html").read_text().split('id="party"', 1)[1]
+    aside, rest = party.split("<aside>", 1)[1].split("</aside>", 1)
+    assert not re.findall(r"<(select|button)\b", aside), "the party sidebar has controls"
+    assert 'id="tv-host-panel"' in rest, "no host panel after the sidebar"
+    panel = rest.split('id="tv-host-panel"', 1)[1]
+    for control in ("tv-video-mode", "tv-video-reset", "tv-code-singer", "tv-code-show", "tv-solo"):
+        assert f'id="{control}"' in panel, control

@@ -3,7 +3,7 @@
 // about the two.
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 import { held, oneNote } from "../harness/wav.mjs";
-import { clearQueue, queueSong } from "../harness/queue.mjs";
+import { clearQueue, leaveRemote, queueSong } from "../harness/queue.mjs";
 import { joinPath } from "../harness/phone.mjs";
 
 const ROOMS = "/api/v1/phone/rooms";
@@ -47,7 +47,6 @@ for (const [button, note, result] of [
     await expect(tv.page.locator("#second-result"), "the results end in one line about both").toHaveText(result, { timeout: 60_000 });
 
     await clearQueue(remote.context.request);
-    await remote.page.close();
-    await expect(tv.page.locator("#tv-remote-code")).toBeVisible({ timeout: 60_000 });
+    await leaveRemote(tv, remote);
   });
 }

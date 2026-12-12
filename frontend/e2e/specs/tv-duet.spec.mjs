@@ -2,7 +2,7 @@
 // own, and one leaving does not take the other with them.
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 import { held, oneNote } from "../harness/wav.mjs";
-import { clearQueue, queueSong } from "../harness/queue.mjs";
+import { clearQueue, leaveRemote, queueSong } from "../harness/queue.mjs";
 import { joinPath } from "../harness/phone.mjs";
 
 const ROOMS = "/api/v1/phone/rooms";
@@ -42,6 +42,7 @@ test("a duet: two phones sing one turn on the TV, each with a score", async ({ o
 
   // the TV makes a code for a named singer: the room's join link with their name to fill in, and its QR code
   await expect(tv.page.locator("#tv-code-singer option")).toHaveText(["Ann", "Bob"]);
+  await tv.page.keyboard.press("Tab"); // a key at the TV opens the host panel
   await tv.page.locator("#tv-code-singer").selectOption("Bob");
   await tv.page.locator("#tv-code-show").click();
   await expect(tv.page.locator("#tv-code-qr svg")).toBeVisible();
@@ -52,7 +53,6 @@ test("a duet: two phones sing one turn on the TV, each with a score", async ({ o
   await expect(song.locator("#phone-status"), "the first singer's phone is still there").toHaveText("Phone connected.");
   await clearQueue(remote.context.request);
 
-  // the remote leaves, and the TV shows its code again: the next test finds a stack with no remote connected
-  await remote.page.close();
-  await expect(tv.page.locator("#tv-remote-code")).toBeVisible({ timeout: 60_000 });
+  // the remote leaves, and the TV says so: the next test finds a stack with no remote connected
+  await leaveRemote(tv, remote);
 });

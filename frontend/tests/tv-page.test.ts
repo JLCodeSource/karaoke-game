@@ -133,9 +133,9 @@ test("the idle screen and the start screen carry no code", () => {
   for (const gone of ["tv-idle-qr", "tv-start-qr", "tv-start-link", "tv-start-note"]) assert.equal(html.includes(`id="${gone}"`), false, gone);
 });
 
-test("when a remote connects, its code and link text go, and the live region says so", async () => {
+test("when a remote connects its code stays for later guests, and the live region says so", async () => {
   await desk(1, 0);
-  assert.equal(page.el("tv-remote-code").hidden, true);
+  assert.equal(page.el("tv-remote-code").hidden, false, "#tv-qr is hidden");
   assert.match(page.el("tv-join-status").textContent, /remote connected/i);
 });
 
@@ -430,4 +430,49 @@ test("the singer's video box moves with the arrow keys, keeps its place, and Res
   await page.el("tv-video-reset").fire("click");
   assert.equal(box.style["left"], "");
   assert.equal(storage.data.has("karaoke.tv.video.place"), false);
+});
+
+// The host panel: the controls that need a mouse or a keyboard, out of the sofa's sight until someone at the TV wants them.
+const panel = () => page.el("tv-host-panel");
+const fromWindow = (type: string, fields: object = {}): void => windowHandlers[type]?.forEach((fn) => fn({ target: page.el("tv-root"), preventDefault() {}, ...fields }));
+const idle = async (): Promise<void> => {
+  assert.ok(timers.pending.some(({ ms }) => ms === 5000), "the panel is waiting out its 5 s");
+  await timers.run();
+};
+
+test("the host panel is hidden until the pointer moves, and goes again 5 s later", async () => {
+  assert.equal(panel().hidden, true, "#tv-host-panel is showing at the start");
+  fromWindow("pointermove");
+  assert.equal(panel().hidden, false);
+  await idle();
+  assert.equal(panel().hidden, true);
+});
+
+test("H opens and closes the host panel, Escape closes it, and another key opens it", () => {
+  fromWindow("keydown", { key: "h" });
+  assert.equal(panel().hidden, false);
+  fromWindow("keydown", { key: "H" });
+  assert.equal(panel().hidden, true);
+  fromWindow("keydown", { key: "Tab" });
+  assert.equal(panel().hidden, false);
+  fromWindow("keydown", { key: "Escape" });
+  assert.equal(panel().hidden, true);
+});
+
+test("the song's own keys and a modified key leave the host panel shut; V still changes the video layout", () => {
+  const before = page.el("tv-video-mode").value;
+  for (const key of [" ", "ArrowLeft", "ArrowRight", "v", "Shift", "Control", "Alt", "Meta"]) fromWindow("keydown", { key });
+  fromWindow("keydown", { key: "r", ctrlKey: true });
+  assert.equal(panel().hidden, true);
+  assert.notEqual(page.el("tv-video-mode").value, before);
+});
+
+test("focus inside the host panel holds it open", async () => {
+  fromWindow("pointermove");
+  await panel().fire("focusin");
+  await idle();
+  assert.equal(panel().hidden, false);
+  await panel().fire("focusout");
+  await idle();
+  assert.equal(panel().hidden, true);
 });

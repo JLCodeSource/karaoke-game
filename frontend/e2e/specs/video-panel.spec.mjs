@@ -3,7 +3,7 @@
 // and a video stream arrives through the page's own video sink, as a phone's camera does.
 import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 import { oneNote } from "../harness/wav.mjs";
-import { clearQueue, queueSong } from "../harness/queue.mjs";
+import { clearQueue, leaveRemote, queueSong } from "../harness/queue.mjs";
 
 const TITLE = "Panel One Note";
 
@@ -63,9 +63,9 @@ test("the video box moves, resizes, stays inside the screen, is kept, and resets
   await show();
   expect(Math.abs((await rect()).x - edge.x), "the place is kept").toBeLessThan(2);
 
+  await tv.page.keyboard.press("Tab"); // a key at the TV opens the host panel
   await tv.page.locator("#tv-video-reset").click();
   expect(Math.abs((await rect()).x - start.x), "reset puts it back").toBeLessThan(2);
   await clearQueue(remote.context.request);
-  await remote.page.close();
-  await expect(tv.page.locator("#tv-remote-code")).toBeVisible({ timeout: 60_000 });
+  await leaveRemote(tv, remote);
 });
