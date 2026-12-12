@@ -193,6 +193,17 @@
         <ol id="tv-song-board"></ol>
       </div>
     </section>
+    <section id="tv-handover" aria-live="polite" hidden>
+      <h2 class="heading">Up next</h2>
+      <p id="tv-handover-who"></p>
+      <p id="tv-handover-title"></p>
+      <p id="tv-handover-artist"></p>
+      <div id="tv-handover-mic-line">
+        <div id="tv-handover-qr" class="qr" role="img" aria-label="QR code to connect a phone"></div>
+        <p><span id="tv-handover-dot" aria-hidden="true" hidden></span><span id="tv-handover-mic-text"></span></p>
+      </div>
+      <p id="tv-handover-count" aria-live="off"></p>
+    </section>
     <div id="tv-idle"><img class="brand-lockup" src="img/brand/lockup.svg" alt="Karaoke Knight"><strong>Nobody is singing yet</strong></div>
   </main>
   <aside>
@@ -219,6 +230,7 @@
       <p id="tv-join-status" class="sr-only" role="status"></p>
       <p id="tv-problem" role="status" hidden></p>
       <p id="tv-no-host" class="note" role="note" hidden></p>
+      <p id="tv-no-mic" class="note" role="note" hidden></p>
     </div>
   </aside>
   <div id="tv-host-panel" class="card" hidden>

@@ -13,7 +13,7 @@ import { backingOf, installRoomKeeper, installVideoSink, parseReport, pushContro
 import { createTvRoom } from "./tv-room.js";
 import { askForCode, singerNames, type CodeScreen } from "./singer-code.js";
 import { insecureNotice, showSecureNotice } from "./secure-context.js";
-import { createDirector, createHostPanel, createJoinCodes, headline, HTTPS_NOTE, remoteLink, type JoinScreen, type RemoteLink, type Scoreboard, type TvScreen } from "./tv.js";
+import { createDirector, createHostPanel, createJoinCodes, HANDOVER_SECONDS, headline, HTTPS_NOTE, remoteLink, type HandoverView, type JoinScreen, type RemoteLink, type Scoreboard, type TvScreen } from "./tv.js";
 import { watchDesk } from "./tv-desk.js";
 import { createPerformanceKeeper } from "./tv-recording.js";
 import { saveTurnResult, songBoard } from "./performances.js";
@@ -24,6 +24,8 @@ import { sameName } from "./names.js";
 const params = new URLSearchParams(location.search);
 const stage = $("tv-stage"); // where the song's player runs: in this page (play-start.ts puts the player there)
 const seconds = params.get("results") === null ? NaN : Number(params.get("results"));
+/** How long the hand-over waits (`?handover=`, in seconds; 0 starts each turn at once). */
+const handoverSeconds = params.get("handover") === null ? HANDOVER_SECONDS : Math.max(0, Number(params.get("handover")) || 0);
 
 /** Whether the browser lets a page start sound by itself (Chrome says; elsewhere one press is needed). */
 const autoplayAllowed = (): boolean => (navigator as { getAutoplayPolicy?: (type: string) => string }).getAutoplayPolicy?.("mediaelement") === "allowed";
@@ -84,6 +86,7 @@ hostPanelBox.addEventListener("focusout", () => hostPanel.focused(false));
 window.addEventListener("keydown", (event) => {
   const { key, altKey, ctrlKey, metaKey } = event as KeyboardEvent;
   if (!altKey && !ctrlKey && !metaKey) hostPanel.key(key);
+  if (key === "Enter" && !keyIsTaken(event as KeyboardEvent, /^(select|input|button|a)$/i)) director.startNow();
   if (key === "v") {
     video.setMode(nextVideoMode(video.mode()));
     showMode();
@@ -248,9 +251,36 @@ const codeScreen: CodeScreen = {
 };
 $("tv-code-show").onclick = () => void askForCode(codeSinger.value, room.joinCode, codeScreen);
 
+let micsReady = 0; // the turn's singers with a microphone connected
+let remoteQr = ""; // the remote's code, shown again on the hand-over for a singer with no remote open
+
+function drawHandover(view: HandoverView | null): void {
+  $("tv-handover").hidden = view === null;
+  showQr($("tv-handover-qr"), view && !view.ready ? remoteQr : "");
+  if (!view) return;
+  const write = (id: string, text: string): void => {
+    if ($(id).textContent !== text) $(id).textContent = text; // an unchanged line is not read aloud again
+  };
+  write("tv-handover-who", view.who);
+  write("tv-handover-title", view.title);
+  write("tv-handover-artist", view.artist);
+  write("tv-handover-mic-text", view.mic);
+  write("tv-handover-count", `Starting in ${view.count}`);
+  $("tv-handover-dot").hidden = !view.ready;
+}
+
 const screen: TvScreen = {
-  clear() {},
-  handover() {},
+  clear(next) {
+    if (next && rooms.next(next.singers)) room.release(); // before the hand-over, so the next singer's phone stays
+    open(null);
+    say("tv-no-mic", null);
+    $("tv-idle").hidden = true;
+    drawBoards(null);
+  },
+  handover(view) {
+    drawHandover(view);
+    if (view && !armed) $("tv-start-box").hidden = false;
+  },
   show({ now, upcoming, more }) {
     room.singers(now?.singers ?? []); // a duet may be joined mid-song
     noteTakeOver(now);
@@ -263,6 +293,7 @@ const screen: TvScreen = {
   },
   play(turn) {
     $("tv-idle").hidden = turn !== null;
+    if (turn && handoverSeconds && !micsReady) say("tv-no-mic", "No microphone yet: tap Start microphone on your phone");
     if (armed) return open(turn);
     waiting = { turn };
     $("tv-start-box").hidden = false;
@@ -278,15 +309,21 @@ const screen: TvScreen = {
   },
 };
 
-const director = createDirector({ queue: createQueueClient(), screen, scores: { night: () => nightBoard(nightBegan), song: (songId) => songBoard(songId).catch(() => []) }, saveResult: (entryId, score, details) => saveTurnResult(entryId, score, details), ...(Number.isFinite(seconds) ? { resultsMs: seconds * 1000 } : {}) });
+const director = createDirector({ handoverSeconds, queue: createQueueClient(), screen, scores: { night: () => nightBoard(nightBegan), song: (songId) => songBoard(songId).catch(() => []) }, saveResult: (entryId, score, details) => saveTurnResult(entryId, score, details), ...(Number.isFinite(seconds) ? { resultsMs: seconds * 1000 } : {}) });
 
 $("tv-start").onclick = () => {
   armed = true;
   $("tv-start-box").hidden = true;
   void $("tv-root").requestFullscreen?.()?.catch(() => {}); // a TV tab looks best full screen; the browser may say no
   if (waiting) open(waiting.turn);
+  else director.restart(); // nobody has seen the hand-over yet: count it from the top
   waiting = null;
 };
+room.onMics((ready) => {
+  micsReady = ready;
+  if (ready) say("tv-no-mic", null);
+  director.mics(ready);
+});
 
 window.addEventListener("message", (event: MessageEvent) => {
   const report = event.origin === location.origin ? parseReport(event.data) : null;
@@ -298,6 +335,7 @@ window.addEventListener("message", (event: MessageEvent) => {
 
 /** The remote's address, QR code and (when it is not https) the note. */
 function showRemote(link: RemoteLink): void {
+  remoteQr = link.qrSvg;
   showQr($("tv-qr"), link.qrSvg);
   const address = $<HTMLAnchorElement>("tv-remote-link");
   address.textContent = link.url;

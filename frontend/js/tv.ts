@@ -289,7 +289,7 @@ export interface JoinCodes {
 /** How long the host panel stays after the last pointer or key input. */
 export const HOST_PANEL_IDLE_MS = 5000;
 /** The song's own keys, and the modifiers pressed on their way to a shortcut: none of them asks for the host panel. */
-const NOT_FOR_THE_PANEL = new Set([" ", "ArrowLeft", "ArrowRight", "v", "V", "Shift", "Control", "Alt", "Meta"]);
+const NOT_FOR_THE_PANEL = new Set([" ", "Enter", "ArrowLeft", "ArrowRight", "v", "V", "Shift", "Control", "Alt", "Meta"]);
 
 export interface HostPanel {
   /** The pointer moved, or a finger or button went down. */

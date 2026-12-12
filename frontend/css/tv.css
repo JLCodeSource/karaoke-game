@@ -26,6 +26,20 @@ body.party > .site-header, body.party > main { display: none; }
 #tv-idle .brand-lockup, #tv-start-box .brand-lockup { width: clamp(14rem, 34vw, 44rem); }
 body.party:has(#tv-start-box:not([hidden])) #tv-idle .brand-lockup { visibility: hidden; } /* one logo at a time: the start state covers the idle one */
 #tv-idle strong { font-size: clamp(2rem, 5vw, 6rem); color: var(--accent); }
+/* The hand-over before each turn, over the whole stage: who is next, what they sing, and their microphone. */
+#tv-handover { position: absolute; inset: 0; z-index: 3; display: grid; place-content: center; justify-items: center; text-align: center; gap: var(--space-3); padding: 3.5vh 3.5vw; background: var(--bg-deep); animation: tv-handover-in var(--slow) var(--ease); transition: opacity var(--slow) var(--ease), display var(--slow) allow-discrete; }
+#tv-handover[hidden] { display: none; opacity: 0; }
+@keyframes tv-handover-in { from { opacity: 0; transform: translateY(2%); } }
+@keyframes tv-name-in { from { transform: scale(.96); } }
+#tv-handover p { margin: 0; font-size: clamp(1.2rem, 2.2vw, 3rem); font-variant-numeric: tabular-nums; }
+#tv-handover .heading { font-size: clamp(1rem, 1.6vw, 2rem); }
+#tv-handover #tv-handover-who { font-size: clamp(2.4rem, 5.4vw, 7rem); font-weight: 800; line-height: 1.05; color: var(--accent); animation: tv-name-in var(--slow) var(--ease); }
+#tv-handover #tv-handover-title { font-size: var(--text-2xl); color: var(--ink); }
+#tv-handover #tv-handover-artist { font-size: clamp(1.1rem, 1.9vw, 2.4rem); color: var(--dim); }
+#tv-handover-mic-line { display: flex; align-items: center; justify-content: center; gap: var(--space-5); }
+#tv-handover-dot { display: inline-block; width: .6em; height: .6em; margin-right: .4em; border-radius: 50%; background: var(--ok); }
+#tv-handover-dot[hidden] { display: none; }
+
 /* Between turns: the night's ranking and the song's all-time board, over the player's results. */
 #tv-boards { position: absolute; inset: 0; z-index: 2; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2vw; padding: 3vw; background: var(--scrim); align-content: start; }
 #tv-root .board h2 { margin: 0 0 1vw; font-size: clamp(1.2rem, 2vw, 2.6rem); letter-spacing: .2em; text-transform: uppercase; color: var(--cool); }
