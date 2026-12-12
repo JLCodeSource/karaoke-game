@@ -52,11 +52,13 @@ body.party:has(#tv-start-box:not([hidden])) #tv-idle .brand-lockup { visibility:
 #tv-host-panel { position: fixed; left: 3.5vw; bottom: 3.5vh; z-index: 4; max-width: min(28rem, 93vw); max-height: 93vh; overflow: auto; display: flex; flex-direction: column; gap: var(--space-3); font-size: clamp(1rem, 1.6vw, 2rem); }
 #tv-host-panel[hidden] { display: none; }
 #tv-host-panel :is(.btn, select) { font: inherit; min-height: var(--tap); }
+#tv-host-panel a.btn { text-align: center; align-content: center; }
 #tv-root .qr { width: clamp(9rem, 15vw, 20rem); background: var(--paper); padding: .6vw; border-radius: .8vw; }
 #tv-root .qr svg { display: block; width: 100%; height: auto; shape-rendering: crispEdges; }
 #tv-root .qr:empty { display: none; }
 #tv-root .note { color: var(--warn); font-size: clamp(1rem, 1.5vw, 2rem); margin: .4vw 0 0; }
 #tv-remote-link { display: block; font-size: clamp(1.1rem, 1.9vw, 2.4rem); color: var(--ink); word-break: break-all; font-weight: 600; }
+#tv-join-line { margin: .4vw 0 0; font-size: clamp(1rem, 1.5vw, 2rem); }
 #tv-remote-code { display: contents; } /* its parts stay cells of the card's grid during a song */
 #tv-remote-code[hidden] { display: none; }
 #tv-root .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* for the live region: read aloud, not drawn */
@@ -75,5 +77,6 @@ body.party:has(#tv-start-box:not([hidden])) #tv-idle .brand-lockup { visibility:
 #tv-root:has(#tv-stage:not([hidden])) #tv-score-box { display: flex; align-items: baseline; justify-content: space-between; gap: 1.2vw; }
 #tv-root:has(#tv-stage:not([hidden])) .join { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 1.2vw; }
 #tv-root:has(#tv-stage:not([hidden])) :is(#tv-score-box, .join) h2 { margin: 0; }
-#tv-root:has(#tv-stage:not([hidden])) .join h2 { grid-column: 2; grid-row: 1; }
-#tv-root:has(#tv-stage:not([hidden])) .join .qr { grid-column: 1; grid-row: 1; width: clamp(9rem, min(15vw, 24vh), 20rem); }
+#tv-root:has(#tv-stage:not([hidden])) .join h2 { grid-column: 2; grid-row: 1; align-self: end; }
+#tv-root:has(#tv-stage:not([hidden])) #tv-join-line { grid-column: 2; grid-row: 2; align-self: start; }
+#tv-root:has(#tv-stage:not([hidden])) .join .qr { grid-column: 1; grid-row: 1 / span 2; width: clamp(9rem, min(15vw, 24vh), 20rem); }
