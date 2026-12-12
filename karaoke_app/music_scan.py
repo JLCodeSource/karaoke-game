@@ -70,11 +70,12 @@ def inside(root: Path, relative: str) -> Path:
         raise OutsideFolderError(relative)
     # realpath only normalises (it follows links without opening anything); the check comes before any other use
     target = os.path.realpath(os.path.join(base, relative))
-    if target == base:
+    # only what passes this startswith check leaves here: CodeQL reads it as the guard on every later use
+    if target.startswith(base + os.sep):
         return Path(target)
-    if not target.startswith(base + os.sep):
-        raise OutsideFolderError(relative)
-    return Path(target)
+    if target == base:
+        return Path(base)
+    raise OutsideFolderError(relative)
 
 
 def lyrics_kind(text: str | None) -> Lyrics:
