@@ -134,7 +134,7 @@ Open <http://localhost:8000/>. On a fresh install the library shows **Get starte
    scanned in the background. To look somewhere other than `~/Music`, set `MUSIC_HOST_ROOT` in `.env` and restart (`docker compose up -d`).
 3. **Choose songs.** In the library tick the songs you want and press **Add selected to the game**: each is separated, its
    notes are found, and it is ready to sing. Lyrics and covers are found where they are missing ([storage.md](storage.md#your-music-folders)).
-4. **Sing.** In the library press **Sing now** beside a song, then **Enable microphone** and **Play**. For an evening with
+4. **Sing.** In the library press **Sing now** beside a song, then **Microphone** and **Play**. For an evening with
    several singers press **Add to queue** instead: the night's queue sits beside the list, and **Start the first turn**
    begins it.
 
