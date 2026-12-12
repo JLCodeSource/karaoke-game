@@ -70,7 +70,9 @@ input[type="range"] { accent-color: var(--accent); padding: 0; }
 
 /* the site header: the app's name, leading home, and the main nav, on every desktop page */
 .site-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); padding: var(--space-2) var(--space-5); background: var(--surface); border-bottom: 1px solid var(--line); }
-.site-name { font-weight: 800; letter-spacing: .18em; text-transform: uppercase; color: var(--accent); text-decoration: none; }
+.site-name { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 800; letter-spacing: .18em; text-transform: uppercase; color: var(--accent); text-decoration: none; }
+/* the mark beside the name: the one-colour logo as a mask, so it takes the theme's accent */
+.site-name::before { content: ""; flex: none; width: 1.75rem; height: 1.75rem; background: currentColor; -webkit-mask: url("../img/brand/mark-mono.svg") center / contain no-repeat; mask: url("../img/brand/mark-mono.svg") center / contain no-repeat; }
 .site-header nav { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .site-header nav a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 var(--space-3); border-radius: var(--radius-md); color: var(--ink); text-decoration: none; }
 .site-header nav a:hover { background: var(--surface-2); }
@@ -80,3 +82,6 @@ input[type="range"] { accent-color: var(--accent); padding: 0; }
 
 /* a song's difficulty, on the library and the playing page */
 .stars { color: var(--warn); font-size: .85rem; letter-spacing: 1px; }
+
+/* the logo with its name, where a screen introduces the app (the party screen before and between songs) */
+.brand-lockup { display: block; width: min(100%, 20rem); height: auto; margin-inline: auto; }

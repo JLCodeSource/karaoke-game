@@ -3,7 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Karaoke Player</title>
+  <title>Sing · Karaoke Knight</title>
+  <link rel="icon" href="favicon.ico" sizes="48x48">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/ui.css">
   <link rel="stylesheet" href="css/player.css">
@@ -11,7 +15,7 @@
 </head>
 <body>
 <header class="site-header">
-  <a class="site-name" href="./">Karaoke</a>
+  <a class="site-name" href="./">Karaoke Knight</a>
   <nav aria-label="Main"><a href="./">Library</a><a href="tv.html" aria-current="page">Play</a><a href="account.html">Account</a></nav>
   <span id="site-who" class="site-who" hidden></span>
 </header>
@@ -188,7 +192,7 @@
         <ol id="tv-song-board"></ol>
       </div>
     </section>
-    <div id="tv-idle"><strong>Nobody is singing yet</strong></div>
+    <div id="tv-idle"><img class="brand-lockup" src="img/brand/lockup.svg" alt="Karaoke Knight"><strong>Nobody is singing yet</strong></div>
   </main>
   <aside>
     <div id="tv-score-box" class="card" hidden>
@@ -234,6 +238,7 @@
   </aside>
 </div>
 <div id="tv-start-box" hidden>
+  <img class="brand-lockup" src="img/brand/lockup.svg" alt="Karaoke Knight">
   <p>The browser needs one press before it lets the TV make sound.</p>
   <button id="tv-start" class="btn">Start the night</button>
 </div>
