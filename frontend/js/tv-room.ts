@@ -58,7 +58,8 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
     const seats = client?.seats() ?? [];
     const chosen = singerSeats(seats, singers);
     const first = chosen[0] ?? seats[0];
-    const second = chosen.find((seat) => seat !== null && seat !== first) ?? null;
+    const joined = seats.find((seat) => seat.mic && seat.join !== "" && seat !== first && !chosen.includes(seat)); // not named by the turn
+    const second = chosen.find((seat) => seat !== null && seat !== first) ?? joined ?? null;
     primaryId = first?.id ?? null;
     return { first, second, name: second ? singers[chosen.indexOf(second)] || second.name || "Singer 2" : "" };
   };
