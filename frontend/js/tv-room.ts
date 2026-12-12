@@ -1,6 +1,7 @@
 // The TV page's hold on the night's phone room: each turn's player in the frame gets a link to it that behaves like
 // the one a player of its own opens (phone.ts), while the room and the call with the phone stay with this page.
 import type { openPhoneLink, PhoneLink } from "./phone.js";
+import type { Join } from "./phone.js";
 import type { SingerFeed } from "./second-singer.js";
 import { defaultFetch } from "./http.js";
 import { fetchJoinCode, type JoinCode } from "./join-code.js";
@@ -31,6 +32,8 @@ interface Player {
   media: MediaStream | null;
   /** The second singer's sound as the player was last told of it, null for none. */
   second: MediaStream | null;
+  /** How that second singer joined, as the player was last told. */
+  secondJoin: Join;
 }
 
 export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks) => new MediaStream(tracks), fetchImpl = defaultFetch }: TvRoomOptions = {}): TvRoom {
@@ -64,8 +67,10 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
     const to = player;
     const { second, name } = roles();
     const audio = second?.audio ?? null;
-    if (!to || to.second === audio) return;
+    const join = second?.join ?? "";
+    if (!to || (to.second === audio && (!audio || to.secondJoin === join))) return;
     to.second = audio;
+    to.secondJoin = join;
     const mine = ++seconds;
     if (!second || !audio) return tell((request) => request.onSecond?.(null));
     void client?.networkDelay(second.id).then((delay) => {
@@ -146,7 +151,7 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
   const open = async (request: LinkRequest): Promise<PhoneLink> => {
     player = null; // the last player hears nothing of what this one asks
     const held = await roomFor(request);
-    const mine: Player = { request, sound: null, media: null, second: null };
+    const mine: Player = { request, sound: null, media: null, second: null, secondJoin: "" };
     player = mine;
     setTimeout(() => catchUp(held, mine)); // once the player has its link in hand
     const seatId = (): string | undefined => roles().first?.id;
