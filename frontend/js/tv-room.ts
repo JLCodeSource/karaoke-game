@@ -54,6 +54,10 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
   let lost = false; // a connected phone has gone: say when it is back
   let opening: Promise<unknown> = Promise.resolve(); // one player at a time
 
+  let mics: (ready: number) => void = () => {};
+  /** How many of the turn's singers have a connected microphone. */
+  const countMics = (): void => mics(singerSeats(client?.seats() ?? [], singers).filter((seat) => seat && connected.has(seat.id)).length);
+
   const tell = (say: (request: LinkRequest) => void): void => {
     try {
       if (player) say(player.request);
@@ -131,6 +135,7 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
     }
     // a connection or its health changes nothing of who sings what
     if (event.type !== "seat-connected" && event.type !== "seat-health") recast();
+    countMics();
   };
   /** The room the player asked for: the one held, or another (none held yet, or the player wants a fresh one). */
   const roomFor = async ({ room, release }: LinkRequest): Promise<RoomClient> => {
@@ -184,8 +189,15 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
     return opened;
   };
   return Object.assign(link, {
-    onMics(_listen: (ready: number) => void): void {},
-    release(): void {},
+    onMics(listen: (ready: number) => void): void {
+      mics = listen;
+    },
+    release(): void {
+      client?.release();
+      connected.clear();
+      lost = false;
+      countMics();
+    },
     async joinCode(singer: string): Promise<JoinCode> {
       if (!client) throw new Error("No phone room yet: it opens with the first turn");
       return fetchJoinCode(client.room, singer, fetchImpl);
@@ -194,6 +206,7 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
       if (names.join("\n") === singers.join("\n")) return;
       singers = [...names];
       recast();
+      countMics();
     },
   });
 }

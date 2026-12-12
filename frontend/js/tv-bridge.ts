@@ -241,11 +241,16 @@ export function installRoomKeeper(target: object, link?: RoomKeeper["link"]): Ni
     onHealth(next) {
       health = next;
     },
-    next: () => false,
-    turn(next) {
-      const key = JSON.stringify(next ?? []);
-      handover = singers !== null && key !== singers;
+    next(names) {
+      const key = JSON.stringify(names ?? []);
+      const changed = singers !== null && key !== singers;
       singers = key;
+      handover = false;
+      return changed;
+    },
+    turn(names) {
+      const changed = this.next(names);
+      handover = changed;
     },
   };
 }
