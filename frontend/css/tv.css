@@ -21,7 +21,6 @@ body.party > .site-header, body.party > main { display: none; }
 #tv-root[data-video="box"] #tv-video-box .panel-grip { display: block; }
 #tv-root[data-video="background"] #tv-video-box { left: auto !important; top: auto !important; width: auto !important; } /* a place kept for the box does not move the dimmed background */
 #tv-root[data-video="background"] #tv-video-box { position: absolute; inset: 0; pointer-events: none; opacity: .35; mix-blend-mode: screen; z-index: 1; }
-#tv-video-mode { background: var(--bg); color: var(--ink); border: 1px solid var(--dim); border-radius: .4em; padding: .2em .5em; }
 #tv-rec, #tv-link { /* the header's status badges, at its right */ margin-left: auto; font-size: clamp(1rem, 1.8vw, 2.4rem); font-weight: 700; color: var(--on-strong); background: var(--danger-strong); border-radius: .4em; padding: .15em .6em; }
 #tv-idle { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 1.5vw; padding: 4vw; }
 #tv-idle .brand-lockup, #tv-start-box .brand-lockup { width: clamp(14rem, 34vw, 44rem); }
@@ -53,6 +52,7 @@ body.party:has(#tv-start-box:not([hidden])) #tv-idle .brand-lockup { visibility:
 #tv-host-panel[hidden] { display: none; }
 #tv-host-panel :is(.btn, select) { font: inherit; min-height: var(--tap); }
 #tv-host-panel a.btn { text-align: center; align-content: center; }
+#tv-video-mode { background: var(--bg); color: var(--ink); border: 1px solid var(--dim); border-radius: .4em; padding: .2em .5em; }
 #tv-root .qr { width: clamp(9rem, 15vw, 20rem); background: var(--paper); padding: .6vw; border-radius: .8vw; }
 #tv-root .qr svg { display: block; width: 100%; height: auto; shape-rendering: crispEdges; }
 #tv-root .qr:empty { display: none; }
