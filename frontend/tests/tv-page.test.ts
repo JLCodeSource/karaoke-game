@@ -411,3 +411,17 @@ test("when another phone takes the turn over, the player in the frame is told wh
   await queueChanged(turns(["t2", "singing", ["Dee"]])); // the next turn is its own player's
   assert.deepEqual(told, ["Cat"]);
 });
+
+test("the singer's video box moves with the arrow keys, keeps its place, and Reset position puts it back", async () => {
+  const area = page.el("tv-main"), box = page.el("tv-video-box");
+  const rect = (left: number, top: number, width: number, height: number) => () => ({ left, top, width, height });
+  Object.assign(area, { getBoundingClientRect: rect(0, 0, 1600, 900) });
+  Object.assign(box, { getBoundingClientRect: rect(32, 18, 320, 240) });
+  await box.fire("keydown", { key: "ArrowRight" } as never);
+  assert.notEqual(box.style["left"], undefined);
+  assert.match(box.style["left"] ?? "", /%$/);
+  assert.match(storage.data.get("karaoke.tv.video.place") ?? "", /"x":/);
+  await page.el("tv-video-reset").fire("click");
+  assert.equal(box.style["left"], "");
+  assert.equal(storage.data.has("karaoke.tv.video.place"), false);
+});
