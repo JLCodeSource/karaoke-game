@@ -24,7 +24,17 @@ test("a karaoke night: the TV, the host's remote and three phones", async ({ ope
   const tv = await open("tv", { allow: SIGNED_OUT });
   const roomsOpened = [];
   tv.page.on("response", (r) => r.request().method() === "POST" && r.url().endsWith(ROOMS) && roomsOpened.push(r));
-  await tv.page.goto("/tv.html?results=4");
+  await tv.page.goto("/tv.html?results=4&handover=3");
+  // every time the heading names someone new, note whether the last song's stage was still showing
+  await tv.page.evaluate(() => {
+    window.singerChanges = [];
+    let last = "";
+    new MutationObserver(() => {
+      const who = document.getElementById("tv-who").textContent;
+      if (who && who !== last) window.singerChanges.push([who, document.getElementById("tv-stage").hidden]);
+      last = who;
+    }).observe(document.getElementById("tv-who"), { childList: true });
+  });
   await expect(tv.page.locator("#tv-remote-link")).toHaveText(/\/remote\.html$/);
   await expect(tv.page.locator("#tv-qr svg")).toBeVisible();
   const remotePath = new URL(await tv.page.locator("#tv-remote-link").textContent()).pathname;
@@ -74,7 +84,9 @@ test("a karaoke night: the TV, the host's remote and three phones", async ({ ope
 
   // --- Cat's turn: after the results the TV moves on by itself, lets Ann's phone go, and Cat's phone joins the same
   // room; it drops and comes back
-  await expect(tv.page.locator("#tv-who")).toHaveText(catAccount.name, { timeout: 15_000 });
+  await expect(tv.page.locator("#tv-handover-who"), "the hand-over names Cat before her song").toHaveText(catAccount.name, { timeout: 15_000 });
+  await expect(tv.page.locator("#tv-stage")).toBeHidden();
+  await expect(tv.page.locator("#tv-who")).toHaveText(catAccount.name);
   await expect(ann.page.locator("#status")).toHaveText(/next singer/, { timeout: 15_000 });
   await joinPhone(cat.page, tv.page, joinUrl);
   await cat.page.reload(); // the phone drops (a reload): one tap, and its resume secret takes it back in
@@ -91,6 +103,9 @@ test("a karaoke night: the TV, the host's remote and three phones", async ({ ope
   await joinPhone(bob.page, tv.page, joinUrl);
   await expect(tv.page.locator("#tv-score-label")).toHaveText("Final score", { timeout: 30_000 });
   expect(roomsOpened, "one phone room for the whole night").toHaveLength(1);
+  const changes = await tv.page.evaluate(() => window.singerChanges);
+  expect(changes.map(([who]) => who), "the turns, as the heading named them").toEqual(["Ann", catAccount.name, bobAccount.name]);
+  expect(changes.filter(([, stageHidden]) => !stageHidden), "a song showing under the next singer's name").toEqual([]);
 
   // --- the night ends: the queue is empty, the idle TV shows the night's ranking
   await expect(tv.page.locator("#tv-idle")).toBeVisible({ timeout: 15_000 });

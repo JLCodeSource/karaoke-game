@@ -22,7 +22,7 @@ setGlobal(
 installQuietEvents();
 const windowHandlers: Record<string, ((event: unknown) => void)[]> = {};
 setGlobal("window", { addEventListener: (type: string, fn: (event: unknown) => void) => void (windowHandlers[type] ??= []).push(fn) });
-setGlobal("location", { search: "", origin: "http://tv.test" });
+setGlobal("location", { search: "?handover=0", origin: "http://tv.test" });
 setGlobal("navigator", { getAutoplayPolicy: (type: string) => (type === "mediaelement" ? "allowed" : "disallowed") });
 await import("../js/tv-page.js");
 await settle();
