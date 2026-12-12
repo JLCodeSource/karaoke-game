@@ -5,8 +5,8 @@ import { test, expect, SIGNED_OUT } from "../harness/fixtures.mjs";
 test("the video box moves, resizes, stays inside the screen, is kept, and resets", async ({ open }) => {
   const tv = await open("tv-hd", { allow: SIGNED_OUT });
   await tv.page.goto("/tv.html?video=box");
-  await expect(tv.page.locator("#tv-remote-link"), "the party screen has started").toHaveText(/\/remote\.html$/); // its script loads after the page does
   const box = tv.page.locator("#tv-video-box");
+  await expect(box, "the panel's handlers are on (its script loads after the page does)").toHaveAttribute("data-panels-ready", "true");
   // no camera is needed to try the panel: show the box, and take the idle screen (which a singer's video is never shown over) away, and lay out as a box, as a stream does
   const show = () => tv.page.evaluate(() => { document.getElementById("tv-video-box").hidden = false; document.getElementById("tv-idle").hidden = true; document.getElementById("tv-root").dataset.video = "box"; });
   await show();
