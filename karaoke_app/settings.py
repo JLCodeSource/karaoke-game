@@ -50,6 +50,11 @@ def _float_env(name: str, default: float) -> float:
     return float(os.getenv(name, str(default)))
 
 
+def music_forced_read_only() -> bool:
+    """MUSIC_READ_ONLY says the music folder is mounted read-only (anything but unset or "false")."""
+    return os.getenv("MUSIC_READ_ONLY", "").strip().lower() not in ("", "false")
+
+
 @dataclass(frozen=True)
 class Settings:
     source_bucket: str
@@ -104,7 +109,7 @@ class Settings:
     find_missing_pause_seconds: float = DEFAULT_FIND_MISSING_PAUSE_SECONDS  # FIND_MISSING_PAUSE_SECONDS
     # the separation options an import runs, fastest first: the first makes the song playable, the rest run later
     import_separation_options: tuple[str, ...] = ()
-    music_writable: bool = False  # mounted read-write (MUSIC_READ_ONLY=false): a host may rename files
+    music_writable: bool = True  # mounted read-write (not MUSIC_READ_ONLY=true); renaming also needs the Admin switch
 
     @property
     def first_import_option(self) -> str:
@@ -186,7 +191,7 @@ def get_settings() -> Settings:
         find_missing_pause_seconds=_float_env("FIND_MISSING_PAUSE_SECONDS", DEFAULT_FIND_MISSING_PAUSE_SECONDS),
         enrich_online=os.getenv("ENRICH_ONLINE", "1") != "0",
         import_separation_options=_fastest_first(os.getenv("IMPORT_SEPARATION_OPTIONS", DEFAULT_IMPORT_SEPARATION_OPTIONS)),
-        music_writable=os.getenv("MUSIC_READ_ONLY", "true").strip().lower() == "false",
+        music_writable=not music_forced_read_only(),
         karaoke_host=os.getenv("KARAOKE_HOST", "").strip() or None,
         https=os.getenv("KARAOKE_HTTPS", "") not in ("", "0"),
         https_port=_int_env("HTTPS_PORT", 8443),

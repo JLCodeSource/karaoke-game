@@ -15,7 +15,7 @@ Everything else talks over the compose network, where nothing is published.
 
 | Service | For | Published (host → container) | LAN can reach it | Runs as | Root filesystem | Secrets come from |
 | --- | --- | --- | --- | --- | --- | --- |
-| `karaoke-app` | phones, the TV player, the batch runner | `HOST_PORT_API` (8000) → 5000 | **yes, on purpose**: it is the game | `app` (uid 1000) | read-only, `/tmp` tmpfs 256 MB, music folder read-only | `.env`: `KARAOKE_API_KEY`, `MINIO_*`, `POSTGRES_PASSWORD`, `REDPANDA_SASL_*` |
+| `karaoke-app` | phones, the TV player, the batch runner | `HOST_PORT_API` (8000) → 5000 | **yes, on purpose**: it is the game | `app` (uid 1000) | read-only, `/tmp` tmpfs 256 MB, music folder read-write, but the app writes only once an administrator allows renaming (`MUSIC_READ_ONLY=true` keeps it read-only) | `.env`: `KARAOKE_API_KEY`, `MINIO_*`, `POSTGRES_PASSWORD`, `REDPANDA_SASL_*` |
 | `caddy` (profile `https`) | phones that need HTTPS for microphone and camera | `HTTPS_PORT` (8443) → 443, `HTTP_PORT` (8088) → 80 | **yes, on purpose** | `DATA_UID` (10001), no capabilities | writable `/data` (certificates), `/config` tmpfs | none |
 | `separation-service` | the game's own broker traffic; health for humans | `HOST_PORT_SEPARATION` (5002) → 5000 | no: `127.0.0.1` | `vscode` (uid 1000), no sudo | read-only, `/tmp` on a disk volume (the model cache) | `.env`: `MINIO_*`, `REDPANDA_SASL_*` |
 | `notes-service` | broker traffic; health for humans | `HOST_PORT_NOTES` (5003) → 5000 | no: `127.0.0.1` | `app` (uid 1001) | read-only, `/tmp` tmpfs 256 MB | `.env`: `MINIO_*`, `REDPANDA_SASL_*` |

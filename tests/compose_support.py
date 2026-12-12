@@ -36,10 +36,18 @@ def base_resolved(env: dict[str, str]) -> dict[str, dict[str, object]]:
     return resolved(("docker-compose.yml",), env)
 
 
+def service_settings(service: str, env: dict[str, str]) -> dict[str, object]:
+    """What the base file gives SERVICE under ENV, as compose resolves it."""
+    services = base_resolved(env)["services"]
+    assert isinstance(services, dict)
+    settings = services[service]
+    assert isinstance(settings, dict)
+    return settings
+
+
 def service_environment(service: str, **env: str) -> dict[str, str]:
     """What the base file gives SERVICE as its environment under ENV."""
-    services = base_resolved(stack_environment(**env))["services"]
-    environment = services[service]["environment"]  # type: ignore[index]
+    environment = service_settings(service, stack_environment(**env))["environment"]
     assert isinstance(environment, dict)
     return {str(k): str(v) for k, v in environment.items()}
 

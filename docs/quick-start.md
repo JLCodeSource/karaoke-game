@@ -32,7 +32,7 @@ cp .env.example .env
 |---|---|
 | `REDPANDA_SASL_PASSWORD` | a random string: `openssl rand -hex 24`. Use hex: the broker splits the login at the first `:`. `REDPANDA_SASL_USER` can stay `karaoke`. |
 | `POSTGRES_PASSWORD` | a random string: `openssl rand -hex 24` |
-| `MUSIC_HOST_ROOT` | optional: a folder other than `~/Music` that holds your music. Leave it empty and `~/Music` is mounted read-only at `/music`; you pick folders inside it in step 6, and your files are never changed. |
+| `MUSIC_HOST_ROOT` | optional: a folder other than `~/Music` that holds your music. Leave it empty and `~/Music` is mounted at `/music`; you pick folders inside it in step 6, and your files are never changed unless an administrator allows renaming. |
 | `KARAOKE_API_KEY` | a random string: `openssl rand -hex 24`. The key for scripts and the API, which add and change songs without a signed-in host (step 6). |
 | `MINIO_ROOT_PASSWORD` and `MINIO_SECRET_KEY` | the same new password, at least 8 characters. `MINIO_ROOT_USER` and `MINIO_ACCESS_KEY` must stay equal too. |
 
@@ -58,7 +58,7 @@ first.
   still `sudo ops/migrate-data-ownership.sh` ([containers-and-network.md](security/containers-and-network.md)).
 - The folders belong to `DATA_UID` afterwards, so reading them by hand needs `sudo`. To keep them yours instead, put
   your own ids in `.env` before the first start: `DATA_UID=$(id -u)` and `DATA_GID=$(id -g)`.
-- Your music needs no setting: your `~/Music` folder is mounted read-only and is never changed. Open the first-run
+- Your music needs no setting: your `~/Music` folder is mounted and is never changed unless an administrator allows renaming. Open the first-run
   guide (or the "Your music" page) and pick the folders in it that hold songs ([storage.md](storage.md#your-music-folders)).
   If `~/Music` does not exist, run `mkdir -p ~/Music` before the first start (otherwise Docker creates it empty and
   owned by root, which does no harm, but you would need `sudo` to put songs in it). To look somewhere other than

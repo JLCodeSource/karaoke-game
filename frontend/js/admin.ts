@@ -23,10 +23,13 @@ const SETTINGS = "/api/v1/admin/settings";
 
 export interface Settings {
   acoustid_key: { set: boolean; source: "app" | "env" | null };
+  renaming: { allowed: boolean; read_only: boolean };
 }
 
 export const readSettings = (options?: CallOptions) => call<Settings>(SETTINGS, options);
 export const saveAcoustidKey = (key: string, options?: CallOptions) =>
   call<null>(`${SETTINGS}/acoustid-key`, { method: "PUT", body: { key }, ...options });
+export const allowRenaming = (allowed: boolean, options?: CallOptions) =>
+  call<null>(`${SETTINGS}/renaming`, { method: "PUT", body: { allowed }, ...options });
 export const removeAcoustidKey = (options?: CallOptions) =>
   call<null>(`${SETTINGS}/acoustid-key`, { method: "DELETE", ...options });

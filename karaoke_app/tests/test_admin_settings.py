@@ -15,12 +15,14 @@ from db import make_engine
 
 SETTINGS = "/api/v1/admin/settings"
 KEY = f"{SETTINGS}/acoustid-key"
+RENAMING = f"{SETTINGS}/renaming"
 ACOUSTID = "invented-acoustid-key"
 
 
 @pytest.fixture(autouse=True)
 def clean_settings(monkeypatch: pytest.MonkeyPatch, database_url: str, api: TestClient) -> None:  # noqa: ARG001 - after the app migrated
     monkeypatch.delenv("ACOUSTID_KEY", raising=False)
+    monkeypatch.delenv("MUSIC_READ_ONLY", raising=False)
     monkeypatch.setenv("KARAOKE_API_KEY", "an-invented-api-key")
     if asyncio.run(_sql(database_url, "SELECT to_regclass('app_settings')")) != ["(None,)"]:
         asyncio.run(_sql(database_url, "DELETE FROM app_settings"))
@@ -81,3 +83,37 @@ def test_a_blank_key_is_refused(api: TestClient, accounts: OnAccounts) -> None:
     signed_in_admin(api, accounts)
     assert api.put(KEY, json={"key": "   "}).status_code == 422
     assert key_state(api) == {"set": False, "source": None}
+
+
+def renaming(api: TestClient) -> dict[str, object]:
+    answer = api.get(SETTINGS)
+    assert answer.status_code == 200, answer.text
+    state: dict[str, object] = answer.json()["renaming"]
+    return state
+
+
+def test_renaming_files_is_off_until_an_administrator_allows_it(api: TestClient, accounts: OnAccounts) -> None:
+    signed_in_admin(api, accounts)
+    assert renaming(api) == {"allowed": False, "read_only": False}
+    assert api.put(RENAMING, json={"allowed": True}).status_code == 204
+    assert renaming(api) == {"allowed": True, "read_only": False}
+    assert logged(api)[-1] == ("Root", "allow renaming files", None)
+    assert api.put(RENAMING, json={"allowed": False}).status_code == 204
+    assert renaming(api) == {"allowed": False, "read_only": False}
+    assert logged(api)[-1] == ("Root", "stop renaming files", None)
+
+
+def test_the_environment_only_sets_how_renaming_starts(
+    api: TestClient, accounts: OnAccounts, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    signed_in_admin(api, accounts)
+    monkeypatch.setenv("MUSIC_READ_ONLY", "false")
+    assert renaming(api) == {"allowed": True, "read_only": False}
+    api.put(RENAMING, json={"allowed": False})
+    assert renaming(api) == {"allowed": False, "read_only": False}
+
+
+def test_a_forced_read_only_mount_is_reported(api: TestClient, accounts: OnAccounts, monkeypatch: pytest.MonkeyPatch) -> None:
+    signed_in_admin(api, accounts)
+    monkeypatch.setenv("MUSIC_READ_ONLY", "true")
+    assert renaming(api) == {"allowed": False, "read_only": True}
