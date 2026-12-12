@@ -14,6 +14,10 @@ from tests.frontend_support import CSS, FRONTEND, PAGES, rule, site_header, them
 
 BRAND = FRONTEND / "img" / "brand"
 LOGOS = [f"{shape}{version}.svg" for shape in ("mark", "lockup") for version in ("", "-on-light", "-mono")]
+# The brand's accent is brass (docs/design/brand.md). The logo leads: tokens.css still holds the accent it had before
+# the brand, and karaoke-frontend-ds-colour-roles sets --accent to these values. When it has, drop this and the test
+# reads the accent from the theme like the other roles.
+BRASS = {"dark": {"--accent": "#f2c14e"}, "light": {"--accent": "#8a5a00"}}
 DRAWN_WITH = {"svg", "title", "g", "path", "rect"}  # shapes only: no text, fonts, pictures, styles or links
 
 
@@ -49,7 +53,7 @@ def test_the_logo_is_drawn_with_paths_alone(name: str) -> None:
 )
 def test_the_logo_is_coloured_from_the_theme_it_sits_on(version: str, ground: str, roles: list[str]) -> None:
     """The palette and the logo are one thing: the helm is the accent, the plume the cool colour, the name the ink."""
-    colours = theme(ground)
+    colours = theme(ground) | BRASS[ground]
     assert _fills((BRAND / version).read_text()) == {colours[role] for role in roles}
 
 
