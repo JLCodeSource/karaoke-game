@@ -62,19 +62,20 @@ export function createTvRoom({ openClient = openRoomClient, makeStream = (tracks
     primaryId = first?.id ?? null;
     return { first, second, name: second ? singers[chosen.indexOf(second)] || second.name || "Singer 2" : "" };
   };
-  /** Tell the player of the second singer's sound when it is a new one, or gone. */
+  /** Tell the player of the second singer's sound when it is a new one, or gone, or when they say how they joined. */
   const handSecond = (): void => {
     const to = player;
     const { second, name } = roles();
     const audio = second?.audio ?? null;
     const join = second?.join ?? "";
-    if (!to || (to.second === audio && (!audio || to.secondJoin === join))) return;
+    const unchanged = to?.second === audio && (!audio || to.secondJoin === join); // no sound, nothing to say about how
+    if (!to || unchanged) return;
     to.second = audio;
     to.secondJoin = join;
     const mine = ++seconds;
     if (!second || !audio) return tell((request) => request.onSecond?.(null));
     void client?.networkDelay(second.id).then((delay) => {
-      if (mine === seconds && player === to) tell((request) => request.onSecond?.({ name, audio, delay, join: second.join }));
+      if (mine === seconds && player === to) tell((request) => request.onSecond?.({ name, audio, delay, join }));
     });
   };
   /** The seats or their names changed: the player may have a different singer, or one more, or one less. */
