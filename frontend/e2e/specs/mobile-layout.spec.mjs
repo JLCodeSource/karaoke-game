@@ -104,7 +104,7 @@ const underTheBar = () => {
   window.scrollTo(0, document.documentElement.scrollHeight);
   const bar = document.querySelector(".transport").getBoundingClientRect();
   return [...document.querySelectorAll("main button, main select, main summary, main input")]
-    .filter((e) => !e.closest(".transport") && e.getClientRects().length > 0)
+    .filter((e) => !e.closest(".transport") && e.checkVisibility()) // a shut drawer's contents still have boxes
     .filter((e) => { const box = e.getBoundingClientRect(); return box.bottom > bar.top && box.top < bar.bottom && box.right > bar.left && box.left < bar.right; })
     .map((e) => e.id || e.textContent.trim().slice(0, 30));
 };
@@ -116,6 +116,8 @@ test("nothing on the playing page hides under its bar", async ({ open, seed }) =
   for (const { width, height, size } of SIZES) {
     await page.setViewportSize({ width, height });
     expect(await page.evaluate(underTheBar), `${size}: controls under the bar`).toEqual([]);
+    const room = await page.evaluate(() => [parseFloat(getComputedStyle(document.querySelector("main")).paddingBottom), document.querySelector(".transport").getBoundingClientRect().height]);
+    expect(room[0], `${size}: the page ends with room for the bar`).toBeGreaterThanOrEqual(room[1]);
   }
   await page.setViewportSize(SIZES[0]);
   expect((await page.locator(".transport").boundingBox()).height, "one row").toBeLessThanOrEqual(72);
