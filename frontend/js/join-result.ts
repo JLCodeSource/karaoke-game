@@ -1,6 +1,17 @@
-// stub: the test asks for the line first
+// The line that ends a turn with two voices: one performance for a duet, a head-to-head for singers who compete.
 import type { Join } from "./phone.js";
 
-export function joinedResult(_how: Join, _first: { name: string; score: number }, _second: { name: string; score: number }): string {
-  return "";
+interface Voice {
+  name: string;
+  score: number;
+}
+
+export function joinedResult(how: Join, first: Voice, second: Voice): string {
+  if (how === "duet") return `${first.name} & ${second.name}, a duet: ${Math.round((first.score + second.score) / 2)}`;
+  if (how === "compete") {
+    if (first.score === second.score) return `${first.name} and ${second.name} tie at ${first.score}`;
+    const [win, lose] = first.score > second.score ? [first, second] : [second, first];
+    return `${win.name} beats ${lose.name}, ${win.score} to ${lose.score}`;
+  }
+  return `${first.name}: ${first.score}, ${second.name}: ${second.score}`;
 }
