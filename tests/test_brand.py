@@ -13,7 +13,16 @@ import pytest
 from tests.frontend_support import CSS, FRONTEND, PAGES, rule, site_header, theme
 
 BRAND = FRONTEND / "img" / "brand"
-LOGOS = [f"{shape}{version}.svg" for shape in ("mark", "lockup") for version in ("", "-on-light", "-mono")]
+# Each version of the logo: the ground it is for, and the roles its parts are coloured with.
+VERSIONS: dict[str, tuple[str, list[str]]] = {
+    "mark.svg": ("dark", ["--accent", "--cool"]),
+    "lockup.svg": ("dark", ["--accent", "--cool", "--ink"]),
+    "mark-on-light.svg": ("light", ["--accent", "--cool"]),
+    "lockup-on-light.svg": ("light", ["--accent", "--cool", "--ink"]),
+    "mark-mono.svg": ("light", ["--ink"]),
+    "lockup-mono.svg": ("light", ["--ink"]),
+}
+LOGOS = sorted(VERSIONS)
 # The brand's accent is brass (docs/design/brand.md). The logo leads: tokens.css still holds the accent it had before
 # the brand, and karaoke-frontend-ds-colour-roles sets --accent to these values. When it has, drop this and the test
 # reads the accent from the theme like the other roles.
@@ -40,21 +49,12 @@ def test_the_logo_is_drawn_with_paths_alone(name: str) -> None:
     assert 'aria-label="Karaoke Knight"' in svg, f"{name} does not say what it is"
 
 
-@pytest.mark.parametrize(
-    ("version", "ground", "roles"),
-    [
-        ("mark.svg", "dark", ["--accent", "--cool"]),
-        ("lockup.svg", "dark", ["--accent", "--cool", "--ink"]),
-        ("mark-on-light.svg", "light", ["--accent", "--cool"]),
-        ("lockup-on-light.svg", "light", ["--accent", "--cool", "--ink"]),
-        ("mark-mono.svg", "light", ["--ink"]),
-        ("lockup-mono.svg", "light", ["--ink"]),
-    ],
-)
-def test_the_logo_is_coloured_from_the_theme_it_sits_on(version: str, ground: str, roles: list[str]) -> None:
+@pytest.mark.parametrize("name", LOGOS)
+def test_the_logo_is_coloured_from_the_theme_it_sits_on(name: str) -> None:
     """The palette and the logo are one thing: the helm is the accent, the plume the cool colour, the name the ink."""
+    ground, roles = VERSIONS[name]
     colours = theme(ground) | BRASS[ground]
-    assert _fills((BRAND / version).read_text()) == {colours[role] for role in roles}
+    assert _fills((BRAND / name).read_text()) == {colours[role] for role in roles}
 
 
 # What each page's <head> links, by rel: the favicon (an ICO for browsers that take no SVG), the icon a phone puts on
