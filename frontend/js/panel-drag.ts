@@ -2,8 +2,7 @@
 import { movePanel, panelKey, resizePanel, type Panel, type PanelStore } from "./panel-layout.js";
 
 /** The part of an element this needs: events, and focus. */
-export interface PanelElement {
-  addEventListener(type: string, handler: (event: never) => void): void;
+export interface PanelElement extends EventTarget {
   /** Keep the pointer's events coming to this element while it is down (where the browser has it). */
   setPointerCapture?(pointerId: number): void;
 }
@@ -42,8 +41,9 @@ export function movablePanel({ box, grip, store, view, shape }: MovablePanelOpti
     return shape * (width / height);
   };
   let drag: { how: "move" | "resize"; from: Panel; x: number; y: number } | null = null;
+  const on = (element: PanelElement, type: string, handler: (event: PanelEvent) => void): void => element.addEventListener(type, handler as unknown as EventListener);
   const begin = (element: PanelElement, how: "move" | "resize") =>
-    element.addEventListener("pointerdown", (event: PanelEvent) => {
+    on(element, "pointerdown", (event) => {
       event.preventDefault();
       event.stopPropagation(); // the corner is inside the panel: only the corner's drag starts
       element.setPointerCapture?.(event.pointerId);
@@ -64,11 +64,11 @@ export function movablePanel({ box, grip, store, view, shape }: MovablePanelOpti
     store.write(view.place());
   };
   for (const element of [box, grip]) {
-    element.addEventListener("pointermove", follow);
-    element.addEventListener("pointerup", finish);
-    element.addEventListener("pointercancel", finish);
+    on(element, "pointermove", follow);
+    on(element, "pointerup", finish);
+    on(element, "pointercancel", finish);
   }
-  box.addEventListener("keydown", (event: PanelEvent) => {
+  on(box, "keydown", (event) => {
     const moved = panelKey(view.place(), event.key, event.shiftKey, ratio());
     if (!moved) return;
     event.preventDefault();

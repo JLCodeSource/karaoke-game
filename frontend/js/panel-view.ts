@@ -4,10 +4,28 @@ import type { PanelView } from "./panel-drag.js";
 /** The part of an element this needs. */
 export interface ViewElement {
   getBoundingClientRect(): { left: number; top: number; width: number; height: number };
-  style: Record<string, string>;
-  classList: { add(name: string): void; remove(name: string): void };
+  style: Pick<CSSStyleDeclaration, "left" | "top" | "width">;
+  classList: Pick<DOMTokenList, "add" | "remove">;
 }
 
-export function elementPanelView(_box: ViewElement, _area: ViewElement): PanelView {
-  return { area: () => ({ left: 0, top: 0, width: 1, height: 1 }), place: () => ({ x: 0, y: 0, w: 0 }), show: () => {} };
+/** The panel `box` moves in `area` (a positioned element); its place is `left`, `top` and `width` in percent of the area. */
+export function elementPanelView(box: ViewElement, area: ViewElement): PanelView {
+  return {
+    area: () => {
+      const { left, top, width, height } = area.getBoundingClientRect();
+      return { left, top, width, height };
+    },
+    place() {
+      const a = area.getBoundingClientRect();
+      const b = box.getBoundingClientRect();
+      return { x: ((b.left - a.left) / a.width) * 100, y: ((b.top - a.top) / a.height) * 100, w: (b.width / a.width) * 100 };
+    },
+    show(panel) {
+      box.style.left = panel ? `${panel.x}%` : "";
+      box.style.top = panel ? `${panel.y}%` : "";
+      box.style.width = panel ? `${panel.w}%` : "";
+      if (panel) box.classList.add("placed");
+      else box.classList.remove("placed");
+    },
+  };
 }
