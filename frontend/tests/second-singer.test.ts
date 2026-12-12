@@ -68,3 +68,15 @@ test("when a later hand-over overtakes a slow one, only the later singer is list
   assert.equal(singer.track()?.name, "Cy");
   assert.equal(heard.length - stopped.length, 1, "no capture is left running but the later singer's");
 });
+
+test("the same singer saying how they joined keeps their capture and their score", async () => {
+  const { singer, stopped, sing } = rig();
+  const bo = feed("Bo");
+  await singer.take(bo);
+  sing(60);
+  const score = singer.track()?.result().summary.score;
+  await singer.take({ ...bo, join: "duet" });
+  assert.equal(singer.join(), "duet");
+  assert.deepEqual(stopped, [], "the capture goes on");
+  assert.equal(singer.track()?.result().summary.score, score, "and so does the score");
+});
