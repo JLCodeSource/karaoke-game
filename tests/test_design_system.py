@@ -6,6 +6,7 @@ buttons, inputs, cards, lists, dialogs, toasts and progress. ``components.html``
 review and for screenshot tests.
 """
 
+import colorsys
 import re
 
 import pytest
@@ -173,3 +174,54 @@ def test_text_reads_at_aa_contrast_on_its_ground(fore: str, back: str) -> None:
     dark = theme("dark")
     ratio = _contrast(dark[fore], dark[back])
     assert ratio >= 4.5, f"{fore} on {back} is {ratio:.2f}:1, under 4.5:1"
+
+
+def _hue(colour: str) -> float:
+    """The hue of a #rrggbb colour, in degrees."""
+    red, green, blue = (int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5))
+    return colorsys.rgb_to_hls(red, green, blue)[0] * 360
+
+
+def _hexes(tokens: dict[str, str]) -> dict[str, str]:
+    return {name: value for name, value in tokens.items() if re.fullmatch(r"#[0-9a-f]{6}", value)}
+
+
+@pytest.mark.parametrize("name", ["dark", "light"])
+def test_no_token_is_pink_or_magenta(name: str) -> None:
+    """The brand's accent is royal violet (docs/design/brand.md): no pink is left in either theme."""
+    pinks = {token: value for token, value in _hexes(theme(name)).items() if 300 <= _hue(value) <= 345}
+    assert not pinks, f"the {name} theme still has pink or magenta tokens: {pinks}"
+
+
+@pytest.mark.parametrize("name", ["dark", "light"])
+def test_what_is_sung_or_selected_takes_the_accent(name: str) -> None:
+    """Each theme says so itself: a var() set once on :root would keep the dark accent inside a light part."""
+    tokens = theme(name)
+    assert tokens["--sung"] == "var(--accent)"
+    assert tokens["--note-selected"] == "var(--accent)"
+
+
+def test_a_note_is_told_from_the_accent_by_its_hue() -> None:
+    """A note waiting on the roll must not look like one being sung, which is drawn in the accent."""
+    dark = theme("dark")
+    apart = abs(_hue(dark["--note"]) - _hue(dark["--accent"]))
+    assert apart >= 25, f"--note is {apart:.0f} degrees of hue from --accent"
+    assert _contrast(dark["--note"], dark["--bg-deep"]) >= 3
+    assert _contrast(dark["--note"], dark["--scene-star-near"]) >= 3
+
+
+@pytest.mark.parametrize(
+    ("script", "pattern", "token"),
+    [
+        ("roll.ts", r'\bnote: "(#[0-9a-f]{6})"', "--note"),
+        ("roll.ts", r'\bactive: "(#[0-9a-f]{6})"', "--accent"),
+        ("melody-page.ts", r'\bnote: "(#[0-9a-f]{6})"', "--note"),
+        ("melody-page.ts", r'\bselected: "(#[0-9a-f]{6})"', "--accent"),
+    ],
+)
+def test_the_canvases_repeat_the_tokens(script: str, pattern: str, token: str) -> None:
+    """The roll and the notes page draw with colours written in their scripts (karaoke-frontend-canvas-tokens will
+    read the tokens instead): until then each repeats the dark theme's value."""
+    drawn = re.search(pattern, (FRONTEND / "js" / script).read_text())
+    assert drawn, f"{script} has no colour matching {pattern}"
+    assert drawn.group(1) == theme("dark")[token], f"{script} draws {token} as {drawn.group(1)}"
