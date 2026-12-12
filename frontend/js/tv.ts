@@ -118,44 +118,68 @@ export function handoverView(turn: Turn, ready: number, count: number): Handover
   return { who, title: turn.title, artist: turn.artist ?? "", mic, ready: connected === needed, count };
 }
 
-export function createDirector({ queue, screen, scores, saveResult, handoverSeconds = 0, resultsMs = RESULTS_MS, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) }: DirectorOptions): Director {
-  let playing: string | null | undefined; // the turn in the player (null: the idle screen); undefined before the first look
-  let current: Turn | null = null;
-  let pending: unknown[] = []; // once the song has ended: the boards, and the move to the next turn
-  let saving: Promise<unknown> = Promise.resolve(); // the turn's result on its way to the server
+/** The hand-over before a turn: it counts down, hears the microphones, and starts the song at zero. */
+function createHandover(screen: Pick<TvScreen, "handover" | "play">, seconds: number, setTimer: (fn: () => void, ms: number) => unknown, clearTimer: (handle: unknown) => void) {
   let handing: { turn: Turn; left: number; timer: unknown } | null = null; // the hand-over on screen
   let ready = 0; // the singers' microphones connected now
-  /** Draw the hand-over, hurrying it along once every singer's microphone is there. */
+  /** Draw it, hurrying it along once every singer's microphone is there. */
   const draw = (): void => {
     if (!handing) return;
     if (ready >= microphonesFor(handing.turn)) handing.left = Math.min(handing.left, HANDOVER_READY_SECONDS);
     screen.handover(handoverView(handing.turn, ready, handing.left));
   };
-  const endHandover = (): void => {
+  const end = (): void => {
     if (!handing) return;
     clearTimer(handing.timer);
     handing = null;
     screen.handover(null);
   };
-  const startSong = (): void => {
+  const startNow = (): void => {
     if (!handing) return;
     const { turn } = handing;
-    endHandover();
+    end();
     screen.play(turn);
   };
   const tick = (): void => {
     if (!handing) return;
     handing.left -= 1;
-    if (handing.left <= 0) return startSong();
+    if (handing.left <= 0) return startNow();
     draw();
     handing.timer = setTimer(tick, 1000);
   };
-  const beginHandover = (turn: Turn): void => {
-    endHandover();
-    handing = { turn, left: handoverSeconds, timer: undefined };
+  const begin = (turn: Turn): void => {
+    end();
+    handing = { turn, left: seconds, timer: undefined };
     draw();
     handing.timer = setTimer(tick, 1000);
   };
+  return {
+    begin,
+    end,
+    startNow,
+    active: (): boolean => handing !== null,
+    /** The same turn, as the queue has it now (someone may have joined it). */
+    update(turn: Turn): void {
+      if (!handing) return;
+      handing.turn = turn;
+      draw();
+    },
+    mics(count: number): void {
+      ready = count;
+      draw();
+    },
+    restart(): void {
+      if (handing) begin(handing.turn);
+    },
+  };
+}
+
+export function createDirector({ queue, screen, scores, saveResult, handoverSeconds = 0, resultsMs = RESULTS_MS, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) }: DirectorOptions): Director {
+  let playing: string | null | undefined; // the turn in the player (null: the idle screen); undefined before the first look
+  let current: Turn | null = null;
+  let pending: unknown[] = []; // once the song has ended: the boards, and the move to the next turn
+  let saving: Promise<unknown> = Promise.resolve(); // the turn's result on its way to the server
+  const handover = createHandover(screen, handoverSeconds, setTimer, clearTimer);
   const cancel = (): void => {
     pending.forEach(clearTimer);
     pending = [];
@@ -184,10 +208,7 @@ export function createDirector({ queue, screen, scores, saveResult, handoverSeco
     if (changed && handoverSeconds) screen.clear(view.now);
     screen.show(view);
     if (!changed) { // the same turn: leave the song playing, or the hand-over counting
-      if (handing && view.now) {
-        handing.turn = view.now;
-        draw();
-      }
+      if (view.now) handover.update(view.now);
       return;
     }
     playing = id;
@@ -196,27 +217,22 @@ export function createDirector({ queue, screen, scores, saveResult, handoverSeco
     screen.score(null, false);
     if (current) screen.scoreboard(null);
     else void showBoards(null);
-    if (current && handoverSeconds) return beginHandover(current);
-    endHandover();
+    if (current && handoverSeconds) return handover.begin(current);
+    handover.end();
     screen.play(view.now);
   };
   const refresh = inOrder(look);
   return {
-    mics(count) {
-      ready = count;
-      draw();
-    },
-    startNow: startSong,
-    restart() {
-      if (handing) beginHandover(handing.turn);
-    },
+    mics: handover.mics,
+    startNow: handover.startNow,
+    restart: handover.restart,
     refresh,
     start() {
       void refresh();
       return queue.subscribe(() => void refresh());
     },
     report({ type, score, details }) {
-      if (!playing || handing) return;
+      if (!playing || handover.active()) return;
       screen.score(score, type === "ended");
       if (type !== "ended" || pending.length > 0) return; // the song ends once a turn
       if (details) saving = saveResult(playing, score, details).catch((err: unknown) => screen.problem(describeError(err)));
