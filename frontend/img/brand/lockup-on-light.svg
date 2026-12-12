@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 205 64" role="img" aria-label="Karaoke Knight">
+<title>Karaoke Knight</title>
+<g transform="translate(3 -2) rotate(24 32 36)">
+<path fill="#0f766e" d="M35.900 12.500 38 7.500C30 2.500 18 5.500 13 16c-3 6-3 12-1.500 18 1.500-5 3.500-8.500 6-10.900a15 15 0 0 1 18.400-10.600z"/>
+<path fill="#c2185b" fill-rule="evenodd" d="M19 27a13 13 0 0 1 26 0v8a5 5 0 0 1-5 5H24a5 5 0 0 1-5-5zM24 24.500h16a2 2 0 0 1 0 4H24a2 2 0 0 1 0-4zM25.700 32.500a1.300 1.300 0 0 1 2.600 0v3.500a1.300 1.300 0 0 1-2.600 0zM30.700 32.500a1.300 1.300 0 0 1 2.600 0v3.500a1.300 1.300 0 0 1-2.600 0zM35.700 32.500a1.300 1.300 0 0 1 2.600 0v3.500a1.300 1.300 0 0 1-2.600 0z"/>
+<path fill="#c2185b" d="M26 42h12a1.500 1.500 0 0 1 0 3H26a1.500 1.500 0 0 1 0-3zM27.500 47h9l-1 13a3.500 3.500 0 0 1-7 0z"/>
+</g>
+<path fill="#191530" fill-rule="evenodd" transform="translate(70.00 11) scale(0.2)" d="M0 0h20v42L54 0h26L43 45l39 55H56L28 61l-8 9v30H0z"/>
+<path fill="#191530" fill-rule="evenodd" transform="translate(88.80 11) scale(0.2)" d="M0 100 34 0h22l34 100H68l-6.500-20h-33L22 100zM34.900 62h20.200L45 32.400z"/>
+<path fill="#191530" fill-rule="evenodd" transform="translate(109.20 11) scale(0.2)" d="M0 0h46a30 30 0 0 1 11 57.900L80 100H56L35 60H20v40H0zM20 20v20h24a10 10 0 0 0 0-20z"/>
+<path fill="#191530" fill-rule="evenodd" transform="translate(127.60 11) scale(0.2)" d="M0 100 34 0h22l34 100H68l-6.500-20h-33L22 100zM34.900 62h20.200L45 32.400z"/>
+<path fill="#191530" fill-rule="evenodd" transform="translate(148.00 11) scale(0.2)" d="M48-2a48 52 0 0 1 0 104a48 52 0 0 1 0-104zM48 19a27 31 0 0 0 0 62a27 31 0 0 0 0-62z"/>
+<path fill="#191530" fill-rule="evenodd" transform="translate(169.60 11) scale(0.2)" d="M0 0h20v42L54 0h26L43 45l39 55H56L28 61l-8 9v30H0z"/>
+<path fill="#191530" fill-rule="evenodd" transform="translate(188.40 11) scale(0.2)" d="M0 0h62v20H20v20h34v20H20v20h42v20H0z"/>
+<path fill="#c2185b" fill-rule="evenodd" transform="translate(70.00 37) scale(0.2)" d="M0 0h20v42L54 0h26L43 45l39 55H56L28 61l-8 9v30H0z"/>
+<path fill="#c2185b" fill-rule="evenodd" transform="translate(88.80 37) scale(0.2)" d="M0 100V0h22l38 66V0h20v100H58L20 34v66z"/>
+<path fill="#c2185b" fill-rule="evenodd" transform="translate(107.20 37) scale(0.2)" d="M0 0h20v100H0z"/>
+<path fill="#c2185b" fill-rule="evenodd" transform="translate(113.60 37) scale(0.2)" d="M88.960 21.320A50 50 0 1 0 96 64V48H52v18h20.200A29 29 0 1 1 71.760 33.370z"/>
+<path fill="#c2185b" fill-rule="evenodd" transform="translate(135.60 37) scale(0.2)" d="M0 0h20v40h36V0h20v100H56V60H20v40H0z"/>
+<path fill="#c2185b" fill-rule="evenodd" transform="translate(153.20 37) scale(0.2)" d="M0 0h76v20H48v80H28V20H0z"/>
+</svg>
