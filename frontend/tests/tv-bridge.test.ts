@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { REPORT_SOURCE, VIDEO_SINK, installVideoSink, tvVideoPublisher, createReporter, parseReport, tvPlayerUrl } from "../js/tv-bridge.js";
+import { REPORT_SOURCE, VIDEO_SINK, installVideoSink, tvVideoPublisher, createReporter, parseReport, tvPlayerSearch } from "../js/tv-bridge.js";
 
 function target(): { posted: { message: unknown; origin: string }[]; postMessage(message: unknown, origin: string): void } {
   const posted: { message: unknown; origin: string }[] = [];
@@ -50,9 +50,9 @@ test("reports are told from other messages", () => {
 });
 
 test("the TV opens the player on a turn, in TV mode", () => {
-  assert.equal(tvPlayerUrl({ song_id: "s1", singers: ["Ann", "Bob"] }), "player.html?id=s1&singer=Ann+%26+Bob&queue=1&tv=1");
-  assert.equal(tvPlayerUrl({ song_id: "s1", singers: [] }), "player.html?id=s1&queue=1&tv=1");
-  assert.equal(tvPlayerUrl({ song_id: "s1", singers: [] }, { debug: "pitch", fakemic: true }), "player.html?id=s1&queue=1&debug=pitch&tv=1&fakemic=1");
+  assert.equal(tvPlayerSearch({ song_id: "s1", singers: ["Ann", "Bob"] }), "?id=s1&singer=Ann+%26+Bob&queue=1&tv=1");
+  assert.equal(tvPlayerSearch({ song_id: "s1", singers: [] }), "?id=s1&queue=1&tv=1");
+  assert.equal(tvPlayerSearch({ song_id: "s1", singers: [] }, { debug: "pitch", fakemic: true }), "?id=s1&queue=1&debug=pitch&tv=1&fakemic=1");
 });
 
 test("the player publishes video to the page that frames it, and only in TV mode", () => {

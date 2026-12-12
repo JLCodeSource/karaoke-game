@@ -156,6 +156,16 @@ export class FakeElement {
     if (this.parent) this.parent.nodes = this.parent.nodes.filter((n) => n !== this);
     this.parent = null;
   }
+  /** The element this one was cloned from, for a test to tell a copy from the original. */
+  cloneOf: FakeElement | null = null;
+  /** A copy of this element (and, when `deep`, of what is in it), not on the page. */
+  cloneNode(deep = false): FakeElement {
+    const copy = new FakeElement(this.tagName);
+    copy.className = this.className;
+    copy.cloneOf = this.cloneOf ?? this; // a copy of a copy is still of the original
+    if (deep) copy.nodes = this.nodes.map((n) => (typeof n === "string" ? n : n.cloneNode(true)));
+    return copy;
+  }
   replaceChildren(...nodes: (FakeElement | string)[]): void {
     this.nodes = [];
     this.append(...nodes);

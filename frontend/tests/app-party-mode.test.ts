@@ -1,4 +1,4 @@
-// player.html?mode=party is the party screen's other address.
+// In the party screen's address, app.js does nothing by itself: the party screen starts a player for each turn.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { setGlobal, settle } from "./fake-dom.ts";
@@ -19,7 +19,7 @@ setGlobal(
 await import("../js/app.js");
 await settle();
 
-test("asking the player for party mode opens the party screen, and loads nothing first", () => {
-  assert.deepEqual(replaced, ["tv.html?debug=1"]);
+test("app.js in party mode neither moves the page nor loads a song", () => {
+  assert.deepEqual(replaced, []);
   assert.deepEqual(asked.filter((url) => url.startsWith("/songs")), []);
 });

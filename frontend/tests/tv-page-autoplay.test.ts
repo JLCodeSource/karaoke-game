@@ -1,5 +1,6 @@
 // The TV page in a browser that lets pages start sound by itself (Chrome's autoplay policy says "allowed"): no press
 // is asked for, and with no ?results the final score stays up for the default time.
+import { usePlayer } from "../js/party-player.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { manualTimers, setGlobal, settle } from "./fake-dom.ts";
@@ -8,6 +9,8 @@ import { installQuietEvents, installTvPage } from "./tv-page-fake.ts";
 import { RESULTS_MS } from "../js/tv.js";
 
 const page = installTvPage();
+const started: string[] = [];
+usePlayer({ start: async (search) => void started.push(search), stop: async () => {} });
 const timers = manualTimers();
 setGlobal(
   "fetch",
@@ -26,8 +29,8 @@ await settle();
 
 test("the song starts at once, with no press and no overlay", () => {
   assert.equal(page.el("tv-start-box").hidden, true);
-  assert.equal(page.el("tv-frame").src, "player.html?id=s-a&queue=1&tv=1");
-  assert.equal(page.el("tv-frame").hidden, false);
+  assert.deepEqual(started, ["?id=s-a&queue=1&tv=1"]);
+  assert.equal(page.el("tv-stage").hidden, false);
 });
 
 test("the remote's link falls back to this page's own address, with the https note and no QR code", () => {

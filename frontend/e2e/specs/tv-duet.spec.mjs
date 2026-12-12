@@ -28,7 +28,7 @@ test("a duet: two phones sing one turn on the TV, each with a score", async ({ o
   await expect.poll(() => roomsOpened.length, { message: "the TV opens the night's phone room" }).toBe(1);
   const { join_url: joinUrl } = await roomsOpened[0].json();
 
-  const song = tv.page.frameLocator("#tv-frame");
+  const song = tv.page;
   const phones = [];
   for (let i = 0; i < 2; i++) {
     const phone = await open("phone", { allow: SIGNED_OUT, mic: IN_TUNE });
