@@ -232,6 +232,28 @@ These go into `tokens.css` and `ui.css`. Names that exist keep their names.
 | Danger | `--danger` | errors and destructive actions |
 | Neutral text | `--ink`, `--dim` | everything else, including status lines and hints |
 
+**The brand palette (`karaoke-brand-identity`).** The Karaoke Knight logo is drawn in three of these roles and
+nothing else: the helm is `--accent`, the plume is `--cool` and the name is `--ink`, on `--bg`. The accent family
+below is therefore the brand's, and these are its final values: the review's proposals were checked against the logo
+and against every ground, and stand unchanged. `docs/design/brand.md` has the logo's files and rules.
+
+| Brand colour | Role | Dark | Light |
+|---|---|---|---|
+| Rose | `--accent`: the helm, "Knight" in the wordmark, the main action | `#ff5ca8` | `#c2185b` |
+| Rose, hovered | `--accent-hover` | `#ff7dba` | `#a8144e` |
+| Rose, pressed | `--accent-pressed` | `#e84a97` | `#8f1043` |
+| Rose, soft | `--accent-soft`: the ground of anything selected | `#3b1d3c` | `#fbe4ee` |
+| Text on rose | `--accent-ink` | `#190a14` | `#ffffff` |
+| Plume | `--cool`: the plume, and what is live | `#5eead4` | `#0f766e` |
+| Night | `--bg`: the ground of the icons and the party screen | `#0b1020` | `#f6f5fb` |
+| Steel | `--ink`: "Karaoke" in the wordmark | `#f4f1ff` | `#191530` |
+
+- The dark theme's rose is not for light grounds (2.64:1 on the light `--bg`): a light ground takes the light
+  theme's values, which is why the logo has an `-on-light` version.
+- `--accent-pressed` is a ground for `--accent-ink`, never a text colour: as text it is 4.12:1 on the dark
+  `--surface-2`.
+- `tests/test_brand.py` keeps the logo's colours equal to these tokens, so the two cannot drift apart.
+
 New and changed tokens:
 
 | Token | Dark | Light | Why |
@@ -290,10 +312,10 @@ controls need 3:1. **Bold** fails.
 | Pair | Ratio |
 |---|---|
 | `--accent-ink` on `--accent` (the primary button) | 6.71 |
-| `--accent-ink` on `--accent-hover` (proposed) | 8.12 |
-| `--accent-ink` on `--accent-pressed` (proposed) | 5.35 |
-| `--ink` on `--accent-soft` (proposed, selected) | 13.23 |
-| `--accent` on `--accent-soft` (proposed, selected edge and label) | 5.15 |
+| `--accent-ink` on `--accent-hover` (final) | 8.12 |
+| `--accent-ink` on `--accent-pressed` (final) | 5.35 |
+| `--ink` on `--accent-soft` (final, selected) | 13.23 |
+| `--accent` on `--accent-soft` (final, selected edge and label) | 5.15 |
 | `--ink` on `--surface-3` (a button hovered) | 8.70 |
 | `--dim` on `--surface-3` | **3.89**: never put dim text on `--surface-3` |
 | `--on-strong` on `--danger-strong` (the recording badge) | 6.47 |
@@ -303,6 +325,11 @@ controls need 3:1. **Bold** fails.
 | `--ink` on `--loop-bg` (a looped lyric line) | 9.87 |
 | `--note` on `--bg-deep`, on `--scene-star-near` (notes on the roll) | 6.67, 3.09 |
 | `--focus` on `--bg`, on `--surface` | 12.80, 11.48 |
+| `--accent-hover` on `--bg`, `--surface`, `--surface-2` (final) | 8.02, 7.19, 6.26 |
+| `--accent-pressed` on `--bg`, `--surface`, `--surface-2` (a ground, not text) | 5.28, 4.74, **4.12** |
+| The logo: helm `--accent`, plume `--cool`, name `--ink` on `--bg` (a mark needs 3:1) | 6.62, 12.80, 17.01 |
+| The logo on `--bg-deep`, the party screen's ground: helm, plume, name | 6.96, 13.44, 17.87 |
+| The header's mark: `--accent` on `--surface` | 5.94 |
 
 The dark theme's text passes everywhere it is used. Its one failure is the edge of controls.
 
@@ -340,6 +367,10 @@ The dark theme's text passes everywhere it is used. Its one failure is the edge 
 | `--warn` on `--weak-bg` | 6.28 |
 | `--on-strong` on `--danger-strong` | 6.47 |
 | `--note` on `--scene-near`, on `--scene-star-near` | 4.07, 3.05 |
+| `--accent-hover`, `--accent-pressed` on `--bg`, `--surface`, `--surface-2` | 6.74, 7.30, 6.18; 8.34, 9.04, 7.65 |
+| `--cool` on `--accent-soft` | 4.54 |
+| The logo on light: helm `--accent`, plume `--cool`, name `--ink` on `--bg`; on `--surface` | 5.42, 5.05, 16.26; 5.87, 5.47, 17.63 |
+| The dark theme's rose `#ff5ca8` on the light `--bg` | **2.64**: use the `-on-light` logo |
 
 #### Control states
 
