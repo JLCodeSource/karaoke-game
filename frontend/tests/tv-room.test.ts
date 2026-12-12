@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fetchStub, reply } from "./helpers.ts";
 import { fakeImpls, type FakePc, FakeSocket, fakeStream, fakeTrack, phoneJoins, streamOf } from "./fake-rtc.ts";
+import type { Join } from "../js/phone.js";
 import { openRoomClient } from "../js/room-client.js";
 import { createTvRoom, type LinkRequest } from "../js/tv-room.js";
 
@@ -131,9 +132,9 @@ test("a player whose page is gone does no harm", async () => {
   await assert.doesNotReject(join());
 });
 
-const named = (id: string, name: string, join: "" | "duet" | "compete" = "") => ({ id, name, account: true, mic: true, video: false, join });
+const named = (id: string, name: string, join: Join = "") => ({ id, name, account: true, mic: true, video: false, join });
 /** A phone of this name joins and sends its sound; its sound is then connected. */
-async function sings(id: string, name: string, join: "" | "duet" | "compete" = ""): Promise<MediaStream> {
+async function sings(id: string, name: string, join: Join = ""): Promise<MediaStream> {
   const pc = await phoneJoins(FakeSocket.last, named(id, name, join));
   const media = fakeStream(["audio"]);
   pc.ontrack?.({ streams: [media] });
