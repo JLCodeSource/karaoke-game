@@ -98,3 +98,25 @@ test("the player on a phone: Play and the microphone in thumb reach, without scr
   // the player's finer controls (the queue's arrows, the stem mixer) are a separate bead: here, the transport row
   expect(await problems(page, ["#play", "#mic"], ".transport"), "the player at phone sizes").toEqual([]);
 });
+
+/** The controls in the page's main that the fixed bar covers once the page is scrolled to its end. */
+const underTheBar = () => {
+  window.scrollTo(0, document.documentElement.scrollHeight);
+  const bar = document.querySelector(".transport").getBoundingClientRect();
+  return [...document.querySelectorAll("main button, main select, main summary, main input")]
+    .filter((e) => !e.closest(".transport") && e.getClientRects().length > 0)
+    .filter((e) => { const box = e.getBoundingClientRect(); return box.bottom > bar.top && box.top < bar.bottom && box.right > bar.left && box.left < bar.right; })
+    .map((e) => e.id || e.textContent.trim().slice(0, 30));
+};
+
+test("nothing on the playing page hides under its bar", async ({ open, seed }) => {
+  const song = await seed.song("Harness Test Tune");
+  const { page } = await open("phone", { allow: SIGNED_OUT });
+  await openPlayer(page, song);
+  for (const { width, height, size } of SIZES) {
+    await page.setViewportSize({ width, height });
+    expect(await page.evaluate(underTheBar), `${size}: controls under the bar`).toEqual([]);
+  }
+  await page.setViewportSize(SIZES[0]);
+  expect((await page.locator(".transport").boundingBox()).height, "one row").toBeLessThanOrEqual(72);
+});
