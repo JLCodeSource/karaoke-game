@@ -174,9 +174,9 @@
     <span id="tv-link" role="status" hidden></span>
     <a id="tv-solo" href="player.html">Solo mode</a>
   </header>
-  <main>
+  <main id="tv-main">
     <div id="tv-stage" hidden></div>
-    <div id="tv-video-box" data-layout="hidden" hidden><video id="tv-video" muted playsinline autoplay aria-label="The singer"></video></div>
+    <div id="tv-video-box" data-layout="hidden" tabindex="0" role="group" aria-label="The singer's video: arrow keys move it, shift and the arrow keys resize it" hidden><video id="tv-video" muted playsinline autoplay aria-label="The singer"></video><span id="tv-video-grip" class="panel-grip" aria-hidden="true"></span></div>
     <section id="tv-boards" aria-label="Scoreboard" hidden>
       <div class="board">
         <h2>Tonight</h2>
@@ -208,6 +208,7 @@
         <option value="background">Dimmed behind the song</option>
         <option value="off">Off</option>
       </select>
+      <button id="tv-video-reset" class="btn" type="button">Reset position</button>
     </div>
     <div class="card join">
       <div id="tv-remote-code" hidden>

@@ -1,4 +1,7 @@
 // The TV page (the party screen: player.html in party mode): the night on a big screen. Wiring only: tv.ts decides, this draws.
+import { movablePanel } from "./panel-drag.js";
+import { panelStore } from "./panel-layout.js";
+import { elementPanelView } from "./panel-view.js";
 import { startTurn, stopTurn } from "./party-player.js";
 import { isHost } from "./account.js";
 import { byId as $, keyIsTaken, say } from "./dom.js";
@@ -29,6 +32,9 @@ const autoplayAllowed = (): boolean => (navigator as { getAutoplayPolicy?: (type
 let armed = autoplayAllowed();
 let waiting: { turn: Turn | null } | null = null; // the turn to play once someone has pressed Start
 
+/** The video box's height over its width (the style sheet says 4 / 3). */
+const VIDEO_SHAPE = 3 / 4;
+const videoBox = $("tv-video-box");
 const videoElement = $<HTMLVideoElement>("tv-video");
 const videoSelect = $<HTMLSelectElement>("tv-video-mode");
 /** The singer's video (a phone's camera, sent to the player in the frame): its place, and the setting that chooses it. */
@@ -39,9 +45,8 @@ const video = createVideoController({
       if (stream) await videoElement.play();
     },
     layout(layout) {
-      const box = $("tv-video-box");
-      box.hidden = layout === "hidden";
-      box.dataset["layout"] = layout;
+      videoBox.hidden = layout === "hidden";
+      videoBox.dataset["layout"] = layout;
       $("tv-root").dataset["video"] = layout;
     },
   },
@@ -57,6 +62,15 @@ videoSelect.onchange = () => {
   if (mode) video.setMode(mode);
 };
 videoElement.addEventListener("error", () => video.failed());
+/** The video box can be dragged, resized from its corner and moved with the arrow keys; where it sits is kept on this device. */
+const videoPanel = movablePanel({
+  box: videoBox,
+  grip: $("tv-video-grip"),
+  store: panelStore("karaoke.tv.video.place"),
+  view: elementPanelView(videoBox, $("tv-main")),
+  shape: VIDEO_SHAPE,
+});
+$("tv-video-reset").onclick = () => videoPanel.reset();
 /** The keys that work the song: a keyboard or a presenter's clicker at the TV. */
 const SONG_KEYS: Readonly<Record<string, ControlId>> = { ArrowLeft: "back5", ArrowRight: "forward5" };
 
